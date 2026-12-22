@@ -321,3 +321,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0312 | [Draft ADR: large lettering over a product goes to the paid regional edit](0312-draft-adr-large-lettering-over-a-product-goes-to-the-paid.md) |
 | 0313 | [The accent is graphite, not a choice](0313-the-accent-is-graphite-not-a-choice.md) |
 | 0314 | [A broken part of the editor fails in its own place, not as the whole app](0314-a-broken-part-of-the-editor-fails-in-its-own-place-not-as.md) |
+| 0315 | [Draft ADR — The engine offers its helpers on whatever sandbox image is installed](0315-draft-adr-the-engine-offers-its-helpers-on-whatever-sandbox.md) |

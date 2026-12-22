@@ -1191,7 +1191,7 @@ describe('Ask production workspace host', () => {
       const publish = (next: CreativeAssignmentViewV1) => { view = next; for (const listener of [...listeners]) listener(); };
       const fixture = sessionFixture();
       const dispatch = vi.fn<CreativePartnerCanvasSessionV1['client']['dispatch']>(input => {
-        if (input.type === 'submit') publish({ ...checked, viewRevision: view.viewRevision + 1, reply: { kind: 'draft', text: 'Warmer, +48 %.', parts: [] } });
+        if (input.type === 'submit') publish({ ...checked, viewRevision: view.viewRevision + 1, reply: { kind: 'draft', text: 'Warmer, +48%.', parts: [] } });
         if (input.type === 'dismiss-preview') publish({ ...checked, viewRevision: view.viewRevision + 1, currentDraft: null, displayedFrame: null, publicationReview: null, presentation: 'live-document', reply: null });
         return { code: 'accepted' as const };
       });
@@ -1699,7 +1699,7 @@ describe('Ask production workspace host', () => {
       const steerBox = screen.getByRole('textbox', { name: ASK_COPY.correctionLabel });
       fireEvent.change(steerBox, { target: { value: 'warmer' } });
       fireEvent.click(sendAs('steer'));
-      expect((await screen.findAllByText('Warmer, +74 %.')).length).toBeGreaterThan(0);
+      expect((await screen.findAllByText('Warmer, +74%.')).length).toBeGreaterThan(0);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(undoDepth);
     } finally {
       useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
@@ -2974,7 +2974,7 @@ it.each([
             inputContext: { ...checked.inputContext!, intentRevision: nextRev, sourceDigest: source.sourceDigest },
             reply: {
               kind: 'draft',
-              text: isUndo || doc.id === product.id ? 'Undid the extra warming.' : input.text === 'remove the blue cast' ? 'Balanced the colour: warmer +42 %.' : 'Brighter and warmer.',
+              text: isUndo || doc.id === product.id ? 'Undid the extra warming.' : input.text === 'remove the blue cast' ? 'Balanced the color: warmer +42%.' : 'Brighter and warmer.',
               parts: [],
             },
           };
@@ -3027,7 +3027,7 @@ it.each([
       await submitWords('make it brighter and warmer');
       await screen.findAllByText('Brighter and warmer.');
       await submitWords('remove the blue cast');
-      await screen.findAllByText('Balanced the colour: warmer +42 %.');
+      await screen.findAllByText('Balanced the color: warmer +42%.');
       await submitWords('undo that');
       await screen.findAllByText('Undid the extra warming.');
     }

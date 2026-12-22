@@ -21,7 +21,7 @@ import { resolveClaudeCliRoutes } from './claudeCliProvider';
 import { CODEX_CLI_EFFORTS, CODEX_CLI_FAST_SERVICE_TIER } from './codexCliProcess';
 import { resolveCodexCliRoutes } from './codexCliProvider';
 import { GENERAL_IMAGE_DOCKER_IMAGE } from './dockerRunner';
-import { chooseToolkitImage, localToolkitImages } from './toolkitImageChoice';
+import { chooseToolkitImage, FILL_MODEL_DOWNLOAD, imageHoldsHelpers, localToolkitImages } from './toolkitImageChoice';
 import { parseToolkitInspect, TOOLKIT_INSPECT_FORMAT } from './toolkitInspect';
 import { GEMINI_IMAGE_MIN_RESERVATION_MICROS, GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS } from './geminiImageService';
 import {
@@ -498,14 +498,17 @@ export async function engineDoctor(args: readonly string[], ports: EngineDoctorP
   checks.push(runtime ? { name: 'Container runtime', ok: true, detail: `Reachable at ${socket}.` }
     : optional ? { name: 'Container runtime', ok: true, detail: 'Not running: the engine starts without its sandbox; programs it writes are refused until the sandbox runs.' }
     : { name: 'Container runtime', ok: false, detail: `Nothing answers at ${socket}.`, fix: 'Start the container runtime (for example: colima start --profile gimpshop-image-agent), or set docker-socket to its socket path.' });
-  const image = flag(args, 'docker-image') ?? GENERAL_IMAGE_DOCKER_IMAGE;
+  const namedImage = flag(args, 'docker-image');
+  const image = namedImage ?? GENERAL_IMAGE_DOCKER_IMAGE;
   let imageId: string | null = null;
   if (image && runtime) {
     imageId = await ports.command('docker', ['--host', `unix://${socket}`, 'image', 'inspect', '--format', '{{.Id}}', image]).then(out => out.trim(), () => null);
-    checks.push(imageId !== null ? { name: 'Sandbox image', ok: true, detail: `${image} is present.` } : { name: 'Sandbox image', ok: false, detail: `${image} is not in the container runtime.`, fix: 'Build or load that image, or set docker-image to an installed sandbox image.' });
+    checks.push(imageId !== null ? { name: 'Sandbox image', ok: true, detail: `${image} is present.` }
+      : optional && namedImage === null ? { name: 'Sandbox image', ok: true, detail: `${image} is not in the container runtime: the engine starts without its sandbox; programs it writes are refused until one is built. To build it with the local fill model, run: npm run engine:setup-fill (it downloads ${FILL_MODEL_DOWNLOAD.size}).` }
+      : { name: 'Sandbox image', ok: false, detail: `${image} is not in the container runtime.`, fix: 'Build or load that image, or set docker-image to an installed sandbox image.' });
   }
   else if (image && optional) checks.push({ name: 'Sandbox image', ok: true, detail: 'Not checked: no container runtime.' });
-  checks.push(await namedHelpersCheck(flag(args, 'qualified-python-tools'), flag(args, 'docker-image'), runtime, imageId, ports, optional));
+  checks.push(await namedHelpersCheck(flag(args, 'qualified-python-tools'), namedImage, runtime, imageId, ports, optional));
   const sam = (['sam31-python', 'sam31-checkpoint', 'sam31-code-root'] as const).map(name => [name, flag(args, name)] as const);
   if (sam.every(([, value]) => value === null)) checks.push({ name: 'Object detection', ok: true, detail: 'Not configured: tasks run without detected object regions.' });
   else {
@@ -625,9 +628,7 @@ export async function prepareEngineLaunch(args: readonly string[], ports: Engine
   const noRuntime = optional && !await runtimeAnswers(args, ports);
   const prepared = await prepareEngineLaunchWithImage(args, ports, commandLine, noRuntime);
   const withoutSandbox = removeFlag(prepared.args, '--sandbox');
-  const at = withoutSandbox.indexOf('--qualified-python-tools');
-  const argsOut = noRuntime && at >= 0 && withoutSandbox[at + 1] === INSTALLED_PYTHON_TOOLS ? [...withoutSandbox.slice(0, at), ...withoutSandbox.slice(at + 2)] : withoutSandbox;
-  return { args: argsOut, checks: prepared.checks };
+  return { args: noRuntime ? removeInstalledTools(withoutSandbox) : withoutSandbox, checks: prepared.checks };
 }
 
 function removeFlag(args: readonly string[], name: string): string[] {
@@ -635,26 +636,41 @@ function removeFlag(args: readonly string[], name: string): string[] {
   return at < 0 ? [...args] : [...args.slice(0, at), ...args.slice(at + 2)];
 }
 
+const removeInstalledTools = (args: readonly string[]): string[] =>
+  flag(args, 'qualified-python-tools') === INSTALLED_PYTHON_TOOLS ? removeFlag(args, '--qualified-python-tools') : [...args];
+
 async function prepareEngineLaunchWithImage(args: readonly string[], ports: EngineDoctorPorts, commandLine: readonly string[], noRuntime: boolean): Promise<{ args: string[]; checks: EngineCheck[] }> {
   const tools = flag(args, 'qualified-python-tools');
   if (noRuntime) return prepareEngineLaunchFor(args, ports);
   // A qualification file pins one image id; switching images under it would silently withdraw the helpers.
   if (tools !== null && tools !== INSTALLED_PYTHON_TOOLS) return prepareEngineLaunchFor(args, ports);
-  const configured = flag(args, 'docker-image');
+  const configured = flag(args, 'docker-image'), socket = flag(args, 'docker-socket') ?? '/var/run/docker.sock';
+  const localImages = await localToolkitImages(socket, configured, ports.command);
   const choice = chooseToolkitImage({
-    commandLineImage: flag(commandLine, 'docker-image'), configuredImage: configured,
-    localImages: await localToolkitImages(flag(args, 'docker-socket') ?? '/var/run/docker.sock', configured, ports.command),
+    commandLineImage: flag(commandLine, 'docker-image'), configuredImage: configured, localImages,
   });
   let chosen = [...args];
-  if (choice.autoSelected) {
+  let withoutHelpers = false;
+  // An image the person named runs as named. Otherwise the launcher names the installed one it found, and offers the
+  // helpers only when that image holds what they import (the LaMa label already says so).
+  const found = configured === null || choice.autoSelected ? localImages.find(image => image.reference === choice.image) : undefined;
+  if (found) {
     const at = chosen.indexOf('--docker-image');
-    chosen = at >= 0 ? [...chosen.slice(0, at + 1), choice.image, ...chosen.slice(at + 2)] : [...chosen, '--docker-image', choice.image];
-    if (tools === null) chosen.push('--qualified-python-tools', INSTALLED_PYTHON_TOOLS);
+    chosen = at >= 0 ? [...chosen.slice(0, at + 1), found.reference, ...chosen.slice(at + 2)] : [...chosen, '--docker-image', found.reference];
+    withoutHelpers = !choice.lama && !await imageHoldsHelpers(socket, found, ports.command);
+    if (withoutHelpers) chosen = removeInstalledTools(chosen);
+    else if (tools === null) chosen.push('--qualified-python-tools', INSTALLED_PYTHON_TOOLS);
+  } else if (configured === null && sandboxMode(args) === 'optional') {
+    // No image at all: an optional sandbox starts without helpers, a required one reports the missing image.
+    chosen = removeInstalledTools(chosen);
   }
   const prepared = await prepareEngineLaunchFor(chosen, ports);
-  const addition = choice.note ?? choice.warning;
-  if (addition === null) return prepared;
-  return { args: prepared.args, checks: prepared.checks.map(check => check.name === 'Sandbox image' && check.ok ? { ...check, detail: `${check.detail} ${addition}` } : check) };
+  const addition = [choice.note, choice.warning].filter(note => note !== null).join(' ');
+  return { args: prepared.args, checks: prepared.checks.map(check => {
+    if (check.name === 'Sandbox image' && check.ok && (found !== undefined || configured !== null) && addition !== '') return { ...check, detail: `${check.detail} ${addition}` };
+    if (check.name === 'Named helpers' && check.ok && withoutHelpers) return { ...check, detail: `Not offered: the packages they need were not found in ${choice.image}, so tasks run with the planner’s own programs. Build the sandbox image again to get them.` };
+    return check;
+  }) };
 }
 
 async function prepareEngineLaunchFor(args: readonly string[], ports: EngineDoctorPorts): Promise<{ args: string[]; checks: EngineCheck[] }> {

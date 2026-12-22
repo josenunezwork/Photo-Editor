@@ -13,8 +13,8 @@ const MADE_HERE = 'Made on this computer. Nothing was sent. Nothing was paid for
 const FULL_SIZE = 'Drafts are measured at full size after they are made. A draft counts as ready once it has passed.';
 /** The whole list, in the order and the words the person reads. */
 const ALL_19 = [
-  'Whether the whole product is still there', 'small text on the product', 'true colour', 'the picture’s size',
-  'the space around the product', 'whether the product is centred', 'the background’s colour', 'bits of the old background',
+  'Whether the whole product is still there', 'small text on the product', 'true color', 'the picture’s size',
+  'the space around the product', 'whether the product is centered', 'the background’s color', 'bits of the old background',
   'a pale fringe around the product', 'gaps in the product that got filled in', 'changes to the product itself',
   'traces of a removed logo', 'text that should have gone', 'lost detail in the lightest and darkest parts', 'the shadow',
   'stray specks', 'whether it found the right thing', 'softness after enlarging', 'what the image engine changed',
@@ -73,7 +73,7 @@ describe('NotLookedAfter', () => {
     render(<NotLookedAfter input={input()} />);
     const section = screen.getByRole('region', { name: 'Not looked after by the app' });
     expect(within(section).getByRole('heading', { level: 3, name: 'Not looked after by the app' })).toBeTruthy();
-    expect(within(section).getByText('Whether the whole product is still there · small text on the product · true colour · and 16 more')).toBeTruthy();
+    expect(within(section).getByText('Whether the whole product is still there · small text on the product · true color · and 16 more')).toBeTruthy();
     expect(within(section).queryAllByRole('listitem')).toHaveLength(0);
     expect(within(section).getByRole('button', { name: 'Show' }).getAttribute('aria-expanded')).toBe('false');
   });
@@ -124,7 +124,7 @@ describe('NotLookedAfter', () => {
     expect(document.querySelector('.mo-reveal')).toBeNull();
     // Two names stay one short sentence: no lines for a list that fits one.
     expect(screen.getByRole<HTMLElement>('list').dataset.runDetailsList).toBe('true');
-    expect(screen.getByRole('list').textContent).toBe('True colour · the shadow');
+    expect(screen.getByRole('list').textContent).toBe('True color · the shadow');
   });
 
   it('is reached and worked by keyboard alone, and the button keeps focus', async () => {
@@ -162,7 +162,7 @@ describe('NotLookedAfter', () => {
 
   it('shows a short list whole, with no Show, and draws nothing at all when the rows leave nothing', () => {
     const short = render(<NotLookedAfter input={input({ evidence: rows(4, { notChecked: ['tone-shifted', 'shadow-wrong'] }) })} />);
-    expect(screen.getAllByRole('listitem').map(itemText)).toEqual(['True colour', 'the shadow']);
+    expect(screen.getAllByRole('listitem').map(itemText)).toEqual(['True color', 'the shadow']);
     expect(screen.queryByRole('button')).toBeNull();
     short.unmount();
     const { container } = render(<NotLookedAfter input={input({ evidence: rows(4, { notChecked: [] }) })} />);

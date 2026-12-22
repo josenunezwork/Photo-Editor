@@ -298,6 +298,12 @@ export interface BrushOptions {
   tipAngle?: number;
   tipFollowDirection?: boolean;
   deferCpuRaster?: boolean;
+  /**
+   * Set when a stroke joins onto the end of an earlier one: the distance that
+   * stroke had travelled since its last dab. The start point is then not
+   * stamped again and the spacing runs on as if it were one stroke.
+   */
+  resumeDistance?: number;
 }
 
 export interface BrushSample {
@@ -370,12 +376,12 @@ export function beginBrushStroke(
     ...(geometry.quad ? { quad: geometry.quad } : {}),
     coverage: backing.flat ?? new Float32Array(0),
     last: sample,
-    distanceSinceLastDab: 0,
+    distanceSinceLastDab: options.resumeDistance ?? 0,
     bounds: null,
     pendingBounds: null,
   };
   attachStrokeCoverageBacking(stroke, backing);
-  stampDab(stroke, sample, options, selection, 0);
+  if (options.resumeDistance === undefined) stampDab(stroke, sample, options, selection, 0);
   return stroke;
 }
 
@@ -402,14 +408,14 @@ export function forkBrushStroke(
     ...(source.quad ? { quad: source.quad } : {}),
     coverage: sourceBacking ? (sourceBacking.flat ?? new Float32Array(0)) : source.coverage,
     last: sample,
-    distanceSinceLastDab: 0,
+    distanceSinceLastDab: options.resumeDistance ?? 0,
     bounds: null,
     pendingBounds: null,
   };
   if (sourceBacking) {
     attachStrokeCoverageBacking(stroke, sourceBacking);
   }
-  stampDab(stroke, sample, options, selection, 0);
+  if (options.resumeDistance === undefined) stampDab(stroke, sample, options, selection, 0);
   return stroke;
 }
 
@@ -511,7 +517,14 @@ export function strokeCoverageSource(stroke: BrushStroke): Float32Array | Stroke
 
 // ── 4. Stroke Extension and Dab Spacing ─────────────────────────────────────
 
-export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null): void {
+/** `stampEnd` also puts a dab on `sample` itself when the spacing would stop short of it. */
+export function extendBrushStroke(
+  stroke: BrushStroke,
+  sample: BrushSample,
+  options: BrushOptions,
+  selection: Selection | null,
+  stampEnd = false,
+): void {
   const dx = sample.x - stroke.last.x;
   const dy = sample.y - stroke.last.y;
   const displayDx = dx * stroke.displaySize.w / Math.max(1, stroke.width);
@@ -545,6 +558,10 @@ export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, opti
       directionAngle,
     ),
   );
+  if (stampEnd && stroke.distanceSinceLastDab > 1e-4) {
+    stampDab(stroke, sample, options, selection, directionAngle);
+    stroke.distanceSinceLastDab = 0;
+  }
   stroke.last = sample;
 }
 
