@@ -157,6 +157,7 @@
   "moveActiveLayerToBoundary",
   "moveAnnotation",
   "moveGuide",
+  "moveSavedColor",
   "newDocument",
   "opacityDraft",
   "openSavedSelectionDialog",

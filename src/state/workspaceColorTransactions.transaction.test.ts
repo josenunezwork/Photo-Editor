@@ -27,6 +27,7 @@ describe('saved palette state transactions', () => {
       ['add many', () => { useEditorStore.getState().addSavedColors(['#abcdef', '#fedcba']); }],
       ['clear', () => { useEditorStore.getState().clearSavedColors(); }],
       ['delete', () => { useEditorStore.getState().deleteSavedColor('#ff0000'); }],
+      ['move', () => { useEditorStore.getState().moveSavedColor('#ff0000', 0); }],
       ['sort', () => { useEditorStore.getState().sortSavedColorsByHue(); }],
     ];
 

@@ -263,6 +263,7 @@ Header actions:
   variables in the form `--gimpshop-palette-01`), **Sort by hue** ("by hue, then
   neutrals light to dark"), and **Save active colour**.
 - Hovering a saved swatch reveals a small ✕ to remove that one colour.
+- Drag a saved swatch onto another to put it there, or press `Shift` with an arrow key while it has focus.
 
 **Review before adding.** In the Color panel, Paste, Save Contrast Pair, Save Recent Colors,
 Harmony, Tints & Shades and captured sample saves open **Review Saved Palette**. The dialog shows

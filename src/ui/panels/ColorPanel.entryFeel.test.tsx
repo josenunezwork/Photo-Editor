@@ -278,3 +278,37 @@ describe('ColorPanel entry feel', () => {
     expect(useEditorStore.getState().savedColors).toEqual(['#f4f1ea', '#223344']);
   });
 });
+
+describe('Saved palette order', () => {
+  const saved = (color: string) => screen.getByRole('button', { name: 'Use saved color ' + color.toUpperCase() + ' for foreground' });
+  const colors = ['#111111', '#222222', '#333333'];
+
+  it('moves a swatch with Shift and an arrow key, keeps focus on it, and Undo Palette Change restores the order', () => {
+    seed();
+    useEditorStore.setState({ savedColors: colors, savedPaletteUndo: null });
+    renderPanel();
+    act(() => saved('#111111').focus());
+    fireEvent.keyDown(saved('#111111'), { key: 'ArrowRight', shiftKey: true });
+    expect(useEditorStore.getState().savedColors).toEqual(['#222222', '#111111', '#333333']);
+    expect(document.activeElement).toBe(saved('#111111'));
+    expect(screen.getByText('#111111 moved to 2 of 3')).toBeTruthy();
+    fireEvent.keyDown(saved('#222222'), { key: 'ArrowLeft', shiftKey: true });
+    expect(useEditorStore.getState().savedColors).toEqual(['#222222', '#111111', '#333333']);
+    fireEvent.click(screen.getByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label }));
+    expect(useEditorStore.getState().savedColors).toEqual(colors);
+  });
+
+  it('puts a dragged swatch where it is dropped', () => {
+    seed();
+    useEditorStore.setState({ savedColors: colors, savedPaletteUndo: null });
+    renderPanel();
+    const cell = (color: string) => document.querySelector('[data-saved-swatch="' + color + '"]')!;
+    const dataTransfer = { dropEffect: 'none', effectAllowed: 'all', setData: vi.fn() };
+    fireEvent.drop(cell('#111111'), { dataTransfer });
+    expect(useEditorStore.getState().savedColors).toEqual(colors);
+    fireEvent.dragStart(cell('#333333'), { dataTransfer });
+    fireEvent.dragOver(cell('#111111'), { dataTransfer });
+    fireEvent.drop(cell('#111111'), { dataTransfer });
+    expect(useEditorStore.getState().savedColors).toEqual(['#333333', '#111111', '#222222']);
+  });
+});

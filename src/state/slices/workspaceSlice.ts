@@ -3,7 +3,7 @@ import { effectSoloTargetAvailable, type EffectSoloTarget } from '@/lib/effect/e
 import { applyAppearance, loadAppearance, resolveThemeMode, saveAppearance, type AppearanceState, type ThemeMode } from '@/lib/platform/appearance';
 import { applyExperienceMode, loadExperienceMode, saveExperienceMode, toggleExperienceMode as nextExperienceMode, type ExperienceMode } from '@/lib/shell/experienceMode';
 import { loadRecentColors, MAX_RECENT_COLORS, registerRecentColorBridge } from '@/lib/recent/recentColors';
-import { loadSavedColors, persistSavedColors, savedColorsWith, savedColorsWithMany, savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
+import { loadSavedColors, persistSavedColors, savedColorsMoved, savedColorsWith, savedColorsWithMany, savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
 import { DEFAULT_ACTIVE_ESSENTIAL_PANEL, DEFAULT_PANEL_DOCK_LAYOUT, PANEL_DOCK_DEFAULT_WIDTH, clampPanelDockWidth, isEssentialPanelDockPanelId, loadPanelDockLayoutPrefs, loadPanelDockWidth, persistPanelDockLayoutPrefs, persistPanelDockWidth, resetPanelDockAuxiliaryPrefs, visiblePanelDockPanelIds, type EssentialPanelDockPanelId, type InspectorDisclosureId, type PanelDockPanelId } from '@/lib/shell/panelDock';
 import { DEFAULT_SHOW_RULERS } from '@/lib/shell/canvasViewDefaults';
 import { DEFAULT_GRADIENT_STOPS } from '@/tools/paint/gradient';
@@ -77,6 +77,7 @@ export interface WorkspaceSliceActions {
   addSavedColors(colors: readonly string[]): SavedPaletteMutationReceipt;
   clearSavedColors(): SavedPaletteMutationReceipt;
   deleteSavedColor(color: string): SavedPaletteMutationReceipt;
+  moveSavedColor(color: string, index: number): SavedPaletteMutationReceipt;
   sortSavedColorsByHue(): SavedPaletteMutationReceipt;
   undoSavedPaletteChange(): boolean;
   swapColors(): void;
@@ -304,6 +305,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
     addSavedColors: (colors) => changeSavedPalette((before) => savedColorsWithMany(before, colors)),
     clearSavedColors: () => changeSavedPalette(() => []),
     deleteSavedColor: (color) => changeSavedPalette((before) => savedColorsWithout(before, color)),
+    moveSavedColor: (color, index) => changeSavedPalette((before) => savedColorsMoved(before, color, index)),
     sortSavedColorsByHue: () => changeSavedPalette(sortSavedColorsByHue),
     undoSavedPaletteChange: () => {
       const previous = ports.get().savedPaletteUndo;

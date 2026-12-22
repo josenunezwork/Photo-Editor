@@ -843,6 +843,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   addSavedColors: (colors: readonly string[]) => SavedPaletteMutationReceipt;
   clearSavedColors: () => SavedPaletteMutationReceipt;
   deleteSavedColor: (color: string) => SavedPaletteMutationReceipt;
+  moveSavedColor: (color: string, index: number) => SavedPaletteMutationReceipt;
   sortSavedColorsByHue: () => SavedPaletteMutationReceipt;
   undoSavedPaletteChange: () => boolean;
   swapColors: () => void;

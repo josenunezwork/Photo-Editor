@@ -1,4 +1,4 @@
-import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
+import { forwardRef, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
 import { ArrowLeftRight, Clipboard, ClipboardPaste, Contrast, MoreHorizontal, Pin, Pipette, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react';
@@ -39,6 +39,7 @@ import {
   savedPaletteCssTokensMeta,
   savedPaletteCssTokensText,
   SAVED_PALETTE_EMPTY,
+  SAVED_PALETTE_MOVE_COPY,
   SAVED_PALETTE_SAVE_UNCONFIRMED_COPY,
   SAVED_PALETTE_UNDO_COPY,
 } from '@/lib/shell/savedColors';
@@ -418,6 +419,11 @@ function ColorPanelBody() {
     notifyPaletteOutcome(outcome);
     return { evicted: useEditorStore.getState().savedColors.includes(color) ? [] : [color] };
   };
+  const moveSavedColor = (color: string, index: number) => {
+    const outcome = paletteReview.controller.move(color, index);
+    if (outcome.status === 'unconfirmed') notifyPaletteOutcome(outcome);
+    return outcome.status === 'changed';
+  };
   const sortSavedPalette = () => notifyPaletteOutcome(paletteReview.controller.mutate('sort'));
   const undoSavedPalette = () => {
     const outcome = paletteReview.controller.mutate('undo');
@@ -544,6 +550,7 @@ function ColorPanelBody() {
         onCopyCssTokens={() => void copySavedPaletteCssTokens()}
         onDelete={removeSavedColor}
         onExtract={extractedPalette.controller.open}
+        onMove={moveSavedColor}
         onPaste={() => void pasteSavedPalette()}
         onSelect={setActiveColor}
         onSort={sortSavedPalette}
@@ -1631,6 +1638,7 @@ function SavedColorGrid({
   onCopyCssTokens,
   onDelete,
   onExtract,
+  onMove,
   onPaste,
   onSelect,
   onSort,
@@ -1647,6 +1655,7 @@ function SavedColorGrid({
   onCopyCssTokens: () => void;
   onDelete: (color: string) => { evicted: readonly string[] };
   onExtract: (element: HTMLButtonElement) => void;
+  onMove: (color: string, index: number) => boolean;
   onPaste: () => void;
   onSelect: (color: string) => void;
   onSort: () => void;
@@ -1708,6 +1717,20 @@ function SavedColorGrid({
     }
   };
 
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [dropOn, setDropOn] = useState<string | null>(null);
+  const [moveNotice, setMoveNotice] = useState('');
+  const moveHintId = useId();
+  const moveColor = (color: string, index: number) => {
+    if (colors.indexOf(color) === index || !onMove(color, index)) return;
+    roving.setActiveKey(color);
+    setMoveNotice(SAVED_PALETTE_MOVE_COPY.moved(color, index + 1, colors.length));
+  };
+  const endSwatchDrag = () => {
+    setDragged(null);
+    setDropOn(null);
+  };
+
   const handleSavedSwatchKeyDown = (color: string, index: number, event: KeyboardEvent<HTMLButtonElement>) => {
     if (
       !event.defaultPrevented &&
@@ -1720,6 +1743,13 @@ function SavedColorGrid({
     ) {
       event.preventDefault();
       deleteSavedColor(color, index, event.currentTarget, 'swatch');
+      return;
+    }
+    if (event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && event.key.startsWith('Arrow')) {
+      const columns = inferGridColumns(colors.map((entry) => roving.refs.current.get(entry)), 8);
+      const next = nextGridIndex(event.key, index, colors.length, columns);
+      event.preventDefault();
+      if (next !== null) moveColor(color, next);
       return;
     }
     roving.handleKeyDown(index, event);
@@ -1821,11 +1851,36 @@ function SavedColorGrid({
             const isRoving = color === roving.rovingKey;
 
             return (
-              <div className="group relative" key={color}>
+              <div
+                className={clsx('group relative rounded', dragged === color && 'opacity-40', dropOn === color && dragged !== color && 'shadow-[0_0_0_2px_var(--accent)]')}
+                data-saved-swatch={color}
+                draggable={colors.length > 1}
+                key={color}
+                onDragEnd={endSwatchDrag}
+                onDragOver={(event) => {
+                  if (dragged === null) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = 'move';
+                  setDropOn(color);
+                }}
+                onDragStart={(event) => {
+                  event.dataTransfer.effectAllowed = 'move';
+                  // A private type: no other drop target in the editor may take a swatch for a file or a layer.
+                  event.dataTransfer.setData('application/x-gimpshop-swatch', color);
+                  setDragged(color);
+                }}
+                onDrop={(event) => {
+                  if (dragged === null) return;
+                  event.preventDefault();
+                  moveColor(dragged, index);
+                  endSwatchDrag();
+                }}
+              >
                 <Tooltip content={swatchMeta.tooltip} side="bottom">
                   <ColorSwatch
                     active={color === activeColor}
                     color={color}
+                    describedBy={colors.length > 1 ? moveHintId : undefined}
                     label={swatchMeta.label}
                     onFocus={() => roving.setActiveKey(color)}
                     onKeyDown={(event) => handleSavedSwatchKeyDown(color, index, event)}
@@ -1882,6 +1937,8 @@ function SavedColorGrid({
       ) : (
         <p className="text-[11px] leading-4 text-muted">{SAVED_PALETTE_EMPTY}</p>
       )}
+      <span className="sr-only" id={moveHintId}>{SAVED_PALETTE_MOVE_COPY.hint}</span>
+      <span aria-live="polite" className="sr-only">{moveNotice}</span>
     </div>
   );
 }
@@ -2046,6 +2103,7 @@ function ColorSetMenu({ items, label }: { items: DropdownItem[]; label: string }
 interface ColorSwatchProps {
   active: boolean;
   color: string;
+  describedBy?: string;
   label?: string;
   onFocus?: FocusEventHandler<HTMLButtonElement>;
   onKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
@@ -2054,11 +2112,12 @@ interface ColorSwatchProps {
 }
 
 const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function ColorSwatch(
-  { active, color, label, onFocus, onKeyDown, onSelect, tabIndex },
+  { active, color, describedBy, label, onFocus, onKeyDown, onSelect, tabIndex },
   ref,
 ) {
   return (
     <button
+      aria-describedby={describedBy}
       aria-label={label ?? colorSwatchActionLabel('Use color', color)}
       aria-pressed={active}
       className={clsx(
