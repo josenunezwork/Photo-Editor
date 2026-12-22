@@ -275,7 +275,7 @@ describe('storedRunReason', () => {
     const line = (cause: string) => storedRunReportText(`Cancelled outcome: processed, skipped, remaining, uncertain, and browser download request counts are unavailable ${cause}.`);
     expect(line('because the checkpoint ledger is corrupt')).toBe('This run was canceled. Its photo and download counts are not available because its saved record is damaged.');
     expect(line('for this legacy record')).toBe('This run was canceled. Its photo and download counts are not available because it was saved by an earlier version of the editor.');
-    expect(line('for another cause')).toBe('This run was canceled. Its photo and download counts are not available.');
+    expect(line('for another cause')).toContain('unavailable for another cause.');
   });
 
   it.each(Object.entries(reports))('shows a %s report with no internal words or raw times', (_name, stored) => {
@@ -286,9 +286,40 @@ describe('storedRunReason', () => {
   });
 
   it('has a line for each count, notice and time the writers store', () => {
-    for (const { stored } of REPORT_LINES) expect(storedRunReportText(stored.replaceAll('*', '1'))).not.toBe(stored.replaceAll('*', '1'));
+    for (const { stored } of REPORT_LINES) {
+      const line = stored.replaceAll('#', '1').replace(/^(Cancelled|Completed): \*$/u, '$1: 2026-12-22T10:00:00.000Z')
+        .replace('unavailable *', 'unavailable for this legacy record').replaceAll('*', '1');
+      expect(storedRunReportText(line)).not.toBe(line);
+    }
     const seen = [...Object.values(reports)].flatMap(report => report.split('\n'));
     for (const line of seen.filter(text => !/^(Recipe|Skipped reasons|Failed): /u.test(text))) expect(storedRunReportText(line)).not.toBe(line);
+  });
+
+  it.each([
+    'Cancelled outcome: 2 processed; 1 skipped; 3 remaining; 1 uncertain; 4 failed; browser download requests initiated: 2.',
+    'Cancelled outcome: 2 processed; 5 paused; 1 skipped; 3 remaining; 1 uncertain; browser download requests initiated: 2.',
+    'Cancelled outcome: some processed; 1 skipped; 3 remaining; 1 uncertain; browser download requests initiated: 2.',
+    'Cancelled outcome: 2 processed; 1 skipped; 3 remaining; ; browser download requests initiated: 2.',
+    'Cancelled outcome: ٢ processed; ١ skipped; ٣ remaining; ٠ uncertain; browser download requests initiated: ٢.',
+    'Cancelled outcome: 1,234 processed; 0 skipped; 0 remaining; 0 uncertain; browser download requests initiated: 0.',
+    'Partial outcome: 2 completed targets and 1 unfinished; skipped: unknown; browser download requests initiated: 2.',
+    'Processed: 1; skipped: 2; held: 4; browser download requests initiated: 0.',
+    'Skipped and uncertain reasons are unavailable for another cause.',
+    'Completed: time unavailable', 'Completed: 3', 'Completed: 2026-12-22', 'Completed: 5 of 10', 'Cancelled: by the person',
+    'Cancelled: 2026-13-45T10:00:00.000Z', 'A line from a later version: 4 # * (x)', '',
+  ])('shows a line it does not know exactly as saved: %s', line => {
+    expect(storedRunReportText(line)).toBe(line);
+    expect(storedRunReportText(`Recipe: Web\n${line}\nEnd`)).toBe(`Recipe: Web\n${line}\nEnd`);
+  });
+
+  it('shows the moment a report was stored in this device\'s time zone', () => {
+    const zone = process.env.TZ;
+    try {
+      process.env.TZ = 'America/Los_Angeles';
+      expect(storedRunReportText('Completed: 2026-12-22T02:30:00.000Z')).toMatch(/^Ended: .*21.*6:30/u);
+      process.env.TZ = 'Asia/Tokyo';
+      expect(storedRunReportText('Completed: 2026-12-22T02:30:00.000Z')).toMatch(/^Ended: .*22.*11:30/u);
+    } finally { if (zone === undefined) delete process.env.TZ; else process.env.TZ = zone; }
   });
 
   it('names reports in plain words and leaves any other name as stored', () => {
