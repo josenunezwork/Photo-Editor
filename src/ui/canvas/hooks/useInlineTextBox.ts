@@ -6,6 +6,7 @@ import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { createTextDraftSession, redoTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
+import { textLayerNameFromContent } from '@/lib/text/textLayerName';
 import { partialTextRange, textStyleSummary, type TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { useEditorStore, type TextSpliceCommitStatus } from '@/state/editorStore';
 import type { InlineTextStyleScope } from '@/ui/canvas/CanvasActionsContext';
@@ -239,7 +240,7 @@ export function commitInlineTextPlacement(edit: InlineTextEditState, text: TextC
   if (before.document !== edit.expectedDocument) return 'document-stale';
   if (!text.content.trim()) return 'unchanged';
   const { x, y, ...options } = text;
-  try { before.addTextLayer({ ...options, position: { x, y } }); }
+  try { before.addTextLayer({ ...options, name: textLayerNameFromContent(text.content), position: { x, y } }); }
   catch { return 'publication-unconfirmed'; }
   const after = useEditorStore.getState();
   const layer = after.document?.layers.find(candidate => candidate.id === after.activeLayerId);

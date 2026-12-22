@@ -9,7 +9,7 @@ import { loadPhotoshop, PhotoshopSupportUnavailableError } from '@/lib/project/p
 import type { ParsedPhotoshopDocument } from '@/lib/project/photoshop';
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { namedLayeredExportWarnings } from '@/lib/project/layeredExportWorkflow';
-import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
+import { CLOSE_DOCUMENT_DIALOG_COPY, closeCopyDelivered } from '@/ui/dialogs/CloseDocumentDialog.copy';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
@@ -40,6 +40,8 @@ import {
   type RecoveryCheckpointWitness,
 } from '@/lib/platform/sessionRecovery';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
+import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
+import { holdRecoveryCopy, recoveryCopyIsHeld, releaseRecoveryCopy } from '@/lib/platform/recoveryHold';
 import { operationNotificationPolicy, quietNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
 import {
   ensureReadPermission,
@@ -47,17 +49,21 @@ import {
   DIRECTORY_SCAN_MAX_DEPTH,
   FileHandleWriteError,
   isFsAccessAbort,
+  isFsAccessGestureRefusal,
+  pickSaveFile,
   scanOpenableFilesInDirectory,
   pickDirectory,
   pickOpenFiles,
   supportsDirectoryPicker,
   supportsFileSystemAccess,
+  supportsSaveFilePicker,
   writeFileHandle,
   type UnreadableDirectoryFile,
 } from '@/lib/platform/fsAccess';
 import type { decodeToDocument } from '@/lib/image/open';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
+import { isUnreadableRawTiff } from '@/lib/image/rawTiff';
 import {
   clearHubOpenTransitionFrame,
   registerPendingFullResolutionUpgrade,
@@ -81,7 +87,7 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
-import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
+import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
   createEmptyDocumentTab,
@@ -111,7 +117,7 @@ import {
   sanitizeFileName,
 } from '@/lib/project/projectFileKinds';
 import { createOpenFileResult, type OpenFileResult } from '@/ui/canvas/CanvasActionsContext';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, openTabLimitMessage, placeLayeredRefusalMessage, recentAccessFallbackMessage, unsupportedOpenFileMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
+import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, OPEN_FILE_ACCEPT_TYPES, OPEN_IN_TAB_LABEL, SAVE_PROJECT_ACCEPT_TYPES, EMPTY_FOLDER_MESSAGE, nothingOpenableMessage, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, openTabLimitMessage, placeLayeredRefusalMessage, recentAccessFallbackMessage, unsupportedOpenFileMessage, type OpenBatchFailure, type OpenFailureReason } from './openImportCopy';
 import { LAYERED_EXPORT_COPY, LAYERED_EXPORT_UNAVAILABLE_COPY } from './layeredExportCopy';
 import { MAX_REVIEWED_LAYERED_EXPORT_BYTES, type LayeredExportDetails, type LayeredExportMode, type LayeredExportOptions, type LayeredExportResult, type LayeredExportWarning } from '@/lib/project/layeredExportWorkflow';
 
@@ -229,12 +235,44 @@ function placeBatchStoppedMessage(names: readonly string[]): string {
 }
 
 function openFailureReason(error: unknown, fileName: string): OpenFailureReason {
+  if (error instanceof FileOpenRefusal && error.reason) return error.reason;
   if (error instanceof UnsupportedOpenFile) return 'unsupported';
   if (error instanceof LayeredPlaceRefusal) return 'layered';
   if (isStalledDecode(error)) return 'stalled';
   if (error instanceof TextureLimitError) return 'too-large';
   const decodeReason = openDecodeReason(error, fileName);
   return decodeReason === 'tiff-layout' ? 'unsupported' : decodeReason ?? 'damaged';
+}
+
+/** Refuses a camera RAW before a decoder can open the thumbnail in it as the photo. */
+async function refuseCameraRaw(file: File): Promise<void> {
+  if (await isUnreadableRawTiff(file)) throw new FileOpenRefusal(openDecodeFailureMessage('raw', file.name), 'raw');
+}
+
+/** `error` as a refusal that says what is wrong with the file, read from its bytes; `error` itself when that cannot load. */
+function explainedFailure(file: File, error: unknown): Promise<unknown> {
+  return import('@/lib/image/openDiagnosis')
+    .then((diagnosis) => diagnosis.diagnoseImageFailure(file, error))
+    .then((problem) => new FileOpenRefusal(problem.message, problem.reason), () => error);
+}
+
+/** Runs one image decode; a failure with no plain reason of its own is explained from the file's bytes. */
+async function decodeOrExplain<T>(file: File, decode: () => Promise<T>): Promise<T> {
+  try {
+    return await decode();
+  } catch (error) {
+    if (error instanceof TextureLimitError || error instanceof FileOpenRefusal || isStalledDecode(error) || openDecodeReason(error, file.name)) throw error;
+    throw await explainedFailure(file, error);
+  }
+}
+
+/** What the browser's own decode left out (later frames, exact CMYK colors), beside the notes the open already has. */
+function readOpenedImageNotes(file: File): Promise<string[]> {
+  return import('@/lib/image/openDiagnosis').then((diagnosis) => diagnosis.openedImageNotes(file), () => []);
+}
+
+function joinNotes(warning: string | null, notes: readonly string[]): string | null {
+  return [warning, ...notes].filter(Boolean).join(' ') || null;
 }
 
 function fileOpenFailure(error: unknown, fallback: string, fileName?: string): string {
@@ -325,12 +363,24 @@ interface LoadedProjectLayer {
   mask: LoadedProjectMask | null;
 }
 
+/** How long a finished file waits for the second click before its bytes are freed. */
+const READY_SAVE_KEEP_MS = 120_000;
+
+/** Waits up to 30 s for a tab change or Ask variant to finish; the caller still checks what it finds. */
+async function waitForDocumentIdle(tabIsBusy: () => boolean): Promise<boolean> {
+  const busy = () => tabIsBusy() || useEditorStore.getState().automationDocumentIsolationActive;
+  for (let tries = 0; tries < 600 && busy(); tries += 1) {
+    await new Promise<void>((done) => { setTimeout(done, 50); });
+  }
+  return !busy();
+}
+
 export interface DocumentIOPorts {
   readonly activeDocumentTabIdRef: { readonly current: string };
   readonly documentTabsRef: { readonly current: readonly DocumentTabSession[] };
   readonly fileInputRef: MutableRefObject<HTMLInputElement | null>;
   readonly filePickerModeRef: MutableRefObject<FilePickerMode>;
-  readonly pendingHandlesRef: MutableRefObject<Map<object, { readonly file: File; readonly handle: FileSystemFileHandle }>>;
+  readonly pendingHandlesRef: MutableRefObject<Map<object, { readonly file?: File; readonly handle: FileSystemFileHandle }>>;
   /** Latest admitted token per Recents id; completion may persist only when current. */
   readonly latestRecentCaptureTokensRef: MutableRefObject<Map<string, object>>;
   /** Tokens whose matching Recents capture has not settled yet. */
@@ -441,6 +491,8 @@ export interface DocumentLifecyclePorts {
   readonly activeSpatialDocumentIsolationRef: {
     current: { lease: AutomationTransientDocumentLease; token: DocumentIsolationToken } | null;
   };
+  /** Hands a chosen save file to Recents so it reopens without asking again. */
+  readonly pendingHandlesRef?: MutableRefObject<Map<object, { readonly file?: File; readonly handle: FileSystemFileHandle }>>;
   readonly captureRecentAssetRef: MutableRefObject<(name: string, kind: RecentFileKind, token?: object) => void>;
   readonly latestRecentCaptureTokensRef: MutableRefObject<Map<string, object>>;
   readonly activeRecentCaptureTokensRef: MutableRefObject<Set<object>>;
@@ -516,6 +568,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     activeDocumentTabIdRef,
     activeSpatialContentAwareFillLeaseRef,
     activeSpatialDocumentIsolationRef,
+    pendingHandlesRef,
     captureRecentAssetRef,
     latestRecentCaptureTokensRef,
     activeRecentCaptureTokensRef,
@@ -585,6 +638,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         storesSavedSelections: false,
         stillSaved: () => readProjectCollectionSave(document, useLibraryStore.getState().projects) !== null,
       });
+      releaseRecoveryCopy(tab.id);
       void cleanupRecoveryCheckpoint(tab.id, null, tabStillShowsItsSave(tab.id));
     }
   }), [documentTabsRef, liveTabDocument, tabStillShowsItsSave]);
@@ -675,9 +729,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     ) => {
       const compositor = compositorRef.current;
 
-      if (!compositor || isPhotoshopFileCandidate(file) || !isSupportedImageFile(file)) {
+      if (!compositor || isPhotoshopFileCandidate(file)) {
         return;
       }
+      if (!isSupportedImageFile(file)) throw new FileOpenRefusal(unsupportedOpenFileMessage(file), 'unsupported');
+      await refuseCameraRaw(file);
 
       if (mode === 'open') {
         const confirmed = options.confirmDiscard === false ? true : await confirmDiscardIfNeeded();
@@ -696,7 +752,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           warmEditorEntry();
         }
 
-        const decoded: Awaited<ReturnType<typeof decodeToDocument>> = await (await import('@/lib/image/open')).decodeToDocument(
+        const openedNotes = readOpenedImageNotes(file);
+        const decoded: Awaited<ReturnType<typeof decodeToDocument>> = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).decodeToDocument(
           file,
           compositor.resources,
           (layerId, source) => {
@@ -713,7 +770,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
                 }
               : undefined,
           },
-        );
+        ));
+        const extraNotes = await openedNotes;
 
         const { document: nextDocument, warning, resized, fullResolutionReady } = decoded;
         let publicationFailed = false;
@@ -784,7 +842,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
           if (resized) options.onOpenedSmallerCopy?.(file.name);
-          const notice = withoutRepeatedDepthNote(warning);
+          const notice = withoutRepeatedDepthNote(joinNotes(warning, extraNotes));
           if (notice) {
             showToast(notice, 'info', undefined, undefined, resized
               ? { subject: { kind: 'document', documentId: nextDocument.id }, ending: { kind: 'dismissed' } }
@@ -814,7 +872,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // placed layer would retain and refuse before any texture exists. The
       // refusal throws like the neighbouring place guards, and every caller
       // surfaces the message as an error toast.
-      const placedSourceSize = await (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize);
+      const placedSourceSize = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize));
       const placeAdmission = admitDocumentByteGrowth({
         beforeDocument: currentDocument,
         afterDocument: {
@@ -832,7 +890,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         throw new FileOpenRefusal(placeAdmission.refusal.message);
       }
 
-      const { layer, warning } = await (await import('@/lib/image/open')).decodeToLayer(
+      const openedNotes = readOpenedImageNotes(file);
+      const { layer, warning } = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).decodeToLayer(
         file,
         compositor.resources,
         (layerId, source) => {
@@ -845,7 +904,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         // The admission probe above already read this File's natural size; hand it
         // back so the decode reuses it instead of loading the header a second time.
         { maxTextureSize: compositor.caps.maxTextureSize, probe: placedSourceSize },
-      );
+      ));
+      const extraNotes = await openedNotes;
       if (sourceDocumentEditIsActive()) {
         compositor.disposeLayerResource(layer.id);
         throw new FileOpenRefusal(useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : 'Finish or cancel the active edit before placing an image.');
@@ -883,8 +943,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         deferredPublication.push(() => { captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken); });
       }
       const scaledPercent = options.pasted && placement.scale < 1 ? Math.max(1, Math.floor(placement.scale * 100)) : null;
-      if (warning || scaledPercent !== null) deferredPublication.push(() => {
-        const notice = withoutRepeatedDepthNote(warning);
+      if (warning || extraNotes.length > 0 || scaledPercent !== null) deferredPublication.push(() => {
+        const notice = withoutRepeatedDepthNote(joinNotes(warning, extraNotes));
         if (notice) showToast(notice, 'info');
         else if (scaledPercent !== null) showToast(CLIPBOARD_PASTE_COPY.scaled(scaledPercent), 'info');
       });
@@ -1845,7 +1905,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         options.onFailure(error);
       } else if (!storageFailure) {
         const failureAction = options.failureAction?.(error);
-        const message = fileOpenFailure(error, IO_COPY.openTab, options.origin?.kind === 'opened-file' ? options.origin.name : undefined);
+        const message = fileOpenFailure(
+          error,
+          options.origin?.name ? IO_COPY.openNamed(options.origin.name) : IO_COPY.openTab,
+          options.origin?.kind === 'opened-file' ? options.origin.name : undefined,
+        );
         if (failureAction) showToast(message, 'error', failureAction);
         else showToast(message, 'error');
       }
@@ -2545,7 +2609,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         thumbnail: tab.preview,
         resolve: (action) => {
           setCloseDocumentRequest(null);
-          if (storagePressure && action === 'discard' && feedback !== CLOSE_DOCUMENT_DIALOG_COPY.copyRequested) {
+          if (storagePressure && action === 'discard' && !closeCopyDelivered(feedback)) {
             resolve({ action: 'cancel' });
             return;
           }
@@ -2670,12 +2734,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           if (beforeCopyTabId !== tabId) {
             copyVisit = { returnTabId: beforeCopyTabId, epoch: useEditorStore.getState().documentReplacementEpoch };
           }
-          let feedback = CLOSE_DOCUMENT_DIALOG_COPY.copyFailed as string;
+          // With a Save dialog, a save that gives no reason was cancelled there.
+          let feedback = supportsSaveFilePicker() ? undefined : CLOSE_DOCUMENT_DIALOG_COPY.copyFailed as string | undefined;
           await saveProject(projectDownloadName(copy.document), undefined,
             (reason) => { feedback = reason; },
             (receipt) => {
               if (receipt.delivery === 'download-requested' && receipt.editorCompletion === 'complete') {
                 feedback = CLOSE_DOCUMENT_DIALOG_COPY.copyRequested;
+              } else if (receipt.delivery === 'on-disk' && receipt.editorCompletion === 'complete') {
+                feedback = CLOSE_DOCUMENT_DIALOG_COPY.copySaved;
               }
             });
           const latestTab = documentTabsRef.current.find((tab) => tab.id === tabId);
@@ -3160,6 +3227,82 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     });
   }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef]);
 
+  /** One finished file waiting for the click the browser asked for; dropped after a short wait. */
+  const readySaveRef = useRef<{
+    readonly document: EditorDocument;
+    readonly savedSelections: ReturnType<ReturnType<typeof useEditorStore.getState>['savedSelectionsForDocument']>;
+    readonly stored: Awaited<ReturnType<typeof settleMissingMasks>>;
+    readonly archive: Uint8Array;
+  } | null>(null);
+
+  const liveTabIsDirty = useCallback((tabId: string): boolean => (activeDocumentTabIdRef.current === tabId
+    ? useEditorStore.getState().dirty
+    : documentTabsRef.current.find((tab) => tab.id === tabId)?.dirty) ?? false, [activeDocumentTabIdRef, documentTabsRef]);
+
+  /** No state of this tab, now or through Undo and Redo, counts as saved any more. */
+  const forgetTabSave = useCallback((tabId: string): void => {
+    const history = tabId === activeDocumentTabIdRef.current
+      ? useEditorStore.getState().history
+      : documentTabsRef.current.find((tab) => tab.id === tabId)?.session?.history;
+    if (history) useEditorStore.getState().forgetDocumentSave(history);
+    useDocumentTabsStore.getState().markTabUnsaved(tabId);
+  }, [activeDocumentTabIdRef, documentTabsRef]);
+
+  /** Nothing threatens these tabs' files any more, so a saved or closed tab needs no recovery copy. */
+  const dropHeldCopies = useCallback((tabIds: readonly string[]): void => {
+    for (const tabId of tabIds) {
+      releaseRecoveryCopy(tabId);
+      const unneeded = () => !liveTabIsDirty(tabId) || tabStillShowsItsSave(tabId)();
+      if (unneeded()) void cleanupRecoveryCheckpoint(tabId, null, unneeded);
+    }
+  }, [liveTabIsDirty, tabStillShowsItsSave]);
+
+  /**
+   * Several tabs may hold the same file: chosen again in the Save dialog, opened twice, or dropped twice.
+   * Compares the target with every open tab's file, and returns what to do once the target's old contents are
+   * gone: each tab of the file loses it, becomes unsaved and keeps a recovery copy, so it can neither
+   * overwrite this save nor close in silence. The saving tab is included only when asked.
+   */
+  const findFileOwners = useCallback(async (savingTabId: string, target: FileSystemFileHandle) => {
+    const compared = new Map<FileSystemFileHandle, boolean | 'unknown'>();
+    await Promise.all([...documentFileHandlesRef.current.values()].map(async (handle) => {
+      try { compared.set(handle, handle === target || await handle.isSameEntry(target)); }
+      catch { compared.set(handle, 'unknown'); }
+    }));
+    return (fileName: string, includeSaving: boolean): readonly string[] => {
+      const released: string[] = [];
+      for (const [tabId, handle] of [...documentFileHandlesRef.current]) {
+        // A file bound since the comparison is unknown too, and unknown counts as the same file.
+        const same = compared.get(handle) ?? 'unknown';
+        if (same === false || (tabId === savingTabId && !includeSaving)) continue;
+        const tab = documentTabsRef.current.find((candidate) => candidate.id === tabId);
+        const document = liveTabDocument(tabId).document;
+        documentFileHandlesRef.current.delete(tabId);
+        documentFileHandleDocumentsRef.current.delete(tabId);
+        holdRecoveryCopy(tabId);
+        // Its recovery copy was dropped when it was saved; let the next one be written.
+        if (document) {
+          noteRecoverySavepoint(tabId, document, { stillSaved: () => false });
+          recordSavedRevertFile(document.id, null);
+        }
+        forgetTabSave(tabId);
+        released.push(tabId);
+        // The saving tab's own outcome is told by the save itself.
+        if (tab && tabId !== savingTabId) showToast(projectSaveReplacedNotice(tab.title, fileName, same === true), 'info');
+      }
+      if (released.length > 0) {
+        const copied = flushRecoveryCheckpoint();
+        void (async () => {
+          // A tab change that was running may have put the older, saved state back.
+          await waitForDocumentIdle(() => tabOperationBusyRef.current);
+          released.filter(recoveryCopyIsHeld).forEach(forgetTabSave);
+          if (!(await copied).ok && released.some(recoveryCopyIsHeld)) await flushRecoveryCheckpoint();
+        })();
+      }
+      return released;
+    };
+  }, [documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, forgetTabSave, liveTabDocument, showToast, tabOperationBusyRef]);
+
   const saveProject = useCallback(async (
     requestedFileName?: string,
     expected?: { readonly tabId: string; readonly document: EditorDocument; readonly handle: FileSystemFileHandle },
@@ -3173,11 +3316,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     let delivery: ProjectSaveOutcome['delivery'] | null = null;
     let archiveByteSize: number | undefined;
     let editorComplete = false;
+    let pickedHandle = null as FileSystemFileHandle | null;
+    let releaseOtherOwners = null as Awaited<ReturnType<typeof findFileOwners>> | null;
+    let releasedOnPick: readonly string[] = [];
     let refusalReason: string | undefined;
     /**
      * Ordinary save refusals leave by this door. The toast is for the canvas;
      * `onRefusal` is for a modal surface sitting above the toast stack (the
-     * dialog overlay is z-50 and the toasts are z-30), so a caller that owns a
+     * dialog overlay is z-dialog and the toasts are z-notice), so a caller that owns a
      * dialog can show the reason this code already computed instead of a
      * generic "not saved" that is sometimes simply untrue.
      */
@@ -3229,6 +3375,13 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         // witnessed successor before the savepoint is published.
         syncLiveDocumentTab(savingTabId);
       }
+      if (!writableHandle) {
+        // The same lag without a file: the savepoint would be refused after the bytes had landed.
+        const projected = documentTabsRef.current.find((tab) => tab.id === savingTabId)?.session?.document;
+        if (projected && projected !== initialDocument && documentsSharePublishedLineage(projected, initialDocument)) {
+          syncLiveDocumentTab(savingTabId);
+        }
+      }
       // Covers pointer/resource mutations as well as document transitions. Set
       // it before the permission await so pointerup cannot commit mid-save.
       if (tabOperationBusyRef.current) return refuse('Wait for the current document action to finish before saving.');
@@ -3274,12 +3427,16 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           && state.savedSelectionsForDocument(currentDocument.id) === savingSavedSelections;
       };
       saveStage = 'archive';
+      const ready = readySaveRef.current;
+      readySaveRef.current = null;
+      const reused = !writableHandle && ready?.document === currentDocument && ready.savedSelections === savingSavedSelections ? ready : null;
       const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
-      const stored = await settleMissingMasks({ document: currentDocument, tabId: savingTabId, masks: compositor, isCurrent: exactSaveSource });
+      const stored = reused?.stored
+        ?? await settleMissingMasks({ document: currentDocument, tabId: savingTabId, masks: compositor, isCurrent: exactSaveSource });
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
       if (!exactSaveSource()) return refuse('The document changed before the save could start, so nothing was written. Review it and save again.');
-      const archive = await createGimpshopArchive({
+      const archive = reused?.archive ?? await createGimpshopArchive({
         document: stored.document,
         viewport: savingSession.viewport,
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
@@ -3290,24 +3447,91 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
       if (!exactSaveSource()) return refuse('The document changed before the save could start, so nothing was written. Review it and save again.');
-      const fileName = requestedFileName
+      let fileName = requestedFileName
         ? normalizeProjectFileName(requestedFileName)
         : savingSession.savedProjectName ?? projectDownloadName(currentDocument);
-      const destination = writableHandle ? 'on-disk' as const : 'downloaded' as const;
+      if (!writableHandle && supportsSaveFilePicker()) {
+        // Ask only once the bytes exist: the browser empties an existing file
+        // as soon as it is chosen, so a failed archive must come first.
+        // The dialog can stay open for minutes. The bytes are final, so let go
+        // of the document: an Ask or enlarge result that finishes meanwhile
+        // must land, not be refused. Identity is checked again before publishing.
+        useEditorStore.getState().releaseDocumentTransition(transitionToken);
+        transitionToken = null;
+        releaseTabBusy();
+        editFenceHeld = false;
+        // Any of these files may be the one chosen, and emptied. Copy their documents while the person decides.
+        const copiedAhead = [...documentFileHandlesRef.current.keys()].filter((tabId) => !recoveryCopyIsHeld(tabId));
+        copiedAhead.forEach(holdRecoveryCopy);
+        try {
+          const picking = pickSaveFile(fileName, SAVE_PROJECT_ACCEPT_TYPES);
+          if (copiedAhead.length > 0) void flushRecoveryCheckpoint();
+          pickedHandle = await picking;
+          if (pickedHandle) {
+            // The browser has emptied the chosen file already: whatever used it is saved nowhere until a write lands.
+            releaseOtherOwners = await findFileOwners(savingTabId, pickedHandle);
+            releasedOnPick = releaseOtherOwners(pickedHandle.name, true);
+          }
+          // Dismissing the dialog is a choice, not a failure: no reason, no toast.
+          if (!pickedHandle) return false;
+          fileName = pickedHandle.name || fileName;
+        } catch (error) {
+          // A slow archive can outlive the click that asked for it. Keep it, so
+          // the next Save opens the dialog at once. If even that fresh click is
+          // refused, or the dialog cannot open at all, the download still works.
+          if (!reused && isFsAccessGestureRefusal(error)) {
+            const kept = { document: currentDocument, savedSelections: savingSavedSelections, stored, archive };
+            readySaveRef.current = kept;
+            setTimeout(() => { if (readySaveRef.current === kept) readySaveRef.current = null; }, READY_SAVE_KEEP_MS);
+            return refuse(projectSaveReadyReason(fileName));
+          }
+        } finally {
+          dropHeldCopies(copiedAhead.filter((tabId) => !releasedOnPick.includes(tabId)));
+        }
+      }
+      if (pickedHandle && !/\.gimpshop$/i.test(pickedHandle.name)) return refuse(projectSaveNameReason(pickedHandle.name, liveTabIsDirty(savingTabId)), 'error');
+      const targetHandle = writableHandle ?? pickedHandle;
+      const destination = targetHandle ? 'on-disk' as const : 'downloaded' as const;
+      // A project photo's file is a separate copy: its edits still belong to
+      // the project, so the tab, its recovery copy and Save stay as they were.
+      const separateCopy = pickedHandle !== null
+        && (getProjectDocumentLink(currentDocument.id) !== undefined || detachedProjectPhotos.has(currentDocument.id));
+      const savepoint = separateCopy ? 'downloaded' as const : destination;
 
-      if (writableHandle) {
-        if (documentFileHandlesRef.current.get(savingTabId) !== writableHandle
-          || documentFileHandleDocumentsRef.current.get(savingTabId) !== currentDocument) {
+      if (targetHandle) {
+        if (writableHandle && (documentFileHandlesRef.current.get(savingTabId) !== writableHandle
+          || documentFileHandleDocumentsRef.current.get(savingTabId) !== currentDocument)) {
           return refuse('The opened file changed before the save could start, so nothing was written. Save again, or use Save Project As…');
         }
+        releaseOtherOwners ??= await findFileOwners(savingTabId, targetHandle);
         saveStage = 'create-writable';
-        await writeFileHandle(writableHandle, archive);
-        // The file the tab was opened from no longer holds those bytes: Revert goes back to these, or to nothing.
-        let written: File | null = null;
-        try { written = await writableHandle.getFile(); } catch { /* The save itself landed; only Revert loses its source. */ }
-        recordSavedRevertFile(currentDocument.id, written?.size === archive.byteLength ? { kind: 'project', file: written } : null);
+        await writeFileHandle(targetHandle, archive);
         deliveredFileName = fileName;
         delivery = 'on-disk';
+        saveStage = 'publish';
+        // Opened files are only replaced now; for a chosen one this catches a tab that took the file since.
+        if (recoveryCopyIsHeld(savingTabId)) dropHeldCopies([savingTabId]);
+        releaseOtherOwners(fileName, false);
+        if (!separateCopy) {
+          // The file the tab was opened from no longer holds those bytes: Revert goes back to these, or to nothing.
+          let written: File | null = null;
+          try { written = await targetHandle.getFile(); } catch { /* The save itself landed; only Revert loses its source. */ }
+          recordSavedRevertFile(currentDocument.id, written?.size === archive.byteLength ? { kind: 'project', file: written } : null);
+        }
+        if (pickedHandle) {
+          // Nothing was fenced during the dialog, so a tab change or an Ask variant may be running.
+          // The bytes are in the file whatever happens next, so a wait that runs out is not a failed save.
+          if (!await waitForDocumentIdle(() => tabOperationBusyRef.current)) return refuse(projectSaveTabChangedReason(fileName, destination));
+          const live = liveTabDocument(savingTabId).document;
+          if (!separateCopy && live && live !== currentDocument && documentsSharePublishedLineage(currentDocument, live)) {
+            // The file holds the version from before the change; the tab keeps it and stays unsaved.
+            documentFileHandlesRef.current.set(savingTabId, pickedHandle);
+            documentFileHandleDocumentsRef.current.set(savingTabId, currentDocument);
+            // Undo may still reach the point saved to an earlier file; this one holds something else.
+            forgetTabSave(savingTabId);
+            syncLiveDocumentTab(savingTabId);
+          }
+        }
       } else {
         const blob = new Blob([uint8ArrayToArrayBuffer(archive)], { type: 'application/x-gimpshop' });
         deliveredFileName = fileName;
@@ -3323,6 +3547,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (!writableHandle) {
         const recentCaptureToken = Object.freeze({});
         recentCaptureStatesRef.current.set(recentCaptureToken, 'pending');
+        if (pickedHandle) pendingHandlesRef?.current.set(recentCaptureToken, { handle: pickedHandle });
         admitRecentCapture(
           { active: activeRecentCaptureTokensRef.current, latest: latestRecentCaptureTokensRef.current, predecessors: recentCapturePredecessorsRef.current },
           recentAssetId(fileName, 'project'),
@@ -3333,7 +3558,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // The write is complete. Release the mutation fence immediately before
       // the synchronous identity/savepoint publication below; no event can
       // interleave those statements.
-      useEditorStore.getState().releaseDocumentTransition(transitionToken);
+      if (transitionToken) useEditorStore.getState().releaseDocumentTransition(transitionToken);
       transitionToken = null;
       const activeNow = activeDocumentTabIdRef.current === savingTabId;
       const latestSession = activeNow
@@ -3344,8 +3569,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const savedWhole = stored.unreadable.length === 0;
 
       if (savedExactDocument) {
-        const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName, destination, savedWhole);
-        if (savedTab && requestedSaveAs) {
+        const savedTab = useDocumentTabsStore.getState().markSavedDocument(savingTabId, currentDocument, fileName, savepoint, savedWhole);
+        if (savedTab && pickedHandle && !separateCopy) {
+          // Later saves update the chosen file in place.
+          documentFileHandlesRef.current.set(savingTabId, pickedHandle);
+          documentFileHandleDocumentsRef.current.set(savingTabId, currentDocument);
+        } else if (savedTab && requestedSaveAs && !separateCopy) {
           documentFileHandlesRef.current.delete(savingTabId);
           documentFileHandleDocumentsRef.current.delete(savingTabId);
         }
@@ -3353,7 +3582,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           // These final identity checks and publications deliberately remain
           // synchronous: a same-id/revision branch must not inherit A's save.
           if (exactSaveSource()) {
-            markDocumentSaved(fileName, destination, { document: currentDocument, savedSelections: savingSavedSelections, complete: savedWhole });
+            markDocumentSaved(fileName, savepoint, { document: currentDocument, savedSelections: savingSavedSelections, complete: savedWhole });
             if (!exactSaveSource()) return refuse(projectSaveTabChangedReason(fileName, destination));
             syncLiveDocumentTab(savingTabId);
           }
@@ -3361,7 +3590,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
         if (savedTab && exactSaveSource()) {
           // A browser download cannot confirm disk delivery, so only confirmed on-disk saves count as a recovery savepoint.
-          if (destination === 'on-disk') {
+          if (savepoint === 'on-disk') {
             noteRecoverySavepoint(savingTabId, currentDocument, { savedSelections: savingSavedSelections, stillSaved: () => savedWhole });
             // Only while the tab still shows the saved document: a checkpoint of later edits stays.
             if (savedWhole) void clearRecoveryCheckpointAfterCompletedAction<RecoveryCheckpointWitness>(savingTabId,
@@ -3390,6 +3619,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     } catch (error) {
       cleanupFailureReported = true;
       if (error instanceof FileHandleWriteError) saveStage = error.stage;
+      // The bytes landed before this error, so the save must not read as failed.
+      if (pickedHandle && delivery === 'on-disk') return refuse(projectSaveTabChangedReason(deliveredFileName ?? pickedHandle.name, 'on-disk'));
+      if (pickedHandle) return refuse(projectSaveChosenFileFailedReason(pickedHandle.name, saveStage, liveTabIsDirty(savingTabId)), 'error');
       const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
       const recovery = saveStage === 'admission' || saveStage === 'prepare'
         ? IO_COPY.prepareSave
@@ -3460,7 +3692,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // eslint-disable-next-line no-unsafe-finally -- the try's catch turns every save failure into `return false` before this runs, so this can only ever downgrade a result to false (never report a failed save as saved); a stuck transition/edit fence must be reported as an unsuccessful save, and the toasts above explain that the bytes did land.
       if (cleanupFailed) return false;
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, latestRecentCaptureTokensRef, markDocumentSaved, normalizeProjectFileName, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabStillShowsItsSave]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, dropHeldCopies, findFileOwners, forgetTabSave, latestRecentCaptureTokensRef, liveTabDocument, liveTabIsDirty, markDocumentSaved, normalizeProjectFileName, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabStillShowsItsSave]);
 
   const leaveEditorForProjectHub = useCallback(async (options?: OpenProjectHubOptions) => {
     const source = useEditorStore.getState();
@@ -3772,6 +4004,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return createOpenFileResult(false);
       };
       try {
+        if (file.size === 0) throw await explainedFailure(file, new Error('The file is empty.'));
+
         // `.gimpshoproj` is a portable PROJECT, not a document — dispatch it FIRST
         // (before `.gimpshop`) so it can never be shadowed by a lax sniff, and route
         // it to a Library import instead of a tab. `mode` is irrelevant here: a
@@ -4249,13 +4483,17 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           return unreadableFiles.map((entry) => ({ name: entry.name, reason: classifyError(entry.error) }));
         })()
         : [];
-      const preSkipped = [...unreadablePreSkipped, ...skippedFolderImages];
+      // The project's import result lists every file left out, so the drop needs no second notice.
+      const refusedPreSkipped = unsupported.length > 0
+        ? await import('@/lib/library/bulkIngestSummary').then((summary) => unsupported.map(({ name }) => ({
+          name,
+          reason: summary.skippedFolderImageReason(name) ?? summary.INGEST_SKIP_REASONS.unsupportedFileType,
+        })))
+        : [];
+      const preSkipped = [...unreadablePreSkipped, ...skippedFolderImages, ...refusedPreSkipped];
       const library = useLibraryStore.getState();
       library.selectHubProject(null);
       library.setHubSection('projects');
-      if (unsupported.length > 0) {
-        showToast(openBatchFailureMessage(unsupported), 'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY);
-      }
       requestDropProject({
         files: photos,
         handles: photoHandles,
@@ -4611,7 +4849,8 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       }
     };
     assertOwner();
-    const nextSource = await (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize);
+    await refuseCameraRaw(file);
+    const nextSource = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).probePlacedImageSourceSize(file, compositor.caps.maxTextureSize));
     assertOwner();
     const provenance = await createRasterSourceProvenance(file, 'place');
     assertOwner();
@@ -4646,7 +4885,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       || newArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
       throw new FileOpenRefusal(REPLACE_CONTENTS_COPY.tooLarge);
     }
-    const opened = await (await import('@/lib/image/open')).openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place');
+    const opened = await decodeOrExplain(file, async () => (await import('@/lib/image/open')).openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place'));
     let beforeSnapshot: LayerResourceSnapshot | null = null;
     let afterSnapshot: LayerResourceSnapshot | null = null;
     try {

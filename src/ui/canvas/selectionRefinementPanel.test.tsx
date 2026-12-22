@@ -30,7 +30,7 @@ function renderPanel(kind: RefinementKind, radius: number, extra: Partial<Select
 }
 
 describe('Refine Selection panel', () => {
-  it('a radius above the glyph span steps from its real value, never from the span', () => {
+  it('a radius above the slider span steps from its real value, never from the span', () => {
     const workflow = renderPanel('grow', 200);
     const slider = screen.getByRole('slider', { name: COPY.radius });
     expect(slider.getAttribute('aria-valuenow')).toBe('200');
@@ -40,15 +40,13 @@ describe('Refine Selection panel', () => {
     fireEvent.keyDown(slider, { key: 'ArrowDown' });
     expect(workflow.change).toHaveBeenLastCalledWith(expect.anything(), 'grow', 199);
   });
-  it('draws the radius as a blur glyph that keeps its slider name, range and keyboard step', () => {
+  it('draws the radius on the shared slider, with the whole legal range behind the useful span', () => {
     const workflow = renderPanel('grow', 8);
     const slider = screen.getByRole('slider', { name: COPY.radius });
-    expect(slider.closest('[data-radius-glyph="blur"]')).not.toBeNull();
-    expect([slider.getAttribute('aria-valuemin'), slider.getAttribute('aria-valuemax'), slider.getAttribute('aria-valuenow')]).toEqual(['0', '50', '8']);
+    expect(globalThis.document.querySelector('[data-slider-track]')).not.toBeNull();
+    expect([slider.getAttribute('aria-valuemin'), slider.getAttribute('aria-valuemax'), slider.getAttribute('aria-valuenow')]).toEqual(['0', '1024', '8']);
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
     expect(workflow.change).toHaveBeenLastCalledWith(expect.anything(), 'grow', 9);
-    fireEvent.keyDown(slider, { key: 'Escape' });
-    expect(workflow.change).toHaveBeenLastCalledWith(expect.anything(), 'grow', 8);
   });
   for (const kind of ['grow', 'shrink', 'feather', 'border', 'smooth'] as const) {
     it(`${kind} at 0 px turns Apply off with a visible reason and never applies`, () => {
@@ -135,7 +133,7 @@ describe('Refine Selection panel', () => {
 
 describe('Refine Selection visit', () => {
   it('opens with the Radius field focused and Escape there closes the visit', async () => {
-    vi.stubGlobal('ResizeObserver', class { observe() {} disconnect() {} });
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
     const view = panelView('feather', 8);
     const workflow = panelWorkflow(view);
     render(<div id="canvas-workspace"><SelectionRefinementMount workflow={workflow} /></div>);

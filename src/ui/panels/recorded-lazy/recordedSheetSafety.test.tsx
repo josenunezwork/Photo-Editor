@@ -45,6 +45,13 @@ it('sheet safety: Escape with recorded steps asks first and keeps the steps; Dis
   fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
   await waitFor(() => expect(screen.getByText(RECORDED_SHEET_COPY.discardQuestion)).toBeTruthy());
   expect(closed).toBe(0);
+  // The question holds focus on its safe answer, and a second Escape gives that answer.
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: RECORDED_SHEET_COPY.keepEditing }));
+  fireEvent.keyDown(document.activeElement!, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByText(RECORDED_SHEET_COPY.discardQuestion)).toBeNull());
+  expect(closed).toBe(0);
+  fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+  await waitFor(() => expect(screen.getByText(RECORDED_SHEET_COPY.discardQuestion)).toBeTruthy());
   fireEvent.click(screen.getByRole('button', { name: RECORDED_SHEET_COPY.keepEditing }));
   expect(screen.queryByText(RECORDED_SHEET_COPY.discardQuestion)).toBeNull();
   expect(closed).toBe(0);

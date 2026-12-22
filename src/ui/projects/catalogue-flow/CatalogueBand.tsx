@@ -134,7 +134,7 @@ function ExportFilesButton({ files }: Readonly<{ files: CatalogueExportFiles }>)
 /** Stages whose line names the last export, where "Show Files" sits beside it. */
 const LAST_EXPORT_STAGES: ReadonlySet<CatalogueStage['stage']> = new Set(['delivered', 'changed-since-export']);
 
-/** One small status dot per Details row; the waiting row carries its own dot. */
+/** One small status dot per Details row; the waiting row carries its own dot. A stopped or failed export's row matches the band's attention glyph. */
 const DETAIL_DOT: Partial<Record<CatalogueDetail, string>> = { import: 'bg-muted', 'export-run': 'bg-success', delivery: 'bg-muted' };
 
 /** Sections whose content the band heads itself; the others bring their own heading. */
@@ -299,7 +299,7 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
           // A failed photo stands a little taller than the rest, so it reads by shape as well as colour.
           return <rect key={index} x={index * (width + gap)} y={isFailed ? 0 : 1} width={width} height={isFailed ? TRACK_HEIGHT : TRACK_HEIGHT - 2} rx={3}
             data-segment={state}
-            style={{ fill: state === 'failed' ? 'var(--warn)' : state === 'done' || live ? tone : 'var(--border-control)',
+            style={{ fill: state === 'failed' ? 'var(--warn)' : state === 'done' || live ? tone : 'var(--control-track)',
               opacity: live ? 0.45 : 1, transition: 'fill var(--mo-swap) var(--ease-out)' }}>
             {live && !still ? <animate attributeName="opacity" values="0.3;0.9;0.3" dur={`${String(MOTION_MS.tempo / 2)}ms`} repeatCount="indefinite" /> : null}
           </rect>;
@@ -312,7 +312,7 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
             </mask>
           </defs>
           <g mask={`url(#${mask})`}>
-            <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} style={{ fill: 'var(--border-control)' }} />
+            <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} style={{ fill: 'var(--control-track)' }} />
             {/* Full width, slid left by what remains, as `ProgressFill` is; the frame clips it. */}
             <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} data-segment="fill"
               style={{ transform: `translateX(${String((done / total - 1) * TRACK_WIDTH)}px)`, fill: tone, transition: 'transform var(--motion-base) var(--ease-out)' }} />
@@ -750,10 +750,10 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
           <Popover.Portal>
             <Popover.Content align="end" sideOffset={4} collisionPadding={12}
               aria-label={COPY.detailsLabel}
-              className="z-50 max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(460px,calc(100vw-24px))] origin-[var(--radix-popover-content-transform-origin)] overflow-auto rounded-floating border border-hairline bg-elevated py-1 text-[12px] text-primary floating-material shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+              className="z-dialog max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(460px,calc(100vw-24px))] origin-[var(--radix-popover-content-transform-origin)] overflow-auto rounded-floating border border-hairline bg-elevated py-1 text-[12px] text-primary floating-material shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
               data-catalogue-band-details-panel="true">
               {sections.map(key => <div key={key} className="flex items-start gap-2 px-3 py-2" data-catalogue-band-detail={key}>
-                {DETAIL_DOT[key] ? <span aria-hidden="true" className={`mt-1.5 size-2 shrink-0 rounded-full ${DETAIL_DOT[key]}`} /> : null}
+                {DETAIL_DOT[key] ? <span aria-hidden="true" className={`mt-1.5 size-2 shrink-0 rounded-full ${key === 'export-run' && model.stage === 'export-problem' ? 'bg-warn' : DETAIL_DOT[key]}`} /> : null}
                 <div className="min-w-0 flex-1" data-detail-body>
                   {DETAIL_HEADING[key] ? <h3 className={DETAIL_HEADING_CLASS}>{DETAIL_HEADING[key]}</h3> : null}
                   {details[key]}

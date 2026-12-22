@@ -12,3 +12,10 @@ it('names steps saved from History the way the editor names them', () => {
 it('leaves every other step in its existing words', () => {
   expect(recordedStepLabel({ type: 'fit-to-window' })).toBe('Fit document to window');
 });
+
+it('names a look, a layer style and a text by what the person sees, not by its id', () => {
+  expect(recordedStepLabel({ type: 'apply-look-preset', presetId: 'teal-orange' })).toBe('Look: Teal & Orange');
+  expect(recordedStepLabel({ type: 'apply-look-preset', presetId: 'gone' })).toBe('Look: gone');
+  expect(recordedStepLabel({ type: 'apply-layer-style-preset', presetId: 'sticker' })).toBe('Layer style: Sticker');
+  expect(recordedStepLabel({ type: 'add-text-layer', text: { content: 'New Arrival' } })).toBe('Text: New Arrival');
+});

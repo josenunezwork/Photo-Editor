@@ -65,7 +65,7 @@ export function HubDropOverlay({ enabled }: { enabled: boolean }) {
   }, [enabled]);
   if (held === null) return null;
   return (
-    <div className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_70%,transparent)] p-6 motion-safe:animate-fade-in"
+    <div className="pointer-events-none fixed inset-0 z-dialog grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_70%,transparent)] p-6 motion-safe:animate-fade-in"
       data-hub-drop-overlay="true" role="status">
       <div className="pointer-events-none absolute inset-3 rounded-panel border-2 border-dashed border-accent" aria-hidden="true" />
       <div className="flex max-w-[420px] flex-col items-center rounded-panel bg-panel-raised px-8 py-6 text-center shadow-floating">

@@ -4,7 +4,7 @@ import { Dialog, Tooltip } from '@/ui/primitives';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
-import { TriangleAlert } from 'lucide-react';
+import { ChevronRight, TriangleAlert } from 'lucide-react';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { ProjectUndoButton } from './ProjectUndoButton';
@@ -52,6 +52,16 @@ function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[
       <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={page + 1 === pages} onClick={() => setNavigation({ items, page: page + 1 })} type="button">{COPY.next}</button>
     </div> : null}
   </>;
+}
+
+/** The photo list behind a one-line result, on its own row: beside the sentence, the status band's Details is too narrow for it. */
+function ResultDetails({ summary, children }: { summary: string; children: ReactNode }) {
+  return <details className="group min-w-0 basis-full">
+    <summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded text-[11px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [&::-webkit-details-marker]:hidden">
+      <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted transition-transform duration-[var(--motion-fast)] ease-pro group-open:rotate-90" />{summary}
+    </summary>
+    <div className="mt-2">{children}</div>
+  </details>;
 }
 
 export function ProjectDocumentSelectionResults({ result, removal, removing = false, projectName, projectSync, progress, busy, retryAvailable, returnFocusFallback, isCurrentView, onRetry, onDismiss, onConfirm, onClose, onStop,
@@ -153,16 +163,13 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
           </p>
         </div>
         <p className="text-secondary">{exportScope}</p>
-        <details className="min-w-0 flex-1">
-          <summary className="focus-ring cursor-pointer rounded text-secondary hover:text-primary">{PROJECT_BATCH_EXPORT_COPY.details}</summary>
-          <div className="mt-2">
-            <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
-            {exportNotice ? <p className="mt-1 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
-            <TargetPages items={projection.targets} render={renderOutcome} />
-          </div>
-        </details>
         <button className={COMPACT_ACTION_CLASS}
           disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
+        <ResultDetails summary={PROJECT_BATCH_EXPORT_COPY.details}>
+          <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
+          {exportNotice ? <p className="mt-1 text-[11px] leading-5 text-secondary">{exportNotice}</p> : null}
+          <TargetPages items={projection.targets} render={renderOutcome} />
+        </ResultDetails>
       </div>
     </section> : result && compactMark ? <section aria-label={COPY.results} className="mt-1.5 rounded bg-panel px-2.5 py-1.5 text-[12px]">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -176,15 +183,12 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
             {COPY.undoMarks}
           </ProjectUndoButton>
         ) : null}
-        <details className="min-w-0 flex-1">
-          <summary className="focus-ring cursor-pointer rounded text-[11px] text-secondary hover:text-primary">{COPY.resultDetails}</summary>
-          <div className="mt-2">
-            <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
-            <TargetPages items={projection.targets} render={renderOutcome} />
-          </div>
-        </details>
         <button className={COMPACT_ACTION_CLASS}
           disabled={busy} onClick={dismissResults} type="button">{COPY.dismiss}</button>
+        <ResultDetails summary={COPY.resultDetails}>
+          <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>
+          <TargetPages items={projection.targets} render={renderOutcome} />
+        </ResultDetails>
       </div>
     </section> : result ? <section aria-label={COPY.results} className="mt-2 rounded-floating bg-panel p-3">
       <h2 className="focus-ring rounded text-[12px] font-medium text-primary" ref={heading} tabIndex={-1}>{COPY.results}</h2>

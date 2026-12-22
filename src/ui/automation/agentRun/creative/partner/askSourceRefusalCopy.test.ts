@@ -14,6 +14,7 @@ describe('Ask source refusal', () => {
   });
   it('preserves opaque-source and ordinary refusal meanings', () => {
     expect(askSourceRefusalCopy({ reason: 'unsupported', source: 'translucent' })).toBe(ASK_COPY.quickEditsNeedOpaque);
+    expect(askSourceRefusalCopy({ reason: 'unsupported', source: 'nothing-visible' })).toBe(ASK_COPY.nothingVisible);
     expect(askSourceRefusalCopy({ reason: 'busy' })).toBe(ASK_REFUSAL_COPY.busy);
   });
   it('explains draft and photo capacity in plain words without saying "resource limit" or "quick edits"', () => {

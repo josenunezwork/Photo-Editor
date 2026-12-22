@@ -3,6 +3,7 @@ import type { Compositor } from '@/engine/Compositor';
 import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY, type ClipboardCopyScope, type ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
 import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryCopy';
 import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import type { NotificationPolicy } from '@/lib/platform/notifications';
 import { useEditorStore } from '@/state/editorStore';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -32,7 +33,7 @@ export interface CompositeExportPorts {
   readonly hasInlineTextDraft: (documentId: string) => boolean;
   readonly reviewedExportsRef: MutableRefObject<Map<string, ReviewedExportRecord>>;
   readonly rememberRecentFile: (name: string, kind: RecentFileKind) => void;
-  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction) => void;
+  readonly showToast: (message: string, tone?: ToastTone, action?: ToastAction, details?: undefined, policy?: NotificationPolicy) => void;
   readonly compositeSnapshotIdentityMatches: (
     current: EditorDocument | null,
     expectedDocument: EditorDocument,
