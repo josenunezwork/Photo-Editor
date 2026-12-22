@@ -36,7 +36,7 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 
 | Surface | What it gives you |
 | --- | --- |
-| **Select** menu | All, None, Invert, Luminosity, Color Range…, Subject, Background, Replace Background…, Sky…, SAM 3.1 Object… (or Select Object… in Essentials, agentic builds), Refine Edge…, Feather…, Grow…, Shrink…, Border…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
+| **Select** menu | All, None, Invert, Luminosity, Color Range…, Subject, Background, Sky…, Select Object… (agentic builds), Replace Background…, Refine Edge…, Feather…, Grow…, Shrink…, Border…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
 | Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**) |
 | Tool options bar | Combine mode, per-tool shape/mode/threshold/feather controls, and a guide pill summarising the current settings |
 | Status bar | `Selection:` followed by bounds size, the bounding box's share of the canvas, and feather radius |

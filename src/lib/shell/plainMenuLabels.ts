@@ -1,3 +1,4 @@
+import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
 
 /**
@@ -31,6 +32,8 @@ export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
   // The bar button reads "Search Commands"; the checked row is a noun like the rest of the checked rows.
   'Command Palette…': 'Search Commands…',
   'Toggle Quick Mask': 'Quick Mask',
+  // What the row does, not the model that does it.
+  [samSelectionEntryCopy.menu]: 'Select Object…',
   // Layer ▸ Labels and Layer ▸ New Adjustment Layer: the submenu already says what the row is.
   'Label: None': 'None',
   'Label: Red': 'Red',

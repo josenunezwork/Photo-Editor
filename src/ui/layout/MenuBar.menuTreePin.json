@@ -2052,14 +2052,6 @@
             "sideEffect": "reversible-edit"
           },
           {
-            "label": "Replace Background…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.replace-background",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
-          },
-          {
             "label": "Sky…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -2075,6 +2067,17 @@
             "sideEffect": "reversible-edit",
             "opensDialog": true,
             "menuOnly": true
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Replace Background…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.select.replace-background",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
           },
           {
             "label": "-"
@@ -4956,14 +4959,6 @@
             "sideEffect": "reversible-edit"
           },
           {
-            "label": "Replace Background…",
-            "disabled": true,
-            "disabledReason": "Open or create a document first",
-            "commandId": "editor.select.replace-background",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
-          },
-          {
             "label": "Sky…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -4972,10 +4967,22 @@
             "opensDialog": true
           },
           {
-            "label": "SAM 3.1 Object…",
+            "label": "Select Object…",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.select.sam2",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true,
+            "menuOnly": true
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Replace Background…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.select.replace-background",
             "sideEffect": "reversible-edit",
             "opensDialog": true
           },
@@ -7807,14 +7814,6 @@
             "sideEffect": "reversible-edit"
           },
           {
-            "label": "Replace Background…",
-            "disabled": true,
-            "disabledReason": "Select an unlocked pixel layer",
-            "commandId": "editor.select.replace-background",
-            "sideEffect": "reversible-edit",
-            "opensDialog": true
-          },
-          {
             "label": "Sky…",
             "disabled": false,
             "disabledReason": "Open or create a document first",
@@ -7823,10 +7822,22 @@
             "opensDialog": true
           },
           {
-            "label": "SAM 3.1 Object…",
+            "label": "Select Object…",
             "disabled": false,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.select.sam2",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true,
+            "menuOnly": true
+          },
+          {
+            "label": "-"
+          },
+          {
+            "label": "Replace Background…",
+            "disabled": true,
+            "disabledReason": "Select an unlocked pixel layer",
+            "commandId": "editor.select.replace-background",
             "sideEffect": "reversible-edit",
             "opensDialog": true
           },

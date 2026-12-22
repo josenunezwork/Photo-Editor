@@ -53,12 +53,13 @@ vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({ RecentFilesDialog: () => null
 vi.mock('@/ui/dialogs/SelectionAdjustDialog', () => ({ SelectionAdjustDialog: () => null }));
 
 import { MenuBar } from './MenuBar';
+import { commandPaletteDisplayTitle } from '@/lib/command/commandPaletteCopy';
 import { createDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 
 const ESSENTIALS_HIDDEN = [
   'Inspect Pixel Provenance', 'Copy Navigator View Summary', 'Copy Workspace Summary', 'Performance HUD',
-  'Canny Edges…', 'Normal Map…', 'SAM 3.1 Object…', 'Stamp Visible', 'Specialist Tools', 'Export Layered File',
+  'Canny Edges…', 'Normal Map…', 'Stamp Visible', 'Specialist Tools', 'Export Layered File',
   'Samples', 'Try Sample', 'Try Sample: Editable Type', 'Try Sample: Live Stack', 'Try Sample: Text as Code', 'Try Sample: Handoff',
   'Cut Pixels at Scale', 'Copy Composite at Scale', 'Share Details', 'Color Palette',
 ];
@@ -86,8 +87,12 @@ describe('MenuBar workspace jargon', () => {
 
     expect(ESSENTIALS_HIDDEN.filter((label) => essentials.labels.includes(label))).toEqual([]);
     expect(ESSENTIALS_HIDDEN.filter((label) => label !== 'Try Sample: Handoff' && !pro.labels.includes(label))).toEqual([]);
-    expect(essentials.labels).toContain('Select Object…');
-    expect(essentials.rows.find((row) => row.label === 'Select Object…')?.disabledReason ?? '').not.toMatch(/SAM/u);
+    for (const { labels, rows } of [essentials, pro]) {
+      expect(labels).toContain('Select Object…');
+      expect(labels).not.toContain('SAM 3.1 Object…');
+      expect(rows.find((row) => row.label === 'Select Object…')?.disabledReason ?? '').not.toMatch(/SAM/u);
+    }
+    expect(commandPaletteDisplayTitle({ title: 'SAM 3.1 Object' })).toBe('Select Object');
     // The rows leave the menus, not the catalog: saved recipes, Ask and search still reach every command.
     expect(essentials.commands).toEqual(pro.commands);
     expect(essentials.commands).toEqual(expect.arrayContaining(['editor.select.sam2', 'editor.view.toggle-performance-hud', 'editor.layer.stamp-visible', 'editor.image.canny-edges']));

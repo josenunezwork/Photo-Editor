@@ -494,11 +494,6 @@ function plainMenuLabel(label: string): Partial<DropdownItem> | undefined {
   return pro ? { label: pro[1]! + ' ' + pro[2]! + ' in Pro' } : undefined;
 }
 
-/** Essentials only: the model name gives way to what the row does. Pro keeps the model name. */
-const ESSENTIALS_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = {
-  [samSelectionEntryCopy.menu]: { label: 'Select Object…' },
-};
-
 /**
  * Developer readouts, specialist generators and sample tours that the Essentials menus leave out. They move to the
  * menu's palette-only list there (the same list retired rows use), so every command stays registered and searchable,
@@ -535,7 +530,7 @@ function workspaceMenu(menu: WorkspaceMenu, experienceMode: ExperienceMode): Wor
         removed = true;
         continue;
       }
-      const plain = item.children ? undefined : plainMenuLabel(item.label) ?? (essentials ? ESSENTIALS_MENU_LABELS[item.label] : undefined);
+      const plain = item.children ? undefined : plainMenuLabel(item.label);
       if (plain) {
         moved.push(item);
         out.push({ ...item, ...plain, menuOnly: true });
@@ -3918,18 +3913,6 @@ export function MenuBar() {
             onSelect: () => actions?.openLocalSegmentationSelection('background'),
           },
           {
-            commandId: 'editor.select.replace-background',
-            label: BACKGROUND_REPLACEMENT_COPY.menu,
-            sideEffect: 'reversible-edit',
-            opensDialog: true,
-            disabled: !canCutPixels || activeLayer.clipToBelow || (activeLayer.hasMask && !activeLayer.maskEnabled),
-            disabledReason: !hasDocument ? noDocumentReason
-              : !canCutPixels ? BACKGROUND_REPLACEMENT_COPY.needsLayer
-              : activeLayer.clipToBelow ? BACKGROUND_REPLACEMENT_COPY.clipped
-              : activeLayer.hasMask && !activeLayer.maskEnabled ? BACKGROUND_REPLACEMENT_COPY.disabledMask : undefined,
-            onSelect: () => actions?.openBackgroundReplacement(),
-          },
-          {
             commandId: 'editor.select.sky',
             label: 'Sky…',
             sideEffect: 'reversible-edit',
@@ -3948,6 +3931,20 @@ export function MenuBar() {
             disabledReason: noDocumentReason,
             onSelect: () => actions?.openSamSelection(),
           }] : []),
+          // It changes the photo, so it stands apart from the rows that only select.
+          { label: '-' },
+          {
+            commandId: 'editor.select.replace-background',
+            label: BACKGROUND_REPLACEMENT_COPY.menu,
+            sideEffect: 'reversible-edit',
+            opensDialog: true,
+            disabled: !canCutPixels || activeLayer.clipToBelow || (activeLayer.hasMask && !activeLayer.maskEnabled),
+            disabledReason: !hasDocument ? noDocumentReason
+              : !canCutPixels ? BACKGROUND_REPLACEMENT_COPY.needsLayer
+              : activeLayer.clipToBelow ? BACKGROUND_REPLACEMENT_COPY.clipped
+              : activeLayer.hasMask && !activeLayer.maskEnabled ? BACKGROUND_REPLACEMENT_COPY.disabledMask : undefined,
+            onSelect: () => actions?.openBackgroundReplacement(),
+          },
           { label: '-' },
           { label: SELECTION_REFINEMENT_COPY.edgeMenu, commandId: 'editor.select.refine-edge', sideEffect: 'reversible-edit',
             opensDialog: true, managesFocusOnClose: true, disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection,

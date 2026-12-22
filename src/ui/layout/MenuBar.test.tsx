@@ -1478,11 +1478,14 @@ describe('menu information architecture', () => {
     expect(byTitle('Dither (Floyd–Steinberg)')).toEqual(['editor.image.dither-floyd-steinberg']);
   });
 
-  it('offers replacement directly beside subject and background selection', () => {
+  it('keeps Replace Background apart, just under the rows that select a subject, background or sky', () => {
     renderMenusWithDocument();
     const items = capturedMenu('Select');
-    const index = items.findIndex(item => item.commandId === 'editor.select.background');
-    expect(items[index + 1]).toMatchObject({
+    const index = items.findIndex(item => item.commandId === 'editor.select.replace-background');
+    expect(items[index - 1]?.label).toBe('-');
+    expect(items[index + 1]?.label).toBe('-');
+    expect(items.findIndex(item => item.commandId === 'editor.select.sky')).toBeLessThan(index);
+    expect(items[index]).toMatchObject({
       commandId: 'editor.select.replace-background',
       disabled: false,
       onSelect: expect.any(Function),
