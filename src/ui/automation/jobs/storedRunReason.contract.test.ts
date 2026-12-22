@@ -154,15 +154,34 @@ describe('stored run reasons', () => {
     expect(all.filter((text, index) => all.indexOf(text) !== index)).toEqual([]);
   });
 
-  it('shows anything about cancelling, sending or cost word for word', () => {
-    const guarded = /cancel|\bsen[dt]\b|upload|charge|\bcosts?\b|spend|\bpa(?:y|id)\b/iu;
-    const reworded = IN_PLAIN_WORDS.flatMap(row => row.stored).filter(text => guarded.test(text));
-    expect(reworded).toEqual([]);
-    for (const text of AS_STORED.filter(entry => guarded.test(entry))) {
+  it('shows anything about sending or cost word for word', () => {
+    const guarded = /\bsen[dt]\b|upload|charge|\bcosts?\b|spend|\bpa(?:y|id)\b/iu;
+    expect(IN_PLAIN_WORDS.flatMap(row => row.stored).filter(text => guarded.test(text))).toEqual([]);
+    for (const text of AS_STORED) {
       const stored = text.replaceAll('*', 'x');
       for (const subject of ['photo', 'uncertain-photo', 'run', 'note'] as const) expect(storedRunReason(stored, subject)).toEqual({ known: true, stored, text: stored });
     }
-    expect(AS_STORED.filter(entry => guarded.test(entry)).length).toBeGreaterThan(20);
+  });
+
+  it('does not call a run nearly finished when it may have been failing or pausing', () => {
+    expect(storedRunReason('Cancelled before automation completion was committed.', 'note').text).toBe('This run was canceled.');
+  });
+
+  it('says a canceled run was canceled, and never that its photos were left alone', () => {
+    const rows = IN_PLAIN_WORDS.filter(row => row.stored.some(text => /cancel/iu.test(text)));
+    expect(rows.flatMap(row => row.stored)).toHaveLength(26);
+    expect(AS_STORED.filter(text => /cancel/iu.test(text))).toEqual([]);
+    for (const text of rows.flatMap(row => row.stored)) {
+      const stored = text.replaceAll('*', 'x');
+      for (const subject of ['photo', 'uncertain-photo', 'run', 'note'] as const) {
+        const shown = storedRunReason(stored, subject);
+        expect(shown).toMatchObject({ known: true, stored });
+        expect(shown.text).toMatch(/\bcancel(?:ed|ing)\b/iu);
+        expect(shown.text).not.toMatch(/cancell|not changed|No photos were changed|Run it again/iu);
+      }
+      expect(storedRunReason(stored, 'run').text).toContain('Some photos may already be done.');
+      expect(storedRunReason(stored, 'photo').text).toContain('This photo may or may not be finished.');
+    }
   });
 
   it('writes the plain words without internal ones', () => {
@@ -227,7 +246,7 @@ describe('storedRunReason', () => {
   });
 
   it('keeps the cancel sentence ahead of the general one it would also match', () => {
-    expect(storedRunReason('The automation job could not cancel the batch.', 'run').text).toBe('The automation job could not cancel the batch.');
+    expect(storedRunReason('The automation job could not cancel the batch.', 'run').text).toBe('Canceling this run could not be saved on this device. Some photos may already be done. Open the project to check.');
     expect(storedRunReason('The automation job could not finish a target.', 'run').text).toContain('could not save its progress');
   });
 

@@ -1,5 +1,5 @@
 /**
- * Lazy HEIC/HEIF and camera RAW (DNG) decoder, formats Chromium cannot open itself. Imported only on demand, so it never
+ * Lazy HEIC/HEIF and camera RAW (DNG, NEF, ARW) decoder, formats Chromium cannot open itself. Imported only on demand, so it never
  * reaches the entry bundle. On the page the decode runs in the decode worker, which loads this file
  * (`decodeForeignImageForOpen`); the other functions decode in place where there is no worker.
  *
@@ -20,13 +20,14 @@
  * the browser's PNG decoder converts it to sRGB as before. Callers that explicitly ask for a PNG file or
  * exceed `maxTextureSize` also use the stand-in PNG route.
  *
- * A DNG goes to `rawImageDecode.ts` (its own on-demand WebAssembly, refused over the same pixel
+ * A camera RAW goes to `rawImageDecode.ts` (its own on-demand WebAssembly, refused over the same pixel
  * limit from its header) and comes back upright in sRGB with no profile, so it takes the HEIC
  * route below unchanged: the same lossless PNG, pixel and surface replies, size limits and provenance.
  *
  * Everything libheif allocates (the image handle, the decoded image and the context, which holds a
  * copy of the whole file) is released before returning. A failure is a `ForeignImageDecodeError`, except that a
  * decoder that could not be downloaded is a `HeicDecoderUnavailableError`: the photo is fine, so a retry can work.
+ * A RAW failure stays the `RawImageDecodeError` it is, whose `name` and `code` the open path words its notice from.
  */
 import { embedPngIccProfile } from '@/lib/export/metadata';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -179,7 +180,7 @@ export async function decodeForeignImageToPngFile(file: File, format: ForeignIma
   return heicPngFile(await decodeForeignBytes(new Uint8Array(await file.arrayBuffer()), format), file);
 }
 
-/** A DNG through the RAW decoder, anything else through libheif. Both fail only as `ForeignImageDecodeError`. */
+/** A camera RAW through the RAW decoder, anything else through libheif. */
 async function decodeForeignFile(file: File): Promise<DecodedHeic> {
   const format = await sniffForeignImageFile(file);
   return decodeForeignBytes(new Uint8Array(await file.arrayBuffer()), format ?? 'heic');
@@ -188,12 +189,9 @@ async function decodeForeignFile(file: File): Promise<DecodedHeic> {
 async function decodeForeignBytes(bytes: Uint8Array, format: ForeignImageFormat): Promise<DecodedHeic> {
   if (format !== 'raw') return decodeHeic(bytes);
   const { decodeRawImage } = await import('./rawImageDecode');
-  try {
-    // Developed to sRGB by the decoder, so there is no profile to carry.
-    return { ...await decodeRawImage(bytes, { maxPixels: MAX_FOREIGN_PIXELS }), iccProfile: null };
-  } catch (error) {
-    throw new ForeignImageDecodeError(error instanceof Error ? error.message : 'This camera RAW file could not be decoded.', { cause: error });
-  }
+  // Developed to sRGB by the decoder, so there is no profile to carry. RCD costs up to 0.4 s more than bilinear on a
+  // 16 MP file and removes its zipper edges.
+  return { ...await decodeRawImage(bytes, { maxPixels: MAX_FOREIGN_PIXELS, demosaic: 'rcd' }), iccProfile: null };
 }
 
 /** Converts profiled RGBA8 pixels to sRGB in place via lazy `icc_transform.wasm`; false leaves `data` untouched (a mid-raster failure re-decodes `image` so it is original again). */

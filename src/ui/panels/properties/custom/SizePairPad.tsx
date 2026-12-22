@@ -5,8 +5,8 @@ import { Link2, Unlink2 } from 'lucide-react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { TooltipIconButton } from '@/ui/primitives';
 
-import { EffectNumberInput, formatNumber } from '@/ui/panels/properties/ParameterSliderControls';
-import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { EffectNumberInput, EffectParameterLabel, formatNumber, withUnit } from '@/ui/panels/properties/ParameterSliderControls';
+import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 
 export interface SizePair { x: number; y: number }
 
@@ -25,6 +25,8 @@ export interface SizePairPadProps {
   yLabel?: string;
   /** Unit shown after the figures and spoken with them. */
   suffix?: string;
+  /** The pair is a share: the figures read and type as percentages, the gesture still writes the stored value. */
+  percent?: boolean;
   /** Keep the x:y ratio while dragging or stepping. Controlled with `onLockedChange`, else local. */
   locked?: boolean;
   onLockedChange?: (locked: boolean) => void;
@@ -75,7 +77,7 @@ interface KeyHold { gesture: EffectGesture<SizePair>; start: SizePair; keys: Set
  * A linked X/Y size: drag the corner of the ellipse (half-axes are the two values), or step each axis from the
  * keyboard. The lock keeps the ratio it had when the drag began, read once so rounding cannot walk it.
  */
-export function SizePairPad({ label, value, min, max, step, defaultValue, onChange, createGesture, xLabel = 'X', yLabel = 'Y', suffix, locked, onLockedChange }: SizePairPadProps) {
+export function SizePairPad({ label, value, min, max, step, defaultValue, onChange, createGesture, xLabel = 'X', yLabel = 'Y', suffix, percent = false, locked, onLockedChange }: SizePairPadProps) {
   const reduced = usePrefersReducedMotion();
   const filterId = 'ellipse-soft-' + useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const [localLocked, setLocalLocked] = useState(false);
@@ -268,8 +270,13 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
   const still = reduced ? { transition: 'none' } : undefined;
   const rx = half(value.x);
   const ry = half(value.y);
-  const text = (v: number) => formatNumber(v, step) + (suffix ? ' ' + suffix : '');
+  const figureScale = percent ? 100 : 1;
+  const unit = percent ? '%' : suffix;
+  const shown = (v: number) => round6(v * figureScale);
+  const text = (v: number) => withUnit(formatNumber(shown(v), shown(step)), unit);
   const dotClass = 'focus-ring absolute left-0 top-0 grid h-6 w-6 place-items-center rounded-full outline-none [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 ' + motion;
+
+  const shownFactory = (axis: 'x' | 'y') => mapEffectGesture(axisFactory(axis), (next: number) => round6(next / figureScale));
 
   const sliderProps = (axis: 'x' | 'y') => {
     const own = axis === 'x' ? value.x : value.y;
@@ -327,12 +334,12 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
         <div className="grid min-w-0 flex-1 gap-1.5 text-[11px] text-muted">
           {(['x', 'y'] as const).map(axis => (
             <div className="flex items-center justify-between gap-2" key={axis}>
-              <span className="min-w-0 truncate">{axis === 'x' ? xLabel : yLabel}</span>
-              <span className="flex shrink-0 items-center gap-0.5">
-                <EffectNumberInput createGesture={axisFactory(axis)} inline label={label + ' ' + (axis === 'x' ? xLabel : yLabel) + ' value'}
-                  max={max} min={min} onSet={setAxis(axis)} step={step} value={axis === 'x' ? value.x : value.y} />
-                {suffix ? <span aria-hidden className="shrink-0 text-muted">{suffix}</span> : null}
-              </span>
+              <EffectParameterLabel accessibleLabel={label + ' ' + (axis === 'x' ? xLabel : yLabel)} createGesture={shownFactory(axis)}
+                defaultValue={shown(defaultValue[axis])} label={axis === 'x' ? xLabel : yLabel}
+                scrub={{ min: shown(min), max: shown(max), step: shown(step) }} value={shown(value[axis])} />
+              <EffectNumberInput createGesture={shownFactory(axis)} flush inline label={label + ' ' + (axis === 'x' ? xLabel : yLabel) + ' value'}
+                max={shown(max)} min={shown(min)} onSet={next => setAxis(axis)(round6(next / figureScale))} step={shown(step)} unit={unit}
+                value={shown(value[axis])} />
             </div>
           ))}
         </div>

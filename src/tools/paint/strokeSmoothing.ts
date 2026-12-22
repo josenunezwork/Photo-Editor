@@ -65,6 +65,35 @@ export function smoothSample(state: StrokeSmoother, raw: BrushSample, smoothing:
   return { x: state.x, y: state.y, pressure: state.pressure };
 }
 
+/** Longest straight piece of a smoothed path, in layer pixels, and the most pieces one pointer event may add. */
+const SMOOTH_STEP_PX = 6;
+const SMOOTH_MAX_STEPS = 24;
+
+/**
+ * The smoothed samples for one pointer event. A fast pointer reports points far apart, and pulling
+ * once per point joins them with straight lines, so a quick circle came out as a polygon. Here the
+ * pull is spread along the pointer's own segment from `previousRaw` to `raw`, which bends the path.
+ * The shares multiply out to one {@link smoothSample} pull, so the lag stays close to that of the
+ * setting. With the pointer at rest, or smoothing 0, the result is exactly that one sample.
+ */
+export function smoothPath(state: StrokeSmoother, previousRaw: BrushSample, raw: BrushSample, smoothing: number): BrushSample[] {
+  const alpha = smoothingAlpha(smoothing);
+  const distance = Math.hypot(raw.x - previousRaw.x, raw.y - previousRaw.y);
+  const steps = alpha >= 1 ? 1 : Math.min(SMOOTH_MAX_STEPS, Math.max(1, Math.ceil(distance / SMOOTH_STEP_PX)));
+  if (steps === 1) return [smoothSample(state, raw, smoothing)];
+
+  const share = 1 - Math.pow(1 - alpha, 1 / steps);
+  const path: BrushSample[] = [];
+  for (let step = 1; step <= steps; step += 1) {
+    const t = step / steps;
+    state.x += (previousRaw.x + (raw.x - previousRaw.x) * t - state.x) * share;
+    state.y += (previousRaw.y + (raw.y - previousRaw.y) * t - state.y) * share;
+    state.pressure += (previousRaw.pressure + (raw.pressure - previousRaw.pressure) * t - state.pressure) * share;
+    path.push({ x: state.x, y: state.y, pressure: state.pressure });
+  }
+  return path;
+}
+
 /**
  * Flush the trailing gap at pointer-up: snap the smoothed cursor exactly onto
  * the final raw sample and return it so the stamped stroke reaches the true

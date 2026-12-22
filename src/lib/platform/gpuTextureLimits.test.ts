@@ -23,7 +23,7 @@ describe('GPU texture preflight', () => {
     });
 
     expect(documentTextureLimitError(document, 8192)).toEqual(
-      expect.stringMatching(/4000 × 9000 px.*8192 px per side.*smaller/i),
+      expect.stringMatching(/4000 × 9000 px.*8,192 px per side.*smaller/i),
     );
     expect(() => assertDocumentFitsTextureLimit(document, 8192)).toThrow(/Large poster/);
   });

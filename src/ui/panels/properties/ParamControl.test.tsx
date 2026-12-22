@@ -233,7 +233,7 @@ describe('property slider native history gestures', () => {
   it('holds an array parameter entry until blur and names the field after its range', () => {
     const control = fixture('color-balance');
     const input = screen.getByRole('spinbutton', { name: control.spec.label + ' Shadows value' });
-    fireEvent.change(input, { target: { value: '0.4' } });
+    fireEvent.change(input, { target: { value: '40' } });
     expect(control.value()).toEqual([0, 0, 0]); expect(historySize()).toBe(0);
     fireEvent.blur(input);
     expect(control.value()).toEqual([0.4, 0, 0]); expect(historySize()).toBe(1);

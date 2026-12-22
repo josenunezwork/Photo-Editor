@@ -1,14 +1,17 @@
-import { useEffect, useRef, useState, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type PointerEvent, type ReactNode } from 'react';
 
+import './colorBalanceTrack.css';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { numberText } from '@/lib/shell/copyFormat';
+import { evaluateNumberExpression } from '@/lib/shell/numberMath';
+import { readsAsPercent } from '@/lib/effect/effectParamLabels';
 import { scrubValue, isScrubGesture } from '@/lib/shell/scrub';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { getOpDefinition, type ParamSpec } from '@/engine/ops/registry';
 import { DraftNumberInput, Slider } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
-import type { EffectGesture, EffectGestureFactory } from './useEffectDraftGesture';
+import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import { ADJUSTMENT_CONTROL_COPY as COPY } from './adjustmentControlCopy';
 
 const SLIDER_STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
@@ -142,7 +145,10 @@ export function EffectDraftSlider({ createGesture, constrain, label, max, min, s
 }
 
 interface ScalarSliderControlProps {
+  bands?: boolean;
   createGesture: EffectGestureFactory<number>;
+  mark?: ReactNode;
+  tint?: string;
   spec: Extract<ParamSpec, { kind: 'slider' | 'angle' }>;
   value: number;
   onSet: (value: number) => void;
@@ -267,8 +273,17 @@ export function sliderOrigin(spec: { min: number; max: number }): number | undef
   return spec.min < 0 && spec.max > 0 ? 0 : undefined;
 }
 
+/** "50%", "1.5 px" and "10+5" all type into a field that already prints the unit. */
+export function readUnitEntry(unit: string | undefined): (text: string, current: number) => number | null {
+  return (text, current) => {
+    const trimmed = text.trim();
+    const bare = unit && trimmed.toLowerCase().endsWith(unit.toLowerCase()) ? trimmed.slice(0, -unit.length) : trimmed;
+    return evaluateNumberExpression(bare, current);
+  };
+}
+
 /** Text entry stays local; crossing the horizontal drag threshold opens one native gesture. */
-export function EffectNumberInput({ createGesture, exact = false, flush = false, inline = false, label, max, min, onClamp, onSet, step, value }: {
+export function EffectNumberInput({ createGesture, exact = false, flush = false, inline = false, label, max, min, onClamp, onSet, step, unit, value }: {
   createGesture: EffectGestureFactory<number>;
   exact?: boolean;
   /** The figure ends where the track under it ends (see `NumberInput` `flush`). */
@@ -282,6 +297,8 @@ export function EffectNumberInput({ createGesture, exact = false, flush = false,
   onClamp?: (typed: number, committed: number) => void;
   onSet: (value: number) => void;
   step: number;
+  /** Printed inside the field after the figure; typing it back is accepted. */
+  unit?: string;
   value: number;
 }) {
   const drag = useRef<{ pointerId: number; x: number; value: number; handle: EffectGesture<number> | null } | null>(null);
@@ -310,7 +327,7 @@ export function EffectNumberInput({ createGesture, exact = false, flush = false,
       if (!finish()) { event.preventDefault(); event.stopPropagation(); }
     }
   }}>
-    <DraftNumberInput aria-label={label} label="" max={max} min={min} step={step} variant={inline ? 'inline' : 'field'} flush={flush}
+    <DraftNumberInput aria-label={label} label="" math readEntry={readUnitEntry(unit)} unit={unit} max={max} min={min} step={step} variant={inline ? 'inline' : 'field'} flush={flush}
       className={scrubbing ? 'cursor-ew-resize select-none' : inline ? 'cursor-ew-resize' : undefined}
       value={exact ? value : Number(value.toFixed(3))} onClamp={onClamp} onCommit={onSet}
       onPointerDown={event => {
@@ -338,32 +355,76 @@ export function EffectNumberInput({ createGesture, exact = false, flush = false,
   </span>;
 }
 
-export function ScalarSliderControl({ createGesture, spec, value, onSet }: ScalarSliderControlProps) {
+/** Shown value = stored value x scale, tidied so 0.29 reads 29 and not 28.999999999999996. */
+const tidy = (value: number): number => Number(value.toFixed(6)) || 0;
+
+/** A length (or a long count) whose default sits near its low end: the track gives that end most of its room. */
+function easesTrack(spec: { min: number; max: number; step: number; defaultValue: unknown }): boolean {
+  const span = spec.max - spec.min;
+  return spec.min >= 0 && spec.max > 1 && span / spec.step >= 60
+    && typeof spec.defaultValue === 'number' && (spec.defaultValue - spec.min) / span < 0.2;
+}
+
+/**
+ * The one row every scalar effect parameter uses: name left, figure and unit right, track below. A share reads as a
+ * percentage while the gesture writes the stored value. `tint` colours the fill with the channel it feeds, `mark` is a
+ * live picture of a size beside its name, and `bands` previews that many tones.
+ */
+export function ScalarSliderControl({ bands = false, createGesture, mark, spec, tint, value, onSet }: ScalarSliderControlProps) {
   // Why a typed figure became the parameter's min or max, until the next typed commit.
   const [clampNotice, setClampNotice] = useState(null as string | null);
-  const defaultValue = typeof spec.defaultValue === 'number' ? spec.defaultValue : undefined;
-  const suffix = spec.suffix?.trim();
+  const percent = readsAsPercent(spec);
+  const scale = percent ? 100 : 1;
+  const unit = percent ? '%' : spec.suffix?.trim() || undefined;
+  const min = tidy(spec.min * scale);
+  const max = tidy(spec.max * scale);
+  const step = tidy(spec.step * scale);
+  const shown = tidy(value * scale);
+  const stored = (next: number) => percent ? tidy(next / scale) : next;
+  const gesture = percent ? mapEffectGesture(createGesture, stored) : createGesture;
+  const defaultValue = typeof spec.defaultValue === 'number' ? tidy(spec.defaultValue * scale) : undefined;
+  const origin = sliderOrigin(spec);
+  const span = sliderUiSpan(spec);
   // One value, on the label row: drag it to scrub, click it to type (Enter commits, Esc reverts). The track below
   // spans the soft range; the field keeps the legal one.
   return (
     <div className="space-y-1">
       <div className="flex items-baseline justify-between gap-2 text-[11px] text-muted">
-        <EffectParameterLabel createGesture={createGesture} defaultValue={defaultValue} label={spec.label}
-          scrub={{ min: spec.min, max: spec.max, step: spec.step }} value={value} />
-        <span className="flex min-w-0 items-baseline gap-0.5">
-          <EffectNumberInput createGesture={createGesture} flush={!suffix} inline label={spec.label + ' value'} max={spec.max} min={spec.min}
-            onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, suffix))}
-            onSet={(next) => { setClampNotice(null); onSet(next); }} step={spec.step} value={value} />
-          {suffix ? <span aria-hidden="true" className="text-muted">{suffix}</span> : null}
+        <span className="flex min-w-0 items-center gap-1.5">
+          <EffectParameterLabel createGesture={gesture} defaultValue={defaultValue} label={spec.label}
+            scrub={{ min, max, step }} value={shown} />
+          {mark}
         </span>
+        <EffectNumberInput createGesture={gesture} flush inline label={spec.label + ' value'} max={max} min={min}
+          onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, unit))}
+          onSet={(next) => { setClampNotice(null); onSet(stored(next)); }} step={step} unit={unit} value={shown} />
       </div>
-      <EffectDraftSlider createGesture={createGesture} label={spec.label} max={spec.max} min={spec.min} step={spec.step} value={value}
-        origin={sliderOrigin(spec)} trackSpan={sliderUiSpan(spec)}
-        valueText={formatNumber(value, spec.step) + (suffix ? ' ' + suffix : '')}
-        onThumbDoubleClick={() => resetEffectParameter(createGesture, defaultValue, value)} />
+      {bands ? <div className="pb-1.5"><ToneBands count={value} /></div> : null}
+      <div className={tint ? 'tinted-track' : undefined} style={tint ? { '--track-tint': tint } as CSSProperties : undefined}>
+        <EffectDraftSlider createGesture={gesture} label={spec.label} max={max} min={min} step={step} value={shown}
+          eased={origin === undefined && !span && easesTrack(spec)} origin={origin} trackSpan={span}
+          valueText={withUnit(formatNumber(shown, step), unit)}
+          onThumbDoubleClick={() => resetEffectParameter(gesture, defaultValue, shown)} />
+      </div>
       <ClampNotice text={clampNotice} />
     </div>
   );
+}
+
+/** "50%", "45°", "8 px": a word is set off by a space, a sign is not. */
+export function withUnit(figure: string, unit: string | undefined): string {
+  return unit ? figure + (/^[A-Za-z]/.test(unit) ? ' ' : '') + unit : figure;
+}
+
+const MAX_BANDS = 64;
+
+/** That many even tones, dark to light: what a tone count will leave of a gradient. */
+function ToneBands({ count }: { count: number }) {
+  const bands = Math.min(MAX_BANDS, Math.max(1, Math.round(count)));
+  return <div aria-hidden="true" className="flex h-2 overflow-hidden rounded-full border border-border" data-tone-bands={bands}>
+    {Array.from({ length: bands }, (_, band) => <span className="h-full flex-1" key={band}
+      style={{ background: 'color-mix(in srgb, white ' + Math.round(bands === 1 ? 50 : (band / (bands - 1)) * 100).toString() + '%, black)' }} />)}
+  </div>;
 }
 
 /** The figure as the row's own number field shows it, so the drag bubble and the field never disagree (12.35, not 12.3). */

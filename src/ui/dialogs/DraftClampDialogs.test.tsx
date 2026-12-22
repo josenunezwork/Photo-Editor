@@ -74,7 +74,7 @@ describe('Mask feather and density', () => {
 
   it.each([
     ['feather', 'Mask feather (px)', '5000', 'Mask feather set to the 1,000 px maximum.', 1000],
-    ['density', 'Mask density (%)', '500', 'Mask density set to the 100 % maximum.', 1],
+    ['density', 'Mask density (%)', '500', 'Mask density set to the 100% maximum.', 1],
   ] as const)('%s: first Enter shows the bound, second Enter applies it', async (kind, label, typed, notice, stored) => {
     const user = userEvent.setup();
     open(kind);

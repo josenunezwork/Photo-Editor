@@ -101,3 +101,10 @@ describe('dialog-language surface tokens', () => {
     }
   });
 });
+
+describe('the first paint', () => {
+  it('gives a light system the light page before data-theme is written', () => {
+    const early = /@media \(prefers-color-scheme: light\) \{\s*:root:not\(\[data-theme\]\) \{\s*--bg-app: ([^;]+);/.exec(TOKENS_CSS);
+    expect(early?.[1]).toBe(value('light', 'bg-app'));
+  });
+});

@@ -1,5 +1,5 @@
 import type { DefectClass } from '@/lib/automation/project/record';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogueBandCopy';
 
 /**
@@ -12,7 +12,7 @@ export const RUN_DETAILS_COPY = {
   notLookedAfter: CATALOGUE_BAND_COPY.notLookedAfterSection,
   /** The parts of the counts line, in the order the line shows them. */
   photos: (count: number) => countNoun(count, 'photo'),
-  ready: (count: number) => `${count.toString()} ready`,
+  ready: (count: number) => `${countText(count)} ready`,
   drafts: (count: number) => countNoun(count, 'draft'),
   measured: (count: number) => `${count.toString()} measured at full size`,
   needYou: RESULT_GRID_COPY.needYou,

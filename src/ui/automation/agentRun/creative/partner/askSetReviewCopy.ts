@@ -1,6 +1,6 @@
 import type { AskSetReviewCounts } from './askSetProgress';
 import type { AskSetCloseReason } from './scope/askSetScope';
-import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { ASK_SET_COPY, ASK_SET_REVIEW_THREAD_COPY } from './askSetCopy';
@@ -14,20 +14,20 @@ function keepAllOutcome(count: number): string {
   return count ? `${countNoun(count, 'photo')} selected to keep.` : 'None are selected to keep.';
 }
 
-const outcomeLead = (counts: AskSetReviewCounts): readonly string[] => [countNoun(counts.drafts, 'draft'), `${counts.eligible} selected to keep`];
+const outcomeLead = (counts: AskSetReviewCounts): readonly string[] => [countNoun(counts.drafts, 'draft'), `${countText(counts.eligible)} selected to keep`];
 
 function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly string[]): string {
   return [
     ...outcomeLead(counts),
-    ...(counts.waitingOnAnswer ? [`${counts.waitingOnAnswer} waiting on your answer`] : []),
+    ...(counts.waitingOnAnswer ? [`${countText(counts.waitingOnAnswer)} waiting on your answer`] : []),
     ...engineParts,
     ...(counts.edgeChecks ? [countNoun(counts.edgeChecks, 'edge check')] : []),
-    ...(counts.subjectChoices ? [`${counts.subjectChoices} need${counts.subjectChoices === 1 ? 's' : ''} a product choice`] : []),
+    ...(counts.subjectChoices ? [`${countText(counts.subjectChoices)} need${counts.subjectChoices === 1 ? 's' : ''} a product choice`] : []),
     ...(counts.scenes ? [countNoun(counts.scenes, 'scene photo')] : []),
-    ...(counts.skipped ? [`${counts.skipped} skipped`] : []),
-    ...(counts.kept ? [`${counts.kept} kept`] : []),
-    ...(counts.unchanged ? [`${counts.unchanged} unchanged`] : []),
-    ...(counts.unavailable ? [`${counts.unavailable} unavailable`] : []),
+    ...(counts.skipped ? [`${countText(counts.skipped)} skipped`] : []),
+    ...(counts.kept ? [`${countText(counts.kept)} kept`] : []),
+    ...(counts.unchanged ? [`${countText(counts.unchanged)} unchanged`] : []),
+    ...(counts.unavailable ? [`${countText(counts.unavailable)} unavailable`] : []),
   ].join(' · ');
 }
 

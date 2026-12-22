@@ -80,9 +80,9 @@ const DISABLED_CLASS = {
   inline: 'cursor-default text-[var(--button-disabled-text)] opacity-100',
 } as const;
 
-/** The right padding that keeps a figure clear of its unit. `%` is drawn wider than a digit. */
+/** The right padding that keeps a figure clear of its unit. `%` is drawn wider than a digit, `°` narrower and tight. */
 function unitRoom(unit: string, inset: number): string {
-  const digits = [...unit].reduce((sum, letter) => sum + (letter === '%' ? 1.3 : 0.95), 0);
+  const digits = [...unit].reduce((sum, letter) => sum + (letter === '%' ? 1.3 : letter === '°' ? 0.45 : 0.95), 0);
   return `calc(${digits.toFixed(2)}ch + ${(inset + 4).toString()}px)`;
 }
 

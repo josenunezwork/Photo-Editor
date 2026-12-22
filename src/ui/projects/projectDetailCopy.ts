@@ -4,7 +4,7 @@ import type { LibraryDocumentRef, LibraryDocumentSource, LibraryDocumentVersion,
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import { exactTimeText, whenFragment } from '@/lib/shell/timeFormat';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { shortcutDisplayLabel, shortcutGestureLabel } from '@/lib/shell/shortcutLabels';
 import { revealSavedFileAction, savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
@@ -55,7 +55,7 @@ export const PROJECT_DETAIL_COPY = {
   methodsNeedsPhotos: 'Add at least 3 photos to use Looks',
   /** The line above a 1- or 2-photo grid: how many more until a look is suggested. */
   lookNeedsMore: (missing: number): string => `Add ${missing.toString()} more ${missing === 1 ? 'photo' : 'photos'} to get a suggested look.`,
-  methodsReviewOpen: (ready: number, kept: number): string => `Review open: ${ready} ready, ${kept} kept`,
+  methodsReviewOpen: (ready: number, kept: number): string => `Review open: ${countText(ready)} ready, ${countText(kept)} kept`,
   methodsIngestBusy: 'Finish adding files before making them consistent',
   colorSaveFailed: (projectName: string): string => `Couldn’t save the color for “${projectName}”.`,
   emptyDrop: 'No files were added from this drop. Try dropping supported files directly or placing them near the top of the folder.',
@@ -188,7 +188,7 @@ export function projectSavedResult(kind: 'photos' | 'backup', count: number, fil
 export function projectLedgerSavedSummary(receipt: ProjectExportReceipt, status: ProjectExportReceiptStatus, host?: PlatformHost): string | null {
   if (receipt.delivery === 'folder' || (status !== 'complete' && status !== 'partial') || !savesGoStraightToDownloads(host)) return null;
   const lead = receipt.delivery === 'zip' ? 'Saved ZIP' : 'Saved to Downloads';
-  const photos = status === 'complete' ? countNoun(receipt.total, 'photo') : `${receipt.requested.toString()} of ${countNoun(receipt.total, 'photo')}`;
+  const photos = status === 'complete' ? countNoun(receipt.total, 'photo') : `${countText(receipt.requested)} of ${countNoun(receipt.total, 'photo')}`;
   return `${lead} · ${photos}`;
 }
 
@@ -251,9 +251,9 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   clearSelection: 'Clear Selection',
   reveal: 'Reveal Hidden',
   selectionCleared: 'Selection cleared',
-  selected: (total: number, hidden: number) => `${total} selected${hidden > 0 ? ` · ${hidden} hidden` : ''}`,
+  selected: (total: number, hidden: number) => `${countText(total)} selected${hidden > 0 ? ` · ${countText(hidden)} hidden` : ''}`,
   /** The More menu's first row while filters hide some selected photos: every action below reaches them too. */
-  appliesToHidden: (total: number, hidden: number) => `Applies to all ${total} selected, including ${hidden} hidden`,
+  appliesToHidden: (total: number, hidden: number) => `Applies to all ${countText(total)} selected, including ${countText(hidden)} hidden`,
   checkbox: (title: string) => `Select “${title}”`,
   cull: 'Cull Selected',
   export: 'Export Selected…',
@@ -311,7 +311,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   undoLimit: 'Older changes can no longer be undone.',
   undoProjectGone: 'Nothing to undo: this project is no longer on this device.',
   undoProjectDeleted: 'This project is in Recently deleted. Restore it to undo changes.',
-  progress: (done: number, total: number) => `Processed ${done.toString()} of ${countNoun(total, 'selected photo')}…`,
+  progress: (done: number, total: number) => `Processed ${countText(done)} of ${countNoun(total, 'selected photo')}…`,
   results: 'Results',
   resultDetails: 'Details',
   targets: 'Selected Photos',

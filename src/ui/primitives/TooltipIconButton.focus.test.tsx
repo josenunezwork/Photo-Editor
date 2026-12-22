@@ -37,7 +37,7 @@ describe('TooltipIconButton disabled focus', () => {
     expect(document.activeElement).toBe(button);
     expect(after.getAttribute('aria-disabled')).toBe('true');
     expect(after.hasAttribute('disabled')).toBe(false);
-    expect(after.className).toContain('opacity-40');
+    expect(after.className).toContain('opacity-dim');
 
     fireEvent.click(after);
     fireEvent.pointerDown(after);

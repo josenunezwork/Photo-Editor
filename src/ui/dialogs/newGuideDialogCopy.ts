@@ -2,10 +2,14 @@ export const NEW_GUIDE_ERROR_COPY = {
   invalidPosition: 'Guide position must fall inside the canvas.',
   duplicate: 'A guide already exists at that position.',
   addFailed: 'The guide could not be added.',
+  layoutExists: 'Those guides are already on the canvas.',
+  layoutRoom: 'The margin and gutter leave no room. Make them smaller.',
 } as const;
 
 export const NEW_GUIDE_DIALOG_COPY = {
   noDocumentReason: 'Open a photo first',
+  layoutEmpty: 'Add a column, a row or a margin.',
+  layoutStep: 'Added together, as one step in History.',
 } as const;
 
 /**

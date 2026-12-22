@@ -22,7 +22,7 @@ function draftViewport(candidate: LocalMethodCandidate): InspectorViewportCandid
  * What the inspector shows when no full-size raster exists: the pixels the card already has. A result that was never
  * a draft (a 600 px Look) is its own full size; a true draft says so and cannot go to 100%.
  */
-export function ProjectMethodInspectorDraft({ ordinal, read, mode, side, controlsSlot, onMode, onSide, guides, reference = null }: {
+export function ProjectMethodInspectorDraft({ ordinal, read, mode, side, controlsSlot, onMode, onSide, guides, reference = null, splitShare, onSplitShare }: {
   readonly ordinal: number;
   readonly read?: ProjectMethodInspectorDraftReader;
   readonly mode: InspectorMode;
@@ -33,6 +33,8 @@ export function ProjectMethodInspectorDraft({ ordinal, read, mode, side, control
   readonly guides: ProjectMethodGuides | null;
   /** The Reference item, shown disabled: a draft cannot sit beside a full-size result. */
   readonly reference?: { readonly disabledReason?: string } | null;
+  readonly splitShare?: number;
+  readonly onSplitShare?: (share: number) => void;
 }) {
   const [draft, setDraft] = useState<LocalMethodCandidate | null | undefined>(undefined);
   // The caller's reader is a fresh closure each render; only the photo decides when to read again.
@@ -53,7 +55,7 @@ export function ProjectMethodInspectorDraft({ ordinal, read, mode, side, control
   return <div className="relative flex min-h-0 flex-1 flex-col">
     {controlsSlot ? createPortal(<ProjectMethodInspectorViewControls allowSplit mode={shown} side={side} onMode={onMode} onSide={onSide}
       actualDisabledReason={fullSize ? undefined : COPY.draftOnly} reference={reference} />, controlsSlot) : null}
-    <ProjectMethodInspectorViewport candidate={viewport} guides={guides} mode={shown} side={side} />
+    <ProjectMethodInspectorViewport candidate={viewport} guides={guides} mode={shown} onSplitShare={onSplitShare} side={side} splitShare={splitShare} />
     <p className="pointer-events-none absolute bottom-2 left-2 rounded-full bg-[var(--bg-floating)] px-2 py-0.5 text-[11px] leading-4 text-secondary backdrop-blur-sm" data-inspector-meta>
       {fullSize ? COPY.shownAtFullSize(viewport.width, viewport.height) : COPY.draftOnly}
     </p>

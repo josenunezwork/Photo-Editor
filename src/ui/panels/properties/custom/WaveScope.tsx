@@ -5,7 +5,7 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { DraftNumberInput } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
-import { EffectParameterLabel, formatNumber, resetEffectParameter } from '@/ui/panels/properties/ParameterSliderControls';
+import { EffectParameterLabel, formatNumber, readUnitEntry, resetEffectParameter, withUnit } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 
 /** One parameter the scope edits. `createGesture` opens one native gesture, so one drag is one History entry. */
@@ -267,7 +267,7 @@ export function WaveScope({ amplitude, wavelength, phase = 0, className }: WaveS
     if (STEP_KEYS.has(event.key)) gestures[name].end();
   };
 
-  const valueText = (axis: WaveScopeAxis) => formatNumber(axis.value, axis.step) + (axis.suffix ? ' ' + axis.suffix : '');
+  const valueText = (axis: WaveScopeAxis) => withUnit(formatNumber(axis.value, axis.step), axis.suffix);
   const sliderProps = (name: AxisName, orientation: 'vertical' | 'horizontal') => {
     const axis = axes[name];
     return {
@@ -364,7 +364,7 @@ function WaveScopeReadout({ axis, gesture }: { axis: WaveScopeAxis; gesture: Ret
       <EffectParameterLabel createGesture={axis.createGesture} defaultValue={axis.defaultValue} label={axis.label}
         scrub={{ min: axis.min, max: axis.max, step: axis.step }} value={axis.value} />
       <span className="flex min-w-0 items-center gap-0.5" onBlurCapture={() => finish()}>
-        <DraftNumberInput aria-label={axis.label + ' value'} label="" math onClamp={(typed, committed) => setClampNotice(clampNoticeText(axis.label, typed, committed, suffix))} max={axis.max} min={axis.min} step={axis.step} variant="inline"
+        <DraftNumberInput aria-label={axis.label + ' value'} label="" flush math readEntry={readUnitEntry(suffix)} unit={suffix} onClamp={(typed, committed) => setClampNotice(clampNoticeText(axis.label, typed, committed, suffix))} max={axis.max} min={axis.min} step={axis.step} variant="inline"
           className={scrubbing ? 'cursor-ew-resize select-none' : 'cursor-ew-resize'}
           value={Number(axis.value.toFixed(3))}
           onCommit={next => { setClampNotice(null); if (gesture.preview(next)) gesture.end(); else gesture.end(true); }}
@@ -393,7 +393,6 @@ function WaveScopeReadout({ axis, gesture }: { axis: WaveScopeAxis; gesture: Ret
             if (!gesture.preview(next)) { press.current = null; setScrubbing(false); }
           }}
           onPointerUp={end} onPointerCancel={end} onLostPointerCapture={end} />
-        {suffix ? <span aria-hidden="true" className="text-muted">{suffix}</span> : null}
       </span>
     </div>
     <ClampNotice text={clampNotice} />

@@ -49,7 +49,7 @@ describe.each([
     const root = container.firstElementChild as HTMLElement;
     root.getBoundingClientRect = () => ({ bottom: 20, height: 20, left: 0, right: 100, top: 0, width: 100, x: 0, y: 0, toJSON: () => ({}) });
     expect(root.classList.contains('cursor-not-allowed')).toBe(true);
-    expect(root.classList.contains('opacity-40')).toBe(true);
+    expect(root.classList.contains('opacity-dim')).toBe(true);
 
     for (const key of ['ArrowRight', 'ArrowLeft', 'End', 'Home', 'PageUp', 'PageDown']) {
       fireEvent.keyDown(thumb, { key });
@@ -65,7 +65,7 @@ describe.each([
     expect(screen.getByRole('slider')).toBe(thumb);
     expect(document.activeElement).toBe(thumb);
     expect(thumb.hasAttribute('aria-disabled')).toBe(false);
-    expect(root.classList.contains('opacity-40')).toBe(false);
+    expect(root.classList.contains('opacity-dim')).toBe(false);
     fireEvent.keyDown(thumb, { key: 'ArrowRight' });
     expect(onChange).toHaveBeenCalledWith(51);
   });

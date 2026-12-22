@@ -12,7 +12,6 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { DocumentSizeDialog } from './DocumentSizeDialog';
-import { SizeOnlyDialog } from './SizeOnlyDialog';
 
 afterEach(cleanup);
 
@@ -130,32 +129,5 @@ describe('New Canvas says why a typed size changed', () => {
     await user.type(width, '800');
     await user.tab();
     expect(status()).toBeNull();
-  });
-});
-
-describe('Canvas Size and Image Size say why a typed size changed', () => {
-  it('shows the reason under the linked pair and holds the first Enter', async () => {
-    const user = userEvent.setup();
-    const onSubmit = vi.fn();
-    function Host() {
-      const [width, setWidth] = useState(1000);
-      const [height, setHeight] = useState(1000);
-      return (
-        <TooltipProvider>
-          <SizeOnlyDialog actionLabel="Apply" aspectLocked={false} height={height} onAspectLockedChange={vi.fn()} onHeightChange={setHeight}
-            onOpenChange={vi.fn()} onSubmit={() => onSubmit({ height, width })} onWidthChange={setWidth} open title="Image Size" width={width} />
-        </TooltipProvider>
-      );
-    }
-    render(<Host />);
-    const height = field('Height in pixels');
-
-    await user.clear(height);
-    await user.type(height, '40000{Enter}');
-    expect(onSubmit).not.toHaveBeenCalled();
-    expect(status()?.textContent).toBe('Height set to the 16,384 px maximum.');
-
-    await user.keyboard('{Enter}');
-    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ height: 16384, width: 1000 });
   });
 });

@@ -340,7 +340,7 @@ describe('CullMode walks the documents the grid was showing', () => {
     expect(distant.getAttribute('aria-setsize')).toBe('2000');
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     expect(document.activeElement?.getAttribute('data-cull-film-item')).toBe('photo-1001');
-    expect(document.querySelector('[data-cull-counter]')?.textContent).toBe('1002 of 2000');
+    expect(document.querySelector('[data-cull-counter]')?.textContent).toBe('1,002 of 2,000');
     await act(async () => undefined);
   });
 

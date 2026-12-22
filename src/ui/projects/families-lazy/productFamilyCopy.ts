@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 export const PRODUCT_FAMILY_COPY = {
   regionLabel: 'Photos grouped by product',
@@ -9,7 +9,7 @@ export const PRODUCT_FAMILY_COPY = {
         ? `${countNoun(familyCount, 'product')} (${countNoun(photoCount, 'photo')})`
         : `${countNoun(familyCount, 'product')} (${countNoun(photoCount, 'photo')}) · ${countNoun(looseCount, 'photo')} not grouped`
   ),
-  scanning: (done: number, total: number) => `Checking product shapes (${done.toString()} of ${total.toString()})…`,
+  scanning: (done: number, total: number) => `Checking product shapes (${countText(done)} of ${countText(total)})…`,
   findingTitle: 'Same product, framed differently',
   findingSummary: (count: number) => `${countNoun(count, 'product')} with different size or position`,
   makeConsistent: 'Make These Consistent…',

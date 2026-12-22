@@ -795,7 +795,7 @@ export async function runCreativeExampleTransactionV1<T>(
   );
 }
 
-type ImageMethodRowFamily = 'recipe' | 'role';
+type ImageMethodRowFamily = 'recipe' | 'role' | 'deleted';
 
 function imageMethodKeyOwner(key: IDBValidKey): { projectId: string; family: ImageMethodRowFamily } | null {
   if (typeof key !== 'string') return null;
@@ -808,6 +808,9 @@ function imageMethodKeyOwner(key: IDBValidKey): { projectId: string; family: Ima
     if (parts.length === 4 && (parts[0] === 'image-role-method' || parts[0] === 'image-role-queue')) {
       return { projectId: parts[1], family: 'role' };
     }
+    // Looks in Recently deleted (`lookTrash.ts`). Owned here so Forget and permanent project deletion take them too;
+    // their own family, so no reader of saved looks ever sees one.
+    if (parts.length === 4 && parts[0] === 'image-method-deleted') return { projectId: parts[1], family: 'deleted' };
     return null;
   } catch { return null; }
 }
@@ -815,6 +818,31 @@ function imageMethodKeyOwner(key: IDBValidKey): { projectId: string; family: Ima
 /** Method rows use a project-bound primary key so deletion does not trust mutable row fields. */
 export function imageMethodProjectId(key: IDBValidKey): string | null {
   return imageMethodKeyOwner(key)?.projectId ?? null;
+}
+
+/**
+ * Removes looks in Recently deleted whose project is gone for good. A build from before that row family (an old tab, or a
+ * downgrade) leaves them behind when it permanently deletes a project, and nothing else would ever show or remove them.
+ * Any stored row under the project's key keeps them, so a project in Recently deleted, or one this build cannot read, does.
+ */
+export async function removeDeletedLooksWithoutProject(): Promise<number> {
+  requireIdb('clean up deleted looks');
+  const prefix = '["image-method-deleted",';
+  const readKeys = (store: IDBObjectStore) => idbRequestResult(store.getAllKeys(IDBKeyRange.bound(prefix, prefix + '\uffff')), 'Failed to read deleted look keys.');
+  // Almost every start ends here, without a write transaction.
+  if (!(await libraryDb.transact(IMAGE_METHODS_STORE, 'readonly', tx => readKeys(tx.objectStore(IMAGE_METHODS_STORE)))).length) return 0;
+  return libraryDb.transact([PROJECTS_STORE, IMAGE_METHODS_STORE], 'readwrite', async tx => {
+    const store = tx.objectStore(IMAGE_METHODS_STORE);
+    const [keys, projectKeys] = await Promise.all([readKeys(store),
+      idbRequestResult(tx.objectStore(PROJECTS_STORE).getAllKeys(), 'Failed to read Library project keys.')]);
+    const stored = new Set(projectKeys);
+    const orphans = keys.filter(key => {
+      const projectId = imageMethodProjectId(key);
+      return projectId !== null && !stored.has(projectId);
+    });
+    for (const key of orphans) store.delete(key);
+    return orphans.length;
+  });
 }
 
 const METHOD_SETTLEMENT_KEY = 'project-method-journal-v1';
@@ -882,8 +910,9 @@ export async function readProjectLookLabels(projectIds: readonly string[]): Prom
 /** Project identity, forget fence and method writes share a transaction with project deletion. */
 export async function runImageMethodTransaction<T>(projectId: string, mode: IDBTransactionMode,
   work: (incarnation: string | null, rows: readonly unknown[], store: IDBObjectStore, project: Readonly<LibraryProject> | null) => T,
-  family: ImageMethodRowFamily = 'recipe'): Promise<T> {
+  ...families: readonly ImageMethodRowFamily[]): Promise<T> {
   requireIdb('access project image methods');
+  const wanted = families.length ? families : ['recipe'];
   return libraryDb.transact([PROJECTS_STORE, PROJECT_FILE_HANDLES_STORE, IMAGE_METHODS_STORE], mode, async tx => {
     const store = tx.objectStore(IMAGE_METHODS_STORE);
     const projects = tx.objectStore(PROJECTS_STORE);
@@ -897,7 +926,7 @@ export async function runImageMethodTransaction<T>(projectId: string, mode: IDBT
       isStoredLibraryProject(project) ? restoreProjectFileHandles(tx, withoutProjectStorageRevision(project)) : null,
       Promise.all(keys.filter(key => {
         const owner = imageMethodKeyOwner(key);
-        return owner?.projectId === projectId && owner.family === family;
+        return owner?.projectId === projectId && wanted.includes(owner.family);
       }).map(key => idbRequestResult<unknown>(store.get(key), 'Failed to read a project image method.'))),
     ]);
     const incarnation = durableProject && isRecord(identity) && typeof identity.incarnation === 'string' && UUID_V1.test(identity.incarnation) ? identity.incarnation : null;

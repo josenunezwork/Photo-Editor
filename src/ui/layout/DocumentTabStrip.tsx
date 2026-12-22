@@ -5,6 +5,7 @@ import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } f
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
 import { shortenName } from '@/lib/shell/copyFormat';
+import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -23,6 +24,7 @@ import { DocumentNavigatorLoadBoundary, DocumentNavigatorLoadFailureNotice } fro
 import { retryableSurface } from './LazySurfaceBoundary';
 import { useDocumentNavigatorLauncher } from './useDocumentNavigatorLauncher';
 import { DocumentTabRecovery } from './DocumentTabRecovery';
+import { useDocumentTabDrag } from './useDocumentTabDrag';
 import { useDocumentTabRecovery } from './useDocumentTabRecovery';
 
 const DocumentNavigatorHost = retryableSurface(async () => ({ default: (await import('./DocumentNavigatorHost')).DocumentNavigatorHost }), 'Document Navigator', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 5, title: DOCUMENT_NAVIGATOR_COPY.title });
@@ -92,6 +94,8 @@ export function DocumentTabStrip() {
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
   const tabRowRef = useRef<HTMLDivElement | null>(null);
   const tabViewportRef = useRef<HTMLDivElement | null>(null);
+  const tabDrag = useDocumentTabDrag(tabViewportRef, tabRowRef);
+  const [movedNotice, setMovedNotice] = useState('');
   const activeTabIdRef = useRef(activeTabId);
   const tabsRef = useRef(tabs);
   const operationInFlightRef = useRef(false);
@@ -256,7 +260,7 @@ export function DocumentTabStrip() {
       if (event.key.startsWith('Arrow')) {
         event.preventDefault();
       }
-      if (transitionBusy || !actions || event.shiftKey) {
+      if (transitionBusy || !actions) {
         return;
       }
 
@@ -269,6 +273,18 @@ export function DocumentTabStrip() {
       const focusedTabId = tabs.find((tab) => tabRefs.current.get(tab.id) === targetTab)?.id;
       const anchorId = focusedTabId ?? (event.target === event.currentTarget ? activeTabId : null);
       if (!anchorId || !tabIds.includes(anchorId)) {
+        return;
+      }
+
+      if (event.shiftKey) {
+        // Shift+arrow carries the focused tab one place; it stops at the ends, where a wrap would jump it across the strip.
+        const step = event.key === 'ArrowRight' ? 1 : event.key === 'ArrowLeft' ? -1 : 0;
+        const from = tabIds.indexOf(anchorId);
+        const beforeId = step === 1 ? tabIds[from + 2] ?? null : tabIds[from - 1];
+        if (step !== 0 && beforeId !== undefined && useDocumentTabsStore.getState().moveBefore(anchorId, beforeId)) {
+          setMovedNotice(DOCUMENT_TAB_STRIP_COPY.moved(from + step + 1, tabIds.length));
+          tabRefs.current.get(anchorId)?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
         return;
       }
 
@@ -302,7 +318,7 @@ export function DocumentTabStrip() {
   // and republishing it on every document or history change made "214.6 MB
   // retained" the most frequent thing the product says. Mounted at rest and
   // empty, it speaks only while the strip is genuinely changing documents.
-  const status = transitionBusy ? DOCUMENT_TAB_STRIP_COPY.busyStatus : '';
+  const status = transitionBusy ? DOCUMENT_TAB_STRIP_COPY.busyStatus : movedNotice;
   const projectOf = (documentId: string | null | undefined) => {
     const link = documentId ? getProjectDocumentLink(documentId) : undefined;
     const project = link && projects.find((candidate) => candidate.id === link.projectId
@@ -342,6 +358,7 @@ export function DocumentTabStrip() {
       data-document-tabs-busy={transitionBusy ? 'true' : 'false'}
     >
       <div className="flex shrink-0 items-center border-r border-strong px-1">
+        <Tooltip content={returnLabel} side="bottom">
         <button
           aria-label={returnLabel}
           className="btn btn-ghost focus-ring mo-press inline-flex h-6 max-w-[168px] items-center gap-1.5 rounded pl-1 pr-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
@@ -350,12 +367,12 @@ export function DocumentTabStrip() {
             if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub(returnTarget);
             else openProjectHub(returnTarget);
           }}
-          title={returnLabel}
           type="button"
         >
           <ChevronLeft aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
           <span className="truncate">{returnText}</span>
         </button>
+        </Tooltip>
       </div>
       <div className="relative min-w-0 flex-1">
         {overflow.present ? <p className="sr-only" id="document-tab-overflow-hint">{DOCUMENT_TAB_STRIP_COPY.overflowHint}</p> : null}
@@ -384,16 +401,21 @@ export function DocumentTabStrip() {
           */}
           <div className="flex h-full min-w-max" ref={tabRowRef} role="presentation">
             <ListMotion of={tabRowRef} order={tabs.map((tab) => tab.id)} />
-            {labeledDocumentTabs(tabs).map((tab) => {
+            {labeledDocumentTabs(tabs).map((tab, index) => {
           const active = tab.id === activeTabId;
           const tabDirty = tabUnsaved(tab);
           const baseTitle = tabs.find(candidate => candidate.id === tab.id)?.title ?? tab.title;
           const suffix = tab.title.slice(baseTitle.length);
           const label = tab.title + (tabDirty ? ', unsaved changes' : '');
+          const { drag } = tabDrag;
+          // Nothing over the row while a tab is held.
+          const tabTip = drag ? null : [tab.title, projectPlace(tab.id, baseTitle), DOCUMENT_TAB_STRIP_COPY.origin(tab.origin)].filter(Boolean).join(' · ');
+          const dropHere = drag !== null && drag.beforeId === tab.id;
+          const dropLast = drag !== null && drag.beforeId === null && index === tabs.length - 1;
 
           return (
             <div
-              className={`group flex min-w-[120px] max-w-[240px] shrink-0 items-center border-r border-strong transition-colors duration-150 ease-pro ${active ? 'bg-panel text-primary' : 'bg-app text-muted hover:bg-hover hover:text-secondary'}`}
+              className={`group relative flex min-w-[120px] max-w-[240px] shrink-0 items-center border-r border-strong transition-[color,background-color,opacity] duration-150 ease-pro ${drag?.tabId === tab.id ? 'opacity-55 ' : ''}${active ? 'bg-panel text-primary' : 'bg-app text-muted hover:bg-hover hover:text-secondary'}`}
               data-document-tab={tab.id}
               data-document-tab-active={active ? 'true' : 'false'}
               key={tab.id}
@@ -407,17 +429,23 @@ export function DocumentTabStrip() {
                 // A middle press closes on release; without this the browser starts autoscroll first.
                 if (event.button === 1) event.preventDefault();
               }}
+              onPointerDown={(event) => { if (!transitionBusy) tabDrag.onPointerDown(tab.id, event); }}
               role="presentation"
             >
+              {dropHere || dropLast ? (
+                <span aria-hidden="true" className={`pointer-events-none absolute inset-y-0 z-10 w-0.5 bg-accent ${dropLast ? 'right-0' : 'left-0'}`} data-tab-drop-line="true" />
+              ) : null}
+              <Tooltip content={tabTip} side="bottom">
               <button
                 aria-controls="canvas-workspace"
                 aria-label={label}
                 aria-selected={active}
                 // The scroll margins keep the tab's Close button and the strip's arrows clear of each other.
                 className="focus-ring scroll-ml-8 scroll-mr-14 flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-[12px]"
-                disabled={transitionBusy}
+                aria-disabled={transitionBusy || undefined}
                 id={`document-tab-${tab.id}`}
                 onClick={(event) => {
+                  if (tabDrag.swallowsClick(event.detail) || transitionBusy) return;
                   if (actions) void runStripOperation(() => recovery.run('switch', tab.id, (observer) => actions.switchDocumentTab(tab.id, observer)), event.currentTarget);
                 }}
                 ref={(node) => {
@@ -429,7 +457,6 @@ export function DocumentTabStrip() {
                 }}
                 role="tab"
                 tabIndex={active ? 0 : -1}
-                title={[tab.title, projectPlace(tab.id, baseTitle), DOCUMENT_TAB_STRIP_COPY.origin(tab.origin)].filter(Boolean).join(' · ')}
                 type="button"
               >
                 <span aria-hidden="true" className="grid h-5 w-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
@@ -438,6 +465,7 @@ export function DocumentTabStrip() {
                 <span className="min-w-0 truncate">{shortenName(baseTitle, DOCUMENT_TAB_STRIP_COPY.nameMax)}</span>
                 {suffix ? <span className="shrink-0">{suffix}</span> : null}
               </button>
+              </Tooltip>
               {recordingTab?.id === tab.id ? (
                 <DocumentRecordingPill
                   disabled={transitionBusy}
@@ -463,6 +491,7 @@ export function DocumentTabStrip() {
               <button
                 aria-label={`Close ${tab.title}${tabDirty ? ', unsaved changes' : ''}`}
                 aria-disabled={transitionBusy || undefined}
+                data-tab-no-drag="true"
                 className={`btn btn-hit btn-ghost focus-ring mo-press mr-1 grid h-5 w-5 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${transitionBusy ? 'cursor-default text-[var(--button-disabled-text)]' : 'group/close text-muted hover:bg-active hover:text-primary'}`}
                 onClick={(event) => {
                   // aria-disabled, not disabled: a disabled native button opens no tooltip.
@@ -523,7 +552,7 @@ export function DocumentTabStrip() {
         </Tooltip>
         {/* A disabled native button takes no focus and opens no tooltip, so an unavailable
             New button is aria-disabled on the same focusable button (as the view bar's 100%). */}
-        <Tooltip content={actions?.canAddDocumentTab === false ? DOCUMENT_TAB_STRIP_COPY.newTabLimit : DOCUMENT_TAB_STRIP_COPY.newTab} side="bottom">
+        <Tooltip content={actions?.canAddDocumentTab === false ? DOCUMENT_TAB_STRIP_COPY.newTabLimit : DOCUMENT_TAB_STRIP_COPY.newTab} shortcut={newTabUnavailable ? undefined : SHORTCUTS.newDocument} side="bottom">
           <button
             aria-disabled={newTabUnavailable || undefined}
             aria-label={DOCUMENT_TAB_STRIP_COPY.newTabLabel}
@@ -583,6 +612,7 @@ function DocumentRecordingPill({ disabled, onShow, tabTitle }: { disabled?: bool
     <button
       aria-label={action}
       className="btn btn-ghost focus-ring mo-press mr-0.5 inline-flex h-5 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium text-primary hover:bg-button-fill"
+      data-tab-no-drag="true"
       data-recording-pill={tabTitle ? 'tab' : 'strip'}
       disabled={disabled}
       onClick={(event) => onShow(event.currentTarget)}
