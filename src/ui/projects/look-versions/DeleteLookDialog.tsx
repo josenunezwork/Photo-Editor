@@ -1,3 +1,4 @@
+import { BUSY_REFUSED_CLASS, busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useEffect, useRef, useState } from 'react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
@@ -53,9 +54,9 @@ export function DeleteLookDialog({ projectId, look, onClose, onDeleted, returnFo
     showCloseButton={false} title={COPY.title} tone="danger">
     {failed ? <p className="pt-2 text-[12px] text-primary" role="alert">{COPY.failed}</p> : null}
     <div className="flex justify-end gap-2 pt-3">
-      <button className={CONFIRM_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onClose} ref={cancel} type="button">{COPY.cancel}</button>
-      <button aria-busy={busy || undefined} className={CONFIRM_DANGER_BUTTON_CLASS} data-project-look-delete-confirm="true"
-        disabled={!note || note.blocked || busy} onClick={() => { void confirm(); }} type="button">{COPY.action}</button>
+      <button className={`${CONFIRM_CANCEL_BUTTON_CLASS} ${BUSY_REFUSED_CLASS}`} {...busyRefusal(busy, onClose)} ref={cancel} type="button">{COPY.cancel}</button>
+      <button aria-busy={busy || undefined} className={`${CONFIRM_DANGER_BUTTON_CLASS} ${BUSY_REFUSED_CLASS}`} data-project-look-delete-confirm="true"
+        {...busyRefusal(!note || note.blocked || busy, () => { void confirm(); })} type="button">{COPY.action}</button>
     </div>
   </Dialog>;
 }
