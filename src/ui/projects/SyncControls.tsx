@@ -533,7 +533,7 @@ function HostedCloudBackupSection({
                 id="cloud-backup-toggle"
                 role="switch"
               >
-                <span className={'inline-block h-3.5 w-3.5 rounded-full transition-transform duration-150 ease-pro ' + (enabled ? 'translate-x-5 bg-on-accent' : 'translate-x-0.5 bg-white')} />
+                <span className={'inline-block h-3.5 w-3.5 rounded-full transition-transform duration-150 ease-pro ' + (enabled ? 'translate-x-5 bg-on-accent' : 'translate-x-0.5 bg-white [:root[data-theme=light]_&]:[box-shadow:var(--thumb-shadow)]')} />
               </DisabledCloudAction>
             </Tooltip>
           ) : <button
@@ -552,7 +552,7 @@ function HostedCloudBackupSection({
             <span
               className={
                 'inline-block h-3.5 w-3.5 rounded-full transition-transform duration-150 ease-pro ' +
-                (enabled ? 'translate-x-5 bg-on-accent' : 'translate-x-0.5 bg-white')
+                (enabled ? 'translate-x-5 bg-on-accent' : 'translate-x-0.5 bg-white [:root[data-theme=light]_&]:[box-shadow:var(--thumb-shadow)]')
               }
             />
           </button>}

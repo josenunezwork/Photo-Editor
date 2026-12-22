@@ -36,7 +36,7 @@ export function TasteComparisonViews({ previews, axis, compact, viewedBranchId, 
             {local && branchReadiness[index] !== false ? <img src={item.imageUrl} alt={copy.candidate(label)} className="h-full w-full object-contain" style={{ transform }}
               draggable={false} onLoad={event => onReady(item.frame.branchId,
                 event.currentTarget.naturalWidth === item.width && event.currentTarget.naturalHeight === item.height)}
-              onError={() => onReady(item.frame.branchId, false)} /> : <p className="flex h-full items-center justify-center p-6 text-center text-[12px] text-secondary">{copy.sourceUnavailable}</p>}
+              onError={() => onReady(item.frame.branchId, false)} /> : <p className="flex h-full items-center justify-center p-6 text-center text-[12px] text-on-canvas">{copy.sourceUnavailable}</p>}
           </div>
           <figcaption className="numeric mt-1 text-[11px] text-secondary">{label} · {axis === 'temperature' ? copy.temperature(item.coordinate) : copy.exposure(item.coordinate)}</figcaption>
         </figure>;

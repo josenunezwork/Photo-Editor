@@ -37,6 +37,27 @@ describe('light chrome treatments', () => {
     expect(tiers.sort()).toEqual(['var(--shadow-floating)', 'var(--shadow-modal)', 'var(--shadow-raised)']);
   });
 
+  it('defines the light side of every edge, casing and shadow a component leans on', () => {
+    const tokens = postcss.parse(readFileSync(new URL('./tokens.css', import.meta.url), 'utf8'));
+    const read = (selector: string) => {
+      const values: Record<string, string> = {};
+      tokens.walkRules(rule => { if (rule.selector === selector && rule.parent?.type === 'root') rule.walkDecls(decl => { values[decl.prop] = decl.value; }); });
+      return values;
+    };
+    const dark = read(':root');
+    const light = read(":root[data-theme='light']");
+    // Dark keeps the values these replaced; light turns each one round or down.
+    expect([dark['--mark-casing'], light['--mark-casing']]).toEqual(['transparent', 'rgba(255, 255, 255, 0.85)']);
+    expect([dark['--tile-edge'], light['--tile-edge']]).toEqual(['rgba(255, 255, 255, 0.1)', 'rgba(0, 0, 0, 0.12)']);
+    expect([dark['--scroll-edge'], light['--scroll-edge']]).toEqual(['rgba(0, 0, 0, 0.38)', 'rgba(0, 0, 0, 0.14)']);
+    expect([dark['--skeleton-band'], light['--skeleton-band']]).toEqual(['rgba(255, 255, 255, 0.6)', 'rgba(255, 255, 255, 0.6)']);
+  });
+
+  it('sweeps a grey band over a waiting placeholder whose light surface is white', () => {
+    const well = declarationsFor(":root[data-theme='light'] :is(.bg-inset, .bg-input, .bg-panel-raised) > [data-skeleton-sheen]");
+    expect(well['--skeleton-band']).toBe('rgba(0, 0, 0, 0.08)');
+  });
+
   it('separates keyboard focus from the solid blue action in light appearance', () => {
     const actionFocus = declarationsFor(":root[data-theme='light'] .focus-ring.bg-action:focus-visible");
     expect(actionFocus['box-shadow']).toContain('inset 0 0 0 2px var(--bg-input)');

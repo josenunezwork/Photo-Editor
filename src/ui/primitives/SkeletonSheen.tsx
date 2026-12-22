@@ -13,7 +13,7 @@ export function skeletonSheenPhase(index: number): number {
 }
 
 /**
- * The house waiting look: a soft slanted glass band sweeping a placeholder (white 60% band at about 24% in dark, full in light).
+ * The house waiting look: a soft slanted glass band sweeping a placeholder (`--skeleton-band`, at about 24% in dark, full in light).
  * The parent must be `relative overflow-hidden`. The band moves by a CSS transform keyframe (`energy-sheen`), so the compositor
  * runs it; under reduced motion it stays still and centred.
  */
@@ -23,7 +23,7 @@ export function SkeletonSheen({ index = 0 }: Readonly<{ index?: number }>) {
   return <span data-skeleton-sheen="true" aria-hidden="true"
     className="pointer-events-none absolute inset-0 block overflow-hidden opacity-[0.24] [:root[data-theme=light]_&]:opacity-100">
     <span data-mo-loop className="absolute inset-y-0 left-0 block w-[40%]" style={{
-      background: 'linear-gradient(90deg, rgb(255 255 255 / 0), rgb(255 255 255 / 0.6) 50%, rgb(255 255 255 / 0))',
+      background: 'linear-gradient(90deg, transparent, var(--skeleton-band) 50%, transparent)',
       transform: reduced ? 'translateX(75%) skewX(-20deg)' : undefined,
       animation: reduced ? undefined : `energy-sheen ${String(SKELETON_SHEEN_SECONDS)}s linear infinite`,
       animationDelay: reduced ? undefined : `-${skeletonSheenPhase(index).toFixed(2)}s`,

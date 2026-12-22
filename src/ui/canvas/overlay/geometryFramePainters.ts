@@ -13,7 +13,7 @@ export interface ScreenBox {
 }
 
 /** Drawn under every light or coloured outline, so it reads on a white product shot and on a dark one. */
-export const FRAME_CASING = 'rgba(14,14,16,0.6)';
+const FRAME_CASING = 'rgba(14,14,16,0.6)';
 const FRAME_INK = '#ffffff';
 const HORIZON_INK = '#ffd60a';
 const GRIP_LENGTH = 18;

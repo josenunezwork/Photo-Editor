@@ -1231,6 +1231,11 @@
     --tw-shadow-color: var(--shadow-modal);
   }
 
+  /* Wells are white in the light theme, where a white band cannot show; the sweep turns grey on them. */
+  :root[data-theme='light'] :is(.bg-inset, .bg-input, .bg-panel-raised) > [data-skeleton-sheen] {
+    --skeleton-band: rgba(0, 0, 0, 0.08);
+  }
+
   /* An ink ring disappears into an ink fill. The field colour separates focus from the fill. */
   :root[data-theme='light'] .focus-ring.bg-action:focus-visible {
     --focus-ring-color: var(--bg-input);
@@ -1255,8 +1260,8 @@
     background:
       linear-gradient(var(--bg-panel) 30%, transparent) center top / 100% 32px no-repeat local,
       linear-gradient(transparent, var(--bg-panel) 70%) center bottom / 100% 32px no-repeat local,
-      radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.38), transparent) center top / 100% 14px no-repeat scroll,
-      radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.38), transparent) center bottom / 100% 14px no-repeat scroll;
+      radial-gradient(farthest-side at 50% 0, var(--scroll-edge), transparent) center top / 100% 14px no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%, var(--scroll-edge), transparent) center bottom / 100% 14px no-repeat scroll;
   }
 }
 

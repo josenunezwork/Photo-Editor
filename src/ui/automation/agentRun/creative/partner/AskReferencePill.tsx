@@ -34,7 +34,7 @@ export interface AskReferencePillProps {
   readonly use?: AskReferenceUse | null;
 }
 
-const TILE = 'relative block h-9 w-9 shrink-0 overflow-hidden rounded bg-input after:pointer-events-none after:absolute after:inset-0 after:rounded after:shadow-[inset_0_0_0_1px_rgba(255,255,255,0.1)] after:content-[\'\']';
+const TILE = 'relative block h-9 w-9 shrink-0 overflow-hidden rounded bg-input after:pointer-events-none after:absolute after:inset-0 after:rounded after:shadow-[inset_0_0_0_1px_var(--tile-edge)] after:content-[\'\']';
 
 /**
  * The attached reference image in Ask's composer. It is one element from the moment a file is handed over: a sheen

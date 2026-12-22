@@ -126,6 +126,13 @@
   --ease-ai-settle: cubic-bezier(0.16, 1, 0.3, 1);
   --motion-distance: 6px;
   --motion-scale: 0.96;
+  /* Under a chrome-inked line drawn over the photo. The dark theme's light ink needs none; the light theme's dark ink does. */
+  --mark-casing: transparent;
+  /* The inner edge that keeps a picture tile apart from the panel behind it. */
+  --tile-edge: rgba(255, 255, 255, 0.1);
+  /* The shadow at a scrolled edge, and the band that sweeps a waiting placeholder. */
+  --scroll-edge: rgba(0, 0, 0, 0.38);
+  --skeleton-band: rgba(255, 255, 255, 0.6);
   /* Checkerboard transparency tint — light-on-dark on the dark theme. */
   --checker-tint: rgba(255, 255, 255, 0.045);
   /* Dialog language (docs/design/dialog-language.md): one lifted surface, hairlines divide, fields are filled.
@@ -220,6 +227,10 @@
   --shadow-floating: rgba(0, 0, 0, 0.12);
   --shadow-modal: rgba(0, 0, 0, 0.18);
   --checker-tint: rgba(0, 0, 0, 0.06);
+  --mark-casing: rgba(255, 255, 255, 0.85);
+  --tile-edge: rgba(0, 0, 0, 0.12);
+  --scroll-edge: rgba(0, 0, 0, 0.14);
+  --skeleton-band: rgba(255, 255, 255, 0.6);
   --bg-elevated: #ffffff;
   --bg-dialog-footer: #f7f7f8;
   --hairline: rgba(0, 0, 0, 0.08);

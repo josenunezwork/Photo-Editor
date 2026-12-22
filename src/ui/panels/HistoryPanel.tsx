@@ -2391,7 +2391,7 @@ function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string 
   return (
     <span
       aria-label={status === 'unavailable' ? HISTORY_THUMBNAIL_UNAVAILABLE_LABEL : HISTORY_THUMBNAIL_PLACEHOLDER_LABEL}
-      className={clsx('h-7 w-9 shrink-0 rounded bg-panel-raised', status === 'pending' && 'animate-pulse motion-reduce:animate-none')}
+      className={clsx('h-7 w-9 shrink-0 rounded bg-panel-raised [:root[data-theme=light]_&]:bg-control-fill', status === 'pending' && 'animate-pulse motion-reduce:animate-none')}
       data-history-thumbnail-status={status}
       role="img"
     />
