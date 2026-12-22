@@ -18,6 +18,8 @@ export const ACTIVITY_COPY = {
   applyingLook: (look: string, project: string) => `Applying ${look} to ${project}`,
   lookInProject: (look: string, project: string) => `${look} in ${project}`,
   more: 'More',
+  moreActions: 'More actions',
+  files: (count: number) => `Files (${count.toLocaleString()})`,
   savedOnDevice: 'Activity is saved on this device.',
   learnMore: 'Learn more',
   runningCount: (count: number) => `${count} running`,

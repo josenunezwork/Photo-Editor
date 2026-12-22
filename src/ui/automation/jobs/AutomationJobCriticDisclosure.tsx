@@ -210,7 +210,7 @@ export default function AutomationJobCriticDisclosure({
 
   return (
     <details
-      className="group mt-3 rounded-floating bg-control-fill px-3 py-2 text-[11px] text-secondary"
+      className="group mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline"
       ref={detailsRef}
       onToggle={(event) => {
         const nextOpen = event.currentTarget.open;
@@ -222,7 +222,7 @@ export default function AutomationJobCriticDisclosure({
         setOpen(nextOpen);
       }}
     >
-      <summary className="focus-ring flex min-h-11 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover">
+      <summary className="focus-ring flex min-h-7 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11">
         <ChevronRight
           aria-hidden="true"
           className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90"

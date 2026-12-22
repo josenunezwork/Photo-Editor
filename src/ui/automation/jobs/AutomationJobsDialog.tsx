@@ -704,6 +704,43 @@ export function automationJobCancelCopy(
 
 // ── 3. Artifact and Mission Details ───────────────────────────────────────────
 
+/** The text-only disclosure heading (More, Learn more). Its details carries `group/quiet`, which turns the chevron. */
+function QuietSummary({ children }: { children: ReactNode }) {
+  return (
+    <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded px-1.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
+      <ChevronRight
+        aria-hidden="true"
+        className="h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-pro group-open/quiet:rotate-90"
+      />
+      {children}
+    </summary>
+  );
+}
+
+/** The one disclosure inside More: a filled panel whose chevron turns as it opens. */
+function DetailsPanel({ artifactHeading, children, summary }: {
+  /** Marks the Files heading, where focus lands when its pager is gone. */
+  artifactHeading?: boolean;
+  children: ReactNode;
+  summary: ReactNode;
+}) {
+  return (
+    <details className="group/panel mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
+      <summary
+        className="focus-ring flex min-h-7 w-full cursor-pointer list-none items-center gap-1.5 rounded py-1 text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden"
+        data-automation-artifact-heading={artifactHeading || undefined}
+      >
+        <ChevronRight
+          aria-hidden="true"
+          className="h-3.5 w-3.5 shrink-0 transition-transform duration-[var(--motion-fast)] ease-pro group-open/panel:rotate-90"
+        />
+        {summary}
+      </summary>
+      {children}
+    </details>
+  );
+}
+
 function ArtifactList({
   job,
   page,
@@ -722,17 +759,7 @@ function ArtifactList({
     page,
   );
   return (
-    <details className="group mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
-      {/* The house idiom for a disclosure summary, matching its three siblings
-          below: an 11px `py-1` summary is a ~23px target, under the 44px floor
-          and under WCAG 2.5.8's 24px besides. */}
-      <summary data-automation-artifact-heading="true" className="focus-ring flex min-h-7 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11">
-        <ChevronRight
-          aria-hidden="true"
-          className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90"
-        />
-        Artifacts ({countNoun(artifacts.length, 'artifact')})
-      </summary>
+    <DetailsPanel artifactHeading summary={ACTIVITY_COPY.files(artifacts.length)}>
       <p className="mt-1 leading-4 text-secondary">
         {AUTOMATION_JOBS_ARTIFACT_COPY.retainedMetadata}
         {' '}{automationJobsArtifactPageSummary(
@@ -790,7 +817,7 @@ function ArtifactList({
           </button>
         </div>
       ) : null}
-    </details>
+    </DetailsPanel>
   );
 }
 
@@ -808,18 +835,11 @@ function MissionScopeDetails({
   if (!hasScope) return null;
   if (revalidationStatus === 'idle' || revalidationStatus === 'checking') {
     return (
-      <details className="group mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
-        <summary className="focus-ring flex min-h-7 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11">
-          <ChevronRight
-            aria-hidden="true"
-            className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90"
-          />
-          Batch Treatment Scope · Checking…
-        </summary>
+      <DetailsPanel summary="Batch Treatment Scope · Checking…">
         <p className="mt-2 leading-4">
           Loading local Library metadata before revalidating this frozen scope.
         </p>
-      </details>
+      </DetailsPanel>
     );
   }
   if (
@@ -828,30 +848,18 @@ function MissionScopeDetails({
     presentation.status === 'unavailable'
   ) {
     return (
-      <details className="group mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
-        <summary className="focus-ring flex min-h-7 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11">
-          <ChevronRight
-            aria-hidden="true"
-            className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90"
-          />
-          Batch Treatment Scope · Unavailable
-        </summary>
+      <DetailsPanel summary="Batch Treatment Scope · Unavailable">
         <p className="mt-2 leading-4">
           Current local Batch Treatment provenance is unavailable.
         </p>
-      </details>
+      </DetailsPanel>
     );
   }
   return (
-    <details className="group mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
-      <summary className="focus-ring flex min-h-7 w-full list-none cursor-pointer items-center gap-1.5 rounded py-1 text-primary hover:bg-hover [@media(pointer:coarse)]:min-h-11">
-        <ChevronRight
-          aria-hidden="true"
-          className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90"
-        />
-        Batch Treatment Scope · {presentation.targetCount.toLocaleString()}{' '}
-        frozen {presentation.targetCount === 1 ? 'target' : 'targets'}
-      </summary>
+    <DetailsPanel summary={<>
+      Batch Treatment Scope · {presentation.targetCount.toLocaleString()}{' '}
+      frozen {presentation.targetCount === 1 ? 'target' : 'targets'}
+    </>}>
       <div className="mt-2 grid min-w-0 gap-2 leading-4">
         <p>Loaded Library revalidation: current as of this Activity opening.</p>
         <ul className="grid min-w-0 gap-1 break-words">
@@ -872,7 +880,7 @@ function MissionScopeDetails({
           authority.
         </p>
       </div>
-    </details>
+    </DetailsPanel>
   );
 }
 
@@ -1378,10 +1386,8 @@ function JobRow({
           </button>
         ) : null}
       </div>
-      <details className="mt-2 text-[11px] text-secondary" data-automation-job-more>
-        <summary className="focus-ring min-h-7 w-fit cursor-pointer rounded py-1 text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11">
-          {ACTIVITY_COPY.more}
-        </summary>
+      <details className="group/quiet mt-2 text-[11px] text-secondary" data-automation-job-more>
+        <QuietSummary>{ACTIVITY_COPY.more}</QuietSummary>
         <JobRowMoreDetails {...moreDetailsProps} />
       </details>
       {job.control.kind !== 'none' ? (
@@ -1553,16 +1559,10 @@ function CompactJobRowMore({ children, moreDetailsProps }: {
 }) {
   return (
     <details
-      className="group/more flex-none text-[11px] text-secondary open:order-last open:mt-1 open:basis-full open:border-t open:border-hairline open:pt-2"
+      className="group/quiet flex-none text-[11px] text-secondary open:order-last open:mt-1 open:basis-full open:border-t open:border-hairline open:pt-2"
       data-automation-job-more
     >
-      <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded px-1.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
-        <ChevronRight
-          aria-hidden="true"
-          className="h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-pro group-open/more:rotate-90"
-        />
-        {ACTIVITY_COPY.more}
-      </summary>
+      <QuietSummary>{ACTIVITY_COPY.more}</QuietSummary>
       {children}
       <JobRowMoreDetails {...moreDetailsProps} />
     </details>
@@ -1615,10 +1615,144 @@ function JobRowMoreDetails({
   modelActivity,
   copyModelActivity,
 }: JobRowMoreDetailsProps) {
+  const elapsedMs = automationJobActiveElapsedMs(job);
+  const actions = (
+    <>
+      {job.status === 'queued' && job.plan.kind === 'project-batch-v1' ? (
+        <button
+          className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+          disabled={pending !== null}
+          onClick={(event) => onOpenStartReview(job.id, event.currentTarget)}
+          type="button"
+        >
+          <Clock3 aria-hidden="true" className="h-3.5 w-3.5" />
+          {job.notBeforeAt === undefined ? JOB_START_REVIEW_COPY.set : JOB_START_REVIEW_COPY.change}
+        </button>
+      ) : null}
+      {job.plan.kind === 'project-batch-v1' ? (
+        <button
+          className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+          disabled={pending !== null}
+          onClick={(event) => {
+            onRetireRowGesturePresentation();
+            onOpenBatchHistory(job.id, event.currentTarget);
+          }}
+          type="button"
+        >
+          {JOB_HISTORY_REVIEW_COPY.inspect}
+        </button>
+      ) : null}
+      {job.status === 'queued' && job.notBeforeAt !== undefined ? (
+        <button
+          aria-busy={pending === 'start-now'}
+          className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+          disabled={pending !== null}
+          onClick={() => runJobControl({ kind: 'start-now', requested: null })}
+          type="button"
+        >
+          {pending === 'start-now' ? (
+            <BusyMark />
+          ) : (
+            <Play className="h-3.5 w-3.5" />
+          )}
+          Start Now
+        </button>
+      ) : null}
+      {interactiveRun.isInteractiveAgentRun ? (
+        <button
+          className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+          disabled={pending !== null}
+          onClick={(event) => {
+            onRetireRowGesturePresentation();
+            onOpenCheckpointReview(job.id, event.currentTarget);
+          }}
+          type="button"
+        >
+          {INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.review}
+        </button>
+      ) : null}
+      {(job.status === 'succeeded' ||
+        job.status === 'failed' ||
+        job.status === 'interrupted' ||
+        job.status === 'cancelled') &&
+      report ? (
+        <>
+          <button
+            aria-busy={pending === 'copy-report'}
+            className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+            disabled={pending !== null || clipboardBusy}
+            onClick={() => void copyReport()}
+            type="button"
+          >
+            {pending === 'copy-report' ? (
+              <BusyMark />
+            ) : (
+              <Copy className="h-3.5 w-3.5" />
+            )}
+            Copy Report Summary
+          </button>
+          <button
+            className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+            disabled={clipboardBusy}
+            onClick={downloadReport}
+            type="button"
+          >
+            <Download className="h-3.5 w-3.5" />
+            Download Report Summary
+          </button>
+        </>
+      ) : null}
+      {job.plan.kind === 'project-batch-v1' || job.plan.kind === 'project-look-rollout-v1' || job.plan.kind === 'creative-series-adaptation-v1' ? (
+        <button
+          aria-busy={pending === 'target-results'}
+          className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+          disabled={pending !== null}
+          onClick={(event) => {
+            setFeedback(null);
+            void onDownloadTargetResults(job.id, event.currentTarget);
+          }}
+          type="button"
+        >
+          {pending === 'target-results' ? (
+            <BusyMark />
+          ) : (
+            <Download className="h-3.5 w-3.5" />
+          )}
+          {pending === 'target-results'
+            ? AUTOMATION_JOB_TARGET_RESULTS_COPY.preparing
+            : AUTOMATION_JOB_TARGET_RESULTS_COPY.download}
+        </button>
+      ) : null}
+      <button
+        aria-busy={controlPending === 'pin'}
+        className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+        disabled={pending !== null}
+        onClick={() => runJobControl({ kind: 'pin', requested: !job.pinned })}
+        type="button"
+      >
+        <Pin className="h-3.5 w-3.5" />
+        {job.pinned ? 'Unpin' : 'Pin'}
+      </button>
+      <button
+        aria-busy={controlPending === 'check'}
+        className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+        disabled={pending !== null}
+        onClick={() => {
+          void onCheckSavedState(job.id, displayName);
+        }}
+        type="button"
+      >
+        {controlPending === 'check' ? <BusyMark />
+          : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
+        {controlPending === 'check' ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checking : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check}
+      </button>
+    </>
+  );
   return (
     <>
         <p className="mt-0.5 text-[11px] text-muted">
           {job.outcome ? 'Finished' : 'Updated'} {formatTime(automationJobEndedAt(job))}
+          {job.outcome && !batchProgress && elapsedMs !== null ? ` · took ${formatAutomationJobDuration(elapsedMs)}` : ''}
         </p>
         {queuePosition ? (
           <p className="mt-1 text-[11px] leading-4 text-secondary">
@@ -1732,146 +1866,13 @@ function JobRowMoreDetails({
               {ACTIVITY_COPY.openProject}
             </button>
           ) : null}
+          {isLook ? actions : null}
         </div>
-        <details className="mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
-          <summary className="focus-ring flex min-h-7 w-full cursor-pointer items-center rounded py-1 text-primary [@media(pointer:coarse)]:min-h-11">
-            More actions
-          </summary>
-          <div className="mt-2 flex flex-wrap gap-2">
-          {job.status === 'queued' && job.plan.kind === 'project-batch-v1' ? (
-            <button
-              className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              disabled={pending !== null}
-              onClick={(event) => onOpenStartReview(job.id, event.currentTarget)}
-              type="button"
-            >
-              <Clock3 aria-hidden="true" className="h-3.5 w-3.5" />
-              {job.notBeforeAt === undefined ? JOB_START_REVIEW_COPY.set : JOB_START_REVIEW_COPY.change}
-            </button>
-          ) : null}
-          {job.plan.kind === 'project-batch-v1' ? (
-            <button
-              className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              disabled={pending !== null}
-              onClick={(event) => {
-                onRetireRowGesturePresentation();
-                onOpenBatchHistory(job.id, event.currentTarget);
-              }}
-              type="button"
-            >
-              {JOB_HISTORY_REVIEW_COPY.inspect}
-            </button>
-          ) : null}
-          {job.status === 'queued' && job.notBeforeAt !== undefined ? (
-            <button
-              aria-busy={pending === 'start-now'}
-              className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              disabled={pending !== null}
-              onClick={() => runJobControl({ kind: 'start-now', requested: null })}
-              type="button"
-            >
-              {pending === 'start-now' ? (
-                <BusyMark />
-              ) : (
-                <Play className="h-3.5 w-3.5" />
-              )}
-              Start Now
-            </button>
-          ) : null}
-          {interactiveRun.isInteractiveAgentRun ? (
-            <button
-              className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              disabled={pending !== null}
-              onClick={(event) => {
-                onRetireRowGesturePresentation();
-                onOpenCheckpointReview(job.id, event.currentTarget);
-              }}
-              type="button"
-            >
-              {INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.review}
-            </button>
-          ) : null}
-          {(job.status === 'succeeded' ||
-            job.status === 'failed' ||
-            job.status === 'interrupted' ||
-            job.status === 'cancelled') &&
-          report ? (
-            <>
-              <button
-                aria-busy={pending === 'copy-report'}
-                className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                disabled={pending !== null || clipboardBusy}
-                onClick={() => void copyReport()}
-                type="button"
-              >
-                {pending === 'copy-report' ? (
-                  <BusyMark />
-                ) : (
-                  <Copy className="h-3.5 w-3.5" />
-                )}
-                Copy Report Summary
-              </button>
-              <button
-                className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                disabled={clipboardBusy}
-                onClick={downloadReport}
-                type="button"
-              >
-                <Download className="h-3.5 w-3.5" />
-                Download Report Summary
-              </button>
-            </>
-          ) : null}
-          {job.plan.kind === 'project-batch-v1' || job.plan.kind === 'project-look-rollout-v1' || job.plan.kind === 'creative-series-adaptation-v1' ? (
-            <button
-              aria-busy={pending === 'target-results'}
-              className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              disabled={pending !== null}
-              onClick={(event) => {
-                setFeedback(null);
-                void onDownloadTargetResults(job.id, event.currentTarget);
-              }}
-              type="button"
-            >
-              {pending === 'target-results' ? (
-                <BusyMark />
-              ) : (
-                <Download className="h-3.5 w-3.5" />
-              )}
-              {pending === 'target-results'
-                ? AUTOMATION_JOB_TARGET_RESULTS_COPY.preparing
-                : AUTOMATION_JOB_TARGET_RESULTS_COPY.download}
-            </button>
-          ) : null}
-          <button
-            aria-busy={controlPending === 'pin'}
-            className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-            disabled={pending !== null}
-            onClick={() => runJobControl({ kind: 'pin', requested: !job.pinned })}
-            type="button"
-          >
-            <Pin className="h-3.5 w-3.5" />
-            {job.pinned ? 'Unpin' : 'Pin'}
-          </button>
-          <button
-            aria-busy={controlPending === 'check'}
-            className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-            disabled={pending !== null}
-            onClick={() => {
-              void onCheckSavedState(job.id, displayName);
-            }}
-            type="button"
-          >
-            {controlPending === 'check' ? <BusyMark />
-              : <RefreshCw aria-hidden="true" className="h-3.5 w-3.5" />}
-            {controlPending === 'check' ? AUTOMATION_JOB_CONTROL_OUTCOME_COPY.checking : AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check}
-          </button>
-          </div>
-        </details>
-        <details className="mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
-          <summary className="focus-ring flex min-h-7 w-full cursor-pointer items-center rounded py-1 text-primary [@media(pointer:coarse)]:min-h-11">
-            Technical Details
-          </summary>
+        {/* A Look has at most a handful of actions: they sit in More itself, not one disclosure deeper. */}
+        {isLook ? null : <DetailsPanel summary={ACTIVITY_COPY.moreActions}>
+          <div className="mt-2 flex flex-wrap gap-2">{actions}</div>
+        </DetailsPanel>}
+        <DetailsPanel summary="Technical Details">
           <dl className="mt-2 grid gap-x-3 gap-y-1 break-all sm:grid-cols-[auto_1fr]">
             {project ? (
               <>
@@ -1919,12 +1920,9 @@ function JobRowMoreDetails({
               </>
             ) : null}
           </dl>
-        </details>
+        </DetailsPanel>
         {modelActivity ? (
-          <details className="mt-3 rounded-floating bg-elevated px-3 py-2 text-[11px] text-secondary ring-1 ring-inset ring-hairline">
-            <summary className="focus-ring flex min-h-7 w-full cursor-pointer items-center rounded py-1 text-primary [@media(pointer:coarse)]:min-h-11">
-              Model Activity
-            </summary>
+          <DetailsPanel summary="Model Activity">
             <div className="mt-2 space-y-1 leading-4">
               <p>{modelActivity.planner}</p>
               {modelActivity.activitySummary ? (
@@ -1948,7 +1946,7 @@ function JobRowMoreDetails({
               )}
               Copy Model Activity
             </button>
-          </details>
+          </DetailsPanel>
         ) : null}
     </>
   );
@@ -3517,10 +3515,8 @@ export function AutomationJobsDialog({
             <section aria-label="Local automation privacy" className="py-2 text-[11px] leading-4 text-secondary">
               <div className="flex flex-wrap items-baseline gap-x-2">
                 <p>{ACTIVITY_COPY.savedOnDevice}</p>
-                <details className="open:basis-full">
-                  <summary className="focus-ring min-h-7 w-fit cursor-pointer rounded py-1 text-secondary hover:text-primary [@media(pointer:coarse)]:min-h-11">
-                    {ACTIVITY_COPY.learnMore}
-                  </summary>
+                <details className="group/quiet open:basis-full">
+                  <QuietSummary>{ACTIVITY_COPY.learnMore}</QuietSummary>
                   <p className="basis-full">{ACTIVITY_COPY.privacy}</p>
                 </details>
               </div>

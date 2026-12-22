@@ -125,3 +125,12 @@ it('names the project on recorded steps too, and keeps the solid button for runs
   expect(button('failed').className).toContain('bg-action');
   expect(button('steps').className).not.toContain('bg-action');
 });
+
+it('puts a Look’s few actions straight in More, with how long the run took', () => {
+  const look = { ...run('look', 100_000), attempts: [{ status: 'succeeded', number: 1, ownerId: 'tab', fencingEpoch: 1, startedAt: 10_000, endedAt: 100_000, error: null }] } as unknown as AutomationJobRecord;
+  open([look]);
+  const more = row('look').querySelector<HTMLElement>('[data-automation-job-more]')!;
+  expect(within(more).getByRole('button', { name: 'Pin' }).closest('details')).toBe(more);
+  expect(within(more).queryByText(ACTIVITY_COPY.moreActions)).toBeNull();
+  expect(within(more).getByText(/ · took 1 min 30 sec$/u)).toBeTruthy();
+});
