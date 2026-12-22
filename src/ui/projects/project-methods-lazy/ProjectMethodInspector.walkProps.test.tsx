@@ -153,7 +153,8 @@ describe('ProjectMethodInspector walk props', () => {
     expect(keep.textContent).toBe(COPY.keep);
     const ring = keep.querySelector<HTMLElement>('[data-busy-mark]')!;
     expect(ring.style.width).toBe('12px');
-    expect(ring.style.color).toBe('var(--on-action)');
+    // The ring takes the filled button's own text color.
+    expect(ring.style.color).toBe('inherit');
     expect(keep.className.split(' ')).toContain('relative');
     // Kept, and on to the next photo: the word is back and the ring is gone.
     view.rerender(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} onKeep={() => undefined} ordinal={4} />);

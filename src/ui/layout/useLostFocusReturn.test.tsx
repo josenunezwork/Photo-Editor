@@ -2,12 +2,13 @@
 import { act, cleanup, fireEvent, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { LOST_FOCUS_RETURN_MS, useLostFocusReturn } from './useLostFocusReturn';
+import { LOST_FOCUS_RETURN_MS } from './lostFocusReturn';
+import { useLostFocusReturn } from './useLostFocusReturn';
 
 const byId = (id: string) => document.getElementById(id)!;
 
 /** jsdom lays nothing out: everything in the page without `hidden` counts as shown. */
-beforeEach(() => {
+beforeEach(async () => {
   vi.spyOn(Element.prototype, 'getClientRects').mockImplementation(function (this: Element) {
     return (this.closest('[hidden]') ? [] : [{}]) as unknown as DOMRectList;
   });
@@ -23,6 +24,8 @@ beforeEach(() => {
       </main>
     </div>`;
   renderHook(() => useLostFocusReturn({ current: byId('shell') }));
+  // The watcher loads on demand; it is up once its module has arrived.
+  await act(async () => { await import('./lostFocusReturn'); });
 });
 afterEach(() => { cleanup(); vi.restoreAllMocks(); document.body.innerHTML = ''; });
 

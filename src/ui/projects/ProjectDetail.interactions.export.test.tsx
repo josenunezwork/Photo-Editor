@@ -552,7 +552,12 @@ describe('Project Detail reviewed selection export', () => {
     const user = userEvent.setup();
     for (const kind of ['original', 'omit'] as const) {
       const photo = await screen.findByRole('heading', { name: kind + '.png' });
-      await user.click(within(photo.closest('details')!).getByRole('button', { name: GROUP_COPY[kind](1) }));
+      const group = within(photo.closest('details')!);
+      // A photo too small for the look leads with its size fixes, so leaving it out is in the group's More menu.
+      if (kind === 'omit') {
+        await user.click(group.getByRole('button', { name: /^More: / }));
+        await user.click(await screen.findByRole('menuitem', { name: GROUP_COPY.omit(1) }));
+      } else await user.click(group.getByRole('button', { name: GROUP_COPY.original(1) }));
       const dialog = within(await screen.findByRole('alertdialog'));
       await user.click(dialog.getByRole('button', { name: GROUP_COPY[kind](1) }));
       await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());

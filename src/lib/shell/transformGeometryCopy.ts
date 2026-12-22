@@ -1,3 +1,5 @@
+import { LAYER_SET_FIXED_COPY } from './layerSetFixedReason';
+
 export const transformGeometryCopy = {
   mode: 'Transform mode',
   x: 'Layer X position',
@@ -45,8 +47,7 @@ export const transformGeometryCopy = {
     rotateRight: { label: 'Rotate layers right 90 degrees', tooltip: 'Rotate right 90°' },
     flipHorizontal: { label: 'Flip layers horizontal', tooltip: 'Flip horizontal' },
     flipVertical: { label: 'Flip layers vertical', tooltip: 'Flip vertical' },
-    nothing: 'There is nothing here to transform.',
-    allFixed: 'Every layer here is locked or hidden.',
+    ...LAYER_SET_FIXED_COPY,
     /** Which layers a drag leaves where they are; empty when all of them move. */
     skipped: (locked: number, hidden: number): string => {
       if (locked + hidden === 0) return '';
@@ -60,9 +61,3 @@ export const transformGeometryCopy = {
   finishEditFirst: 'Finish the current edit first.',
   layerChanged: 'The layer changed while you typed. Enter the value again.',
 };
-
-/** Why none of a group or selection can be transformed, or null when some layer in it can. */
-export function layerSetFixedReason(target: { readonly members: readonly unknown[]; readonly locked: number; readonly hidden: number }): string | null {
-  if (target.members.length > 0) return null;
-  return target.locked + target.hidden > 0 ? transformGeometryCopy.set.allFixed : transformGeometryCopy.set.nothing;
-}

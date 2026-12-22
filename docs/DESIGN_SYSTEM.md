@@ -228,7 +228,7 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --graph-blue: #1d4ed8;
   --accent-surface: color-mix(in srgb, var(--accent) 13%, var(--bg-panel));
   --accent-surface-strong: color-mix(in srgb, var(--accent) 21%, var(--bg-panel));
-  --accent-surface-hover: color-mix(in srgb, var(--accent) 18%, var(--bg-panel));
+  --accent-surface-hover: color-mix(in srgb, var(--accent) 17%, var(--bg-panel));
   --accent-surface-strong-hover: color-mix(in srgb, var(--accent) 27%, var(--bg-panel));
   --accent-surface-strong-pressed: color-mix(in srgb, var(--accent) 33%, var(--bg-panel));
   --accent-veil: color-mix(in srgb, var(--accent) 18%, transparent);

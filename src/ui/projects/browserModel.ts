@@ -9,6 +9,7 @@ import { projectMetadataBytes } from '@/lib/library/libraryDb';
 import { isAnyLinkedSource } from '@/lib/library/linkedSource';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
+import { projectOpenedAt } from '@/lib/library/projectOpenedAt';
 
 /** Names as people read them: case and accents aside, "2" before "10". One collator, so a 2,000-photo sort stays quick. */
 const NAME_ORDER = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });

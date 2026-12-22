@@ -3,7 +3,7 @@ import { altKeyLabel } from '@/lib/shell/cloneSourceRoutes';
 import { useHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
-import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeftRight, Bold, ChevronDown, Copy, Italic, Plus, RotateCcw, Upload } from 'lucide-react';
@@ -105,8 +105,8 @@ import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { toolIcons } from './Toolbar';
-import { GradientStopHandles } from './GradientStopHandles';
 import { BrushStrokePreview } from './BrushStrokePreview';
+import { retryableSurface } from './LazySurfaceBoundary';
 import { GHOST_OPTION_BUTTON_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { ToolGeometryControls } from './ToolGeometryControls';
@@ -131,6 +131,7 @@ import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 
 // ── 1. Option Vocabularies ────────────────────────────────────────────────────
 
+const GradientStopHandles = retryableSurface(async () => ({ default: (await import('./GradientStopHandles')).GradientStopHandles }), 'Gradient Stops', 'inline');
 
 /** Tool popovers are popovers, not modals: the elevated surface without a DialogIconTile header. */
 const POPOVER_SURFACE_CLASS = 'z-dialog rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
@@ -1734,7 +1735,7 @@ function GradientRampEditor({
             </button>
           </Tooltip>
           <div className="mb-2">
-            <GradientStopHandles onMove={(id, offset) => updateStop(id, { offset })} onRemove={removeStop} stops={normalized} />
+            <Suspense fallback={<div className="h-6" />}><GradientStopHandles onMove={(id, offset) => updateStop(id, { offset })} onRemove={removeStop} stops={normalized} /></Suspense>
           </div>
           <div className="mb-3 flex flex-wrap gap-1">
             {GRADIENT_PRESETS.map((preset) => {

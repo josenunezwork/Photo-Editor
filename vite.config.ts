@@ -824,6 +824,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/selection/subjectSelectionCopy.ts' },
   // Measures lines with text.ts for the store's text edits; a shared shell chunk would import text.ts back from editor-core.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/text/textLinePlace.ts' },
+  // One frame around several layers: the store's edit and the geometry it reads, beside the layer and text code they call.
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerSetTransform.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/state/layerSetTransform.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/state/textUniformScale.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/vector/rectCorners.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   // Layered Export opens only from File > Export Layered, after a click, behind the same
   // retryable seat as Export; its copy stays precached because useDocumentIO reads it.
@@ -1050,7 +1055,6 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Vite's `?worker` wrapper for the factory's import: its module id carries the query, so only a
   // prefix pin reaches it. Unpinned it becomes a source-less install-precached chunk of its own.
   { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },
-  { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/quickSelect/' },
   // The Pro panel and the review interfaces load at their own triggers. Shared write guards stay installed.
   { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/recipeRunFeedback.ts' },
   { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/AutomationPanel.tsx' },
@@ -1069,6 +1073,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
   // w-precachetrim: read only by the refinement preview above; unpinned it was its own install-precached chunk.
   { chunk: 'selection-refinement', match: 'exact', path: 'src/engine/gl/selectionRefinementPreview.ts' },
+  // Quick Selection and Transform Selection open at their first use too; fetched while idle, they stay out of the install.
+  { chunk: 'selection-refinement', match: 'prefix', path: 'src/tools/select/quickSelect/' },
+  { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/transform-selection-lazy/' },
+  { chunk: 'selection-refinement', match: 'exact', path: 'src/lib/selection/transformSelection.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/historyRecorderCopy.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/HistoryRecorderDetails.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/useHistoryRecorderRange.ts' },
@@ -1077,7 +1085,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The Layer > Mask command dialogs open only from a menu request, behind retryable seats.
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/MaskCommandDialog.tsx' },
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/LayerMaskReviewDialogHost.tsx' },
+  { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/canvas/overlay/MaskViewNotice.tsx' },
   { chunk: 'gradient-ramp', match: 'prefix', path: 'src/ui/panels/gradient-ramp-lazy/' },
+  { chunk: 'gradient-ramp', match: 'exact', path: 'src/ui/layout/GradientStopHandles.tsx' },
   { chunk: 'library-source-recovery', match: 'prefix', modes: ['hosted'], path: 'src/ui/projects/source-recovery-lazy/' },
   { chunk: 'export-comparison', match: 'prefix', path: 'src/ui/dialogs/export-comparison-lazy/' },
   // Export and review share the deferred ledger read. A CSV request never needs the review UI.
@@ -1472,6 +1482,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // `lazy(() => import('./editor-coach-lazy/EditorGuardSurface'))` — after a
   // committed editor edit, so nothing here is warmed at install.
   { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/EditorGuardSurface.tsx' },
+  { chunk: 'editor-coach', match: 'exact', path: 'src/ui/projects/SampleTourHint.tsx' },
   { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/EditorGuardLine.tsx' },
   { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/EditorGuardLine.copy.ts' },
   { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/useEditorGuardController.ts' },

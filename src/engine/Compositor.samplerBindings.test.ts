@@ -34,7 +34,7 @@ describe('optional compositor sampler bindings', () => {
     const getMask = vi.fn((): Texture | null => mask);
     const compositor = Object.assign(Object.create(Compositor.prototype) as object, {
       gl: { LINEAR: 1, NEAREST: 2 }, compositeProgram: shader,
-      resources: { getMask }, quad: { drawFullscreen: vi.fn() }, homographyScratch: new Float32Array(9),
+      resources: { getMask }, quad: { drawFullscreen: vi.fn() }, homographyScratch: new Float32Array(9), resizingLayerIds: [],
     }) as unknown as { drawTextureLayer: (base: Framebuffer, target: Framebuffer, image: Texture, layer: ReturnType<typeof createRasterLayer>, document: ReturnType<typeof createDocument>, layerIsDocument: boolean, clip: Texture | null) => boolean };
     const layer = createRasterLayer({ id: 'layer', name: 'Layer', width: 2, height: 2, hasMask: true });
     const document = createDocument({ id: 'document', name: 'Document', width: 2, height: 2, layers: [layer] });
@@ -148,7 +148,7 @@ describe('GPU Quick Mask present path (uMaskView == 3)', () => {
       maskTint: [255, 0, 0],
       syncedSelectionId: null,
       pendingSelectionSync: null,
-      homographyScratch: new Float32Array(9),
+      homographyScratch: new Float32Array(9), resizingLayerIds: [],
       presentProgram: shader,
       quad: { drawFullscreen: vi.fn() },
       resources: { updateSelectionTexture, getSelectionTexture, getMask },

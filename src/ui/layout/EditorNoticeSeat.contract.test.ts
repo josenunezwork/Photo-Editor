@@ -28,12 +28,14 @@ describe('editor notice seat', () => {
     expect(hub).toContain('min-height: calc(var(--editor-notice-h, 3rem) - 0.5rem);');
   });
 
-  // The hub is a later sibling subtree at z-30: at an equal step it painted over every hub notice, errors included.
+  // The hub is a later sibling subtree: at an equal step it painted over every hub notice, errors included.
   it('draws a hub notice above the hub and beside the Ask column', () => {
     const seat = rule(".app-chrome[data-hub-open='true'] > .editor-notice-seat");
-    const step = Number(/z-index: (\d+);/.exec(seat)?.[1]);
-    const hub = /className="cq-inline absolute inset-0 z-(\d+) /.exec(readFileSync('src/ui/hub/ProjectHub.tsx', 'utf8'))?.[1];
-    expect(step).toBeGreaterThan(Number(hub));
-    expect(seat).toContain('inset-inline: 0 var(--editor-right-gutter, 0px);');
+    const tokens = readFileSync('src/theme/tokens.css', 'utf8');
+    const step = (name: string) => Number(new RegExp(`--z-${name}: (\\d+);`).exec(tokens)?.[1]);
+    expect(seat).toContain('z-index: var(--z-notice);');
+    expect(readFileSync('src/ui/hub/ProjectHub.tsx', 'utf8')).toContain('className="cq-inline absolute inset-0 z-page ');
+    expect(step('notice')).toBeGreaterThan(step('page'));
+    expect(seat).toContain('inset-inline: var(--hub-notice-start, 168px) var(--editor-right-gutter, 0px);');
   });
 });

@@ -100,6 +100,7 @@ const NO_RING: Readonly<Record<string, string>> = {
   'src/ui/canvas/overlay/ResultSplitCompare.tsx div': 'The divider\'s knob draws the ring (group-focus-visible).',
   'src/ui/automation/agentRun/generalImage/GeneralImageCompareView.tsx div': 'The divider\'s knob draws the ring (group-focus-visible).',
   'src/ui/primitives/compareSplit.tsx div': 'CompareGrip draws the ring (group-focus-visible).',
+  'src/ui/projects/project-methods-lazy/ProjectMethodInspectorViewport.tsx div': 'CompareGrip draws the ring (group-focus-visible).',
   'src/ui/panels/properties/custom/WaveScope.tsx div': 'The handle\'s dot draws the ring (group-focus-visible).',
 };
 

@@ -58,7 +58,7 @@ import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWo
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
-import { layerSetFixedReason } from '@/lib/shell/transformGeometryCopy';
+import { layerSetFixedReason } from '@/lib/shell/layerSetFixedReason';
 import { flipLayerOrSet, rotateLayerOrSet } from '@/state/layerSetTransform';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';

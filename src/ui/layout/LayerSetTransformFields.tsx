@@ -4,7 +4,8 @@ import { FlipHorizontal, FlipVertical, Link2, RotateCcw, RotateCw, Unlink2 } fro
 import {
   frameAngle, frameCenter, framePosition, frameSize, frameSizeMap, layerSetFrame, rotationMap, translationMap, type LayerSetMap, type LayerSetTarget,
 } from '@/lib/layer/layerSetTransform';
-import { layerSetFixedReason, transformGeometryCopy as copy } from '@/lib/shell/transformGeometryCopy';
+import { layerSetFixedReason } from '@/lib/shell/layerSetFixedReason';
+import { transformGeometryCopy as copy } from '@/lib/shell/transformGeometryCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { commitLayerSetMap, flipLayerSet, rotateLayerSet } from '@/state/layerSetTransform';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';

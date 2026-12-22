@@ -225,7 +225,7 @@ it('says over the panel why a typed opacity became another number', () => {
   fireEvent.keyDown(field, { key: 'Enter' });
   expect(layer('A').opacity).toBe(0);
   const status = screen.getByTestId('drive-layers-panel').querySelector('p[role="status"]')!;
-  expect(status.textContent).toBe('Opacity set to the 0 % minimum.');
+  expect(status.textContent).toBe('Opacity set to the 0% minimum.');
   expect(status.className).toContain('absolute');
 });
 

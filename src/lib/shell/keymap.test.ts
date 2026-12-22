@@ -514,6 +514,7 @@ describe('shortcut search helpers', () => {
 
   it('filters by action label, shortcut, and section title', () => {
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'duplicate').flatMap((section) => section.rows)).toEqual([
+      { action: 'Duplicate a layer where you drop it', shortcut: 'Alt+drag layer' },
       { action: 'New layer via copy (duplicates the layer when nothing is selected)', shortcut: SHORTCUTS.duplicateLayer },
     ]);
 
