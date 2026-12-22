@@ -33,7 +33,7 @@ preset.
 
 | Surface | What it contains |
 | --- | --- |
-| Adjust → **Looks** (collapsed by default) | The looks, their search box, **Strength**, and **Save Effect Preset…** |
+| Adjust → **Looks** (collapsed by default) | The looks, their search box, **Strength**, and **Save Look…** |
 | Adjust → **Layer Styles** → the preset row | The FX preset chips, their search box, and **+ Save styles** |
 | Adjust → **Type styles** (text layers only, collapsed by default) | The Type Style chips, their search box, and **+ Save Type** |
 | **Image** menu, top four items | **Auto Levels**, **Auto Color**, **Auto Contrast**, **Auto White Balance** |
@@ -340,9 +340,9 @@ Edit effect values on the layer before opening the dialog.
 ### Save a look
 
 1. Build the effect stack you want on a layer.
-2. Click **Save Effect Preset…** below the looks.
+2. Click **Save Look…** below the looks.
 3. Check the effects, listed in their current order. The name starts as the layer's name plus
-   ` Look` (or `Custom Effect Preset`), selected so you can type over it. A row says so when its effect is off or faded. Effects that can be
+   ` Look` (or `Custom Look`), selected so you can type over it. A row says so when its effect is off or faded. Effects that can be
    saved start chosen; clear the ones you want to leave out. A LUT that needs a file on this device
    and unavailable effects are excluded, with the reason shown.
 4. Choose **Save**. The dialog closes onto the new look in the list, without previewing or applying
@@ -403,11 +403,11 @@ presets have an `×` button with the accessible name `Delete <name>`. Deleting a
 
 | Family | Dialog title | Body |
 | --- | --- | --- |
-| Looks | **Delete Custom Effect Preset** | `Delete “Warm Look”? Photos you used it on stay as they are.` |
+| Looks | **Delete Custom Look** | `Delete “Warm Look”? Photos you used it on stay as they are.` |
 | Layer Styles | **Delete Layer Styles Preset** | `Delete “Card FX”? Applied document settings stay.` |
 | Type Styles | **Delete Type Style** | `Delete “Caption Alt”? Applied document settings stay.` |
 
-The confirm button is **Delete Effect Preset** for looks and **Delete Preset** for the other two.
+The confirm button is **Delete Look** for looks and **Delete Preset** for the other two.
 
 For every family, a storage refusal leaves the confirmation open with an explanation so you can
 retry or cancel. An unconfirmed result asks you to check the current list before trying again.
@@ -541,8 +541,8 @@ open the Channel Mixer node and set the gains yourself.
 That is what it does — it stretches R, G, and B independently. Use **Auto Contrast** when you
 want tone corrected and color relationships preserved.
 
-**Save Effect Preset… / + Save styles is disabled.**
-The layer has nothing to save. Tooltips: *Add an effect before saving a reusable effect preset* and
+**Save Look… / + Save styles is disabled.**
+The layer has nothing to save. Tooltips: *Add an effect before saving a reusable look* and
 *Add a layer style before saving a style preset*.
 
 **The Save button in the dialog is dead.**

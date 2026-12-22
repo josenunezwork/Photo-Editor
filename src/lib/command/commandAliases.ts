@@ -507,7 +507,7 @@ export const COMMAND_PHRASES: Readonly<Record<string, readonly string[]>> = {
   shape: ['shapes', 'add shape', 'insert shape', 'add circle', 'add square', 'add line'],
   invert: ['invert colors', 'invert image', 'invert photo'],
   'add contact shadow': ['add drop shadow'],
-  'browse effect presets': ['filters', 'photo filters', 'effects', 'presets'],
+  'browse looks': ['browse effect presets', 'effect presets', 'save effect preset', 'filters', 'photo filters', 'effects', 'presets'],
 };
 
 /** Articles carry no command meaning; content words remain available to the coverage check. */
