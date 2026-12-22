@@ -2192,6 +2192,98 @@ it('refuses label-colour treatments before rendering and rechecks a new project 
 });
 
 
+describe('a standing project instruction against what the request does to this photo', () => {
+  const WHITE = 'Keep the background white', NEVER_WHITE = 'Background must never be white', LABELS = 'Never change label colours';
+  const PHOTOS = { white: [255, 255, 255], 'near white': [238, 236, 230], teal: [40, 125, 130], blue: [0, 0, 255] } as const;
+  /** A 60 × 40 product shot with its subject at x 20..39, y 10..29, asked one thing under one instruction. */
+  async function ask(instruction: string | null, photo: keyof typeof PHOTOS, text: string, then?: string) {
+    const f = fixture(60, 40);
+    const data = new Uint8Array(60 * 40 * 4), alpha = new Uint8Array(60 * 40);
+    for (let i = 0; i < alpha.length; i++) {
+      const x = i % 60, y = Math.floor(i / 60), inside = x >= 20 && x < 40 && y >= 10 && y < 30;
+      alpha[i] = inside ? 255 : 0;
+      data.set([...(inside ? [150, 40, 60] : PHOTOS[photo]), 255], i * 4);
+    }
+    f.environment.renderer = { captureCompositeSample: () => ({ width: 60, height: 40, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    const regions: CreativeAssignmentRegionV1[] = [];
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, target, alpha8 }) => {
+      const region = { regionId: `${target}-${regions.length}`, acceptanceId: `acceptance-${regions.length}`, source: attempt.source,
+        referenceBranchId: 'area-source', referenceFrameId: 'area-frame', width: 60, height: 40, mapping: 'identity-v1' as const, maskGeneration: 0,
+        maskDigest: reviewedSelectionAlpha8DigestV1(60, 40, alpha8)!, provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+      regions.push(region);
+      capability = issueSubjectBackgroundCapabilityV1(attempt, regions) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    const previous = useLibraryStore.getState();
+    useLibraryStore.setState({ hubProjectId: 'ruled', projects: [{ id: 'ruled', name: 'Shop', createdAt: 1, updatedAt: 1, documents: [],
+      brief: { objective: '', keep: instruction ? [instruction] : [], avoid: [], successChecks: [], updatedAt: 1 } }] });
+    try {
+      await f.session.admitSource(f.document);
+      const view = () => f.session.client.getView();
+      const settled = () => vi.waitFor(() => {
+        expect(view().execution).toBe('idle');
+        expect(view().refusal !== null || view().publicationReview !== null).toBe(true);
+      });
+      f.session.client.dispatch({ type: 'submit', text, context: view().inputContext });
+      await settled();
+      if (then) {
+        expect(view().refusal).toBeNull();
+        f.session.client.dispatch({ type: 'steer', text: then, context: view().inputContext! });
+        await vi.waitFor(() => expect(view().execution).not.toBe('idle'));
+        await settled();
+      }
+      const review = view().publicationReview;
+      if (!view().refusal && review) {
+        await f.session.keep(review);
+        expect(f.adapter.keep).toHaveBeenCalledOnce();
+      } else expect(f.adapter.keep).not.toHaveBeenCalled();
+      expect(f.adapter.captureProviderImage).not.toHaveBeenCalled();
+      return view().refusal ?? 'drafted';
+    } finally { useLibraryStore.setState({ hubProjectId: previous.hubProjectId, projects: previous.projects }); }
+  }
+
+  it.each<[string, keyof typeof PHOTOS, string, 'drafted' | 'unsupported']>([
+    [WHITE, 'teal', 'White background', 'drafted'],
+    [WHITE, 'near white', 'White background', 'drafted'],
+    [WHITE, 'white', 'White background', 'drafted'],
+    [WHITE, 'teal', 'make the background pure white', 'drafted'],
+    [WHITE, 'near white', 'whiten the background', 'drafted'],
+    [WHITE, 'blue', 'White background', 'drafted'],
+    // Less colour turns a strong backdrop dark, so on one the lift beside it is not enough.
+    [WHITE, 'blue', 'whiten the background', 'unsupported'],
+    [WHITE, 'teal', 'whiten the background', 'unsupported'],
+    [WHITE, 'teal', 'brighten the background', 'drafted'],
+    [WHITE, 'white', 'make it warmer', 'drafted'],
+    [WHITE, 'teal', 'make the background light grey', 'unsupported'],
+    [WHITE, 'teal', 'make the background off white', 'unsupported'],
+    [WHITE, 'white', 'make the background black', 'unsupported'],
+    [WHITE, 'white', 'make the background transparent', 'unsupported'],
+    [WHITE, 'white', 'darken the background', 'unsupported'],
+    [WHITE, 'near white', 'darken the background', 'unsupported'],
+    [WHITE, 'teal', 'blur the background', 'unsupported'],
+    [WHITE, 'teal', 'make it warmer', 'unsupported'],
+    [WHITE, 'teal', 'White background and make it warmer', 'unsupported'],
+    [NEVER_WHITE, 'teal', 'White background', 'unsupported'],
+    [NEVER_WHITE, 'teal', 'whiten the background', 'unsupported'],
+    [LABELS, 'teal', 'White background', 'unsupported'],
+    [LABELS, 'teal', 'make the product green', 'unsupported'],
+    [LABELS, 'white', 'make it warmer', 'unsupported'],
+  ])('“%s”, %s background, “%s”: %s', async (instruction, photo, text, outcome) => {
+    // Without the instruction every one of these drafts, so a refusal below is the instruction's.
+    expect(await ask(null, photo, text)).toBe('drafted');
+    expect(await ask(instruction, photo, text)).toBe(outcome);
+  });
+
+  it('judges a follow-up on the whitened draft the same way', async () => {
+    expect(await ask(WHITE, 'teal', 'White background', 'make the background light grey')).toBe('unsupported');
+    expect(await ask(WHITE, 'teal', 'White background', 'make the background pure white')).toBe('drafted');
+  });
+});
+
+
 it('does not turn an ordinary editor marquee into a confirmed subject', async () => {
   const f = fixture(60, 40);
   const selection = rasterizeRectangle({ x: 10, y: 5, w: 40, h: 30 }, { width: 60, height: 40, antialias: false });
