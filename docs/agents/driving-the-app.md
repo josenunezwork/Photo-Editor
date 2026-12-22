@@ -95,6 +95,7 @@ the words change. `src/driver/drivingDoc.test.ts` checks this table against the 
 | `project-detail-back` | Back from the open project. |
 | `project-options` | The Project options menu trigger. |
 | `catalogue-look-proposal` | The look proposal; its value says preparing, ready, starting or stuck. |
+| `look-model-question` | The line that asks before the look model downloads, while nobody has answered it. |
 | `automation-job` | A job row in the Automation jobs dialog; the first one in the document. |
 | `review` | The Review screen of a project run. |
 | `review-grid` | The first photo grid in Review (one per section); its tiles are cards. |
@@ -159,7 +160,7 @@ Chromium; without the variable it is skipped.
 | Name | Shows |
 | --- | --- |
 | `project-grid` | The Sample products project on its photo grid, every thumbnail painted. |
-| `project-review-held` | Sample products after "Use This Look on All", then Review with ready and held tiles. Uses the on-device look model. |
+| `project-review-held` | Sample products with the look model's download question on screen, unanswered. The run and Review need the model, so it stops at the question; a `--profile` that already holds the model never shows it, and the take fails there. |
 | `editor-layers` | A sample photo in the Pro workspace with a text layer added through the Text tool; records a screencast. |
 | `ask-empty` | A sample photo with Ask open on its empty state. |
 | `automation-recorded` | Two edits recorded through History's record control, then Stop with the automation sheet open. |
@@ -175,7 +176,6 @@ location of the problem. `project-grid` is a complete example:
   "$schema": "drive-scenario-v1",
   "name": "project-grid",
   "description": "The built-in Sample products project open on its photo grid.",
-  "allowHosts": ["huggingface.co", "us.aws.cdn.hf.co"],
   "steps": [
     { "step": "seed", "seed": "sampleProject" },
     { "step": "goto", "screen": "project" },
@@ -236,8 +236,9 @@ finder are slow there; use `--headed` for them.
   `samples/<name>` and the script refuses paths naming held-out data or the fixture photo folder.
 - **Model features go through the normal path.** The driver never downloads a model, changes a setting, accepts a
   prompt or touches a spending, consent, recipient or credential module. If a take needs a model, the scenario
-  clicks the same control a person would. A scenario that lets on-device models download on first use must
-  name the model hosts in `allowHosts`; any other request is blocked and fails the run.
+  clicks the same control a person would. The app asks before any model download, so a take that answers no
+  question needs no `allowHosts`; one that presses **Download** must name the model hosts there. Any other request
+  is blocked and fails the run.
 - **Loopback only.** `--url` must be on this machine, and so must every request except to a host the run allows.
 - **No storage or network from driver code.** It never reads or writes browser storage and never calls `fetch`;
   seeding takes bytes from the caller. A boundary test enforces this.
