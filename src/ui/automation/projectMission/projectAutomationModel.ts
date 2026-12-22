@@ -455,8 +455,8 @@ export function validateAiTreatmentPlanForProject(
 function reviewDetail(step: AutomationRecipeStep): string | null {
   if (step.type === 'export') {
     const settings = [
-      step.export.format.toUpperCase(),
-      step.export.scale === undefined
+      // The step's own label already names the format, and 1× is the photo's own size.
+      step.export.scale === undefined || step.export.scale === 1
         ? null
         : step.export.scale.toString() + '×',
       step.export.quality === undefined
@@ -466,7 +466,7 @@ function reviewDetail(step: AutomationRecipeStep): string | null {
         ? null
         : step.export.background + ' background',
     ].filter((value): value is string => value !== null);
-    return settings.join(' · ');
+    return settings.join(' · ') || null;
   }
   return null;
 }

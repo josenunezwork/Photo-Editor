@@ -10,8 +10,11 @@ import {
   pickDirectory,
   pickOpenFile,
   pickOpenFiles,
+  pickSaveFile,
+  isFsAccessGestureRefusal,
   supportsDirectoryPicker,
   supportsFileSystemAccess,
+  supportsSaveFilePicker,
   writeFileHandle,
 } from './fsAccess';
 
@@ -416,5 +419,29 @@ describe('isFsAccessAbort', () => {
     expect(isFsAccessAbort(new Error('boom'))).toBe(false);
     expect(isFsAccessAbort('nope')).toBe(false);
     expect(isFsAccessAbort(null)).toBe(false);
+  });
+});
+
+describe('supportsSaveFilePicker / pickSaveFile', () => {
+  const types = [{ description: 'GIMPshop documents', accept: { 'application/x-gimpshop': ['.gimpshop'] } }];
+  const named = (name: string) => Object.assign(new Error(name), { name });
+
+  it('returns the chosen handle and suggests the name', async () => {
+    const chosen = fileHandle('chosen.gimpshop');
+    const showSaveFilePicker = vi.fn().mockResolvedValue(chosen);
+
+    expect(supportsSaveFilePicker({ showSaveFilePicker })).toBe(true);
+    await expect(pickSaveFile('poster.gimpshop', types, { showSaveFilePicker })).resolves.toBe(chosen);
+    expect(showSaveFilePicker).toHaveBeenCalledWith({ suggestedName: 'poster.gimpshop', excludeAcceptAllOption: true, types });
+  });
+
+  it('resolves null when unsupported or cancelled, and rethrows anything else', async () => {
+    expect(supportsSaveFilePicker({})).toBe(false);
+    await expect(pickSaveFile('a.gimpshop', types, {})).resolves.toBeNull();
+    await expect(pickSaveFile('a.gimpshop', types, { showSaveFilePicker: () => Promise.reject(named('AbortError')) })).resolves.toBeNull();
+    const refused = named('SecurityError');
+    await expect(pickSaveFile('a.gimpshop', types, { showSaveFilePicker: () => Promise.reject(refused) })).rejects.toBe(refused);
+    expect(isFsAccessGestureRefusal(refused)).toBe(true);
+    expect(isFsAccessGestureRefusal(named('AbortError'))).toBe(false);
   });
 });

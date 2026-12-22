@@ -91,7 +91,7 @@ sections and carry focus with them, **Home** / **End** jump to the first / last 
 and movement wraps at the ends. When the hub opens, focus lands on the active rail item.
 
 **Header.** The section's title and **Ask** sit on the left; on the right are the search field
-(*"Search projects and photos"*, once a project or recent file exists) and **Find an open document**, which lists every open document tab to switch to. To start something new, use **Start** or the File menu.
+(*"Search projects and photos"*, once a project or recent file exists) and, while a document is open, **Find an open document**, which lists every open document tab to switch to. On a new device **Ask** also waits for your first photo or project. To start something new, use **Start** or the File menu.
 
 **Continue editing.** With documents open, a strip under the header lists each open document once.
 When two open documents share a name (open the sample twice and you have two), each card adds its tab
@@ -102,12 +102,13 @@ header (**Restore** · **Not Now**). Otherwise, when a recovery copy is waiting 
 a **Recovery Copies…** button appears at the bottom of the left rail. It is hidden while the notice or the recovery
 review itself is open and returns when you dismiss the notice or close the review with copies still waiting.
 
-**Start.** Start leads with *Drop photos here* and **Choose Photos…**, with **Import Folder…** beside it
+**Start.** Until you have a project or a recent file, one line says what the app is for: *Edit one photo, or give a whole set the same look.* Below it Start leads with *Drop photos here* and **Choose Photos…**, with **Import Folder…** beside it
 on browsers with a directory picker. Import Folder adds up to 5,000 supported files from six folder
 levels to one project, without opening each photo in a tab.
 
 Drop a photo or a `.gimpshop`, `.ora` or `.psd` document anywhere on Start to open it; drop several
-photos to start a project. Dropping or pasting a photo on the Start screen always opens it as a
+photos, or a folder of them, to start a project. Photos picked with **Choose Photos…** each open in their
+own tab instead. Dropping or pasting a photo on the Start screen always opens it as a
 visible document tab, even if other documents are already open.
 
 **Try a sample** has two tiles. **Sample photo** opens a still life in the editor. **Sample project**
@@ -127,7 +128,7 @@ whether you left it open on this device.
 that expands the field when tapped. See *Searching your library* below.
 
 **Continue editing.** Whenever at least one document tab is open, a **Continue editing**
-strip appears above the active section with one card per open document — its title and, if unsaved, a dot. The exact active tab is marked **Current**. Clicking a card activates that tab and
+strip appears above the active section with one card per open document — its title and, if unsaved, a dot. With more than one card, the active tab is marked **Current**. Clicking a card activates that tab and
 returns you to the editor. The strip is deliberately text-only, not a gallery.
 
 Your current section is remembered while you move in and out of the editor during a
@@ -146,11 +147,12 @@ a prepared look to a photo.
 
 The **Recents** section shows your twelve most-recent files as thumbnail cards. Each card
 shows a thumbnail when one was captured, the file name, its kind when it is not a photo (**Project**
-or **Export**), and when you last used it: how long ago, or the date once it is four weeks old. A
+or **Export**), and when you last used it: how long ago, or the date once it is four weeks old. It lists
+files: opening a project, or a photo from its saved copy, adds nothing here. A
 card that reopens a project's photo also names the project (*"From Spring Shelf"*). To open another
 file use **File > Open…**.
-With nothing to show, the empty state reads *"No recent files yet"* and offers
-**Choose Photos…**, which opens the file picker. A card whose file must be picked again shows
+With nothing to show, the empty state reads *"No recent files yet"* with *"Files you open, save or export appear here."*, and offers
+**Choose Photos…**, which opens the file picker, and **Go to Projects** when you have some. A card whose file must be picked again shows
 *"Choose again to open"* under its time.
 
 Clicking a card reopens the file, and the card's own accessible name tells you which
@@ -176,9 +178,11 @@ the layered formats `.gimpshop`, `.ora` (OpenRaster), and `.psd` / `.psb`. A `.g
 file is recognized too, but it is a *project* archive and is routed into the Library rather
 than a document tab (see *Portable project archives*).
 
-Camera RAW containers such as CR2, NEF, ARW, and DNG are **not** supported. Project pickers and folder
-scans do not admit RAW files, and the app never opens an embedded preview while claiming
-the RAW itself was decoded.
+Camera RAW containers such as CR2, NEF, ARW, and DNG are **not** supported in the app; the
+catalogue command line reads DNG. Project pickers and folder scans do not admit RAW files. The app
+refuses a RAW file by its name, and a DNG by its contents too, rather than open the embedded
+preview as if it were the photo. RAW files dropped on Start beside two or more photos are left out
+and named; the photos still become a project.
 
 **Open** accepts more than one file at once; each supported image opens in its own tab,
 bounded by the 24-tab live-document limit. When a batch exceeds it you get an
@@ -217,7 +221,7 @@ Reach it by choosing **Projects** in the rail, or from the Pro **Project** panel
 the Projects browser** button, which opens the hub directly on that project.
 
 **The toolbar** sits above the grid, and only over the grid — never over a project's detail
-view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the color-tag filter chips, a **Sort** control (named *Sort projects* for screen readers), **New Project…**,
+view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the color-tag filter chips, a **Sort** control once there are two projects (named *Sort projects* for screen readers), **New Project…**,
 **Import Folder…** (the one filled button), a divider, then **Brand Kits** and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
 Once a color filter narrows the grid the count follows it (*"2 of 12"*), and a signed-in
 account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*). A **Keep on
@@ -235,7 +239,7 @@ Press **/** on any Hub page to go to the search field; on a project's page it go
 and in a long **Archived** or **Recently deleted** list to that list's own field.
 
 **Color filter chips** render only the colors actually in use across your projects, after the
-status chips and a thin divider. Picking colors narrows the grid
+status chips and a thin divider; with three projects or fewer, a single color shows only on its card. Picking colors narrows the grid
 to projects carrying those tags, ANDed with whatever the header search matches; a pressed color
 toggles off on a second click, and **Show All Projects** at the end of the row clears the status
 and color filters together. When a filter matches nothing you get *"No projects match the red color label."* (or the wording for several filters), with **Show All Projects** to clear the filter.
@@ -608,8 +612,8 @@ photos go out, how many are left out, and why (*"38 photos · 4 left out: still 
 their names. After an earlier export, **Changed or new since last export** is one of the choices. The
 finished export's receipt repeats what was left out.
 
-**Batch actions.** While a filter is narrowing the grid, two actions can appear: the export button in the toolbar,
-and, with the Rejects filter on, a bar under the toolbar:
+**Batch actions.** While a filter is narrowing the grid and nothing is selected, a bar floats at the foot of the page
+with one or two actions, so the photos never move:
 
 - **Export Picks…** (with the Picks filter on) / **Export Shown…** (any other filter) —
   downloads exactly the filtered set, one file each. Stored snapshots become PNG; linked files
@@ -634,7 +638,9 @@ with a portable `.gimpshoproj` archive and with Cloud backup.
 
 Choose **Select**, then use tile checkboxes or **Select All** on the selection bar. While filters hide some
 photos the button reads **Select Shown** and takes only the ones on the page. Sorting and filtering
-retain the chosen set; the count tells you how many selected documents are hidden. **Reveal Hidden**
+retain the chosen set, and a suggested look above the grid stays in place. With one photo selected the bar also
+offers **Open**, the same as double-clicking it, and while a look is suggested it offers **Leave Alone**, which keeps the
+selected photos out of that look. The count tells you how many selected documents are hidden. **Reveal Hidden**
 clears every filter without changing sort order, and **Clear Selection** removes the selection.
 Later imports are not selected automatically.
 
@@ -873,7 +879,8 @@ Ask can offer **Do the rest like this** for an eligible kept edit. Review the ex
 ## On this device: the project summary
 
 Below the documents grid, a line sums up the photo count, the project's size here and when it was
-last edited. Open **Project Info** for **Layers**, **Megapixels**, **Created**, **Last opened**, and
+last edited. The size counts only what is stored in the project, so linked photos are named beside it: *"5 photos ·
+linked, 2.3 KB stored"*, or *"2 linked, …"* when only some are. Open **Project Info** for **Layers**, **Megapixels**, **Created**, **Last opened**, and
 **Times opened**. The three timestamps show a relative label; hover or focus one to see
 the absolute date. **Times opened** reads *"Never"* until the project has been opened.
 Where the browser exposes a storage estimate, a **GIMPshop storage** meter follows (**GIMPshop on this Mac** in the desktop app), showing
@@ -1172,6 +1179,6 @@ system wrote the files; confirm them yourself.
 - A portable archive is **not guaranteed** to contain remote-only, unreadable,
   permission-denied, or intentionally excluded documents. Inspect the result dialog before
   treating the file as a complete backup.
-- Camera RAW files are not supported in the editor or in project imports.
+- Camera RAW files, DNG included, are not supported in the editor or in project imports.
 - Survival of browser-managed IndexedDB is not guaranteed if the browser clears site data or
   disables storage.

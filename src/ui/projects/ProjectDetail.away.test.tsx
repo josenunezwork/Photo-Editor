@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
-import { useEffect } from 'react';
+import { useEffect, type ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
@@ -168,15 +168,15 @@ vi.mock('@/lib/automation/project/record/index', async (original) => {
 });
 // The strip, cut to its seam with the page: the run ids it would hand the run, through the strip hook's own filter.
 vi.mock('@/ui/projects/catalogue-flow/CatalogueLookProposal', () => ({
-  CatalogueLookProposal: ({ project, onAvailability, leftAloneIds, leftAloneCount = 0, onLookUsed, modelReady }: {
+  CatalogueLookProposal: ({ project, onAvailability, leftAloneIds, leftAloneCount = 0, onLookUsed, modelReady, modelQuestion }: {
     project: LibraryProject; onAvailability?: (available: boolean) => void; leftAloneIds?: ReadonlySet<string>; leftAloneCount?: number;
-    onLookUsed?: (id: string) => void; modelReady?: boolean;
+    onLookUsed?: (id: string) => void; modelReady?: boolean; modelQuestion?: ReactNode;
   }) => {
     mocks.modelReadyProps.push(modelReady);
     useEffect(() => { onAvailability?.(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps -- once per mount, as the strip.
     const runIds = proposalRunIds(project.documents.map(ref => ref.id), leftAloneIds);
-    return <button data-fake-strip="true" type="button" onClick={() => { mocks.runIds = runIds; onLookUsed?.('look-1'); mocks.usedLook = 'look-1'; }}>
-      {CATALOGUE_LOOK_PROPOSAL_COPY.applyTo(runIds.length, runIds.length + leftAloneCount)}</button>;
+    return <>{modelQuestion}<button data-fake-strip="true" type="button" onClick={() => { mocks.runIds = runIds; onLookUsed?.('look-1'); mocks.usedLook = 'look-1'; }}>
+      {CATALOGUE_LOOK_PROPOSAL_COPY.applyTo(runIds.length, runIds.length + leftAloneCount)}</button></>;
   },
 }));
 vi.mock('./SyncControls', () => ({
