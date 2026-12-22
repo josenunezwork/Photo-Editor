@@ -79,6 +79,7 @@ import { GeneralImageCandidateInspector } from './GeneralImageCandidateInspector
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
+import { noteAskTurnRun } from '@/ui/automation/agentRun/creative/partner/askTurnInputs';
 import { askTurnRouteLine } from '@/ui/automation/agentRun/creative/partner/askRouteLine';
 import { GeneralImagePendingSteps, GeneralImageProgress, GeneralImageProgressUsage, GeneralImageRequestQuote, GeneralImageSpendLine, generalImageProgressFinished, generalImageProgressStopShown } from './GeneralImageProgress';
 import { GeneralImageLiveRequirements } from './GeneralImageLiveRequirements';
@@ -1042,6 +1043,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       const asset = await readAsset(file, 'reference');
       if (!mounted.current) return;
       if (!asset) { setError(COPY.decodeFailed); return; }
+      askImageId.current = asset.id;
       setAssets(previous => previous.length >= MAX_ASSETS
         || previous.filter(item => item.role === 'reference').length >= GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS.maxCount
         ? previous : [...previous, asset]);
@@ -1053,6 +1055,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     }
   }
   const adoptedAskReference = useRef(false);
+  /** The image taken from Ask's composer: its asset, null when it could not be read, undefined when there was none. */
+  const askImageId = useRef<string | null | undefined>(undefined);
   // Deferred one tick and cancelled by cleanup, so a development double-mount takes the attachment exactly once.
   useEffect(() => {
     if (!askReferencePending || adoptedAskReference.current) return undefined;
@@ -1060,7 +1064,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       if (!mounted.current || adoptedAskReference.current) return;
       adoptedAskReference.current = true;
       const taken = takeAskReference(useEditorStore.getState().document?.id ?? null, initialGoal);
-      if (taken) void adoptAskReference(taken.file);
+      if (taken) { askImageId.current = null; void adoptAskReference(taken.file); }
       else setLoadingAsset(false);
     }, 0);
     return () => window.clearTimeout(timer);
@@ -1263,6 +1267,9 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         ...(removalSeed ? { removalSeed } : {}),
         sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextTaskImageAllowance, maxModelCostMicros, ...(projectId ? { programMemoryProjectId: projectId } : {}), ...(methodsForTask.length ? { requireInitialPlan: true, selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
       startedWith.current = startChoices();
+      // The line under the request in Ask's thread names what this task really holds, after any change on the Send card.
+      noteAskTurnRun(useEditorStore.getState().document?.id ?? null, initialGoal, { area: hasCapturedArea || pointed !== null,
+        ...(askImageId.current === undefined ? {} : { image: taskAssets.some(asset => asset.id === askImageId.current) }) });
       if (revisionHandoff) {
         if (!await revisionHandoff.session.start(controller, taskInput, revisionHandoff.store)) setError(REVISION_COPY.admissionUnavailable);
       } else {

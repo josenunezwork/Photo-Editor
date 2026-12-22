@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_REFERENCE_DROP_COPY } from './askReferenceDropCopy';
+import { forgetAskTurnImage, noteAskTurnImage, openAskTurnImage } from './askTurnInputs';
 
 /**
  * One local logo or reference image attached in Ask's composer for the open photo.
@@ -64,7 +65,8 @@ type Slot<T> = Readonly<{ documentId: string } & T> | null;
 
 interface AskReferenceAttachmentRawState {
   readonly staged: Slot<{ attachment: AskReferenceAttachment; unused?: boolean; use?: AskReferenceUse }>;
-  readonly submitted: Slot<{ attachment: AskReferenceAttachment; words: string }>;
+  /** `turn` is the thread's record of this send (`askTurnInputs`), which says whether the image went. */
+  readonly submitted: Slot<{ attachment: AskReferenceAttachment; words: string; turn: number }>;
 }
 
 const EMPTY: AskReferenceAttachmentRawState = Object.freeze({ staged: null, submitted: null });
@@ -87,6 +89,8 @@ function emit(): void {
 
 function write(next: AskReferenceAttachmentRawState): void {
   if (next.staged === state.staged && next.submitted === state.submitted) return;
+  // A hand-off dropped here was never taken; `takeAskReference` notes its take after its own write.
+  if (state.submitted && next.submitted !== state.submitted) noteAskTurnImage(state.submitted.turn, 'left');
   state = next.staged === null && next.submitted === null ? EMPTY : next;
   emit();
 }
@@ -146,13 +150,15 @@ export function clearAskReference(documentId?: string | null): void {
 export function handoffAskReferenceOnSubmit(documentId: string | null, words: string): void {
   stopUnusedTimer();
   const staged = documentId !== null && state.staged?.documentId === documentId ? state.staged : null;
-  if (!staged) { write({ staged: state.staged, submitted: null }); return; }
-  const submitted = Object.freeze({ documentId: staged.documentId, attachment: staged.attachment, words });
+  if (!staged) { forgetAskTurnImage(); write({ staged: state.staged, submitted: null }); return; }
+  const submitted = Object.freeze({ documentId: staged.documentId, attachment: staged.attachment, words,
+    turn: openAskTurnImage(staged.documentId, words, staged.attachment.name) });
   write({ staged: staged.unused ? Object.freeze({ documentId: staged.documentId, attachment: staged.attachment, use: staged.use }) : staged, submitted });
   unusedTimer = setTimeout(() => {
     unusedTimer = null;
     const current = state.staged;
     if (state.submitted !== submitted || current?.attachment !== submitted.attachment) return;
+    noteAskTurnImage(submitted.turn, 'left');
     write({ staged: Object.freeze({ ...current, unused: true }), submitted });
   }, ASK_REFERENCE_UNUSED_AFTER_MS);
 }
@@ -171,8 +177,10 @@ export function peekAskReference(documentId: string | null, words: string): AskR
 export function takeAskReference(documentId: string | null, words: string): AskReferenceAttachment | null {
   const attachment = peekAskReference(documentId, words);
   if (!attachment) return null;
+  const turn = state.submitted!.turn;
   stopUnusedTimer();
   write({ staged: state.staged?.attachment === attachment ? null : state.staged, submitted: null });
+  noteAskTurnImage(turn, 'taken');
   return attachment;
 }
 
