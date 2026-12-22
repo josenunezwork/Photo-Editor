@@ -20,6 +20,7 @@ opposite fault: the subject box ignored it as specks, so it could be cut off by 
 - When a patch had been counted as product, the frame is planned again without it.
 - Strongly contrasting detached parts that the canvas would cut off join the framed box, and a cutout that would
   erase them is not used, because it reported a photo without its small print as fully corrected.
+- With `--keep-tone` a mended photo is always marked for a look, because the patch might have been product.
 
 ## Consequences
 

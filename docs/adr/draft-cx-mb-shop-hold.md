@@ -15,10 +15,12 @@ photo it could not cut out, backdrop and all, in a white border. In both cases a
    old backdrop, pale parts turned white and ragged lettering. Each finding has a reason, a box and a measure with its limit.
 3. `marketplace:batch` writes no picture for a photo it could not cut out, unless the photo already stands on white. A
    damaged cutout goes to `held/<profile>/`, so `images/<profile>/` never contains it.
-4. A checker rule that fails leads to `look`, not `held`. The drift rule fails on nearly every JPEG and on-device cutouts
-   always count as uncertain, so holding on them would hold every photo. For the same reason no photo passes there yet.
+4. A checker rule that fails leads to `look`, not `held`. Most on-device cutouts miss at
+   least one rule or count as uncertain, so holding on them would hold nearly every photo. The rules judge the finished
+   picture before JPEG rounding; the written file is compared with that picture, block by block, before it is saved.
 5. Runs nested in `catalogue:prepare` keep their own rules. A supplied mask is trusted and not checked for damage.
 6. Exit codes keep their meaning. A held photo needs review in `catalogue:fix`, and fails `--on-error fail` in the batch.
+7. A picture that an earlier run put in `images/` moves to `held/` when the photo is held now.
 
 ## Limits
 
