@@ -17,8 +17,7 @@ differently enough that it is worth getting the distinction straight before you 
   the adjustable values and a live preview of the layer in the dialog, not on the canvas. Twenty-three
   actions live in the
   **Image** menu, **Content-Aware Fill** lives in the **Edit** menu, and **Extract palette from
-  image** is a button in the Color panel. A closely related Edit-menu command, **Smooth Fill
-  (Poisson)**, works the same way but is not one of the 25 automation-addressable photo actions.
+  image** is a button in the Color panel. A closely related Edit-menu command, **Smooth Fill**, works the same way but is not one of the 25 automation-addressable photo actions.
 
 Filter and photo-action execution — including importing and applying a 3D LUT — runs entirely in
 your browser, with no server or model provider in the operation path. Standalone projects and hosted
@@ -58,8 +57,7 @@ Any of these work:
   it to the selected layer's effect stack. These items are disabled unless a layer is selected and
   it is not a group.
 - **Adjust ▸ Add** opens a popover whose first control, **Import 3D LUT…**, opens a local file
-  picker for a user-selected `.cube` LUT. Beneath it, a search field labelled *Search filters &
-  adjustments…* covers the other 61 operations. A counter to the right of the field shows
+  picker for a user-selected `.cube` LUT. Beneath it, a search field labelled *Search adjustments…* covers the other 61 operations. A counter to the right of the field shows
   `visible/total`. Type to filter by operation name, category, description text, parameter label, or
   curated keyword; `ArrowUp` / `ArrowDown` move the highlight and `Enter` adds the highlighted
   operation. Each search row also has a layers icon on its right: that adds the same operation as a
@@ -78,18 +76,15 @@ Any of these work:
 ### Tuning an effect
 
 Select a row in the effect stack and the node editor appears below it, headed by the operation
-label and its category, with a **Reset to defaults** button (circular-arrow icon) that returns every
-parameter *and* the effect opacity to the registry defaults in one undoable step.
+label and its category, with a **Reset to defaults** button (circular-arrow icon) that returns every parameter *and* the strength to the registry defaults in one undoable step.
 
-- **Adjustment/filter opacity** is the first control in every node editor: a 0–100% slider plus a
-  numeric field. It blends this one node's result back toward its input, so any filter can be dialled
+- **Strength**, under **More settings**, is a 0–100% value on every adjustment. It blends this one node's result back toward its input, so any filter can be dialled
   back without changing its parameters. Effect rows show a value below 100% in their meta line, in
   the form `Category · 60% · Hidden`.
 - Every numeric parameter readout is a scrubby control: drag it horizontally to change the value,
   hold Shift for ×10 steps, hold Alt for ×0.1 steps, double-click to reset that one parameter, or
   focus it and use the arrow keys.
-- Some operations have no editable parameters at all (**Invert**, **Linear Invert**). Their editor
-  says *This node has no editable parameters.*
+- Some operations have no editable parameters at all (**Invert**, **Linear Invert**). Their editor says *This adjustment has no settings.*
 
 ### Managing the stack
 
@@ -260,8 +255,7 @@ and per-channel chromatic-aberration correction (Red Fringe / Blue Fringe), usin
 
 A photo action reads the active raster layer back from the GPU, runs a pure CPU algorithm on those
 pixels, and writes the result back as **one** history command named after the action. Twenty-three
-of the 25 process the whole layer; **Content-Aware Fill** — and the closely related **Smooth Fill
-(Poisson)**, which is not one of the 25 — process only the selected region, and **Extract palette
+of the 25 process the whole layer; **Content-Aware Fill** — and the closely related **Smooth Fill**, which is not one of the 25 — process only the selected region, and **Extract palette
 from image** reads the composite and writes no pixels at all.
 
 Practical consequences:
@@ -492,10 +486,10 @@ These are the app's real messages and what they mean.
 - *Make a selection to use Content-Aware Fill.* / *Make a selection to use Smooth Fill.* The fill
   commands need a selection. (Their no-layer wording is shared: *Select an unlocked raster layer to
   fill.*)
-- *LUT files must be between 1 byte and 2 MiB.* / *1D LUTs are not supported.* The local picker or
+- *This LUT is empty or larger than 2 MiB. Your photo is unchanged. Choose another LUT.* / *1D LUTs are not supported.* The local picker or
   strict `.cube` parser rejected the chosen file before a node was added. Other malformed directives,
   sample counts, cube sizes, and input domains report their own exact parser error.
-- *The document changed while the LUT was importing. Choose the file again.* Import finished after
+- *The document changed during import. The LUT was not added. Choose the file again.* Import finished after
   the selected document, revision, or layer changed, so the parsed asset was not attached.
 - *Select an unlocked raster layer and make a selection around the eye first.* **Remove Red-eye**
   needs both. *Red-eye removal needs a small, axis-aligned selection on an affine raster layer.* means
@@ -524,8 +518,7 @@ These are the app's real messages and what they mean.
   does not match the layer. The result is discarded rather than uploaded.
 - *Could not apply the whole-layer operation.* The transaction failed and the layer's original
   pixels were restored byte-exactly before the message appeared.
-- *Could not confirm the whole-layer operation publication.* / *Could not confirm the whole-layer
-  operation revision.* The edit could not be proved to have produced exactly one correctly-fenced
+- *Could not confirm the whole-layer operation publication.*  The edit could not be proved to have produced exactly one correctly-fenced
   history state.
 
 The transaction behind every photo action is deliberately strict: it snapshots the layer, uploads

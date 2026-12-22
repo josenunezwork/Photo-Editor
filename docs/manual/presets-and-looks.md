@@ -55,7 +55,7 @@ applying, there is no "preset" attached to the layer, only the nodes.
 
 ### Opening the Looks row
 
-The Adjust panel's **Adjustments & Filters** card has a **Looks** disclosure below the selected
+The Adjust panel's **Adjustments** card has a **Looks** disclosure below the selected
 effect editor and installed-effect stack.
 It is **collapsed by default**, and its summary shows the total count (for example `24 looks`,
 rising as you save your own). Click the row to expand it. The open/closed state is remembered
@@ -96,7 +96,7 @@ button tooltips report.
 | **Cyanotype** | Tritone, Brightness-Contrast |
 | **Risograph** | Vibrance, Tritone, Brightness-Contrast |
 
-The percentages in parentheses are the node's **Adjustment/filter opacity** as the preset ships
+The percentages in parentheses are the node's **Strength** as the preset ships
 it — Portra Soft, Lomo, and Cinematic Flare deliberately arrive partly faded. You can change
 that on any node after applying.
 
@@ -167,10 +167,9 @@ every look preset.` and a **Clear Search** button.
 ### After applying
 
 The applied nodes are ordinary effect nodes. Everything in the effects chapter applies: drag to
-re-order, toggle the eye to bypass one, use **Solo** to isolate one, drag the
-**Adjustment/filter opacity** readout to fade a single node, use the selected-effect toolbar’s
-**Full Reset** to return a node to operation defaults, or delete nodes you did not want.
-**Reset Strength** restores only the fade amount and keeps the parameters. Stacking two looks
+re-order, toggle the eye to bypass one, use **Solo** to isolate one, drag the **Strength** readout to fade a single node, use the selected-effect toolbar’s
+**Reset to defaults** to return a node to operation defaults, or delete nodes you did not want.
+**Reset strength**, under **Adjustment actions**, restores only the fade amount and keeps the parameters. Stacking two looks
 appends both; nothing is de-duplicated.
 
 A custom Look preserves disabled nodes. Select one to edit it, then use **Enable Effect** beside
@@ -351,7 +350,7 @@ Saving requires at least one effect that can be saved and a non-empty name. Unav
 controls say what the layer needs; groups and stacks containing only excluded effects cannot supply
 a Look.
 
-If the layer changes, **Refresh Capture** shows its current effects and chooses all of them again.
+If the layer changes, **Refresh** shows its current effects and chooses all of them again.
 Leaving the layer ends the dialog. If the Look was not saved, its name and chosen effects are kept
 for **Retry Save**, which will not make a second copy. If a save could not be confirmed, the Look
 may already be saved; Refresh starts a new save and says so. If an adjustment or document task is
@@ -364,7 +363,7 @@ They audition, apply, search, and appear in the command palette exactly like the
 
 **+ Save styles** opens **Save Layer Styles Preset**, pre-filled with the layer's name plus ` FX`
 (or `Layer FX`). Review the captured whole stack in order, including each style's actual parameters
-and enabled state. **Save** retains the result; **Show Saved FX** reveals that exact custom preset
+and enabled state. **Save** retains the result; **Show in Presets** reveals that exact custom preset
 without applying it. A layer with no styles cannot supply an FX preset.
 
 ### Save a Type Style
@@ -374,11 +373,10 @@ without applying it. A layer with no styles cannot supply an FX preset.
 captures alignment, bold, colour, font family, font size, font weight, font stretch, italic,
 letter spacing, and line height from the selected text layer. It does not capture the text
 content, layer position or rich-text overrides. The review shows the actual font stack and values.
-**Show Saved Type** reveals the saved result without changing any text. Finish a retained text edit
+**Show in Presets** reveals the saved result without changing any text. Finish a retained text edit
 or composition before capturing the style.
 
-Both families keep the captured definition while you name it. Changed settings require **Refresh
-Capture**, which keeps the name; leaving the source retires the review. A refused or unconfirmed
+Both families keep the captured definition while you name it. Changed settings require **Refresh**, which keeps the name; leaving the source retires the review. A refused or unconfirmed
 save remains visible. **Retry Save** uses the same reserved identity, name and definition. Refresh
 starts a new save and warns when the earlier save may already exist. **Done** closes a saved
 result without applying it.
@@ -401,11 +399,11 @@ confirmation dialog rather than deleting immediately:
 
 | Family | Dialog title | Body |
 | --- | --- | --- |
-| Looks | **Delete Custom Effect Preset** | `Delete “Warm Look” from this browser’s saved Looks?` |
-| Layer Styles | **Delete Layer Styles Preset** | `Delete “Card FX” from browser storage? Applied document settings stay.` |
-| Type Styles | **Delete Type Style** | `Delete “Caption Alt” from browser storage? Applied document settings stay.` |
+| Looks | **Delete Custom Effect Preset** | `Delete “Warm Look”?` |
+| Layer Styles | **Delete Layer Styles Preset** | `Delete “Card FX”? Applied document settings stay.` |
+| Type Styles | **Delete Type Style** | `Delete “Caption Alt”? Applied document settings stay.` |
 
-The confirm button is **Delete Preset** in all three.
+The confirm button is **Delete Effect Preset** for looks and **Delete Preset** for the other two.
 
 For every family, a storage refusal leaves the confirmation open with an explanation so you can
 retry or cancel. An unconfirmed result asks you to check the current list before trying again.
