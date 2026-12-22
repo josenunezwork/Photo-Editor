@@ -93,6 +93,7 @@ import { toolIcons } from './Toolbar';
 import { GHOST_OPTION_BUTTON_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { ToolGeometryControls } from './ToolGeometryControls';
+import { MoveAlignControls, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
 import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
@@ -184,6 +185,7 @@ export function ToolOptionsBar() {
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
+  const [alignReference, setAlignChoice] = useAlignReference();
   const askAreaHint = useAskAreaHint();
   const activeToolMeta = toolTooltipMeta(activeTool, {
     ...askAreaHint,
@@ -964,9 +966,9 @@ export function ToolOptionsBar() {
               <span className="text-[11px] text-secondary">Auto-select</span>
               <ToggleGroup
                 items={[
-                  { label: 'Off', value: 'off' },
-                  { label: 'Layer', value: 'layer' },
-                  { label: 'Group', value: 'group' },
+                  { label: 'Off', value: 'off', tooltip: toolOptionsBarCopy.moveAutoSelectTooltips.off },
+                  { label: 'Layer', value: 'layer', tooltip: toolOptionsBarCopy.moveAutoSelectTooltips.layer },
+                  { label: 'Group', value: 'group', tooltip: toolOptionsBarCopy.moveAutoSelectTooltips.group },
                 ]}
                 label="Move auto-select"
                 onValueChange={(moveAutoSelect) => updateToolOptions({ moveAutoSelect: moveAutoSelect as MoveAutoSelect })}
@@ -975,6 +977,13 @@ export function ToolOptionsBar() {
             </div>
           ) : null}
           <ToolGeometryControls layer={activeLayer} tool={activeTool} />
+          {activeTool === 'move' ? (
+            <>
+              <Separator orientation="vertical" />
+              {group('move-align', <MoveAlignControls onReferenceChange={setAlignChoice} reference={alignReference} />)}
+              {group('move-distribute', <MoveDistributeControls reference={alignReference} />)}
+            </>
+          ) : null}
         </>
       ) : null}
 

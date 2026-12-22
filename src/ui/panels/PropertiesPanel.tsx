@@ -10,15 +10,15 @@ import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
 import {
   AlignCenter,
-  AlignHorizontalJustifyCenter,
-  AlignHorizontalJustifyEnd,
-  AlignHorizontalJustifyStart,
+  AlignCenterVertical,
+  AlignEndVertical,
+  AlignStartVertical,
   AlignJustify,
   AlignLeft,
   AlignRight,
-  AlignVerticalJustifyCenter,
-  AlignVerticalJustifyEnd,
-  AlignVerticalJustifyStart,
+  AlignCenterHorizontal,
+  AlignEndHorizontal,
+  AlignStartHorizontal,
   ArrowDown,
   ArrowLeft,
   ArrowRight,
@@ -1982,12 +1982,12 @@ function LayerPositionSection({
         </div>
       </div>
       <div className="grid grid-cols-6 gap-1">
-        {alignButton('left', 'left', <AlignHorizontalJustifyStart aria-hidden="true" className="h-3.5 w-3.5" />)}
-        {alignButton('horizontal-center', 'horizontal center', <AlignHorizontalJustifyCenter aria-hidden="true" className="h-3.5 w-3.5" />)}
-        {alignButton('right', 'right', <AlignHorizontalJustifyEnd aria-hidden="true" className="h-3.5 w-3.5" />)}
-        {alignButton('top', 'top', <AlignVerticalJustifyStart aria-hidden="true" className="h-3.5 w-3.5" />)}
-        {alignButton('vertical-center', 'vertical center', <AlignVerticalJustifyCenter aria-hidden="true" className="h-3.5 w-3.5" />)}
-        {alignButton('bottom', 'bottom', <AlignVerticalJustifyEnd aria-hidden="true" className="h-3.5 w-3.5" />)}
+        {alignButton('left', 'left', <AlignStartVertical aria-hidden="true" className="h-3.5 w-3.5" />)}
+        {alignButton('horizontal-center', 'horizontal center', <AlignCenterVertical aria-hidden="true" className="h-3.5 w-3.5" />)}
+        {alignButton('right', 'right', <AlignEndVertical aria-hidden="true" className="h-3.5 w-3.5" />)}
+        {alignButton('top', 'top', <AlignStartHorizontal aria-hidden="true" className="h-3.5 w-3.5" />)}
+        {alignButton('vertical-center', 'vertical center', <AlignCenterHorizontal aria-hidden="true" className="h-3.5 w-3.5" />)}
+        {alignButton('bottom', 'bottom', <AlignEndHorizontal aria-hidden="true" className="h-3.5 w-3.5" />)}
       </div>
       <InspectorInlineDisclosure
         id="layer-handoff"

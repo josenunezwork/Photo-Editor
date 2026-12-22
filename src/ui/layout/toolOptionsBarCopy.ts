@@ -49,7 +49,7 @@ export const toolOptionsBarCopy = {
   moreRowsWithOwnLabel: new Set<ToolOptionsGroupId>([
     'paint-smoothing', 'paint-spacing', 'paint-flow', 'paint-opacity', 'paint-hardness',
     'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height',
-    'gradient-reverse', 'gradient-dither',
+    'gradient-reverse', 'gradient-dither', 'move-align',
   ]),
   /** The caption and group name each movable group carries inside More. */
   moreGroupLabels: {
@@ -97,6 +97,8 @@ export const toolOptionsBarCopy = {
     'vector-colors': 'Colors',
     'picker-guide': 'Summary',
     'picker-sample-size': 'Sample size',
+    'move-align': 'Align to',
+    'move-distribute': 'Distribute',
   } satisfies Record<ToolOptionsGroupId, string>,
   quickMaskPaintState: 'Quick Mask · Selection mask',
   quickMaskPausedState: 'Quick Mask · Paused · ' + SHORTCUTS.quickMask,
@@ -106,6 +108,11 @@ export const toolOptionsBarCopy = {
   gradientReverseTooltip: 'Swap the gradient start and end colors for the next drag',
   gradientDitherLabel: 'Dither',
   gradientDitherTooltip: 'Add subtle noise to reduce visible banding in smooth gradients',
+  moveAutoSelectTooltips: {
+    off: 'Drag anywhere to move the selected layer',
+    layer: 'Pick up the layer under the pointer',
+    group: 'Pick up the whole group under the pointer',
+  },
   cropAspectRatio: 'Crop aspect ratio',
   cropStartCaption: 'Start from',
   cropStartCanvas: 'Whole photo',
