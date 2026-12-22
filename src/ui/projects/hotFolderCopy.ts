@@ -5,6 +5,11 @@ import { HOT_FOLDER_LEDGER_FILE } from '@/lib/automation/project/hotFolder/hotFo
 export const HOT_FOLDER_COPY = {
   launch: 'Watch Folder…',
   launchWatching: 'Watching Folder',
+  /** The header button once a folder is chosen always says what the folder is doing, never the command. */
+  launchPaused: 'Folder Paused',
+  launchStopped: 'Folder Stopped',
+  launchMissing: 'Folder Missing',
+  launchNotWatched: 'Folder Not Watched',
   title: 'Watch a folder',
   /** The first pass adds the photos already in the folder too, so this must not promise new ones only. */
   intro: 'Photos in this folder, and any you put there later, are added to this project. Results you keep are saved in a folder inside it. Originals are never changed.',
@@ -44,6 +49,10 @@ export const HOT_FOLDER_COPY = {
   pickFailed: 'That folder could not be opened. Choose another.',
 } as const;
 
-export function hotFolderLaunchLabel(status: HotFolderStatus): string {
-  return status.kind === 'watching' ? HOT_FOLDER_COPY.launchWatching : HOT_FOLDER_COPY.launch;
+/** `remembered`: a folder is saved for the project but nothing watches it, as after the app was closed. */
+export function hotFolderLaunchLabel(status: HotFolderStatus, remembered = false): string {
+  if (status.kind === 'off') return remembered ? HOT_FOLDER_COPY.launchNotWatched : HOT_FOLDER_COPY.launch;
+  if (status.kind === 'watching') return HOT_FOLDER_COPY.launchWatching;
+  if (status.reason === 'gone') return HOT_FOLDER_COPY.launchMissing;
+  return status.reason === undefined || status.reason === 'person' ? HOT_FOLDER_COPY.launchPaused : HOT_FOLDER_COPY.launchStopped;
 }

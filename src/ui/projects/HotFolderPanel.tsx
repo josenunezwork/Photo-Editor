@@ -442,14 +442,14 @@ function HotFolderPanelBody({ folders, project, opener }: {
       : UI.subtitleSetup(project.name);
 
   const activeAlert = message ?? (isActive && readError ? COPY.looksUnavailable : null);
-  // Opened from ⋯, the header button shows only while a watch is on (watching or paused), with today's label.
+  // Opened from ⋯, the header button shows only while a watch is on (watching or paused), and says which.
   const headerShown = !opener || status.kind !== 'off';
 
   return (
     <Popover.Root open={open} onOpenChange={menuOpener.onOpenChange}>
       {headerShown ? <Popover.Trigger asChild>
-        <button aria-label={hotFolderLaunchLabel(status)} className={GHOST} type="button">
-          <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
+        <button className={GHOST} data-watch-folder-open="" type="button">
+          <FolderOpen aria-hidden="true" className={`h-3.5 w-3.5 ${status.kind === 'watching' ? 'text-success' : status.kind === 'paused' ? 'text-warn' : ''}`} />
           {hotFolderLaunchLabel(status)}
         </button>
       </Popover.Trigger> : <Popover.Anchor virtualRef={opener?.menuTriggerRef} />}

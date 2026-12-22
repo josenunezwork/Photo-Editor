@@ -112,10 +112,13 @@ function runAs(status: unknown, config: Record<string, string> = runningConfig) 
 }
 const counts = { queued: 0, done: 0, failed: 0 };
 
+/** Opens the panel from its header button; a caller naming the plain launch label opens whatever state the button shows. */
 async function openRunningPanel(label: string) {
   localStorage.clear();
   render(<HotFolderPanel project={project} />);
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })); });
+  const trigger = document.querySelector<HTMLButtonElement>('[data-watch-folder-open]')!;
+  if (label !== COPY.launch) expect(trigger.textContent).toBe(label);
+  await act(async () => { fireEvent.click(trigger); });
   await act(async () => { await Promise.resolve(); });
 }
 
@@ -546,8 +549,10 @@ describe('a watched folder\'s re-shot files and written files', () => {
 
     it.each([
       ['watching', { kind: 'watching', ...counts }, COPY.launchWatching],
-      ['paused', { kind: 'paused', reason: 'too-many', ...counts }, COPY.launch],
-    ] as const)('keeps the header button with today’s label while %s', async (_name, status, label) => {
+      ['paused', { kind: 'paused', reason: 'person', ...counts }, 'Folder Paused'],
+      ['missing', { kind: 'paused', reason: 'gone', ...counts }, 'Folder Missing'],
+      ['stopped', { kind: 'paused', reason: 'too-many', ...counts }, 'Folder Stopped'],
+    ] as const)('names the state on the header button while %s', async (_name, status, label) => {
       runAs(status);
       renderWithMenu();
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })); });
