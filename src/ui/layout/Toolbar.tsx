@@ -37,7 +37,7 @@ import {
   ZoomIn,
 } from 'lucide-react';
 
-import { DEFAULT_BACKGROUND_COLOR, DEFAULT_FOREGROUND_COLOR, useEditorStore } from '@/state/editorStore';
+import { useEditorStore } from '@/state/editorStore';
 import { sameDocumentExceptEffectPreview, useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { ToolId } from '@/model/EditorValueTypes';
 import { activeLayerOf } from '@/model/Layer';
@@ -741,7 +741,7 @@ export function Toolbar() {
           drops to 2px. The coarse column keeps its 4px gap between two 44px squares.
         */}
         <div className="flex items-center gap-0.5 [@media(pointer:coarse)]:flex-col [@media(pointer:coarse)]:gap-1">
-          <Tooltip content={toolbarSwapColorsTooltip(foregroundColor, backgroundColor, SHORTCUTS.swapColors)} side="right">
+          <Tooltip content={toolbarSwapColorsTooltip(SHORTCUTS.swapColors)} side="right">
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
               aria-label={toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors)}
@@ -749,10 +749,10 @@ export function Toolbar() {
               onClick={swapColors}
               type="button"
             >
-              <ArrowLeftRight aria-hidden="true" className="h-3 w-3" />
+              <ArrowLeftRight aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
             </button>
           </Tooltip>
-          <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors, DEFAULT_FOREGROUND_COLOR, DEFAULT_BACKGROUND_COLOR)} side="right">
+          <Tooltip content={toolbarResetColorsTooltip(SHORTCUTS.defaultColors)} side="right">
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.defaultColors)}
               aria-label={toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors)}
@@ -760,7 +760,7 @@ export function Toolbar() {
               onClick={() => resetColors()}
               type="button"
             >
-              <RotateCcw aria-hidden="true" className="h-3 w-3" />
+              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 text-secondary" />
             </button>
           </Tooltip>
         </div>
