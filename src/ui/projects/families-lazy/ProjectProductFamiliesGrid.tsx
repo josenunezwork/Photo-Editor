@@ -92,6 +92,7 @@ export interface ProjectProductFamiliesGridProps {
   ) => void;
   readonly onOpenPhoto: (photo: LibraryDocumentRef, opener: HTMLButtonElement) => void;
   readonly onQuickLookPhoto: (photo: LibraryDocumentRef) => void;
+  readonly onInfoPhoto?: (photo: LibraryDocumentRef) => void;
   readonly onRenamePhoto: (photo: LibraryDocumentRef) => void;
   readonly onRatePhoto?: (photo: LibraryDocumentRef, rating: number | null) => void;
   /** See `useProjectGridInteraction`: true while the page is busy only with presses being saved. */
@@ -193,6 +194,7 @@ export function ProjectProductFamiliesGrid({
   onToggleCheckPhoto,
   onOpenPhoto,
   onQuickLookPhoto,
+  onInfoPhoto,
   onRenamePhoto,
   onRatePhoto,
   onFlagPhoto,
@@ -826,6 +828,10 @@ export function ProjectProductFamiliesGrid({
       event.preventDefault();
       event.stopPropagation();
       onRenamePhoto(photo);
+    } else if ((key === 'i' || key === 'I') && onInfoPhoto) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) onInfoPhoto(photo);
     } else if (key === 'g' || key === 'G') {
       event.preventDefault();
       event.stopPropagation();
@@ -845,11 +851,11 @@ export function ProjectProductFamiliesGrid({
   };
 
   const tileHost = useRef({
-    shownPhotos, contextPhotoId, onActivatePhoto, onOpenPhoto, onToggleCheckPhoto, onRenamePhoto, onQuickLookPhoto,
+    shownPhotos, contextPhotoId, onActivatePhoto, onOpenPhoto, onToggleCheckPhoto, onRenamePhoto, onQuickLookPhoto, onInfoPhoto,
     onTileKeyDown, beginPhotoDrag, droppedIds, pairLoosePhotos, movePhotos, makeProduct, groupAutomatically,
   });
   tileHost.current = {
-    shownPhotos, contextPhotoId, onActivatePhoto, onOpenPhoto, onToggleCheckPhoto, onRenamePhoto, onQuickLookPhoto,
+    shownPhotos, contextPhotoId, onActivatePhoto, onOpenPhoto, onToggleCheckPhoto, onRenamePhoto, onQuickLookPhoto, onInfoPhoto,
     onTileKeyDown, beginPhotoDrag, droppedIds, pairLoosePhotos, movePhotos, makeProduct, groupAutomatically,
   };
   const shared = useMemo(
@@ -877,6 +883,7 @@ export function ProjectProductFamiliesGrid({
       <ProjectPhotoContextMenu
         disabled={working}
         onRename={() => tileHost.current.onRenamePhoto(photo)}
+        onInfo={onInfoPhoto ? () => tileHost.current.onInfoPhoto?.(photo) : undefined}
       >
       <div
         className={
@@ -1074,6 +1081,11 @@ export function ProjectProductFamiliesGrid({
                 >
                   {PROJECT_GRID_COPY.renameOne}
                 </DropdownMenu.Item>
+                {onInfoPhoto ? (
+                  <DropdownMenu.Item className={MENU_ROW_CLASS} onSelect={() => tileHost.current.onInfoPhoto?.(photo)}>
+                    {PROJECT_GRID_COPY.menu.info}
+                  </DropdownMenu.Item>
+                ) : null}
                 {hasGroupingItems ? (
                   <>
                     <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />

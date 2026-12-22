@@ -81,8 +81,8 @@ export function askKeepHistoryName(name: string): Readonly<{ label: string; full
  * The draft's name as the bar shows it once settled: one whole-photo slider by its value ("Warmer +33%"), anything else
  * by Ask's words with tight per-cents. The kept line and History take it too, so one Keep has one name.
  */
-export function askDraftBarName(name: string, graph: CreativeAssignmentGraphV1 | null | undefined): string {
-  const state = askDraftState(graph, name);
+export function askDraftBarName(name: string, graph: CreativeAssignmentGraphV1 | null | undefined, kept: ReadonlyMap<string, string> | null = null): string {
+  const state = askDraftState(graph, name, kept);
   return state ? ASK_DRAFT_BAR_COPY.stateName(state.label, askDraftPercent(state.percent))
     : askDraftBarTightPercents(stripDraftBarTrailingPeriod(name));
 }
@@ -274,6 +274,8 @@ export interface AskDraftBarProps {
    * this the bar would name and count the kept changes again ("Brighter · White background", "Keep 2 changes").
    */
   readonly keptOperations?: ReadonlySet<string> | null;
+  /** The standing Keep's operations by instance, so a slider it set is named by the way this draft moved it. */
+  readonly keptBefore?: ReadonlyMap<string, string> | null;
   /** Not drawn: Keep on the bar is always "Keep". Still accepted so the surface that mounts the bar need not change. */
   readonly keepLabel?: string;
   readonly onDiscard: () => void;
@@ -315,10 +317,10 @@ export interface AskDraftBarProps {
  * floats in the canvas's bottom-centre seat, which `useCanvasFitInsets` places beside or just above the view bar and
  * the bell and reserves only when the bar would otherwise cover the fitted photo. Keep is `useAskKeep`'s, the panel's own.
  */
-export function AskDraftBar({ name, graph = null, keep, keptOperations = null, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, refine = null, onWithdrawNewest = null, enterKeeps = false, settled = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
+export function AskDraftBar({ name, graph = null, keep, keptOperations = null, keptBefore = null, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, refine = null, onWithdrawNewest = null, enterKeeps = false, settled = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
   const unkeptGraph = graph && keptOperations?.size ? { ...graph, operations: graph.operations.filter(op => !keptOperations.has(op.instanceId)) } : graph;
   const draftParts = keep.samePhoto ? [] : askDraftParts(unkeptGraph);
-  const state = askDraftState(unkeptGraph, name);
+  const state = askDraftState(unkeptGraph, name, keptBefore);
   const statePercent = useTweenedPercent(state?.label ?? null, state?.percent ?? null);
   const hasAmount = strength !== null && strength !== undefined && strength !== false;
   const look = hasAmount && strengthLook ? askLookLabel(strengthLook) : null;

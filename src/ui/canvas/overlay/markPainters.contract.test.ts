@@ -57,7 +57,7 @@ describe('marks over the photo', () => {
 
   it('draws canvas cursors in one place, not in the stylesheet', () => {
     const drawn = [...read('../../../index.css').matchAll(/(\.cursor-[\w-]+)[^{}]*\{\s*cursor:\s*url\(/gu)].map((match) => match[1]);
-    expect(drawn.filter((name) => name !== '.cursor-brush-precise')).toEqual([]);
+    expect(drawn).toEqual([]);
     expect(read('../CanvasView.tsx')).toContain('canvasCursor(cursorClass, { tool: activeTool');
   });
 });

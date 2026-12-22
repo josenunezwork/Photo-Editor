@@ -1,5 +1,6 @@
 import type { CapabilityDefinition } from '@/lib/automation/generalImage/capability/capabilityProtocol';
 import { resolveMethodSubject, type MethodSamPort } from '@/lib/automation/generalImage/methodLocalSam';
+import { noteAnsweredWithoutModel } from '@/lib/segmentation/objectModelChoice';
 import { methodRequiresSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
@@ -38,12 +39,13 @@ export async function projectMethodSubjectEvidence(
     ?? (hasCapabilities && !options?.capabilitySessions && typeof document !== 'undefined'
       ? async (def: CapabilityDefinition) => (await import('@/lib/automation/generalImage/capability/capabilityBrowserSandbox')).openBrowserCapabilitySandbox(def)
       : undefined);
-  const { evidence } = await resolveMethodSubject(definition.artifact, source, {
+  const { evidence, record } = await resolveMethodSubject(definition.artifact, source, {
     segmenter, signal,
     getObjectModel: async () => (await import('@/ui/canvas/segmentation-lazy/localObjectEvidence')).browserLocalObjectModel(signal),
     ...(options?.readClassical ? { readClassical: options.readClassical } : {}),
     ...(options?.capabilitySessions ? { capabilitySessions: options.capabilitySessions } : {}),
     ...(openCapabilitySandbox ? { openCapabilitySandbox } : {}),
   });
+  noteAnsweredWithoutModel(evidence, record.attempts);
   return evidence;
 }

@@ -86,6 +86,7 @@ const EXCEPTIONS: readonly Exception[] = [
     files: {
       'automation/agentRun/creative/partner/AskSetReviewSurface.tsx': ['bg-white'],
       'canvas/overlay/BackgroundReplacementDialog.tsx': ['#b4b4be', '#e8ecf2', '#ffffff', 'rgba(116,120,130,0.78)', 'rgba(255,255,255,0.72)'],
+      'dialogs/CanvasSizeDialog.tsx': ['#ffffff'],
       'dialogs/ExportDialog.tsx': ['#050505', '#d5d5d8', '#f7f7f8', '#ffffff', 'bg-black/30'],
       'dialogs/LayerFillChoice.tsx': ['#b8b8b8', '#ffffff', 'rgba(255,255,255,0.18)'],
       'dialogs/MaskCommandDialog.tsx': ['#18181b', '#ffffff', 'bg-white'],

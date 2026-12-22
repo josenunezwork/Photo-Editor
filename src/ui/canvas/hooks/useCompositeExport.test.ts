@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
 import { createBlankDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
 import { createSelectionFromMask } from '@/model/Selection';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY } from '@/lib/clipboard/clipboardImage';
@@ -182,6 +182,22 @@ describe('useCompositeExport', () => {
     read.mockClear();
     expect(await result.current.readExportPreviewPixels({ ...request, signal: new AbortController().signal, rect: { x: -1, y: 0, w: 128, h: 128 } })).toBeNull();
     expect(read).not.toHaveBeenCalled();
+    useEditorStore.setState({ document: null });
+  });
+
+  it('reads a region beneath the adjustment layers without changing the open photo', async () => {
+    const blank = createBlankDocument(8, 8);
+    const document = { ...blank, layers: [...blank.layers, createAdjustmentLayer({ effects: [], height: 8, id: 'tone', name: 'Tone', width: 8 })] };
+    useEditorStore.setState({ document });
+    const pixels = { width: 8, height: 4, data: new Uint8Array(8 * 4 * 4) };
+    const read = vi.fn().mockResolvedValue(pixels);
+    const compositor = { readCompositeRegionPixelsSrgbAsync: read } as unknown as Compositor;
+    const { result } = renderHook(() => useCompositeExport(ports({ compositorRef: { current: compositor } })));
+    expect(await result.current.readExportPreviewPixels({ document, hideAdjustmentLayers: true, rect: { h: 4, w: 8, x: 0, y: 0 },
+      revision: document.revision, scope: 'document', signal: new AbortController().signal })).toBe(pixels);
+    expect(read.mock.calls[0]![0].layers.at(-1)).toMatchObject({ id: 'tone', visible: false });
+    expect(useEditorStore.getState().document).toBe(document);
+    expect(document.layers.at(-1)!.visible).toBe(true);
     useEditorStore.setState({ document: null });
   });
 

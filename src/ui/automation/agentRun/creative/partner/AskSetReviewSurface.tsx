@@ -13,7 +13,8 @@ import { ASK_ARIA_KEYS, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/li
 import { shortenName } from '@/lib/shell/copyFormat';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { ignoreHeldKeyUntilRelease } from '@/ui/automation/agentRun/generalImage/generalImageSendCardKeys';
+import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, engineProviderNames, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { busyRefusal, BUSY_REFUSED_CLASS } from '@/ui/primitives/busyRefusal';
@@ -34,6 +35,7 @@ import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_GHOST_WRAPPING, BUTTON_SEGMENT, SEG
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
+import { AskSetEnginePhotoChoice, type AskSetEnginePhoto } from './AskSetEnginePhotoChoice';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetReviewCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
@@ -52,6 +54,7 @@ import {
   shouldWindowAskSetGrid,
   type AskSetGridViewport,
 } from './askSetGridWindow';
+import { useAskSetReviewLeave } from './useAskSetReviewLeave';
 import type {
   AskSetInspectionView,
   AskSetResolvedScope,
@@ -70,7 +73,10 @@ export interface AskSetEngineCostSummary {
   readonly connectionState: EngineConnectionState;
   readonly perPhotoCostMicros: number | null;
   readonly spendingLimitMicros: number | null;
-  readonly onOpenEngine: (words: string) => void;
+  /** `photoId` is the project photo the person chose here for the request; without it the opener settles which one. */
+  readonly onOpenEngine: (words: string, photoId?: string) => void;
+  /** Read on the press: true when the opener cannot tell which one of several photos the request is for. */
+  readonly needsPhotoChoice?: () => boolean;
   readonly recipients?: string;
   readonly sharePreviews?: boolean;
   readonly imageServiceEnabled?: boolean;
@@ -1566,6 +1572,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [mode, setMode] = useState<ReviewMode>('results');
   const [setupOpen, setSetupOpen] = useState(false);
   const [confirmEngine, setConfirmEngine] = useState(false);
+  const [choosingPhoto, setChoosingPhoto] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [lookOffer, setLookOffer] = useState<AskSetProjectLookOffer | null>(null);
@@ -1738,12 +1745,16 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     if (optionsOpen && (!shown || inspectionOpen || confirmClose || !showOptions)) setOptionsOpen(false);
   }, [optionsOpen, shown, inspectionOpen, confirmClose, showOptions]);
 
+  const escapeRef = useRef<(() => void) | null>(null);
+  const leave = useAskSetReviewLeave({ shown, surface: surfaceRef, escape: escapeRef, onClose });
   if (!shown || !view.intent || !counts) return null;
 
   const headerStatus = askSetHeaderStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
   const progressShare = view.keepingAll
     ? view.keepProgress && view.keepProgress.total > 0 ? view.keepProgress.done / view.keepProgress.total : null
     : view.preparing && view.tiles.length > 0 ? view.preparedCount / view.tiles.length : null;
+  // The strip under the header opens with what these photos need and how, so the header only speaks the same line.
+  const engineStripSays = headerStatus.full === COPY.replyNeedsEngine && !groupCard && Boolean(engineWords) && !view.engineStarted;
   const waitingForTiles = view.preparing && counts.total === 0;
   const keepAllCount = counts.eligible;
   // Stopped and not-sent photos wait for the engine, so withEngine already counts them. No unkept draft may remain
@@ -1792,7 +1803,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const requestClose = () => {
     if (view.keepingAll) return;
     if (engineWorkAtRisk) setConfirmClose(true);
-    else onClose();
+    else leave();
   };
   const hasRunEngineAbove = !groupCard
     && Boolean(engineWords)
@@ -1806,6 +1817,36 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     setConfirmEngine(false);
     (runEngineButton.current ?? surfaceRef.current)?.focus({ preventScroll: true });
   };
+
+  // What the open button would send for: the queued photos, or the included ones while none is queued.
+  const enginePhotos: readonly AskSetEnginePhoto[] = view.tiles
+    .filter(t => !t.skipped && (!engineQueueUsed || t.status === 'needs-engine' && !t.engineDraft && !t.engineTaskOpen))
+    .flatMap(t => t.projectRefId ? [{ refId: t.projectRefId, name: t.name, ordinal: t.ordinal }] : []);
+  const choosingShown = choosingPhoto && !groupCard && Boolean(engineWords) && !view.engineStarted && !nothingToRun
+    && canReviewEngine && !hasRunEngineAbove && !view.preparing && !view.keepingAll && enginePhotos.length > 0;
+  const openEngineFor = (words: string, photoId?: string) => { setChoosingPhoto(false); if (photoId === undefined) engineCost?.onOpenEngine(words); else engineCost?.onOpenEngine(words, photoId); };
+  const pressOpenEngine = (words: string) => {
+    if (choosingShown || !engineCost?.needsPhotoChoice?.() || enginePhotos.length === 0) openEngineFor(words);
+    else if (enginePhotos.length === 1) openEngineFor(words, enginePhotos[0]!.refId);
+    else setChoosingPhoto(true);
+  };
+  const cancelChoosingPhoto = () => {
+    setChoosingPhoto(false);
+    (reviewEngineButton.current ?? surfaceRef.current)?.focus({ preventScroll: true });
+  };
+
+  // Esc backs out of an open send confirmation or photo choice first; it never closes the review from under it.
+  const escapeReview = () => {
+    if (view.inspection || confirmClose || optionsOpen || view.keepingAll) return;
+    // The key may still be down when focus lands on the opener, where its repeats would clear or stop something else.
+    ignoreHeldKeyUntilRelease();
+    if (confirmShown) cancelConfirmEngine();
+    else if (choosingShown) cancelChoosingPhoto();
+    // Closing drops the drafts, and Escape is often only a way out of the box: it asks first. Close Review says what it does.
+    else if (counts.drafts > 0) setConfirmClose(true);
+    else requestClose();
+  };
+  escapeRef.current = escapeReview;
 
   const surface = (
     <section
@@ -1838,9 +1879,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         } else if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
-          // Esc backs out of the open send confirmation first; it never closes the review from under it.
-          if (confirmShown) cancelConfirmEngine();
-          else requestClose();
+          escapeReview();
         }
       }}
       onPointerDown={event => event.stopPropagation()}
@@ -1859,9 +1898,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true"
               data-ask-set-photo-count={waitingForTiles ? undefined : 'true'}>{scopeLine}</p>
           </div>
-          {headerStatus.line === headerStatus.full
+          {headerStatus.line === headerStatus.full && !engineStripSays
             ? <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{headerStatus.full}</p>
-            : !headerStatus.line || allKept
+            : !headerStatus.line || allKept || engineStripSays
               // The scope line above already says "12 kept", and an empty set has nothing to count: spoken only.
               ? <p role="status" className="sr-only">{headerStatus.full}</p>
               : (
@@ -2064,8 +2103,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   ? COPY.engineEstimateUnavailable
                   : COPY.engineCost(activeEnginePhotos, formattedEngineCost)}
               </p>
-              {/* Cost and limit sit together before the choice; the send confirmation repeats the limit because consent is given there. */}
-              {engineCost && engineCost.spendingLimitMicros !== null
+              {/* Cost and limit sit together before the choice; the open send confirmation says the limit itself, where consent is given. */}
+              {engineCost && engineCost.spendingLimitMicros !== null && !confirmShown
                 ? <p className="text-[11px] text-secondary">{COPY.engineLimit(generalImageMoney(engineCost.spendingLimitMicros))}</p> : null}
               {overEngineBudget ? (
                 <p className="text-[11px] font-medium text-primary">{onStartEngine && engineCost?.consentKey ? COPY.engineSetOverBudget : COPY.engineOverBudget}</p>
@@ -2078,9 +2117,11 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <button
               ref={reviewEngineButton}
               type="button"
+              data-ask-set-open-engine="true"
               className={ASK_CONTROL_CLASS}
               disabled={view.keepingAll || view.preparing}
-              onClick={() => engineCost.onOpenEngine(engineWords)}
+              aria-expanded={choosingShown ? true : undefined}
+              onClick={() => { if (choosingShown) cancelChoosingPhoto(); else pressOpenEngine(engineWords); }}
             >
               {COPY.openEngineButton}
             </button>
@@ -2091,8 +2132,10 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               {setupOpen ? ENGINE_CONNECTION_COPY.hideSetup : ENGINE_CONNECTION_COPY.showSetup}
             </button>
           ) : null}
+          {choosingShown && engineWords ? <div ref={scrollStripToEnd} className="w-full"><AskSetEnginePhotoChoice photos={enginePhotos}
+            onChoose={refId => openEngineFor(engineWords, refId)} onCancel={cancelChoosingPhoto} /></div> : null}
           {!groupCard && confirmEngine && engineCost?.recipients && engineCost.spendingLimitMicros !== null ? <div ref={scrollStripToEnd} className="w-full grid gap-1" role="group" aria-label={COPY.runEngine}>
-            <p>{COPY.engineRecipient(engineCost.recipients)}</p>
+            <p>{COPY.engineRecipient(engineProviderNames(engineCost.recipients))}</p>
             <p>{engineCost.sharePreviews ? COPY.enginePreviewSharing : COPY.engineNoPreviewSharing}</p>
             {engineCost.imageServiceEnabled ? <p>{COPY.engineImageSharing}</p> : null}
             <p>{COPY.engineLimit(generalImageMoney(engineCost.spendingLimitMicros))}</p>
@@ -2182,14 +2225,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       open={confirmClose}
       onOpenChange={setConfirmClose}
       title={COPY.closeGuardTitle}
-      description={COPY.closeGuardBody({ sending: engineSending, unkeptCount: unkeptEngineDraftCount, keptCount: counts.kept })}
+      description={COPY.closeGuardBody({ sending: engineSending, unkeptCount: unkeptEngineDraftCount, draftCount: counts.drafts, keptCount: counts.kept })}
       initialFocusRef={closeCancelRef}
     >
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button ref={closeCancelRef} type="button" className={ASK_CONTROL_CLASS}
           onClick={() => setConfirmClose(false)}>{COPY.closeGuardCancel}</button>
         <button type="button" className={BUTTON_DANGER}
-          onClick={() => { setConfirmClose(false); onClose(); }}>{COPY.closeGuardConfirm}</button>
+          onClick={() => { setConfirmClose(false); leave(); }}>{COPY.closeGuardConfirm}</button>
       </div>
     </Dialog>
   </>;

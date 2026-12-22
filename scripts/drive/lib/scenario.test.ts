@@ -74,6 +74,18 @@ describe('scenario schema', () => {
     expect(() => check([{ step: 'clearToasts' }], { allowNetwork: 'models' })).toThrow(/replaced by "allowHosts"/);
   });
 
+  it('ships no scenario that may reach a host outside this machine', () => {
+    for (const file of readdirSync(SCENARIO_DIR).filter((name) => name.endsWith('.json'))) {
+      expect(parseScenario(readFileSync(join(SCENARIO_DIR, file), 'utf8'), file).allowHosts, file).toBeUndefined();
+    }
+  });
+
+  it('stops project-review-held at the look model question, which it never answers', () => {
+    const { steps } = parseScenario(readFileSync(join(SCENARIO_DIR, 'project-review-held.json'), 'utf8'), 'project-review-held.json');
+    expect(steps).toContainEqual({ step: 'wait', anchor: 'look-model-question', timeoutMs: 60000 });
+    expect(steps.filter((step) => step.step === 'click' || step.step === 'key')).toEqual([]);
+  });
+
   it('pairs recordings', () => {
     expect(() => check([{ step: 'record', action: 'stop' }])).toThrow(/no recording to stop/);
     expect(() => check([{ step: 'record', action: 'start' }, { step: 'record', action: 'start' }])).toThrow(/already running/);

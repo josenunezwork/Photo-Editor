@@ -111,6 +111,13 @@ it('maps C to Compare without advancing', () => {
   expect(cullActionAdvances({ type: 'compare' })).toBe(false);
 });
 
+it('maps I to Photo Info without advancing', () => {
+  expect(cullKeyAction('i')).toEqual({ type: 'info' });
+  expect(cullKeyAction('I')).toEqual({ type: 'info' });
+  expect(cullKeyAction('i', { metaKey: true })).toBeNull();
+  expect(cullActionAdvances({ type: 'info' })).toBe(false);
+});
+
 it('documents the next-photo step for every advancing rating and flag shortcut', () => {
   for (const shortcut of ['1–5', 'P', 'X']) {
     expect(CULL_SHORTCUT_HINTS.find(hint => hint.shortcut === shortcut)?.action).toContain('next');

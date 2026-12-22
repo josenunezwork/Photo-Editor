@@ -50,6 +50,7 @@ export const DRIVER_ANCHORS = {
   'project-detail-back': { selector: '[data-project-detail-back]', note: 'Back from the open project.' },
   'project-options': { selector: '[data-project-options-trigger]', note: 'The Project options menu trigger.' },
   'catalogue-look-proposal': { selector: '[data-catalogue-look-proposal]', note: 'The look proposal; its value says preparing, ready, starting or stuck.' },
+  'look-model-question': { selector: '[data-object-model-ask="ask"]', note: 'The line that asks before the look model downloads, while nobody has answered it.' },
 
   // Review
   'automation-job': { selector: '[data-automation-job]', note: 'A job row in the Automation jobs dialog; the first one in the document.' },

@@ -55,6 +55,16 @@ function JobThumbnail({ row, thumbnails, setPhotos }: Readonly<{ row: AskJobRow;
 }
 
 /**
+ * The photo is read a moment after its list shows. The order the list opened with holds until it closes: a late reading
+ * may only drop a job that would do nothing here, and not even that under the pointer or focus. Another photo shows its own.
+ */
+function nextShownFit(shown: AskStarterFit | null, fit: AskStarterFit | null, open: boolean, held: boolean): AskStarterFit | null {
+  if (!open || shown !== null && shown.photoId !== fit?.photoId) return fit;
+  if (held || shown === null || fit === null) return held ? shown : fit;
+  return shown.hide.join() === fit.hide.join() ? shown : { ...shown, hide: fit.hide };
+}
+
+/**
  * The one list that answers "what can I ask?": at most six jobs, each drawn on the person's own photo, the first a
  * before/after of it. The same list filters as words are typed; when nothing fits it is gone and Enter sends the words.
  * It never sends anything itself: `onPick` hands the chosen row to the host, which reads `row.action`.
@@ -89,12 +99,11 @@ export function AskJobList({ text, open, onPick, onPreview, onClose, onExitUp, o
   const stripRef = useRef<AskLooksStripHandle | null>(null);
   const stripId = useId();
   const [looksWanted, setLooksWanted] = useState(false);
-  // The photo is read a moment after the list shows. While the pointer or focus is on the list its order holds, so a row
-  // never moves out from under a click; another photo always shows its own.
   const [pointerOn, setPointerOn] = useState(false);
   const [focusOn, setFocusOn] = useState(false);
   const [shownFit, setShownFit] = useState(fit);
-  if (shownFit !== fit && (!(open && (pointerOn || focusOn)) || shownFit !== null && shownFit.photoId !== fit?.photoId)) setShownFit(fit);
+  const nextFit = nextShownFit(shownFit, fit, open, pointerOn || focusOn);
+  if (nextFit !== shownFit) setShownFit(nextFit);
   const rows = open ? askJobList({ text, area, engine, jobs, measuredEnhance, recent, looks: thumbnails?.looks, setSize, fit: shownFit }) : null;
   const looksRow = rows?.find(row => row.action === 'open-looks') ?? null;
   const looksOpen = looksWanted && looksRow !== null;

@@ -102,9 +102,22 @@ function boundedFamilyId(id: string, maxChars = MAX_PRODUCT_FAMILY_ID_CHARS): st
   return `${id.slice(0, cut)}${suffix}`;
 }
 
-function titleCaseTokens(words: readonly string[]): string {
+/**
+ * The words a file name writes in capitals ("MB", "MB1001"), lower-cased. In a name that is capitals throughout, only
+ * short words and codes with a digit count: there "MAILBOX" is a word, not an abbreviation.
+ */
+function capitalTokens(name: string): ReadonlySet<string> {
+  const mixed = /[a-z]/u.test(name);
+  return new Set(name.split(/[^A-Za-z0-9]+/u)
+    .filter(token => /^(?=.*[A-Z])[A-Z0-9]{2,}$/u.test(token) && (mixed || token.length <= 3 || /\d/u.test(token)))
+    .map(token => token.toLowerCase()));
+}
+
+const NO_CAPITALS: ReadonlySet<string> = new Set();
+
+function titleCaseTokens(words: readonly string[], capitals: ReadonlySet<string> = NO_CAPITALS): string {
   return words.map((word, index) => {
-    if (ACRONYM_WORDS.test(word)) return word.toUpperCase();
+    if (ACRONYM_WORDS.test(word) || capitals.has(word)) return word.toUpperCase();
     if (index > 0 && SMALL_TITLE_WORDS.has(word)) return word;
     return word.charAt(0).toUpperCase() + word.slice(1);
   }).join(' ');
@@ -149,7 +162,7 @@ export function parseProductNameStem(rawTitle: string): ProductNameStem {
     };
   }
 
-  const expanded = core
+  const separated = core
     .replace(/([a-z])([A-Z])/gu, '$1-$2')
     .replace(/([A-Z]+)([A-Z][a-z])/gu, '$1-$2')
     .replace(/(single|double|triple|four|five|six|eight)(tier|door)/giu, '$1-$2')
@@ -160,8 +173,8 @@ export function parseProductNameStem(rawTitle: string): ProductNameStem {
     .replace(/openaccess/giu, 'open-access')
     .replace(/cellphone/giu, 'cell-phone')
     .replace(/woodlockers/giu, 'wood-lockers')
-    .replace(/gearlockers/giu, 'gear-lockers')
-    .toLowerCase();
+    .replace(/gearlockers/giu, 'gear-lockers');
+  const expanded = separated.toLowerCase();
 
   const rawTokens = expanded.split(/[^a-z0-9]+/u).filter(Boolean);
   if (rawTokens.some(token => token === 'room' || token === 'corridor' || token === 'hallway' || token === 'club' || token === 'gym')) {
@@ -278,7 +291,7 @@ export function parseProductNameStem(rawTitle: string): ProductNameStem {
   return {
     skuCode: null,
     seriesKey: boundedFamilyId(`stem:${normalized.join('-')}`),
-    label: titleCaseTokens(normalized),
+    label: titleCaseTokens(normalized, capitalTokens(separated)),
     category,
     genericName: false,
   };
@@ -291,10 +304,10 @@ function skuSeriesLabel(stems: readonly ProductNameStem[], fallback: string): st
   return `Models ${codes[0]} – ${codes[codes.length - 1]}`;
 }
 
-function cliToneLabel(toneGroup: string): string {
+function cliToneLabel(toneGroup: string, title: string): string {
   const raw = toneGroup.replace(/^(?:sku|folder):/u, '');
   const words = raw.replace(/^\d{1,3}[-_]+/u, '').split(/[-_/]+/u).filter(Boolean);
-  return words.length ? titleCaseTokens(words) : raw;
+  return words.length ? titleCaseTokens(words, capitalTokens(title.replace(/\.[a-z0-9]{2,8}$/iu, ''))) : raw;
 }
 
 function categoriesCompatible(left: ProductFamilyCategory, right: ProductFamilyCategory): boolean {
@@ -308,6 +321,11 @@ function labelsByFamily(targets: Iterable<{ readonly id: string; readonly label:
   const labels = new Map<string, string[]>();
   for (const target of targets) labels.set(target.id, [...(labels.get(target.id) ?? []), target.label]);
   return labels;
+}
+
+/** The automatic name as it was written before it kept capitals ("Mb Series"); a moved photo may still store it. */
+function titleCasedLabel(label: string): string {
+  return label.split(' ').map(word => /^[A-Z0-9]{2,}$/u.test(word) && !ACRONYM_WORDS.test(word) ? word.charAt(0) + word.slice(1).toLowerCase() : word).join(' ');
 }
 
 /** Automatic names that change with the group's members: the SKU range and the shape group's number. */
@@ -400,7 +418,7 @@ export function groupProductFamilies(
         const label = key.startsWith('sku-series:')
           ? skuSeriesLabel(bucket.map(item => item.stem), bucket[0]!.stem.label)
           : key.startsWith('sku:') || key.startsWith('folder:')
-            ? cliToneLabel(key)
+            ? cliToneLabel(key, bucket[0]!.photo.title)
             : bucket[0]!.stem.label;
         familyMap.set(key, { id: key, label, category: bucket[0]!.stem.category, members: [...bucket], autoCount: bucket.length });
         for (const item of bucket) assigned.add(item.photo.id);
@@ -414,7 +432,7 @@ export function groupProductFamilies(
       const label = key.startsWith('sku-series:')
         ? skuSeriesLabel(studio.map(item => item.stem), studio[0]!.stem.label)
         : key.startsWith('sku:') || key.startsWith('folder:')
-          ? cliToneLabel(key)
+          ? cliToneLabel(key, studio[0]!.photo.title)
           : studio[0]!.stem.label;
       familyMap.set(key, { id: key, label, category: studio[0]!.stem.category, members: [...studio], autoCount: studio.length });
       for (const item of studio) assigned.add(item.photo.id);
@@ -427,7 +445,7 @@ export function groupProductFamilies(
       const baseLabel = key.startsWith('sku-series:')
         ? skuSeriesLabel(nonStudio.map(item => item.stem), nonStudio[0]!.stem.label)
         : key.startsWith('sku:') || key.startsWith('folder:')
-          ? cliToneLabel(key)
+          ? cliToneLabel(key, nonStudio[0]!.photo.title)
           : nonStudio[0]!.stem.label;
       const label = hasStudioFamily ? `${baseLabel} (Scenes)` : baseLabel;
       familyMap.set(sceneKey, { id: sceneKey, label, category: nonStudio[0]!.stem.category, members: [...nonStudio], autoCount: nonStudio.length });
@@ -500,7 +518,7 @@ export function groupProductFamilies(
   for (const [id, labels] of labelsByFamily(forcedFamily.values())) {
     const family = familyMap.get(id);
     if (!family) continue;
-    const derived = new Set([family.label, ...family.members.map(member => member.stem.label)]);
+    const derived = new Set([family.label, ...family.members.map(member => member.stem.label)].flatMap(label => [label, titleCasedLabel(label)]));
     const chosen = labels.find(label => !derived.has(label) && !isDerivedLabel(id, label));
     if (chosen !== undefined) chosenLabels.set(id, chosen);
   }

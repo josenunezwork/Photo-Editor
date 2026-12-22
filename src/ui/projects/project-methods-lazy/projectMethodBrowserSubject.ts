@@ -3,6 +3,7 @@ import { sha256Bytes, sha256Text } from '@/lib/automation/core/digest';
 import { resolveMethodSubject } from '@/lib/automation/generalImage/methodLocalSam';
 import { methodRequiresSubject } from '@/lib/automation/generalImage/methodLocalSubject';
 import type { GeneralImageMethodRecipeArtifact } from '@/lib/automation/generalImage/methodRecipeTypes';
+import { noteAnsweredWithoutModel, wasAnsweredWithoutModel } from '@/lib/segmentation/objectModelChoice';
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
 
@@ -62,9 +63,9 @@ function evidenceBytes(evidence: Evidence): number {
   return bytes;
 }
 
-/** A model that could not load says nothing about the photo, so that answer is measured again next time. */
+/** A model that could not load says nothing about the photo, so an answer reached without it is measured again next time. */
 function transient(evidence: Evidence): boolean {
-  return Boolean(evidence.refusalReason?.includes('-unavailable'));
+  return wasAnsweredWithoutModel(evidence) || Boolean(evidence.refusalReason?.includes('-unavailable'));
 }
 
 function trim(): void {
@@ -112,7 +113,7 @@ async function memoisedSubjectEvidence(artifact: GeneralImageMethodRecipeArtifac
   const promise = resolveMethodSubject(artifact, source, {
     signal: run,
     getObjectModel: async () => (await import('@/ui/canvas/segmentation-lazy/localObjectEvidence')).browserLocalObjectModel(run),
-  }).then(({ evidence }) => evidence);
+  }).then(({ evidence, record }) => { noteAnsweredWithoutModel(evidence, record.attempts); return evidence; });
   const entry: MemoEntry = { promise, controller, waiters: 0, settled: false, bytes: 0 };
   memo.set(key, entry);
   promise.then(evidence => {
@@ -141,12 +142,13 @@ export const browserProjectMethodSubjectEvidence: NonNullable<ProjectMethodExecu
     ?? (hasCapabilities && !options?.capabilitySessions && typeof document !== 'undefined'
       ? async (def: CapabilityDefinition) => (await import('@/lib/automation/generalImage/capability/capabilityBrowserSandbox')).openBrowserCapabilitySandbox(def)
       : undefined);
-  const { evidence } = await resolveMethodSubject(definition.artifact, source, {
+  const { evidence, record } = await resolveMethodSubject(definition.artifact, source, {
     signal,
     getObjectModel: async () => (await import('@/ui/canvas/segmentation-lazy/localObjectEvidence')).browserLocalObjectModel(signal),
     ...(options?.readClassical ? { readClassical: options.readClassical } : {}),
     ...(options?.capabilitySessions ? { capabilitySessions: options.capabilitySessions } : {}),
     ...(openCapabilitySandbox ? { openCapabilitySandbox } : {}),
   });
+  noteAnsweredWithoutModel(evidence, record.attempts);
   return evidence;
 };

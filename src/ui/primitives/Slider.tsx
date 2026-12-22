@@ -180,7 +180,6 @@ export function Slider({
 
   const control = (
     <SliderPrimitive.Root
-      aria-label={ariaLabel ?? label}
       // Radix sets no data-disabled on the refused path, so the refused look is spelled out (and the drag cursor dropped).
       className={refused ? rootClassName.replace('cursor-ew-resize', 'cursor-not-allowed') + ' opacity-40' : rootClassName}
       disabled={disabled && !refused}

@@ -1,7 +1,6 @@
 import type { LassoMode, ToolId } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolsInFamily } from '@/model/toolRegistry';
 import { SHORTCUTS, TOOL_LABELS, TOOL_SHORTCUTS, shortcutAccessibleLabel } from '@/lib/shell/keymap';
-import { HEAL_AUTOMATIC_MAX_DIAMETER } from './healReadout';
 import { altKeyName, currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 type ToolHintLayerType = 'adjustment' | 'group' | 'raster';
@@ -50,6 +49,10 @@ export interface ToolHintContext {
    * generic selection hint.
    */
   lassoMode?: LassoMode;
+  /** Healing is on Sampled, so it needs a source. Absent describes Spot Healing, the default. */
+  healSampled?: boolean;
+  /** This document has a Clone and Healing source. Absent describes how to set one. */
+  retouchSourceSet?: boolean;
   /**
    * Ask's Point or Brush marking mode, as the Ask area state names it. While it
    * is armed the canvas sends every click or drag to Ask whatever the active
@@ -97,9 +100,12 @@ function cloneSourceRoutesHint(platform: string): string {
   return altKeyName(platform) + '-click or Set source';
 }
 
-/** Healing keeps source texture and publishes one undoable stroke on release. */
-export function healToolHint(platform = currentPlatformLabel()): string {
-  return `Drag to repair; Spot Healing works up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px. ${cloneSourceRoutesHint(platform)} pins a source.`;
+/** Spot Healing finds its own texture; Sampled needs a source first, then keeps it. */
+export function healToolHint(platform = currentPlatformLabel(), sampled = false, sourceSet = false): string {
+  if (!sampled) return `Click a speck to remove it, or drag along a scratch; ${altKeyName(platform)}-click picks a source instead.`;
+  return sourceSet
+    ? `Drag to heal, Shift-click for a line; ${altKeyName(platform)}-click picks a new source.`
+    : `${cloneSourceRoutesHint(platform)} picks clean texture to copy, then drag over the mark.`;
 }
 
 export const TRANSFORM_ROTATING_HINT = 'Drag around the layer to turn it; Shift snaps to 15°; release applies, Esc cancels.';
@@ -177,7 +183,7 @@ export function askAreaHintText(
 ): string {
   if (state.finder === 'downloading') {
     // No Esc words: Esc ends the mode but not the download, which Ask's own Cancel stops.
-    return 'Finding what you clicked (first time only)…';
+    return 'Downloading the object finder…';
   }
   if (state.finder === 'finding') {
     return 'Finding the object…';
@@ -193,12 +199,12 @@ export function askAreaHintText(
 }
 
 /** What a drag does with each effect brush, whichever of its modes is on. */
-function effectBrushAction(tool: ToolId): string {
+function effectBrushAction(tool: ToolId, platform: string): string {
   switch (tool) {
-    case 'blurSharpen': return 'Drag to blur or sharpen';
-    case 'dodgeBurn': return 'Drag to lighten or darken';
-    case 'smudge': return 'Drag to smear color along the stroke';
-    case 'sponge': return 'Drag to add or remove color';
+    case 'blurSharpen': return 'Drag to blur or sharpen (' + altKeyName(platform) + ' swaps them), Shift-click for a line';
+    case 'dodgeBurn': return 'Drag to lighten or darken, Shift-click for a line';
+    case 'smudge': return 'Drag to smear color, Shift-click for a line';
+    case 'sponge': return 'Drag to add or remove color, Shift-click for a line';
     default: return 'Drag to apply the effect';
   }
 }
@@ -289,12 +295,16 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
     if (!canEditRasterLayer(context) || context.editingMask) {
       return 'Select an unlocked pixel layer to use this brush.';
     }
-    return effectBrushAction(activeTool) + '; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
+    return effectBrushAction(activeTool, platform) + '; ' + SHORTCUTS.brushSizeDown + '/' + SHORTCUTS.brushSizeUp + ' changes size.';
   }
 
   if (activeTool === 'clone') {
     if (!canEditRasterLayer(context)) {
       return 'Select an unlocked pixel layer to clone.';
+    }
+
+    if (context.retouchSourceSet) {
+      return 'Drag to clone, Shift-click for a line; ' + alt + '-click picks a new source.';
     }
 
     return cloneSourceRoutesHint(platform) + ' pins the clone source, then drag to paint ' + targetName(context) + '.';
@@ -305,7 +315,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return 'Select an unlocked pixel layer to heal.';
     }
 
-    return healToolHint(platform);
+    return healToolHint(platform, context.healSampled, context.retouchSourceSet);
   }
 
   if (activeTool === 'liquify') {

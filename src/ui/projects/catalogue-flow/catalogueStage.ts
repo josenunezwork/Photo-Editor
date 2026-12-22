@@ -334,7 +334,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       };
       // A clean export that finished meanwhile is the news until it is dismissed; the run follows as the second line.
       const stage = exportRun && !exportRun.problem ? result('running', exportRun.label || COPY.exportFinished, 'active', stop, waiting.label)
-        : result('running', stopping ? COPY.stoppingRun : pausing ? COPY.pausingRun : counted ? COPY.runCount(split.done, split.total) : waiting.label, 'active', stop,
+        : result('running', stopping ? COPY.stoppingRun : pausing ? COPY.pausingRun : counted ? COPY.runLive(split.done, split.total) : waiting.label, 'active', stop,
           counted ? COPY.runSplit(split.ready, split.held) : undefined);
       return { ...stage, work: { progress: waiting.progress ?? null }, split };
     }

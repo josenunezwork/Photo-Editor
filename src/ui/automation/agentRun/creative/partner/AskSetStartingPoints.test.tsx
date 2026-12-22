@@ -13,7 +13,7 @@ import type { HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy
 import type { ProjectMethodNeedCheckGroupKind } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import type { ProjectWaiting } from '@/ui/projects/projectWaitingModel';
 import { ASK_CLEAN_UP_TEXT_STARTER, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, type AskStarter } from './askCopy';
-import { AskSetStartingPoints, type AskProjectRestActions } from './AskSetStartingPoints';
+import { AskSetStarters, AskSetStartingPoints, type AskProjectRestActions } from './AskSetStartingPoints';
 import { askHeldPhotoAnswer, askHeldPhotoReason } from './askStartingPointsCopy';
 
 const THUMB = 'data:image/jpeg;base64,/9j/AA==';
@@ -93,22 +93,19 @@ describe('AskSetStartingPoints', () => {
     }
   });
 
-  it('ends the empty column with one row of the three shop starters, sent as the box would, and none with a held note or unsendable', () => {
-    const p = project(6);
-    useLibraryStore.setState({ projects: [p] });
+  it('offers the three shop starters in their own row by the box, sent as the box would, and none when nothing can be sent', () => {
+    useLibraryStore.setState({ projects: [project(6)] });
     const onChoose = vi.fn();
     const pick = (starter: AskStarter) => <button key={starter.id} type="button" onClick={() => onChoose(starter)}>{starter.label}</button>;
-    const view = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={pick} band={{ ...baseBand, photoCount: 6 }} />);
-    const start = view.container.querySelector('[data-ask-set-start="true"]')!;
-    const row = start.lastElementChild as HTMLElement;
-    expect(row.getAttribute('data-ask-set-starters')).toBe('true');
-    expect(row.className).toBe('flex flex-wrap gap-1.5');
+    const top = render(<AskSetStartingPoints label={null} sendable onChoose={vi.fn()} renderChip={pick} band={{ ...baseBand, photoCount: 6 }} />);
+    expect(top.container.querySelector('[data-ask-set-starters]')).toBeNull();
+    cleanup();
+    const row = render(<AskSetStarters sendable renderChip={pick} />).container.querySelector<HTMLElement>('[data-ask-set-starters]')!;
     expect([...row.querySelectorAll('button')].map(button => button.textContent)).toEqual(['White background', 'Even out the lighting', 'Sharper']);
     fireEvent.click(within(row).getByRole('button', { name: 'Sharper' }));
     expect(onChoose).toHaveBeenCalledWith(ASK_SHOP_SET_STARTERS[2]);
     cleanup();
-    expect(render(<AskSetStartingPoints label={null} sendable={false} onChoose={vi.fn()} renderChip={pick} />).container
-      .querySelector('[data-ask-set-starters]')).toBeNull();
+    expect(render(<AskSetStarters sendable={false} renderChip={pick} />).container.querySelector('[data-ask-set-starters]')).toBeNull();
   });
 
   it('no-look stage renders the look row with 48 px LookPreview, plain summary, primary button, and look-change chips', async () => {
@@ -151,7 +148,7 @@ describe('AskSetStartingPoints', () => {
 
     const changeGroup = view.container.querySelector('[data-ask-project-look-changes]') as HTMLElement;
     expect(within(changeGroup).getAllByRole('button').map(btn => btn.textContent)).toEqual([
-      'Light Grey',
+      'Light Gray',
       'More Room',
       'Soft Shadow',
       'Square 2000',
@@ -162,8 +159,8 @@ describe('AskSetStartingPoints', () => {
     expect(caption.textContent).toBe('Change it first:');
     expect(caption.className).toContain('text-[11px]');
     expect(caption.className).toContain('text-secondary');
-    fireEvent.click(within(changeGroup).getByRole('button', { name: 'Light Grey' }));
-    expect(actions.onReviseLook).toHaveBeenCalledWith('Light grey instead');
+    fireEvent.click(within(changeGroup).getByRole('button', { name: 'Light Gray' }));
+    expect(actions.onReviseLook).toHaveBeenCalledWith('Light gray instead');
   });
 
   it('running stage shows progress and held count so far and wires Show the N to the band action', () => {

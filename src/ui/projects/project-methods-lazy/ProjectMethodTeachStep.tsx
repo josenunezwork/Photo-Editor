@@ -35,6 +35,7 @@ import type { LibraryProject } from '@/lib/library/types';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
+import type { ObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { Checkbox } from '@/ui/primitives/Checkbox';
@@ -133,6 +134,8 @@ export interface ProjectMethodTeachStepProps {
   readonly readyPhotoIds: readonly string[];
   readonly readSource: ProjectMethodSourceReader;
   readonly subjectEvidence?: ProjectMethodExecutionPorts['subjectEvidence'];
+  /** Hears when proving the step on the look's samples needed the look model; the host shows the question. */
+  readonly modelNeed?: ObjectModelNeed;
   readonly openCapabilitySandbox?: CapabilitySandboxFactory;
   /** Optional injectable client for tests; production pairs with the local image worker. */
   readonly clientOverride?: TeachStepClientPort | null;
@@ -254,6 +257,7 @@ function ProjectMethodTeachStepBody({
   readyPhotoIds,
   readSource,
   subjectEvidence,
+  modelNeed,
   openCapabilitySandbox,
   clientOverride,
   statusOverride,
@@ -663,6 +667,8 @@ function ProjectMethodTeachStepBody({
     if (outcome?.status !== 'proven' || saving) return;
     setSaving(true);
     setSaveError(null);
+    modelNeed?.clear();
+    const needToken = modelNeed?.start();
     try {
       const savedRes = await saveProvenCapabilityToLook({
         project,
@@ -674,7 +680,8 @@ function ProjectMethodTeachStepBody({
         verificationBundle: outcome.verificationBundle,
         replaceCapabilityId: editingStep?.capabilityId ?? (needsReplaceChoice ? replaceCapabilityId : undefined),
         readSource,
-        subjectEvidence,
+        subjectEvidence: modelNeed ? modelNeed.watch(subjectEvidence) : subjectEvidence,
+        ...(modelNeed ? { signal: modelNeed.signal() } : {}),
         openCapabilitySandbox,
       });
       if (savedRes.status === 'saved') {
@@ -688,6 +695,7 @@ function ProjectMethodTeachStepBody({
       }
     } finally {
       setSaving(false);
+      if (needToken !== undefined) modelNeed?.finish(needToken);
     }
   };
 
