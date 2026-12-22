@@ -27,6 +27,8 @@ export const ASK_SET_GRID_COPY = {
   preparing: (done: number, total: number) => `Making drafts: ${done} of ${total}…`,
   /** The line a request is answered with as its set starts; the thread shows the live count in its place. */
   isPreparingStart: (line: string) => /^Making drafts: 0 of \d+…$/u.test(line),
+  /** A tile's state with the number Ask calls the photo by: the grid's own order can be another one. */
+  numbered: (word: string, number: number) => `${word} · #${number}`,
   keepAll: 'Keep All',
   /** The filled button once some drafts are ticked: it keeps those, and says how many. */
   keepCount: (count: number) => `Keep ${count} Selected`,

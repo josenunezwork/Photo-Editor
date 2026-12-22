@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bisectSteeringIntervalV1, readComparativeSteeringV1 } from './steeringPhrases';
+import { bisectSteeringIntervalV1, readComparativeSteeringV1, stepSteeringValueV1 } from './steeringPhrases';
 
 describe('comparative steering', () => {
   it('recognizes bare comparisons and a reversal without treating wider requests as feedback', () => {
@@ -10,8 +10,21 @@ describe('comparative steering', () => {
     expect(readComparativeSteeringV1('less intense')).toEqual({ axis: 'intensity' });
     expect(readComparativeSteeringV1('too far, back off slightly')).toEqual({ axis: 'reverse', small: true });
     expect(readComparativeSteeringV1('too far, back off')).toEqual({ axis: 'reverse', small: false });
+    expect(readComparativeSteeringV1('much darker')).toEqual({ axis: 'lightness', direction: -1, small: false, large: true });
     expect(readComparativeSteeringV1('darker background')).toBeNull();
     expect(readComparativeSteeringV1('warmer by 20')).toBeNull();
+  });
+
+  it('moves one step when nothing bounds that side, and first turns back only part of the way to the photo', () => {
+    const steps = { normal: 350, small: 120 }, normal = { small: false }, small = { small: true };
+    expect(stepSteeringValueV1(350, 1, steps, normal, 0, false)).toBe(700);
+    expect(stepSteeringValueV1(350, 1, steps, small, 0, false)).toBe(470);
+    expect(stepSteeringValueV1(350, 1, steps, { small: false, large: true }, 0, false)).toBe(1050);
+    expect(stepSteeringValueV1(350, -1, steps, normal, 0, false)).toBe(175);
+    expect(stepSteeringValueV1(175, -1, steps, normal, 0, true)).toBe(-175);
+    expect(stepSteeringValueV1(1400, -1, steps, normal, 0, false)).toBe(1050);
+    expect(stepSteeringValueV1(100, -1, steps, small, 0, false)).toBe(0);
+    expect(stepSteeringValueV1(0, -1, steps, small, 0, true)).toBe(-120);
   });
 
   it('removes half the live interval on each turn and never revisits a rejected value', () => {

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { Suspense, lazy, useEffect, useRef, useState } from 'react';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
@@ -205,4 +205,29 @@ describe('Dropdown close-auto-focus', () => {
 
     expect(document.activeElement).toBe(trigger);
   });
+});
+
+it('does not take focus back when the pointer leaves a row of the menu while it fades out', async () => {
+  // Radix keeps closed content mounted for as long as its exit animation runs.
+  const style = window.getComputedStyle.bind(window);
+  const animated = vi.spyOn(window, 'getComputedStyle').mockImplementation((element, pseudo) => {
+    const computed = style(element, pseudo);
+    if (element.getAttribute('role') !== 'menu') return computed;
+    const animationName = element.getAttribute('data-state') === 'closed' ? 'menu-out' : 'menu-in';
+    return new Proxy(computed, { get: (target, key) => key === 'animationName' ? animationName : Reflect.get(target, key) as unknown });
+  });
+  try {
+    render(<Dropdown items={[{ label: 'Rename…', managesFocusOnClose: true, onSelect: vi.fn() }]} trigger={<button type="button">More</button>} />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'More' }));
+    const row = screen.getByRole('menuitem', { name: 'Rename…' });
+    await user.click(row);
+    const menu = row.closest('[role="menu"]')!;
+    expect(menu.getAttribute('data-state')).toBe('closed');
+    // React hears pointerleave as a pointerout that goes elsewhere.
+    const left = createEvent.pointerOut(row, { relatedTarget: document.body });
+    Object.defineProperty(left, 'pointerType', { value: 'mouse' });
+    fireEvent(row, left);
+    expect(document.activeElement).not.toBe(menu);
+  } finally { animated.mockRestore(); }
 });

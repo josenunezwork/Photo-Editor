@@ -44,6 +44,8 @@ function interpretOnDevice(text: string, photo: AskOnDevicePhotoV1, photoStatist
  * needing an answer or another workflow), which is the one case a request may leave the device (MAGIC1 addition A).
  */
 export function askOnDeviceGraphV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null): CreativeAssignmentGraphV1 | null {
+  // A look that leaves a part out needs that part's mask, so no whole-photo graph stands for it.
+  if (readCreativeAssignmentCompoundStepsV1(text, sourceOf(photo)).exclusion) return null;
   const result = interpretOnDevice(text, photo, photoStatistics);
   if (!result || result.code !== 'interpreted' || result.graph.operations.length === 0) return null;
   return result.brief.clauses.every(clause => clause.support === 'executable' || clause.support === 'already-satisfied')
@@ -79,7 +81,8 @@ export function createAskOnDeviceGraphCacheV1() {
 export function askOnDeviceServesV1(text: string, photo: AskOnDevicePhotoV1, photoStatistics: PhotoStatistics | null = null, earlierKeep?: CreativeAssignmentEarlierKeepV1 | null): boolean {
   const source = sourceOf(photo);
   const compound = readCreativeAssignmentCompoundStepsV1(text, source);
-  const result = interpretOnDevice(text, photo, photoStatistics, earlierKeep);
+  // The part left out is a question for Ask, never a reason to send the photo: only the edits are read here.
+  const result = interpretOnDevice(compound.exclusion || compound.unboundProtection ? compound.steps.join(', ') : text, photo, photoStatistics, earlierKeep);
   const clauses = result?.code === 'interpreted' ? result.brief.clauses : [];
   const canDraft = (clause: (typeof clauses)[number]) =>
     clause.support === 'executable'
