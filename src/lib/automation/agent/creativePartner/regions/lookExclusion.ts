@@ -12,7 +12,7 @@ export interface LookExclusionV1 {
   readonly target: LookExclusionTargetV1 | null;
 }
 
-const ARTICLE = "(?:the|my|our|this|that|its|their|his|her)";
+const ARTICLE = '(?:the|my|our|this|that|its|their|his|her)';
 const THING = String.raw`(?<thing>(?:${ARTICLE} )?\p{L}[\p{L}'-]*(?: \p{L}[\p{L}'-]*){0,4}?)`;
 const UNTOUCHED = '(?:as (?:it|they) (?:is|are|was|were)|as is|(?:just )?the way (?:it|they) (?:is|are|was|were)|alone|unchanged|untouched|intact|the same)';
 const FORMS: readonly RegExp[] = [

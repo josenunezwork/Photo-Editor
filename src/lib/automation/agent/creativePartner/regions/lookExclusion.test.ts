@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readCreativeAssignmentCompoundStepsV1 } from '../compoundSteps';
+import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { readDraftScopeFollowUpV1 } from './draftScopeFollowUp';
 import { readLookExclusionV1 } from './lookExclusion';
 
