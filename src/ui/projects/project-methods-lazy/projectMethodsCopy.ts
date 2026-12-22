@@ -400,7 +400,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   saving: 'Saving the look…',
   accepting: 'Checking your selections…',
   saveChecking: 'Getting the look ready to save…',
-  saveAcceptNeeded: 'Accept at least 3 samples, and every sample that passed, before you can save.',
+  saveAcceptNeeded: 'To save, accept every sample that passed (at least 3).',
   failedSamplesLeftOut: (count: number) => count === 1
     ? 'The sample that didn’t pass is left out of the look. It will show under Need you when you apply it.'
     : `The ${count} samples that didn’t pass are left out of the look. They will show under Need you when you apply it.`,

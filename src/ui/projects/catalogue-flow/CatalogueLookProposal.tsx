@@ -681,7 +681,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
         {/* The one-click changes and the exact numbers, closed until asked for, so the strip stays one row. */}
         {!nothingToShow && adjustable ? <button aria-controls={adjustId} aria-expanded={adjustOpen} className={GHOST}
           data-catalogue-look-adjust onClick={() => setAdjustOpen(open => !open)} type="button">
-          {COPY.adjust}<span aria-hidden="true" className={`inline-block transition-transform duration-150 motion-reduce:transition-none ${adjustOpen ? 'rotate-90' : ''}`}>›</span></button> : null}
+          {COPY.adjust}<ChevronRight aria-hidden="true" className={`h-3.5 w-3.5 transition-transform duration-150 motion-reduce:transition-none ${adjustOpen ? 'rotate-90' : ''}`} /></button> : null}
         <button className={`${GHOST} ml-auto`} data-catalogue-look-proposal-dismiss disabled={committing} onClick={onNotNow} type="button">{COPY.notNow}</button>
       </div>
     </div>
