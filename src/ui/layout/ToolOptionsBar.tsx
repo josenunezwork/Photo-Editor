@@ -323,8 +323,8 @@ export function ToolOptionsBar() {
     actions?.focusInlineText?.();
   };
   const textToolStylePresets = [...TEXT_STYLE_PRESETS, ...customTextStylePresets];
-  // A committed text layer selected under the Text tool, with no canvas draft open: alignment, emphasis,
-  // font and size edit that layer (one History entry each, through the Inspector's own action and draft
+  // A committed text layer selected under the Text tool, with no canvas draft open: every type setting in
+  // the bar shows and edits that layer (one History entry each, through the Inspector's own action and draft
   // gate) as well as the default for new text. With no text layer selected they set the default only.
   const selectedTextLayer = !inlineTextStyle && activeLayer?.text && !activeLayer.locked ? activeLayer : null;
   const selectedText = selectedTextLayer?.text ?? null;
@@ -351,6 +351,8 @@ export function ToolOptionsBar() {
           textFontFamily: selectedText.fontFamily,
           textFontSize: selectedText.fontSize,
           textItalic: selectedText.italic,
+          textLetterSpacing: selectedText.letterSpacing,
+          textLineHeight: selectedText.lineHeight,
         }
       : options;
   const activeTextToolStyleId = textToolStylePresets.find((preset) => (
@@ -997,6 +999,7 @@ export function ToolOptionsBar() {
           italic: displayedTextOptions.textItalic,
           letterSpacing: displayedTextOptions.textLetterSpacing,
           lineHeight: displayedTextOptions.textLineHeight,
+          oneStepPerScrub: selectedTextLayer !== null,
           onAlignChange: (textAlign) => {
             actions?.updateInlineTextStyle?.({ align: textAlign });
             applyToSelectedTextLayer({ align: textAlign });
@@ -1034,10 +1037,12 @@ export function ToolOptionsBar() {
           },
           onLetterSpacingChange: (textLetterSpacing) => {
             actions?.updateInlineTextStyle?.({ letterSpacing: textLetterSpacing });
+            applyToSelectedTextLayer({ letterSpacing: textLetterSpacing });
             updateToolOptions({ textLetterSpacing });
           },
           onLineHeightChange: (textLineHeight) => {
             actions?.updateInlineTextStyle?.({ lineHeight: textLineHeight });
+            applyToSelectedTextLayer({ lineHeight: textLineHeight });
             updateToolOptions({ textLineHeight });
           },
           onReturnFocus: () => actions?.focusInlineText?.(),
@@ -1668,6 +1673,7 @@ function textToolControls({
   italic,
   letterSpacing,
   lineHeight,
+  oneStepPerScrub,
   onAlignChange,
   onApplyStylePreset,
   onBoldChange,
@@ -1692,6 +1698,8 @@ function textToolControls({
   italic: boolean;
   letterSpacing: number;
   lineHeight: number;
+  /** A committed layer takes a scrub once, on release, so one drag is one Undo step. */
+  oneStepPerScrub: boolean;
   onAlignChange: (align: TextContent['align']) => void;
   onApplyStylePreset: (presetId: string) => void;
   onBoldChange: (bold: boolean) => void;
@@ -1742,6 +1750,7 @@ function textToolControls({
         {...compactToolNumberMeta('text-font-size')}
         max={400}
         min={6}
+        commitOnRelease={oneStepPerScrub}
         onValue={onFontSizeChange}
         value={fontSize}
       />
@@ -1782,6 +1791,7 @@ function textToolControls({
         {...compactToolNumberMeta('text-line-height')}
         max={3}
         min={0.5}
+        commitOnRelease={oneStepPerScrub}
         onValue={onLineHeightChange}
         step={0.05}
         value={lineHeight}
@@ -1790,6 +1800,7 @@ function textToolControls({
         {...compactToolNumberMeta('text-letter-spacing')}
         max={80}
         min={-20}
+        commitOnRelease={oneStepPerScrub}
         onValue={onLetterSpacingChange}
         step={0.5}
         value={letterSpacing}
@@ -2481,6 +2492,7 @@ function compactClampNotice(field: string, typed: number, committed: number, uni
 
 function CompactNumber({
   ariaLabel,
+  commitOnRelease = false,
   label,
   tooltip,
   value,
@@ -2493,6 +2505,8 @@ function CompactNumber({
   unit,
 }: {
   ariaLabel: string;
+  /** Hold a scrub in the field and call `onValue` once when it ends, instead of on every tick. */
+  commitOnRelease?: boolean;
   label: string;
   tooltip: string;
   value: number;
@@ -2506,7 +2520,16 @@ function CompactNumber({
   /** Unit named in the clamp notice, e.g. "%" for spacing. */
   unit?: string;
 }) {
-  const displayValue = step < 1 ? Math.round(value * 100) / 100 : Math.round(value);
+  const heldRef = useRef<number | null>(null);
+  const [held, setHeld] = useState<number | null>(null);
+  const hold = (next: number | null) => { heldRef.current = next; setHeld(next); };
+  const releaseHeld = () => {
+    const next = heldRef.current;
+    hold(null);
+    if (next !== null && next !== value) onValue(next);
+  };
+  const shownValue = held ?? value;
+  const displayValue = step < 1 ? Math.round(shownValue * 100) / 100 : Math.round(shownValue);
   const clampToRange = (next: number) => Math.min(max, Math.max(min, next));
   const format = (next: number) => (step < 1 ? (Math.round(next * 100) / 100).toString() : Math.round(next).toString());
   /*
@@ -2521,7 +2544,7 @@ function CompactNumber({
   return (
     <div className="relative flex min-w-[96px] items-center gap-2" onInput={() => { if (clampNotice !== null) setClampNotice(null); }}>
       {/*
-        Scrubby grip fronting the click-to-type input; begin/commit are no-ops (not
+        Scrubby grip fronting the click-to-type input; begin is a no-op (not
         undo-tracked). The grip shows the label while the input owns the figure,
         so each value appears once and whole labels keep their natural width.
         No `pointerOnly` here — there is no sibling Slider, so this grip is the only
@@ -2530,16 +2553,16 @@ function CompactNumber({
       <ScrubValue
         begin={noopTransaction}
         className="shrink-0 whitespace-nowrap text-right text-[11px]"
-        commit={noopTransaction}
+        commit={releaseHeld}
         defaultValue={defaultValue}
         display={label}
         format={format}
         label={ariaLabel}
         max={max}
         min={min}
-        preview={(next) => onValue(clampToRange(next))}
+        preview={(next) => (commitOnRelease ? hold : onValue)(clampToRange(next))}
         step={step}
-        value={value}
+        value={shownValue}
       />
       {/*
         The typed figure is a draft committed once on blur/Enter (clamped to

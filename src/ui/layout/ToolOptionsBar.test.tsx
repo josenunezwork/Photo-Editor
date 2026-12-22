@@ -1800,6 +1800,44 @@ describe('preset and specialist controls', () => {
     expect(undoLabels().slice(before)).toEqual(['Edit text', 'Edit text', 'Edit text', 'Edit text']);
   });
 
+  it('shows and edits the selected text layer\'s line height and letter spacing, one Undo step per scrub', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Committed text spacing test'));
+    act(() => useEditorStore.getState().addTextLayer({ content: 'Hello', fontSize: 24, letterSpacing: 2, lineHeight: 1.5 }));
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.getState().updateToolOptions({ textLetterSpacing: 0, textLineHeight: 1 });
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    renderBar();
+    const layerText = () => activeLayerOf(useEditorStore.getState().document)?.text;
+    const undoDepth = () => useEditorStore.getState().history.undoStack.length;
+    const before = undoDepth();
+    const field = (name: string) => screen.getByRole('spinbutton', { name }) as HTMLInputElement;
+    const lineHeight = compactToolNumberMeta('text-line-height').ariaLabel;
+    const spacing = compactToolNumberMeta('text-letter-spacing').ariaLabel;
+
+    expect(field(lineHeight).value).toBe('1.5');
+    expect(field(spacing).value).toBe('2');
+
+    fireEvent.change(field(lineHeight), { target: { value: '2' } });
+    fireEvent.blur(field(lineHeight));
+    expect(layerText()?.lineHeight).toBe(2);
+    expect(undoDepth()).toBe(before + 1);
+
+    const grip = screen.getByRole('slider', { name: spacing + ' value' });
+    grip.setPointerCapture = vi.fn();
+    grip.hasPointerCapture = vi.fn(() => false);
+    const pointer = (type: string, clientX: number) => fireEvent(grip, new MouseEvent(type, { bubbles: true, button: 0, clientX }));
+    pointer('pointerdown', 0);
+    pointer('pointermove', 20);
+    pointer('pointermove', 40);
+    // The figure follows the drag; the layer waits for the release.
+    expect(Number(field(spacing).value)).toBeGreaterThan(2);
+    expect(layerText()?.letterSpacing).toBe(2);
+    pointer('pointerup', 40);
+    expect(layerText()?.letterSpacing).toBe(Number(field(spacing).value));
+    expect(layerText()?.letterSpacing).toBeGreaterThan(2);
+    expect(undoDepth()).toBe(before + 2);
+  });
+
   it('only sets the tool default when no text layer is selected', async () => {
     const user = userEvent.setup();
     renderReadyBar('text');
