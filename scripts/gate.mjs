@@ -4,6 +4,7 @@ import { readdirSync, readFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, 
 import { availableParallelism, totalmem, cpus, loadavg } from 'node:os';
 import { shardCapacity, loadAwareProcessShards, planUnitShards, shardStepAfter, validateUnitReport, loadUnitDurations, durationLines, retainUnitDurations } from './gate-unit-shards.mjs';
 import { matchingContractTests } from './gate/contractLinks.mjs';
+import { importedFiles } from './gate/importedFiles.mjs';
 import { ensureQualifiedNode, findInstalledNode, qualifiedNodeVersion as readQualifiedNodeVersion, resolveQualifiedNodeAction } from './gate/nodeRuntime.mjs';
 import { resolveIsolatedPython } from './gate/pythonRuntime.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -189,32 +190,6 @@ export function excludedUnitTests(selected, files) {
   const exact = process.env.GATE_UNIT_FILES ? new Set(JSON.parse(process.env.GATE_UNIT_FILES)) : null;
   return files.filter(file => /\.test\.tsx?$/.test(file)
     && (!selected.includes(classifyUnitTest(file)) || (exact !== null && !exact.has(file))));
-}
-
-/** Resolve literal local imports transitively, including shared contracts outside a group's folder.
- * @param {string[]} seeds @param {string} [root]
- */
-export function importedFiles(seeds, root = ROOT) {
-  const visited = new Set(seeds);
-  const pending = [...seeds];
-  for (let file; (file = pending.pop()) !== undefined;) {
-    if (!existsSync(resolve(root, file)) || !/\.[cm]?[jt]sx?$/.test(file)) continue;
-    const source = readFileSync(resolve(root, file), 'utf8');
-    for (const match of source.matchAll(/['"]((?:@\/|\.{1,2}\/|\/src\/)[^'"\s]+)['"]/g)) {
-      const specifier = match[1].split('?')[0];
-      const path = specifier.startsWith('@/') ? `src/${specifier.slice(2)}`
-        : specifier.startsWith('/src/') ? specifier.slice(1)
-          : relative(root, resolve(root, dirname(file), specifier));
-      const candidates = [path, ...['.ts', '.tsx', '.mjs', '.js', '.json', '/index.ts', '/index.tsx'].map(ext => path + ext)];
-      // Keep absent candidates too: a deleted dependency must still trigger its consumers.
-      for (const candidate of candidates) {
-        if (visited.has(candidate)) continue;
-        visited.add(candidate);
-        if (existsSync(resolve(root, candidate))) pending.push(candidate);
-      }
-    }
-  }
-  return visited;
 }
 
 const INFRASTRUCTURE_TEST_FILE = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
@@ -633,13 +608,35 @@ export function bundleBudgetArgs(env = process.env) {
   return ['vite-node', 'scripts/check-bundle-budget.ts', ...(only && only !== 'heavy' ? [] : ['--verify-baseline-pin'])];
 }
 
+/** What the production build and the two checks that read it take from the repository, besides what their scripts import. */
+const ARTIFACT_INPUTS = /^(?:(?:src|public|native)\/|(?:index\.html|\.env[^/]*|\.npmrc|\.browserslistrc|[\w.-]+\.config\.[cm]?[jt]s|tsconfig[^/]*\.json|package(?:-lock)?\.json)$|scripts\/bundle-(?:baseline|growth-allowances)\.json$)/;
+const ARTIFACT_SCRIPTS = ['vite.config.ts', 'scripts/gate/build.mjs', 'scripts/check-bundle-budget.ts', 'scripts/check-chunk-evaluation.ts'];
+/** The gate steps that make or read the production build. */
+export const ARTIFACT_STEPS = ['build', 'bundle-budget', 'chunk-evaluation'];
+
+/**
+ * Why this change needs the production build, or null when no changed file can alter the build or the verdict of a check
+ * that reads it. Test files under src/ count: Tailwind scans them, so a class name in a test reaches the shipped CSS.
+ * @param {{ full?: boolean }} options @param {string[] | null} changed @param {string} [root]
+ */
+export function artifactReason(options, changed, root = ROOT) {
+  if (options.full) return 'full';
+  if (changed === null) return 'changed files unknown';
+  const direct = changed.find(file => ARTIFACT_INPUTS.test(file));
+  if (direct) return `changed: ${direct}`;
+  if (!changed.length) return null;
+  const imported = importedFiles([...ARTIFACT_SCRIPTS, ...listFiles(root, 'src').filter(file => !INFRASTRUCTURE_TEST_FILE.test(file))], root);
+  const trigger = changed.find(file => imported.has(file));
+  return trigger ? `changed: ${trigger}` : null;
+}
+
 /** The package `build` scripts that are exactly `tsc -b` followed by a plain Vite build; see staticSteps. */
 export const VITE_PACKAGE_BUILDS = new Set(['tsc -b && vite build', 'tsc -b && node node_modules/vite/bin/vite.js build', 'node scripts/gate/typecheck.mjs app && node node_modules/vite/bin/vite.js build']);
 
 /** Keep verify intact; expose each check with the selected landing scope.
  * The build follows typecheck so their incremental cache writers cannot race.
  * Other source checks retain their order while the independent build releases its readers.
- * @param {{full: boolean, hosted?: boolean, parallel?: boolean}} [options]
+ * @param {{full: boolean, hosted?: boolean, parallel?: boolean, artifact?: boolean}} [options] `artifact: false` leaves the build out (artifactReason)
  */
 export function staticSteps(options = { full: true }, scripts = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf8')).scripts) {
   const names = scripts.verify.split(' && ').map((/** @type {string} */ command) => {
@@ -659,7 +656,8 @@ export function staticSteps(options = { full: true }, scripts = JSON.parse(readF
     ...(name === 'build' ? {} : { deterministic: true }),
     // `tsc -b` shared an incremental cache with typecheck; the Vite-only build writes none and starts at once.
     ...(options.parallel && name === 'build' ? { after: viteOnly ? [] : ['typecheck'] } : { serialGroup: 'static' }) }))
-    .filter((/** @type {{name: string}} */ step) => step.name !== 'hosted:check' || options.full || options.hosted);
+    .filter((/** @type {{name: string}} */ step) => step.name !== 'hosted:check' || options.full || options.hosted)
+    .filter((/** @type {{name: string}} */ step) => step.name !== 'build' || options.full || options.artifact !== false);
 }
 
 /** Paths whose change selects the desktop step: the shell itself and the host contract its bridge implements. */
@@ -1012,7 +1010,7 @@ export async function runSteps(steps, failFast, execute = executeStep, narrow = 
   return { results, skipped: [...skipped, ...(options.stopOnRed ? cancelled : [])] };
 }
 
-export { findInstalledNode, resolveQualifiedNodeAction };
+export { findInstalledNode, importedFiles, resolveQualifiedNodeAction };
 
 /** Read the exact qualified Node version pinned by the working-set runtime contract.
  * @param {string} [root]
@@ -1060,6 +1058,8 @@ export async function main(argv = process.argv.slice(2)) {
   for (const line of scriptPlan.lines) console.log(line);
   const desktop = desktopSteps(options, changed);
   for (const line of desktop.lines) console.log(line);
+  const artifact = options.only ? null : artifactReason(options, changed);
+  if (!options.only) console.log(artifact ? `SELECT ${ARTIFACT_STEPS.join(', ')}: ${artifact}` : `SKIP ${ARTIFACT_STEPS.join(', ')}: no changed file reaches the production build or its checks`);
   const stopOnRed = stopsOnRed(options);
   if (stopOnRed) console.log('STOP_ON_RED the first red step cancels the rest of the landing');
   const qualification = JSON.parse(readFileSync(resolve(ROOT, 'tests/runner/dependency-qualification.json'), 'utf8'));
@@ -1090,7 +1090,7 @@ export async function main(argv = process.argv.slice(2)) {
   // Discovery (the related `vitest list --changed` takes 50-70 s) runs beside typecheck and build on a host that
   // shards units; fail-fast and the serial route keep discovering first.
   const overlapDiscovery = capacity.parallel && !options.failFast && !options.only;
-  const checks = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: true });
+  const checks = options.only ? [] : staticSteps({ full: options.full, hosted, parallel: true, artifact: artifact !== null });
   const unitEnvironment = {
     GATE_UNIT_GROUPS: unitGroupsSelected.join(','),
     GATE_SCOPE: options.full ? 'full' : 'scoped',
@@ -1165,12 +1165,12 @@ export async function main(argv = process.argv.slice(2)) {
       // The browsers shard waits only for chunk evaluation's browser, not for the CPU-only process shards. One
       // unsharded command keeps the serial route: after the checks and the artifact checks. A late process
       // controller waits for the source shard it replaces (planProcessShards).
-      after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser ? ['chunk-evaluation'] : shardStepAfter(shard),
+      after: options.only ? shardStepAfter(shard) : !sharded ? (parallelUnits ? buildNames : [checks.at(-1)?.name ?? '']) : shard.browser && artifact ? ['chunk-evaluation'] : shardStepAfter(shard),
       browser: shard.browser && sharded,
     }));
     return sharded;
   };
-  const buildChecks = (/** @type {boolean} */ parallelUnits, /** @type {string[]} */ unitNames) => !options.only ? [
+  const buildChecks = (/** @type {boolean} */ parallelUnits, /** @type {string[]} */ unitNames) => artifact ? [
     { name: 'bundle-budget', command: NPX, args: bundleBudgetArgs(), env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitNames : [])], serialGroup: 'artifact' },
     { name: 'chunk-evaluation', command: NPX, args: ['vite-node', 'scripts/check-chunk-evaluation.ts'], env: {}, needsBuild: true, after: ['build', ...(!parallelUnits ? unitNames : [])], serialGroup: 'artifact' },
   ] : [];
@@ -1189,7 +1189,7 @@ export async function main(argv = process.argv.slice(2)) {
     const parallelUnits = await planUnitSteps(false, []);
     const artifacts = buildChecks(parallelUnits, unitSteps.map(step => step.name));
     // Discovered first, so the static checks keep the serial order when units cannot shard.
-    const ordered = options.only ? [] : [...staticSteps({ full: options.full, hosted, parallel: parallelUnits }), ...desktop.steps];
+    const ordered = options.only ? [] : [...staticSteps({ full: options.full, hosted, parallel: parallelUnits, artifact: artifact !== null }), ...desktop.steps];
     const steps = [
       ...ordered,
       ...unitSteps.filter(step => !step.browser),

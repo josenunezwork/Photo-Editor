@@ -40,6 +40,7 @@ import {
   collectUiContractViolations,
   collectUiContractViolationsAsync,
   fixedPaletteColorPattern,
+  openShippingRecord,
   readSourceFiles,
   readTailwindConfigSource,
   semanticActionFillViolations,
@@ -72,6 +73,10 @@ const RULE = tokenAlphaModifierRule(CONFIG_SOURCE);
 let shippingSources: ReturnType<typeof readSourceFiles> | undefined;
 const readShippingSources = (): ReturnType<typeof readSourceFiles> =>
   shippingSources ??= readSourceFiles();
+
+/** Files the same rules already read without finding a site; `has` holds only for the exact text and rules. */
+let shippingRecord: ReturnType<typeof openShippingRecord> | undefined;
+const readRecord = (): ReturnType<typeof openShippingRecord> => shippingRecord ??= openShippingRecord();
 
 function fires(line: string, rule: Rule = RULE): boolean {
   return collectViolations([rule], [{ file: 'fixture.tsx', source: line }]).length === 1;
@@ -205,7 +210,8 @@ describe('the shipping tree', () => {
   // The async collector yields between steps, so a slow pass cannot starve the
   // worker's RPC heartbeat the way one long synchronous call did.
   it('has no contract violations', async () => {
-    expect(await collectUiContractViolationsAsync(buildRules(CONFIG_SOURCE), readShippingSources())).toEqual([]);
+    expect(await collectUiContractViolationsAsync(buildRules(CONFIG_SOURCE), readShippingSources(), CONFIG_SOURCE, readRecord())).toEqual([]);
+    readRecord().save();
   }, 180_000);
 });
 
@@ -394,7 +400,7 @@ describe('fixedPaletteColorPattern (rule 6)', () => {
   });
 
   it('leaves the shipped tree clean', () => {
-    const violations = collectViolations(buildRules(CONFIG_SOURCE), readShippingSources());
+    const violations = collectViolations(buildRules(CONFIG_SOURCE), readShippingSources(), { skip: readRecord().has, clean: () => undefined });
     expect(violations).toEqual([]);
   });
 });
@@ -1139,6 +1145,7 @@ describe("rule 16's AST arm: the noun after an adjective", () => {
     // entry depends on its own file only, so the union is the whole-tree result.
     const found: ReturnType<typeof barePluralAfterAdjectiveViolations> = [];
     for (const entry of shipping) {
+      if (!(entry.file in BARE_PLURAL_AST_BACKLOG) && readRecord().has(entry.file, entry.source)) continue;
       await new Promise<void>((resolve) => { setImmediate(resolve); });
       found.push(...barePluralAfterAdjectiveViolations([entry]));
     }
