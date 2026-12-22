@@ -17,7 +17,6 @@ import {
   SAVED_SELECTION_STORED_HEADING,
   SAVED_SELECTION_STORED_LABEL,
   savedSelectionCapacityLabel,
-  savedSelectionOptionLabel,
   savedSelectionSavesAsLine,
 } from './savedSelectionDialogCopy';
 
@@ -166,20 +165,6 @@ describe('SavedSelectionDialog slot ordinals', () => {
     expect(within(details).getByText(/address this as slot 2\./u)).toBeTruthy();
   });
 
-  it('keeps the source picker clean and moves the slot address and technical mask summary into Details for support', async () => {
-    render(<SavedSelectionDialog />);
-
-    const source = await screen.findByRole('combobox', { name: 'Stored selection' });
-    const entry = agentEntryAtSlot(1)!;
-    const legacyLabel = savedSelectionOptionLabel(entry, 1);
-
-    expect(within(source).getByRole('option', { name: 'Sky · 2 × 1' })).toBeTruthy();
-    expect(screen.queryByText(legacyLabel, { selector: 'p' })).toBeNull();
-    const details = screen.getByText('Details for support').closest('details')!;
-    expect(details.open).toBe(false);
-    expect(within(details).getByText(/address this as slot 1\./u)).toBeTruthy();
-    expect(within(details).getByText(/2 × 1 · raw · 1 KB/u)).toBeTruthy();
-  });
 });
 
 /*

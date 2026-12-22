@@ -24,10 +24,6 @@ export const EXPORT_AVIF_PENDING_COPY = {
   actionReason: 'AVIF support is being checked',
 };
 
-export function exportAvifPendingActionLabel(label: string): string {
-  return label + ' — ' + EXPORT_AVIF_PENDING_COPY.actionReason;
-}
-
 export function exportPreviewAssetLabel(
   source: 'encoded' | 'source',
   fallbackReason: ExportPreviewFallbackReason | null,

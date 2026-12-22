@@ -4,7 +4,6 @@ import { useSvgLoopsPauseWhenHidden } from './motion';
 import { usePrefersReducedMotion } from './compareSplit';
 
 export { ASK_CROSS_PATH, ASK_TICK_PATH } from './askSpark';
-export const ASK_STATUS_RING_RADIUS = ASK_RING_RADIUS;
 
 export type AskStatusState = 'open' | 'pending' | 'met' | 'review' | 'look' | 'cannot';
 export type AskStatusSize = AskGlyphSize;

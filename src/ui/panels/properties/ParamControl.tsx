@@ -39,7 +39,7 @@ import { SeedControl } from './custom/SeedControl';
 import { SizePairPad, type SizePair } from './custom/SizePairPad';
 import { WaveScope } from './custom/WaveScope';
 import { WhiteBalancePad, type WhiteBalanceValue } from './custom/WhiteBalancePad';
-import { isHueRangeSpec, itemSpecs, planCustomControls, type CustomControlItem } from './custom/customControlRegistry';
+import { itemSpecs, planCustomControls, type CustomControlItem } from './custom/customControlRegistry';
 import { useCurveInput } from './useCurveInput';
 import { WhiteBalancePhotoPicker } from './WhiteBalancePhotoPicker';
 
@@ -475,10 +475,4 @@ function SeedItem({ createGesture, nodeId, spec, value }: { createGesture: Effec
   const locked = useSyncExternalStore(subscribeSeedLock, () => isSeedLocked(nodeId));
   return <SeedControl createGesture={createGesture} defaultValue={spec.defaultValue as number} label={spec.label} locked={locked}
     max={spec.max} min={spec.min} onLockedChange={next => setSeedLocked(nodeId, next)} step={spec.step} value={value} />;
-}
-
-/** The hue ring for Hue/Saturation's seven ranges, drawn above the per-range rows. Nothing when the node is not that shape. */
-export function HueRangeRingControl({ createGesture, node, setParam, spec }: { createGesture: ParamControlListProps['createGesture']; node: AdjustmentNode; setParam: ParamControlListProps['setParam']; spec: ParamSpec }) {
-  const item = useMemo((): CustomControlItem | null => isHueRangeSpec(spec) ? { id: spec.name + ':ring', control: 'hueRing', spec } : null, [spec]);
-  return item ? <CustomParamControl createGesture={createGesture} histogram={null} item={item} node={node} setParam={setParam} /> : null;
 }

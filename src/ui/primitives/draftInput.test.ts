@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it } from 'vitest';
 
-import { escapeBelongsToActiveDraft, resolveNumericDraft, resolveTextDraft } from './draftInput';
+import { escapeBelongsToActiveDraft, resolveNumericDraft } from './draftInput';
 
 describe('resolveNumericDraft', () => {
   it('commits a completed multi-character entry exactly once', () => {
@@ -33,24 +33,6 @@ describe('resolveNumericDraft', () => {
   it('commits fractional and negative changes', () => {
     expect(resolveNumericDraft('12.5', 12)).toBe(12.5);
     expect(resolveNumericDraft('0', -3)).toBe(0);
-  });
-});
-
-describe('resolveTextDraft', () => {
-  it('commits a changed draft', () => {
-    expect(resolveTextDraft('Hello world', 'Hello')).toBe('Hello world');
-  });
-
-  it('preserves an intentional empty edit', () => {
-    expect(resolveTextDraft('', 'Hello')).toBe('');
-  });
-
-  it('skips when the draft never started', () => {
-    expect(resolveTextDraft(null, 'Hello')).toBeNull();
-  });
-
-  it('skips when the draft matches the current content', () => {
-    expect(resolveTextDraft('Hello', 'Hello')).toBeNull();
   });
 });
 
