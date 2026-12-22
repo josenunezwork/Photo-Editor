@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { Check, CloudOff, FolderOpen, FolderPlus, Search, TriangleAlert } from 'lucide-react';
+import { Check, CloudOff, FolderOpen, TriangleAlert } from 'lucide-react';
 
 import { projectPhotoSelection } from '@/lib/library/projectPhotoSelection';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -218,7 +218,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
 
       {selecting ? (
         shown.choices.length === 0 ? (
-          <DialogEmptyState icon={FolderPlus} message={COPY.noProjects} />
+          <DialogEmptyState spot="projectFolder" message={COPY.noProjects} />
         ) : (
           <div className="space-y-3">
             <div className="space-y-1.5">
@@ -255,7 +255,7 @@ export function ProjectCollectionAppendDialog({ workflow }: ProjectCollectionApp
             </div>
 
             {matches.length === 0 ? (
-              <DialogEmptyState icon={Search} message={COPY.noMatches} />
+              <DialogEmptyState spot="searchMiss" message={COPY.noMatches} />
             ) : (
               <fieldset className="space-y-2" disabled={!drafting}>
                 <legend className="sr-only">{COPY.destinations}</legend>

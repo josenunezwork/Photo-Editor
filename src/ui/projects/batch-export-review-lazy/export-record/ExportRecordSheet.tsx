@@ -8,6 +8,7 @@ import { RESERVE_LABEL, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 
 import { ExportNameList } from './ExportGapLines';
 import { EXPORT_RECORD_COPY as COPY } from './exportRecordCopy';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 export interface ExportRecordSheetProps {
   readonly open: boolean;
@@ -114,7 +115,7 @@ export function ExportRecordSheet({
               </tbody>
             </table>
           </div>
-        ) : needle ? <p className="p-6 text-center text-[12px] text-secondary" role="status">{COPY.noMatch}</p>
+        ) : needle ? <div role="status"><DialogEmptyState message={COPY.noMatch} spot="searchMiss" /></div>
           : written === 0 && outcome === 'completed' ? <p className="p-6 text-center text-[12px] text-secondary" data-export-record-empty="true">{COPY.noFiles}</p> : null}
         {more > 0 ? <p className={META_CLASS}>{COPY.more(more)}</p> : null}
         {notInIt.length > 0 ? (

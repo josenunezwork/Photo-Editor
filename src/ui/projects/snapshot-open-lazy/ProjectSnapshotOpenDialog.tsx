@@ -349,7 +349,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
         </ol>
       ) : (
         <DialogEmptyState
-          icon={FolderOpen}
+          spot="photoSet"
           message={
             view.count > MAX_SUPPORTED_TABS
               ? 'Select 24 or fewer photos to open at once.'

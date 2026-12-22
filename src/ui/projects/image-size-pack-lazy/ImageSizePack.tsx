@@ -5,7 +5,7 @@ import { deliverDirectory, makeIntent, type DeliveryReceipt } from '@/lib/export
 import { browserDirectory } from '@/lib/export/pngSizePack/browserDirectory';
 import { isZipReply } from '@/lib/export/pngSizePack/workerProtocol';
 import type { ImageSizePackSurfaceProps } from '@/ui/projects/ImageSizePackOwner';
-import { Check, Circle, ImagePlus, Images, Plus, TriangleAlert, X } from 'lucide-react';
+import { Check, Circle, Images, Plus, TriangleAlert, X } from 'lucide-react';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
@@ -259,7 +259,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
               <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-accent-surface text-accent"><Images className="h-4 w-4" /></span>
               <span className="mr-auto text-[13px] font-medium tabular-nums">{COPY.files(files.length)}</span>
               <button className={`${secondary} whitespace-nowrap`} type="button" onClick={() => fileInput.current?.click()}>{COPY.replace}</button>
-            </div> : <DialogEmptyState icon={ImagePlus} message={COPY.dropHint} action={<button className={secondary} type="button" onClick={() => fileInput.current?.click()}>{COPY.choose}</button>} />}
+            </div> : <DialogEmptyState spot="photoDrop" message={COPY.dropHint} action={<button className={secondary} type="button" onClick={() => fileInput.current?.click()}>{COPY.choose}</button>} />}
           </div>
           {files.length ? <DialogDetails summary={COPY.sourceDetails}>
             <ul className="max-h-28 overflow-auto pb-2 text-[11px] text-secondary">{files.map((file, i) => <li className="break-all" key={i}>{COPY.source(i, file.name)}{files.filter(f => f.name === file.name).length > 1 ? <span className="block">{COPY.duplicateName}</span> : null}</li>)}</ul>

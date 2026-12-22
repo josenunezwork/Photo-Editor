@@ -456,12 +456,14 @@ action. Drawings live in `src/ui/primitives/spots-lazy/spotArt.tsx`; `Spot` load
 - **One grammar**, taken from the Ask glyphs: the rounded frame with a hill line is a photo; dashed means not there yet;
   the one tinted shape (`currentColor` at 14%) is what changes. Line art at 1.5 px whatever the size, round caps, no
   second hue, no gradient, no shadow.
-- **Sizes** are 4:3 by width: 120 px for a page, 96 px for a dialog, 72 px for a dock panel, 64 px beside a result.
+- **Sizes** are 4:3 by width: 120 px for a page, 96 px for a dialog, 72 px for a dock panel, 64 px beside a result
+  or in the short Layers list.
   A dock panel too short for a drawing (Navigator, Scopes, Channels) and a warning keep their 20 to 24 px icon.
 - **Motion** happens once, on appear: parts settle in with `mo-reveal`, a check draws with `mo-tick`. Nothing loops,
   and under reduced motion the drawing is simply there.
 - **Shared parts:** `HubEmptyState` (page), `DialogEmptyState` (dialog, popover), `DockPanelEmpty` (dock). A call site
-  names a spot; it never draws one. A drawing is decoration, hidden from assistive technology: the line says it.
+  names a spot; it never draws one. An empty sub-list inside a busy panel stays one quiet sentence.
+  A drawing is decoration, hidden from assistive technology: the line says it.
 - **Error screens** draw one still frame inline (`BrokenFrame`), because the lazy module may be what failed to load.
 
 ## Copy conventions (product voice — binding for all user-facing strings)

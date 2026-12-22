@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 
-import { Files, SearchX } from 'lucide-react';
+import { Files } from 'lucide-react';
 
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -199,7 +199,7 @@ export function DocumentNavigatorBody({ tabs, activeTabId, busy, onActivate, onR
               <p className="min-w-0 text-[11px] text-secondary" id={listId + '-hint'}>{copy.keyboardHintShort}</p>
             </div>
             <div aria-busy={busy || pending} className="max-h-[45vh] overflow-y-auto rounded-floating bg-control-fill">
-              {visible.length === 0 ? <DialogEmptyState icon={documentCount === 0 ? Files : SearchX}
+              {visible.length === 0 ? <DialogEmptyState spot={documentCount === 0 ? 'photoSet' : 'searchMiss'}
                 message={documentCount === 0 ? copy.noDocuments : copy.empty} /> : null}
               <ul aria-label={copy.title} id={listId} ref={listRef} role="listbox">
                   {visible.map(({ tab, ordinal }, index) => (

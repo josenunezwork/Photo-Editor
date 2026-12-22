@@ -119,7 +119,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
               aria-pressed={selected?.id === row.id} disabled={!editable || draft.deleteReview} onClick={() => workflow.choose(row)} type="button">
               <span className="numeric">{guideRowText(row)}</span>
             </button>)}
-            {inventory.valid && inventory.total === 0 ? <DialogEmptyState icon={Ruler} message={COPY.empty} action={<div className="flex flex-col items-center gap-3">
+            {inventory.valid && inventory.total === 0 ? <DialogEmptyState spot="guides" message={COPY.empty} action={<div className="flex flex-col items-center gap-3">
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <ToggleGroup coarse="floor" items={ORIENTATIONS} label={COPY.newOrientation} value={newOrientation}
                   onValueChange={(value) => setNewOrientation(value as GuideOrientation)} />

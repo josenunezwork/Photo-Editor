@@ -966,11 +966,11 @@ export function CommandPalette({
 
           {showContextualHome ? null : !listRendered && emptyState ? (
             <DialogEmptyState
-              icon={Search}
+              spot="searchMiss"
               message={emptyState.title}
               action={(
                 <>
-                  <p className="mx-auto -mt-1 max-w-[34ch] text-[12px] text-secondary">{emptyState.body}</p>
+                  <p className="mx-auto -mt-1 max-w-[34ch] text-[12px] text-secondary [text-wrap:balance]">{emptyState.body}</p>
                   <button
                     className={DIALOG_CANCEL_BUTTON_CLASS}
                     onClick={() => {

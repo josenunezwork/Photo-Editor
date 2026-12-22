@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { CircleCheck, CopyCheck, Crown, TriangleAlert } from 'lucide-react';
+import { CopyCheck, Crown, TriangleAlert } from 'lucide-react';
 import type { LibraryProject } from '@/lib/library/types';
 import { Checkbox, Dialog } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -112,7 +112,7 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
       </div> : <>
         {results.unavailable ? <p role="status" className="mb-3 flex items-center gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[12px] text-primary">
           <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" />{COPY.unavailable(results.unavailable)}</p> : null}
-        {!results.unavailable && !rows.length ? <div role="status"><DialogEmptyState icon={CircleCheck} message={COPY.empty} /></div> : null}
+        {!results.unavailable && !rows.length ? <div role="status"><DialogEmptyState spot="setDone" message={COPY.empty} /></div> : null}
         {rows.length ? <p className="mb-3 text-[12px] text-secondary">{COPY.review}</p> : null}
         {rows.map(({ id, keeper, cards, showSize }, index) => (
           <section key={id} aria-label={COPY.group(index + 1)} data-duplicate-group

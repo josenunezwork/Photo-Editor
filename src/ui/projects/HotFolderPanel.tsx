@@ -1,7 +1,7 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { FolderOpen, Sparkles, TriangleAlert, X } from 'lucide-react';
+import { FolderOpen, TriangleAlert, X } from 'lucide-react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
   HOT_FOLDER_DEFAULT_OUTPUT,
@@ -572,7 +572,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   <DialogEmptyState icon={TriangleAlert} message={COPY.looksUnavailable} />
                 </div>
               ) : (
-                <DialogEmptyState icon={Sparkles} message={COPY.noLooks} />
+                <DialogEmptyState spot="looks" message={COPY.noLooks} />
               )
             ) : (
               <>

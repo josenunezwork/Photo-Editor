@@ -54,6 +54,7 @@ import type {
   AskSetSessionView,
   AskSetTileView,
 } from './useAskSetController';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 export interface AskSetEngineCostSummary {
   readonly connectionState: EngineConnectionState;
@@ -2099,7 +2100,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3"
       >
         {waitingForTiles ? null : view.tiles.length === 0 ? (
-          <p data-ask-set-empty="true" className="grid h-full place-content-center p-6 text-center text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
+          <div data-ask-set-empty="true" className="grid h-full place-content-center"><DialogEmptyState message={ASK_SET_COPY.empty} spot="photoSet" /></div>
         ) : !inline && mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
           <Suspense fallback={<p role="status" className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
             <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={handleInspectTile100} />

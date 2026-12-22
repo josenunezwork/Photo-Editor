@@ -2,6 +2,8 @@ import { useId, useRef, type HTMLAttributes, type KeyboardEvent, type ReactNode 
 
 import { ArrowRight, Check, ChevronRight, Circle, Minus, TriangleAlert, type LucideIcon } from 'lucide-react';
 
+import { Spot, type SpotName, type SpotSize } from './Spot';
+
 /*
  * Shared dialog body parts (docs/design/dialog-language.md, "Body patterns").
  * One lead pattern per dialog: choice cards, a preview strip, a checklist, an
@@ -293,29 +295,34 @@ export function DialogChecklist({
 }
 
 /**
- * Nothing here yet, in the Hub's shape at dialog scale: a plain 24 px icon, an optional title, one short
- * line and one action 16 px below. Never a sentence in a black well. Panels keep their own smaller block
- * because the dock is 288 px wide.
+ * Nothing here yet, in the Hub's shape at dialog scale: a spot illustration, an optional title, one short line and
+ * one action 16 px below. Never a sentence in a black well. A warning keeps a 24 px icon instead of a drawing. Panels
+ * keep their own smaller block (`DockPanelEmpty`) because the dock is 288 px wide.
  */
 export function DialogEmptyState({
   action,
   icon: Icon,
   message,
+  spot,
+  spotSize = 96,
   title,
   titleProps,
 }: {
   action?: ReactNode;
-  icon: LucideIcon;
   message: string;
   title?: string;
   /** For a title the dialog moves focus to: its id and `tabIndex`. */
   titleProps?: Pick<HTMLAttributes<HTMLHeadingElement>, 'id' | 'tabIndex'>;
-}) {
+} & (
+  | { icon: LucideIcon; spot?: undefined; spotSize?: undefined }
+  /** 72 px suits a popover or a short list; a dialog body takes the default 96. */
+  | { icon?: undefined; spot: SpotName; spotSize?: Extract<SpotSize, 72 | 96> }
+)) {
   return (
     <div className="flex flex-col items-center px-4 py-6 text-center">
-      <Icon aria-hidden="true" className="h-6 w-6 text-muted" />
+      {spot ? <Spot name={spot} size={spotSize} /> : Icon ? <Icon aria-hidden="true" className="h-6 w-6 text-muted" /> : null}
       {title ? <h2 {...titleProps} className="mt-3 text-[13px] font-semibold text-primary">{title}</h2> : null}
-      <p className={`${title ? 'mt-1' : 'mt-3'} max-w-[34ch] text-[12px] text-secondary`}>{message}</p>
+      <p className={`${title ? 'mt-1' : 'mt-3'} max-w-[34ch] text-[12px] text-secondary [text-wrap:balance]`}>{message}</p>
       {action ? <div className="mt-4 flex flex-col items-center gap-3">{action}</div> : null}
     </div>
   );

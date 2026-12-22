@@ -590,7 +590,7 @@ function SavedSelectionCompactDialog() {
 
         {mode === 'save' ? null : options.length === 0 ? (
           <DialogEmptyState
-            icon={mode === 'delete' ? Trash2 : MousePointerSquareDashed}
+            spot="selection"
             message={SAVED_SELECTION_DIALOG_COPY.empty}
           />
         ) : (

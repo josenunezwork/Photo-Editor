@@ -223,6 +223,7 @@ import {
   historyBookmarkReturnReviewLabel,
   type HistoryBookmarkReturnResult,
 } from './historyBookmarkReturnReviewCopy';
+import { DockPanelEmpty } from './DockPanelEmpty';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Panel contracts and annotations — Local action types and the optional row annotation source define presentation data.
@@ -2089,23 +2090,21 @@ function HistoryEmptyState({
   onClearSearch: (event: MouseEvent<HTMLButtonElement>) => void;
   state: HistoryPanelEmptyState;
 }) {
-  const Icon = state.kind === 'clear-search' ? Search : HistoryPanelIcon;
-
   return (
-    <div className="flex flex-col items-center justify-center px-3 py-6 text-center">
-      <Icon aria-hidden="true" className="mb-2 h-5 w-5 text-muted" />
-      <div className="text-[12px] font-medium text-secondary">{state.title}</div>
-      <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.body}</div>
-      {state.kind === 'clear-search' ? (
+    <DockPanelEmpty
+      action={state.kind === 'clear-search' ? (
         <button
-          className="focus-ring mt-3 h-7 rounded bg-control-fill-hover px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+          className="btn btn-quiet focus-ring mo-press h-7 rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           onClick={onClearSearch}
           type="button"
         >
           Clear Search
         </button>
-      ) : null}
-    </div>
+      ) : undefined}
+      body={state.body}
+      spot={state.kind === 'clear-search' ? 'searchMiss' : 'historySteps'}
+      title={state.title}
+    />
   );
 }
 

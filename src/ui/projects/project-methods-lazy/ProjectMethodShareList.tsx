@@ -2,6 +2,7 @@ import { WaitRows } from '@/ui/primitives/Waiting';
 import type { OtherProjectSavedLook } from './projectMethodShare';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { GHOST, PRIMARY, TINTED } from './projectMethodsStyles';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 function placeholderTileDataUrl(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
@@ -40,7 +41,7 @@ export function ProjectMethodOtherProjectsView({
     <p className="text-[12px] text-secondary">{COPY.otherProjectsHelp}</p>
     {failed ? <p className="text-[12px] text-primary" role="status">{COPY.otherProjectsFailed}</p>
       : looks === null ? <WaitRows local className="" name="your other projects' Looks" rows={3} status={COPY.otherProjectsLoading} />
-        : !looks.length ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.otherProjectsEmpty}</p>
+        : !looks.length ? <DialogEmptyState message={COPY.otherProjectsEmpty} spot="looks" />
           : <ul className="grid gap-2">
             {looks.map(look => {
               const key = `${look.projectId}:${look.methodId}`;

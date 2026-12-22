@@ -527,7 +527,8 @@ export function ProjectPanel() {
       {!hydrated && projects.length === 0 ? <WaitRows local className="" name="projects" rowClassName="h-10" /> : projects.length === 0 ? (
         <div data-project-empty="true">
           <DialogEmptyState
-            icon={FolderKanban}
+            spot="projectFolder"
+            spotSize={72}
             message="No projects yet. Create one to group related documents."
           />
         </div>
@@ -614,7 +615,8 @@ export function ProjectPanel() {
               {project.documents.length === 0 ? (
                 <div data-project-documents-empty={project.id}>
                   <DialogEmptyState
-                    icon={ImagePlus}
+                    spot="photoDrop"
+                    spotSize={72}
                     message="No documents yet. Open a document, then use “Add current document”."
                   />
                 </div>

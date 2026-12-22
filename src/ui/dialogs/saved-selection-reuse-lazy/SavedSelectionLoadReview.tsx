@@ -355,7 +355,7 @@ export function SavedSelectionLoadReview(props: SavedSelectionLoadReviewProps) {
           </DialogDetails>
         </>
       ) : (
-        <DialogEmptyState icon={MousePointerSquareDashed} message={SAVED_SELECTION_DIALOG_COPY.empty} />
+        <DialogEmptyState spot="selection" message={SAVED_SELECTION_DIALOG_COPY.empty} />
       )}
 
       <div

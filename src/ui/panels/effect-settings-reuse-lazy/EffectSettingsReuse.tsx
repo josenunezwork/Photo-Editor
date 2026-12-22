@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { ArrowRight, Copy, Layers, Search, X } from 'lucide-react';
+import { ArrowRight, Copy, Search, X } from 'lucide-react';
 
 import { getOpDefinition } from '@/engine/ops/registry';
 import { effectParamDisplayLabel } from '@/lib/effect/effectParamLabels';
@@ -227,7 +227,7 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
                   label={<span className="min-w-0 text-[12px] font-medium [overflow-wrap:anywhere]">{COPY.source(definition.label, source.name, source.position, source.layerPosition)}</span>}
                   name={owner.token + '-sources'} onChange={() => choose(source)} rowClassName="min-h-9 w-full py-1.5 [@media(pointer:coarse)]:min-h-11" type="radio" />;
               })}
-            </fieldset> : <DialogEmptyState icon={Layers} message={draft.original ? COPY.empty : COPY.unsupported} />}
+            </fieldset> : <DialogEmptyState spot="looks" message={draft.original ? COPY.empty : COPY.unsupported} />}
             {page.total > REUSE_PAGE_SIZE ? <div className="flex flex-wrap items-center gap-2">
               <button className={PAGE_BUTTON} disabled={!enabled || draft.page === 0} onClick={() => {
                 if (canChange()) setDraft((previous) => ({ ...previous, page: previous.page - 1, sources: reuseSourcePage(owner, previous.query, previous.page - 1, true) }));

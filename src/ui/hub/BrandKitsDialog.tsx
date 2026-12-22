@@ -464,7 +464,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
         {atLimit && !form ? <p className="text-[12px] text-secondary" id={limitId}>{COPY.errors.tooMany(BRAND_KIT_LIMITS.maxKits)}</p> : null}
         {error && !error.field ? <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] text-primary ring-1 ring-inset ring-danger" role="alert">{error.text}</p> : null}
         {formView ?? <div className="grid gap-3" ref={list}>
-          {state.status === 'ok' && !kits.length ? <DialogEmptyState icon={Palette} message={COPY.emptyHelp} title={COPY.empty} /> : null}
+          {state.status === 'ok' && !kits.length ? <DialogEmptyState spot="looks" message={COPY.emptyHelp} title={COPY.empty} /> : null}
           {kits.length ? <ul aria-label={COPY.title} className="grid gap-2">
             {kits.map(kit => <li className={ROW} data-brand-kit-id={kit.id} key={kit.id}>
               <KitTile swatches={kit.swatches} />

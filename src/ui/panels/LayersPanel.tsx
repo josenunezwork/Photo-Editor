@@ -29,7 +29,6 @@ import {
   FolderOpen,
   FolderPlus,
   Image as ImageIcon,
-  ImagePlus,
   Layers,
   Lock,
   MoveVertical,
@@ -146,6 +145,7 @@ import { LayerWorkflowFilters } from './LayerWorkflowFilters';
 import { LAYER_FIND_TOOLS_COPY, LAYER_FIND_TOOLS_SHORTCUT, layerFindToolsShown, loadLayerFindToolsOpen, persistLayerFindToolsOpen } from './layerFindTools';
 import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { DockPanelEmpty } from './DockPanelEmpty';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Drop Admission and Static Options — File/layer drag codecs and option tables share the panel's structural vocabulary.
@@ -2701,45 +2701,43 @@ export function LayersPanel() {
           {visibilityAnnouncement.text + (visibilityAnnouncement.seq % 2 === 1 ? '\u200B' : '')}
         </div>
         {layers.length === 0 || !document ? (
-          <div className="flex min-h-[220px] flex-col items-center justify-center px-3 py-6 text-center">
-            {emptyState.kind === 'clear-filters' ? (
-              <Search aria-hidden="true" className="mb-2 h-5 w-5 text-muted" />
-            ) : (
-              <ImagePlus aria-hidden="true" className="mb-2 h-5 w-5 text-muted" />
-            )}
-            <div className="text-[12px] font-medium text-secondary">{emptyState.title}</div>
-            <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{emptyState.body}</div>
-            {emptyState.kind === 'create-stack' ? (
-              <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+          <DockPanelEmpty
+            body={emptyState.body}
+            compact
+            spot={emptyState.kind === 'clear-filters' ? 'searchMiss' : 'layers'}
+            title={emptyState.title}
+            action={
+              emptyState.kind === 'create-stack' ? (
+                <>
+                  <button
+                    className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                    onClick={() => addFromEmptyStack(() => addLayer())}
+                    type="button"
+                  >
+                    <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+                    New Layer
+                  </button>
+                  <button
+                    className="btn btn-ghost focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+                    onClick={() => addFromEmptyStack(() => addGroup())}
+                    type="button"
+                  >
+                    <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                    New Group
+                  </button>
+                </>
+              // The notice above the list already carries this same action when the selection is filtered out.
+              ) : emptyState.kind === 'clear-filters' && !filteredViewNotice ? (
                 <button
-                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-                  onClick={() => addFromEmptyStack(() => addLayer())}
+                  className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                  onClick={clearLayerFilters}
                   type="button"
                 >
-                  <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                  New Layer
+                  Clear Filters
                 </button>
-                <button
-                  className="btn btn-ghost focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
-                  onClick={() => addFromEmptyStack(() => addGroup())}
-                  type="button"
-                >
-                  <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                  New Group
-                </button>
-              </div>
-            ) : null}
-            {/* The notice above the list already carries this same action when the selection is filtered out. */}
-            {emptyState.kind === 'clear-filters' && !filteredViewNotice ? (
-              <button
-                className="btn btn-quiet focus-ring mo-press mt-3 min-h-7 [@media(pointer:coarse)]:min-h-11 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-                onClick={clearLayerFilters}
-                type="button"
-              >
-                Clear Filters
-              </button>
-            ) : null}
-          </div>
+              ) : undefined
+            }
+          />
         ) : (
           <div
             aria-colcount={5}

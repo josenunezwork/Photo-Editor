@@ -566,7 +566,7 @@ export function ProjectMethodProofSheetDialog({
                 {COPY.loadingResults}
               </p>
             ) : !currentPage ? (
-              <DialogEmptyState icon={FileText} message={COPY.emptyScope} />
+              <DialogEmptyState spot="searchMiss" message={COPY.emptyScope} />
             ) : pageFailed ? (
               <div className="grid justify-items-center gap-2.5 px-4 text-center" data-project-proof-sheet-page-failed="true">
                 <TriangleAlert aria-hidden="true" className="h-5 w-5 text-warn" strokeWidth={2} />

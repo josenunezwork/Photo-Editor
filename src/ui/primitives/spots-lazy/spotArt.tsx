@@ -1,6 +1,6 @@
 import { useId, type CSSProperties, type ReactElement, type ReactNode } from 'react';
 
-import type { SpotName, SpotSize } from '../Spot';
+import type { SpotName, SpotSize } from '@/ui/primitives/Spot';
 
 /*
  * The spot illustrations, on one 96 by 72 grid. The grammar is the Ask glyphs' (askGlyphs.tsx) at a larger size: the
@@ -82,11 +82,11 @@ const ART: Readonly<Record<SpotName, () => ReactElement>> = {
   ),
   photoSet: () => (
     <>
-      <Behind hole={boxHole(28, 19, 40, 31)}>
-        <Part step={1}><path d={box(28, 21, 40, 30)} transform="rotate(-12 48 86)" /></Part>
-        <Part step={2}><path d={box(28, 21, 40, 30)} transform="rotate(12 48 86)" /></Part>
+      <Behind hole={boxHole(28, 21, 40, 31)}>
+        <Part step={1}><path d={box(28, 23, 40, 30)} transform="rotate(-12 48 88)" /></Part>
+        <Part step={2}><path d={box(28, 23, 40, 30)} transform="rotate(12 48 88)" /></Part>
       </Behind>
-      <Part><Photo h={31} tint x={28} y={19} /></Part>
+      <Part><Photo h={31} tint x={28} y={21} /></Part>
     </>
   ),
   projectFolder: () => <Folder />,

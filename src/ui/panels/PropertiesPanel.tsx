@@ -223,6 +223,7 @@ import { stackMoveTarget } from './stackReorder';
 import { countNoun, shortenName } from '@/lib/shell/copyFormat';
 import { exactTimeText } from '@/lib/shell/timeFormat';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
+import { DockPanelEmpty } from './DockPanelEmpty';
 
 /** Parameterised adjustments and filters (excluding imported 3D LUTs) cancel on Escape while fresh and untouched. */
 function isCancelableOnEscape(type: AdjustmentOpType): boolean {
@@ -857,26 +858,24 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       <div className="space-y-3 p-3">
         <EffectDraftRecovery />
         {layoutFramesLead ? layoutFrames : null}
-        <div className="rounded bg-inset px-3 py-5 text-center">
-          <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-          <div className="text-[12px] font-medium text-secondary">{state.title}</div>
-          <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.body}</div>
-          {state.actions.length > 0 ? <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-            {state.actions.map((action, index) => (
-              <button
-                className={`btn focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro ${index === 0 ? 'btn-solid bg-action text-on-action hover:bg-action-hover' : 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'}`}
-                title={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions ? FIRST_RUN_EMPTY_COPY.editorStarting : undefined}
-                disabled={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions}
-                key={action.kind}
-                onClick={() => runEmptyStateAction(action.kind)}
-                type="button"
-              >
-                <PropertiesEmptyActionIcon kind={action.kind} />
-                {action.label}
-              </button>
-            ))}
-          </div> : null}
-        </div>
+        <DockPanelEmpty
+          action={state.actions.length > 0 ? state.actions.map((action, index) => (
+            <button
+              className={`btn focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro ${index === 0 ? 'btn-solid bg-action text-on-action hover:bg-action-hover' : 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'}`}
+              title={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions ? FIRST_RUN_EMPTY_COPY.editorStarting : undefined}
+              disabled={(action.kind === 'open-file' || action.kind === 'try-sample') && !actions}
+              key={action.kind}
+              onClick={() => runEmptyStateAction(action.kind)}
+              type="button"
+            >
+              <PropertiesEmptyActionIcon kind={action.kind} />
+              {action.label}
+            </button>
+          )) : undefined}
+          body={state.body}
+          spot={state.kind === 'open-document' ? 'adjust' : 'layers'}
+          title={state.title}
+        />
         {layoutFramesLead ? null : layoutFrames}
       </div>
     );
@@ -1191,18 +1190,20 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-add-picker-results="adjustments">
                   <div className="space-y-3 pb-2 pr-1">
                     {opEmptyState ? (
-                      <div className="rounded bg-inset px-3 py-5 text-center">
-                        <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-                        <div className="text-[12px] font-medium text-secondary">{opEmptyState.title}</div>
-                        <div className="mx-auto mt-1 max-w-[210px] text-[11px] leading-4 text-muted">{opEmptyState.body}</div>
-                        <button
-                          className="btn btn-quiet focus-ring mo-press mt-3 min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                          onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
-                          type="button"
-                        >
-                          {opEmptyState.actionLabel}
-                        </button>
-                      </div>
+                      <DockPanelEmpty
+                        action={(
+                          <button
+                            className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                            onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
+                            type="button"
+                          >
+                            {opEmptyState.actionLabel}
+                          </button>
+                        )}
+                        body={opEmptyState.body}
+                        spot="searchMiss"
+                        title={opEmptyState.title}
+                      />
                     ) : null}
                     {filteredCategories.map((category) => (
                       <div key={category.category}>
@@ -3444,18 +3445,20 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                 <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain" data-add-picker-results="layer-styles">
                 <div className="space-y-1 pb-2 pr-1">
                   {styleEmptyState ? (
-                    <div className="rounded bg-inset px-3 py-5 text-center">
-                      <Search aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-                      <div className="text-[12px] font-medium text-secondary">{styleEmptyState.title}</div>
-                      <div className="mx-auto mt-1 max-w-[210px] text-[11px] leading-4 text-muted">{styleEmptyState.body}</div>
-                      <button
-                        className="btn btn-quiet focus-ring mo-press mt-3 min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                        onClick={() => clearSearchInto(styleSearchInputRef, () => setStyleSearch(''))}
-                        type="button"
-                      >
-                        {styleEmptyState.actionLabel}
-                      </button>
-                    </div>
+                    <DockPanelEmpty
+                      action={(
+                        <button
+                          className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                          onClick={() => clearSearchInto(styleSearchInputRef, () => setStyleSearch(''))}
+                          type="button"
+                        >
+                          {styleEmptyState.actionLabel}
+                        </button>
+                      )}
+                      body={styleEmptyState.body}
+                      spot="searchMiss"
+                      title={styleEmptyState.title}
+                    />
                   ) : null}
                   {filteredStyleOptions.map((option) => {
                     const active = option.type === activeStyleType;
@@ -3582,25 +3585,21 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
       </div>
 
       {styles.length === 0 ? (
-        <div className="rounded bg-inset px-3 py-4 text-center">
-          <Sparkles aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
-          <div className="text-[12px] font-medium text-secondary">No layer styles yet</div>
-          <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">
-            Add a common finish, or use presets for full style stacks.
-          </div>
-          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
-            {EMPTY_LAYER_STYLE_QUICK_STARTS.map((option) => (
-              <button
-                className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                key={option.type}
-                onClick={() => runEdit(() => addLayerStyle(option.type))}
-                type="button"
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
-        </div>
+        <DockPanelEmpty
+          action={EMPTY_LAYER_STYLE_QUICK_STARTS.map((option) => (
+            <button
+              className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+              key={option.type}
+              onClick={() => runEdit(() => addLayerStyle(option.type))}
+              type="button"
+            >
+              {option.label}
+            </button>
+          ))}
+          body="Add a common finish, or use presets for full style stacks."
+          spot="layers"
+          title="No layer styles yet"
+        />
       ) : (
         styles.map((style, index) => {
           const styleLabel = LAYER_STYLE_LABELS[style.type];

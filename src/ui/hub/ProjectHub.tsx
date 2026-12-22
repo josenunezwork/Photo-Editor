@@ -64,6 +64,7 @@ import { GHOST, ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles'
 import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
 import { hasLiveGroupEngineRun, reopenAskForHubGroupRun, useGroupEngineSending } from '@/ui/projects/group-engine/groupEngineBoard';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { Spot } from '@/ui/primitives/Spot';
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
 const sectionIcons: readonly (typeof FolderKanban)[] = [
@@ -1088,8 +1089,9 @@ export function ProjectHub(props: ProjectHubProps) {
                   role="listbox"
                 >
                   {!orderedResults.length ? (
-                    <div className="p-6 text-center text-[12px] text-secondary" data-hub-search-empty>
-                      {emptySentence}
+                    <div className="flex flex-col items-center gap-3 p-6 text-center text-[12px] text-secondary" data-hub-search-empty>
+                      <Spot name="searchMiss" size={72} />
+                      <p>{emptySentence}</p>
                     </div>
                   ) : (
                     <>

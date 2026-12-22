@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-import { Clock, FileUp, FolderOpen, Search } from 'lucide-react';
+import { Clock, FileUp, FolderOpen } from 'lucide-react';
 
 import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { recentAssetId } from '@/lib/library/libraryDb';
@@ -424,7 +424,7 @@ function RecentFilesEmptyStateView({
           </button>
         ) : undefined
       }
-      icon={state.kind === 'clear-search' ? Search : Clock}
+      spot={state.kind === 'clear-search' ? 'searchMiss' : 'recents'}
       message={state.body}
     />
   );

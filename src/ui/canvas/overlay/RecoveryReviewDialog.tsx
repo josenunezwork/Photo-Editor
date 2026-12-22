@@ -189,7 +189,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
               </ul>
             </>
           ) : phase === 'loading' ? <WaitRows local className="p-1" name="your recovery copies" rows={4} status={copy.loading} />
-            : actionable ? <DialogEmptyState icon={History} message={copy.empty} /> : null}
+            : actionable ? <DialogEmptyState spot="setDone" message={copy.empty} /> : null}
         </div>
         <DialogDetails summary={copy.about}>
           <div className="space-y-2 text-[12px] leading-5">

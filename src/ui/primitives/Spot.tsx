@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react';
+import { lazy, Suspense, type ComponentType } from 'react';
 
 /** Every spot illustration, named for the moment it shows (docs/DESIGN_SYSTEM.md, "Empty, first-run and result moments"). */
 export type SpotName =
@@ -9,7 +9,7 @@ export type SpotName =
 export type SpotSize = 120 | 96 | 72 | 64;
 
 // A drawing that cannot load is only a missing drawing: never let it reach LazyBoundary, which replaces the editor.
-const SpotArt = lazy(() => import('./spots-lazy/spotArt').catch(() => ({ default: () => null })));
+const SpotArt = lazy<ComponentType<{ name: SpotName; size: SpotSize }>>(() => import('./spots-lazy/spotArt').catch(() => ({ default: () => null })));
 
 /** A spot illustration. Its space is held from the first frame, so the line under it never moves when the drawing arrives. */
 export function Spot({ name, size = 96, className = 'text-secondary' }: { name: SpotName; size?: SpotSize; className?: string }) {

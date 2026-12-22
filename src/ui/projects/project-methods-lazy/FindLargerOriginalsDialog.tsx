@@ -192,7 +192,7 @@ export function FindLargerOriginalsDialog({
           </div>
         ) : (
           <DialogEmptyState
-            icon={ImageIcon}
+            spot="setDone"
             message="No small photos need larger originals."
           />
         )}

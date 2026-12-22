@@ -1,7 +1,7 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Calendar, CalendarClock, Moon, Sparkles, Sunrise, TriangleAlert, X } from 'lucide-react';
+import { Calendar, CalendarClock, Moon, Sunrise, TriangleAlert, X } from 'lucide-react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
   ensureRunScheduler,
@@ -522,7 +522,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                     <DialogEmptyState icon={TriangleAlert} message={COPY.looksUnavailable} />
                   </div>
                 ) : (
-                  <DialogEmptyState icon={Sparkles} message={COPY.noLooks} />
+                  <DialogEmptyState spot="looks" message={COPY.noLooks} />
                 )}
                 {earlierSection}
               </>

@@ -68,7 +68,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
             <span className="sr-only">{row.label}</span>
           </li>;
         })}
-      </ol> : <DialogEmptyState icon={SquareDashed} message={COPY.empty} />}
+      </ol> : <DialogEmptyState spot="selection" message={COPY.empty} />}
     </section>
     {view.rows.length ? <>
       {view.rows.length > 1 ? <div className="grid grid-cols-[96px_minmax(0,1fr)] items-center gap-2">

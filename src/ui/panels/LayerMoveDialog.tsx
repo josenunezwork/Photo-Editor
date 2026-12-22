@@ -17,7 +17,7 @@ import type { Layer } from '@/model/Layer';
 import { Dialog, SearchInput } from '@/ui/primitives';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogEmptyState, type DialogChoice } from '@/ui/primitives/dialogParts';
 import { LAYER_MOVE_COPY, layerMoveSubtitle, layerMoveTitle } from './layerMoveCopy';
 import { layerMoveDestinations, type LayerMoveDestination, type LayerMoveOwner } from './layerMoveWorkflow';
 
@@ -341,9 +341,7 @@ export function LayerMoveDialog({ owner, onClose, onMove }: LayerMoveDialogProps
               );
             })}
             {visible.length === 0 ? (
-              <p className="p-6 text-center text-[12px] text-secondary" role="status">
-                {LAYER_MOVE_COPY.noResults}
-              </p>
+              <div role="status"><DialogEmptyState message={LAYER_MOVE_COPY.noResults} spot="searchMiss" spotSize={72} /></div>
             ) : null}
           </div>
         </div>

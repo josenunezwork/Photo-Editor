@@ -4,7 +4,7 @@ import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { Archive, FolderKanban, Trash2, X } from 'lucide-react';
+import { FolderKanban, Trash2, X } from 'lucide-react';
 import { ConfirmDialog, Tooltip } from '@/ui/primitives';
 import type { DialogFact } from '@/ui/primitives/dialogParts';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
@@ -190,7 +190,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     {shown.length > 0 ? <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
     {error ? <p role="alert" className="mt-3 text-[12px] text-primary">{COPY.failure}</p> : null}
     {shown.length === 0 ? <HubEmptyState description={view === 'deleted' ? COPY.emptyDeletedDescription : COPY.emptyArchivedDescription}
-      icon={view === 'deleted' ? Trash2 : Archive} title={view === 'deleted' ? COPY.emptyDeleted : COPY.emptyArchived}
+      spot={view === 'deleted' ? 'deleted' : 'archive'} title={view === 'deleted' ? COPY.emptyDeleted : COPY.emptyArchived}
       wrapperProps={{ 'data-lifecycle-empty': view }} /> :
       <ul className="mt-5 max-w-3xl space-y-3">{shown.map(project => <li className="focus-ring flex flex-wrap items-center gap-3 rounded-floating bg-panel-raised p-3"
         data-project-archive-search-hit={project.id === searchHitId ? true : undefined}
