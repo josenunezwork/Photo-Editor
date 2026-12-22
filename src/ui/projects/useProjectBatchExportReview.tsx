@@ -15,7 +15,7 @@ import { useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 const ProjectBatchExportReviewDialog = retryableSurface(async () => {
   const module = await import('@/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog');
   return { default: module.ProjectBatchExportReviewDialog };
-}, 'Export Selected Photos', 'dialog', { widthClass: 'w-[min(640px,calc(100vw-2rem))]', rows: 6, title: null });
+}, 'Export Photos', 'dialog', { widthClass: 'w-[min(640px,calc(100vw-2rem))]', rows: 6, title: null });
 
 function refreshedScopeOptions(
   options: BatchExportReviewRequest['scopeOptions'],

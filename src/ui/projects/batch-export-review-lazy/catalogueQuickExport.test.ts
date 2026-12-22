@@ -5,6 +5,7 @@ import { lastWrittenNamesOf } from '@/lib/library/exportRecord/exportChanged';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import {
   catalogueExportDestination,
+  catalogueExportLeftOut,
   catalogueExportSettings,
   catalogueExportSummary,
   catalogueQuickExport,
@@ -41,6 +42,21 @@ describe('catalogueExportSummary', () => {
     expect(catalogueExportDestination(1)).toBe('downloads');
     expect(catalogueExportDestination(2)).toBe('downloads');
     expect(catalogueExportDestination(3)).toBe('zip');
+  });
+});
+
+describe('catalogueExportLeftOut', () => {
+  const lookStates = new Map([['a', 'kept' as const], ['b', 'needs-check' as const]]);
+  const project = [photos[0]!, photos[1]!, { ...photos[2]!, flag: 'reject' as const }, photos[3]!];
+
+  it('names every photo one click leaves behind, those on another device included', () => {
+    expect(catalogueExportLeftOut({ documents: [photos[0]!], project, lookStates, changedOnly: false }))
+      .toBe('3 left out: 1 still needs you, 1 rejected, 1 on another device');
+    expect(catalogueExportLeftOut({ documents: photos.slice(0, 3), project: photos.slice(0, 3), lookStates, changedOnly: false })).toBeNull();
+  });
+
+  it('names only the photos still waiting for the person when it sends just what changed', () => {
+    expect(catalogueExportLeftOut({ documents: [photos[0]!], project, lookStates, changedOnly: true })).toBe('1 left out: still needs you');
   });
 });
 

@@ -22,11 +22,19 @@ describe('ExportGapLines', () => {
 
   it('says how many photos are not in the export, for 36 and for 1', () => {
     const { rerender } = render(<ExportGapLines gap={{ notInExport: outside36, unfinishedInExport: [] }} onLeaveOut={vi.fn()} />);
-    expect(line('not-in-export')!.textContent).toBe('36 photos are not in this export.Show');
+    expect(line('not-in-export')!.textContent).toBe('36 left out: 3 still need you, 20 ready but not kept, 10 no look, 3 not chosenShow');
     expect(line('unfinished')).toBeNull();
     expect(screen.queryByRole('button', { name: /Leave/ })).toBeNull();
     rerender(<ExportGapLines gap={{ notInExport: outside36.slice(0, 1), unfinishedInExport: [] }} onLeaveOut={vi.fn()} />);
-    expect(line('not-in-export')!.textContent).toBe('1 photo is not in this export.Show');
+    expect(line('not-in-export')!.textContent).toBe('1 left out: still needs youShow');
+  });
+
+  it('with the count says the whole export in one line, and that nothing stays behind when nothing does', () => {
+    const { rerender } = render(<ExportGapLines count={38} gap={{ notInExport: made('need-you', 4), unfinishedInExport: [] }} onLeaveOut={vi.fn()} />);
+    expect(line('not-in-export')!.textContent).toBe('38 photos · 4 left out: still need youShow');
+    rerender(<ExportGapLines count={42} gap={{ notInExport: [], unfinishedInExport: [] }} onLeaveOut={vi.fn()} />);
+    expect(line('not-in-export')!.textContent).toBe('42 photos · every photo in this project');
+    expect(screen.queryByRole('button', { name: 'Show' })).toBeNull();
   });
 
   it('Show lists every name under its group heading, leaves out empty groups, and becomes Hide', async () => {
@@ -111,7 +119,7 @@ describe('ExportGapLines', () => {
     render(<Sheet />);
     await userEvent.setup().click(screen.getByRole('button', { name: 'Leave Those 3 Out' }));
     expect(line('unfinished')).toBeNull();
-    expect(line('not-in-export')!.textContent).toBe('39 photos are not in this export.Show');
+    expect(line('not-in-export')!.textContent).toBe('39 left out: 6 still need you, 20 ready but not kept, 10 no look, 3 not chosenShow');
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Show' }));
   });
 });

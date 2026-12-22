@@ -117,7 +117,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
   const anyRetryable = result?.outcomes.some(outcome => isRetryableProjectDocumentOutcome(result.operation, outcome)) ?? false;
   const retryRefusal = !retryAvailable && !busy ? COPY.retryUnavailable : null;
   const exportScope = result?.operation.kind === 'export'
-    ? PROJECT_BATCH_EXPORT_COPY.photoScopeCount(result.operation.scope, result.outcomes.length)
+    ? [PROJECT_BATCH_EXPORT_COPY.photoScopeCount(result.operation.scope, result.outcomes.length), result.operation.leftOut].filter(Boolean).join(' · ')
     : null;
   const isExport = result?.operation.kind === 'export';
   const exportNotice = result?.exportDelivery

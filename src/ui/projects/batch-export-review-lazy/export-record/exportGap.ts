@@ -3,7 +3,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { earlierVersionCount } from '@/ui/projects/projectPhotoCardMeta';
 
 /** The state a photo is in, as the only thing said about why it is outside an export or unfinished inside one. */
-export type ExportGapWhy = 'need-you' | 'ready-not-kept' | 'no-look' | 'not-chosen';
+export type ExportGapWhy = 'need-you' | 'ready-not-kept' | 'no-look' | 'rejected' | 'unchanged' | 'on-another-device' | 'not-chosen';
 
 export interface ExportGapPhoto { readonly id: string; readonly title: string; readonly why: ExportGapWhy }
 
@@ -15,27 +15,34 @@ export interface ExportGap {
 }
 
 /** The groups a gap is listed in, in the order they are drawn. */
-export const EXPORT_GAP_ORDER: readonly ExportGapWhy[] = ['need-you', 'ready-not-kept', 'no-look', 'not-chosen'];
+export const EXPORT_GAP_ORDER: readonly ExportGapWhy[] = [
+  'need-you', 'ready-not-kept', 'no-look', 'rejected', 'on-another-device', 'unchanged', 'not-chosen',
+];
 
 /**
  * What an export leaves behind and what it would send out unfinished.
  *
  * The universe is walked once and every entry lands either in the export or in `notInExport`, so
  * `notInExport.length` plus the universe's photos that are in the export always equals the universe: the account
- * cannot be made to skip a photo by adding a filter here. While the look states are not known
+ * cannot be made to skip a photo by adding a filter here. `elsewhere` holds the project photos no export can read; they
+ * are always outside and follow the universe's own. While the look states are not known
  * (`lookStatusReady` false) no state is claimed: every photo outside is `not-chosen` and none is called unfinished.
  * A photo of `included` that the universe does not hold has no name to show and is left out of both lists.
  */
 export function exportGap(input: {
   /** Each photo's versions and linked original, when given, say whether it was edited by hand (see `whyOf`). */
-  readonly universe: readonly (Pick<LibraryDocumentRef, 'id' | 'title'> & Partial<Pick<LibraryDocumentRef, 'versions' | 'originalHandle' | 'originalFolder'>>)[];
+  readonly universe: readonly (Pick<LibraryDocumentRef, 'id' | 'title'> & Partial<Pick<LibraryDocumentRef, 'versions' | 'originalHandle' | 'originalFolder' | 'flag'>>)[];
+  /** Photos whose file lives on another device. */
+  readonly elsewhere?: readonly Pick<LibraryDocumentRef, 'id' | 'title'>[];
+  /** Photos an export of only what changed leaves out because the last export already has them. */
+  readonly unchangedIds?: ReadonlySet<string>;
   readonly included: readonly { readonly id: string }[];
   readonly lookStates: ReadonlyMap<string, ProjectPhotoLookState>;
   /** A photo the person fixed by hand counts as finished. */
   readonly fixedPhotoIds?: ReadonlySet<string>;
   readonly lookStatusReady: boolean;
 }): ExportGap {
-  const { universe, included, lookStates, fixedPhotoIds, lookStatusReady } = input;
+  const { universe, elsewhere = [], unchangedIds, included, lookStates, fixedPhotoIds, lookStatusReady } = input;
   const includedIds = new Set(included.map(photo => photo.id));
   // A photo with no look waiting and an earlier version (a hand edit, or a linked original) is finished, as on the
   // page's "Edited or kept" scope: it is never called "No look" or offered to leave out as unfinished. A run result
@@ -55,9 +62,15 @@ export function exportGap(input: {
   for (const photo of universe) {
     const { id, title } = photo;
     const why = whyOf(photo);
-    if (!includedIds.has(id)) notInExport.push({ id, title, why });
+    if (!includedIds.has(id)) {
+      // A reject was set aside on purpose, so it never reads as waiting for the person, whatever its look says.
+      const outside = !lookStatusReady ? why : photo.flag === 'reject' ? 'rejected'
+        : unchangedIds?.has(id) && why !== 'need-you' && why !== 'ready-not-kept' ? 'unchanged' : why;
+      notInExport.push({ id, title, why: outside });
+    }
     // Inside the export, `not-chosen` can only mean kept, fixed or edited by hand: all are finished.
     else if (someKept && why !== 'not-chosen') unfinishedInExport.push({ id, title, why });
   }
+  for (const { id, title } of elsewhere) notInExport.push({ id, title, why: 'on-another-device' });
   return { notInExport, unfinishedInExport };
 }

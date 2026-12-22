@@ -2115,7 +2115,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const tabs = useDocumentTabsStore.getState();
     const editor = useEditorStore.getState();
     const unsavedPhotoIds = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
-    void batchExportReview.review({ ...request, namingUniverse, unsavedPhotoIds }).then(async review => {
+    const elsewhere = project.documents.filter(ref => ref.source.kind === 'placeholder');
+    void batchExportReview.review({ ...request, namingUniverse, elsewhere, unsavedPhotoIds }).then(async review => {
       const back = exportReturnRef.current;
       exportReturnRef.current = null;
       if (!review) {
@@ -2143,6 +2144,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         kind: 'export',
         scope: review.scope,
         ...(review.keptOnly ? { keptOnly: true } : {}),
+        ...(review.leftOut ? { leftOut: review.leftOut } : {}),
         resume: batchExportResumeOf(review),
       };
       if (guard) reviewedExportRun.current = { operation, guard };
@@ -2264,10 +2266,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
   };
   const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
-  /** `changed` comes from the delivery receipt bar: those photos lead the scope menu and are chosen. */
+  /**
+   * `changed` comes from the delivery receipt bar: those photos lead the scope menu and are chosen. Opened any other
+   * way, the menu still offers them last, so sending only what changed is one choice away.
+   */
   const beginProjectExportReview = (changed?: readonly LibraryDocumentRef[]) => {
     if (!actions || documentWorkRef.current || exportableProjectDocuments.length === 0) return;
     const changedIds = changed ? new Set(changed.map(ref => ref.id)) : null;
+    const offeredChanged = changedIds ? [] : exportableProjectDocuments.filter(ref => changedPhotoIds.has(ref.id));
     // Re-read against the live list so a photo removed since the bar rendered is not exported.
     const changedExportable = changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
     if (changedIds && changedExportable.length === 0) return;
@@ -2287,6 +2293,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       ...(selectedExportable.length > 0
         ? [{ id: 'selected' as const, documents: selectedExportable }]
         : []),
+      ...(offeredChanged.length > 0 ? [{ id: 'changed' as const, documents: offeredChanged }] : []),
     ];
     reviewExport({
       documents: changedIds ? changedExportable : exportableProjectDocuments,
@@ -3087,14 +3094,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const changedIds = quickExportKind === 'export-changed' && delivery?.changed ? new Set(delivery.changed.map(ref => ref.id)) : null;
     return changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
   }, [delivery?.changed, exportableProjectDocuments, quickExportKind, quickExportRejects]);
+  // What one click would leave behind, said beside the button and again on the receipt.
+  const quickExportLeftOut = useMemo(() => quickExportCode && quickExportKind && photoLookSnapshot.status === 'ready'
+    ? quickExportCode.catalogueExportLeftOut({
+      documents: quickExportDocuments, project: project.documents, lookStates: photoLookStates,
+      fixedPhotoIds: new Set([...exportFixedPhotoIds, ...photoFixKinds.keys()]), changedOnly: quickExportKind === 'export-changed',
+    }) : null, [exportFixedPhotoIds, photoFixKinds, photoLookSnapshot.status, photoLookStates, project.documents, quickExportCode, quickExportDocuments, quickExportKind]);
   // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
   const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
-    summary: quickExportCode.catalogueExportSummary(
+    summary: [quickExportLeftOut, quickExportCode.catalogueExportSummary(
       quickExportCode.catalogueExportSettings(),
       quickExportDocuments.length,
       quickExportCode.catalogueExportPresets(project.id),
-    ),
+    )].filter(Boolean).join(' · '),
     withoutLook: quickExportDocuments.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
     // Only a plain Export of photos with no edits sends "originals"; Export Changed sends photos changed by definition.
     asOriginals: quickExportKind === 'export'
@@ -3127,6 +3140,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     selection.run({
       kind: 'export',
       scope: review.scope,
+      ...(quickExportLeftOut ? { leftOut: quickExportLeftOut } : {}),
       resume: batchExportResumeOf(review),
     }, review.documents, runSelectedExportWithSettings(review));
   };
