@@ -1086,7 +1086,7 @@ export function historyPanelEmptyState({
         ? 'No steps match “' + trimmedQuery + '”. Clear Search to return to the full timeline.'
         : 'Clear the history filters to return to the full timeline.',
       kind: 'clear-search',
-      title: 'No matching history',
+      title: 'No matching steps',
     };
   }
 

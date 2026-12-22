@@ -8,7 +8,7 @@ import {
   CircleHelp,
   Eraser,
   FileText,
-  History as ReviewReturnIcon,
+  History as HistoryPanelIcon,
   Layers,
   LocateFixed,
   MoreHorizontal,
@@ -1897,7 +1897,7 @@ export function HistoryBookmarkRow({
               onKeyDown={imeSafeActivation}
               onSelect={() => { pendingActionRef.current = 'review'; }}
             >
-              <ReviewReturnIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+              <HistoryPanelIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
               <span>{HISTORY_BOOKMARK_RETURN_REVIEW_COPY.launch}</span>
             </DropdownMenu.Item>
             <DropdownMenu.Item
@@ -2085,10 +2085,10 @@ function HistoryEmptyState({
   onClearSearch: (event: MouseEvent<HTMLButtonElement>) => void;
   state: HistoryPanelEmptyState;
 }) {
-  const Icon = state.kind === 'clear-search' ? Search : FileText;
+  const Icon = state.kind === 'clear-search' ? Search : HistoryPanelIcon;
 
   return (
-    <div className="flex min-h-[170px] flex-col items-center justify-center px-3 py-6 text-center">
+    <div className="flex flex-col items-center justify-center px-3 py-6 text-center">
       <Icon aria-hidden="true" className="mb-2 h-5 w-5 text-muted" />
       <div className="text-[12px] font-medium text-secondary">{state.title}</div>
       <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.body}</div>

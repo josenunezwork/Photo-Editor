@@ -235,7 +235,7 @@ describe('history panel empty state', () => {
     expect(historyPanelEmptyState({ filtering: true, hasDocument: true, query: '  paint  ' })).toEqual({
       body: 'No steps match “paint”. Clear Search to return to the full timeline.',
       kind: 'clear-search',
-      title: 'No matching history',
+      title: 'No matching steps',
     });
   });
 
@@ -243,7 +243,7 @@ describe('history panel empty state', () => {
     expect(historyPanelEmptyState({ filtering: true, hasDocument: true })).toEqual({
       body: 'Clear the history filters to return to the full timeline.',
       kind: 'clear-search',
-      title: 'No matching history',
+      title: 'No matching steps',
     });
   });
 

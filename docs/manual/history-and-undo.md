@@ -260,7 +260,7 @@ A **Clear** chip appears whenever a search or kind filter is active and resets b
 
 ### When nothing matches
 
-The list is replaced by an empty state titled **No matching history**, with the body *No steps
+The list is replaced by an empty state titled **No matching steps**, with the body *No steps
 match “blur”. Clear Search to return to the full timeline.* and a **Clear Search** button
 that resets the search and the kind filter together.
 
