@@ -491,7 +491,8 @@ describe('stopping a card ingest', () => {
 
     const stop = container.querySelector('[data-ingest-stop="true"]');
     expect(stop).not.toBeNull();
-    expect(stop?.classList.contains('min-h-11')).toBe(true);
+    // The hub's 28 px button beside the progress line, 44 px under a finger.
+    expect(stop?.classList.contains('min-h-7')).toBe(true);
     expect(stop?.classList.contains('[@media(pointer:coarse)]:min-h-11')).toBe(true);
     expect(stop?.className).not.toContain('${');
     // A `role="progressbar"` may own no interactive child.
