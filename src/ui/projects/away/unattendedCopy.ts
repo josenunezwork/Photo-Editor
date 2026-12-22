@@ -16,5 +16,7 @@ export const UNATTENDED_COPY = {
   scheduleNotTurnedOn: (look: string) => `“${look}” didn’t start. Open Schedule… and tick the box to let it run by itself.`,
   scheduleNothingNew: (look: string) => `“${look}” didn’t run: no new photos.`,
   detailsOn: (folder: string) => `New photos in “${folder}” get this look by themselves.`,
+  /** The tick is on but the folder is paused or stopped, so nothing runs until it is resumed. */
+  detailsPaused: (folder: string) => `“${folder}” isn’t being watched right now, so no look runs by itself.`,
   turnOff: 'Turn Off',
 } as const;
