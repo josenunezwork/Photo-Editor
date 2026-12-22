@@ -379,6 +379,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     const typed = form.swatches.trim().replace(/[\s,;]+$/u, '');
     editForm({ swatches: typed ? `${typed}, ${color}` : color });
   };
+  const chosenLook = form ? looks?.find(look => lookKeyOf(look) === form.lookKey) : undefined;
   const formTitle = form ? form.editing ? COPY.formEditTitle : COPY.formNewTitle : undefined;
   const formView = form ? <form aria-label={formTitle} className="grid gap-4" data-brand-kit-form="true" id={formId}
     onSubmit={event => { event.preventDefault(); void submit(); }}>
@@ -407,6 +408,12 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
         triggerRef={lookSelect}
         value={form.lookKey === '' ? CHOOSE_LOOK : form.lookKey}
       />}
+      {chosenLook && (chosenLook.samplePreviewDataUrl || chosenLook.settingsSummary) ? <div className="mt-1 flex min-w-0 items-center gap-2" data-brand-kit-look-preview="true">
+        {chosenLook.samplePreviewDataUrl ? <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-inset ring-1 ring-inset ring-hairline">
+          <img alt="" className="max-h-full max-w-full object-contain" draggable={false} src={chosenLook.samplePreviewDataUrl} />
+        </span> : null}
+        <span className="min-w-0 text-[12px] leading-4 text-secondary">{chosenLook.settingsSummary}</span>
+      </div> : null}
       {fieldError('look')}
     </div>
     {looksFailed ? <div className="flex flex-wrap items-center gap-2">

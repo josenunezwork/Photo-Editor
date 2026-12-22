@@ -415,3 +415,18 @@ it('adds the picked color to the field once, when the picker closes', async () =
   await waitFor(() => expect(field.value).toBe('#112233, #f4f3ef'));
   expect(screen.getByRole('dialog', { name: COPY.formNewTitle })).toBeTruthy();
 });
+
+it('shows what the chosen look does before it is saved into the kit', async () => {
+  const look = { ...savedLook, settingsSummary: 'White background, 10% margin', samplePreviewDataUrl: 'data:image/png;base64,AAAA' };
+  render(<TooltipProvider><BrandKitsDialog onOpenChange={vi.fn()} open readLooks={async () => [look]} storage={memoryStorage()} /></TooltipProvider>);
+  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+  const select = await screen.findByRole('combobox', { name: COPY.lookFieldLabel });
+  await waitFor(() => expect(select.getAttribute('aria-disabled')).toBeNull());
+  expect(document.querySelector('[data-brand-kit-look-preview]')).toBeNull();
+  const user = userEvent.setup({ delay: null });
+  select.focus();
+  await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('option', { name: COPY.lookOption('Pure White', 'Catalogue One') }));
+  expect(screen.getByText('White background, 10% margin')).toBeTruthy();
+  expect(document.querySelector('[data-brand-kit-look-preview] img')?.getAttribute('src')).toBe(look.samplePreviewDataUrl);
+});
