@@ -154,7 +154,7 @@ import {
   effectComparisonVisibleGeometry,
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
-import { guidePositionText, hudPanelWidth, pickedColorDetailText, rotationAngleText } from './canvasHudText';
+import { anchorPositionText, guidePositionText, hudPanelWidth, lineMeasureText, pickedColorDetailText, rotationAngleText } from './canvasHudText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
@@ -183,6 +183,7 @@ import { textToSelection } from '@/lib/text/textSelection';
 import { layoutFrameColumns } from '@/model/LayoutFrame';
 import { penCloseCue, penDraftToVectorPath, penNextSegment } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
+import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { shapePathFromRect } from '@/model/VectorContent';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
@@ -441,7 +442,6 @@ import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats'
 import {
   clampRectToDocument,
   layerRect,
-  normalizedRect,
   rectHasArea,
   transformCorners,
   transformEdgeMidpoints,
@@ -5038,10 +5038,14 @@ export function CanvasView() {
         context.lineWidth = 1;
         context.strokeStyle = '#5a98ff';
         strokeDocumentPolylines(context, toScreen, flattenVectorPath(preview));
-        // A line's drag box is signed so the line keeps its direction; the
-        // readout measures the box it spans.
+        // A line's box is signed and often has no height, so it reads out its own
+        // length and angle at the end being dragged.
         const box = interaction.rect;
-        drawRectMeasurement(normalizedRect({ x: box.x, y: box.y }, { x: box.x + box.w, y: box.y + box.h }, false, false));
+        if (toolOptions.shapeKind !== 'line') {
+          drawRectMeasurement(box);
+        } else if (Math.hypot(box.w, box.h) >= 1) {
+          drawHudPill(lineMeasureText(box.w, box.h), toScreen({ x: box.x + box.w, y: box.y + box.h }));
+        }
       } else if (interaction?.type === 'pen') {
         const draft = penDraftToVectorPath(interaction.anchors, interaction.closed);
 
@@ -5160,7 +5164,13 @@ export function CanvasView() {
           context.lineWidth = 1;
           context.strokeStyle = 'rgba(90,152,255,0.65)';
           strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content));
-          drawVectorEditAnchors(context, toScreen, vectorAnchorsInDocumentSpace(vectorLayer, content), selected);
+          const editAnchors = vectorAnchorsInDocumentSpace(vectorLayer, content);
+          drawVectorEditAnchors(context, toScreen, editAnchors, selected);
+
+          const dragged = vectorEdit?.kind === 'anchor' && content !== vectorEdit.startContent
+            ? editAnchors.find((anchor) => sameAnchorRef(anchor.ref, vectorEdit.ref))
+            : undefined;
+          if (dragged) drawHudPill(anchorPositionText(dragged.point), toScreen(dragged.point));
         }
       }
 

@@ -485,6 +485,8 @@ Modifiers during the drag: **Shift** constrains to a square or circle, **Alt** (
 center — the same as the Marquee. Hold **Space** to move the shape while you draw it. **Esc**
 during the drag abandons it.
 
+While you drag, a readout shows the size in pixels, or a line's length and angle.
+
 Colors are captured once, at creation: **fill takes the foreground swatch, stroke takes the
 background swatch.** The options bar shows the two colors in its colors chip beside the **Fill** and **Stroke** buttons. After creation the layer owns its colors and you edit them in the
 Adjust panel, not here.
@@ -564,7 +566,7 @@ anchors become live:
   handles win a near-tie because they are drawn on top). Clicking empty canvas clears the
   selection, and the selected anchor fills blue.
 - **Drag an anchor** to move it. Its handles travel with it, so both adjacent curve segments
-  keep their shape.
+  keep their shape, and a readout shows its position on the photo.
 - **Drag a handle** to reshape the curve. The opposite handle mirrors the dragged direction
   and keeps its own length — the standard smooth-point behaviour.
 - **Alt while dragging a handle breaks the tangent** (**Option** on a Mac): only the grabbed handle moves for the
