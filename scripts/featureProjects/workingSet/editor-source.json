@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "a8be831a61d7d8f52f537d2503a0db5a23dfb3ef",
-  "editorRevision": "a8be831a61d7d8f52f537d2503a0db5a23dfb3ef",
+  "qualifiedBase": "6ccc11b0330be6b44291e5a434e87e1b882cedb7",
+  "editorRevision": "6ccc11b0330be6b44291e5a434e87e1b882cedb7",
   "files": [
     {
       "path": "index.html",
@@ -8481,8 +8481,8 @@
     },
     {
       "path": "src/lib/bytes.ts",
-      "sha256": "575333ca2f1f28e26c46254efb81b92553362d231d0c5dd027acfd4443a53f18",
-      "bytes": 2205
+      "sha256": "898cbfde1957a4ba21e245599dbc9283d01501b18073aa3d9e0726b520bf8c99",
+      "bytes": 643
     },
     {
       "path": "src/lib/clipboard/clipboardCopy.ts",
@@ -9156,8 +9156,8 @@
     },
     {
       "path": "src/lib/image/colorProfile.ts",
-      "sha256": "d833ef88f14f8f515eede098c2a547de53be4f27d48a75baf30c1ca00934a6f2",
-      "bytes": 13686
+      "sha256": "e7f36beb90ed36ebfde7ecac02d734a719a6a92cc86b69af2e7b84cd2a4f87df",
+      "bytes": 15233
     },
     {
       "path": "src/lib/image/decode.worker.ts",
@@ -10566,8 +10566,8 @@
     },
     {
       "path": "src/lib/platform/archiveLimits.ts",
-      "sha256": "8700e0ae9485133a1b8636950c59f8e2596fe6b9746f3028cb75e17d02a4f361",
-      "bytes": 21247
+      "sha256": "34d4fe16d85be48db4f4e74e8ea1d4688b6cd7fccc4901ab9294124e8bbe06ef",
+      "bytes": 21260
     },
     {
       "path": "src/lib/platform/autosaveProtection.ts",
