@@ -223,7 +223,7 @@ import { countNoun, shortenName } from '@/lib/shell/copyFormat';
 import { exactTimeText } from '@/lib/shell/timeFormat';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
-import { BUTTON_CHIP, BUTTON_ICON_MINI, BUTTON_ICON_SMALL, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { BUTTON_CHIP, BUTTON_CHIP_GHOST, BUTTON_ICON_MINI, BUTTON_ICON_SMALL, BUTTON_SECONDARY, CHIP_REMOVABLE, CHIP_REMOVABLE_ACTION, CHIP_REMOVABLE_REMOVE } from '@/ui/primitives/buttonStyles';
 import { DockPanelEmpty } from './DockPanelEmpty';
 
 /** Parameterised adjustments and filters (excluding imported 3D LUTs) cancel on Escape while fresh and untouched. */
@@ -1515,7 +1515,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
               return (
                 <LookPresetButton
-                  className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+                  className={BUTTON_CHIP}
                   disabled={disabled}
                   key={preset.id}
                   label={presetMeta.ariaLabel}
@@ -1541,11 +1541,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
               return (
                 <span
-                  className="inline-flex h-7 items-center rounded-full bg-accent-muted px-0.5 text-[12px] text-primary"
+                  className={CHIP_REMOVABLE}
                   key={preset.id}
                 >
                   <LookPresetButton
-                    className="focus-ring h-full rounded-l-full pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover disabled:cursor-default disabled:text-muted"
+                    className={CHIP_REMOVABLE_ACTION}
                     disabled={disabled}
                     label={presetMeta.ariaLabel}
                     onApply={() => applyLookPreset(preset)}
@@ -1565,7 +1565,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   <Tooltip content={'Delete ' + preset.label} side="bottom">
                     <button
                       aria-label={'Delete ' + preset.label}
-                      className="focus-ring grid h-full w-6 place-items-center rounded-r-full text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                      className={CHIP_REMOVABLE_REMOVE}
                       onClick={() => setDeletePresetId(preset.id)}
                       type="button"
                     >
@@ -1576,7 +1576,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               );
             })}
             <TooltipButton
-              className="focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+              className={BUTTON_CHIP_GHOST}
               disabled={saveLookMeta.disabled}
               label={saveLookMeta.ariaLabel}
               onClick={saveLook.open}
@@ -2791,7 +2791,7 @@ function TextEditorSection({
 
             return (
               <TooltipButton
-                className="focus-ring min-h-7 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                className={BUTTON_CHIP}
                 disabled={locked}
                 key={preset.id}
                 label={presetMeta.ariaLabel}
@@ -2807,12 +2807,12 @@ function TextEditorSection({
 
             return (
             <span
-              className="inline-flex h-6 items-center rounded bg-accent-muted text-[11px] text-secondary"
+              className={CHIP_REMOVABLE}
               key={preset.id}
               data-type-preset-id={preset.id}
             >
               <TooltipButton
-                className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
+                className={CHIP_REMOVABLE_ACTION}
                 disabled={locked}
                 label={presetMeta.ariaLabel}
                 onClick={() => runInspectorEdit(() => applyTextStylePreset(preset.id))}
@@ -2823,11 +2823,11 @@ function TextEditorSection({
               <Tooltip content={'Delete ' + preset.label} side="bottom">
                 <button
                   aria-label={'Delete ' + preset.label}
-                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-ai-error-raised"
+                  className={CHIP_REMOVABLE_REMOVE}
                   onClick={() => textPreset.openDelete(preset.id)}
                   type="button"
                 >
-                  ×
+                  <X aria-hidden="true" className="h-3 w-3" />
                 </button>
               </Tooltip>
             </span>
@@ -2835,7 +2835,7 @@ function TextEditorSection({
           })}
           <Tooltip content="Save this text layer's typography as a reusable preset" side="bottom">
             <button
-              className="btn btn-quiet focus-ring mo-press h-6 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+              className={BUTTON_CHIP_GHOST}
               onPointerDown={event => { if (contentComposingRef.current || contentBlurPendingRef.current || contentDraftRef.current?.retainAfterRefusal) event.preventDefault(); }}
               onClick={textPreset.open}
               type="button"
@@ -3002,8 +3002,8 @@ function LookPresetButton({
 }) {
   const controlClassName = clsx(
     className,
-    previewing && 'border-accent-muted bg-accent-surface text-accent-hover',
-    disabled && 'cursor-not-allowed opacity-40 hover:text-muted',
+    // The on wash of the button system. `!`, because Tailwind orders the resting fill after it.
+    previewing && '!bg-accent-surface-strong',
   );
 
   if (disabled) {
@@ -3539,7 +3539,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
 
           return (
             <TooltipButton
-              className="focus-ring min-h-7 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+              className={BUTTON_CHIP}
               key={preset.id}
               label={presetMeta.ariaLabel}
               onClick={() => runEdit(() => applyLayerStylePreset(preset.id))}
@@ -3554,12 +3554,12 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
 
           return (
             <span
-              className="inline-flex h-6 items-center rounded bg-accent-muted text-[11px] text-secondary"
+              className={CHIP_REMOVABLE}
               key={preset.id}
               data-fx-preset-id={preset.id}
             >
               <TooltipButton
-                className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
+                className={CHIP_REMOVABLE_ACTION}
                 label={presetMeta.ariaLabel}
                 onClick={() => runEdit(() => applyLayerStylePreset(preset.id))}
                 tooltip={presetMeta.tooltip}
@@ -3569,18 +3569,18 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
               <Tooltip content={'Delete ' + preset.label} side="bottom">
                 <button
                   aria-label={'Delete ' + preset.label}
-                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-ai-error-raised"
+                  className={CHIP_REMOVABLE_REMOVE}
                   onClick={() => stylePreset.openDelete(preset.id)}
                   type="button"
                 >
-                  ×
+                  <X aria-hidden="true" className="h-3 w-3" />
                 </button>
               </Tooltip>
             </span>
           );
         })}
         <TooltipButton
-          className="focus-ring h-6 rounded bg-control-fill px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+          className={BUTTON_CHIP_GHOST}
           disabled={saveStyleMeta.disabled}
           label={saveStyleMeta.ariaLabel}
           onClick={stylePreset.open}
@@ -3594,7 +3594,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
         <DockPanelEmpty
           action={EMPTY_LAYER_STYLE_QUICK_STARTS.map((option) => (
             <button
-              className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+              className={BUTTON_CHIP}
               key={option.type}
               onClick={() => runEdit(() => addLayerStyle(option.type))}
               type="button"
