@@ -1,6 +1,6 @@
-import { photoRemovalConsequence } from './projectDeleteCopy';
+import { onePhotoRemovalConsequence, photoRemovalConsequence } from './projectDeleteCopy';
 import type { ProjectExportReceipt, ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
-import type { LibraryDocumentSource, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryDocumentSource, LibraryDocumentVersion, LibraryProject } from '@/lib/library/types';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
 import { exactTimeText, whenFragment } from '@/lib/shell/timeFormat';
 import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
@@ -263,8 +263,8 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   removeDetails: 'Details',
   removeBody: (count: number, project: Pick<LibraryProject, 'name' | 'sync'>) =>
     `Remove ${countNoun(count, 'photo')} from “${project.name}”? ${photoRemovalConsequence(project)}`,
-  removeOneBody: (photoTitle: string, project: Pick<LibraryProject, 'name' | 'sync'>) =>
-    `Remove “${photoTitle}” from “${project.name}”? ${photoRemovalConsequence(project)}`,
+  removeOneBody: (photo: Pick<LibraryDocumentRef, 'title' | 'source'>, project: Pick<LibraryProject, 'name' | 'sync'>) =>
+    `Remove “${photo.title}” from “${project.name}”? ${onePhotoRemovalConsequence(photo, project)}`,
   snapshot: 'The project’s saved copy may be deleted',
   handle: 'The link to this file will be removed',
   placeholder: 'The entry for this photo on another device will be removed',
@@ -287,6 +287,12 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   productDetailsNothingToUndo: 'Nothing to undo: those photos changed since.',
   groupingUndone: 'Product grouping undone.',
   groupingNothingToUndo: 'Nothing to undo: these photos were grouped again since.',
+  projectNameUndone: 'Earlier project name restored.',
+  projectNameNothingToUndo: 'Nothing to undo: this project was renamed again since.',
+  deliveryUndone: 'Choice taken back.',
+  deliveryNothingToUndo: 'Nothing to undo: these photos were settled again since.',
+  redone: (action: string) => `${action} done again.`,
+  redoChanged: 'Nothing redone: something in this step changed since.',
   namesUndone: 'Earlier names restored.',
   namesNothingToUndo: 'Nothing to undo: these photos were renamed again since.',
   /** The photos an undo left alone, as the end of a sentence. */

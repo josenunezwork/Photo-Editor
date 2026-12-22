@@ -104,6 +104,8 @@ import {
 import { ProjectMethodReviewShortcuts } from './ProjectMethodReviewShortcuts';
 import { ProjectMethodReviewMoreMenu, reviewSegmentClass, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
+import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { resolveAndRecordChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -904,6 +906,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     readonly savedName?: string;
     readonly savedVersion?: number;
   } | null>(null);
+  const modelNeed = useObjectModelNeed();
   const groupResolveAbort = useRef<AbortController | null>(null);
   const smallerResultsNotice = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1752,6 +1755,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const controller = new AbortController();
     groupResolveAbort.current = controller;
     setGroupResolveNotice(null);
+    modelNeed.clear();
+    const needToken = modelNeed.start();
+    const subjectEvidence = modelNeed.watch(browserProjectMethodSubjectEvidence);
     setActivity({ kind: 'group-resolve', override, done: 0, total: ordinals.length });
     const readSource = (proj: LibraryProject, id: string) => readProjectMethodSource(proj, id, { ensureReadPermission });
     const onProgress = (done: number, total: number) => setActivity({ kind: 'group-resolve', override, done, total });
@@ -1759,7 +1765,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (override === 'keep-size' || override === 'smaller-result') {
         // A plain choice is the person's: it reaches the project record for the photos it made a draft for.
         const outcome = await resolveAndRecordChoice({ project, jobId, choice: override, ordinals, rows, signal: controller.signal, onProgress }, {
-          resolve: resolveNeedCheckGroupInReview, database: automationJobsDatabase, readSource, subjectEvidence: browserProjectMethodSubjectEvidence,
+          resolve: resolveNeedCheckGroupInReview, database: automationJobsDatabase, readSource, subjectEvidence,
           listItems: id => automationJobsDatabase.listItems(id), refresh: () => Promise.resolve(),
         });
         if (!controller.signal.aborted) {
@@ -1774,7 +1780,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         project,
         database: automationJobsDatabase,
         readSource,
-        subjectEvidence: browserProjectMethodSubjectEvidence,
+        subjectEvidence,
         signal: controller.signal,
         onProgress,
       });
@@ -1787,6 +1793,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       }
     } finally {
       if (groupResolveAbort.current === controller) groupResolveAbort.current = null;
+      if (!controller.signal.aborted) modelNeed.finish(needToken);
       await refresh(true);
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);
       setActivity(null);
@@ -1826,6 +1833,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const saveMarginTextToLook = async () => {
     if (busy || !savedMethod || !isMarginTextReviewOverride(groupResolveNotice?.override)) return;
     setActivity({ kind: 'save-look' });
+    modelNeed.clear();
+    const needToken = modelNeed.start();
     setGroupResolveNotice(current => current ? { ...current, saveState: 'saving' } : current);
     try {
       const persistedMarkSet = await automationJobsDatabase.readProjectMethodMarkSetJson?.(jobId).catch(() => null);
@@ -1835,7 +1844,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         savedMethod,
         approvedMarks: groupResolveNotice.override.marginText.marks,
         readSource: (proj, id) => readProjectMethodSource(proj, id, { ensureReadPermission }),
-        subjectEvidence: browserProjectMethodSubjectEvidence,
+        subjectEvidence: modelNeed.watch(browserProjectMethodSubjectEvidence),
+        signal: modelNeed.signal(),
         markSet: markSet ?? undefined,
       });
       if (outcome.status === 'saved') {
@@ -1854,6 +1864,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     } catch {
       setGroupResolveNotice(current => current ? { ...current, saveState: 'failed' } : current);
     } finally {
+      modelNeed.finish(needToken);
       setActivity(null);
     }
   };
@@ -2656,6 +2667,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       </p>
     ) : null}
     {noSharedLogoLearned ? <p className="text-[12px] text-secondary" data-project-method-no-shared-logo="true" role="status">{COPY.reviewNoSharedLogoLearned}</p> : null}
+    <ObjectModelNeedLine need={modelNeed} />
     {groupResolveNotice ? (
       <div className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2 text-[12px]" data-project-method-group-resolve-banner="true" role="status"
         ref={smallerResultsNotice} tabIndex={groupResolveNotice.override === 'smaller-result' ? -1 : undefined}>

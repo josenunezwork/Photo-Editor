@@ -1,6 +1,13 @@
 {
   "links": [
     {
+      "test": "src/ui/automation/jobs/storedRunReason.contract.test.ts",
+      "reason": "Reads the files that write a run's failure, pause and skip reasons so a new one cannot ship without plain words.",
+      "include": ["^src/lib/automation/(?:project/jobs|recipe)/[^/]+\\.ts$", "^src/lib/automation/project/projectBatchActionPolicy\\.ts$", "^src/automationRuntime/agentProjectLookRolloutController\\.ts$", "^src/ui/projects/retainProjectBatchResult\\.ts$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/theme/hardCodedColors.contract.test.ts",
       "reason": "Scans component sources under src/ so a colour outside the theme tokens is listed with its reason.",
       "include": ["^src/.*\\.tsx$", "^src/(?:ui|automationRuntime)/.*\\.ts$"],

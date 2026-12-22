@@ -25,6 +25,7 @@ import {
   type PickerStatusBarMeta,
   type StatusBarMeta,
 } from '@/lib/shell/statusBar';
+import { cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { maskHintState, toolHintStatusMeta } from '@/lib/shell/toolHints';
 import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
@@ -322,6 +323,7 @@ export function StatusBar() {
   const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination, projectCollectionStatus, savesGoStraightToDownloads());
   const memoryMeta = documentMemoryStatusMeta(document, history);
   const transformMode = useEditorStore((state) => state.toolOptions.transformMode);
+  const retouchSourceSet = useEditorStore((state) => cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
   // An armed Ask Point or Brush has its one hint in the tool options bar, so the
   // status bar says nothing here (the field keeps its place but drops its middot,
   // which would separate nothing) rather than repeat it or describe a tool the canvas is not using.
@@ -333,6 +335,8 @@ export function StatusBar() {
     lassoMode: toolOptions.lassoMode,
     marqueeStyle: toolOptions.marqueeStyle,
     selectionMode: toolOptions.selectionMode,
+    healSampled: toolOptions.healAutomatic === false,
+    retouchSourceSet,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),

@@ -50,6 +50,7 @@ export type CullAction =
   | { type: 'filter' }
   | { type: 'switch-side' }
   | { type: 'swap' }
+  | { type: 'info' }
   | { type: 'consume' }
   | { type: 'close' };
 
@@ -115,6 +116,8 @@ export function cullKeyAction(key: string, modifiers?: CullKeyModifiers): CullAc
       return { type: 'switch-side' };
     case 's':
       return { type: 'swap' };
+    case 'i':
+      return { type: 'info' };
     case 'p':
       return { type: 'flag', flag: 'pick' };
     case 'x':
@@ -166,6 +169,7 @@ export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: stri
   { action: 'Choose the other photo in Compare', shortcut: '↑ / ↓' },
   { action: 'Swap the two photos in Compare', shortcut: 'S' },
   { action: 'Choose which photos to go through', shortcut: 'F' },
+  { action: 'Photo Info', shortcut: 'I' },
   { action: 'Show these keys', shortcut: '?' },
   { action: 'Close Cull', shortcut: 'Esc' },
 ];

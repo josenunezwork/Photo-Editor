@@ -154,8 +154,9 @@ describe('PropertiesPanel effect stack', () => {
     expect(saved).toHaveLength(originalCount + 1);
     expect(saved[saved.length - 1]?.nodes).toHaveLength(2);
     expect(saved[saved.length - 1]?.nodes.some((node) => node.type === '3d-lut')).toBe(false);
-    expect(screen.getByRole('dialog', { name: SAVE_LOOK_COPY.title })).toBe(dialog);
-    fireEvent.click(button(SAVE_LOOK_COPY.done));
+    // A confirmed save closes onto the new look; it does not stop at a second screen.
+    expect(screen.queryByRole('dialog', { name: SAVE_LOOK_COPY.title })).toBeNull();
+    expect(globalThis.document.querySelector(`[data-look-preset-id="${saved[saved.length - 1]!.id}"]`)).not.toBeNull();
 
     fireEvent.click(button('Save 2 effects as an effect preset'));
     const nextDialog = screen.getByRole('dialog', { name: 'Save Effect Preset' });

@@ -635,16 +635,18 @@ export function gradientDitherToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
+export function cloneAlignmentToggleItems(tool: 'clone' | 'heal' = 'clone'): ToolToggleOptionMeta[] {
+  // The visible label leads the name, so voice control finds it.
+  const noun = tool === 'heal' ? 'healing ' : '';
   return [
     {
-      ariaLabel: 'Same spot source',
+      ariaLabel: `Same spot ${noun}source`,
       label: 'Same spot',
       tooltip: 'Every stroke copies from the source you set',
       value: 'fixed',
     },
     {
-      ariaLabel: 'Aligned source',
+      ariaLabel: `Aligned ${noun}source`,
       label: 'Aligned',
       tooltip: 'The source follows the brush from one stroke to the next',
       value: 'aligned',
@@ -862,12 +864,10 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
     parts.unshift('Smudge', 'Rate ' + roundedPercent(options.smudgeRate ?? 50));
   }
 
-  // Heal shared clone's branch and inherited two readouts it does not have: the
-  // alignment toggle the Heal bar never renders, and the Flow and Spacing the
-  // Heal bar hides. Its own branch keeps the sample source, which heal really
-  // reads before it looks for a bounded source.
+  // Heal has no Flow or Spacing, and only Sampled healing has a source to align.
   if (activeTool === 'heal') {
     parts.splice(3, 2);
+    if (options.healAutomatic === false) parts.push(options.cloneAligned ? 'Aligned' : 'Same spot');
     parts.push(options.cloneSampleMerged ? 'All layers' : 'This layer');
   }
 

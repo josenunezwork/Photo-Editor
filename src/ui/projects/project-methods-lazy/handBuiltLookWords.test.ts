@@ -20,6 +20,7 @@ const CHANGES: readonly (readonly [string, Expect])[] = [
   // Background
   ['light grey', { background: '#f2f2f2' }],
   ['light gray', { background: '#f2f2f2' }],
+  ['light gray', { background: '#f2f2f2' }],
   ['Light Grey background please', { background: '#f2f2f2' }],
   ['make the background light grey', { background: '#f2f2f2' }],
   ['lighter grey', { background: '#f2f2f2' }],
@@ -134,6 +135,15 @@ describe('reviseHandBuiltLook', () => {
   it('goes back to white', () => {
     expect(change(revise('white background', { ...base, background: '#d9d9d9' })).reply).toBe('Background gray → white.');
     expect(change(revise('pure white', { ...base, background: '#f2f2f2' })).settings.background).toBe('#ffffff');
+  });
+
+  it('reads UK and US spellings as the same request', () => {
+    const grey = { ...base, background: '#d9d9d9' };
+    for (const [uk, us] of [['product centred, light grey background', 'product centered, light gray background'],
+      ['colour the background white', 'color the background white']] as const) {
+      expect(revise(us, grey)).toEqual(revise(uk, grey));
+      expect(change(revise(us, grey)).settings.background).toMatch(/^#f/);
+    }
   });
 
   it('steps along the greys and says when there is no lighter one', () => {

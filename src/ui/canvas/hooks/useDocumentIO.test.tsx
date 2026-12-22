@@ -42,6 +42,7 @@ import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 import { EMPTY_FOLDER_MESSAGE, OPEN_IN_TAB_LABEL, placeLayeredRefusalMessage, OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
+import { savedRevertFileFor } from './savedRevertSource';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/project/gimpshop')>(),
@@ -2353,10 +2354,11 @@ describe('useDocumentLifecycle save identity', () => {
     vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
     const write = vi.fn().mockResolvedValue(undefined);
     const close = vi.fn().mockResolvedValue(undefined);
+    const written = new File([new Uint8Array([1, 2, 3])], 'opened.gimpshop');
     const handle = {
       kind: 'file' as const,
       name: 'opened.gimpshop',
-      getFile: vi.fn(),
+      getFile: vi.fn().mockResolvedValue(written),
       queryPermission: vi.fn().mockResolvedValue('granted'),
       createWritable: vi.fn().mockResolvedValue({ write, close }),
     } as unknown as FileSystemFileHandle;
@@ -2372,6 +2374,14 @@ describe('useDocumentLifecycle save identity', () => {
     expect(close).toHaveBeenCalledOnce();
     expect(useDocumentTabsStore.getState().tabs[0]).toMatchObject({ dirty: false, saveDestination: 'on-disk' });
     expect(ports.showToast).toHaveBeenCalledWith('Saved to opened.gimpshop · on disk', 'success');
+    // Revert to Saved now goes back to this save, not to the bytes the tab first opened.
+    expect(savedRevertFileFor(savedObject.id)).toEqual({ kind: 'project', file: written });
+
+    // Another app replaced the file before it could be read back: those bytes are nobody's save here.
+    vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    vi.mocked(handle.getFile).mockResolvedValueOnce(new File([new Uint8Array(9)], 'opened.gimpshop'));
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    expect(savedRevertFileFor(savedObject.id)).toBeNull();
   });
 
   it('keeps an opened handle through multiple authoritative edits and Undo, but never through a same-id clone', async () => {

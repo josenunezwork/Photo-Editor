@@ -332,7 +332,21 @@ describe('ProjectPanel Remove Document while busy', () => {
 
   it('says the stored copy is deleted for good and files on the computer are not', async () => {
     const { dialog } = await openRemove(userEvent.setup());
-    expect(within(dialog).getByText(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody('Hero retouch.psd', { name: 'Campaign' }))).toBeTruthy();
+    expect(within(dialog).getByText(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(snapshotRef(), { name: 'Campaign' }))).toBeTruthy();
+  });
+
+  it('describes the photo as it is now when a linked photo becomes a stored one while the confirmation is open', async () => {
+    mocks.actions.current = makeActions();
+    const linked = snapshotRef({ source: { kind: 'handle', handle: {} as FileSystemFileHandle } });
+    useLibraryStore.setState({ projects: [project({ documents: [linked] })] });
+    const user = userEvent.setup();
+    render(<ProjectPanel />);
+    await user.click(screen.getByRole('button', { name: 'Remove Hero retouch.psd from Campaign' }));
+    const dialog = screen.getByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle });
+    expect(dialog.textContent).toContain('The linked file stays on your device.');
+    act(() => { useLibraryStore.setState({ projects: [project({ documents: [snapshotRef()] })] }); });
+    expect(dialog.textContent).toContain('The copy stored in this project is deleted');
+    expect(dialog.textContent).not.toContain('The linked file stays on your device.');
   });
 
   it('hands focus to the project’s menu once the removed row is gone', async () => {

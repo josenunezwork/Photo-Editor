@@ -4,6 +4,7 @@ import {
   readRunSchedule,
   RUN_SCHEDULE_GRACE_MS,
   RUN_SCHEDULE_STORAGE_KEY,
+  SCHEDULED_RUN_NOT_STARTED_CAUSES,
   type RunSchedulerDeps,
   type ScheduledRun,
   type ScheduledRunOutcome,
@@ -12,6 +13,7 @@ import {
 import type { PlatformNotifySection } from './host/platformHost';
 import {
   createScheduledRunNotifier,
+  SCHEDULED_RUN_NOT_STARTED_COPY,
   SCHEDULED_RUN_NOTICE_COPY as COPY,
   scheduledRunNoticeEnvironment,
   scheduledRunNoticeTag,
@@ -30,7 +32,7 @@ function rig(seed: readonly ScheduledRun[] = [], result: ScheduledRunStartResult
   const timers = new Map<number, { at: number; callback: () => void }>();
   let nextTimer = 1;
   let ids = 0;
-  const make = (onOutcome: RunSchedulerDeps['onOutcome'] = (entry, state) => { outcomes.push(`${entry.id}:${state}:${entry.state}`); }) => createRunScheduler({
+  const make = (onOutcome: RunSchedulerDeps['onOutcome'] = (entry, state, cause) => { outcomes.push([entry.id, state, entry.state, ...(cause ? [cause] : [])].join(':')); }) => createRunScheduler({
     storage,
     now: () => clock,
     setTimer: (callback, ms) => { const id = nextTimer++; timers.set(id, { at: clock + ms, callback }); return id; },
@@ -70,13 +72,13 @@ describe('scheduler outcomes (onOutcome)', () => {
     reloaded.stop();
   });
 
-  it('reports not-started once when the start is busy or fails', async () => {
-    const t = rig([waiting('busy', T0)], 'busy');
+  it.each(SCHEDULED_RUN_NOT_STARTED_CAUSES)('reports not-started once, with its cause: %s', async (cause) => {
+    const t = rig([waiting('due', T0)], cause);
     t.setClock(T0 + 1000);
     const scheduler = t.make();
     await scheduler.wake();
     await scheduler.wake();
-    expect(t.outcomes).toEqual(['busy:not-started:not-started']);
+    expect(t.outcomes).toEqual([`due:not-started:not-started:${cause}`]);
   });
 
   it('never reports an entry left starting by a closed app (shown as interrupted)', async () => {
@@ -118,9 +120,30 @@ describe('scheduled run notice', () => {
     for (const state of outcomes) expect(show({ id: `e-${state}` }, state)).toBe(true);
     expect(fake.shown).toEqual([
       { title: 'Scheduled run started', body: COPY.startedBody, tag: 'gimpshop-schedule-e-started' },
-      { title: 'A scheduled run did not start', body: 'The saved look changed or another run was running. Open the project to start it.', tag: 'gimpshop-schedule-e-not-started' },
+      { title: 'A scheduled run did not start', body: 'Something went wrong while it was starting.', tag: 'gimpshop-schedule-e-not-started' },
       { title: 'A scheduled run was missed', body: 'The app was closed at that time.', tag: 'gimpshop-schedule-e-missed' },
     ]);
+  });
+
+  it('says each cause in its own one sentence', () => {
+    const fake = fakeNotify();
+    const show = createScheduledRunNotifier({ notify: fake.notify, away: () => true, focusWindow: () => undefined });
+    for (const cause of SCHEDULED_RUN_NOT_STARTED_CAUSES) show({ id: cause }, 'not-started', cause);
+    expect(Object.fromEntries(SCHEDULED_RUN_NOT_STARTED_CAUSES.map((cause, index) => [cause, fake.shown[index]?.body]))).toEqual({
+      'not-turned-on': 'The box that lets it start by itself isn’t ticked.',
+      'setting-unreadable': 'The setting that lets it start by itself could not be read.',
+      'nothing-new': 'There were no new photos.',
+      'project-deleted': 'Its project was deleted.',
+      'project-unreadable': 'The project’s saved looks or results could not be read.',
+      'look-missing': 'Its saved look could not be found.',
+      'look-outdated': 'Its saved look was made with an earlier version of the editor.',
+      'model-not-on-device': 'The look’s model wasn’t ready on this device.',
+      busy: 'Another run was already starting in that project.',
+      failed: 'Something went wrong while it was starting.',
+    });
+    const sentences = Object.values(SCHEDULED_RUN_NOT_STARTED_COPY);
+    expect(new Set(sentences).size).toBe(SCHEDULED_RUN_NOT_STARTED_CAUSES.length);
+    for (const sentence of sentences) expect(sentence).toMatch(/^[A-Z][^.]+\.$/u);
   });
 
   it('shows nothing when the window is in front or the host has no notify section', () => {

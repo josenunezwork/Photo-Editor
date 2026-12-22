@@ -1,0 +1,6 @@
+{
+  "lane": "mb-wave52",
+  "files": ["src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts", "src/lib/automation/agent/creativePartner/setFramingCopy.ts"],
+  "kind": "equivalent",
+  "reason": "projectMethodBrowserSubject.ts returns the same evidence object from the same resolveMethodSubject call with the same inputs; it only notes in a WeakSet that the object model could not answer, and the in-memory memo then measures that photo again instead of reusing the answer, which is what it already did for a '-unavailable' reason. setFramingCopy.ts changes one word of an error sentence (colour to color); the throw and its condition are unchanged. No pixel, matte, tone or hold rule changes, so no saved Look can change."
+}

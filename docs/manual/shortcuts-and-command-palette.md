@@ -362,7 +362,7 @@ Brush, Pencil, Bucket Fill, and Gradient also support **Alt/Option-click** on th
 temporary Eyedropper to sample the foreground color without changing tools, mutating pixels, or
 writing History.
 
-Brush, Pencil, Eraser, Clone, Healing Brush, Dodge / Burn and Sponge also support **Shift-click** with a mouse or pen to connect from the last
+Brush, Pencil, Eraser, Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen and Smudge also support **Shift-click** with a mouse or pen to connect from the last
 confirmed stroke endpoint. Hold Shift to see the guide; Space-pan hides it. It does not supply keyboard-only segment placement. See
 [Connecting straight strokes](painting.md#connecting-straight-strokes) for scope and current
 acceptance limits.
@@ -430,6 +430,7 @@ Hub. Its keys are its own; the editor keymap does not apply.
 | Choose the other photo in Compare | ↑ / ↓ |
 | Swap the two photos in Compare | S |
 | Choose which photos to go through | F |
+| Photo Info | I |
 | Show these keys | ? |
 | Close Cull | Esc |
 
@@ -584,11 +585,11 @@ the keys that work on that screen. Its subtitle reads *Keys for <screen>*, and t
 counts the rows once:
 
 - **Project photos**: Arrow keys (move), Home / End (first/last), Shift+Arrows (extend selection),
-  Space (Quick Look), Enter (open in editor), F2 (rename), 1–5 (rate), 0 (clear the rating), P (pick),
+  Space (Quick Look), Enter (open in editor), F2 (rename), I (Photo Info), 1–5 (rate), 0 (clear the rating), P (pick),
   X (reject), U (clear the flag), Cmd/Ctrl+A (select all photos shown), B (hold to see originals while
   results show), G (make the selected photos one product, in **By Product** view), Cmd/Ctrl+Z (undo last
-  project change).
-- **Quick Look**: Arrow keys (previous/next), B (before/after), Space or Esc (close), ? (shortcuts).
+  project change), Shift+Cmd/Ctrl+Z (redo it).
+- **Quick Look**: Arrow keys (previous/next), B (before/after), I (Photo Info), Space or Esc (close), ? (shortcuts).
 - **Checking photos**: O (use original), L (leave out), Shift+O / Shift+L (apply to all held for
   the same reason), A (fix with Ask), Arrow keys / J / K (previous/next), U (undo), Esc (close).
 - **Review photos**: J / K (next/previous), Home / End (first/last), Enter (inspect), H (set aside, or bring back), X (fix menu), Space
@@ -638,9 +639,9 @@ Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut
 | --- | --- |
 | Brush size down | [ |
 | Brush size up | ] |
+| Resize the brush on the photo; drag up or down for hardness (Control on a Mac too) | Ctrl+Alt+drag |
 | Brush hardness down | Shift+[ |
 | Brush hardness up | Shift+] |
-| Resize the brush on the photo; drag up or down for hardness | Ctrl+Alt+drag |
 | Swap colors | X |
 | Reset colors | D |
 

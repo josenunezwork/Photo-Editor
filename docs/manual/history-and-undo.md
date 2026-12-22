@@ -77,7 +77,7 @@ actions. *Step Forward* also displays the **Ctrl+Y** shortcut.
 
 Press **Cmd/Ctrl+K** and type `undo` or `redo`. The palette also matches the curated synonyms
 `revert`, `back`, `step`, `forward`, and `again`, so `step backward` and `step forward` find the
-same commands.
+same commands. `revert` lists **File ▸ Revert to Saved** first; that is also one History step, so Undo reverses it.
 
 ### Panel buttons
 

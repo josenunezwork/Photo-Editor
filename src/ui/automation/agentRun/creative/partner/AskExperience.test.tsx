@@ -1838,6 +1838,23 @@ describe('set starting points', () => {
     expect(mounted.container.querySelector('[data-ask-set-start="true"]')).toBeNull();
   });
 
+  it('puts the set’s starter chips just above the box, once, and none after a request', async () => {
+    const view = noSource();
+    const mounted = render(<AskExperience {...props({ view })} canAdmitProjectSet />);
+    const chips = () => mounted.container.querySelectorAll('[data-ask-set-starters]');
+    await waitFor(() => expect(chips()).toHaveLength(1));
+    const scroller = mounted.container.querySelector('[data-ask-conversation-scroll]')!;
+    expect(scroller.compareDocumentPosition(chips()[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(chips()[0]!.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Typed words are a request of their own, so the chips stand down until the box is empty again.
+    mounted.rerender(<AskExperience {...props({ view, draft: { text: 'warmer', context: null } })} canAdmitProjectSet />);
+    expect(chips()).toHaveLength(0);
+    mounted.rerender(<AskExperience {...props({ view })} canAdmitProjectSet />);
+    await waitFor(() => expect(chips()).toHaveLength(1));
+    mounted.rerender(<AskExperience {...props({ view, messages: [{ id: 'm', role: 'user', text: 'warmer' }] })} canAdmitProjectSet />);
+    expect(chips()).toHaveLength(0);
+  });
+
   it.each(ASK_SET_STARTERS.slice(1).map(starter => [starter.label, starter.text]))('reads “%s” as direct on-device set adjustments', (_label, text) => {
     const compiled = readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 5 });
     expect(compiled?.directAdjustmentWords).toBeTruthy();

@@ -5,6 +5,7 @@ import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
+import { REVERT_COPY } from '@/ui/canvas/hooks/savedRevertSource';
 import { MenuBar } from '@/ui/layout/MenuBar';
 import type { PaletteCommand } from './commandPaletteCore';
 import { COMMAND_ALIASES, COMMAND_PHRASES } from './commandAliases';
@@ -31,8 +32,11 @@ vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({ CONTEXTUAL_ACTION_BA
 
 afterEach(() => cleanup());
 
-/** Rows MenuBar pushes straight to the palette, so the registry never sees them. */
-const PALETTE_ONLY_TITLES = ['Browse Effect Presets'];
+/** Rows MenuBar pushes straight to the palette or keeps for the person alone, so the registry never sees them. */
+const PALETTE_ONLY = [
+  { title: 'Browse Effect Presets', source: "title: 'Browse Effect Presets'" },
+  { title: REVERT_COPY.menu, source: "label: REVERT_COPY.menu, commandId: 'editor.file.revert-to-saved', humanOnly: true" },
+];
 
 it('resolves every alias and exact phrase key to a command registered by the live menus', () => {
   registered.clear();
@@ -52,8 +56,8 @@ it('resolves every alias and exact phrase key to a command registered by the liv
   }
   act(() => useEditorStore.setState(original));
   const menuBarSource = readFileSync('src/ui/layout/MenuBar.tsx', 'utf8');
-  for (const title of PALETTE_ONLY_TITLES) {
-    expect(menuBarSource).toContain(`title: '${title}'`);
+  for (const { title, source } of PALETTE_ONLY) {
+    expect(menuBarSource).toContain(source);
     registered.add(title.toLowerCase());
   }
   expect(Object.keys(COMMAND_ALIASES).filter(title => !registered.has(title))).toEqual([]);

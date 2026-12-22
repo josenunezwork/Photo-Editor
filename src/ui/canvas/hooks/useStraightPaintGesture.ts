@@ -88,7 +88,7 @@ interface Owner {
 /** Tools whose next Shift-click paints a straight line from the last stroke's end. */
 export function drawsStraightLines(tool: EditorState['activeTool']): boolean {
   return tool === 'brush' || tool === 'pencil' || tool === 'eraser' || tool === 'dodgeBurn' || tool === 'sponge'
-    || tool === 'clone' || tool === 'heal';
+    || tool === 'clone' || tool === 'heal' || tool === 'blurSharpen' || tool === 'smudge';
 }
 
 function channels(state: EditorState): string {

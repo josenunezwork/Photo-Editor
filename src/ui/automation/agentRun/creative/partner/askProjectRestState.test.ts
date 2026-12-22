@@ -59,7 +59,7 @@ describe('askProjectRestState', () => {
     ]);
     // The chips read the page's words; what each sends stays the sentence the look-request route reads.
     expect(state.lookChanges.map(change => change.words)).toEqual([
-      'Light grey instead',
+      'Light gray instead',
       'More room',
       'Add a soft shadow',
       'Square 2000',
@@ -96,7 +96,7 @@ describe('askProjectRestState', () => {
     };
     const state = askProjectRestState({
       band: { ...baseBand, proposal: 'showing' },
-      lookOnPage: { summary: 'Light grey · Square · Roomy framing · soft shadow', settings: tweaked },
+      lookOnPage: { summary: 'Light gray · Square · Roomy framing · soft shadow', settings: tweaked },
     });
     expect(state.lookChanges.map(change => change.label)).toEqual([
       'White',

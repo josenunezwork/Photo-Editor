@@ -665,7 +665,7 @@ describe('typed words on this device', () => {
     render(<Request localOnly={false} onTryWith={settings => tried.push(settings)} initialSettings={{ request: COPY.requestDefault }} />);
     const box = screen.getByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel });
     expect(box.value).toBe('');
-    expect(box.placeholder).toBe(COPY.requestDefault);
+    expect(box.placeholder).toBe(COPY.requestPlaceholder);
     tryOnSamples();
     expect(tried).toHaveLength(1);
     expect(tried[0]).toMatchObject({ background: HAND_BUILT_DEFAULTS.background, margin: HAND_BUILT_DEFAULTS.margin, shadow: HAND_BUILT_DEFAULTS.shadow });

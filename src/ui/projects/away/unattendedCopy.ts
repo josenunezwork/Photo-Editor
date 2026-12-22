@@ -14,6 +14,7 @@ export const UNATTENDED_COPY = {
     : `${count.toLocaleString('en-US')} new photos are in the project. The look hasn’t started on them by itself.`),
   scheduleTickFirst: 'Tick the box to let a run start by itself.',
   scheduleNotTurnedOn: (look: string) => `“${look}” didn’t start. Open Schedule… and tick the box to let it run by itself.`,
+  scheduleNeedsModel: (look: string) => `“${look}” didn’t start. It needed a download first.`,
   scheduleNothingNew: (look: string) => `“${look}” didn’t run: no new photos.`,
   detailsOn: (folder: string) => `New photos in “${folder}” get this look by themselves.`,
   /** The tick is on but the folder is paused or stopped, so nothing runs until it is resumed. */

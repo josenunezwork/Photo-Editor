@@ -17,6 +17,8 @@ describe('backgroundReplacement', () => {
     ['make the background black', 'solid', [0, 0, 0], 'Black', false],
     ['make the background grey', 'solid', [158, 162, 168], 'Gray', false],
     ['light grey background', 'solid', [226, 228, 231], 'Light gray', false],
+    ['make the background gray', 'solid', [158, 162, 168], 'Gray', false],
+    ['light gray background', 'solid', [226, 228, 231], 'Light gray', false],
     ['make the background blue', 'solid', [45, 114, 210], 'Blue', false],
     ['put the product on a pastel pink background', 'solid', [245, 195, 216], 'Pastel pink', false],
     ['make the background transparent', 'transparent', [0, 0, 0], 'Transparent', false],

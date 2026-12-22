@@ -9,8 +9,9 @@ import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
 export const paintStrokeCopy = {
   /** Shown once when a brush stroke, bucket click or gradient drag runs at 0% opacity and paints nothing. */
   zeroOpacityNoPaint: 'Opacity is 0%, so nothing was painted. Raise Opacity in the options bar.',
-  cloneSourceSet: 'Clone source set',
-  healSourceSet: 'Heal source set',
+  /** The source sits on see-through pixels, as on a new empty layer. */
+  sourceEmpty: 'Nothing to copy there on this layer.',
+  sampleAllLayers: 'Use All layers',
   cloneSourceOutside: (sampleMerged: boolean) => sampleMerged
     ? 'Clone source is outside the document.'
     : 'Clone source is outside the active layer.',

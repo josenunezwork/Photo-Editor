@@ -66,8 +66,11 @@ export interface HotFolderConfig {
   readonly outputSubfolder: string;
 }
 
-/** `ledger-damaged`: the saved ledger could not be understood; it is left untouched and nothing runs. */
-export type HotFolderPauseReason = 'person' | 'gone' | 'too-many' | 'no-output-folder' | 'ledger-damaged' | 'failed';
+/**
+ * `ledger-damaged`: the saved ledger could not be understood; it is left untouched and nothing runs.
+ * `project-deleted`: the project went to Recently deleted (or for good). Restoring it resumes nothing: only `start()` does.
+ */
+export type HotFolderPauseReason = 'person' | 'project-deleted' | 'gone' | 'too-many' | 'no-output-folder' | 'ledger-damaged' | 'failed';
 
 export type HotFolderStatus =
   | { readonly kind: 'off' }
@@ -76,7 +79,12 @@ export type HotFolderStatus =
     readonly reason?: HotFolderPauseReason;
     readonly queued: number;
     readonly done: number;
+    /** Could not be read or added: not in the project. */
     readonly failed: number;
+    /** In the project, but the Look failed to start on it. */
+    readonly notStarted: number;
+    /** Photos no other number counts: they left the project before their result was saved. One brought back is counted again. */
+    readonly removed: number;
     /** Added to the project, Look not started yet (for example a look not allowed to start by itself). */
     readonly waiting: number;
     /** Changed files waiting for the person's answer before they are read. */
@@ -130,6 +138,11 @@ export interface HotFolderWritten {
 export interface HotFolderDeps {
   readonly folders: Pick<PlatformFoldersSection, 'entries' | 'read' | 'write' | 'watch' | 'unwatch' | 'onChanged'>;
   isIngestable(name: string): boolean;
+  /**
+   * True while the project is in Recently deleted or gone. Nothing is then read, added, run or written, the ledger
+   * included. Asked at every step, so it must be cheap.
+   */
+  projectDeleted(): boolean;
   /** Adds the photo to the project through the existing import path. */
   addPhoto(file: File): Promise<HotFolderAddResult>;
   /**
@@ -137,7 +150,7 @@ export interface HotFolderDeps {
    * ready takes a while: `watching` turns false on a pause, and nothing may be submitted after that.
    */
   runLook(documentIds: readonly string[], watching: () => boolean): Promise<HotFolderRunResult>;
-  /** The photo's current head; `null` when it is no longer in the project. */
+  /** The photo's current head; `null` when it is no longer in the project. Asked for every photo at each status, so it must be cheap. */
   photoHead(documentId: string): string | null;
   /** The kept result as a file to write, or null when it cannot be read. */
   exportPhoto(documentId: string): Promise<File | null>;
@@ -253,12 +266,19 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
 
   const isWaiting = (entry: HotFolderLedgerEntry) => entry.state === 'queued' && !entry.submitted && !!entry.documentId;
   const counts = () => {
-    let queued = 0; let done = 0; let failed = 0; let waiting = 0;
+    let queued = 0; let done = 0; let failed = 0; let notStarted = 0; let removed = 0; let waiting = 0;
     for (const entry of Object.values(ledger.entries)) {
-      if (entry.state === 'queued') queued += 1; else if (entry.state === 'done') done += 1; else failed += 1;
-      if (isWaiting(entry)) waiting += 1;
+      if (entry.state === 'done') done += 1;
+      // `failed` in the ledger covers three ends: never added (no photo), the Look never started, and removed by the person.
+      else if (!entry.documentId) { if (entry.state === 'failed') failed += 1; else queued += 1; }
+      else if (deps.photoHead(entry.documentId) === null) removed += 1;
+      else if (entry.state === 'failed' && !entry.submitted) notStarted += 1;
+      else {
+        queued += 1;
+        if (isWaiting(entry)) waiting += 1;
+      }
     }
-    return { queued, done, failed, waiting, asking: asking.size };
+    return { queued, done, failed, notStarted, removed, waiting, asking: asking.size };
   };
   const status = (): HotFolderStatus => {
     if (!started) return { kind: 'off' };
@@ -287,6 +307,15 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     await stopWatching();
     report();
   };
+  /**
+   * `running`, after pausing for good if the project was deleted meanwhile. Every step that adds, runs or writes asks
+   * this instead of `running`; a restore later does not turn it back on.
+   */
+  const stillWatching = (): boolean => {
+    if (running && deps.projectDeleted()) void pauseFor('project-deleted');
+    return running;
+  };
+  const deletedMeanwhile = () => !stillWatching() && (deps.projectDeleted() || pauseReason === 'project-deleted');
   const reasonFor = (code: DesktopErrorCode): HotFolderPauseReason => (code === 'gone' ? 'gone' : 'failed');
 
   const later = (ms: number) => {
@@ -298,6 +327,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   /** Writes the ledger when it changed. False when it could not be written (the hot folder pauses). */
   const saveLedger = async (): Promise<boolean> => {
     if (!dirty) return true;
+    // Kept in memory instead: a Resume after the project is restored saves it.
+    if (deps.projectDeleted()) { stillWatching(); return false; }
     const written = await folders.write({ grantId, path: ledgerPath, bytes: serializeHotFolderLedger(ledger), replace: true });
     if (written.ok) { dirty = false; return true; }
     await pauseFor(written.code === 'not-found' ? 'no-output-folder' : reasonFor(written.code));
@@ -339,6 +370,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     for (let attempt = 1; attempt <= MAX_NAME_ATTEMPTS; attempt += 1) {
       const path = `${sub}/${attempt === 1 ? stem : `${stem} (${attempt})`}.${ext}`;
       if (!isSafeRelativePath(path)) return null;
+      if (!stillWatching()) return null;
       const ours = path === previous || (isHotFolderOwnOutput(ledger, path) && !ownedBySibling(key, sourcePath, path));
       const written = await folders.write(ours ? { grantId, path, bytes, replace: true } : { grantId, path, bytes });
       if (written.ok) return path;
@@ -368,15 +400,16 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     };
     try {
       for (const [key, entry] of Object.entries(ledger.entries)) {
-        if (!running) return;
-        if (entry.state !== 'queued' || !entry.submitted || !entry.documentId || holding.has(entry.documentId)) continue;
+        if (!stillWatching()) return;
+        // A `failed` entry whose Look started is a photo that left the project; one that came back waits for its Keep again.
+        if (entry.state === 'done' || !entry.submitted || !entry.documentId || holding.has(entry.documentId)) continue;
         const path = hotFolderSourcePath(key, entry);
         const head = deps.photoHead(entry.documentId);
-        if (head === null) { record(key, { ...entry, state: 'failed' }); continue; }
-        if (head === entry.head) continue;
+        if (head === null) { if (entry.state === 'queued') record(key, { ...entry, state: 'failed' }); continue; }
+        if (head === entry.head) { if (entry.state === 'failed') record(key, { ...entry, state: 'queued' }); continue; }
         let file = null as File | null;
         try { file = await deps.exportPhoto(entry.documentId); } catch { file = null; }
-        if (!running) return;
+        if (!stillWatching()) return;
         if (!file) continue;
         const output = await writeOutput(key, path, entry.output, file);
         if (!running) return;
@@ -391,9 +424,10 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   };
 
   const passBody = async () => {
+    if (!stillWatching()) return;
     // The output subfolder is listed as itself but never walked, so its files neither count against the cap nor cost reads.
     const listed = await folders.entries({ grantId, maxDepth: HOT_FOLDER_MAX_DEPTH, maxFiles: DESKTOP_MAX_FILES, exclude: sub });
-    if (!running) return;
+    if (!stillWatching()) return;
     if (!listed.ok) { await pauseFor(reasonFor(listed.code)); return; }
     // A full reply may be cut short; the hot folder never works from a partial listing.
     if (listed.value.length >= DESKTOP_MAX_FILES) { await pauseFor('too-many'); return; }
@@ -434,9 +468,9 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     }
     if (batch.length > 0 && !hasOutputFolder) { await pauseFor('no-output-folder'); return; }
     for (const { entry, answer } of batch) {
-      if (!running) break;
+      if (!stillWatching()) break;
       const read = await folders.read({ grantId, path: entry.path });
-      if (!running) break;
+      if (!stillWatching()) break;
       if (!read.ok) {
         if (read.code === 'gone') { await pauseFor('gone'); return; }
         // Moved away or still locked: tried again on a later change.
@@ -450,6 +484,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         let replaced: HotFolderAddResult;
         try { replaced = await deps.replacePhoto(earlier.documentId, bytesFile); } catch { replaced = { kind: 'failed' }; }
         seen.delete(entry.path);
+        if (replaced.kind === 'failed' && deletedMeanwhile()) break;
         // Refused: the earlier photo and its entry stay as they were, so a Keep it waits for is still written, and the
         // file stays new to the ledger, so the person's next answer tries again. Asked again until then.
         if (replaced.kind === 'failed') { refusedReplace.add(entry.path); asking.add(entry.path); continue; }
@@ -462,6 +497,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       let added: HotFolderAddResult;
       try { added = await deps.addPhoto(bytesFile); } catch { added = { kind: 'failed' }; }
       seen.delete(entry.path);
+      // Refused only because the project was deleted: not the photo's failure, so it is new again after a Resume.
+      if (added.kind === 'failed' && deletedMeanwhile()) break;
       // An `add` leaves the earlier photo as it was: one still waiting for its Look or its Keep moves to a second key,
       // so its result is still written. Its stored entry is copied, never rewritten.
       if (answer === 'add' && earlier?.documentId && earlier.state === 'queued'
@@ -482,15 +519,15 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
 
     const waiting = Object.entries(ledger.entries).filter(([, entry]) => isWaiting(entry));
     // Wait until the drop has drained before submitting, so a multi-batch drop becomes one Look job.
-    if (waiting.length > 0 && !more) {
+    if (waiting.length > 0 && !more && stillWatching()) {
       let result: HotFolderRunResult;
-      try { result = await deps.runLook(waiting.map(([, entry]) => entry.documentId!), () => running); } catch { result = 'failed'; }
+      try { result = await deps.runLook(waiting.map(([, entry]) => entry.documentId!), stillWatching); } catch { result = 'failed'; }
       if (result === 'started') {
         // Recorded even if a pause arrived meanwhile: the Look is already running on these photos.
         for (const [path, entry] of waiting) record(path, { ...entry, submitted: true });
-        if (!running) { await saveLedger(); return; }
+        if (!stillWatching()) { await saveLedger(); return; }
       } else {
-        if (!running) return;
+        if (!stillWatching()) return;
         if (result === 'busy') more = true;
         // Not allowed to start by itself: the photos wait as they are, with no retry loop.
         else if (result === 'not-turned-on') { /* Tried again on the next change, check, recheck() or Resume. */ }
@@ -538,7 +575,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     cancelCheck = scheduleCheck(() => {
       cancelCheck = null;
       void (async () => {
-        if (!running || epoch !== startEpoch) return;
+        if (epoch !== startEpoch || !stillWatching()) return;
         const watched = await folders.watch({ grantId });
         // A Resume since then has its own checks.
         if (epoch !== startEpoch) return;
@@ -555,7 +592,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   };
 
   const collectKept = async (): Promise<void> => {
-    if (!running) return;
+    // Called on every library change, so this is also what stops the folder the moment its project is deleted.
+    if (!stillWatching()) return;
     if (pass) { collectAgain = true; return; }
     pass = (async () => {
       try { await collectKeptNow(); if (running) await saveLedger(); } catch { /* Tried again on the next change. */ }
@@ -575,10 +613,11 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       started = true;
       running = true;
       pauseReason = null;
+      if (deps.projectDeleted()) { await pauseFor('project-deleted'); return; }
       if (!await loadLedger()) return;
       if (!running || epoch !== startEpoch) return;
       const watched = await folders.watch({ grantId });
-      if (!running) {
+      if (!stillWatching()) {
         if (watched.ok) await folders.unwatch({ grantId }).catch(() => undefined);
         return;
       }

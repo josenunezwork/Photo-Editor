@@ -137,6 +137,9 @@ export function ProjectPanel() {
   const batchExportOwnerRef = useRef<object | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<LibraryProject | null>(null);
   const [removeTarget, setRemoveTarget] = useState<{ project: LibraryProject; ref: LibraryDocumentRef } | null>(null);
+  // Re-importing a linked photo stores a copy even while the confirmation is open: describe the photo as it is now.
+  const removeProject = removeTarget ? projects.find(project => project.id === removeTarget.project.id) ?? removeTarget.project : null;
+  const removeRef = removeTarget ? removeProject?.documents.find(ref => ref.id === removeTarget.ref.id) ?? removeTarget.ref : null;
   // Local admission stays on workingRef; the Save Version lease additionally
   // excludes replacement docks until the original native attempt settles.
   const [localWorking, setWorkingState] = useState(false);
@@ -760,7 +763,7 @@ export function ProjectPanel() {
       />
 
       <ConfirmDialog
-        body={removeTarget ? PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeTarget.ref.title, removeTarget.project) : ''}
+        body={removeRef && removeProject ? PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeRef, removeProject) : ''}
         confirmLabel={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
         tone="danger"
         failureMessage={PROJECT_DETAIL_COPY.removeDocumentFailed}

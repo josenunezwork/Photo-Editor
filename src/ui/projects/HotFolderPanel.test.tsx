@@ -136,7 +136,7 @@ const runningConfig = { grantId: 'g1', grantName: 'Old', projectId: 'p1', method
 function runAs(status: unknown, config: Record<string, string> = runningConfig) {
   fake.running = { config, status: () => status, start: async () => undefined, pause: async () => undefined, recheck: fake.recheck };
 }
-const counts = { queued: 0, done: 0, failed: 0 };
+const counts = { queued: 0, done: 0, failed: 0, notStarted: 0, removed: 0 };
 
 /** Opens the panel from its header button; a caller naming the plain launch label opens whatever state the button shows. */
 async function openRunningPanel(label: string, looks: 'read' | 'pending' = 'read') {
@@ -200,6 +200,7 @@ describe('HotFolderPanel', () => {
     [{ kind: 'paused', reason: 'gone' }, 'Missing'],
     [{ kind: 'paused', reason: 'failed' }, 'Stopped'],
     [{ kind: 'paused', reason: 'person' }, 'Paused'],
+    [{ kind: 'paused', reason: 'project-deleted' }, 'Paused'],
     [{ kind: 'watching' }, 'Watching'],
   ] as const)('names the state beside the folder: %o', async (status, label) => {
     runAs({ ...status, ...counts });
@@ -218,6 +219,15 @@ describe('HotFolderPanel', () => {
     runAs({ kind: 'paused', reason: 'person', ...counts });
     await openRunningPanel(COPY.launch);
     expect(screen.getByRole('dialog').textContent).toContain('New photos in “Old”, and results you keep, wait until you resume.');
+  });
+
+  it('says why a folder is idle after its project was deleted and restored', async () => {
+    const status = { kind: 'paused', reason: 'project-deleted', ...counts, waiting: 0, asking: 0 } as const;
+    expect(hotFolderLaunchLabel(status)).toBe(COPY.launchPaused);
+    runAs(status);
+    await openRunningPanel(COPY.launchPaused);
+    expect(screen.getByRole('dialog').textContent).toContain('Watching “Old” stopped when this project was deleted. Nothing is added, run or saved until you resume.');
+    expect(screen.getByRole('button', { name: COPY.resume })).toBeTruthy();
   });
 
   it('does not offer the picker for other pauses', async () => {
@@ -367,7 +377,7 @@ describe('HotFolderPanel', () => {
   });
 
   it('renders the Photos stat row and warn header tile when paused', async () => {
-    runAs({ kind: 'paused', reason: 'too-many', queued: 3, done: 12, failed: 1 });
+    runAs({ kind: 'paused', reason: 'too-many', ...counts, queued: 3, done: 12, failed: 1 });
     await openRunningPanel(COPY.launch);
     expect(document.querySelector('[data-dialog-icon-tile="warn"]')).toBeTruthy();
     const activity = screen.getByRole('region', { name: 'Photos' });
@@ -376,6 +386,24 @@ describe('HotFolderPanel', () => {
     for (const label of ['Not saved yet', 'Kept and saved', 'Could not add']) expect(activity.textContent).toContain(label);
     expect(activity.textContent).toContain('3 not saved yet · 12 kept and saved · 1 could not be added');
     expect(activity.textContent).toContain('1');
+  });
+
+  it('says a photo that was added but whose look did not start apart from one that could not be added', async () => {
+    runAs({ kind: 'watching', ...counts, queued: 3, notStarted: 2 });
+    await openRunningPanel(COPY.launchWatching);
+    const activity = screen.getByRole('region', { name: 'Photos' });
+    expect(within(activity).getByText('Added, look did not start').parentElement?.textContent).toContain('2');
+    expect(activity.textContent).toContain('3 not saved yet · 0 kept and saved · 2 added, look did not start');
+    expect(activity.textContent).not.toMatch(/could not add|could not be added/iu);
+  });
+
+  it('claims neither a problem nor an empty folder when the person removed every photo', async () => {
+    runAs({ kind: 'watching', ...counts, removed: 2 });
+    await openRunningPanel(COPY.launchWatching);
+    const activity = screen.getByRole('region', { name: 'Photos' });
+    expect(activity.textContent).toContain('0 not saved yet · 0 kept and saved');
+    expect(activity.textContent).not.toMatch(/could not|did not start/iu);
+    expect(screen.queryByText(COPY.noPhotosYet)).toBeNull();
   });
 
   it('shows one quiet line instead of a row of zeros before the first photo', async () => {
@@ -412,7 +440,7 @@ describe('HotFolderPanel', () => {
   it('keeps useSyncExternalStore stable when status() allocates a fresh object per call', async () => {
     fake.running = {
       config: runningConfig,
-      status: () => ({ kind: 'watching', queued: 2, done: 5, failed: 0 }),
+      status: () => ({ kind: 'watching', ...counts, queued: 2, done: 5 }),
       start: async () => undefined,
       pause: async () => undefined,
     };
@@ -450,8 +478,8 @@ describe('HotFolderPanel one-click switch', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('resumes one the person paused, and only on their click', async () => {
-    show({ kind: 'paused', reason: 'person', ...counts });
+  it.each(['person', 'project-deleted'] as const)('resumes one paused with nothing to put right, and only on their click: %s', async (reason) => {
+    show({ kind: 'paused', reason, ...counts });
     expect(start).not.toHaveBeenCalled();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.resumeWatching })); });
     expect(start).toHaveBeenCalledTimes(1);
@@ -539,6 +567,24 @@ describe('a watched folder\'s run', () => {
     expect(submit).not.toHaveBeenCalled();
     expect(await events('run-started')).toHaveLength(0);
     expect(fake.consume).toHaveBeenCalledWith('p1', { state: 'stopped' });
+  });
+
+  it('starts nothing for a deleted project, or one deleted while the photos are being read, and shows no failure', async () => {
+    await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
+    const [live] = fake.projects as Record<string, unknown>[];
+    const port = deps();
+    expect(port.projectDeleted()).toBe(false);
+    fake.projects = [{ ...live, deletedAt: 1 }];
+    expect(port.projectDeleted()).toBe(true);
+    expect(await port.runLook(ids, () => true)).toBe('not-turned-on');
+    expect(fake.submissionPolicies).toEqual([]);
+    fake.projects = [live];
+    fake.whileReading = async () => { fake.projects = [{ ...live, deletedAt: 1 }]; };
+    expect(await port.runLook(ids, () => true)).toBe('not-turned-on');
+    expect(submit).not.toHaveBeenCalled();
+    expect(fake.consume).toHaveBeenCalledWith('p1', { state: 'stopped' });
+    fake.projects = [];
+    expect(port.projectDeleted()).toBe(true);
   });
 
   it('submits nothing when the person unticks while the photos are being read', async () => {

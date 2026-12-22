@@ -1,0 +1,8 @@
+{
+  "lane": "mb-s9-lookslist",
+  "files": [
+    "src/engine/ops/presets.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "instantiateOpPresetNodes gained an optional strength argument that multiplies each node's opacity; omitted, it is exactly 1, so every opacity is unchanged bit for bit. Only the editor's Looks list passes it (lookPresetPreview.ts, editorStore.applyPresetDefinition); no saved-Look, recipe or engine caller does. The rest of the change is the button name and tooltip words."
+}

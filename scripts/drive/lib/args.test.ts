@@ -36,6 +36,14 @@ describe('parseDriveArgs', () => {
     expect(parseDriveArgs(['--help']).help).toBe(true);
   });
 
+  it('allows no outside host by default, and only exact repeated names', () => {
+    expect(parseDriveArgs(['x', '--serve', 'dev']).allowHosts).toEqual([]);
+    expect(parseDriveArgs(['x', '--serve', 'dev', '--allow-host', 'a.example', '--allow-host', 'B.example']).allowHosts).toEqual(['a.example', 'b.example']);
+    for (const host of ['*', '*.example', 'https://a.example', 'a.example:443', 'a.example/x']) {
+      expect(() => parseDriveArgs(['x', '--serve', 'dev', '--allow-host', host]), host).toThrow(/exact host name/);
+    }
+  });
+
   it('bounds size and scale', () => {
     expect(parseSize('1920x1080')).toEqual({ width: 1920, height: 1080 });
     expect(() => parseSize('1440')).toThrow(/width/);

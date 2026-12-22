@@ -11,6 +11,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { lookMoreLabel } from './properties/lookListCopy';
 import { PropertiesPanel } from './PropertiesPanel';
 
 const LONG = 'Warm afternoon catalogue look for the spring collection';
@@ -55,7 +56,7 @@ it('keeps the eye and Solo 8 px from the count, and drops them to a second line 
   expect(classesOf(header().lastElementChild)).toEqual(expect.arrayContaining(['ml-auto', 'shrink-0']));
 });
 
-it('truncates a long look name inside its chip and keeps its delete button', () => {
+it('truncates a long look name inside its cell and keeps its More button', () => {
   const effect = useEditorStore.getState();
   act(() => {
     effect.addEffectToActiveLayer('exposure');
@@ -65,8 +66,8 @@ it('truncates a long look name inside its chip and keeps its delete button', () 
   show();
   const chip = document.querySelector('[data-look-preset-id="custom-long"]')!;
   expect(classesOf(chip)).toEqual(expect.arrayContaining(['min-w-0', 'truncate']));
-  expect(classesOf(chip.parentElement)).toContain('max-w-full');
-  expect(classesOf(screen.getByRole('button', { name: 'Delete ' + LONG }))).toContain('shrink-0');
+  expect(classesOf(chip.parentElement)).toContain('min-w-0');
+  expect(classesOf(screen.getByRole('button', { name: lookMoreLabel(LONG) }))).toContain('shrink-0');
 });
 
 it('names a section summary in full when it is cut', () => {

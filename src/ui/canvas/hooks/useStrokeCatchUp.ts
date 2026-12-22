@@ -63,7 +63,7 @@ export function useStrokeCatchUp(ports: StrokeCatchUpPorts, brushHudRef: Mutable
 
   return useCallback((event, docPoint) => {
     if (portsRef.current.smoothing <= 0 || !portsRef.current.stroke()) return;
-    // Copied: the browser's in-between points hang off the event itself and must not be painted twice.
+    // Copied: the browser's in-between points hang off the event itself and must not be painted twice. Shift comes along: without it a repeat would drop the stroke's axis lock.
     const sample = { pointerId: event.pointerId, pointerType: event.pointerType, pressure: event.pressure, shiftKey: event.shiftKey };
     if (runRef.current) Object.assign(runRef.current, { moved: true, event: sample, docPoint });
     else runRef.current = { frame: window.requestAnimationFrame(tick), moved: true, event: sample, docPoint };

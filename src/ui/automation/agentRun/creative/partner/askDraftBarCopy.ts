@@ -39,20 +39,23 @@ export interface AskDraftState { readonly label: string; readonly percent: numbe
  * Names the draft by what its graph holds now, not by the words of the last reply: "Warmer +33%" after "a bit more",
  * where the reply said "A little warmer". Only a draft that is one whole-photo slider (or one clearly ahead of small
  * helpers) has such a name; anything else (a look, an area, several changes) returns null and keeps the reply's name.
+ * On top of a Keep (`kept`: its operations by instance) the words say which way the slider moved from the kept value:
+ * contrast kept at +18% and taken to +9% is "Less contrast +9%".
  */
-export function askDraftState(graph: CreativeAssignmentGraphV1 | null | undefined, reply = ''): AskDraftState | null {
+export function askDraftState(graph: CreativeAssignmentGraphV1 | null | undefined, reply = '', kept: ReadonlyMap<string, string> | null = null): AskDraftState | null {
   // The words only veto: a draft the reply calls two changes keeps the reply's name.
   if (!graph || graph.regions.length > 0 || SEVERAL_CHANGES.test(reply)) return null;
-  const found: { field: string; value: number }[] = [];
+  const found: { field: string; value: number; moved: number }[] = [];
   for (const operation of graph.operations) {
     if (operation.scope.kind !== 'whole-photo') return null;
     const values = operation as unknown as Readonly<Record<string, unknown>>;
+    const was = JSON.parse(kept?.get(operation.instanceId) ?? '{}') as Readonly<Record<string, unknown>>;
     let named = false;
     for (const [field, words] of Object.entries(STATE_FIELDS)) {
       if (words.kind !== operation.kind) continue;
       named = true;
       const value = values[field];
-      if (typeof value === 'number' && Number.isFinite(value) && value !== 0) found.push({ field, value });
+      if (typeof value === 'number' && Number.isFinite(value) && value !== 0) found.push({ field, value, moved: typeof was[field] === 'number' ? value - was[field] : value });
     }
     if (!named) return null;
   }
@@ -64,7 +67,7 @@ export function askDraftState(graph: CreativeAssignmentGraphV1 | null | undefine
   const percent = Math.round(first.value / 10);
   if (percent === 0) return null;
   const words = STATE_FIELDS[first.field]!;
-  return { label: percent > 0 ? words.more : words.less, percent };
+  return { label: (first.moved || first.value) > 0 ? words.more : words.less, percent };
 }
 
 /** A look as a short label: "Brighter, +0.35 EV." reads "Brighter", since the amount is what the slider beside it changes. */

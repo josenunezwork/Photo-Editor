@@ -8,6 +8,8 @@ import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
+import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
+import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { ProjectMethodComparison, prepareMethodComparison } from '@/ui/projects/project-methods-lazy/ProjectMethodComparison';
 import { learnProjectBrandMarks } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
@@ -67,6 +69,8 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
   const savingRef = useRef(false);
   const lifetime = useRef<AbortController | null>(null);
   const { project, isCurrent } = offer;
+  const modelNeed = useObjectModelNeed();
+  const { watch: watchSubject, start: startNeed, finish: finishNeed, clear: clearNeed } = modelNeed;
   const candidates = offer.candidates ?? offer.samples;
   const [picked, setPicked] = useState<readonly string[]>(() => offer.samples.map(({ photo }) => photo.id));
   const samples = useMemo(() => pickAskSetLookSamples(candidates, picked), [candidates, picked]);
@@ -83,6 +87,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
     const abort = new AbortController();
     setPrepared(null);
     setMessage(null);
+    clearNeed();
     if (samples.length < ASK_SET_LOOK_MIN_SAMPLES) return () => abort.abort();
     lifetime.current = abort;
     const prepare = async () => {
@@ -100,9 +105,11 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
         ensureReadPermission, file: samples.find(sample => sample.photo.id === id)?.file,
       });
       const marks = await learnProjectBrandMarks(originalProject, readSource, abort.signal);
+      const needToken = startNeed();
       const trials = await tryProjectMethodOnSamples(originalProject, version, {}, ids, readSource,
-        undefined, abort.signal, browserProjectMethodSubjectEvidence, marks);
+        undefined, abort.signal, watchSubject(browserProjectMethodSubjectEvidence), marks);
       if (abort.signal.aborted) return;
+      finishNeed(needToken);
       if (!isCurrent()) throw new Error(COPY.changed);
       // Kept heads can lose the corner marks the old samples still have. Apply must learn from the live project.
       const markLearningDocumentIds = samples.every(({ photo }) => heads.get(photo.id) === photo) ? ids : undefined;
@@ -112,7 +119,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
       if (!abort.signal.aborted) setMessage(error instanceof Error && error.message === COPY.changed ? COPY.changed : COPY.readFailed);
     });
     return () => abort.abort();
-  }, [attempt, isCurrent, offer.settings, pickKey, project, samples]);
+  }, [attempt, isCurrent, offer.settings, pickKey, project, samples, watchSubject, startNeed, finishNeed, clearNeed]);
 
   const save = async () => {
     const signal = lifetime.current?.signal;
@@ -194,6 +201,8 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
         <p role="status" className="text-[12px]">{message}</p>
         {message === COPY.readFailed ? <button type="button" className={ASK_CONTROL_CLASS} onClick={retryPrepare}>{COPY.retryPrepare}</button> : null}
       </div> : null}
+      {/* Here because the samples were tried when this opened; after the download the person presses Try Again. */}
+      <ObjectModelNeedLine need={modelNeed} onAgain={retryPrepare} />
       {prepared?.pickKey === pickKey ? <>
         {!canSave ? <p role="status" className="text-[12px]">{COPY.checksFailed}</p> : null}
         <ul className="grid gap-2 md:grid-cols-3">

@@ -145,8 +145,10 @@ export const ASK_COPY = Object.freeze({
   /** Read by screen readers, so the key is spelled out; the Send tooltip shows the glyph. */
   shortcut: 'Shift+Enter for a new line',
   writeRequest: 'Describe a change before sending',
-  /** Shown on Ask's bottom box while the engine panel is open without a live run to queue into. */
+  /** Shown on Ask's bottom box only while the engine panel's start card (or form) is there to point at. */
   engineIdleComposer: 'Start this request in the card above.',
+  /** The same box holding words with no such card and no live run: the engine's result keeps the thread until it is left. */
+  engineOpenComposer: 'Choose Back to Ask to send this.',
   noSource: 'Open a photo first', openPhoto: 'Open File…', createDocument: 'New Canvas',
   /** The open photo is being read for a request already sent; never said as "no photo". */
   checkingPhoto: 'Checking this photo…',

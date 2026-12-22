@@ -107,6 +107,20 @@ describe('Tooltip delay grouping, focus and shortcut chip', () => {
     }
   });
 
+  it('says nothing for focus the app hands back after Escape, and still answers a walk with Tab', () => {
+    render(<TooltipProvider><Tooltip content={CONTENT}><button type="button">Opener</button></Tooltip><input aria-label="In the panel" /></TooltipProvider>);
+    const opener = screen.getByRole('button');
+    const inPanel = screen.getByRole('textbox');
+    act(() => { inPanel.focus(); });
+    fireEvent.keyDown(inPanel, { key: 'Escape' });
+    act(() => { opener.focus(); });
+    expect(screen.queryByRole('tooltip')).toBeNull();
+    act(() => { opener.blur(); });
+    fireEvent.keyDown(document.body, { key: 'Tab' });
+    act(() => { opener.focus(); });
+    expect(screen.getByRole('tooltip')).not.toBeNull();
+  });
+
   it('shows a keyboard-focus tooltip with no delay', () => {
     vi.useFakeTimers();
     try {

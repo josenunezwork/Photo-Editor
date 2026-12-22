@@ -1,0 +1,13 @@
+{
+  "lane": "mb-s11-q7",
+  "files": [
+    "src/lib/automation/agent/creativePartner/setFramingCopy.ts",
+    "src/lib/automation/generalImage/localFrameRunner.ts",
+    "src/lib/automation/generalImage/sceneModelBuilder.ts",
+    "src/lib/automation/generalImage/sources/opSource.ts",
+    "src/lib/selection/subjectBackgroundColours.ts",
+    "src/lib/shell/copyFormat.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "Only the spelling of sentences and color names shown to a person changed (colour to color, grey to gray). No code path, color value, threshold, code key or accepted request word changed; both spellings still resolve to the same fill (subjectBackgroundFill.test.ts). countNoun in copyFormat.ts now writes counts of a thousand or more with a comma (5,000 photos), which only sentences show."
+}

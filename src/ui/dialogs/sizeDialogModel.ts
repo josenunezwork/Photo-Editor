@@ -1,5 +1,6 @@
+import { formatBytes, formatDpi } from '@/lib/document/documentStats';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
-import { numberText } from '@/lib/shell/copyFormat';
+import { arrowText, dimensionText, numberText } from '@/lib/shell/copyFormat';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 
 /** The pure half of Image Size, Canvas Size and Content-Aware Scale: units, typed entries and the edge sentence. */
@@ -7,6 +8,12 @@ import type { CanvasAnchor } from '@/model/EditorValueTypes';
 export type SizeUnit = 'px' | '%' | 'in';
 
 export const SIZE_UNIT_NAMES: Record<SizeUnit, string> = { '%': 'percent', in: 'inches', px: 'pixels' };
+
+export const SIZE_UNIT_ITEMS = [
+  { ariaLabel: 'Pixels', label: 'px', value: 'px' },
+  { ariaLabel: 'Percent', label: '%', value: '%' },
+  { ariaLabel: 'Inches', label: 'in', value: 'in' },
+];
 
 /** The document a unit is read against: percent of its size, inches at its resolution. */
 export interface SizeSource { dpi: number; height: number; width: number }
@@ -38,6 +45,31 @@ export function readSizeEntry(text: string, current: number, unit: SizeUnit, per
   const ratio = perUnit(typedUnit) / perUnit(unit);
   const value = evaluateNumberExpression(plain.slice(0, suffix.index), current / ratio);
   return value === null ? null : Number((value * ratio).toFixed(6));
+}
+
+export interface SizeSummaryFact {
+  label: string;
+  tone: 'muted' | 'warn';
+  value?: string;
+}
+
+/** Bytes of the flat 8-bit picture: what the size costs before a file format compresses it. */
+function uncompressedText(width: number, height: number): string {
+  return formatBytes(width * height * 4);
+}
+
+export function sizeResultFacts(source: SizeSource, width: number, height: number): SizeSummaryFact[] {
+  const before = uncompressedText(source.width, source.height);
+  const after = uncompressedText(width, height);
+  const dpi = Math.max(1, source.dpi);
+  return [
+    { label: 'Uncompressed', tone: 'muted', value: before === after ? after : arrowText(before, after) },
+    {
+      label: 'Print size',
+      tone: 'muted',
+      value: `${dimensionText(numberText(width / dpi), numberText(height / dpi), '')} in at ${formatDpi(source.dpi)} px/in`,
+    },
+  ];
 }
 
 export const ANCHOR_FACTORS: Record<CanvasAnchor, { x: number; y: number }> = {

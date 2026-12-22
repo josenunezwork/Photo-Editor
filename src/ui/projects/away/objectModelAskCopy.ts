@@ -12,7 +12,16 @@ export const OBJECT_MODEL_ASK_COPY = {
   waiting: (count: number, megabytes: number) =>
     `${countNoun(count, 'new photo')} ${count === 1 ? 'is' : 'are'} waiting. The look needs a one-time ${megabytes} MB download first.`,
   download: 'Download',
+  notNow: 'Not Now',
+  cancel: 'Cancel',
+  /** After Cancel, while a download that other work itself had started is still running. */
+  goesOn: 'The download continues because other work needs it.',
   failed: 'The download didn’t finish. Make sure you’re online, then try again.',
   offline: 'You’re offline. Connect to the internet, then try again.',
   tryAgain: 'Try Again',
+  /** After Not Now: what stays undone, with the way back to the question beside it. */
+  without: (photos: number) => `${countNoun(photos, 'photo')} can’t get this look without the download.`,
+  askAgain: 'Download…',
+  /** The download the person asked for is in; the try that stopped for it waits for their press. */
+  finished: 'The download is finished.',
 } as const;

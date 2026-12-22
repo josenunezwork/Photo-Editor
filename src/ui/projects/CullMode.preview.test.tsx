@@ -122,6 +122,20 @@ function openStrict(documents: LibraryDocumentRef[]) {
   return render(<StrictMode><CullMode /></StrictMode>);
 }
 
+it('opens Photo Info with I, keeps Cull’s keys away from the photo behind it, and closes on I', async () => {
+  loadComposite.mockResolvedValue(pixels());
+  open([snapshot('first', 'first'), snapshot('second', 'second')]);
+  const title = () => document.querySelector('[data-cull-photo-title]')?.textContent;
+  fireEvent.keyDown(window, { key: 'i' });
+  await waitFor(() => expect(document.querySelector('[data-info-sheet]')).not.toBeNull());
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  expect(title()).toBe('first');
+  fireEvent.keyDown(window, { key: 'i' });
+  await waitFor(() => expect(document.querySelector('[data-info-sheet]')).toBeNull());
+  fireEvent.keyDown(window, { key: 'ArrowRight' });
+  await waitFor(() => expect(title()).toBe('second'));
+});
+
 it('keeps the focused Cull control when another photo leaves the project', async () => {
   loadComposite.mockResolvedValue(pixels());
   openStrict([snapshot('first', 'first'), snapshot('second', 'second')]);

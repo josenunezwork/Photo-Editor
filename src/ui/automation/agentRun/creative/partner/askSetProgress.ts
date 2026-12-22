@@ -47,6 +47,11 @@ export function countAskSetOutcomes(tiles: readonly CountedTile[]) {
   };
 }
 
+/** How many photos are past preparing: the one count behind every "Making drafts: N of M…". */
+export function askSetPreparedCount(tiles: readonly Pick<AskSetTileView, 'status'>[]): number {
+  return tiles.filter(tile => tile.status !== 'preparing').length;
+}
+
 /** The review grid's three runs, drawn in this order: photos waiting on the person, then ready ones, then finished ones. */
 export type AskSetTileRun = 'need' | 'ready' | 'done';
 export const ASK_SET_TILE_RUNS: readonly AskSetTileRun[] = ['need', 'ready', 'done'];
@@ -92,7 +97,7 @@ export function askSetProgress(view: Pick<AskSetSessionView, 'preparing' | 'keep
   modelDownload: ObjectModelDownload | null = null): string {
   if (view.keepingAll && view.keepProgress) return COPY.keepingAll(view.keepProgress.done, view.keepProgress.total);
   const counts = countAskSetOutcomes(view.tiles);
-  const prepared = view.tiles.filter(tile => tile.status !== 'preparing').length;
+  const prepared = askSetPreparedCount(view.tiles);
   if (view.preparing && modelDownload && prepared === 0) return LOOK_COPY.downloadingModel(modelDownload);
   if (view.preparing && counts.total === 0) return ASK_SET_COPY.preparing;
   if (view.preparing && (prepared < counts.total || !counts.drafts)) return COPY.preparingProgress(prepared, counts.total);

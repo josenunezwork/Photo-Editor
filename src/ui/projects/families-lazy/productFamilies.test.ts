@@ -334,3 +334,27 @@ describe('names and ids a person gives', () => {
     ]);
   });
 });
+
+describe('group names keep the capitals a file name writes', () => {
+  it.each([
+    ['MB-Series-Pedestal-front.png', 'MB Series Pedestal'],
+    ['mb-series-pedestal-front.png', 'Mb Series Pedestal'],
+    ['MB-1001-front.png', 'MB'],
+    ['XR12-Shelf-side.png', 'XR12 Shelf'],
+    ['WALL SHELF.png', 'Wall Shelf'],
+  ])('%s is named %s', (title, label) => {
+    expect(parseProductNameStem(title).label).toBe(label);
+  });
+
+  it('groups as before: capitals change the name shown, never which photos belong together', () => {
+    expect(parseProductNameStem('MB-Pedestal-front.png').seriesKey).toBe(parseProductNameStem('mb-pedestal-side.png').seriesKey);
+    const { families } = groupProductFamilies([makePhoto('a', 'MB-1001_1.png'), makePhoto('b', 'MB-1001_2.png')]);
+    expect(families.map(family => [family.id, family.label])).toEqual([['sku:mb-1001', 'MB 1001']]);
+  });
+
+  it('a moved photo that stored the old automatic name does not pin it as if a person had chosen it', () => {
+    const { families } = groupProductFamilies([makePhoto('a', 'MB-1001_1.png'), makePhoto('b', 'MB-1001_2.png'),
+      makePhoto('c', 'other.png', { productFamily: { kind: 'family', id: 'sku:mb-1001', label: 'Mb 1001' } })]);
+    expect(families[0]!.label).toBe('MB 1001');
+  });
+});

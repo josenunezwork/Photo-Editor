@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
-import { cloneSampleSourceToggleItems, healToolGuideText, paintToolStatusText, toolSliderMeta } from './toolStatus';
+import { cloneAlignmentToggleItems, cloneSampleSourceToggleItems, healToolGuideText, paintToolStatusText, toolSliderMeta } from './toolStatus';
 
 const heal: Pick<
   ToolOptionsState,
@@ -37,6 +37,15 @@ describe('heal hardness readouts', () => {
 
   it('leave the brush chip on its own raw hardness', () => {
     expect(paintToolStatusText('brush', heal)).toContain('Hardness 50%');
+  });
+});
+
+describe('healing source alignment', () => {
+  it('is stated for Sampled healing, which follows it, and not for Spot Healing', () => {
+    expect(paintToolStatusText('heal', { ...heal, healAutomatic: false })).toContain('Same spot');
+    expect(paintToolStatusText('heal', { ...heal, healAutomatic: false, cloneAligned: true })).toContain('Aligned');
+    expect(paintToolStatusText('heal', { ...heal, cloneAligned: true })).not.toContain('Aligned');
+    for (const item of cloneAlignmentToggleItems('heal')) expect(item.ariaLabel + ' ' + item.tooltip).not.toMatch(/clone/i);
   });
 });
 

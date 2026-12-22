@@ -61,6 +61,7 @@ describe('countNoun', () => {
     expect(countNoun(1, 'layer')).toBe('1 layer');
     expect(countNoun(2, 'layer')).toBe('2 layers');
     expect(countNoun(0, 'layer')).toBe('0 layers');
+    expect(countNoun(5_000, 'photo')).toBe('5,000 photos');
   });
 
   it('takes an explicit plural for a noun that does not take + s', () => {

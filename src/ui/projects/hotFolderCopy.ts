@@ -44,8 +44,10 @@ export const HOT_FOLDER_COPY = {
    * `queued` counts every photo without a saved result. Most wait on the person, so it is never called a queue; some may be
    * kept already (while paused, or when a write failed), so it is not called "not kept" either.
    */
-  counts: (queued: number, done: number, failed: number) => [
-    `${queued} not saved yet`, `${done} kept and saved`, ...(failed > 0 ? [`${failed} could not be added`] : []),
+  counts: (queued: number, done: number, failed: number, notStarted: number) => [
+    `${queued} not saved yet`, `${done} kept and saved`,
+    ...(failed > 0 ? [`${failed} could not be added`] : []),
+    ...(notStarted > 0 ? [`${notStarted} added, look did not start`] : []),
   ].join(' · '),
   /** Changed files the folder leaves alone until the project page's question about them is answered. */
   asking: (count: number) => (count === 1 ? '1 changed file needs your answer on the project page.'
@@ -56,6 +58,8 @@ export const HOT_FOLDER_COPY = {
       case 'too-many': return `“${folder}” holds more than 5,000 files. Move finished photos out, then resume.`;
       case 'no-output-folder': return `Make a folder named “${output}” inside “${folder}”, then resume.`;
       case 'ledger-damaged': return `The watched folder’s record “${HOT_FOLDER_LEDGER_FILE}” in “${output}” is damaged, so nothing runs again by mistake. Move that file out of “${output}” to start over, then resume.`;
+      // Seen once the project is restored, so it says what happened and that nothing started again.
+      case 'project-deleted': return `Watching “${folder}” stopped when this project was deleted. Nothing is added, run or saved until you resume.`;
       case 'failed': return `Watching “${folder}” stopped because something went wrong. Make sure GIMPshop can still open the folder, then resume or choose it again.`;
       default: return `New photos in “${folder}”, and results you keep, wait until you resume.`;
     }
@@ -63,10 +67,14 @@ export const HOT_FOLDER_COPY = {
   pickFailed: 'That folder could not be opened. Choose another.',
 } as const;
 
+/** A pause with nothing to put right first: Resume is all it needs. */
+export const hotFolderResumable = (reason: HotFolderPauseReason | undefined): boolean =>
+  reason === undefined || reason === 'person' || reason === 'project-deleted';
+
 /** `remembered`: a folder is saved for the project but nothing watches it, as after the app was closed. */
 export function hotFolderLaunchLabel(status: HotFolderStatus, remembered = false): string {
   if (status.kind === 'off') return remembered ? HOT_FOLDER_COPY.launchNotWatched : HOT_FOLDER_COPY.launch;
   if (status.kind === 'watching') return HOT_FOLDER_COPY.launchWatching;
   if (status.reason === 'gone') return HOT_FOLDER_COPY.launchMissing;
-  return status.reason === undefined || status.reason === 'person' ? HOT_FOLDER_COPY.launchPaused : HOT_FOLDER_COPY.launchStopped;
+  return hotFolderResumable(status.reason) ? HOT_FOLDER_COPY.launchPaused : HOT_FOLDER_COPY.launchStopped;
 }

@@ -19,6 +19,7 @@ export const PROJECT_GRID_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Quick Look at the photo; ticks it while selecting', shortcut: 'Space' },
   { action: 'Open the photo in the editor', shortcut: 'Enter' },
   { action: 'Rename the photo', shortcut: 'F2' },
+  { action: 'Photo Info', shortcut: 'I' },
   { action: 'Rate the photo', shortcut: '1–5' },
   { action: 'Clear the rating', shortcut: '0' },
   { action: 'Flag the photo as a pick', shortcut: 'P' },
@@ -30,12 +31,14 @@ export const PROJECT_GRID_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Hold to see originals while results show', shortcut: 'B' },
   { action: 'Group the selected photos as a product, in By Product view', shortcut: 'G' },
   { action: 'Undo the last project change', shortcut: 'Cmd+Z' },
+  { action: 'Redo the project change you undid', shortcut: 'Shift+Cmd+Z' },
 ];
 
 /** Keys while Quick Look is open (`ProjectQuickLook`). */
 export const QUICK_LOOK_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Previous or next photo', shortcut: 'Arrow keys' },
   { action: 'Switch between Before and After; hold to peek', shortcut: 'B' },
+  { action: 'Photo Info', shortcut: 'I' },
   { action: 'Close Quick Look', shortcut: 'Space / Esc' },
   { action: 'Keyboard shortcuts', shortcut: '?' },
 ];

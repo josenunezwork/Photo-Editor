@@ -209,6 +209,7 @@ export const PINNED_EDITOR_COMMANDS: readonly PinnedEditorCommand[] = [
   { group: 'Image', id: 'editor.image.surface-blur', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Surface Blur' },
   { group: 'Image', id: 'editor.image.threshold', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Threshold' },
   { group: 'Image', id: 'editor.image.total-variation-denoise', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Total Variation Denoise' },
+  { group: 'Image', id: 'editor.image.trim', requiresConfirmation: false, requiresInput: true, sideEffect: 'reversible-edit', title: 'Trim' },
   { group: 'Image', id: 'editor.image.tritone', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Tritone' },
   { group: 'Image', id: 'editor.image.vibrance', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Vibrance' },
   { group: 'Layer', id: 'editor.layer.add-black-layer-mask', requiresConfirmation: false, requiresInput: false, sideEffect: 'reversible-edit', title: 'Hide All' },

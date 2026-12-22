@@ -8,7 +8,8 @@ import { PROMPT_MASK_MATH, type PromptMaskMath } from './promptSegmentationMath'
 import type { PromptDownloadProgress, PromptFrame, PromptMask, PromptMode, PromptPoint, PromptUnavailableReason } from './promptSegmentationProtocol';
 
 // The promptable object selector behind Ask's Point and Brush marks (SAM 2.1 Hiera-Tiny on LiteRT WebGPU). Runs in
-// its own worker. Nothing here runs at import: the download starts only from an explicit prepare/encode call.
+// its own worker. Nothing here runs at import: the download starts only from a prepare/encode call that says the
+// person allowed it.
 
 interface Disposable { delete(): void }
 interface TensorDetails { readonly shape: ArrayLike<number> }
@@ -50,6 +51,8 @@ export interface PromptModelLoadOptions {
   readonly signal?: AbortSignal;
   readonly onProgress?: (progress: PromptDownloadProgress) => void;
   readonly files?: PromptFiles;
+  /** The person's yes to the download. Without it only the cache is read, also when a cached file is damaged. */
+  readonly mayDownload?: boolean;
 }
 
 function cacheStorage(option: PromptModelLoadOptions['caches']): Pick<CacheStorage, 'open'> | null {
@@ -113,6 +116,7 @@ export async function loadPromptModelFiles(options: PromptModelLoadOptions = {})
     }
     missing.push(name);
   }
+  if (missing.length > 0 && options.mayDownload !== true) throw new PromptSegmentationUnavailableError('not-allowed');
   report();
   if (missing.length === 0) return result as Record<FileName, Uint8Array>;
   options.signal?.throwIfAborted();
@@ -154,7 +158,7 @@ export interface PromptSegmentationRuntimeOptions {
   readonly fetch?: typeof fetch;
   readonly caches?: Pick<CacheStorage, 'open'> | null;
   /** Replaces the verified download, for tests of the runtime itself. */
-  readonly loadModelFiles?: (options: { signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void }) => Promise<Record<FileName, Uint8Array>>;
+  readonly loadModelFiles?: (options: { signal?: AbortSignal; onProgress?: (progress: PromptDownloadProgress) => void; mayDownload?: boolean }) => Promise<Record<FileName, Uint8Array>>;
   readonly math?: PromptMaskMath;
   /** After this long with no request, embeddings and compiled models are released (GPU memory). */
   readonly idleMs?: number;
@@ -209,7 +213,7 @@ export class PromptSegmentationRuntime {
     return promptModelFilesCached(this.options.caches !== undefined ? { caches: this.options.caches } : {});
   }
 
-  private ready(signal?: AbortSignal, onProgress?: (progress: PromptDownloadProgress) => void): Promise<Compiled> {
+  private ready(signal?: AbortSignal, onProgress?: (progress: PromptDownloadProgress) => void, mayDownload?: boolean): Promise<Compiled> {
     if (this.disposed) return Promise.reject(new PromptSegmentationUnavailableError('failed', 'The object selector is disposed.'));
     if (this.broken) return Promise.reject(new PromptSegmentationUnavailableError(this.broken));
     this.compiled ??= (async () => {
@@ -218,7 +222,7 @@ export class PromptSegmentationRuntime {
       if (!module.isWebGPUSupported()) throw new PromptSegmentationUnavailableError('cpu-only');
       await loadWasmOnce(module as never, this.options.wasmUrl ?? browserUrl('litert-wasm/'));
       const load = this.options.loadModelFiles ?? (o => loadPromptModelFiles({ ...o, ...(this.options.fetch ? { fetch: this.options.fetch } : {}), ...(this.options.caches !== undefined ? { caches: this.options.caches } : {}) }));
-      const bytes = await load({ ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}) });
+      const bytes = await load({ ...(signal ? { signal } : {}), ...(onProgress ? { onProgress } : {}), ...(mayDownload ? { mayDownload } : {}) });
       const encoder = await module.loadAndCompile(bytes.encoder, { accelerator: 'webgpu' }) as CompiledModel;
       let decoder: CompiledModel | null = null;
       try {
@@ -314,17 +318,17 @@ export class PromptSegmentationRuntime {
     return embedding;
   }
 
-  /** Downloads (if needed) and compiles both models. */
-  prepare(signal?: AbortSignal, onProgress?: (progress: PromptDownloadProgress) => void): Promise<void> {
-    return this.enqueue(async () => { signal?.throwIfAborted(); await this.ready(signal, onProgress); });
+  /** Compiles both models, downloading them first only with `mayDownload`. */
+  prepare(signal?: AbortSignal, onProgress?: (progress: PromptDownloadProgress) => void, mayDownload?: boolean): Promise<void> {
+    return this.enqueue(async () => { signal?.throwIfAborted(); await this.ready(signal, onProgress, mayDownload); });
   }
 
   /** Encodes `frame` under `sampleKey`, replacing any other resident photo. The same key again is free. */
-  encode(sampleKey: string, frame: PromptFrame, signal?: AbortSignal, onProgress?: (progress: PromptDownloadProgress) => void): Promise<{ encodeMs: number; reused: boolean }> {
+  encode(sampleKey: string, frame: PromptFrame, signal?: AbortSignal, onProgress?: (progress: PromptDownloadProgress) => void, mayDownload?: boolean): Promise<{ encodeMs: number; reused: boolean }> {
     return this.enqueue(async () => {
       signal?.throwIfAborted();
       if (this.resident?.sampleKey === sampleKey) return { encodeMs: 0, reused: true };
-      const state = await this.ready(signal, onProgress);
+      const state = await this.ready(signal, onProgress, mayDownload);
       signal?.throwIfAborted();
       const input = preprocessForPromptObject(frame.rgba, frame.width, frame.height);
       signal?.throwIfAborted();

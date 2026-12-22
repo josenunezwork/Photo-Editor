@@ -42,6 +42,8 @@ const effects = vi.hoisted(() => ({
   // so the test stops at the moment the engine is about to read the photo.
   capture: vi.fn<CanvasEngine['capture']>(),
   propose: vi.fn<GeneralImageWorkerPort['propose']>(),
+  /** Runs between the choice being offered and Open Photo being pressed. */
+  beforeChoice: vi.fn(),
 }));
 const status: GeneralImageWorkerStatus = {
   version: GENERAL_IMAGE_PROTOCOL, workerId: 'hub-engine-test', runtime: 'ready',
@@ -73,7 +75,7 @@ vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPrep
 vi.mock('@/ui/automation/agentRun/creative/partner/AskSetRuntime', () => ({
   AskSetRuntime: ({ request, visible, engineCost }: { request: AskSetRequest; visible: boolean; engineCost: AskSetReviewSurfaceProps['engineCost'] }) =>
     engineCost && request.intent?.engineStepWords && visible
-      ? <button onClick={() => engineCost.onOpenEngine(request.intent!.engineStepWords!)}>{ASK_SET_REVIEW_COPY.openEngineButton}</button> : null,
+      ? <button onClick={() => { const text = request.intent!.engineStepWords!; if (engineCost.needsPhotoChoice?.()) { effects.beforeChoice(); engineCost.onOpenEngine(text, 'held-3'); } else engineCost.onOpenEngine(text); }}>{ASK_SET_REVIEW_COPY.openEngineButton}</button> : null,
 }));
 
 function session(): CreativePartnerCanvasSessionV1 {
@@ -208,6 +210,26 @@ it('keeps the request words for the send card on the opened photo', async () => 
   expect(useEditorStore.getState().document).toBe(photo);
   expect(card.textContent).toContain(words);
   expect(useAskWorkspaceDraftStore.getState().pending).toBeNull();
+});
+
+it('takes the photo the person chose for a set when none is selected, and ends on its send card with nothing sent', async () => {
+  rememberProjectPhotoSelection(project.id, []);
+  const { opened, said } = registerPage();
+  await askForTheEngine();
+  await screen.findByRole('region', { name: CARD.region });
+  expect(opened).toEqual(['held-3']);
+  expect(said).toEqual([]);
+  expect(effects.propose).not.toHaveBeenCalled();
+});
+
+it('never swaps the chosen photo for the open one when the page has gone', async () => {
+  rememberProjectPhotoSelection(project.id, []);
+  const { opened } = registerPage();
+  effects.beforeChoice.mockImplementationOnce(() => { releaseOpener(); });
+  await askForTheEngine();
+  await screen.findByText(ASK_ENTRY_COPY.engineOpenFailed);
+  expect(opened).toEqual([]);
+  expect(screen.queryByRole('region', { name: CARD.region })).toBeNull();
 });
 
 it('stays beside the page and says why when the photo cannot be opened', async () => {

@@ -274,7 +274,10 @@ describe('subjectBackgroundFill', () => {
   it('upsamples a working matte bilinearly and names colours in words', () => {
     const up = upsampleAlpha8Bilinear(new Uint8Array([0, 255]), 2, 1, 4, 1);
     expect([...up]).toEqual([0, 64, 191, 255]);
-    expect(resolveBackgroundColourName('light grey')).toMatchObject({ kind: 'solid', rgb: [226, 228, 231], label: 'Light gray' });
+    // A person may type either spelling; the name shown back is the US one.
+    for (const words of ['light grey', 'light gray']) {
+      expect(resolveBackgroundColourName(words)).toMatchObject({ kind: 'solid', rgb: [226, 228, 231], label: 'Light gray' });
+    }
     expect(resolveBackgroundColourName('transparent')).toMatchObject({ kind: 'transparent', label: 'Transparent' });
     expect(resolveBackgroundColourName('pale blue')?.label).toBe('Light blue');
     expect(resolveBackgroundColourName('blurry')).toBeNull();

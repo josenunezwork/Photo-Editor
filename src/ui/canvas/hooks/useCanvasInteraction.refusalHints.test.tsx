@@ -880,8 +880,8 @@ describe('hidden drawable refusal', () => {
     const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'clone', showToast } });
     act(() => result.current.onPointerDown(pointerDown(12, 12, true)));
 
-    expect(showToast).toHaveBeenCalledExactlyOnceWith(toolOptionsBarCopy.cloneSourceSet, 'success', undefined, undefined,
-      expect.objectContaining({ replaceKey: 'clone-source' }));
+    expect(showToast).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().cloneSource?.point).toEqual({ x: 12, y: 12 });
     expect(useEditorStore.getState().resourceBridge?.copyLayer).not.toHaveBeenCalled();
     unmount();
   });
@@ -944,7 +944,7 @@ describe('the clone source can be set without an Alt key', () => {
     const { result, unmount } = renderHook(useHarness, {
       initialProps: {
         activeTool: 'clone' as const,
-        compositor: {} as unknown as Compositor,
+        compositor: { readLayerRegionPixelsSrgb: () => null } as unknown as Compositor,
         showToast,
       },
     });
@@ -952,11 +952,8 @@ describe('the clone source can be set without an Alt key', () => {
     const press = pointerDown(12, 12);
     act(() => result.current.onPointerDown(press));
 
-    // The same success the Alt gesture reports — the branch that assigns the
-    // source point is the only place this sentence is spoken.
-    expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.cloneSourceSet, 'success', undefined, undefined,
-      expect.objectContaining({ replaceKey: 'clone-source' }));
+    // The mark on the photo is the confirmation; a good source needs no message.
+    expect(showToast).not.toHaveBeenCalled();
     expect(press.preventDefault).toHaveBeenCalled();
     // Armed state never survives the press that spends it: the next drag paints.
     expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(false);
@@ -974,13 +971,15 @@ describe('the clone source can be set without an Alt key', () => {
     const { result, unmount } = renderHook(useHarness, {
       initialProps: {
         activeTool: 'heal' as const,
-        compositor: {} as unknown as Compositor,
+        compositor: { readLayerRegionPixelsSrgb: () => null } as unknown as Compositor,
         showToast,
       },
     });
 
     act(() => result.current.onPointerDown(pointerDown(12, 12, true)));
-    expect(showToast).toHaveBeenLastCalledWith(toolOptionsBarCopy.healSourceSet, 'success');
+    expect(showToast).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().cloneSource?.point).toEqual({ x: 12, y: 12 });
+    expect(useEditorStore.getState().toolOptions.healAutomatic).toBe(false);
     expect(useEditorStore.getState().toolOptions.cloneSourceArmed).toBe(false);
 
     unmount();

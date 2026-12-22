@@ -29,6 +29,7 @@ import { downscaleRgba, type RgbaPixels } from './RgbaView';
 import { localThumbnailDataUrl, projectMethodResultRows, type SavedProjectMethod } from './projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, handBuiltSettingsOf } from './projectMethodHandBuilt';
 import { PROJECT_METHODS_COPY } from './projectMethodsCopy';
+import { projectMethodShownReason } from './projectMethodStoredReason';
 import { PROJECT_METHOD_PROOF_SHEET_COPY as COPY } from './projectMethodProofSheetCopy';
 
 export type ProofSheetPhotoScope = 'kept' | 'kept-and-ready' | 'all';
@@ -200,7 +201,7 @@ function mapResultRowToEntry(
     ? PROJECT_METHODS_COPY.noResult
     : row.state === 'uncertain'
       ? PROJECT_METHODS_COPY.uncertain
-      : row.reason ?? PROJECT_METHODS_COPY.checkFailed;
+      : projectMethodShownReason(row).text;
   return { jobId, ordinal: row.ordinal, documentRefId: row.documentRefId, title, thumbnail, bucket: 'needs-check', reason };
 }
 

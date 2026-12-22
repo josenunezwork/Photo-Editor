@@ -1,6 +1,7 @@
 import type { AskSetReviewCounts } from './askSetProgress';
 import type { AskSetCloseReason } from './scope/askSetScope';
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { ASK_SET_COPY, ASK_SET_REVIEW_THREAD_COPY } from './askSetCopy';
 
@@ -10,10 +11,10 @@ import { ASK_SET_COPY, ASK_SET_REVIEW_THREAD_COPY } from './askSetCopy';
  */
 
 function keepAllOutcome(count: number): string {
-  return count ? `${countNoun(count, 'photo')} ticked to keep.` : 'None are ticked to keep.';
+  return count ? `${countNoun(count, 'photo')} selected to keep.` : 'None are selected to keep.';
 }
 
-const outcomeLead = (counts: AskSetReviewCounts): readonly string[] => [countNoun(counts.drafts, 'draft'), `${counts.eligible} ticked to keep`];
+const outcomeLead = (counts: AskSetReviewCounts): readonly string[] => [countNoun(counts.drafts, 'draft'), `${counts.eligible} selected to keep`];
 
 function outcomeCountParts(counts: AskSetReviewCounts, engineParts: readonly string[]): string {
   return [
@@ -35,7 +36,7 @@ export const ASK_SET_REVIEW_COPY = {
   title: 'Review',
   projectAskButton: 'Ask Set…',
   photoCount: (total: number) => countNoun(total, 'photo'),
-  preparingProgress: (done: number, total: number) => `Preparing drafts: ${done} of ${total}…`,
+  preparingProgress: ASK_SET_GRID_COPY.preparing,
   outcomeCounts: (counts: AskSetReviewCounts, engineBusy = false) =>
     outcomeCountParts(counts, counts.withEngine ? [`${counts.withEngine} ${engineBusy ? 'still with' : 'waiting for'} the image engine`] : []),
   /** True when a status line is the counts form above, the one the review header shortens. */
@@ -82,7 +83,7 @@ export const ASK_SET_REVIEW_COPY = {
     done: (count: number) => `${count} done`,
   },
   /** Keep takes the ticked drafts, so the label says so, as the grid's bar does. */
-  keepAll: (count: number) => count > 0 ? `Keep ${count} Ticked` : 'Keep',
+  keepAll: (count: number) => count > 0 ? `Keep ${count} Selected` : 'Keep',
   /** Replaces the spent Keep once everything is kept and nothing waits; it closes the review like the X. */
   done: 'Done',
   keepingAll: (done: number, total: number) => `Keeping ${done} of ${total}…`,
@@ -114,14 +115,16 @@ export const ASK_SET_REVIEW_COPY = {
   closeGuardCancel: 'Cancel',
   /** The guard's second button: closing here discards the unkept results, so it says so. The X keeps Close Review. */
   closeGuardConfirm: 'Discard and Close',
-  closeGuardBody: ({ sending, unkeptCount, keptCount }: { readonly sending: boolean; readonly unkeptCount: number; readonly keptCount: number }) => {
+  closeGuardBody: ({ sending, unkeptCount, draftCount = 0, keptCount }: { readonly sending: boolean; readonly unkeptCount: number; /** Every unkept draft, this device's included. */ readonly draftCount?: number; readonly keptCount: number }) => {
     const parts: string[] = [];
     if (sending && unkeptCount > 0) {
       parts.push(`Closing stops the running image engine work and discards ${countNoun(unkeptCount, 'unkept image engine result')}.`);
     } else if (sending) {
       parts.push('Closing stops the running image engine work and discards any in-progress results.');
-    } else {
+    } else if (unkeptCount > 0) {
       parts.push(`Closing discards ${countNoun(unkeptCount, 'unkept image engine result')}.`);
+    } else {
+      parts.push(`Closing discards ${countNoun(draftCount, 'unkept draft')}.`);
     }
     if (keptCount > 0) {
       parts.push(`${countNoun(keptCount, 'already-kept photo')} ${keptCount === 1 ? 'stays' : 'stay'} saved.`);
@@ -204,6 +207,10 @@ export const ASK_SET_REVIEW_COPY = {
   engineOverBudget: 'The estimated cost for the set is higher than your image engine spending limit for one photo. Choose Review and Send…, then raise it under Limits before sending.',
   openEngineButton: 'Review and Send…',
   runEngine: 'Review and Send…',
+  /** Before the session's first send a set has no sharing or limits to reuse, so that send goes with one photo. */
+  enginePhotoFirst: 'The first send goes with one photo. Choose it to see its send card. Nothing is sent until you press Send there.',
+  enginePhotoLabel: 'Photo to send first',
+  enginePhotoOpen: 'Open Photo',
   engineSetOverBudget: 'The estimate exceeds this set’s spending limit. The engine stops starting photos when the next one no longer fits.',
   confirmEngine: 'Send These Photos',
   cancelEngine: 'Cancel',
@@ -252,6 +259,13 @@ export const ASK_SET_REVIEW_COPY = {
   openProjectLookAction: 'Looks…',
   replyPreparationStopped: 'Draft preparation stopped.',
   replyKeptSet: (kept: number, total: number) => `Kept ${kept} of ${countNoun(total, 'photo')}.`,
+  /** The request's answer once its set closed with drafts nobody kept. */
+  replyDiscardedSet: (kept: number, unconfirmed = 0, engineUsed = false) => [
+    kept > 0 ? `Kept ${countNoun(kept, 'photo')}. The other drafts were discarded.` : unconfirmed > 0 ? 'Drafts discarded.' : 'Drafts discarded. No photo changed.',
+    // A Keep or Undo still being written, or one that never answered, may already be on the photo.
+    ...(unconfirmed > 0 ? [`The last change to ${countNoun(unconfirmed, 'photo')} could not be confirmed. Check ${unconfirmed === 1 ? 'it' : 'them'}.`] : []),
+    ...(engineUsed ? ['Any image engine cost so far still counts.'] : []),
+  ].join(' '),
   replyPreparedSet: (counts: AskSetReviewCounts, tone: string) => {
     const parts = [`Prepared ${countNoun(counts.drafts, 'draft')} for ${countNoun(counts.total, 'photo')}.`];
     if (counts.edgeChecks) parts.push(`${countNoun(counts.edgeChecks, 'photo')} needed an edge check.`);
@@ -283,7 +297,7 @@ export const ASK_SET_REVIEW_COPY = {
   replySkippedTiles: (ordinals: readonly number[]) =>
     `Skipped ${ordinals.map(n => `#${n}`).join(', ')}.`,
   replyIncludedTiles: (ordinals: readonly number[]) =>
-    `Ticked ${ordinals.map(n => `#${n}`).join(', ')} to keep.`,
+    `Selected ${ordinals.map(n => `#${n}`).join(', ')} to keep.`,
   replyNothingToUndo: 'There was nothing to undo.',
   replyRequeuedTiles: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} ${ordinals.length === 1 ? 'is' : 'are'} back in the engine queue. Press Review and Send… to send ${ordinals.length === 1 ? 'it' : 'them'}.`,

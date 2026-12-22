@@ -24,7 +24,7 @@ const BACKGROUND_SURFACES = [
   ['src/ui/layout/DocumentNavigatorHost.tsx', 'menu-rare-navigator-host', 'menu-rare-lazy'],
   ['src/ui/canvas/overlay/GradientLineOverlay.tsx', 'gradient-line-overlay', 'gradient-ramp-lazy'],
   ['src/engine/gl/idleProgramWarmup.ts', 'menu-rare-shader-warmup', 'menu-rare-lazy'],
-  ['src/ui/projects/ScheduleRunDialog.tsx', 'project-schedule-run', 'project-automation-lazy'],
+  ['src/ui/projects/ScheduleRunDialog.tsx', 'menu-rare-desktop-runs', 'menu-rare-lazy'],
   ['src/ui/projects/projectContextReturnMountLazyEntry.ts', 'project-context-return-entry', 'project-automation-lazy'],
   ['src/ui/canvas/SelectionRefinementMount.tsx', 'selection-refinement-host', 'selection-refinement-lazy'],
 ] as const;
@@ -56,6 +56,23 @@ describe('u-raredialogs pins', () => {
     expect(PRECACHE_ON_DEMAND_PATH_SEGMENTS).toContain('menu-rare-lazy/');
     expect(NON_AGENT_ON_DEMAND_JS_ROOTS).toContain('menu-rare-lazy');
     expect(BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES).toContain('menu-rare-');
+  });
+
+  it('keeps the info sheets on demand, with the shared sheet apart from the project models', () => {
+    const chunk = (file: string) => manualChunkForPinnedSource(`/repo/src/ui/dialogs/info/${file}`);
+    expect([chunk('InfoSheet.tsx'), chunk('PhotoInfoDialog.tsx'), chunk('DocumentInfoDialog.tsx')])
+      .toEqual(['menu-rare-info-sheet', 'menu-rare-photo-info', 'menu-rare-document-info']);
+    for (const name of ['menu-rare-info-sheet', 'menu-rare-photo-info', 'menu-rare-document-info']) {
+      expect(emittedChunkFileName(name)).toBe('menu-rare-lazy/[name]-[hash].js');
+    }
+  });
+
+  it('keeps Revert to Saved and the desktop-only run panels on demand', () => {
+    expect(manualChunkForPinnedSource('/repo/src/ui/canvas/hooks/revertToSaved.ts')).toBe('menu-rare-revert');
+    for (const file of ['HotFolderPanel.tsx', 'ScheduleRunDialog.tsx']) {
+      expect(manualChunkForPinnedSource(`/repo/src/ui/projects/${file}`)).toBe('menu-rare-desktop-runs');
+    }
+    expect(emittedChunkFileName('menu-rare-desktop-runs')).toBe('menu-rare-lazy/[name]-[hash].js');
   });
 
   for (const path of KEPT) {
