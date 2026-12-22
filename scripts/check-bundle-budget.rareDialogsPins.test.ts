@@ -17,11 +17,7 @@ const KEPT = ['src/ui/dialogs/RecentFilesDialog.tsx', 'src/ui/dialogs/ShortcutsD
 
 // Optional surfaces moved from install to the background store, each keeping its own first-use chunk.
 const BACKGROUND_SURFACES = [
-  ['src/ui/canvas/overlay/MatchColorDialog.tsx', 'menu-rare-match-color', 'menu-rare-lazy'],
-  ['src/ui/canvas/overlay/BackgroundReplacementDialog.tsx', 'menu-rare-replace-background', 'menu-rare-lazy'],
   ['src/ui/canvas/overlay/AnnotationOverlay.tsx', 'menu-rare-annotations', 'menu-rare-lazy'],
-  ['src/ui/layout/DocumentNavigatorBody.tsx', 'menu-rare-navigator', 'menu-rare-lazy'],
-  ['src/ui/layout/DocumentNavigatorHost.tsx', 'menu-rare-navigator-host', 'menu-rare-lazy'],
   ['src/ui/canvas/overlay/GradientLineOverlay.tsx', 'gradient-line-overlay', 'gradient-ramp-lazy'],
   ['src/engine/gl/idleProgramWarmup.ts', 'menu-rare-shader-warmup', 'menu-rare-lazy'],
   ['src/ui/projects/ScheduleRunDialog.tsx', 'menu-rare-desktop-runs', 'menu-rare-lazy'],
@@ -42,6 +38,16 @@ describe('u-raredialogs pins', () => {
       expect(offlineTier(`${root}/${chunk}-Ab12Cd34.js`)).toBe('background');
     });
   }
+
+  it('installs Match Color, Replace Background and the Document Navigator', () => {
+    for (const path of ['src/ui/canvas/overlay/MatchColorDialog.tsx', 'src/ui/canvas/overlay/BackgroundReplacementDialog.tsx']) {
+      expect(manualChunkForPinnedSource(`/repo/${path}`)).toBeUndefined();
+    }
+    for (const file of ['DocumentNavigatorBody.tsx', 'DocumentNavigatorHost.tsx', 'documentNavigatorNavigation.ts']) {
+      expect(manualChunkForPinnedSource(`/repo/src/ui/layout/${file}`)).toBe('document-navigator');
+    }
+    expect(emittedChunkFileName('document-navigator')).toBe('assets/[name]-[hash].js');
+  });
 
   for (const path of MOVED) {
     it(`moves ${path} out of install precache into menu-rare-lazy`, () => {

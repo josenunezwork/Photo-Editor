@@ -2,7 +2,7 @@ import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSync
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
-import { Check, ChevronDown, HardDrive, Search, TriangleAlert } from 'lucide-react';
+import { Check, ChevronDown, HardDrive, TriangleAlert } from 'lucide-react';
 
 import {
   buildFontCatalog,
@@ -381,7 +381,8 @@ export function FontBrowser({ align = 'end', disabled = false, mixed = false, on
                     Clear Search
                   </button>
                 )}
-                icon={Search}
+                spot="searchMiss"
+                spotSize={72}
                 message="No matching fonts. Try a family, style, or group such as serif or installed."
               />
             ) : null}

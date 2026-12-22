@@ -87,7 +87,7 @@ export async function driveScenario(options: DriveOptions, log: (line: string) =
     await browser.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     // The driver installs after the app mounts; give it the time a cold dev server needs.
     await browser.page.waitForFunction(() => window.__gimpshopDriver !== undefined, null, { timeout: 60_000 }).catch(() => undefined);
-    const record = await runScenario(scenario, { page: browser.drivePage, events, outDir, readSample, log });
+    const record = await runScenario(scenario, { page: browser.drivePage, events, outDir, readSample, log, settle: browser.close });
     const runJson = {
       ...record,
       startedAt: startedAt.toISOString(),

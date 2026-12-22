@@ -26,7 +26,9 @@ import type { Guide } from '@/model/Guide';
 import type { Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import { inkAlpha, inkCasing, inkHandleFill, strokeInk, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import { inkAlpha, inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import type { HoveredHandle } from '@/ui/canvas/overlay/hoveredHandle';
+import { drawHandle, strokeCased } from '@/ui/canvas/overlay/markPainters';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
 
 import { RulerPointerMark } from './RulerPointerMark';
@@ -94,7 +96,7 @@ export function strokeDocumentPolylines(
   toScreen: (point: LocalPoint) => LocalPoint,
   polylines: readonly OverlayPolyline[],
   canvasInk: CanvasInk,
-  alpha = 1,
+  style: Parameters<typeof strokeCased>[2] = {},
 ): void {
   for (const polyline of polylines) {
     if (polyline.points.length < 2) {
@@ -116,15 +118,29 @@ export function strokeDocumentPolylines(
       context.closePath();
     }
 
-    strokeInk(context, canvasInk, alpha);
+    strokeCased(context, canvasInk, style);
   }
 }
 
-/** The anchor square; the one that is selected or about to close the path is a size up, so color is not its only cue. */
-function drawAnchorSquare(context: CanvasRenderingContext2D, center: LocalPoint, active: boolean): void {
-  const half = active ? 4 : 3;
-  context.fillRect(center.x - half, center.y - half, half * 2, half * 2);
-  context.strokeRect(center.x - half, center.y - half, half * 2, half * 2);
+/** The arms from an anchor to its control points, with a round handle on each end. */
+function drawBezierArms(
+  context: CanvasRenderingContext2D,
+  toScreen: (point: LocalPoint) => LocalPoint,
+  anchor: { x: number; y: number },
+  handles: readonly (LocalPoint | null | undefined)[],
+  canvasInk: CanvasInk,
+  hoveredArm = -1,
+): void {
+  const from = toScreen(anchor);
+  handles.forEach((handle, index) => {
+    if (!handle) return;
+    const to = toScreen(handle);
+    context.beginPath();
+    context.moveTo(from.x, from.y);
+    context.lineTo(to.x, to.y);
+    strokeCased(context, canvasInk, { alpha: 0.8, width: 1 });
+    drawHandle(context, 'round', to, canvasInk, index === hoveredArm ? 'hover' : 'rest');
+  });
 }
 
 /**
@@ -139,8 +155,6 @@ export function drawPenAnchors(
   cursor: LocalPoint | null,
   canvasInk: CanvasInk,
 ): void {
-  const { ink } = canvasInk;
-  const handleFill = inkHandleFill(canvasInk);
   const first = anchors[0];
   // Screen pixels per document pixel, read off the projection itself.
   const origin = first ? toScreen(first) : null;
@@ -148,34 +162,10 @@ export function drawPenAnchors(
   const zoom = origin && step ? Math.hypot(step.x - origin.x, step.y - origin.y) : 1;
   const canClose = penDraftCanClose(anchors, cursor, zoom);
 
-  for (const anchor of anchors) {
-    const screen = toScreen(anchor);
-
-    for (const handle of [anchor.hIn, anchor.hOut]) {
-      if (!handle) {
-        continue;
-      }
-
-      const handleScreen = toScreen(handle);
-      context.setLineDash([]);
-      context.lineWidth = 1;
-      context.beginPath();
-      context.moveTo(screen.x, screen.y);
-      context.lineTo(handleScreen.x, handleScreen.y);
-      strokeInk(context, canvasInk, 0.8);
-      context.fillStyle = ink;
-      context.beginPath();
-      context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);
-      context.fill();
-    }
-  }
+  for (const anchor of anchors) drawBezierArms(context, toScreen, anchor, [anchor.hIn, anchor.hOut], canvasInk);
 
   anchors.forEach((anchor, index) => {
-    const screen = toScreen(anchor);
-    const isClosingTarget = index === 0 && canClose;
-    context.fillStyle = isClosingTarget ? ink : handleFill;
-    context.strokeStyle = ink;
-    drawAnchorSquare(context, screen, isClosingTarget);
+    drawHandle(context, 'anchor', toScreen(anchor), canvasInk, index === 0 && canClose ? 'active' : 'rest');
   });
 }
 
@@ -222,37 +212,16 @@ export function drawVectorEditAnchors(
   anchors: readonly VectorEditAnchor[],
   selected: VectorAnchorRef | null,
   canvasInk: CanvasInk,
+  hovered: Extract<HoveredHandle, { kind: 'vector' }> | null = null,
 ): void {
-  const { ink } = canvasInk;
-  const handleFill = inkHandleFill(canvasInk);
+  const partUnderPointer = (ref: VectorAnchorRef) => (hovered && sameAnchorRef(ref, hovered.ref) ? hovered.part : null);
   for (const anchor of anchors) {
-    const screen = toScreen(anchor.point);
-
-    for (const handle of [anchor.hIn, anchor.hOut]) {
-      if (!handle) {
-        continue;
-      }
-
-      const handleScreen = toScreen(handle);
-      context.setLineDash([]);
-      context.lineWidth = 1;
-      context.beginPath();
-      context.moveTo(screen.x, screen.y);
-      context.lineTo(handleScreen.x, handleScreen.y);
-      strokeInk(context, canvasInk, 0.8);
-      context.fillStyle = ink;
-      context.beginPath();
-      context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);
-      context.fill();
-    }
+    drawBezierArms(context, toScreen, anchor.point, [anchor.hIn, anchor.hOut], canvasInk, ['hIn', 'hOut'].indexOf(partUnderPointer(anchor.ref) ?? ''));
   }
 
   for (const anchor of anchors) {
-    const screen = toScreen(anchor.point);
-    const isSelected = sameAnchorRef(anchor.ref, selected);
-    context.fillStyle = isSelected ? ink : handleFill;
-    context.strokeStyle = isSelected ? '#ffffff' : ink;
-    drawAnchorSquare(context, screen, isSelected);
+    const state = sameAnchorRef(anchor.ref, selected) ? 'active' : partUnderPointer(anchor.ref) === 'anchor' ? 'hover' : 'rest';
+    drawHandle(context, 'anchor', toScreen(anchor.point), canvasInk, state);
   }
 }
 
@@ -275,6 +244,8 @@ export function guidesWithDraft(guides: readonly Guide[], draft: Pick<GuideDragS
 export interface GuideStroke {
   lineWidth: number;
   strokeStyle: string;
+  /** Drawn first, 2 px wider. Faint: a guide crosses the whole photo and must not split it. */
+  casingStyle: string;
 }
 
 /**
@@ -284,8 +255,8 @@ export interface GuideStroke {
  * The state rides on the stroke WIDTH, never on a second hue: a doubled line is
  * perceptible on a light frame, a dark frame or a busy one.
  */
-export function guideStrokeStyle(active: boolean, { ink }: CanvasInk): GuideStroke {
-  return { lineWidth: active ? 2 : 1, strokeStyle: ink };
+export function guideStrokeStyle(active: boolean, canvasInk: CanvasInk): GuideStroke {
+  return { lineWidth: active ? 2 : 1, strokeStyle: canvasInk.ink, casingStyle: inkCasing(canvasInk, active ? 0.6 : 0.35) };
 }
 
 const SNAP_MARK_MIN_PX = 16;
@@ -487,17 +458,17 @@ export function RulerOverlay({
 
   return (
     <>
-      <div className="graphite-ruler pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm" data-canvas-horizontal-ruler="true">
+      <div className="graphite-ruler pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel" data-canvas-horizontal-ruler="true">
         <canvas aria-hidden="true" className="block h-full w-full" ref={horizontalCanvasRef} />
         <RulerPointerMark axis="x" />
         <div
           aria-hidden="true"
-          className="graphite-ruler absolute inset-y-0 left-0 z-10 flex w-7 select-none items-center justify-center border-r border-strong bg-panel-raised text-[10px] leading-none text-ruler-ink"
+          className="graphite-ruler absolute inset-y-0 left-0 z-10 flex w-7 select-none items-center justify-center border-r border-strong bg-panel-raised text-[11px] leading-none text-ruler-ink"
         >
           px
         </div>
       </div>
-      <div className="graphite-ruler pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel backdrop-blur-sm">
+      <div className="graphite-ruler pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel">
         <canvas aria-hidden="true" className="block h-full w-full" ref={verticalCanvasRef} />
         <RulerPointerMark axis="y" stripOffset={RULER_TOP_HEIGHT} />
       </div>

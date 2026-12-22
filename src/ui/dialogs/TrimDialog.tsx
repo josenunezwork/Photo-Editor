@@ -101,8 +101,6 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
       tone="tool"
     >
       <form className="space-y-4" id={formId} onSubmit={(event) => { event.preventDefault(); submit(); }}>
-        {/* Lets Enter in the margin field submit while the visible action sits in the pinned footer. */}
-        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
         <div className="space-y-2">
           <div className="grid place-items-center">
             <FrameMiniature
@@ -150,6 +148,8 @@ function TrimBody({ document, onOpenChange, open }: { document: Document; onOpen
           value={draft.margin}
         />
         <ClampNotice text={notice} />
+        {/* Lets Enter in the margin field submit while the visible action sits in the pinned footer. */}
+        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
     </Dialog>
   );

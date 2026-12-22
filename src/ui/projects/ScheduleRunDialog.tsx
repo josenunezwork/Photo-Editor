@@ -1,7 +1,8 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Calendar, CalendarClock, Moon, Sparkles, Sunrise, TriangleAlert, X } from 'lucide-react';
+import { Calendar, Moon, Sunrise, TriangleAlert, X } from 'lucide-react';
+import { CalendarClock } from '@/ui/icons/moreIcons';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
   ensureRunScheduler,
@@ -45,6 +46,7 @@ import { bindUnattendedRun, readUnattendedTick, scheduleIdentity, unattendedStar
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 import { clockTimeText, exactTimeText } from '@/lib/shell/timeFormat';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 // The project page's "Schedule a run" (desktop app only). A person picks a saved Look and a time; the app starts
 // the run then, with the same device-only policy as a watched folder. A scheduled run is one nobody started: it needs
@@ -568,7 +570,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                     <DialogEmptyState icon={TriangleAlert} message={COPY.looksUnavailable} />
                   </div>
                 ) : (
-                  <DialogEmptyState icon={Sparkles} message={COPY.noLooks} />
+                  <DialogEmptyState spot="looks" message={COPY.noLooks} />
                 )}
                 {earlierSection}
               </>
@@ -578,7 +580,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                 <div className="space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.look}</span>
                   <Select
-                    className="h-8 w-full px-2.5 text-[13px]"
+                    className="h-8 w-full text-[13px]"
                     label={COPY.look}
                     onChange={(next) => { setMethodId(next); setMessage(null); }}
                     options={[...looks]}
@@ -600,7 +602,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
                     <input
                       aria-describedby={at === null && blocked === COPY.timeInvalid ? reasonId : undefined}
                       aria-invalid={at === null ? true : undefined}
-                      className="focus-ring h-8 w-full rounded bg-control-fill px-2.5 text-[13px] tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:shadow-[inset_0_0_0_1.5px_var(--danger)] [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-60 hover:[&::-webkit-calendar-picker-indicator]:opacity-100"
+                      className={TEXT_FIELD_CLASS.dialog + ' tabular-nums [&::-webkit-calendar-picker-indicator]:cursor-pointer [&::-webkit-calendar-picker-indicator]:opacity-60 hover:[&::-webkit-calendar-picker-indicator]:opacity-100'}
                       onChange={(event) => {
                         setWhen(event.currentTarget.value);
                         setMessage(null);

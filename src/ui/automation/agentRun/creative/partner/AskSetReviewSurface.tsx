@@ -1,6 +1,7 @@
 import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useBeforePress } from '@/ui/hooks/useBeforePress';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { BEFORE_COPY, BeforePill } from '@/ui/primitives/beforeCompare';
@@ -21,15 +22,17 @@ import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { Select } from '@/ui/primitives/Select';
+import { ASK_BARE_TICK_PATH, askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { askSetProgress, askSetTileRuns, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice, type AskSetTileRun } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
-import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
-import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
+import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_GHOST_WRAPPING, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
 import { AskSetEnginePhotoChoice, type AskSetEnginePhoto } from './AskSetEnginePhotoChoice';
@@ -58,6 +61,7 @@ import type {
   AskSetSessionView,
   AskSetTileView,
 } from './useAskSetController';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 /** In Ask's column the cost strip is capped and scrolls; a send card opening in it would hide its own Send and Cancel. */
 const scrollStripToEnd = (card: HTMLElement | null) => {
@@ -205,6 +209,16 @@ const AskSetProjectLookSave = retryableSurface(() => import('./AskSetProjectLook
 
 type ReviewMode = 'results' | 'compare';
 
+/** Kept, with a tick that draws itself once when `draw` is set. The word carries the state. */
+function KeptBadge({ draw }: Readonly<{ draw: boolean }>) {
+  return <span data-ask-set-kept={draw ? 'drawn' : 'settled'} className="inline-flex shrink-0 items-center gap-1 rounded bg-ask-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={askGlyphStrokeWidth(12)} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d={ASK_BARE_TICK_PATH} pathLength={1} className={draw ? 'mo-tick' : undefined} />
+    </svg>
+    {COPY.keptBadge}
+  </span>;
+}
+
 /** Maps a click to normalized photo coordinates, honouring object-contain letterboxing; null outside or before decode. */
 function photoPointFromClick(img: HTMLImageElement | null, clientX: number, clientY: number): PhotoPoint | null {
   if (!img) return null;
@@ -256,9 +270,9 @@ function isCompactSetRow(tile: AskSetTileView): boolean {
 /** The 100% view's 28 px icon controls; a refused browse step goes flat and muted via `.btn` while keeping focus. */
 const INSPECT_ICON_CLASS = `${ASK_HEADER_ICON_CLASS}`;
 /** Segments of the Top/Center/Bottom jump strip: 24 px buttons in a 2 px track match the header's 28 px height. */
-const INSPECT_SEGMENT_CLASS = 'control-segment focus-ring inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+const INSPECT_SEGMENT_CLASS = `${BUTTON_SEGMENT} w-6 !px-0`;
 /** Matches the draft bar's Before toggle: ghost at rest, tinted while pressed. */
-const INSPECT_BEFORE_CLASS = `${BUTTON_GHOST_WRAPPING} aria-pressed:bg-accent-surface aria-pressed:text-primary aria-pressed:hover:bg-accent-surface`;
+const INSPECT_BEFORE_CLASS = `${BUTTON_GHOST_WRAPPING} aria-pressed:bg-accent-surface-strong aria-pressed:text-primary aria-pressed:hover:bg-accent-surface-strong`;
 
 /** The photo after `index` (wrapping, never `index` itself) that the 100% view can open and still offers Keep. */
 function nextToKeep(tiles: readonly AskSetTileView[], index: number): AskSetTileView | undefined {
@@ -455,7 +469,7 @@ function InspectionOverlay({
         <div
           role="group"
           aria-label={COPY.inspectRegions}
-          className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5"
+          className={SEGMENT_TRACK}
         >
           <AskTip content={COPY.inspectTop}><button type="button" className={INSPECT_SEGMENT_CLASS} aria-label={COPY.inspectTop}
             onClick={() => jumpToRegion('top')}><ArrowUpToLine size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
@@ -490,7 +504,7 @@ function InspectionOverlay({
               className={`${ASK_PRIMARY_CLASS} ${BUSY_REFUSED_CLASS}`}
               {...busyRefusal(keepRefused, () => keepFromView(tile.id))}
             >
-              {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
+              <SteadyLabel busy={tile.busyAction === 'keeping'} rest={keepLabel} working={COPY.keepingOne} />
             </button></AskTip>
           ) : tile && !inspection.loading && (tile.status === 'kept' || tile.skipped) ? (
             <span data-ask-set-inspection-state="true"
@@ -649,6 +663,8 @@ const SetTileCard = memo(function SetTileCard({
   const articleRef = useRef<HTMLElement>(null);
   const beforeImageRef = useRef<HTMLImageElement>(null);
   const skipLockReasonId = useId();
+  // A photo already kept when its tile appears shows a settled tick; only one kept while on screen draws it.
+  const [openWhenShown] = useState(tile.status !== 'kept');
   const [loadedBeforeUrl, setLoadedBeforeUrl] = useState<string | null>(null);
   useEffect(() => {
     const img = beforeImageRef.current;
@@ -778,9 +794,7 @@ const SetTileCard = memo(function SetTileCard({
           {tile.name}
         </span>
         {tile.status === 'kept' ? (
-          <span className="shrink-0 rounded bg-ask-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
-            {COPY.keptBadge}
-          </span>
+          <KeptBadge draw={openWhenShown} />
         ) : null}
         {ready ? (
           <Checkbox
@@ -800,7 +814,7 @@ const SetTileCard = memo(function SetTileCard({
             onClick={() => onUndo(tile.id)}
             className={`${BUTTON_GHOST_WRAPPING} shrink-0`}
           >
-            {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
+            <SteadyLabel busy={tile.busyAction === 'undoing'} rest={COPY.undoOne} working={COPY.undoingOne} />
           </button>
         )}
         {/* No visible Keep on a row (the header keeps ticked ones), but K on a focused row still keeps it: the
@@ -860,9 +874,7 @@ const SetTileCard = memo(function SetTileCard({
             {reviewLabel}
           </span>
         ) : tile.status === 'kept' ? (
-          <span className="shrink-0 rounded bg-ask-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
-            {COPY.keptBadge}
-          </span>
+          <KeptBadge draw={openWhenShown} />
         ) : tile.status === 'undone' ? (
           <span className="shrink-0 rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-4 text-secondary">
             {COPY.undoneBadge}
@@ -977,7 +989,7 @@ const SetTileCard = memo(function SetTileCard({
                   onEnginePreviewPresented?.(tile.id, tile.afterUrl, tile.enginePreviewCandidateId);
                 }
               }}
-              className="h-full w-full object-contain"
+              className="mo-reveal h-full w-full object-contain"
             />
           ) : null}
           <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm">
@@ -1031,7 +1043,7 @@ const SetTileCard = memo(function SetTileCard({
             if (typeof answer === 'string' && answer.trim()) onAnswerEngineQuestion(tile.id, engineQuestion, answer.trim());
           }}>
             <input name="answer" aria-label={COPY.engineAnswerLabel} required maxLength={4000}
-              className="control-field focus-ring h-7 min-w-0 flex-1 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" />
+              className={FIELD_CLASS.panel + ' flex-1'} />
             <button type="submit" className={ASK_CONTROL_CLASS}>{COPY.engineSendAnswer}</button>
           </form>
         </div>
@@ -1046,7 +1058,7 @@ const SetTileCard = memo(function SetTileCard({
             onClick={() => onUndo(tile.id)}
             className={BUTTON_GHOST_WRAPPING}
           >
-            {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
+            <SteadyLabel busy={tile.busyAction === 'undoing'} rest={COPY.undoOne} working={COPY.undoingOne} />
           </button>
         ) : tile.status === 'undone' ? null : !tile.isReferenceSource ? (
           <>
@@ -1072,7 +1084,7 @@ const SetTileCard = memo(function SetTileCard({
               onClick={() => onKeep(tile.id)}
               className={tile.engineDraft ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS}
             >
-              {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
+              <SteadyLabel busy={tile.busyAction === 'keeping'} rest={keepLabel} working={COPY.keepingOne} />
             </button></span> : null}
             {sendableToEngine && canSendToEngine && onSendToEngine ? <button
               type="button"
@@ -1912,7 +1924,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             queueMicrotask(() => { if (left.isConnected && !left.matches(':disabled')) toolbarFocused.current = false; });
           }}
           className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
-          {!inline && view.tiles.length > 0 && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className={`${SEGMENT_TRACK_CLASS} inline-flex shrink-0 items-center`}>
+          {!inline && view.tiles.length > 0 && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className={SEGMENT_TRACK}>
             {(['results', 'compare'] as const).map(option => (
               <button
                 key={option}
@@ -1924,7 +1936,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   }
                   setMode(option);
                 }}
-                className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${segmentStateClass(mode === option)}`}
+                className={BUTTON_SEGMENT}
               >
                 {ASK_SET_COMPARE_COPY[option]}
               </button>
@@ -1960,7 +1972,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   aria-label={COPY.reviewOptions}
                   data-automation-workspace-host="true"
                   data-ask-set-options-popover="true"
-                  className="z-50 grid w-64 max-w-[calc(100vw-24px)] gap-3 rounded-floating border border-border bg-elevated p-3 text-[12px] text-primary [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+                  className="z-50 grid w-64 max-w-[calc(100vw-24px)] gap-3 rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
                 >
                   {showScopeSelect ? (
                     <div className="grid gap-1">
@@ -2057,11 +2069,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           </AskTip>
         </div>
         {progressShare !== null ? (
-          <div data-ask-set-progress="true" className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 bg-input" aria-hidden="true">
-            <div
-              className="h-full bg-ask transition-[width] duration-[var(--motion-base)] ease-pro"
-              style={{ width: `${Math.round(Math.min(1, progressShare) * 100)}%` }}
-            />
+          <div data-ask-set-progress="true" className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden bg-input" aria-hidden="true">
+            <ProgressFill percent={progressShare * 100} tone="bg-ask" />
           </div>
         ) : null}
       </header>
@@ -2149,7 +2158,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3"
       >
         {waitingForTiles ? null : view.tiles.length === 0 ? (
-          <p data-ask-set-empty="true" className="grid h-full place-content-center p-6 text-center text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
+          <div data-ask-set-empty="true" className="grid h-full place-content-center"><DialogEmptyState message={ASK_SET_COPY.empty} spot="photoSet" /></div>
         ) : !inline && mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
           <Suspense fallback={<p role="status" className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
             <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={handleInspectTile100} />

@@ -47,6 +47,10 @@ describe('crop frame', () => {
       expect(strokes[index]!.width).toBeGreaterThan(strokes[index + 1]!.width);
     }
     expect(strokes.filter((stroke) => stroke.ink === '#ffffff' && stroke.width === 5)).toHaveLength(1);
+
+    const over = recordingContext();
+    drawCropFrame(over.context, box, null, 'nw');
+    expect(over.strokes.filter((stroke) => stroke.ink === '#ffffff' && stroke.width === 4)).toHaveLength(1);
   });
 });
 

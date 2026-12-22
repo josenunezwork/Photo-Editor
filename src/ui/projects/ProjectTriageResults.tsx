@@ -6,6 +6,7 @@ import { projectChangeUndone, useProjectChanges } from '@/state/projectChangeOrd
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { ProjectUndoButton } from './ProjectUndoButton';
 import { clearProjectTriage, flagProjectTriage, reviewProjectPhotosAgain } from './projectTriageActions';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
 // Closing hides the review only: its flags stay, and stay undoable with Cmd+Z.
@@ -38,7 +39,7 @@ export function ProjectTriageResults({ projectId, createdAt, documents, onSelect
       text={(view.phase === 'measuring' ? COPY.running(view.done, view.total) : result?.summary ?? view.message) ?? ''} />
     {view.phase === 'measuring' ? <div role="progressbar" aria-label={COPY.title} aria-valuemin={0} aria-valuemax={total} aria-valuenow={done}
       className="h-1 w-full overflow-hidden rounded-full bg-control-track">
-      <div className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro motion-reduce:transition-none" style={{ width: (done / total) * 100 + '%' }} />
+      <ProgressFill percent={(done / total) * 100} />
     </div> : null}
     {view.message && result && !flagsUndone ? <p role="status" className="text-[12px] text-secondary">{view.message}</p> : null}
     <div className="flex flex-wrap gap-2">

@@ -19,6 +19,8 @@ import { join } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
+import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
+
 const SOURCE = readFileSync(
   join(import.meta.dirname ?? __dirname, 'LayersPanel.tsx'),
   'utf8',
@@ -130,7 +132,7 @@ describe('the filter row\'s two largest controls have a target height', () => {
   });
 
   it('gives the label-filters disclosure 24px', () => {
-    const disclosure = /aria-label=\{filterDisclosureMeta\.ariaLabel\}[\s\S]{0,700}?'(focus-ring inline-flex[^']+)'/.exec(SOURCE);
+    const disclosure = /aria-label=\{filterDisclosureMeta\.ariaLabel\}[\s\S]{0,700}?'(btn [^']*inline-flex[^']+)'/.exec(SOURCE);
     expect(disclosure, 'the filters disclosure is still findable').not.toBeNull();
     expect((disclosure as RegExpExecArray)[1]).toContain('h-6');
   });
@@ -194,9 +196,10 @@ describe('the rename affordance does not spend name width', () => {
   it('leaves the group expand/collapse chevron always visible', () => {
     // The chevron shares the rename button's base class string but is structural navigation, not a
     // redundant affordance — hiding it would make nested groups undiscoverable.
-    const chevron = /aria-label=\{groupVisuallyExpanded \? 'Collapse group' : 'Expand group'\}[\s\S]{0,400}?className="([^"]+)"/.exec(SOURCE);
+    const chevron = /aria-label=\{groupVisuallyExpanded \? 'Collapse group' : 'Expand group'\}[\s\S]{0,400}?className=\{(\w+)\}/.exec(SOURCE);
     expect(chevron, 'the group chevron is still findable').not.toBeNull();
-    expect((chevron as RegExpExecArray)[1]).not.toContain('opacity-0');
+    expect((chevron as RegExpExecArray)[1]).toBe('BUTTON_ICON_SMALL');
+    expect(BUTTON_ICON_SMALL).not.toContain('opacity-0');
   });
 });
 

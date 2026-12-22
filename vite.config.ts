@@ -1343,13 +1343,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/dialogs/preferencesCopy.ts',
     'src/ui/dialogs/EditorHandoffFallbackDialog.tsx',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-dialogs', match: 'exact', path })),
+  // Stored at install, so it opens offline from the first visit.
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/DocumentNavigatorBody.tsx' },
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/documentNavigatorNavigation.ts' },
+  { chunk: 'document-navigator', match: 'exact', path: 'src/ui/layout/DocumentNavigatorHost.tsx' },
   // Optional surfaces that open on first use, each behind its own `import()`: stored in the background, not at install.
-  { chunk: 'menu-rare-match-color', match: 'exact', path: 'src/ui/canvas/overlay/MatchColorDialog.tsx' },
-  { chunk: 'menu-rare-replace-background', match: 'exact', path: 'src/ui/canvas/overlay/BackgroundReplacementDialog.tsx' },
   { chunk: 'menu-rare-annotations', match: 'exact', path: 'src/ui/canvas/overlay/AnnotationOverlay.tsx' },
-  { chunk: 'menu-rare-navigator', match: 'exact', path: 'src/ui/layout/DocumentNavigatorBody.tsx' },
-  { chunk: 'menu-rare-navigator', match: 'exact', path: 'src/ui/layout/documentNavigatorNavigation.ts' },
-  { chunk: 'menu-rare-navigator-host', match: 'exact', path: 'src/ui/layout/DocumentNavigatorHost.tsx' },
   { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/overlay/GradientLineOverlay.tsx' },
   { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/overlay/gradientLineCopy.ts' },
   { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/geometry/gradientLine.ts' },
@@ -2642,6 +2641,10 @@ export default defineConfig(({ command }) => {
           // only on a mozjpeg encode and is never part of the install precache or the eagerly loaded image-codecs chunk.
           if (id.includes('node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.js')) return 'export-mozjpeg';
           if (id.includes('node_modules/@jsquash/jpeg/')) return undefined;
+          // Icons drawn in the app travel with the library's: start-up ones preloaded, the rest not.
+          if (id.includes('/src/ui/icons/')) {
+            return isEagerReachable(id, getModuleInfo, chunkPolicyCache) ? 'icons' : 'icons-lazy';
+          }
           if (!id.includes('node_modules')) return undefined;
           if (
             id.includes('node_modules/ag-psd')

@@ -1,7 +1,8 @@
 import { AccountsDialogWait } from './accounts/AccountsDialogWait';
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-import { KeyRound, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { KeyRound, RotateCcw } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 
 import {
   APPEARANCE_RESOLVED_EVENT,
@@ -29,7 +30,7 @@ import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFER
 const DesktopAccountsDialog = lazy(() => import('./accounts/DesktopAccountsDialog'));
 
 /** The button at a row's right edge: Reset Workspace and Accounts… look the same. */
-const ROW_BUTTON_CLASS = `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`;
+const ROW_BUTTON_CLASS = `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
 
 export function PreferencesDialog({
   accountsRequest = 0,

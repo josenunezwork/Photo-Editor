@@ -234,7 +234,7 @@ export function GradientLineOverlay({
     >
       <p className="sr-only" id={instructionsId}>{COPY.instructions}</p>
       <svg aria-hidden="true" className="absolute inset-0 h-full w-full" fill="none">
-        {[{ stroke: 'var(--bg-canvas)', strokeWidth: 3 }, { stroke: 'var(--canvas-ink)', strokeWidth: 1.25 }].map((ink) => (
+        {[{ stroke: 'var(--canvas-ink-casing)', strokeWidth: 3 }, { stroke: 'var(--canvas-ink)', strokeWidth: 1 }].map((ink) => (
           <g key={ink.stroke} {...ink}>
             <line x1={screen.start.x} x2={screen.end.x} y1={screen.start.y} y2={screen.end.y} />
             {custom && shape === 'conical' ? <circle cx={screen.start.x} cy={screen.start.y} r={lineLength(screen) / 2} /> : null}
@@ -343,7 +343,7 @@ function HandleColor({ alpha = false, children, label, onChange, value }: {
       <Popover.Portal>
         <Popover.Content
           aria-label={COPY.colorPicker(label)}
-          className="z-50 rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)]"
+          className="z-50 origin-[var(--radix-popover-content-transform-origin)] rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={12}
           onCloseAutoFocus={(event) => {
             // The popover has an anchor, not a trigger, so it cannot find its way back alone.

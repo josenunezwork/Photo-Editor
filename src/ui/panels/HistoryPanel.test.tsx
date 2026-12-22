@@ -1598,9 +1598,8 @@ describe('the History header names why Record waits and titles its menu like the
     const record = screen.getByRole('button', { name: /^Record:/ });
     expect(record.getAttribute('aria-disabled')).toBe('true');
     expect(record.getAttribute('aria-label')).toBe('Record: ' + HISTORY_RECORD_NO_DOCUMENT_HINT);
-    // The seat looks refused, the way HistoryActionButton's refused Undo and Redo do.
-    expect(record.className).toContain('aria-disabled:opacity-40');
-    expect(record.className).toContain('aria-disabled:cursor-not-allowed');
+    // The seat looks refused: `.btn` in src/index.css draws the one disabled look from `aria-disabled`.
+    expect(record.classList).toContain('btn');
 
     fireEvent.click(record);
     // A refused click starts no recording: Record stays in its seat with the same reason.

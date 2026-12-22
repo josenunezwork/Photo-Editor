@@ -85,7 +85,7 @@ describe('CullMode end band', () => {
     expect(band).not.toBeNull();
     expect(band?.querySelector('h2')?.textContent).toBe('End of 5 photos');
     // No green tick while photos are still unflagged.
-    expect(band?.querySelector('svg.lucide-check')).toBeNull();
+    expect(band?.querySelector('[data-spot="setDone"]')).toBeNull();
     // The final pick is counted: the tally reads the store after the write.
     expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('2 picks · 2 rejects · 1 unflagged');
     // The header carried the same marks all along.
@@ -99,7 +99,7 @@ describe('CullMode end band', () => {
   it('says all photos are sorted only when every photo is flagged', async () => {
     const band = await cullToTheEnd([documentRef('a', 'pick'), documentRef('b', 'reject'), documentRef('c', 'pick'), documentRef('d', 'reject'), documentRef('e')]);
     expect(band?.querySelector('h2')?.textContent).toBe('All 5 photos sorted');
-    expect(band?.querySelector('svg.lucide-check')).not.toBeNull();
+    expect(band?.querySelector('[data-spot="setDone"]')).not.toBeNull();
     expect(band?.querySelector('[data-cull-complete-tally]')?.textContent).toBe('3 picks · 2 rejects');
   });
 

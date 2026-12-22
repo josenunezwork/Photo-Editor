@@ -192,17 +192,17 @@ describe('dialog layout classes', () => {
     }
   });
 
-  it('fades every dialog backdrop: no Dialog.Overlay is a bare, instant bg-black/55', () => {
+  it('fades every dialog backdrop: no Dialog.Overlay is a bare, instant scrim', () => {
     expect(DIALOG_OVERLAY_CLASS).toContain('data-[state=open]:animate-fade-in');
     expect(DIALOG_OVERLAY_CLASS).toContain('data-[state=closed]:animate-fade-out');
     const instant = PRODUCT_SOURCES.filter((path) =>
-      /Overlay className="[^"]*bg-black\/55(?![^"]*animate-fade-in)[^"]*"/u.test(sourceText(path)));
+      /Overlay className="[^"]*bg-(?:scrim|black\/\d+)(?![^"]*animate-fade-in)[^"]*"/u.test(sourceText(path)));
     expect(instant.map((path) => relative(resolve(__dirname, '../..'), path))).toEqual([]);
   });
 
-  it('types the scrim once: no Overlay spells the shared 55% scrim by hand', () => {
+  it('types the scrim once: no Overlay spells the shared scrim by hand', () => {
     const typed = PRODUCT_SOURCES.filter((path) =>
-      /Overlay\s+className="fixed inset-0 z-50 bg-black\/55[ "]/u.test(sourceText(path)));
+      /Overlay\s+className="fixed inset-0 z-50 bg-(?:scrim|black\/55)[ "]/u.test(sourceText(path)));
     expect(typed.map((path) => relative(resolve(__dirname, '../..'), path))).toEqual([]);
   });
 
@@ -304,7 +304,7 @@ describe('dialog layout classes', () => {
     const cancel = DIALOG_CANCEL_BUTTON_CLASS.split(' ');
     expect(cancel).not.toContain('border');
     expect(cancel).not.toContain('bg-input');
-    expect(cancel).toContain('hover:bg-control-fill-hover');
+    expect(cancel).toContain('hover:bg-button-fill');
 
     const submit = DIALOG_SUBMIT_BUTTON_CLASS.split(' ');
     expect(submit).toContain(DIALOG_PRIMARY_LIFT_CLASS);
@@ -345,10 +345,10 @@ describe('dialog width steps', () => {
 });
 
 describe('dialog scrim', () => {
-  it('dims at 55% with a 2 px blur and fades in and out', async () => {
+  it('dims with the scrim token and a 2 px blur, and fades in and out', async () => {
     const { DIALOG_OVERLAY_CLASS } = await import('./dialogLayout');
     expect(DIALOG_OVERLAY_CLASS.split(' ')).toEqual(expect.arrayContaining([
-      'bg-black/55', 'backdrop-blur-[2px]', 'data-[state=open]:animate-fade-in', 'data-[state=closed]:animate-fade-out',
+      'bg-scrim', 'backdrop-blur-[2px]', 'data-[state=open]:animate-fade-in', 'data-[state=closed]:animate-fade-out',
     ]));
   });
 });

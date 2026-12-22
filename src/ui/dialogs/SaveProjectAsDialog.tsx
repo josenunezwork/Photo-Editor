@@ -8,6 +8,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { Dialog } from '@/ui/primitives';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import {
   DIALOG_SECTION_LABEL_CLASS,
@@ -204,7 +205,7 @@ export function SaveProjectAsDialog({
         ref={saveButtonRef}
         type="submit"
       >
-        {saving ? SAVE_PROJECT_AS_DIALOG_COPY.savingAction : outcome ? SAVE_PROJECT_AS_DIALOG_COPY.doneAction : SAVE_PROJECT_AS_DIALOG_COPY.saveAction}
+        <SteadyLabel busy={saving} rest={outcome ? SAVE_PROJECT_AS_DIALOG_COPY.doneAction : SAVE_PROJECT_AS_DIALOG_COPY.saveAction} working={SAVE_PROJECT_AS_DIALOG_COPY.savingAction} />
       </button>
     </>
   );

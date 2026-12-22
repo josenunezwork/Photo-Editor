@@ -117,6 +117,6 @@ describe('Checkbox', () => {
     const css = readFileSync('src/index.css', 'utf8');
     expect(css).toMatch(/@keyframes check-draw \{[^}]*clip-path: inset\(0 100% 0 0\)/);
     expect(css).toMatch(/:indeterminate\)::before \{\s*animation: check-draw var\(--motion-base\)/);
-    expect(css).toMatch(/role='switch'\]\)::before \{[^}]*transition: transform var\(--motion-base\) var\(--ease-switch\)/);
+    expect(css).toMatch(/role='switch'\]\)::before \{[^}]*transition: transform var\(--motion-base\) var\(--ease-out\)/);
   });
 });

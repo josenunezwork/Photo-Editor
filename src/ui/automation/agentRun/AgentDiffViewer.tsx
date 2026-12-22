@@ -2,7 +2,6 @@ import { useId, useRef, useState } from 'react';
 
 import { CompareDividerArt, ComparePills } from '@/ui/primitives/compareSplit';
 import { localValueGesture } from '@/ui/primitives/energyEdge';
-import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
 import { FillBar } from '@/ui/panels/properties/custom/FillBar';
 
 import type {
@@ -12,6 +11,7 @@ import type {
 } from 'react';
 
 import { AGENT_DIFF_COMPARISON_DETAIL_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import {
   agentProposalParameterLabel,
   agentProposalScalarValue,
@@ -210,13 +210,12 @@ export function AgentDiffViewer({
       </p>
       {/*
         One segmented control instead of four loose buttons. It may wrap in a
-        narrow column (so it is not a ToggleGroup): a four-mode control that
-        scrolls sideways, or truncates "Side-by-side", is worse than a
-        two-row control.
+        narrow column: a four-mode control that scrolls sideways, or truncates
+        "Side-by-side", is worse than a two-row control.
       */}
       <div
         aria-label="Comparison mode"
-        className={`${SEGMENT_TRACK_CLASS} mt-3 inline-flex flex-wrap`}
+        className={`${SEGMENT_TRACK} mt-3 flex-wrap`}
         role="group"
       >
         {MODE_OPTIONS.map((option) => {
@@ -224,7 +223,7 @@ export function AgentDiffViewer({
           return (
             <button
               aria-pressed={mode === option.value}
-              className={`focus-ring min-h-6 rounded-[6px] px-3 text-[12px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${segmentStateClass(mode === option.value)}`}
+              className={BUTTON_SEGMENT}
               disabled={unavailable}
               key={option.value}
               onClick={() => setMode(option.value)}
@@ -247,7 +246,7 @@ export function AgentDiffViewer({
         */
         <div className="cq-grid-pair mt-3 grid gap-3">
           <figure className="min-w-0">
-            <figcaption className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+            <figcaption className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
               Before
             </figcaption>
             <img
@@ -258,7 +257,7 @@ export function AgentDiffViewer({
             />
           </figure>
           <figure className="min-w-0">
-            <figcaption className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+            <figcaption className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
               After
             </figcaption>
             <img

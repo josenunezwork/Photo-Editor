@@ -66,10 +66,10 @@ const EXCEPTIONS: readonly Exception[] = [
       'automation/agentRun/generalImage/GeneralImageCanvasResult.tsx': ['bg-black/70', 'bg-white', 'border-white', 'rgba(0,0,0,0.6)', 'rgba(0,0,0,0.65)', 'rgba(0,0,0,0.75)', 'white'],
       'automation/agentRun/generalImage/GeneralImageCompareView.tsx': ['bg-black/70', 'bg-white', 'rgba(0,0,0,0.6)'],
       'automation/agentRun/generalImage/GeneralImageRegionSpotlight.tsx': ['rgb(18 18 24 / .85)', 'text-white', 'white'],
-      'canvas/CanvasView.tsx': ['#1f1f22', '#ececf0', '#ef4444', '#ffffff', 'bg-black/60', 'bg-white', 'rgba(236, 236, 240, 0.38)', 'rgba(236,236,240,0.85)', 'rgba(31,31,34,0.94)', 'rgba(58,58,66,0.95)', 'rgba(58,58,66,0.98)'],
+      'canvas/CanvasView.tsx': ['#ececf0', '#ef4444', '#ffffff', 'bg-black/60', 'bg-white'],
       'canvas/overlay/GradientLineOverlay.tsx': ['border-white'],
       'canvas/overlay/ResultSplitCompare.tsx': ['bg-black/70', 'bg-white', 'rgba(0,0,0,0.6)'],
-      'canvas/overlay/overlayPainters.tsx': ['#8b8b90', '#ffffff', 'rgba(0,0,0,0.7)', 'rgba(236,236,240,0.95)'],
+      'canvas/overlay/overlayPainters.tsx': ['#8b8b90', 'rgba(0,0,0,0.7)', 'rgba(236,236,240,0.95)'],
       'canvas/segmentation-lazy/SamSelectionHost.tsx': ['#181818', '#34d399', '#ef4444', '#fbbf24'],
       'panels/NavigatorPanel.tsx': ['rgba(0, 0, 0, 0.4)', 'rgba(0, 0, 0, 0.55)'],
       'panels/palette-extraction-lazy/ExtractedPaletteReview.tsx': ['bg-black/30', 'ring-white/60'],
@@ -136,18 +136,16 @@ const EXCEPTIONS: readonly Exception[] = [
   {
     why: 'A white thumb or knob, set off from its track by --thumb-shadow or a shadow of its own.',
     files: {
-      'dialogs/accounts/DesktopAccountsDialog.tsx': ['bg-white'],
       'panels/blend-if-review-lazy/BlendIfReview.tsx': ['bg-white'],
       'primitives/Slider.tsx': ['bg-white'],
-      'projects/SyncControls.tsx': ['bg-white'],
-      'projects/project-methods-lazy/ProjectMethodCapabilitySteps.tsx': ['bg-white'],
+      'primitives/Switch.tsx': ['bg-white'],
     },
   },
   {
     why: 'A scrim. It dims whatever is behind it in both appearances (docs/design/dialog-language.md).',
     files: {
       'canvas/GeometryProgressDialog.tsx': ['bg-black/15'],
-      'layout/AppShell.tsx': ['bg-black/20', 'bg-black/45'],
+      'layout/AppShell.tsx': ['bg-black/20'],
       'panels/recorded-lazy/RecordedAutomationSheet.tsx': ['bg-black/15'],
     },
   },
@@ -156,15 +154,14 @@ const EXCEPTIONS: readonly Exception[] = [
     files: {
       'automation/agentRun/creative/partner/AskDraftBarGlyphs.tsx': ['bg-white'],
       'automation/agentRun/creative/partner/AskStrength.tsx': ['#fff'],
-      'dialogs/SizeOnlyDialog.tsx': ['rgba(255,255,255,0.22)'],
       'dialogs/saved-selection-management-lazy/SavedSelectionManagementReview.tsx': ['rgba(255,255,255,0.18)'],
       'projects/duplicates-lazy/ProjectDuplicatesDialog.tsx': ['text-white'],
     },
   },
   {
-    why: 'A dialog scrim, and the lit top edge of its solid action.',
+    why: 'The lit top edge of the dialog primary.',
     files: {
-      'primitives/dialogLayout.tsx': ['bg-black/55', 'rgba(255,255,255,0.18)'],
+      'primitives/dialogLayout.tsx': ['rgba(255,255,255,0.18)'],
     },
   },
   {

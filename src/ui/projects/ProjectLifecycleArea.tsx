@@ -5,11 +5,14 @@ import { foldSearchText } from '@/lib/library/searchFold';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { Archive, FolderKanban, Search, Trash2, X } from 'lucide-react';
+import { FolderKanban, Search, X } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { ConfirmDialog, Tooltip } from '@/ui/primitives';
-import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
+import { Spot } from '@/ui/primitives/Spot';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { formatBytes } from '@/lib/document/documentStats';
 import { PROJECT_PERMANENT_DELETE_FACTS } from './projectDeleteCopy';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
@@ -101,16 +104,14 @@ function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; pro
   </div>;
 }
 
-const LIFECYCLE_SEGMENT_CLASS = 'focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-[6px] px-3 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9';
-
 /** More rows than fit a 1280 by 720 window: from here a list gets its own search field. */
 const FIND_FROM_ROWS = 8;
 
 /** The scope switch: one segmented control, the current view marked with `aria-current`. */
 export function ProjectLifecycleNavigation({ view, onChange }: { view: ProjectLifecycleView; onChange: (view: ProjectLifecycleView) => void }) {
-  return <nav aria-label={COPY.views} className={`${SEGMENT_TRACK_CLASS} inline-flex shrink-0 items-center`} data-project-scope>
+  return <nav aria-label={COPY.views} className={SEGMENT_TRACK} data-project-scope>
     {(['active', 'archived', 'deleted'] as const).map(value => <button aria-current={value === view ? 'page' : undefined}
-      className={`${LIFECYCLE_SEGMENT_CLASS} ${segmentStateClass(value === view)}`} key={value}
+      className={BUTTON_SEGMENT} key={value}
       onClick={() => onChange(value)} type="button">{COPY[value]}</button>)}
   </nav>;
 }
@@ -228,7 +229,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
       <label className="relative w-[240px]">
         <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
         <input {...PAGE_FIND_FIELD} aria-keyshortcuts="/" aria-label={COPY.find(view)} autoComplete="off"
-          className="peer control-field focus-ring h-7 w-full min-w-0 rounded bg-control-fill pl-8 pr-2 placeholder-shown:pr-7 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover"
+          className={TEXT_FIELD_CLASS.panel + ' peer pl-8 pr-2 placeholder-shown:pr-7'}
           data-lifecycle-find={view} onChange={event => setFind(event.currentTarget.value)}
           onKeyDown={event => {
             if (event.key !== 'Escape') return;
@@ -244,10 +245,11 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
         {shown.length < inView.length ? COPY.findCount(shown.length, inView.length) : ''}</p>
     </div> : null}
     {inView.length > 0 && shown.length === 0 ? <div className="flex max-w-3xl flex-col items-center px-6 py-16 text-center text-[13px] text-secondary" data-lifecycle-find-empty>
+      <Spot className="mb-4 text-secondary" name="searchMiss" size={120} />
       <p className="max-w-md break-words">{COPY.findEmpty(view, find.trim())}</p>
       <button className={`${SECONDARY} mt-4`} onClick={() => { findField.current?.focus(); setFind(''); }} type="button">{COPY.findClear}</button>
     </div> : shown.length === 0 ? <HubEmptyState description={view === 'deleted' ? COPY.emptyDeletedDescription : COPY.emptyArchivedDescription}
-      icon={view === 'deleted' ? Trash2 : Archive} title={view === 'deleted' ? COPY.emptyDeleted : COPY.emptyArchived}
+      spot={view === 'deleted' ? 'deleted' : 'archive'} title={view === 'deleted' ? COPY.emptyDeleted : COPY.emptyArchived}
       wrapperProps={{ 'data-lifecycle-empty': view }} /> :
       <ul className="mt-5 max-w-3xl space-y-3">{shown.map(project => <li className="focus-ring flex flex-wrap items-center gap-3 rounded-floating bg-panel-raised p-3"
         data-project-archive-search-hit={project.id === searchHitId ? true : undefined}

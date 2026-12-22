@@ -28,15 +28,15 @@ describe('Move tool marks', () => {
     const { calls, context, strokes } = recorder();
     drawSnapLines(context, toScreen, [{ axis: 'x', position: 50, from: 10, to: 40 }], INK);
 
-    expect(calls).toEqual([['dash'], ['move', 110.5, 12], ['line', 110.5, 88]]);
-    expect(strokes).toEqual(['rgba(14,14,16,0.5)', '#123456ff']);
+    expect(calls).toEqual([['move', 110.5, 12], ['line', 110.5, 88], ['dash']]);
+    expect(strokes).toEqual(['rgba(14,14,16,0.6)', '#123456ff']);
   });
 
   it('carries the outline with the drag, and dashes the one a press would pick up', () => {
     const { calls, context } = recorder();
     drawMoveOutlines(context, toScreen, [[{ x: 0, y: 0 }, { x: 5, y: 0 }]], INK, { delta: { x: 10, y: 3 }, hover: true });
 
-    expect(calls).toEqual([['dash', 4, 3], ['move', 30.5, 6.5], ['line', 40.5, 6.5]]);
+    expect(calls).toEqual([['move', 30.5, 6.5], ['line', 40.5, 6.5], ['dash', 4, 3], ['dash']]);
   });
 
   it('outlines a layer or a group by what shows, never a photo that fills the canvas or a hidden layer', () => {

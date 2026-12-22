@@ -2,6 +2,7 @@ import { useId, useLayoutEffect, useRef } from 'react';
 import { ActivityCard, type ActivityReviewFocusHandoffV1 } from './ActivityCard';
 import { ACTIVITY_COPY as COPY, activityEmptyCopy, type ActivitySavedReadState } from './activityCopy';
 import { groupActivityCards, type ActivityCardView, type ActivityReviewTarget, type ActivitySection } from './activityProjection';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 export interface ActivityPanelProps {
   readonly cards: readonly ActivityCardView[];
@@ -37,7 +38,8 @@ export function ActivityPanel({ cards, embedded, onOpenReview, onStop, reviewUna
     <h2 id={id} className={embedded ? 'sr-only' : 'text-[13px] font-medium'}>{COPY.title}</h2>
     {!cards.length ? <>
       <p className="text-[12px] leading-5 text-secondary">{COPY.history}</p>
-      <p className="p-6 text-center text-[12px] text-secondary">{activityEmptyCopy(savedReadState)}</p>
+      {savedReadState === 'ready' ? <DialogEmptyState message={activityEmptyCopy(savedReadState)} spot="requests" />
+        : <p className="p-6 text-center text-[12px] text-secondary">{activityEmptyCopy(savedReadState)}</p>}
     </> : null}
     {ORDER.map(section => groups[section].length ? <section key={section} aria-labelledby={`${id}-${section}`} className="grid min-w-0 gap-2">
       <h3 id={`${id}-${section}`} className="text-[12px] font-medium tabular-nums">{COPY[section]} ({groups[section].length})</h3>

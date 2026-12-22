@@ -13,7 +13,7 @@ import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { BUTTON, GHOST_TOGGLE, TINTED } from './projectMethodsStyles';
 import { RgbaView } from './RgbaView';
 import { hasNativeSamplePixels, ProjectMethodSampleInspector } from './ProjectMethodSampleInspector';
-import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 
 export interface ProjectMethodSampleMaskInspector {
   readonly toggleLabel: string;
@@ -89,10 +89,10 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
     {!passed && maskInspector ? (
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className="min-w-0 truncate text-[12px] font-medium text-primary" title={title}>{title}</span>
-        <div aria-label={COPY.viewLabel(title)} className={`${SEGMENT_TRACK_CLASS} flex shrink-0 items-center`} data-project-method-mask-toggle={trial.refId} role="group">
+        <div aria-label={COPY.viewLabel(title)} className={SEGMENT_TRACK} data-project-method-mask-toggle={trial.refId} role="group">
           <button
             aria-pressed={maskView === 'original'}
-            className={`focus-ring mo-press min-h-6 rounded-[6px] px-2 text-[11px] font-medium ${segmentStateClass(maskView === 'original')}`}
+            className={BUTTON_SEGMENT}
             onClick={() => setMaskView('original')}
             type="button"
           >
@@ -100,7 +100,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
           </button>
           <button
             aria-pressed={maskView === 'mask'}
-            className={`focus-ring mo-press min-h-6 rounded-[6px] px-2 text-[11px] font-medium ${segmentStateClass(maskView === 'mask')}`}
+            className={BUTTON_SEGMENT}
             onClick={openMaskView}
             type="button"
           >
@@ -152,7 +152,7 @@ export function ProjectMethodSampleCard({ trial, photo: ref, targetSize, accepte
       {issues.map(check => <li key={check.metric}>{projectMethodSampleCheckText(check.metric, check.label, check.status === 'fail' ? 'fail' : 'unavailable')}</li>)}
     </ul> : !passed ? <p className="text-[12px] text-primary" data-project-method-sample-reason="true">{reason}</p> : null}
     {previousSettings ? <p className="text-[11px] text-secondary">{COPY.previousSampleSettings}</p> : passed ? <div className="flex flex-wrap items-center gap-2">
-      <button aria-pressed={accepted} className={`${TINTED} aria-pressed:bg-accent-surface aria-pressed:text-primary`} disabled={busy} onClick={event => onAccept(event.currentTarget)} type="button">
+      <button aria-pressed={accepted} className={`${TINTED} aria-pressed:bg-accent-surface-strong aria-pressed:text-primary`} disabled={busy} onClick={event => onAccept(event.currentTarget)} type="button">
         {accepted ? <Check aria-hidden="true" className="h-3.5 w-3.5" /> : null}{accepted ? COPY.accepted : COPY.accept}</button>
       <button aria-pressed={rejected} className={GHOST_TOGGLE} disabled={busy} onClick={onReject} type="button">{rejected ? COPY.rejected : COPY.reject}</button>
       {rejected ? replaceButton : null}

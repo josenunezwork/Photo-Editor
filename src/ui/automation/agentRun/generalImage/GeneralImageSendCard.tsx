@@ -18,13 +18,14 @@ import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
 import { generalImageMoney } from './generalImageMoney';
 import { generalImageEngineProblemBlocksSend } from '@/lib/automation/generalImage/engineProblem';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { engineProblemSentence } from './engineProblemCopy';
 import { EngineProblemFixRow } from './EngineProblemFixRow';
 import { useFreshEngineProblem } from './engineProblemFreshness';
 import { GeneralImagePaidHoldDisclosure, formatSendCardPaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
-import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
+import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
 
 const SPIN_WORKING = energyView('working');
 
@@ -32,7 +33,7 @@ const THUMBNAIL_MASK_RGB: readonly [number, number, number] = [255, 122, 80];
 /** Ask's quiet control: 28 px on a fine pointer, 44 px under a coarse one, with Ask's focus hue. */
 const QUIET_CONTROL_CLASS = `${ASK_CONTROL_CLASS} ask-focus-ring`;
 /** One segment of the Point/Brush control: 28 px tall on a fine pointer, 44 px under a coarse one. */
-const SEGMENT_CLASS = 'focus-ring ask-focus-ring inline-flex min-h-6 min-w-12 items-center justify-center rounded-[6px] px-3 text-[12px] font-medium leading-4 transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11';
+const SEGMENT_CLASS = `${BUTTON_SEGMENT} ask-focus-ring min-w-12`;
 /** "logo" or "logos" as its own word or file-name part (my_logo.png, logo-v2), never inside another word (catalogo). */
 const LOGO_WORD = /(?:^|[^a-z])logos?(?![a-z])/iu;
 /** The Send button while the engine connects or the send is starting: flat and plainly disabled, not a dimmed orange. */
@@ -382,16 +383,16 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     addReferenceRef.current?.focus();
   }, [referencePickerOpen]);
   const areaPreview = regionOverlayUrl
-    ? <img data-general-image-send-region-overlay="true" src={regionOverlayUrl} alt={resolvedRegionSummary ?? COPY.markArea} className="max-h-36 w-full rounded-[8px] object-contain" />
+    ? <img data-general-image-send-region-overlay="true" src={regionOverlayUrl} alt={resolvedRegionSummary ?? COPY.markArea} className="max-h-36 w-full rounded object-contain" />
     : (thumbnailMarked || cropFirst) && photoUrl && areaOverlayUrl
-      ? <div data-general-image-send-area-preview="true" className="relative mx-auto max-h-36 w-fit max-w-full overflow-hidden rounded-[8px]">
+      ? <div data-general-image-send-area-preview="true" className="relative mx-auto max-h-36 w-fit max-w-full overflow-hidden rounded">
         <img src={photoUrl} alt={COPY.areaPreviewAlt} className="block max-h-36 w-auto max-w-full object-contain" />
         <img src={areaOverlayUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain" />
       </div>
       : null;
-  const areaTools = onAdjustArea ? <div role="group" aria-label={COPY.markArea} className={`${SEGMENT_TRACK_CLASS} inline-flex shrink-0`}>
+  const areaTools = onAdjustArea ? <div role="group" aria-label={COPY.markArea} className={SEGMENT_TRACK}>
     {(['point', 'brush'] as const).map(mode => <button key={mode} type="button" data-general-image-send-area-tool={mode} aria-pressed={areaToolMode === mode}
-      className={`${SEGMENT_CLASS} ${segmentStateClass(areaToolMode === mode)}`}
+      className={SEGMENT_CLASS}
       disabled={sending || areaFinding} onClick={() => onAdjustArea(mode)}>{mode === 'point' ? ASK_AREA_COPY.pointToolShort : ASK_AREA_COPY.brushToolShort}</button>)}
   </div> : null;
   const addReferenceButton = onAddReferenceFile || onAddProjectReference ? (
@@ -464,7 +465,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
                   key={photo.id}
                   type="button"
                   data-general-image-send-project-photo={photo.id}
-                  className="btn btn-ghost focus-ring ask-focus-ring flex min-h-9 min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-[12px] text-primary hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
+                  className="btn btn-ghost focus-ring ask-focus-ring mo-press flex min-h-9 min-w-0 items-center gap-2 rounded px-1.5 py-1 text-left text-[12px] text-primary hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
                   disabled={sending || !canAddMoreReferences}
                   onClick={() => {
                     setReferencePickerOpen(false);
@@ -472,8 +473,8 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
                   }}
                 >
                   {photo.thumbnailUrl
-                    ? <img src={photo.thumbnailUrl} alt="" aria-hidden="true" className="h-7 w-9 shrink-0 rounded-[4px] object-contain" />
-                    : <span aria-hidden="true" className="h-7 w-9 shrink-0 rounded-[4px] border border-dashed border-border" />}
+                    ? <img src={photo.thumbnailUrl} alt="" aria-hidden="true" className="h-7 w-9 shrink-0 rounded-sm object-contain" />
+                    : <span aria-hidden="true" className="h-7 w-9 shrink-0 rounded-sm border border-dashed border-border" />}
                   <span className="min-w-0 flex-1 truncate">{photo.title}</span>
                   <span className="shrink-0 text-[11px] tabular-nums text-secondary">{dimensionText(photo.width, photo.height)}</span>
                 </button>
@@ -595,7 +596,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
               ref={limitInputRef}
               id={`${id}-image-cost`}
               aria-invalid={allowanceTooLow || undefined}
-              className="control-field focus-ring ask-focus-ring h-7 w-[5.5rem] rounded bg-control-fill px-2 text-right text-[12px] tabular-nums text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11"
+              className={FIELD_CLASS.panel + FIELD_FIGURE_CLASS + ' ask-focus-ring w-[5.5rem]'}
               type="text"
               inputMode="decimal"
               value={editingLimit ? limitDraft : generalImageMoney(maxImageCostMicros, 'left')}
@@ -690,7 +691,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       </p> : null}
       {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
       {/* Said once, beside the greyed Send buttons, so the reason and its fix are never scrolled out under the footer. */}
-      {allowanceTooLow ? <div data-general-image-allowance-fix="true" role="status" className="grid gap-1.5 rounded-[8px] bg-warn-surface p-2 text-[11px] leading-4 text-primary">
+      {allowanceTooLow ? <div data-general-image-allowance-fix="true" role="status" className="grid gap-1.5 rounded bg-warn-surface p-2 text-[11px] leading-4 text-primary">
         <p>{rememberedAllowance
           ? COPY.rememberedAllowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))
           : COPY.allowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))}</p>
@@ -709,7 +710,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
         <button
           type="button"
           data-general-image-send-without-preview="true"
-          className="btn btn-ghost focus-ring ask-focus-ring justify-self-center rounded px-2 py-1 text-[12px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary"
+          className="btn btn-ghost focus-ring ask-focus-ring mo-press justify-self-center rounded px-2 py-1 text-[12px] font-medium leading-4 text-secondary hover:bg-button-fill hover:text-primary"
           disabled={disabled}
           onPointerEnter={() => setWordsOnlyChoice(true)}
           onPointerLeave={() => setWordsOnlyChoice(false)}

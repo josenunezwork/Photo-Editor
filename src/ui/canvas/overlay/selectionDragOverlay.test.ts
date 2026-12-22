@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_CANVAS_INK, type CanvasInk } from './canvasInk';
+import { HANDLE_FILL, DEFAULT_CANVAS_INK, type CanvasInk } from './canvasInk';
 import {
   drawLassoDragOverlay,
   drawMagneticLassoDragOverlay,
@@ -32,6 +32,8 @@ function createMockContext() {
     strokeRect: vi.fn((x: number, y: number, w: number, h: number) => calls.push(['strokeRect', x, y, w, h])),
     fillRect: vi.fn((x: number, y: number, w: number, h: number) => calls.push(['fillRect', x, y, w, h])),
     fillText: vi.fn((text: string, x: number, y: number) => calls.push(['fillText', text, x, y])),
+    roundRect: vi.fn(),
+    fill: vi.fn(),
     measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
   } as unknown as CanvasRenderingContext2D;
   return { calls, context };
@@ -164,14 +166,14 @@ describe('selectionDragOverlay', () => {
 
     // 24 document px = 6 screen px: on target. 40 document px = 10 screen px: off.
     expect(polygon({ x: 64, y: 40 })).toBe(DEFAULT_CANVAS_INK.ink);
-    expect(polygon({ x: 80, y: 40 })).toBe('#1f1f22');
+    expect(polygon({ x: 80, y: 40 })).toBe(HANDLE_FILL);
     expect(magnetic({ x: 64, y: 40 })).toBe(DEFAULT_CANVAS_INK.ink);
-    expect(magnetic({ x: 80, y: 40 })).toBe('#1f1f22');
+    expect(magnetic({ x: 80, y: 40 })).toBe(HANDLE_FILL);
     // Two polygon points cannot close.
     expect(firstFill((context) => drawLassoDragOverlay(context, {
       mode: 'polygon', points: points.slice(0, 2), preview: { x: 41, y: 40 }, toScreen,
       canvasSize: { width: 800, height: 600 }, cursorScreen: null, ink: DEFAULT_CANVAS_INK,
-    }))).toBe('#1f1f22');
+    }))).toBe(HANDLE_FILL);
   });
 
   it('cases the live Magnetic Lasso path in both states, so it reads on a photo of its own colour', () => {
@@ -183,8 +185,10 @@ describe('selectionDragOverlay', () => {
         type: 'magneticLasso', anchors: [{ x: 10, y: 10 }], cursor: { x: 60, y: 40 }, segments: [],
         livePath: [{ x: 10, y: 10 }, { x: 60, y: 40 }], livePathFallback,
       }, { toScreen: (p) => p, canvasSize: { width: 800, height: 600 }, cursorScreen: null, ink: DEFAULT_CANVAS_INK });
-      expect(strokes).toHaveLength(2);
+      // The live path's casing, its line, then the anchor's own handle.
+      expect(strokes).toHaveLength(3);
       expect(strokes[0]).toBe('rgba(14,14,16,0.8)');
+      expect(strokes[1]).not.toBe(strokes[0]);
     }
   });
 

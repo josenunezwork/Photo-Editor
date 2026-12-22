@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { BUTTON_SEGMENT } from '@/ui/primitives/buttonStyles';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
-import { segmentStateClass } from '@/ui/primitives/segmentStyles';
 import { ProjectLifecycleList, ProjectLifecycleNavigation, ProjectLifecycleNotice } from './ProjectLifecycleArea';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
@@ -20,16 +20,12 @@ const photo = (index: number, thumbnail: string | null): LibraryDocumentRef => (
 const archived = (id: string, documents: LibraryDocumentRef[]): LibraryProject =>
   ({ id, name: `Project ${id}`, documents, createdAt: 1, updatedAt: 1, archivedAt: 2 }) as LibraryProject;
 
-it('marks the selected scope as the raised segment, and only that one', () => {
+it('marks the selected scope with the shared raised segment', () => {
   render(<ProjectLifecycleNavigation view="archived" onChange={vi.fn()} />);
   const selected = screen.getByRole('button', { name: COPY.archived });
   expect(selected.getAttribute('aria-current')).toBe('page');
-  expect(selected.className).toContain(segmentStateClass(true));
-  for (const name of [COPY.active, COPY.deleted]) {
-    const other = screen.getByRole('button', { name });
-    expect(other.getAttribute('aria-current')).toBeNull();
-    expect(other.className).toContain(segmentStateClass(false));
-  }
+  expect(selected.className).toBe(BUTTON_SEGMENT);
+  for (const name of [COPY.active, COPY.deleted]) expect(screen.getByRole('button', { name }).getAttribute('aria-current')).toBeNull();
 });
 
 it('explains that deleted projects stay until deleted permanently, without implying a 30-day auto-purge', () => {

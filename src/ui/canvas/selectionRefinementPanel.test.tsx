@@ -6,7 +6,6 @@ import type { RefinementKind } from '@/lib/selection/refinementMask';
 import { SELECTION_REFINEMENT_COPY as COPY } from './selectionRefinementCopy';
 import { SelectionRefinementPanel } from './selection-refinement-lazy/SelectionRefinementPanel';
 import { SelectionRefinementMount } from './SelectionRefinementMount';
-import { segmentStateClass } from '@/ui/primitives/segmentStyles';
 
 vi.mock('./selection-refinement-lazy/SelectionRefinementPreview', () => ({ SelectionRefinementPreview: () => null }));
 afterEach(cleanup);
@@ -108,7 +107,7 @@ describe('Refine Selection panel', () => {
     const pressed = Array.from(group.querySelectorAll('button[aria-pressed="true"]'));
     expect(pressed.map((node) => node.textContent)).toEqual([COPY.operations.shrink]);
     for (const node of group.querySelectorAll('button')) {
-      expect(node.className).toContain(segmentStateClass(node.getAttribute('aria-pressed') === 'true'));
+      expect(node.classList.contains('btn-segment')).toBe(true);
     }
   });
   it('Enter in the radius field applies the staged refinement once, like the Apply button', () => {

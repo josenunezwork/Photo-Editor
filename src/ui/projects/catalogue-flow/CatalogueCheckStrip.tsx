@@ -10,6 +10,7 @@ import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { ASK_BARE_TICK_PATH } from '@/ui/primitives/askSpark';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { canPointCutoutFix, groupNeedCheckRows, needCheckDeliveryChoices, needCheckPlainBackground } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { OriginalThumbnail } from '@/ui/projects/project-methods-lazy/ProjectMethodNeedCheckGroups';
@@ -113,16 +114,15 @@ export const FlagGlyph = () => <svg {...GLYPH_PROPS} data-catalogue-check-glyph=
 /** "n of N" as a pager: a dot per photo with the current one a pill, or a mini bar past twelve photos. Decoration only. */
 export function CheckPager({ index, total }: { readonly index: number; readonly total: number }) {
   if (total < 2) return null;
-  const ease = { transition: 'width var(--motion-base) var(--ease-out), background-color var(--motion-base) var(--ease-out)' };
   if (total > PAGER_MAX_DOTS) {
     return <span aria-hidden="true" className="relative h-1 w-20 shrink-0 overflow-hidden rounded-full text-secondary" data-catalogue-check-pager="bar">
       <span className="absolute inset-0 bg-current opacity-30" />
-      <span className="absolute inset-y-0 left-0 rounded-full bg-[var(--accent-hover)]" style={{ width: `${String(((index + 1) / total) * 100)}%`, transition: ease.transition }} />
+      <ProgressFill percent={((index + 1) / total) * 100} />
     </span>;
   }
   return <span aria-hidden="true" className="flex shrink-0 items-center gap-1" data-catalogue-check-pager="dots">
     {Array.from({ length: total }, (_, at) => <span key={at} data-current={at === index ? 'true' : undefined} className={`h-1.5 rounded-full ${at === index ? 'bg-[var(--accent-hover)]' : 'bg-current opacity-30 text-secondary'}`}
-      style={{ width: at === index ? 14 : 6, ...ease }} />)}
+      style={{ width: at === index ? 14 : 6, transition: 'background-color var(--motion-base) var(--ease-out)' }} />)}
   </span>;
 }
 

@@ -1,6 +1,6 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 
-import { SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 
 import type { ParamSpec } from '@/engine/ops/registry';
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
@@ -210,6 +210,7 @@ function ParamControl({
               onCommit={(next) => { setNotice(null); onChange(spec.name, photoActionStoredNumber(unit, next, spec.integer)); }}
               step={percent ? 1 : sliderStep(spec)}
               value={shown}
+              flush={!suffix}
               variant="inline"
             />
             {suffix ? (
@@ -458,8 +459,6 @@ export function PhotoActionDialog({
           Keeps native Enter-to-submit and DraftNumberInput's clamp-before-submit guard active
           while the visible primary button stays pinned in Dialog's footer band.
         */}
-        <button aria-hidden="true" className="sr-only" data-dialog-form-submit disabled={selectionMissesLayer} tabIndex={-1} type="submit" />
-
         <p className="text-[11px] leading-4 text-muted">
           {!liveDocument?.selection
             ? "Changes this layer's pixels. Undo once to put them back."
@@ -467,6 +466,7 @@ export function PhotoActionDialog({
               ? 'Changes only the selected part of this layer. Undo once to put it back.'
               : 'Changes the whole layer, not just the selection. Undo once to put it back.'}
         </p>
+        <button aria-hidden="true" className="sr-only" data-dialog-form-submit disabled={selectionMissesLayer} tabIndex={-1} type="submit" />
       </form>
     </Dialog>
   );

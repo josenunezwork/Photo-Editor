@@ -10,7 +10,7 @@ const FIXED_CHROME = '[data-editor-notice-seat] > *, [data-ask-draft-bar]';
 const RECHECK_MS = 250;
 
 /** `motion.css` fades on this and gives the pointer to the canvas beneath. "false" stays on so the return fades too. */
-export const HANDLE_YIELD_ATTRIBUTE = 'data-yields-to-handle';
+export const HANDLE_YIELD_ATTRIBUTE = 'data-yield-handle';
 
 export interface HandleClaim {
   /** Grab zones in canvas CSS pixels. */

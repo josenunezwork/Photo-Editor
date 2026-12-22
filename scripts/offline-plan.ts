@@ -107,7 +107,7 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'clear-history-lazy/*': background('clearing History'),
   'history-return-lazy/*': background('returning to an earlier History state'),
   'history-recorder-lazy/*': background('recorded edits'),
-  'menu-rare-lazy/*': background('About, Preferences, the editor handoff, Match Color, Replace Background, annotations, the Document Navigator and preparing shaders before their first use'),
+  'menu-rare-lazy/*': background('About, Preferences, the editor handoff, annotations and preparing shaders before their first use'),
   'guide-workflow-lazy/*': background('guides'),
   'export-comparison-lazy/*': background('comparing export encodings'),
   'export-size-set-lazy/*': background('export size sets'),

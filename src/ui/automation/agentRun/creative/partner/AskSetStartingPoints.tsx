@@ -35,7 +35,7 @@ import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 const LookPreview = lazy(() => import('@/ui/projects/catalogue-flow/CatalogueLookProposal').then(module => ({ default: module.LookPreview })));
 
 const LOOK_CHANGE_BUTTON_CLASS =
-  'btn btn-quiet focus-ring ask-focus-ring inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted';
+  'btn btn-quiet focus-ring ask-focus-ring mo-press inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted';
 
 /** The look proposal currently on the page, with optional 48 px Before/After wipe pixels. */
 export interface AskProjectLookOnPageView extends AskProjectLookOnPage {

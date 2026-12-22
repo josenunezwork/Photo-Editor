@@ -4,8 +4,9 @@ import { PackSession, createPackWorker, createZipWorker, type PackState } from '
 import { deliverDirectory, makeIntent, type DeliveryReceipt } from '@/lib/export/pngSizePack/delivery';
 import { browserDirectory } from '@/lib/export/pngSizePack/browserDirectory';
 import { isZipReply } from '@/lib/export/pngSizePack/workerProtocol';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import type { ImageSizePackSurfaceProps } from '@/ui/projects/ImageSizePackOwner';
-import { Check, Circle, ImagePlus, Images, Plus, TriangleAlert, X } from 'lucide-react';
+import { Check, Circle, Images, Plus, TriangleAlert, X } from 'lucide-react';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
@@ -15,12 +16,13 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useThrottledLiveAnnouncement } from '@/ui/hooks/useThrottledLiveAnnouncement';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
 
 const secondary = BUTTON_SECONDARY_LARGE;
 const quiet = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11';
-const input = 'focus-ring mt-1 min-h-8 w-full min-w-0 rounded bg-elevated px-2 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:min-h-11';
+const input = TEXT_FIELD_CLASS.dialog + ' mt-1';
 const primary = DIALOG_SUBMIT_BUTTON_CLASS;
 
 /** A box with the target's aspect ratio, `side` px on its longer side. */
@@ -270,7 +272,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
               <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-accent-surface text-accent"><Images className="h-4 w-4" /></span>
               <span className="mr-auto text-[13px] font-medium tabular-nums">{COPY.files(files.length)}</span>
               <button className={`${secondary} whitespace-nowrap`} type="button" onClick={() => fileInput.current?.click()}>{COPY.replace}</button>
-            </div> : <DialogEmptyState icon={ImagePlus} message={COPY.dropHint} action={<button className={secondary} type="button" onClick={() => fileInput.current?.click()}>{COPY.choose}</button>} />}
+            </div> : <DialogEmptyState spot="photoDrop" message={COPY.dropHint} action={<button className={secondary} type="button" onClick={() => fileInput.current?.click()}>{COPY.choose}</button>} />}
           </div>
           {files.length ? <DialogDetails summary={COPY.sourceDetails}>
             <ul className="max-h-28 overflow-auto pb-2 text-[11px] text-secondary">{files.map((file, i) => <li className="break-all" key={i}>{COPY.source(i, file.name)}{files.filter(f => f.name === file.name).length > 1 ? <span className="block">{COPY.duplicateName}</span> : null}</li>)}</ul>
@@ -345,7 +347,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         </div>
         {state.running ? <>
           <div role="progressbar" aria-label={COPY.preparing} aria-valuemin={0} aria-valuemax={state.outcomes.length} aria-valuenow={done} className="h-1 w-full max-w-80 overflow-hidden rounded-full bg-control-track">
-            <div className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro motion-reduce:transition-none" style={{ width: `${(done / Math.max(1, state.outcomes.length)) * 100}%` }} />
+            <ProgressFill percent={(done / Math.max(1, state.outcomes.length)) * 100} />
           </div>
           <p className="text-[11px] text-muted">{COPY.setupLocked}</p>
         </> : null}

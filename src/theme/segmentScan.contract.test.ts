@@ -6,12 +6,12 @@ import ts from 'typescript';
 import { describe, expect, it } from 'vitest';
 
 /*
- * One look for a chosen segment: `ToggleGroup`, or `segmentStateClass` from primitives/segmentStyles.ts. A segment that
+ * One look for a chosen segment: `ToggleGroup`, or `BUTTON_SEGMENT` in a `SEGMENT_TRACK` (buttonStyles.ts). A segment that
  * picked its own fill used a panel tone, which is nearly the track's tone in the dark theme, so the choice was invisible.
  */
 
 const root = resolve(__dirname, '../..');
-const HOME = ['src/ui/primitives/segmentStyles.ts', 'src/ui/primitives/ToggleGroup.tsx'];
+const HOME = ['src/ui/primitives/buttonStyles.ts', 'src/ui/primitives/ToggleGroup.tsx'];
 
 /** Colour is the meaning here (Pick, Reject), or the control is a lone on/off button (Lock Zoom). */
 const TINTED: Readonly<Record<string, number>> = {
@@ -56,7 +56,7 @@ function scan(file: string, text: string): { problems: string[]; tinted: string[
   };
   const isTrack = (element: Opening): boolean => {
     const classes = classText(element);
-    return /SEGMENT_TRACK_CLASS|control-segmented/.test(classes) || (/(?<![\w:-])p-0\.5(?![\w-])/.test(classes) && /(?<![\w:-])bg-/.test(classes));
+    return /SEGMENT_TRACK|control-segmented/.test(classes) || (/(?<![\w:-])p-0\.5(?![\w-])/.test(classes) && /(?<![\w:-])bg-/.test(classes));
   };
 
   for (const match of text.matchAll(CHOSEN_VARIANT)) problems.push(`${at(match.index)} chosen fill ${match[0]}`);
@@ -73,7 +73,7 @@ function scan(file: string, text: string): { problems: string[]; tinted: string[
       if (CHOSEN_BRANCH.test(classes)) problems.push(`${at(node.getStart())} chosen fill is a panel tone`);
       let up: ts.Node | undefined = ts.isJsxOpeningElement(node) ? node.parent.parent : node.parent;
       while (up && !(ts.isJsxElement(up) && isTrack(up.openingElement))) up = up.parent;
-      if (up && !classes.includes('segmentStateClass(')) tinted.push(`${at(node.getStart())} segment on a track without segmentStateClass`);
+      if (up && !/BUTTON_SEGMENT|btn-segment/.test(classes)) tinted.push(`${at(node.getStart())} segment on a track without BUTTON_SEGMENT`);
     }
     ts.forEachChild(node, visit);
   };
@@ -85,7 +85,7 @@ const FILES = execFileSync('git', ['ls-files', '--cached', '--others', '--exclud
   .split('\n').filter(file => file && !HOME.includes(file) && !/\.test\.tsx?$/.test(file) && !file.includes('/testing/'));
 
 describe('a chosen segment has one look', () => {
-  it('is drawn by ToggleGroup or segmentStateClass on every screen', () => {
+  it('is drawn by ToggleGroup or BUTTON_SEGMENT on every screen', () => {
     expect(FILES.length).toBeGreaterThan(500);
     const problems: string[] = [];
     const tinted: Record<string, number> = {};
@@ -114,7 +114,7 @@ describe('a chosen segment has one look', () => {
     const track = (child: string) => `<div className={TRACK}>{[1].map(() => ${child})}</div>`;
     const TRACK = "const TRACK = 'inline-flex rounded bg-control-fill p-0.5';";
     expect(seen(track("<button aria-pressed={on} className={on ? 'bg-accent-surface' : ''} />"), TRACK)).toBe(1);
-    expect(seen(track('<button aria-pressed={on} className={`h-6 ${segmentStateClass(on)}`} />'), TRACK)).toBe(0);
+    expect(seen(track('<button aria-pressed={on} className={`${BUTTON_SEGMENT} w-7`} />'), TRACK)).toBe(0);
   });
 
   it('leaves tinted chips, cards and plain panels alone', () => {

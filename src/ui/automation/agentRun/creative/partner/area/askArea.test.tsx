@@ -10,6 +10,7 @@ import { AskAreaCanvasOverlay } from './AskAreaCanvasOverlay';
 import { noteAskAreaBrushStroke, noteAskAreaBrushUse } from './askAreaBrushObject';
 import { AskAreaComposerBar, AskAreaComposerTools } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import { ASK_TOOL_ON_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
 import { pickObjectAtPoint, rasterizeRoughBrushStroke } from './askAreaSegmentation';
 import {
   beginAskAreaPendingRequest,
@@ -512,8 +513,8 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(control.className).not.toContain('var(--ask)');
     fireEvent.click(control);
     expect(control.getAttribute('aria-pressed')).toBe('true');
-    // On, it is tinted and edged in the Ask hue alone: the composer round it is coral, so the pill never adds the blue accent.
-    expect(control.className).toContain('shadow-[inset_0_0_0_1px_var(--ask)]');
+    // On, it is tinted in the Ask hue alone: the composer round it draws the outline, so the pill adds neither a second one nor the blue accent.
+    expect(control.className).toContain(ASK_TOOL_ON_CLASS);
     expect(control.className).not.toMatch(/accent/u);
     fireEvent.click(control);
   });

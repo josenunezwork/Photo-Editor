@@ -20,7 +20,7 @@ export function LookCell({ children, previewing }: { readonly children: ReactNod
   return (
     <div className={clsx(
       'group/look flex h-7 min-w-0 items-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11',
-      previewing ? 'bg-accent-surface' : 'bg-button-fill hover:bg-button-fill-hover',
+      previewing ? 'bg-accent-surface-strong' : 'bg-button-fill hover:bg-button-fill-hover',
     )} data-look-cell="true">
       {children}
     </div>

@@ -2,6 +2,8 @@ import { useState } from 'react';
 
 import { COLOR_CHANNEL_MAX, colorChannels, colorFromChannels, type HsvTriple, type NumericColorFormat } from '@/lib/color/hsl';
 
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from './textFieldClass';
+
 const FIELDS: Readonly<Record<NumericColorFormat, ReadonlyArray<readonly [letter: string, name: string]>>> = {
   rgb: [['R', 'Red'], ['G', 'Green'], ['B', 'Blue']],
   hsl: [['H', 'Hue degrees'], ['S', 'Saturation percent'], ['L', 'Lightness percent']],
@@ -46,7 +48,7 @@ export function ColorChannelInputs({ color, format, onChange, onDone }: {
               aria-valuemin={0}
               aria-valuenow={shown}
               autoComplete="off"
-              className="focus-ring-within numeric h-7 w-full min-w-0 rounded bg-control-fill px-2 text-right text-[12px] text-primary outline-none shadow-[inset_0_0_0_1px_var(--hairline)]"
+              className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS}
               data-draft-active={drafted ? 'true' : undefined}
               inputMode="numeric"
               maxLength={8}

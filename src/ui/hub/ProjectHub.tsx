@@ -62,10 +62,11 @@ import {
   projectPageContinueTabs,
 } from './hubModel';
 import { GHOST, ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
-import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
+import { BUTTON_FILL, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { hasLiveGroupEngineRun, reopenAskForHubGroupRun, useGroupEngineSending } from '@/ui/projects/group-engine/groupEngineBoard';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
-import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { Spot } from '@/ui/primitives/Spot';
 
 type FolderPicker = typeof import('./pickFolderAsProject');
 /** Fetched as the hub opens. Once here it is called directly, so the browser's folder picker opens within the click. */
@@ -826,9 +827,8 @@ export function ProjectHub(props: ProjectHubProps) {
           aria-label={compact ? meta.label : undefined}
           className={clsx(
             compact
-              ? 'focus-ring inline-flex h-6 min-w-7 shrink-0 items-center justify-center gap-1 rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11'
+              ? BUTTON_SEGMENT + ' shrink-0'
               : 'focus-ring flex min-h-7 items-center gap-2.5 rounded px-3 py-1 text-left text-[13px] transition-colors duration-150 ease-pro',
-            compact && segmentStateClass(active),
             !compact && (active ? 'bg-accent-surface font-medium text-primary' : 'text-secondary hover:bg-hover hover:text-primary'),
           )}
           data-hub-nav={compact ? undefined : meta.section}
@@ -917,7 +917,7 @@ export function ProjectHub(props: ProjectHubProps) {
       <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} />
       {/* A photo the browser can draw is shown where the editor will put it; any other open keeps the status line. */}
       {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="wait-quiet pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
-        <p role="status" className="rounded-floating bg-elevated px-4 py-3 text-[13px] text-primary [box-shadow:var(--shadow-dialog)]">{START_SECTION_COPY.openingPhoto}</p>
+        <p role="status" className="rounded-floating border border-hairline bg-elevated px-4 py-3 text-[13px] text-primary shadow-floating">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:pl-2 sm:pr-4" data-hub-header>
         {/* Ask leads the bar so its left edge and height match the section nav below it (nav: p-2, min-h-7);
@@ -994,7 +994,7 @@ export function ProjectHub(props: ProjectHubProps) {
             aria-expanded={mobileSearchOpen}
             aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
             className={clsx(
-              'control-field focus-ring inline-flex h-10 w-10 items-center justify-center rounded bg-control-fill text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary sm:hidden',
+              'btn btn-quiet focus-ring mo-press inline-flex h-10 w-10 items-center justify-center rounded bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover sm:hidden',
               mobileSearchOpen && 'hidden',
             )}
             onClick={() => {
@@ -1022,7 +1022,7 @@ export function ProjectHub(props: ProjectHubProps) {
               aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
               aria-keyshortcuts={inProjectDetail ? undefined : '/'}
               autoComplete="off"
-              className="peer control-field focus-ring h-7 w-[168px] rounded bg-control-fill pl-7 pr-7 text-[12px] text-primary placeholder-shown:pr-2 transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[280px] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:pr-12"
+              className={FIELD_CLASS.panel + ' w-[168px] pl-7 pr-7 placeholder-shown:pr-2 focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[280px] [@media(pointer:coarse)]:pr-12'}
               data-hub-search
               onChange={(event) => {
                 setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);
@@ -1073,7 +1073,7 @@ export function ProjectHub(props: ProjectHubProps) {
                  space that `aria-activedescendant` and `activeIndex` share.
                  `data-hub-search-results` stays on the listbox — two e2e specs
                  scope assertions to it. */
-              <div className="absolute right-0 top-full z-40 mt-1 w-[min(26rem,calc(100vw-2rem))] rounded-floating bg-elevated text-primary [box-shadow:var(--shadow-dialog)]">
+              <div className="absolute right-0 top-full z-40 mt-1 w-[min(26rem,calc(100vw-2rem))] rounded-floating border border-hairline bg-elevated text-primary shadow-floating">
                 {/* The chips earn their row only when they can reach something hidden:
                     more matches than shown, or a narrowed kind to step back from.
                     Empty kinds drop out (the active one stays) so one line holds them. */}
@@ -1089,8 +1089,8 @@ export function ProjectHub(props: ProjectHubProps) {
                     <button
                       aria-pressed={searchKind === kind}
                       className={clsx(
-                        'focus-ring h-6 min-w-11 shrink-0 whitespace-nowrap rounded-full px-2 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11',
-                        searchKind === kind ? 'bg-accent-surface text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
+                        'btn btn-ghost focus-ring mo-press h-6 min-w-11 shrink-0 whitespace-nowrap rounded-full px-2 text-[12px] font-medium [@media(pointer:coarse)]:min-h-11 transition-colors duration-150 ease-pro',
+                        searchKind === kind ? 'bg-accent-surface-strong text-primary' : 'text-secondary hover:bg-button-fill hover:text-primary',
                       )}
                       data-hub-search-kind={kind}
                       key={kind}
@@ -1119,8 +1119,9 @@ export function ProjectHub(props: ProjectHubProps) {
                   role="listbox"
                 >
                   {!orderedResults.length ? (
-                    <div className="p-6 text-center text-[12px] text-secondary" data-hub-search-empty>
-                      {emptySentence}
+                    <div className="flex flex-col items-center gap-3 p-6 text-center text-[12px] text-secondary" data-hub-search-empty>
+                      <Spot name="searchMiss" size={72} />
+                      <p>{emptySentence}</p>
                     </div>
                   ) : (
                     <>
@@ -1226,7 +1227,7 @@ export function ProjectHub(props: ProjectHubProps) {
         askProjectId === null ? 'sm:hidden' : 'project-detail-compact-nav')}>
         <div
           aria-label="Project Hub sections"
-          className={`${SEGMENT_TRACK_CLASS} inline-flex`}
+          className={SEGMENT_TRACK}
           onKeyDown={(event) => handleRailKeyDown(event, mobileRailRefs)}
           role="navigation"
         >

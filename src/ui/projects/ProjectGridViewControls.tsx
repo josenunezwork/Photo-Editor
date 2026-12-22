@@ -1,13 +1,12 @@
 import { Fragment, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { ChevronDown, Keyboard } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
+import { Keyboard } from '@/ui/icons/moreIcons';
 import { Switch, Tooltip } from '@/ui/primitives';
-import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { KEY_CAP } from './projectButtonStyles';
 import { PROJECT_HEADER_GHOST_ICON, PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
-
-const SEGMENT = 'focus-ring mo-press inline-flex items-center justify-center h-6 whitespace-nowrap rounded-[6px] text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11';
 
 const ROW = 'flex min-h-7 items-center gap-3 whitespace-nowrap';
 
@@ -36,18 +35,18 @@ export function ProjectGridViewControls({
     <Popover.Portal>
       <Popover.Content align="start" aria-label={COPY.view} sideOffset={6}
         collisionPadding={8}
-        className="z-40 max-h-[var(--radix-popover-content-available-height)] w-64 space-y-2 overflow-y-auto rounded-floating bg-elevated p-3.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]">
+        className="z-40 max-h-[var(--radix-popover-content-available-height)] w-64 space-y-2 overflow-y-auto rounded-floating border border-hairline bg-elevated p-3.5 text-[12px] text-primary shadow-floating">
         {/* One row per setting: its name on the left, its choices at the right edge. */}
         {onGroupByProductChange ? <div className={ROW}>{COPY.arrange}
-          <div className={`${SEGMENT_TRACK_CLASS} ml-auto flex items-center`} role="group" aria-label={COPY.arrange}>
-            <button aria-pressed={!groupByProduct} className={`${SEGMENT} px-2 ${segmentStateClass(!groupByProduct)}`} onClick={() => onGroupByProductChange(false)} type="button">{COPY.arrangeGrid}</button>
-            <button aria-pressed={groupByProduct} className={`${SEGMENT} px-2 ${segmentStateClass(groupByProduct)}`} data-project-group-toggle="true" onClick={() => onGroupByProductChange(true)}
+          <div className={`${SEGMENT_TRACK} ml-auto`} role="group" aria-label={COPY.arrange}>
+            <button aria-pressed={!groupByProduct} className={BUTTON_SEGMENT} onClick={() => onGroupByProductChange(false)} type="button">{COPY.arrangeGrid}</button>
+            <button aria-pressed={groupByProduct} className={BUTTON_SEGMENT} data-project-group-toggle="true" onClick={() => onGroupByProductChange(true)}
               title={COPY.groupByProduct} type="button">{COPY.byProduct}</button>
           </div>
         </div> : null}
         <div className={ROW}>{COPY.size}
-          <div className={`${SEGMENT_TRACK_CLASS} ml-auto flex items-center`} role="group" aria-label={COPY.size}>
-            {COPY.sizes.map((word, index) => <button aria-label={COPY.sizeNames[index]} aria-pressed={size === index} className={`${SEGMENT} w-7 ${segmentStateClass(size === index)}`} key={word}
+          <div className={`${SEGMENT_TRACK} ml-auto`} role="group" aria-label={COPY.size}>
+            {COPY.sizes.map((word, index) => <button aria-label={COPY.sizeNames[index]} aria-pressed={size === index} className={BUTTON_SEGMENT} key={word}
               title={COPY.sizeNames[index]}
               onClick={() => onSizeChange(index)} type="button">{word}</button>)}
           </div>

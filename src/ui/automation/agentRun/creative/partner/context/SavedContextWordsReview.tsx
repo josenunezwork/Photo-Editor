@@ -3,9 +3,10 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS,
   DIALOG_TITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { CONTEXT_COPY } from './contextCopy';
 
-const TEXTAREA_CLASS = 'control-field focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 w-full rounded-[6px] border border-transparent bg-control-fill px-3 py-2 text-[12px] leading-5 text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(prefers-contrast:more)]:border-control';
+const TEXTAREA_CLASS = TEXT_AREA_CLASS.panel + ' min-h-7';
 import type { SavedContextWordsReviewWorkflow } from './useSavedContextWordsReview';
 import { SAVED_CONTEXT_WORDS_COPY as COPY } from './savedContextWordsCopy';
 

@@ -327,7 +327,7 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
         aria-valuemin={0}
         aria-valuenow={Math.round(hsva.s * 100)}
         aria-valuetext={colorPickerCopy.squareValue(hsva.s, hsva.v)}
-        className="focus-ring relative h-[148px] w-full cursor-crosshair touch-none rounded-[10px] shadow-[inset_0_0_0_1px_var(--hairline)]"
+        className="focus-ring relative h-[148px] w-full cursor-crosshair touch-none rounded-floating shadow-[inset_0_0_0_1px_var(--hairline)]"
         data-color-picker-square=""
         onKeyDown={onSquareKey}
         role="slider"
@@ -362,13 +362,13 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
           <Tooltip content={colorPickerCopy.eyedropper} side="top">
             <button
               aria-label={colorPickerCopy.eyedropper}
-              className="btn btn-ghost focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-secondary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-[var(--motion-fast)] hover:text-primary"
+              className="btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
               data-color-picker-eyedropper=""
               aria-disabled={eyedropping ? 'true' : undefined}
               onClick={() => void runEyedropper()}
               type="button"
             >
-              <svg aria-hidden="true" fill="none" height="14" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="1.6" viewBox="0 0 16 16" width="14"><path d="M10.5 2.5l3 3-2 2-3-3zM8.5 4.5l-6 6V13.5h3l6-6" /></svg>
+              <svg aria-hidden="true" fill="none" height="14" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.5 * 16 / 14} viewBox="0 0 16 16" width="14"><path d="M8.1 5.4L3 10.5V13H5.5L10.6 7.9M3 13L2.25 13.75M7.25 4.5L11.5 8.75" /><path d="M9.5 4.5L11.2 2.6a1.8 1.8 0 0 1 2.2 2.2L11.5 6.5Z" fill="currentColor" /></svg>
             </button>
           </Tooltip>
         ) : null}
@@ -430,8 +430,8 @@ export function ColorPickerPanel({ alpha = false, mixed = false, onChange, onDon
           aria-invalid={draftValid ? undefined : 'true'}
           autoComplete="off"
           className={clsx(
-            'focus-ring-within numeric h-7 w-full min-w-0 rounded bg-control-fill px-2 font-mono text-[12px] uppercase text-primary outline-none shadow-[inset_0_0_0_1px_var(--hairline)]',
-            !draftValid && 'shadow-[inset_0_0_0_1.5px_var(--danger)]',
+            'focus-ring-within numeric h-7 w-full min-w-0 rounded bg-control-fill px-2 font-mono text-[12px] uppercase text-primary outline-none transition-colors duration-150 ease-pro hover:bg-control-fill-hover',
+            !draftValid && 'ring-1 ring-inset ring-danger',
           )}
           data-color-picker-hex=""
           // draftInput.ts DRAFT_ACTIVE_ATTRIBUTE: tells ColorSwatch's popover that Escape belongs to this draft.

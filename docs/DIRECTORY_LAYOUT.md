@@ -68,6 +68,7 @@ src/
     dialogs/         # shared editor dialogs
     hooks/           # shared React UI hooks
     hosted/          # optional hosted-access and Cloud-backup UI
+    icons/           # the drawings that replace the library's, split by whether start-up may load them
     hub/             # eager Project Hub shell, photo entry, and library navigation
     projects/        # project detail, culling, sync, and archive UI
       batch-export-review-lazy/ # batch export settings, SKU naming, export list, and zip delivery

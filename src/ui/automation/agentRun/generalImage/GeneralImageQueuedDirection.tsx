@@ -5,6 +5,7 @@ import { MOTION_EASE, MOTION_EXIT_DROP_PX, MOTION_LOOP_DUR, MOTION_MS, MOTION_RI
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { generalImageRailStep } from './generalImageStageTiming';
+import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 
 /** How long a taken follow-up stays in view, ticked, before it folds away. */
 export const QUEUED_DIRECTION_TAKEN_MS = 900;
@@ -61,7 +62,7 @@ function NextInLineGlyph({ still }: { readonly still: boolean }) {
 /** The shared tick, drawn once over 220 ms unless motion is reduced. */
 function TakenGlyph({ still }: { readonly still: boolean }) {
   return <svg data-general-image-queued-glyph="taken" width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    <path d="M5.2 8.3l2 2 3.6-4" {...(still ? {} : { pathLength: 1, strokeDasharray: 1, strokeDashoffset: 0 })}>
+    <path d={ASK_TICK_PATH} {...(still ? {} : { pathLength: 1, strokeDasharray: 1, strokeDashoffset: 0 })}>
       {still ? null : <animate attributeName="stroke-dashoffset" from="1" to="0" dur={`${MOTION_MS.tick}ms`} fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.2 0 0 1" />}
     </path>
   </svg>;
@@ -140,6 +141,6 @@ export function GeneralImageQueuedDirection(props: { readonly view: GeneralImage
       <span data-general-image-direction-applies="true" className="text-[11px] leading-4 text-secondary">{isTaken ? ACTION_COPY.queuedTaken : queuedDirectionCaption(view)}</span>
       <span role="status" className="sr-only">{isTaken ? ACTION_COPY.queuedTaken : ''}</span>
     </span>
-    <button type="button" className={`focus-ring min-h-7 min-w-7 rounded px-2 text-[12px] leading-4 text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 ${isTaken ? 'invisible' : ''}`} disabled={props.fenced || isTaken} aria-hidden={isTaken || undefined} onClick={() => { withdrawn.current = true; props.onWithdraw(); }}>{COPY.withdraw}</button>
+    <button type="button" className={`btn btn-ghost focus-ring mo-press min-h-7 min-w-7 rounded px-2 text-[12px] leading-4 text-secondary [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary ${isTaken ? 'invisible' : ''}`} disabled={props.fenced || isTaken} aria-hidden={isTaken || undefined} onClick={() => { withdrawn.current = true; props.onWithdraw(); }}>{COPY.withdraw}</button>
   </div>;
 }

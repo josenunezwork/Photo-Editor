@@ -523,6 +523,7 @@ describe('overlay idle fence — pointer moves', () => {
       selectionCarry: null,
       snapMarks: null,
       snapFadeStep: -1,
+      hoveredHandle: '',
       moveMarks: null,
       moveHover: null,
       moveSelection: null,
@@ -593,7 +594,10 @@ describe('overlay idle fence — pointer moves', () => {
     ]) {
       expect(effect).toContain(gate);
     }
-    // 1 signature + 1 picker + 3 selection drags + 2 clone preview + 2 ring + 2 selection carry.
-    expect(effect.match(/brushCursorRef\.current/gu)).toHaveLength(11);
+    // The handle hover is no gate's: its key is in the signature, so the pointer repaints only on a change of handle.
+    expect(effect).toContain('hoveredHandle: hoveredHandleKey(hovered),');
+    // 1 signature + 1 handle hover + 1 picker + 3 selection drags + 2 clone preview + 2 ring
+    // + 2 selection carry.
+    expect(effect.match(/brushCursorRef\.current/gu)).toHaveLength(12);
   });
 });

@@ -190,7 +190,7 @@ function CapturedTargetResults({ snapshot, initialNeedsReview, previews, fallbac
                 <div aria-label={copy.filterLabel} className="flex gap-2" role="group">
                   {[false, true].map((filter) => <button
                     aria-pressed={needsReview === filter}
-                    className={`${CONTROL_CLASS} ${needsReview === filter ? 'border-accent bg-accent-surface' : ''}`}
+                    className={`${CONTROL_CLASS} aria-pressed:bg-accent-surface-strong`}
                     key={String(filter)}
                     onClick={() => {
                       setNeedsReview(filter);

@@ -62,11 +62,15 @@ import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
 import { Component, Fragment, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
+import { Blend, Copy, Eye, GripVertical, Scan, X } from 'lucide-react';
+import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
+import { canvasCursor } from './cursors/canvasCursors';
 import { drawBrushFalloff, drawBrushRing, drawBrushTrail, type BrushHud } from './overlay/brushRing';
-import { inkAlpha, inkCasing, inkHandleFill, readCanvasInk, strokeInk } from './overlay/canvasInk';
+import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
+import { hoveredHandle, hoveredHandleKey, type HoveredHandle } from './overlay/hoveredHandle';
+import { READOUT_FONT, READOUT_TEXT, crisp, crispLine, drawHandle, drawReadoutPlate, drawTargetMark, readoutTextWidth, strokeCased, type HandleState } from './overlay/markPainters';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
@@ -479,6 +483,7 @@ import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
+  quadCentroid,
   rectHasArea,
   transformCorners,
   transformEdgeMidpoints,
@@ -1145,6 +1150,8 @@ export interface OverlayLiveSignature {
   readonly snapMarks: unknown;
   /** Fade step of the newest snap mark, or -1 with none; stops moving once the mark has gone. */
   readonly snapFadeStep: number;
+  /** `hoveredHandleKey` of the handle under the pointer, which is drawn a size up. */
+  readonly hoveredHandle: string;
   /** `moveRef.current.marks` — replaced (never mutated) per move while a layer is dragged. */
   readonly moveMarks: unknown;
   /** `moveHoverRef.current` with the Move tool, else null: the layer a press would pick up. */
@@ -1248,6 +1255,7 @@ export function overlayRepaintIsRedundant(
     && painted.liquifyMark === live.liquifyMark
     && painted.snapMarks === live.snapMarks
     && painted.snapFadeStep === live.snapFadeStep
+    && painted.hoveredHandle === live.hoveredHandle
     && painted.moveMarks === live.moveMarks
     && painted.moveHover === live.moveHover
     && painted.moveSelection === live.moveSelection
@@ -4444,31 +4452,13 @@ export function CanvasView() {
     };
 
     const drawRect = (rect: RectShape) => {
-      const accent = canvasInk.ink;
       const a = toScreen({ x: rect.x, y: rect.y });
-      const w = rect.w * viewport.zoom;
-      const h = rect.h * viewport.zoom;
-      context.lineWidth = canvasInk.light ? 2 : 1;
-      context.setLineDash([]);
+      const b = toScreen({ x: rect.x + rect.w, y: rect.y + rect.h });
       context.beginPath();
-      context.rect(a.x, a.y, w, h);
-      strokeInk(context, canvasInk);
-
-      for (const handle of [
-        [a.x, a.y],
-        [a.x + w / 2, a.y],
-        [a.x + w, a.y],
-        [a.x, a.y + h / 2],
-        [a.x + w, a.y + h / 2],
-        [a.x, a.y + h],
-        [a.x + w / 2, a.y + h],
-        [a.x + w, a.y + h],
-      ] as const) {
-        context.fillStyle = inkHandleFill(canvasInk);
-        context.strokeStyle = accent;
-        context.fillRect(handle[0] - 4, handle[1] - 4, 8, 8);
-        context.strokeRect(handle[0] - 4, handle[1] - 4, 8, 8);
-      }
+      const x = crispLine(a.x, canvasInk);
+      const y = crispLine(a.y, canvasInk);
+      context.rect(x, y, crispLine(b.x, canvasInk) - x, crispLine(b.y, canvasInk) - y);
+      strokeCased(context, canvasInk);
     };
 
     const drawSizeChip = (size: { w: number; h: number }, place: (box: RectMeasurementBox) => LocalPoint) => {
@@ -4480,19 +4470,14 @@ export function CanvasView() {
       const padX = 6;
       const height = 20;
 
-      context.font = '11px Inter, system-ui, sans-serif';
+      context.font = READOUT_FONT;
       context.textBaseline = 'middle';
 
-      const width = Math.ceil(context.measureText(label).width) + padX * 2;
+      const width = Math.ceil(readoutTextWidth(context, label)) + padX * 2;
       const { x, y } = place({ height, width });
 
-      context.setLineDash([]);
-      context.fillStyle = 'rgba(31,31,34,0.94)';
-      context.strokeStyle = 'rgba(58,58,66,0.95)';
-      context.lineWidth = 1;
-      context.fillRect(x, y, width, height);
-      context.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
-      context.fillStyle = '#ececf0';
+      drawReadoutPlate(context, x, y, width, height);
+      context.fillStyle = READOUT_TEXT;
       context.fillText(label, x + padX, y + height / 2);
       // The other readouts place their text on the default baseline; a leaked 'middle' drops it below their pill's centre.
       context.textBaseline = 'alphabetic';
@@ -4556,65 +4541,33 @@ export function CanvasView() {
     // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
     // The handle being dragged fills with the outline's ink; the rotate circles step aside while a side or corner moves.
     const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null) => {
-      const accent = canvasInk.ink;
-      const handleFill = (kind: 'corner' | 'edge', index: number) => (
-        drag?.mode === kind && drag.handleIndex === index ? accent : inkHandleFill(canvasInk)
+      const stateOf = (kind: 'corner' | 'edge' | 'rotate', index: number): HandleState => (
+        drag?.mode === kind && drag.handleIndex === index ? 'active'
+          : !drag && hovered?.kind === kind && hovered.index === index ? 'hover' : 'rest'
       );
-      const corners = quadCorners.map(toScreen);
-      const first = corners[0];
-
-      if (!first) {
-        return;
-      }
-
-      const outlineWidth = canvasInk.light ? 2 : 1;
-      context.setLineDash([]);
+      const [a, b, c, d] = quadCorners.map(toScreen) as [LocalPoint, LocalPoint, LocalPoint, LocalPoint];
+      const angle = Math.atan2(b.y - a.y, b.x - a.x);
+      // An upright box sits on whole pixels, which keeps its hairline one row wide; a tilted one is smoothed anyway.
+      const upright = a.y === b.y && b.x === c.x && c.y === d.y && d.x === a.x;
+      const at = (value: number) => (upright ? crispLine(value, canvasInk) : value);
       context.beginPath();
-      context.moveTo(first.x, first.y);
-
-      for (let index = 1; index < corners.length; index += 1) {
-        const corner = corners[index];
-
-        if (corner) {
-          context.lineTo(corner.x, corner.y);
-        }
-      }
-
+      context.moveTo(at(a.x), at(a.y));
+      for (const corner of [b, c, d]) context.lineTo(at(corner.x), at(corner.y));
       context.closePath();
-      context.strokeStyle = inkCasing(canvasInk, 0.6);
-      context.lineWidth = outlineWidth + 2;
-      context.stroke();
-      context.strokeStyle = accent;
-      context.lineWidth = outlineWidth;
-      context.stroke();
+      strokeCased(context, canvasInk);
 
-      for (const [index, midpoint] of transformEdgeMidpoints(quadCorners).map(toScreen).entries()) {
-        context.save();
-        context.translate(midpoint.x, midpoint.y);
-        context.rotate(Math.PI / 4);
-        context.fillStyle = handleFill('edge', index);
-        context.strokeStyle = accent;
-        context.fillRect(-3, -3, 6, 6);
-        context.strokeRect(-3, -3, 6, 6);
-        context.restore();
-      }
+      transformEdgeMidpoints(quadCorners).map(toScreen).forEach((midpoint, index) => {
+        drawHandle(context, 'side', midpoint, canvasInk, stateOf('edge', index), upright ? 0 : angle);
+      });
+      [a, b, c, d].forEach((corner, index) => {
+        drawHandle(context, 'corner', corner, canvasInk, stateOf('corner', index), upright ? 0 : angle);
+      });
 
-      for (const [index, corner] of corners.entries()) {
-        context.fillStyle = handleFill('corner', index);
-        context.strokeStyle = accent;
-        context.fillRect(corner.x - 4, corner.y - 4, 8, 8);
-        context.strokeRect(corner.x - 4, corner.y - 4, 8, 8);
-      }
-
+      if (drag?.mode === 'rotate') drawTargetMark(context, toScreen(quadCentroid(quadCorners)), canvasInk, 5);
       if (drag && drag.mode !== 'rotate') return;
-      for (const handle of transformRotateHandles(quadCorners, viewport.zoom).map(toScreen)) {
-        context.beginPath();
-        context.arc(handle.x, handle.y, 4.5, 0, Math.PI * 2);
-        context.fillStyle = '#1f1f22';
-        context.strokeStyle = 'rgba(236,236,240,0.85)';
-        context.fill();
-        context.stroke();
-      }
+      transformRotateHandles(quadCorners, viewport.zoom).map(toScreen).forEach((handle, index) => {
+        drawHandle(context, 'round', handle, canvasInk, stateOf('rotate', index));
+      });
     };
 
     const drawPixelGrid = () => {
@@ -4622,6 +4575,8 @@ export function CanvasView() {
     };
 
     let snapMarks: readonly GuideSnapMark[] | null = null;
+    let hovered: HoveredHandle | null = null;
+    let hoveredAt: { readonly cursor: LocalPoint | null; readonly viewport: typeof viewport } | null = null;
     const drawGuides = () => {
       if (!document || !showGuides) {
         return;
@@ -4666,9 +4621,8 @@ export function CanvasView() {
           context.lineTo(documentLeft + documentWidth, position);
         }
 
-        // A light casing: a guide stays up while editing, so it is quieter than a drag mark.
         context.lineWidth = stroke.lineWidth + 2;
-        context.strokeStyle = inkCasing(canvasInk, 0.35);
+        context.strokeStyle = stroke.casingStyle;
         context.stroke();
         context.lineWidth = stroke.lineWidth;
         context.strokeStyle = stroke.strokeStyle;
@@ -4685,17 +4639,17 @@ export function CanvasView() {
         const top = viewport.panY + frame.y * viewport.zoom;
         const width = frame.width * viewport.zoom;
         const height = frame.height * viewport.zoom;
-        context.setLineDash([5, 4]);
-        context.strokeStyle = inkAlpha(canvasInk.ink, 0.82);
-        context.strokeRect(left + 0.5, top + 0.5, width, height);
+        context.beginPath();
+        context.rect(crisp(left), crisp(top), width, height);
+        strokeCased(context, canvasInk, { alpha: 0.82, dash: [5, 4], width: 1 });
         const safeLeft = left + frame.safeArea.left * viewport.zoom;
         const safeTop = top + frame.safeArea.top * viewport.zoom;
         const safeWidth = width - (frame.safeArea.left + frame.safeArea.right) * viewport.zoom;
         const safeHeight = height - (frame.safeArea.top + frame.safeArea.bottom) * viewport.zoom;
         // One ink for the frame and its safe area: the finer dash tells them apart.
-        context.setLineDash([2, 3]);
-        context.strokeStyle = inkAlpha(canvasInk.ink, 0.78);
-        context.strokeRect(safeLeft + 0.5, safeTop + 0.5, Math.max(0, safeWidth), Math.max(0, safeHeight));
+        context.beginPath();
+        context.rect(crisp(safeLeft), crisp(safeTop), Math.max(0, safeWidth), Math.max(0, safeHeight));
+        strokeCased(context, canvasInk, { alpha: 0.78, dash: [2, 3], width: 1 });
         // Column strokes are deliberately clipped to the frame's content box.
         // A half-pixel canvas stroke otherwise leaks into the margin at every
         // zoom level, despite `layoutFrameColumns` itself returning geometry
@@ -4708,14 +4662,14 @@ export function CanvasView() {
         context.beginPath();
         context.rect(contentLeft, contentTop, contentWidth, contentHeight);
         context.clip();
-        context.setLineDash([2, 3]);
-        context.strokeStyle = 'rgba(236, 236, 240, 0.38)';
         for (const column of layoutFrameColumns(frame)) {
           const x = viewport.panX + column.x * viewport.zoom;
           const y = viewport.panY + column.y * viewport.zoom;
           const columnWidth = column.width * viewport.zoom;
           const columnHeight = column.height * viewport.zoom;
-          context.strokeRect(x + 0.5, y + 0.5, columnWidth, columnHeight);
+          context.beginPath();
+          context.rect(crisp(x), crisp(y), columnWidth, columnHeight);
+          strokeCased(context, canvasInk, { alpha: 0.4, dash: [2, 3], width: 1 });
         }
         context.restore();
       }
@@ -4891,32 +4845,22 @@ export function CanvasView() {
         return;
       }
 
-      context.setLineDash([]);
-      context.lineWidth = 1;
-      context.strokeStyle = inkCasing(canvasInk, 0.9);
-
+      context.beginPath();
       if (footprintCorners) {
         const screenCorners = footprintCorners.map(toScreen);
-        context.beginPath();
         context.moveTo(screenCorners[0]?.x ?? 0, screenCorners[0]?.y ?? 0);
         for (let index = 1; index < screenCorners.length; index += 1) {
           context.lineTo(screenCorners[index]?.x ?? 0, screenCorners[index]?.y ?? 0);
         }
         context.closePath();
-        context.stroke();
-        context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
-        context.stroke();
       } else {
         const origin = toScreen({ x: rect.x, y: rect.y });
         const width = Math.max(5, rect.w * viewport.zoom);
         const height = Math.max(5, rect.h * viewport.zoom);
-        // Zoomed out, the smallest box still centres on the pixels it stands for.
-        origin.x -= (width - rect.w * viewport.zoom) / 2;
-        origin.y -= (height - rect.h * viewport.zoom) / 2;
-        context.strokeRect(origin.x - 1, origin.y - 1, width + 2, height + 2);
-        context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
-        context.strokeRect(origin.x, origin.y, width, height);
+        // Zoomed out, the smallest box still centers on the pixels it stands for.
+        context.rect(origin.x - (width - rect.w * viewport.zoom) / 2, origin.y - (height - rect.h * viewport.zoom) / 2, width, height);
       }
+      strokeCased(context, canvasInk);
     };
 
     // Where the last pick was taken. The loupe and Tool Options say which colour it was.
@@ -4930,34 +4874,27 @@ export function CanvasView() {
       }
 
       const anchor = toScreen({ x: lastPickedColor.x + 0.5, y: lastPickedColor.y + 0.5 });
-      context.setLineDash([]);
-      context.lineWidth = 1;
       context.beginPath();
       context.moveTo(anchor.x - 6, anchor.y);
       context.lineTo(anchor.x + 6, anchor.y);
       context.moveTo(anchor.x, anchor.y - 6);
       context.lineTo(anchor.x, anchor.y + 6);
       context.rect(anchor.x - 3, anchor.y - 3, 6, 6);
-      strokeInk(context, canvasInk);
+      strokeCased(context, canvasInk);
     };
 
     // A one-line readout, offset from a screen point.
     const drawHudPill = (text: string, anchor: { x: number; y: number }, avoid?: ReturnType<typeof claimHandles>) => {
-      context.font = '11px Inter, system-ui, sans-serif';
-      const pillWidth = hudPanelWidth([context.measureText(text).width], 16, canvasSize.width);
+      context.font = READOUT_FONT;
+      const pillWidth = hudPanelWidth([readoutTextWidth(context, text)], 16, canvasSize.width);
       const pillHeight = 20;
       const { x: pillX, y: pillY } = avoid ? pointerPillPlacement(anchor, { width: pillWidth, height: pillHeight }, canvasBox, avoid) : {
         x: clampNumber(anchor.x + 14, 6, Math.max(6, canvasSize.width - pillWidth - 6)),
         y: clampNumber(anchor.y + 14, 6, Math.max(6, canvasSize.height - pillHeight - 6)),
       };
 
-      context.setLineDash([]);
-      context.lineWidth = 1;
-      context.fillStyle = 'rgba(31,31,34,0.94)';
-      context.strokeStyle = 'rgba(58,58,66,0.98)';
-      context.fillRect(pillX, pillY, pillWidth, pillHeight);
-      context.strokeRect(pillX + 0.5, pillY + 0.5, pillWidth - 1, pillHeight - 1);
-      context.fillStyle = '#ececf0';
+      drawReadoutPlate(context, pillX, pillY, pillWidth, pillHeight);
+      context.fillStyle = READOUT_TEXT;
       context.fillText(text, pillX + 8, pillY + 14);
       return { left: pillX, right: pillX + pillWidth, top: pillY, bottom: pillY + pillHeight };
     };
@@ -4985,7 +4922,17 @@ export function CanvasView() {
       const frameNow = performance.now();
       // A mark outlives its drag in the ref; only a live drag shows it.
       snapMarks = moveRef.current !== null || guideDragRef.current !== null ? guideSnapMarksRef.current : null;
+      // The effect re-runs for a new document, tool or gesture; between runs only the pointer and the view move.
+      const pointer = brushCursorRef.current;
+      if (document && (hoveredAt?.cursor !== pointer || hoveredAt.viewport !== viewport)) {
+        hoveredAt = { cursor: pointer, viewport };
+        hovered = pointer && hoveredHandle({
+          activeTool, document, interaction, zoom: viewport.zoom,
+          point: { x: (pointer.x - viewport.panX) / viewport.zoom, y: (pointer.y - viewport.panY) / viewport.zoom },
+        });
+      }
       const liveSignature: OverlayLiveSignature = {
+        hoveredHandle: hoveredHandleKey(hovered),
         reducedMotion: prefersReducedMotionRef.current,
         surfaceWidth: overlay.width,
         surfaceHeight: overlay.height,
@@ -5134,8 +5081,6 @@ export function CanvasView() {
           toolOptions.shapeSides,
           { cornerRadius: toolOptions.shapeCornerRadius },
         );
-        context.setLineDash([]);
-        context.lineWidth = 1;
         strokeDocumentPolylines(context, toScreen, flattenVectorPath(preview), canvasInk);
         // A line's box is signed and often has no height, so it reads out its own
         // length and angle at the end being dragged.
@@ -5148,9 +5093,6 @@ export function CanvasView() {
       } else if (interaction?.type === 'pen') {
         const draft = penDraftToVectorPath(interaction.anchors, interaction.closed);
 
-        context.setLineDash([]);
-        context.lineWidth = 1;
-
         if (draft) {
           strokeDocumentPolylines(context, toScreen, flattenVectorPath(draft), canvasInk);
         }
@@ -5162,9 +5104,7 @@ export function CanvasView() {
           : penNextSegment(interaction.anchors, interaction.cursor, viewport.zoom);
 
         if (nextSegment) {
-          context.setLineDash([4, 4]);
-          strokeDocumentPolylines(context, toScreen, flattenVectorPath(nextSegment), canvasInk);
-          context.setLineDash([]);
+          strokeDocumentPolylines(context, toScreen, flattenVectorPath(nextSegment), canvasInk, { dash: [4, 4] });
         }
 
         drawPenAnchors(context, toScreen, interaction.anchors, interaction.cursor, canvasInk);
@@ -5186,7 +5126,7 @@ export function CanvasView() {
           const origin = toScreen({ x: cropRect.x, y: cropRect.y });
           const box = { x: origin.x, y: origin.y, w: cropRect.w * viewport.zoom, h: cropRect.h * viewport.zoom };
           drawCropGrid(context, box, turning ? 'turning' : interaction.drag ? 'dragging' : 'rest');
-          drawCropFrame(context, box, interaction.drag?.kind ?? null);
+          drawCropFrame(context, box, interaction.drag?.kind ?? null, hovered?.kind === 'crop' ? hovered.grip : null);
           const held = interaction.horizon?.current ?? (interaction.drag || interaction.turn ? interaction.current : null);
           const avoid = claimHandles({ zones: cropHandleZones(box), drag: held && toScreen(held) });
           if (interaction.horizon) {
@@ -5244,11 +5184,9 @@ export function CanvasView() {
             : null;
           const content = vectorEdit ? vectorEdit.previewContent : vectorLayer.vector;
           const selected = activeTool === 'directSelect' ? vectorEdit?.ref ?? vectorSelection : null;
-          context.setLineDash([]);
-          context.lineWidth = 1;
-          strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content), canvasInk, 0.65);
+          strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content), canvasInk, { alpha: 0.8 });
           const editAnchors = vectorAnchorsInDocumentSpace(vectorLayer, content);
-          drawVectorEditAnchors(context, toScreen, editAnchors, selected, canvasInk);
+          drawVectorEditAnchors(context, toScreen, editAnchors, selected, canvasInk, hovered?.kind === 'vector' ? hovered : null);
 
           const dragged = vectorEdit?.kind === 'anchor' && content !== vectorEdit.startContent
             ? editAnchors.find((anchor) => sameAnchorRef(anchor.ref, vectorEdit.ref))
@@ -11262,6 +11200,9 @@ export function CanvasView() {
       })()
     : null;
   const enginePanel = engineError ? engineErrorPresentation(engineError.kind) : null;
+  const penCursorState = interaction?.type !== 'pen' ? null
+    : interaction.drag ? 'bending'
+      : penCloseCue(interaction.anchors, interaction.cursor, viewport.zoom) ? 'closing' : null;
   const previousInteractionRef = useRef(interaction);
   useEffect(() => {
     const prev = previousInteractionRef.current;
@@ -11522,6 +11463,9 @@ export function CanvasView() {
         ? [wandPreviewSelection.bounds.x, wandPreviewSelection.bounds.y, wandPreviewSelection.bounds.w, wandPreviewSelection.bounds.h].join(',')
         : undefined}
       id="canvas-workspace"
+      style={{ cursor: annotationPlacementActive || pixelProvenancePlacementActive
+        ? canvasCursor('cursor-crosshair', { tool: null })
+        : canvasCursor(cursorClass, { tool: activeTool, pen: penCursorState }) }}
       tabIndex={-1}
       onClick={(event) => { if (isCanvasToolTarget(event)) onCanvasClick(event); }}
       onContextMenu={(event) => { if (isCanvasToolTarget(event)) onCanvasContextMenu(event); }}
@@ -11795,8 +11739,8 @@ export function CanvasView() {
             onBlur={() => setSelectedGuideId((current) => (current === guide.id ? null : current))}
             onFocus={() => setSelectedGuideId(guide.id)}
             style={vertical
-              ? { height: crossEnd - crossStart, left: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: crossStart, width: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2 }
-              : { height: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2, left: crossStart, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, width: crossEnd - crossStart }}
+              ? { cursor: canvasCursor('cursor-ew-resize', { tool: null }), height: crossEnd - crossStart, left: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: crossStart, width: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2 }
+              : { cursor: canvasCursor('cursor-ns-resize', { tool: null }), height: DEFAULT_GUIDE_SNAP_THRESHOLD_PX * 2, left: crossStart, pointerEvents: activeTool === 'move' ? 'auto' : 'none', top: screenPosition - DEFAULT_GUIDE_SNAP_THRESHOLD_PX, width: crossEnd - crossStart }}
             title={guideTooltip({ ...guide, position })}
             type="button"
           />
@@ -12081,7 +12025,7 @@ export function CanvasView() {
           pointer composites instead of repainting the canvas area. */}
       <div
         aria-hidden="true"
-        className="numeric pointer-events-none absolute left-0 top-0 z-30 [&:not([hidden])]:flex h-[156px] w-[124px] flex-col items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-panel p-2 text-[11px] leading-[14px] text-primary shadow-lg will-change-transform [contain:strict]"
+        className="numeric pointer-events-none absolute left-0 top-0 z-30 [&:not([hidden])]:flex h-[156px] w-[124px] flex-col items-center gap-1.5 whitespace-nowrap rounded-floating border border-hairline bg-panel p-2 text-[11px] leading-[14px] text-primary shadow-floating will-change-transform [contain:strict]"
         data-picker-loupe=""
         hidden
         ref={pickerLoupeRef}
@@ -12095,6 +12039,8 @@ export function CanvasView() {
             height={PICKER_LOUPE_CANVAS_SIZE}
             width={PICKER_LOUPE_CANVAS_SIZE}
           />
+          {/* A white or black half of the ring would melt into the plate without an edge of its own. */}
+          <span className="absolute inset-0 rounded-full border border-strong" />
         </div>
         <div className="flex flex-col items-center">
           <span className="font-medium" data-picker-loupe-hex="" />

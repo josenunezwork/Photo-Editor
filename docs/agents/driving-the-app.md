@@ -133,8 +133,8 @@ Pass a scenario (a name under `scripts/drive/scenarios/` or a path to a `.json` 
 
 Output in the folder: `NN-<name>.png` for each `shot` step, `frames/` and a screencast when a recording ran,
 `failed.png` when a step failed, and `run.json` (schema `drive-run-v1`): per-step timings, the idle waits, shots,
-marks, page and console errors, driver errors, `allowHosts`, `blockedRequests`, `allowedRequests`, `browserOwnBlocked`,
-and native dialogs it refused. The last two lines printed are `blocked hosts: ...` and `out: <folder>`.
+marks, page and console errors, driver errors, `allowHosts`, `blockedRequests`, `blockedDetails`, `allowedRequests`,
+`browserOwnBlocked`, and native dialogs it refused. The last two lines printed are `blocked hosts: ...` and `out: <folder>`.
 
 Exit code: `0` all steps passed; `1` a step failed, the page threw, or the app tried to reach a host outside
 this machine that the run does not allow; `2` bad arguments or the build has no driver.
@@ -145,11 +145,19 @@ The browser can reach this machine and nothing else. `localhost`, `*.localhost`,
 directly, so a stand-in engine on loopback works; every other connection goes to a proxy inside the script, which
 refuses it before it leaves. That covers workers, service workers and WebSockets as well as the page. An address the
 app tried is listed in `run.json` under `blockedRequests` as host and path, never with its query string or headers
-(host only when it came from a place Playwright cannot see), and the run exits `1`.
+(host only for a bare connection), and the run exits `1`. `blockedDetails` adds the kind of request and the frame, worker
+or origin that made it.
 
 To let a host through, name it exactly: `"allowHosts": ["models.example.com"]` in the scenario, or `--allow-host`. A
-redirect needs its own entry. An allowed host gets whatever the app sends it, so list only what the take needs. Hosts
-Chrome itself tries (updates, sign-in) are refused too; they appear under `browserOwnBlocked` and do not fail the run.
+redirect needs its own entry. An allowed host gets whatever the app sends it, so list only what the take needs.
+
+Chrome makes requests of its own (updates, sign-in, Safe Browsing). They are refused too, appear under
+`browserOwnBlocked` and do not fail the run. The driver tells them apart by Chromium's net log, which gives every request
+its initiator: an origin for a page, frame or worker, none for Chrome. The log is complete only once the browser has
+closed, so `driveScenario` closes it before judging; a script that calls `runScenario` itself passes
+`settle: browser.close` for the same result. Without that, a host Chrome is not already known to use fails the run. A host
+that both Chrome and the page ask for fails it too. The log holds full URLs, so it is deleted as soon as it is read.
+
 An agent's own script gets the same block from `launchDriveBrowser`: the allow list is the argument to `emptyRunEvents`.
 
 `DRIVE_REAL_BROWSER=1 npx vitest run "scripts/drive/lib/egress.chromium.test.ts"` proves the block in a real headless

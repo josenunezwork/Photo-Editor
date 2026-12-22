@@ -116,7 +116,7 @@ const ViewBarActualSizeButton = memo(function ViewBarActualSizeButton({ disabled
         aria-keyshortcuts={keyShortcut}
         aria-label={label}
         className={clsx(
-          'focus-ring numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent disabled:hover:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:h-11',
+          'btn btn-ghost focus-ring mo-press numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary [@media(pointer:coarse)]:h-11 transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary',
           disabled && 'cursor-default text-[var(--button-disabled-text)] hover:bg-transparent hover:text-[var(--button-disabled-text)]',
         )}
         onClick={disabled ? undefined : onClick}
@@ -143,7 +143,7 @@ const ViewBarFitButton = memo(function ViewBarFitButton({ disabled, keyShortcut,
         aria-keyshortcuts={keyShortcut}
         aria-label={label}
         className={clsx(
-          'focus-ring numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary disabled:cursor-default disabled:text-[var(--button-disabled-text)] disabled:hover:bg-transparent disabled:hover:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:h-11',
+          'btn btn-ghost focus-ring mo-press numeric h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary [@media(pointer:coarse)]:h-11 transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary',
           disabled && 'cursor-default text-[var(--button-disabled-text)] hover:bg-transparent hover:text-[var(--button-disabled-text)]',
         )}
         onClick={disabled ? undefined : onClick}
@@ -179,7 +179,7 @@ const ZOOM_PRESET_ITEMS: DropdownItem[] = [
 const ZOOM_PRESETS_TRIGGER = (
   <button
     aria-label={ZOOM_PRESETS_LABEL}
-    className="focus-ring -ml-1 grid h-7 w-5 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-hover data-[state=open]:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+    className="btn btn-ghost focus-ring mo-press -ml-1 grid h-7 w-5 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary data-[state=open]:bg-button-fill data-[state=open]:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
     type="button"
   >
     <ChevronDown aria-hidden="true" className="h-3 w-3" />

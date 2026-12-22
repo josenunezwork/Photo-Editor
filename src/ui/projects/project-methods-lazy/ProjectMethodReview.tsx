@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, CircleMinus } from 'lucide-react';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase, type AutomationJobControlAction } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
@@ -77,6 +78,7 @@ import { ProjectMethodRunningView, runningHoldReasons } from './ProjectMethodRun
 import { RUN_NOW_DONE_SLOTS } from './ProjectMethodRunningNow';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { useLibraryStore } from '@/state/libraryStore';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { unusualReadyOrdinals } from './projectMethodReadyLens';
@@ -102,7 +104,7 @@ import {
   type ReviewWindowViewport,
 } from './projectMethodReviewWindow';
 import { ProjectMethodReviewShortcuts } from './ProjectMethodReviewShortcuts';
-import { ProjectMethodReviewMoreMenu, reviewSegmentClass, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
+import { ProjectMethodReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
 import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
@@ -2221,7 +2223,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     heading?.focus({ preventScroll: true });
     heading?.scrollIntoView?.({ block: 'start' });
   };
-  const sectionLink = (id: string, label: string) => <a aria-current={currentSection === id ? 'location' : undefined} className={reviewSegmentClass(currentSection === id)} href={`#${id}`} key={id} onClick={event => {
+  const sectionLink = (id: string, label: string) => <a aria-current={currentSection === id ? 'location' : undefined} className={REVIEW_SEGMENT} href={`#${id}`} key={id} onClick={event => {
     event.preventDefault();
     setCurrentSection(id);
     if (showingHeld && id !== heldSegmentId) {
@@ -2631,7 +2633,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       {runBanner ? <div className="ml-auto flex flex-wrap items-center gap-2">
         {storageHeld && storageRelease.offer ? <button className={BUTTON} data-project-method-free-stopped-runs="true"
           disabled={busy || storageRelease.offer.pending} onClick={storageRelease.offer.onFree} title={RELEASE_COPY.freeHelp} type="button">
-          {storageRelease.offer.pending ? RELEASE_COPY.freeing : RELEASE_COPY.free(storageRelease.offer.bytes, storageRelease.offer.runs)}
+          <SteadyLabel busy={storageRelease.offer.pending} rest={RELEASE_COPY.free(storageRelease.offer.bytes, storageRelease.offer.runs)} working={RELEASE_COPY.freeing} />
         </button> : null}
         {runControlMode ? <button className={PRIMARY} disabled={runControl.pending !== null}
           onClick={event => requestRunControl(runControlMode, event.currentTarget)} ref={runControlButton} type="button">
@@ -2792,7 +2794,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       <div className="flex w-full min-w-0 items-center gap-3">
       {/* Stop Run opens the row and stays mounted across Pause, so a person who moved focus to it keeps it when the run settles. */}
       {job && (live || paused) ? <button className={DANGER_GHOST} data-project-method-run-cancel="true" disabled={cancelling}
-        onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{cancelling ? CONTROL_COPY.cancelling : CONTROL_COPY.cancelRun}</button> : null}
+        onClick={event => requestRunControl('cancel', event.currentTarget)} type="button"><SteadyLabel busy={cancelling} rest={CONTROL_COPY.cancelRun} working={CONTROL_COPY.cancelling} /></button> : null}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         {activity ? <div className="flex flex-wrap items-center gap-2" data-project-method-activity={activity.kind}>
           <span className="text-[12px] tabular-nums text-secondary" role="status">{activity.kind === 'undo'
@@ -2817,11 +2819,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
               data-project-method-keep-progress="true"
               role="progressbar"
             >
-              <div
-                className="h-full rounded-full bg-ask transition-[width] duration-150"
-                data-energy-progress="known"
-                style={{ width: `${Math.min(100, Math.round((activity.done / Math.max(1, activity.total)) * 100))}%` }}
-              />
+              <ProgressFill data-energy-progress="known" percent={(activity.done / Math.max(1, activity.total)) * 100} tone="bg-ask" />
             </div>
             <button
               className={BUTTON}

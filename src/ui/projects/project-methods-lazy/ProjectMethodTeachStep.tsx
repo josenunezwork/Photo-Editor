@@ -41,6 +41,7 @@ import { AskMark } from '@/ui/primitives/AskMark';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogDetails } from '@/ui/primitives/dialogParts';
 import { Select } from '@/ui/primitives/Select';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ProjectEngineStatusLazy } from '@/ui/projects/ProjectEngineStatusLazy';
 import { StepGlyph, type StepKind } from './ProjectMethodCapabilitySteps';
@@ -74,8 +75,8 @@ import { BUTTON, GHOST, PRIMARY } from './projectMethodsStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
 import { energyView } from '@/ui/primitives/energy';
-import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { FIELD_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 const SPIN_WORKING = energyView('working');
 
@@ -116,6 +117,9 @@ const VERDICT_REASON_OPTIONS: readonly { readonly code: number; readonly label: 
   { code: 15, label: 'Needs manual review before applying the look.' },
 ]);
 
+/** An answer whose color carries a meaning, so it is not the shared raised segment; the other answer beside it is. */
+const TINTED_SEGMENT = 'btn btn-ghost focus-ring mo-press inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] transition-[color,background-color,box-shadow] duration-150 ease-pro';
+const PLAIN_SEGMENT = `${BUTTON_SEGMENT} min-h-7 !min-w-0`;
 const NO_VERDICT_REASON = '__unset__';
 const VERDICT_REASON_SELECT_OPTIONS = [
   { value: NO_VERDICT_REASON, label: COPY.verdictReasonPlaceholder },
@@ -758,7 +762,7 @@ function ProjectMethodTeachStepBody({
         <legend className="mb-2 text-[12px] font-medium text-primary">{COPY.replacementPhotoLabel}</legend>
         <input
           aria-label={COPY.filterReplacementPhotos}
-          className="control-field focus-ring mb-1.5 h-8 w-full max-w-72 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          className={TEXT_FIELD_CLASS.dialog + ' mb-1.5 max-w-72'}
           onChange={event => {
             setReplacementFilter(event.currentTarget.value);
             setReplacementId('');
@@ -780,7 +784,7 @@ function ProjectMethodTeachStepBody({
                   ref={index === 0 ? firstReplacementChoice : undefined}
                   type="radio"
                 />
-                <span className="grid h-full cursor-pointer content-start gap-1 rounded bg-control-fill p-1 text-[11px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover peer-checked:bg-accent-surface peer-checked:shadow-[inset_0_0_0_1.5px_var(--accent)] focus-ring-peer peer-disabled:cursor-default">
+                <span className="grid h-full cursor-pointer content-start gap-1 rounded bg-control-fill p-1 text-[11px] text-primary choice-card transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-control-fill-hover peer-checked:bg-accent-surface peer-checked:shadow-[inset_0_0_0_1.5px_var(--accent)] focus-ring-peer peer-disabled:cursor-default">
                   <LibraryThumbnailImage
                     alt=""
                     className="max-h-full max-w-full object-contain"
@@ -828,7 +832,7 @@ function ProjectMethodTeachStepBody({
       : 'bg-accent-surface font-semibold text-primary shadow-[inset_0_0_0_1.5px_var(--accent)]';
     const negativeSelectedClass = kind === 'verdict'
       ? 'bg-success-surface font-semibold text-primary shadow-[inset_0_0_0_1.5px_var(--success)]'
-      : `${segmentStateClass(true)} font-semibold`;
+      : null;
     return (
       <li
         className={`grid min-w-0 grid-cols-1 content-start gap-2 overflow-hidden rounded-floating bg-control-fill p-2.5 ${
@@ -847,15 +851,13 @@ function ProjectMethodTeachStepBody({
           source={source}
         />
         <div
-          className={`${SEGMENT_TRACK_CLASS} grid grid-cols-2`}
+          className={`${SEGMENT_TRACK} !grid grid-cols-2`}
           data-teach-step-polarity={example.positive ? 'positive' : 'negative'}
           role="group"
         >
           <button
             aria-pressed={example.positive}
-            className={`btn btn-ghost focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-              example.positive ? positiveSelectedClass : `${segmentStateClass(false)} font-medium`
-            }`}
+            className={example.positive ? `${TINTED_SEGMENT} ${positiveSelectedClass}` : PLAIN_SEGMENT}
             disabled={editingLocked}
             onClick={() => updateExample(example, item => ({
               ...item,
@@ -876,9 +878,7 @@ function ProjectMethodTeachStepBody({
           </button>
           <button
             aria-pressed={!example.positive}
-            className={`btn btn-ghost focus-ring inline-flex min-h-7 min-w-0 items-center justify-center gap-1 rounded-[6px] px-2 text-[11px] transition-[color,background-color,box-shadow] duration-150 ease-pro ${
-              !example.positive ? negativeSelectedClass : `${segmentStateClass(false)} font-medium`
-            }`}
+            className={!example.positive && negativeSelectedClass ? `${TINTED_SEGMENT} ${negativeSelectedClass}` : PLAIN_SEGMENT}
             disabled={editingLocked}
             onClick={() => updateExample(example, item => ({ ...item, positive: false, box: null }))}
             type="button"
@@ -1200,7 +1200,7 @@ function ProjectMethodTeachStepBody({
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.stepNameLabel}</span>
               <input
-                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                className={FIELD_CLASS.dialog}
                 disabled={working}
                 maxLength={60}
                 onChange={event => { setConsentedRecipient(null); setStepName(event.currentTarget.value); }}
@@ -1211,7 +1211,7 @@ function ProjectMethodTeachStepBody({
             <label className="grid gap-1 text-[12px] text-primary">
               <span className="font-medium">{COPY.sentenceLabel}</span>
               <input
-                className="control-field focus-ring h-8 rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                className={FIELD_CLASS.dialog}
                 disabled={working}
                 maxLength={160}
                 onChange={event => { setConsentedRecipient(null); setSentence(event.currentTarget.value); }}

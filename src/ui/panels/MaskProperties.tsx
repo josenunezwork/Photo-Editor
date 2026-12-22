@@ -1,5 +1,6 @@
 import * as Popover from '@radix-ui/react-popover';
-import { Link2, SlidersHorizontal, Unlink2, X } from 'lucide-react';
+import { Link2, Unlink2, X } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Layer } from '@/model/Layer';
 import { layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
@@ -184,6 +185,7 @@ function MaskNumber({
             step={1}
             unit={unit}
             value={shown}
+            flush
             variant="inline"
           />
         </div>

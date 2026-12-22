@@ -1,11 +1,13 @@
 import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
-import { Bell, CheckCircle2, CircleAlert, ClipboardCopy, Info, Trash2, X } from 'lucide-react';
+import { Bell, CheckCircle2, CircleAlert, ClipboardCopy, Info, X } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { serializeDiagnostics } from '@/lib/platform/errorLog';
 import { isStandingNotification, notificationAgeLabel, notificationAutoDismissDelay, notificationsForDocument, type EditorNotification } from '@/lib/platform/notifications';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { IconButton, Tooltip } from '@/ui/primitives';
+import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { DIALOG_HEADER_RICH_CLASS, DIALOG_SUBTITLE_CLASS } from '@/ui/primitives/dialogLayout';
 
@@ -27,9 +29,6 @@ import { hasOpenModalLayer } from '@/lib/shell/focusLayer';
   lives in `canvasCornerSeats.ts`.
 */
 
-// The toast arrives with the same 220ms motion as the Zen hint, the panel sheet
-// and the Continue strip. The global reduced-motion cap in `index.css` flattens
-// it, so no per-component guard is needed here.
 const TOAST_CARD_CLASS = EDITOR_NOTICE_CLASS + ' animate-slide-up-fade';
 const TOAST_TONE_CLASS: Record<EditorNotification['tone'], string> = {
   error: 'border-danger bg-danger-surface-strong font-medium',
@@ -107,13 +106,13 @@ interface NotificationCenterProps {
   onDismiss: (id: number) => void;
 }
 
-function toneIcon(tone: EditorNotification['tone']) {
+function toneIcon(tone: EditorNotification['tone'], arriving = false) {
   if (tone === 'error') {
     return <CircleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-danger" />;
   }
 
   if (tone === 'success') {
-    return <CheckCircle2 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" />;
+    return <CheckCircle2 aria-hidden="true" className={'h-3.5 w-3.5 shrink-0 text-success' + (arriving ? ' animate-done' : '')} />;
   }
 
   return <Info aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />;
@@ -393,6 +392,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   return (
     <>
       <EditorNotice><NotificationAnnouncer active={[...current, ...notificationsForDocument(history.filter((item) => item.quiet), activeDocumentId)]} /></EditorNotice>
+      <ListMotion notices of={stackRef} order={live.shown.map((notification) => notification.id.toString())} />
       {live.shown.length > 0 ? (
         <EditorNotice>
           <div
@@ -434,7 +434,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
           {open ? (
             <div
               aria-label={NOTIFICATION_CENTER_COPY.title}
-              className="absolute bottom-11 right-0 flex max-h-[min(360px,55vh)] w-[min(400px,calc(100vw-80px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] [@media(pointer:coarse)]:bottom-12"
+              className="absolute bottom-11 right-0 flex origin-bottom-right animate-pop-in max-h-[min(360px,55vh)] w-[min(400px,calc(100vw-80px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] [@media(pointer:coarse)]:bottom-12"
               onKeyDownCapture={() => setTipsArmed(true)}
               onPointerMoveCapture={() => setTipsArmed(true)}
               data-notification-center-open="true"
@@ -537,7 +537,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               aria-controls={open ? panelId : undefined}
               aria-expanded={open}
               aria-label={'Recent notifications, ' + rows.length.toString() + ' total' + (errorCount > 0 ? ', ' + countNoun(errorCount, 'error') : '') + (live.hidden > 0 ? ', ' + NOTIFICATION_CENTER_COPY.liveOverflow(live.hidden) : '')}
-              className="focus-ring floating-material group relative grid h-9 w-9 place-items-center rounded-floating text-secondary shadow-xl shadow-black/30 ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className="btn focus-ring mo-press floating-material group relative grid h-9 w-9 place-items-center rounded-floating text-secondary shadow-xl shadow-black/30 ring-1 ring-inset ring-border transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
               aria-keyshortcuts="F8"
               onClick={() => { if (open) closePanel(false); else setOpen(true); }}
               ref={triggerRef}
@@ -576,7 +576,7 @@ function NotificationToast({
   const detailCount = notification.details?.length ?? 0;
   return (
     <div className={TOAST_CARD_CLASS + ' ' + TOAST_TONE_CLASS[notification.tone]}>
-      {toneIcon(notification.tone)}
+      {toneIcon(notification.tone, true)}
       <span className={EDITOR_NOTICE_MESSAGE_CLASS} id={messageId}>{withFullStop(notification.message)}</span>
       {notification.tone !== 'success' ? <RepeatCount className="shrink-0" count={notification.count ?? 1} /> : null}
       {detailCount > 0 && onShowDetails ? (

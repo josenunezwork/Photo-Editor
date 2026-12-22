@@ -1,3 +1,4 @@
+import { BUTTON_CHIP_TOGGLE } from '@/ui/primitives/buttonStyles';
 import { useMemo } from 'react';
 import type { ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY as COPY } from './projectPhotoQueryCopy';
@@ -15,7 +16,7 @@ export function ProjectPhotoQuickFilters({ query, count, onChange }: Readonly<{
     {PROJECT_PHOTO_QUICK_FILTERS.map((filter, index) => {
       const pressed = projectPhotoQuickFilterPressed(query, filter);
       return <button aria-pressed={pressed}
-        className="focus-ring inline-flex h-6 items-center gap-1.5 whitespace-nowrap rounded-full border border-transparent bg-transparent px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11"
+        className={BUTTON_CHIP_TOGGLE}
         key={filter.label} onClick={() => onChange(pressed ? filter.off : filter.on)} type="button">
         {filter.label}{' '}<span className="numeric text-[11px] text-muted" data-project-photo-chip-count="true">{counts[index]}</span>
       </button>;

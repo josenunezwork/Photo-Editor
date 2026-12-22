@@ -1,6 +1,10 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
-import { ChevronDown, ChevronRight, Search, SlidersHorizontal, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import { Select } from '@/ui/primitives';
+import { FoldMotion } from '@/ui/primitives/layoutMotion';
+import { BUTTON_CHIP } from '@/ui/primitives/buttonStyles';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import {
   PROJECT_PHOTO_TITLE_LIMIT, type ProjectPhotoCameraOption, type ProjectPhotoDateError,
   type ProjectPhotoFlag, type ProjectPhotoLookStateFilter, type ProjectPhotoQuery, type ProjectPhotoRating,
@@ -43,12 +47,12 @@ const CAPTURE_OPTIONS = [
   { value: 'any', label: COPY.anyCapture }, { value: 'known', label: COPY.knownCapture },
   { value: 'unknown', label: COPY.unknownCapture },
 ];
-const FIELD_CLASS = 'control-field focus-ring h-7 min-w-0 w-full rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
+const FIELD_CLASS = TEXT_FIELD_CLASS.panel;
 /** The search field in the grid toolbar: the same quiet filled well as SearchInput, lined up with Back and the photos. */
-const SEARCH_CLASS = 'peer control-field focus-ring h-7 w-full min-w-0 rounded bg-control-fill pl-8 pr-2 placeholder-shown:pr-7 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
+const SEARCH_CLASS = 'peer ' + TEXT_FIELD_CLASS.panel + ' pl-8 pr-2 placeholder-shown:pr-7';
 
 /** A filter that is on: the pressed quick chip's look, with the × that ends it. */
-const ACTIVE_CHIP = 'focus-ring mo-press inline-flex h-6 max-w-[260px] items-center gap-1 whitespace-nowrap rounded-full bg-accent-surface pl-2.5 pr-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:min-h-11';
+const ACTIVE_CHIP = `${BUTTON_CHIP} max-w-[260px]`;
 
 function hasActiveMoreFilters(query: ProjectPhotoQuery): boolean {
   return query.flag === 'unflagged'
@@ -123,10 +127,13 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       return true;
     }, () => disclosureRef.current);
   }, [expanded, onExpandedChange]);
+  const barRef = useRef<HTMLDivElement>(null);
+  const filtersRef = useRef<HTMLDivElement>(null);
   const changeFrom = (event: FormEvent<HTMLInputElement>) => onChange({ from: event.currentTarget.value, fromInvalid: !event.currentTarget.validity.valid });
   const changeTo = (event: FormEvent<HTMLInputElement>) => onChange({ to: event.currentTarget.value, toInvalid: !event.currentTarget.validity.valid });
   return (
-    <div className="min-w-0 space-y-2" data-project-photo-query="true">
+    <div className="min-w-0 space-y-2" data-project-photo-query="true" ref={barRef}>
+      <FoldMotion of={barRef} open={expanded} />
       {/* Always free to wrap: the row's width is the pane's, not the window's, so with Ask open beside the page a
           one-line row ran off the edge ("Select Photos" cut to "Sele") while the title row above still fitted. */}
       <div className={`flex flex-wrap items-center gap-y-2 ${gridControls === 'compact' ? 'gap-x-2' : 'gap-x-4'}`} data-project-grid-toolbar="true">
@@ -172,7 +179,8 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       </div>
       {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"
         id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates(photosOnly)}</p> : null}
-      <div hidden={!expanded} id={disclosureId}>
+      <div hidden={!expanded} id={disclosureId} ref={filtersRef}>
+        <FoldMotion of={filtersRef} open={advanced} />
         {expanded ? <ProjectPhotoQuickFilters count={countPhotos} onChange={onChange} query={query} /> : null}
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.size}:</span>
@@ -236,7 +244,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             else titleInputRef.current?.focus();
             onChange(filter.clear);
           }} title={COPY.clearOne(filter.label)} type="button">
-          <span className="truncate">{filter.label}</span><X aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
+          <span className="truncate">{filter.label}</span><X aria-hidden="true" className="h-3 w-3 shrink-0 text-secondary" />
         </button>)}
       </div> : null}
     </div>

@@ -1,6 +1,62 @@
 {
   "links": [
     {
+      "test": "src/ui/primitives/Spot.test.tsx",
+      "reason": "Scans UI sources so an empty state names a spot illustration and the drawings stay in one lazy module.",
+      "include": ["^src/ui/.*\\.tsx$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/ui/primitives/buttonSystem.contract.test.ts",
+      "reason": "Scans every <button> under src/ui so one that looks like a button takes its states from the shared recipes.",
+      "include": ["^src/ui/.*\\.tsx$"],
+      "exclude": ["\\.test\\.tsx$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/ui/primitives/formControls.contract.test.ts",
+      "reason": "Scans UI sources for text fields that spell out their own look instead of the shared field recipe.",
+      "include": ["^src/ui/.*\\.tsx$", "^src/ui/primitives/textFieldClass\\.ts$", "^src/index\\.css$", "^tailwind\\.config\\.js$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/ui/icons/iconFamily.contract.test.ts",
+      "reason": "Scans icon imports under src/ so every surface uses the one drawing per meaning.",
+      "include": ["^src/.*\\.tsx?$", "^src/index\\.css$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/theme/surfaces.contract.test.ts",
+      "reason": "Scans component sources and shared CSS for one-off shadows, radii, backdrops, type sizes and dividers.",
+      "include": ["^src/.*\\.tsx$", "^src/(?:ui|automationRuntime)/.*\\.ts$", "^src/index\\.css$", "^tailwind\\.config\\.js$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/theme/askLiving.contract.test.ts",
+      "reason": "Scans Ask and image engine sources for hand-copied marks, a second step track, and a second Ask outline inside the box.",
+      "include": ["^src/ui/automation/.*\\.tsx?$", "^src/ui/primitives/(?:ask|Ask).*\\.tsx?$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/theme/motionLanguage.contract.test.ts",
+      "reason": "Scans UI sources for animated layout properties, one-off animation times, bounces and disclosures that skip the shared fold.",
+      "include": ["^src/ui/.*\\.tsx?$", "^src/main\\.tsx$", "^src/.*\\.css$", "^tailwind\\.config\\.js$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
+      "test": "src/ui/canvas/overlay/markPainters.contract.test.ts",
+      "reason": "Reads the canvas mark painters and the stylesheet so handles, readout plates and cursors keep one drawing.",
+      "include": ["^src/ui/canvas/overlay/.*\\.tsx?$", "^src/ui/canvas/CanvasView\\.tsx$", "^src/index\\.css$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/ui/automation/jobs/storedRunReason.contract.test.ts",
       "reason": "Reads the files that write a run's failure, pause and skip reasons so a new one cannot ship without plain words.",
       "include": ["^src/lib/automation/(?:project/jobs|recipe)/[^/]+\\.ts$", "^src/lib/automation/project/projectBatchActionPolicy\\.ts$", "^src/automationRuntime/agentProjectLookRolloutController\\.ts$", "^src/ui/projects/retainProjectBatchResult\\.ts$"],
@@ -23,7 +79,7 @@
     },
     {
       "test": "src/theme/segmentScan.contract.test.ts",
-      "reason": "Scans UI sources for a chosen segment drawn by hand instead of with ToggleGroup or segmentStyles.ts.",
+      "reason": "Scans UI sources for a chosen segment drawn by hand instead of with ToggleGroup or BUTTON_SEGMENT.",
       "include": ["^src/ui/.*\\.tsx?$"],
       "exclude": ["\\.test\\.tsx?$"],
       "scopes": ["fast", "gate"]

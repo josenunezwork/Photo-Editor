@@ -42,7 +42,7 @@ export function ColorPickerSwatches({ colors, current, label, name, onPick }: {
               aria-label={SWATCHES_COPY.pick(color)}
               aria-pressed={color.hex === current}
               className={clsx(
-                'focus-ring h-5 w-5 rounded transition-transform duration-[var(--motion-fast)] hover:scale-110 motion-reduce:transition-none',
+                'focus-ring h-5 w-5 rounded-sm transition-transform duration-[var(--motion-fast)] hover:scale-110 motion-reduce:transition-none',
                 color.hex === current ? 'shadow-[inset_0_0_0_1px_var(--hairline),0_0_0_2px_var(--accent)]' : 'shadow-[inset_0_0_0_1px_var(--hairline)]',
               )}
               onClick={() => onPick(color.hex)}

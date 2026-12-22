@@ -1,9 +1,9 @@
 import { useMemo } from 'react';
-import { Search } from 'lucide-react';
 import { EMPTY_PROJECT_PHOTO_QUERY, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoHiddenMatches } from './projectPhotoQueryCopy';
 import { projectPhotoHidingFilter, projectPhotoQueryEmptyMessage } from './projectPhotoActiveFilters';
 import { GHOST, SECONDARY } from './projectButtonStyles';
+import { Spot } from '@/ui/primitives/Spot';
 
 /** The grid's place when the filters show nothing: which filters, which one to blame, and the way back. */
 export function ProjectPhotoFilterEmpty({ query, photosOnly, message, count, onChange, onShowHidden, onClear }: Readonly<{
@@ -23,7 +23,7 @@ export function ProjectPhotoFilterEmpty({ query, photosOnly, message, count, onC
   // Not said when clearing the one filter above already brings back every photo the name finds.
   const hidden = hiding && hiding.filter.key !== 'title' && hiding.photos >= named ? 0 : named;
   return <div className="mt-2 flex flex-col items-center px-6 py-16 text-center text-[13px] text-secondary" data-doc-filter-empty="true">
-    <Search aria-hidden="true" className="mb-3 size-6 text-muted" />
+    <Spot className="mb-4 text-secondary" name="searchMiss" size={120} />
     <p className="max-w-md break-words">{message ?? projectPhotoQueryEmptyMessage(query, photosOnly)}</p>
     {hiding ? <p className="numeric mt-1 max-w-md break-words" data-project-photo-hiding="true">
       {COPY.hiding(hiding.filter.label, hiding.photos, photosOnly)}

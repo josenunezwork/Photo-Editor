@@ -195,7 +195,7 @@ describe('Run Automation… on a whole project, real recorded runner', () => {
     expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.recipeStop }));
     expect(screen.queryByRole('button', { name: COPY.recipeRun })).toBeNull();
     expect(screen.getByText(COPY.whileRunning)).toBeTruthy();
-    expect(container.querySelector<HTMLElement>('[data-run-progress] > span')!.style.transform).toBe('scaleX(0.25)');
+    expect(container.querySelector<HTMLElement>('[data-run-progress] > span')!.style.transform).toBe('translateX(-75%)');
     await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 50)); });
   }, 30_000);
 

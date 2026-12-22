@@ -5,6 +5,7 @@ import { checkpointThenReload, isStaleChunkError, retryableLazy } from '@/lib/pl
 import { flushRecoveryCheckpoint, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DialogWait, type DialogWaitShape } from '@/ui/primitives/Waiting';
 import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
 
@@ -136,7 +137,7 @@ const ESCALATES: Record<SurfacePresentation, boolean> = {
   dialog: false, inline: false, corner: false, page: true, 'seat-below': true, 'seat-above': true,
 };
 
-const FLOATING_NOTICE_CLASS = 'w-[min(22rem,calc(100vw-1rem))] rounded border border-border bg-panel-raised p-3 shadow-xl shadow-black/30';
+const FLOATING_NOTICE_CLASS = 'w-[min(22rem,calc(100vw-1rem))] rounded-floating border border-hairline bg-panel-raised p-3 shadow-floating';
 
 function SurfaceSeat({ children }: { children?: ReactNode }) {
   return <div className="relative min-h-8 min-w-0 bg-panel" data-surface-seat="failed">{children}</div>;
@@ -216,7 +217,7 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
               setResult(next);
               return next.ok || unprotected;
             }, reload).then(() => setSaving(false));
-          }}>{saving ? COPY.saving : unprotected ? COPY.unsafeReload : broken ? COPY.reload : COPY.reloadToUpdate}</button>
+          }}><SteadyLabel busy={saving} rest={unprotected ? COPY.unsafeReload : broken ? COPY.reload : COPY.reloadToUpdate} working={COPY.saving} /></button>
           {secondary ? <button type="button" className={BUTTON_GHOST_LARGE} aria-disabled={saving && secondary.run === onRetry || undefined}
             onClick={() => { if (!(saving && secondary.run === onRetry)) secondary.run(); }}>{secondary.label}</button> : null}
         </div>

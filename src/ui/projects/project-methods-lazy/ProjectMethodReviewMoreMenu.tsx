@@ -3,13 +3,13 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { ChevronDown } from 'lucide-react';
 import { MenuCheck } from '@/ui/primitives/menuParts';
 import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_CLASS, MENU_ROW_STACKED_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS } from '@/ui/primitives/menuStyles';
-import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { GHOST } from '@/ui/projects/projectButtonStyles';
 
 /** Review chrome recipes (W1-1): ghost actions for toolbars and the footer, and a segmented strip of section links. */
-export const REVIEW_SEGMENTS = `${SEGMENT_TRACK_CLASS} inline-flex`;
-export const reviewSegmentClass = (current: boolean): string => `focus-ring control-segment inline-flex h-6 items-center whitespace-nowrap rounded-[6px] px-2.5 text-[12px] font-medium tabular-nums transition-colors duration-150 ease-pro ${segmentStateClass(current)}`;
+export const REVIEW_SEGMENTS = SEGMENT_TRACK;
+export const REVIEW_SEGMENT = `${BUTTON_SEGMENT} tabular-nums`;
 
 const ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_STACKED_CLASS}`;
 

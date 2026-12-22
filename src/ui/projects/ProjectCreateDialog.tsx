@@ -1,6 +1,7 @@
 import { useId, useRef } from 'react';
 import { FolderPlus } from 'lucide-react';
 import { Dialog } from '@/ui/primitives';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { TextField } from '@/ui/primitives/TextField';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -52,7 +53,7 @@ export function ProjectCreateDialog({ workflow, nameId }: {
           form={formId}
           type="submit"
         >
-          {pending ? COPY.creating : COPY.create}
+          <SteadyLabel busy={pending} rest={COPY.create} working={COPY.creating} />
         </button>
       )}
     </>
