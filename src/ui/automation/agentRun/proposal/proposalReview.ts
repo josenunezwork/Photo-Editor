@@ -9,7 +9,7 @@ import {
 } from '@/lib/automation/agent/agentRunProtocol';
 import type { ProposalPreviewableRequestV1 } from '@/automationRuntime/proposalPreviewCoordinator';
 import type { Document as EditorDocument } from '@/model/Document';
-import type { AgentDiffViewerParameterDelta } from '@/ui/automation/agentRun/AgentDiffViewer';
+import type { AgentProposalParameterDelta } from '@/ui/automation/agentRun/agentProposalHumanization';
 import {
   PROPOSAL_TARGETING_KEYS,
   agentAdjustmentProposalTitle,
@@ -192,10 +192,10 @@ export function proposalReviewDetails(
  */
 export function proposalParameterDeltas(
   proposal: AgentProposalV1,
-): readonly AgentDiffViewerParameterDelta[] {
+): readonly AgentProposalParameterDelta[] {
   if (proposal.kind !== 'tool-call') return Object.freeze([]);
   const args = proposal.args;
-  const deltas: AgentDiffViewerParameterDelta[] = [];
+  const deltas: AgentProposalParameterDelta[] = [];
   const pushScalar = (parameter: string, value: unknown) => {
     if (
       value === null ||

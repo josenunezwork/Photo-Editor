@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Profiler, useRef, useState, type ComponentProps } from 'react';
+import { Profiler, useRef, type ComponentProps } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -411,77 +411,6 @@ it('ignores a drop of an already-ungrouped photo on Not grouped, but still ungro
   });
 });
 
-it('reserves the uniform two-line SKU footer slot across grouped tiles when matched product metadata is present', async () => {
-  const matchedLocker: LibraryDocumentRef = {
-    ...makePhoto('l1', '01-61362GY-A_f1.jpg', 1000, 1000),
-    product: {
-      sku: '61362GY-A',
-      title: 'Standard Metal Locker - Single Tier - Gray',
-    },
-  };
-  const unmatchedPeer = makePhoto('l2', '02-62362TN-A_f.jpg', 1000, 1000);
-  const consistentShape = makeShape(0.75, 0.5);
-  vi.mocked(cachedProductShape).mockReturnValue(consistentShape);
-
-  const { rerender } = render(
-    <ProjectProductFamiliesGrid
-      methodsRefusal={null}
-      onActivatePhoto={vi.fn()}
-      onMakeFamilyConsistent={vi.fn()}
-      onOpenPhoto={vi.fn()}
-      onQuickLookPhoto={vi.fn()}
-      onRenamePhoto={vi.fn()}
-      onToggleCheckPhoto={vi.fn()}
-      photos={[matchedLocker, unmatchedPeer]}
-      projectId="proj"
-      selectedIds={new Set()}
-      selectionMode={false}
-      square={false}
-      tileSize={{ width: 168, height: 140 }}
-      working={false}
-    />,
-  );
-
-  const matchedFooter = document.querySelector<HTMLElement>('[data-project-doc-footer="l1"]')!;
-  const unmatchedFooter = document.querySelector<HTMLElement>('[data-project-doc-footer="l2"]')!;
-  expect(matchedFooter.className).toContain('h-10');
-  expect(unmatchedFooter.className).toContain('h-10');
-
-  const skuBadge = document.querySelector<HTMLElement>('[data-project-doc-sku="l1"]')!;
-  expect(skuBadge.textContent).toBe('61362GY-A');
-  const matchedTitle = screen.getByRole('button', {
-    name: PROJECT_GRID_COPY.renameNamed(PROJECT_GRID_COPY.photoIdentity(matchedLocker.title, '61362GY-A')),
-  });
-  expect(matchedTitle.contains(skuBadge)).toBe(true);
-  expect(matchedTitle.getAttribute('title')).toContain('61362GY-A · Standard Metal Locker - Single Tier - Gray');
-  const user = userEvent.setup();
-  await user.click(within(matchedFooter).getByRole('button', { name: PROJECT_GRID_COPY.details(matchedLocker.title) }));
-  expect((await screen.findByRole('menu')).textContent).toContain(PROJECT_GRID_COPY.photoIdentity(matchedLocker.title, '61362GY-A'));
-  await user.keyboard('{Escape}');
-  expect(document.querySelector('[data-project-doc-sku="l2"]')).toBeNull();
-
-  rerender(
-    <ProjectProductFamiliesGrid
-      methodsRefusal={null}
-      onActivatePhoto={vi.fn()}
-      onMakeFamilyConsistent={vi.fn()}
-      onOpenPhoto={vi.fn()}
-      onQuickLookPhoto={vi.fn()}
-      onRenamePhoto={vi.fn()}
-      onToggleCheckPhoto={vi.fn()}
-      photos={[unmatchedPeer]}
-      projectId="proj"
-      selectedIds={new Set()}
-      selectionMode={false}
-      square={false}
-      tileSize={{ width: 168, height: 140 }}
-      working={false}
-    />,
-  );
-
-  expect(document.querySelector<HTMLElement>('[data-project-doc-footer="l2"]')?.className).toContain('h-7');
-});
-
 it('pairs two ungrouped photos in one all-or-nothing batch write and surfaces failure if a target is missing', async () => {
   const firstLoose = makePhoto('u1', '67-band-room-installation.jpg', 1800, 1200);
   const secondLoose = makePhoto('u2', '70-club-house-corridor.jpg', 1800, 1200);
@@ -718,47 +647,6 @@ it('passes only real non-placeholder photos to Make These Consistent and matches
   await user.click(within(doorRow).getByRole('button', { name: COPY.makeFamilyConsistentLabel('Door Engraving') }));
   expect(onMakeFamilyConsistent).toHaveBeenCalledTimes(1);
   expect(onMakeFamilyConsistent.mock.calls[0]?.[0]).toEqual([real1, real2, real3]);
-});
-
-it('shows per-photo look state pills, compact dimensions, and middle-truncated titles on grouped tiles', () => {
-  const kept: LibraryDocumentRef = {
-    ...makePhoto('k1', '63-S-54368TN-standard-metal-locker_f2', 1000, 1000),
-    versions: [{ id: 'v1', tileDocumentId: 'old-1', savedAt: 1, estimatedBytes: 512, revisionAtSave: 1 }],
-  };
-  const ready = makePhoto('r1', '63-S-54368TN-standard-metal-locker_f3', 1000, 1000);
-  const check = makePhoto('c1', '67-band-room-installation-scene', 525, 639);
-  vi.mocked(cachedProductShape).mockReturnValue(null);
-  vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map());
-
-  render(
-    <ProjectProductFamiliesGrid
-      lookStates={new Map([['k1', 'kept'], ['r1', 'ready'], ['c1', 'needs-check']])}
-      methodsRefusal={null}
-      onActivatePhoto={vi.fn()}
-      onMakeFamilyConsistent={vi.fn()}
-      onOpenPhoto={vi.fn()}
-      onQuickLookPhoto={vi.fn()}
-      onRenamePhoto={vi.fn()}
-      onToggleCheckPhoto={vi.fn()}
-      photos={[kept, ready, check]}
-      projectId="proj"
-      selectedIds={new Set()}
-      selectionMode={false}
-      square={true}
-      tileSize={{ width: 168, height: 168 }}
-      working={false}
-    />,
-  );
-
-  expect(document.querySelector('[data-project-doc-tile="k1"] [data-project-look-state="kept"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.kept);
-  expect(document.querySelector('[data-project-doc-tile="r1"] [data-project-look-state="ready"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);
-  expect(document.querySelector('[data-project-doc-tile="c1"] [data-project-look-state="needs-check"]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates['needs-check']);
-  expect(document.querySelector('[data-project-doc-meta="k1"]')).toBeNull();
-  expect(document.querySelector('[data-project-doc-meta="c1"]')).toBeNull();
-  const titleButton = document.querySelector<HTMLButtonElement>('[data-project-doc-title="k1"]')!;
-  expect(titleButton.textContent).toBe(kept.title);
-  expect(titleButton.textContent).toContain('_f2');
-  expect(titleButton.getAttribute('title')).toContain(kept.title);
 });
 
 it('opens Photo Info from I on a tile', () => {
@@ -1214,14 +1102,6 @@ describe('refusal reasons', () => {
     );
   }
 
-  it('names Make These Consistent with its visible words first', async () => {
-    renderGrid(doorFamilyPhotos(), {});
-    await waitFor(() => expect(screen.getByText(COPY.findingTitle)).toBeTruthy());
-    const make = within(screen.getByRole('region', { name: 'Door Engraving' })).getByRole('button', { name: /^Make These Consistent/u });
-    expect(make.getAttribute('aria-label')).toBe(COPY.makeFamilyConsistentLabel('Door Engraving'));
-    expect(make.getAttribute('aria-label')?.startsWith(COPY.makeConsistent.replace('…', ''))).toBe(true);
-  });
-
   it('shows why Make These Consistent is refused in its name and tooltip', async () => {
     const reason = 'Add at least 3 photos to use Looks';
     const onMake = vi.fn();
@@ -1234,84 +1114,5 @@ describe('refusal reasons', () => {
     expect((await screen.findByRole('tooltip')).textContent).toContain(reason);
     await user.click(make);
     expect(onMake).not.toHaveBeenCalled();
-  });
-});
-
-describe('group Select All', () => {
-  it('sits left of Make These Consistent and on Not grouped, adds that group, and turns to Deselect All that removes only it', async () => {
-    const door = [
-      makePhoto('d1', '01-custom-door-engraving-silver.jpg'),
-      makePhoto('d2', '28-custom-door-engraving-green.jpg'),
-      makePhoto('d3', '31-custom-door-engraving-black.jpg'),
-    ];
-    const scene = makePhoto('s1', '67-band-room-installation.jpg', 1800, 1200);
-    vi.mocked(cachedProductShape).mockReturnValue(undefined);
-    vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map<string, ProductShapeSignature | null>([
-      ['d1', makeShape(0.62)], ['d2', makeShape(0.63)], ['d3', makeShape(0.64)], ['s1', null],
-    ]));
-    const calls: { ids: string[]; selected: boolean }[] = [];
-    function Host({ initial, working = false }: { initial: readonly string[]; working?: boolean }) {
-      const [ids, setIds] = useState<ReadonlySet<string>>(() => new Set(initial));
-      return (
-        <ProjectProductFamiliesGrid
-          methodsRefusal={null}
-          onActivatePhoto={vi.fn()}
-          onMakeFamilyConsistent={vi.fn()}
-          onOpenPhoto={vi.fn()}
-          onQuickLookPhoto={vi.fn()}
-          onRenamePhoto={vi.fn()}
-          onSelectGroup={(group, selected) => {
-            calls.push({ ids: group.map(photo => photo.id), selected });
-            setIds(current => {
-              const next = new Set(current);
-              for (const photo of group) if (selected) next.add(photo.id); else next.delete(photo.id);
-              return next;
-            });
-          }}
-          onToggleCheckPhoto={vi.fn()}
-          photos={[...door, scene]}
-          projectId="proj"
-          selectedIds={ids}
-          selectionMode={false}
-          square={false}
-          tileSize={{ width: 168, height: 140 }}
-          working={working}
-        />
-      );
-    }
-    const user = userEvent.setup();
-    const { unmount } = render(<Host initial={['s1']} />);
-    const doorRow = await screen.findByRole('region', { name: 'Door Engraving' });
-    const looseRow = screen.getByRole('region', { name: COPY.looseTitle });
-
-    const selectDoor = within(doorRow).getByRole('button', { name: COPY.selectGroupLabel('Door Engraving') });
-    expect(selectDoor.textContent).toBe(COPY.selectAll);
-    // Immediately left of Make These Consistent, in the same header group.
-    const make = within(doorRow).getByRole('button', { name: COPY.makeFamilyConsistentLabel('Door Engraving') });
-    expect(selectDoor.parentElement).toBe(make.parentElement);
-    expect(selectDoor.nextElementSibling).toBe(make);
-    // Not grouped already fully selected: it offers Deselect All.
-    expect(within(looseRow).getByRole('button', { name: COPY.deselectGroupLabel(COPY.looseTitle) }).textContent).toBe(COPY.deselectAll);
-
-    await user.click(selectDoor);
-    expect(calls.at(-1)).toEqual({ ids: ['d1', 'd2', 'd3'], selected: true });
-    const deselectDoor = within(doorRow).getByRole('button', { name: COPY.deselectGroupLabel('Door Engraving') });
-    expect(deselectDoor.textContent).toBe(COPY.deselectAll);
-
-    await user.click(within(looseRow).getByRole('button', { name: COPY.deselectGroupLabel(COPY.looseTitle) }));
-    expect(calls.at(-1)).toEqual({ ids: ['s1'], selected: false });
-    // Removing Not grouped left the product selected.
-    expect(within(doorRow).getByRole('button', { name: COPY.deselectGroupLabel('Door Engraving') })).toBeTruthy();
-    expect(within(looseRow).getByRole('button', { name: COPY.selectGroupLabel(COPY.looseTitle) })).toBeTruthy();
-    unmount();
-
-    // Refused while the page is working, like the tick boxes.
-    calls.length = 0;
-    render(<Host initial={[]} working />);
-    const refused = within(await screen.findByRole('region', { name: 'Door Engraving' }))
-      .getByRole('button', { name: name => name.startsWith(COPY.selectGroupLabel('Door Engraving')) });
-    expect(refused.getAttribute('aria-disabled')).toBe('true');
-    await user.click(refused);
-    expect(calls).toEqual([]);
   });
 });

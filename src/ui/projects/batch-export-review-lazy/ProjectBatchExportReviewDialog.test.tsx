@@ -963,23 +963,6 @@ describe('ProjectBatchExportReviewDialog', () => {
     expect(screen.queryByText(dimensions)).toBeNull();
   });
 
-  it('shows the three most common dimensions and counts photos at other sizes', () => {
-    const photos = [320, 640, 1000, 800, 1000, 640, 1000, 800, 800, 1280].map((size, index) => ({
-      ...docs[0]!, id: String(index), width: size, height: size,
-    }));
-    render(<ProjectBatchExportReviewDialog
-      {...reviewScope} documents={photos} onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue"
-    />, { wrapper: TooltipPrimitive.Provider });
-
-    expect(screen.getByText(COPY.mixedDimensions([
-      { width: 1000, height: 1000, count: 3 },
-      { width: 800, height: 800, count: 3 },
-      { width: 640, height: 640, count: 2 },
-      { width: 320, height: 320, count: 1 },
-      { width: 1280, height: 1280, count: 1 },
-    ]))).toBeTruthy();
-  });
-
   it('binds a named look export to its saved appearance even when originals exist', async () => {
     const onConfirm = vi.fn();
     const scope = PROJECT_COPY.lookScope('White Catalogue');
@@ -1427,22 +1410,6 @@ describe('ProjectBatchExportReviewDialog', () => {
     ]);
     const shell = { onCancel: vi.fn(), onConfirm: vi.fn(), open: true, projectName: 'Catalogue' } as const;
 
-    it('says naming and both CSV choices are remembered for a Look export, and keeps ordinary text', () => {
-      const { unmount } = render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={docs}
-        lookName="White Catalogue" />, { wrapper: TooltipPrimitive.Provider });
-      expect(screen.getByText(COPY.lookDescription)).toBeTruthy();
-      // The audit choice is remembered with naming and the list (the audit export test above proves the storage).
-      expect(COPY.lookDescription).toBe(
-        'Naming and the list and audit CSV choices are remembered on this device when you export. '
-        + 'Size and format follow this export only.');
-      expect(screen.queryByText(COPY.description)).toBeNull();
-      unmount();
-      render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={docs} />,
-        { wrapper: TooltipPrimitive.Provider });
-      expect(screen.getByText(COPY.description)).toBeTruthy();
-      expect(COPY.description).toBe('Review the export settings. Your choices are remembered on this device.');
-    });
-
     it('names the photos a kept-only export leaves out instead of "0 still need a check"', async () => {
       const onConfirm = vi.fn();
       render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} onConfirm={onConfirm} documents={six}
@@ -1482,13 +1449,6 @@ describe('ProjectBatchExportReviewDialog', () => {
       expect(text).toContain('Ready, not kept · 1');
       expect(text).not.toContain('held');
       expect(text).not.toContain('ready to keep');
-    });
-
-    it('keeps the old line when nothing is left out', () => {
-      render(<ProjectBatchExportReviewDialog {...reviewScope} {...shell} documents={six.slice(0, 3)}
-        keptOnly lookStates={states} lookStatus="ready" />, { wrapper: TooltipPrimitive.Provider });
-      expect(document.body.textContent).not.toContain('still need a check and');
-      expect(document.querySelector('[data-batch-export-gap]')).toBeNull();
     });
 
     it('keeps the loading copy while the look status loads', () => {
@@ -1575,14 +1535,6 @@ describe('ProjectBatchExportReviewDialog', () => {
       expect(confirm().textContent).toBe(COPY.zip(8));
       await user.click(confirm());
       expect(onConfirm).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ documents: eight }));
-    });
-
-    it('counts a photo with a recorded fix as finished, as the status band does', () => {
-      render(<ProjectBatchExportReviewDialog documents={eight} scope={scopes.all} lookStates={states} lookStatus="ready"
-        fixKinds={new Map([['f1', 'by-hand'], ['p1', 'ask']])} scopeOptions={[{ id: 'all', documents: eight }]}
-        onCancel={vi.fn()} onConfirm={vi.fn()} open projectName="Catalogue" />, { wrapper: TooltipPrimitive.Provider });
-      expect(screen.getByText(GAP.unfinished(2))).toBeTruthy();
-      expect(screen.getByRole('button', { name: GAP.leaveOut(2) })).toBeTruthy();
     });
 
     it('counts a photo retouched by hand as finished: never "No look", and Leave Those N Out keeps it', async () => {

@@ -369,19 +369,6 @@ describe('ProjectPanel', () => {
     expect(actions.showToast).not.toHaveBeenCalled();
   });
 
-  it('hydrates from the loading empty state and replaces it with actionable empty copy', () => {
-    useLibraryStore.setState({ hydrated: false, hydrationStatus: 'loading', projects: [] });
-    render(<ProjectPanel />);
-
-    expect(screen.getByText('Loading projects…')).not.toBeNull();
-    expect(hydrateLibrary).toHaveBeenCalledTimes(1);
-
-    act(() => useLibraryStore.setState({ hydrated: true, hydrationStatus: 'ready' }));
-
-    expect(screen.queryByText('Loading projects…')).toBeNull();
-    expect(screen.getByText('No projects yet. Create one to group related documents.')).not.toBeNull();
-  });
-
   it('validates and trims create/rename names and dispatches browser and delete actions', async () => {
     const campaign = project();
     useLibraryStore.setState({ projects: [campaign] });

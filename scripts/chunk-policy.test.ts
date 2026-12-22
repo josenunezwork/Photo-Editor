@@ -44,7 +44,11 @@ import {
   projectMethodOnDemandChunkRoot,
   wholeLayerFiltersOnDemandChunkRoot,
   workerOutputFileName,
+  EDITOR_BOOT_COLOCATION_SOURCE_PATHS,
+  PROJECT_METHOD_ON_DEMAND_CHUNK_NAMES,
 } from './chunk-policy';
+import { emittedChunkFileName, manualChunkForPinnedSource } from '../vite.config';
+import { buildPrecacheManifest } from './sw-build';
 
 describe('isAgentRunOnDemandChunkName', () => {
   it('admits only reviewed exact chunk names', () => {
@@ -731,4 +735,118 @@ describe('editor first-use codec routing', () => {
       'content-aware-scale', 'image-codecs', 'native-selection', 'photo-action-preview', 'canvas-extension', 'export-dialog', 'wand-select-host', 'photoshop', 'photoshop-vendor', 'gpu-paint', 'automation-panel', 'clear-history', 'project-photo-conflict', 'desktop-host', 'automation-jobs-dialog',
     ]);
   });
+});
+
+describe('chunk-policy.methodEngine', () => {
+// w-methodchunk (2026-12-11): the Method engine the image task reads statically left project-method-contracts for its
+// own on-demand chunk, project-method-engine. w-bundlereds2 had moved it into contracts to clear the image task's
+// closure ceiling, which took contracts' own size from about 110 kB to 193 kB (warn line 150 kB). The engine is still
+// read statically by the image task and the Project Methods jobs layer, so its bytes stay in their closures; only the
+// contracts chunk's own size drops. These checks keep the new name in the project-method family and out of boot.
+
+
+
+const METHOD_ENGINE_SOURCES: readonly string[] = [
+  'src/lib/automation/generalImage/catalogueSetSummary.ts',
+  'src/lib/automation/generalImage/methodBrandMarks.ts',
+  'src/lib/automation/generalImage/methodEscalation.ts',
+  'src/lib/automation/generalImage/methodInvocation.ts',
+  'src/lib/automation/generalImage/methodLibrary.ts',
+  'src/lib/automation/generalImage/methodLibrarySidecar.ts',
+  'src/lib/automation/generalImage/methodLocalRunner.ts',
+  'src/lib/automation/generalImage/methodLocalSubject.ts',
+  'src/lib/automation/generalImage/methodModelCopy.ts',
+  'src/lib/automation/generalImage/methodQualification.ts',
+  'src/lib/automation/generalImage/methodSampleProof.ts',
+  'src/lib/automation/generalImage/methodUnavailable.ts',
+  'src/lib/marketplace/brandMarks.ts',
+  'src/lib/marketplace/cornerGraphic.ts',
+  'src/lib/marketplace/outlineSpecks.ts',
+];
+
+const MODES = ['standalone', 'hosted', 'agentic'] as const;
+
+describe('project-method-engine chunk', () => {
+  it('is a reserved project-method chunk name routed to project-method-lazy/', () => {
+    expect(PROJECT_METHOD_ON_DEMAND_CHUNK_NAMES).toContain('project-method-engine');
+    expect(projectMethodOnDemandChunkRoot('project-method-engine')).toBe('project-method-lazy');
+    expect(isAgentRunOnDemandChunkName('project-method-engine')).toBe(false);
+    expect(emittedChunkFileName('project-method-engine')).toBe('project-method-lazy/[name]-[hash].js');
+    // Exact names only: a lookalike never joins the family.
+    expect(projectMethodOnDemandChunkRoot('project-method-engine-extra')).toBeNull();
+  });
+
+  it('pins every Method engine module to it in every build mode', () => {
+    for (const mode of MODES) {
+      for (const path of METHOD_ENGINE_SOURCES) {
+        expect(manualChunkForPinnedSource(`/repo/${path}`, mode), `${path} in ${mode}`).toBe('project-method-engine');
+      }
+    }
+  });
+
+  it('leaves the contract modules in project-method-contracts', () => {
+    for (const mode of ['standalone', 'hosted'] as const) {
+      for (const file of ['methodProtocol', 'methodRecipeProtocol', 'methodLearning', 'protocol']) {
+        expect(manualChunkForPinnedSource(`/repo/src/lib/automation/generalImage/${file}.ts`, mode), `${file} in ${mode}`)
+          .toBe('project-method-contracts');
+      }
+    }
+  });
+
+  it('keeps the engine out of boot and the install precache', () => {
+    const boot = new Set<string>(EDITOR_BOOT_COLOCATION_SOURCE_PATHS);
+    for (const path of METHOD_ENGINE_SOURCES) expect(boot.has(path), path).toBe(false);
+    const manifest = buildPrecacheManifest(['assets/app-abc.js', 'project-method-lazy/project-method-engine-abc123.js']);
+    expect(manifest).toContain('assets/app-abc.js');
+    expect(manifest).not.toContain('project-method-engine');
+  });
+});
+});
+
+describe('chunk-policy.precacheTrim', () => {
+// w-precachetrim (2026-12-11): the install precache was 2500.59 kB gzip against the ADR 0162 2500 kB ceiling once
+// gzip became pako level 6 on every Node. Decided: evict, keep the ceiling. Each module below sat in an unpinned
+// `assets/` chunk whose ONLY importer in the built manifest was one first-use chunk, so it was install-precached but
+// unusable offline without that first-use chunk. Each is now pinned into the first-use chunk that reads it.
+
+
+
+/** Moved module -> the only first-use chunk that read its old `assets/` chunk on main (manifest importers, 4a60fc8e8d). */
+const PRECACHE_TRIM_PINS: Readonly<Record<string, string>> = Object.freeze({
+  // assets/useCatalogueCheckDraft-*.js (3.27 kB gz), imported only by project-methods.
+  'src/ui/projects/catalogue-flow/useCatalogueCheckDraft.ts': 'project-methods',
+  'src/lib/automation/project/context/contextForgetStore.ts': 'project-methods',
+  'src/lib/automation/project/context/contextPreselect.ts': 'project-methods',
+  'src/lib/automation/project/context/contextPreselectSetting.ts': 'project-methods',
+  'src/lib/automation/project/context/shadowNoteScore.ts': 'project-methods',
+  // assets/folderConflictWriter-*.js (1.96 kB gz), imported only by batch-export-review.
+  'src/lib/export/folderConflictWriter.ts': 'batch-export-review',
+  'src/lib/library/batchExportNameTemplate.ts': 'batch-export-review',
+  // assets/selectionRefinementPreview-*.js (1.47 kB gz), imported only by selection-refinement.
+  'src/engine/gl/selectionRefinementPreview.ts': 'selection-refinement',
+  // assets/creativeStudioCopy-*.js (0.39 kB gz), imported only by creative-studio-root.
+  'src/ui/creativeStudio/creativeStudioCopy.ts': 'creative-studio-root',
+});
+
+describe('w-precachetrim placements', () => {
+  it('pins each moved module into the first-use chunk that reads it, outside the install precache', () => {
+    let classified = 0;
+    for (const [path, chunk] of Object.entries(PRECACHE_TRIM_PINS)) {
+      for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+        expect(manualChunkForPinnedSource(`/repo/${path}`, mode), `${path} in ${mode}`).toBe(chunk);
+      }
+      const emitted = emittedChunkFileName(chunk).replace('[name]-[hash]', `${chunk}-AbCd1234`);
+      expect(emitted.startsWith('assets/'), `${chunk} emits to ${emitted}`).toBe(false);
+      // The pure manifest builder the build's standalonePrecachePaths calls: the chunk must be filtered out.
+      const manifest = JSON.parse(buildPrecacheManifest([emitted])) as unknown;
+      classified += 1;
+      expect(JSON.stringify(manifest), `${emitted} must not be install-precached`).not.toContain(emitted);
+    }
+    expect(classified).toBe(Object.keys(PRECACHE_TRIM_PINS).length);
+  });
+
+  it('control: an unpinned `assets/` chunk is still install-precached by the same builder', () => {
+    expect(buildPrecacheManifest(['assets/control-AbCd1234.js'])).toContain('assets/control-AbCd1234.js');
+  });
+});
 });

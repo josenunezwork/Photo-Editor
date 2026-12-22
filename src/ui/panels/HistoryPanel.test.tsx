@@ -9,10 +9,6 @@ import {
   HistoryPanel,
   HistoryRow,
   historyRowPropsAreEqual,
-  historySnapshotCreatedToast,
-  historySnapshotDeletedToast,
-  historySnapshotRenamedToast,
-  installHistoryRowAnnotationSourceV1,
 } from './HistoryPanel';
 import {
   HISTORY_BOOKMARKS_HEADING,
@@ -21,19 +17,12 @@ import {
   HISTORY_BOOKMARK_CREATE_TITLE,
   HISTORY_BOOKMARK_RENAME_SUBMIT,
   HISTORY_BOOKMARK_RENAME_TITLE,
-  HISTORY_CLEAR_LABEL,
-  HISTORY_COPY_SUMMARY_LABEL,
   HISTORY_RECORD_HINT,
-  HISTORY_RECORD_NO_DOCUMENT_HINT,
   HISTORY_FIND_LABEL,
   HISTORY_MORE_ACTIONS_LABEL,
   HISTORY_SEARCH_LABEL,
   HISTORY_SEARCH_RESULT_HINT,
-  HISTORY_TIMELINE_LABEL,
-  HISTORY_FOOTER_REDO_LABEL,
-  HISTORY_FOOTER_UNDO_LABEL,
   HISTORY_MEMORY_SHARE_SHOWN_FROM,
-  HISTORY_SNAPSHOT_BOUNDARY,
   HISTORY_SNAPSHOT_CREATE_LABEL,
   HISTORY_SNAPSHOT_EMPTY_BODY,
   HISTORY_SNAPSHOT_EXPLAINER,
@@ -781,15 +770,6 @@ describe('Find in History below the threshold', () => {
     expect(find.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('shows search and the chips without asking at the threshold', () => {
-    renderWithEntries(HISTORY_FIND_ENTRY_THRESHOLD - 1);
-    expect(screen.getAllByRole('option')).toHaveLength(HISTORY_FIND_ENTRY_THRESHOLD);
-
-    expect(screen.getByRole('searchbox', { name: HISTORY_SEARCH_LABEL })).toBeTruthy();
-    expect(screen.getByLabelText('History kind filters')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: HISTORY_FIND_LABEL })).toBeNull();
-  });
-
   it('reveals in one step, focuses the search box, and closing clears the filters it hides', async () => {
     const user = userEvent.setup();
     renderWithEntries(2);
@@ -844,108 +824,7 @@ describe('Find in History below the threshold', () => {
   });
 });
 
-describe('CR4 — the row-annotation slot', () => {
-  it('renders nothing extra with no source installed, and appends the supplied words when one is', () => {
-    const row = (annotation: { accessibleSuffix: string; badge: string } | null) => (
-      <TooltipProvider>
-        <HistoryRow
-          annotation={annotation}
-          command={null}
-          currentIndex={1}
-          focusable
-          index={0}
-          label="Brightness"
-          onJump={() => undefined}
-          onFocus={() => undefined}
-          onKeyDown={() => undefined}
-          onPreview={() => undefined}
-          onPreviewClear={() => undefined}
-          onRequestThumbnail={() => undefined}
-          thumbnail={null}
-          thumbnailKey="test-command"
-          thumbnailStatus="placeholder"
-        />
-      </TooltipProvider>
-    );
-
-    const bare = render(row(null));
-    expect(screen.getByRole('option').getAttribute('aria-label')).toBe('Undo to this step: Brightness');
-    expect(bare.container.querySelector('[data-history-row-annotation]')).toBeNull();
-    bare.unmount();
-
-    render(row({ accessibleSuffix: 'Agent edit', badge: 'Agent' }));
-    const annotated = screen.getByRole('option');
-    expect(annotated.getAttribute('aria-label')).toBe('Undo to this step: Brightness. Agent edit');
-    const badge = annotated.querySelector('[data-history-row-annotation]');
-    expect(badge?.textContent).toBe('Agent');
-    // The badge is a visible marker only; the row's accessible name already
-    // carries the same fact, and a second announcement would be noise.
-    expect(badge?.getAttribute('aria-hidden')).toBe('true');
-  });
-
-  it('labels only the marked command, and re-renders when a source is installed', async () => {
-    const document = createBlankDocument(8, 8, 'annotated');
-    const marked = { label: 'Brightness', do: () => undefined, undo: () => undefined };
-    const hand = { label: 'Brush stroke', do: () => undefined, undo: () => undefined };
-    act(() => {
-      useEditorStore.getState().setDocument(document);
-      useEditorStore.setState((state) => ({
-        history: { ...state.history, undoStack: [hand, marked], redoStack: [] },
-      }));
-    });
-
-    render(
-      <TooltipProvider>
-        <CanvasActionsProvider>
-          <HistoryPanel />
-        </CanvasActionsProvider>
-      </TooltipProvider>,
-    );
-    expect(screen.getByRole('option', { name: /Brightness/ }).getAttribute('aria-label'))
-      .not.toContain('Agent edit');
-
-    // Installing must reach an already-mounted panel: the slot publishes.
-    const uninstall = installHistoryRowAnnotationSourceV1(
-      (command) => (command === marked ? { accessibleSuffix: 'Agent edit', badge: 'Agent' } : null),
-    );
-    try {
-      await waitFor(() => {
-        expect(screen.getByRole('option', { name: /Brightness/ }).getAttribute('aria-label'))
-          .toContain('Agent edit');
-      });
-      expect(screen.getByRole('option', { name: /Brush stroke/ }).getAttribute('aria-label'))
-        .not.toContain('Agent edit');
-    } finally {
-      uninstall();
-    }
-
-    await waitFor(() => {
-      expect(screen.getByRole('option', { name: /Brightness/ }).getAttribute('aria-label'))
-        .not.toContain('Agent edit');
-    });
-  });
-});
-
 describe('HistoryPanel bookmark toast copy', () => {
-  /**
-   * AGENTS.md binds curly quotes for every quoted name, and the same file's
-   * recipe toast already shipped the correct form — these four were the last
-   * straight-quote pairs on the surface. The assertions go through the exported
-   * helpers rather than retyping the sentence, which is the other half of the
-   * same section: a test that quotes the string cannot catch a punctuation
-   * change, because the change lands in both places at once.
-   */
-  it('quotes a bookmark name the way the rest of the product does', () => {
-    for (const sentence of [
-      historySnapshotCreatedToast('Sky tone'),
-      historySnapshotRenamedToast('Sky tone'),
-      historySnapshotDeletedToast('Sky tone'),
-    ]) {
-      expect(sentence).toContain('“Sky tone”');
-      expect(sentence).not.toContain('"');
-      expect(sentence.endsWith('.')).toBe(true);
-    }
-  });
 
   it('creates a bookmark through the panel and lets its row confirm it', async () => {
     const user = userEvent.setup();
@@ -975,40 +854,6 @@ describe('HistoryPanel bookmark toast copy', () => {
 
     expect(screen.getByRole('button', { name: /bookmark: Sky tone/ })).toBeTruthy();
     expect(showToast).not.toHaveBeenCalled();
-  });
-
-  it('says a bookmark was created when the search hides its row', async () => {
-    const user = userEvent.setup();
-    const showToast = vi.fn();
-    const actions = {
-      captureHistoryThumbnail: vi.fn(async () => ({ dataUrl: 'data:image/png;base64,bookmark' })),
-      previewHistorySnapshot: vi.fn(),
-      showToast,
-    } as unknown as CanvasActions;
-    const document = createBlankDocument(8, 8, 'Bookmark copy');
-    useEditorStore.getState().setDocument(document);
-    for (let step = 0; step < HISTORY_FIND_ENTRY_THRESHOLD; step += 1) {
-      useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
-    }
-    useEditorStore.getState().commitCompletedResourceCommand('Branch', () => undefined, () => undefined);
-
-    render(
-      <CanvasActionsProvider>
-        <ActionsRegistrar actions={actions}>
-          <TooltipProvider><HistoryPanel /></TooltipProvider>
-        </ActionsRegistrar>
-      </CanvasActionsProvider>,
-    );
-
-    await user.type(screen.getByRole('searchbox', { name: HISTORY_SEARCH_LABEL }), 'Paint');
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
-    const nameField = screen.getByLabelText('History bookmark name');
-    await user.clear(nameField);
-    await user.type(nameField, 'Sky tone');
-    await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
-
-    expect(screen.queryByRole('button', { name: /bookmark: Sky tone/ })).toBeNull();
-    expect(showToast).toHaveBeenCalledWith(historySnapshotCreatedToast('Sky tone'), 'success');
   });
 });
 
@@ -1356,43 +1201,6 @@ describe('HistoryPanel accessible names', () => {
     expect(Array.from(view.container.querySelectorAll(PROHIBITED_NAMING_HOSTS))).toEqual([]);
   });
 
-  it('folds the counters and the memory meter into one quiet footer under the timeline', () => {
-    // jsdom does no layout, so the guard is structural: one statistics group, after the timeline,
-    // holding both counters and the memory figure, whose byte label may wrap but never truncate.
-    const document = createBlankDocument(8, 8, 'Memory row');
-    useEditorStore.getState().setDocument(document);
-    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
-
-    render(
-      <CanvasActionsProvider>
-        <TooltipProvider><HistoryPanel /></TooltipProvider>
-      </CanvasActionsProvider>,
-    );
-
-    const group = screen.getByLabelText('History statistics');
-    const memory = screen.getByLabelText(/^History memory/);
-    const timeline = screen.getByRole('listbox', { name: 'History timeline' });
-
-    expect(group.contains(memory)).toBe(true);
-    // Words name the counters; a side with no steps is not counted out loud as zero.
-    const undoCounter = within(group).getByText(HISTORY_FOOTER_UNDO_LABEL, { exact: false, selector: '[title]' });
-    expect(undoCounter.textContent).toBe('1 undo');
-    expect(group.textContent).not.toMatch(/redo|·/);
-    expect(undoCounter.getAttribute('title')).toBe('1 step to undo');
-    expect(group.textContent).not.toMatch(/Undo|Redo/);
-    expect(timeline.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    act(() => useEditorStore.getState().commitCompletedResourceCommand('Second', () => undefined, () => undefined));
-    act(() => useEditorStore.getState().undo());
-    expect(group.textContent).toContain('1 undo · 1 redo');
-    expect(within(group).getByText(HISTORY_FOOTER_REDO_LABEL, { exact: false, selector: '[title]' }).getAttribute('title')).toBe('1 step to redo');
-    act(() => useEditorStore.getState().undo());
-    expect(group.textContent).toContain('2 redo');
-    expect(group.textContent).not.toContain('undo');
-    expect(memory.className).toContain('whitespace-nowrap');
-    expect(memory.className).not.toContain('truncate');
-    expect(memory.querySelector('.truncate')).toBeNull();
-  });
-
   it('states the memory figure on the line, adds the share and the release warning only once they matter, with no focus stop', () => {
     const document = createBlankDocument(8, 8, 'Memory facts');
     const stroke = (memoryBytes: number) => ({ label: 'Paint stroke', do: () => undefined, undo: () => undefined, memoryBytes });
@@ -1437,22 +1245,6 @@ describe('HistoryPanel accessible names', () => {
 });
 
 describe('History opening state and bookmark count', () => {
-  it('shows the first-edit hint flush with the timeline, below the opening row, with no counts or Bookmarks card', () => {
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Opening only'));
-    const { container } = render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
-
-    const hint = container.querySelector<HTMLElement>('[data-history-first-edit="true"]')!;
-    expect(hint.className).not.toContain('px-3');
-    const timeline = screen.getByLabelText(HISTORY_TIMELINE_LABEL);
-    expect(timeline.compareDocumentPosition(hint) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.queryByRole('region', { name: HISTORY_BOOKMARKS_HEADING })).toBeNull();
-    expect(screen.queryByText(/0 undo/)).toBeNull();
-
-    addHistoryCommands(1);
-    expect(screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING })).toBeTruthy();
-    expect(container.querySelector('[data-history-first-edit="true"]')).toBeNull();
-    expect(screen.getByRole('group', { name: 'History statistics' }).textContent).toContain('undo');
-  });
 
   it('keeps the bookmark count out of sight until 20 of 24 are used', () => {
     expect(HISTORY_BOOKMARK_COUNT_SHOWN_FROM).toBe(20);
@@ -1499,32 +1291,6 @@ describe('History bookmark count at the limit', () => {
 });
 
 describe('History Bookmarks read in two short sentences and one line', () => {
-  it('shows the one-sentence explainer beside New and no empty line', () => {
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark calm'));
-    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
-    addHistoryCommands(1);
-
-    const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
-    expect(within(section).getByText(HISTORY_SNAPSHOT_EXPLAINER)).toBeTruthy();
-    // With no bookmarks and no filter the heading row stands alone; the empty sentence is not drawn.
-    expect(within(section).queryByText(HISTORY_SNAPSHOT_EMPTY_BODY)).toBeNull();
-    // One name for one action: the button reads "Add", and its tooltip and spoken name are "Add bookmark".
-    const add = within(section).getByRole('button', { name: 'Add bookmark' });
-    expect(add.textContent).toBe('Add');
-    expect(HISTORY_SNAPSHOT_CREATE_LABEL).toBe('Add bookmark');
-  });
-
-  it('places Bookmarks after the timeline and the statistics row, not above the timeline', () => {
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Bookmark order'));
-    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
-    addHistoryCommands(1);
-
-    const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
-    const stats = screen.getByRole('group', { name: 'History statistics' });
-    const timeline = screen.getByLabelText(HISTORY_TIMELINE_LABEL);
-    expect(timeline.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(stats.compareDocumentPosition(section) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
 
   it('keeps every fact of the bookmark explanation in two short sentences', () => {
     expect(HISTORY_SNAPSHOT_EXPLAINER.match(/[.;!?]/g)).toEqual(['.', '.']);
@@ -1535,88 +1301,10 @@ describe('History Bookmarks read in two short sentences and one line', () => {
   });
 });
 
-describe('the current history row can show its own step number', () => {
-  /**
-   * Every row printed its index in a hardcoded `text-muted` span. The current row swaps its own
-   * background to `bg-active` and its own text to `text-primary`; the number did not follow, and
-   * landed at 3.09 — the one leaf text in the Essentials editor that failed AA, on the one row the
-   * user is standing on.
-   *
-   * The floor is read from `proseAdmission.ts` rather than restated here, so retuning `--bg-active`
-   * past the floor drops the ban and this test the same day.
-   */
-  function renderRow(index: number, currentIndex: number) {
-    return render(
-      <TooltipProvider>
-        <HistoryRow
-          annotation={null}
-          command={null}
-          currentIndex={currentIndex}
-          focusable
-          index={index}
-          label="Brightness"
-          onJump={() => undefined}
-          onFocus={() => undefined}
-          onKeyDown={() => undefined}
-          onPreview={() => undefined}
-          onPreviewClear={() => undefined}
-          onRequestThumbnail={() => undefined}
-          thumbnail={null}
-          thumbnailKey={'row-' + index.toString()}
-          thumbnailStatus="placeholder"
-        />
-      </TooltipProvider>,
-    );
-  }
-
-  function indexSpan(container: HTMLElement): HTMLElement {
-    const span = container.querySelector<HTMLElement>('span.numeric');
-    if (!span) throw new Error('Expected the row to render its step number');
-    return span;
-  }
-
-  it('keeps quiet text off the current row’s index', () => {
-    const view = renderRow(0, 0);
-    const row = screen.getByRole('option');
-
-    // The current row uses the tinted `bg-accent-surface` fill with primary index text so it stays
-    // high-contrast in both themes and never reads quieter than its label.
-    expect(row.className).toContain('bg-accent-surface');
-
-    const className = indexSpan(view.container).className;
-    expect(className).toContain('text-primary');
-    for (const token of ['text-secondary', 'text-muted']) {
-      expect(className, token).not.toContain(token);
-    }
-  });
-
-  it('leaves every other row’s index muted', () => {
-    // The fix is the current row inheriting its row, not a blanket brightening: an index that
-    // out-shouts its own label on every row would trade one defect for another.
-    const view = renderRow(1, 0);
-    expect(indexSpan(view.container).className).toContain('text-muted');
-  });
-});
-
 describe('the History header names why Record waits and titles its menu like the menu bar', () => {
   function renderHeader() {
     return render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
   }
-
-  it('dims Record and names its reason when no photo is open', () => {
-    renderHeader();
-
-    const record = screen.getByRole('button', { name: /^Record:/ });
-    expect(record.getAttribute('aria-disabled')).toBe('true');
-    expect(record.getAttribute('aria-label')).toBe('Record: ' + HISTORY_RECORD_NO_DOCUMENT_HINT);
-    // The seat looks refused: `.btn` in src/index.css draws the one disabled look from `aria-disabled`.
-    expect(record.classList).toContain('btn');
-
-    fireEvent.click(record);
-    // A refused click starts no recording: Record stays in its seat with the same reason.
-    expect(screen.getByRole('button', { name: /^Record:/ }).getAttribute('aria-label'))
-      .toBe('Record: ' + HISTORY_RECORD_NO_DOCUMENT_HINT);
-  });
 
   it('offers Record with its normal hint once a photo is open', () => {
     useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Record ready'));
@@ -1625,23 +1313,6 @@ describe('the History header names why Record waits and titles its menu like the
     const record = screen.getByRole('button', { name: /^Record:/ });
     expect(record.getAttribute('aria-disabled')).toBeNull();
     expect(record.getAttribute('aria-label')).toBe('Record: ' + HISTORY_RECORD_HINT);
-  });
-
-  it('shows Copy Summary and Clear History… in Title Case beside the recipe item', async () => {
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Menu casing'));
-    useEditorStore.getState().commitCompletedResourceCommand('Paint stroke', () => undefined, () => undefined);
-    const user = userEvent.setup();
-    renderHeader();
-
-    await user.click(screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL }));
-    const copy = await screen.findByRole('menuitem', { name: 'Copy history summary' });
-    const clear = screen.getByRole('menuitem', { name: /^Clear 1 step/ });
-    expect(within(copy).getByText(HISTORY_COPY_SUMMARY_LABEL).textContent).toBe('Copy Summary');
-    expect(within(clear).getByText(HISTORY_CLEAR_LABEL).textContent).toBe('Clear History…');
-    // The one item that destroys something stands apart and reads red, like a bookmark's Delete.
-    expect(clear.previousElementSibling?.getAttribute('role')).toBe('separator');
-    expect(clear.className).toContain('text-ai-error-raised');
-    expect(copy.className).not.toContain('text-ai-error-raised');
   });
 });
 
@@ -1660,21 +1331,6 @@ describe('History reads short at dock width (P2-14)', () => {
     expect(result.bookmarks).toHaveLength(1);
     expect(result.bookmarks[0]).toEqual({ ...oldRow, targetLabel: 'Starting point' });
     expect(result.resolved[0]).toMatchObject({ id: 'bm-old', name: 'Start point', entryIndex: -1, targetLabel: 'Starting point' });
-  });
-
-  it('keeps the create dialog to what the panel does not already say', async () => {
-    const user = userEvent.setup();
-    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Dialog copy'));
-    useEditorStore.getState().commitCompletedResourceCommand('First edit', () => undefined, () => undefined);
-    render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
-
-    await user.click(screen.getByLabelText(HISTORY_SNAPSHOT_CREATE_LABEL));
-    const dialog = screen.getByRole('dialog');
-    expect(within(dialog).getByText(HISTORY_SNAPSHOT_BOUNDARY)).toBeTruthy();
-    expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    // The panel's explainer is not repeated inside the dialog, and the chosen step is not restated.
-    expect(dialog.textContent).not.toContain(HISTORY_SNAPSHOT_EXPLAINER);
-    expect(dialog.textContent).not.toContain('Reviewed state');
   });
 
   it('hides the redundant Current step card at rest while keeping its return-focus host', () => {

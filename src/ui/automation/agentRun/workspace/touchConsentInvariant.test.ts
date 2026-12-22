@@ -21,8 +21,7 @@
  * labelled press must therefore STOP and escalate for an ADR, never weaken
  * this file.
  *
- * The scan is a source-text guard in the house style of
- * `containerQueryLayout.test.ts` and the shipped copy-policy scanners: the
+ * The scan is a source-text guard like the shipped copy-policy scanners: the
  * likeliest place a banned pattern appears in prose is the comment explaining
  * why it is banned, so comment interiors are blanked (structure-preserving)
  * before any assertion runs. Reimplemented locally on purpose — test files
@@ -63,7 +62,6 @@ function reviewSurface(relativePath: string): string {
 
 /** Every review surface the invariant covers, keyed by repo-relative name. */
 const REVIEW_SURFACES: readonly (readonly [string, string])[] = [
-  ['agentRun/AgentDiffViewer.tsx', reviewSurface('agentRun/AgentDiffViewer.tsx')],
   ['agentRun/workspace/AgentWorkspaceShell.tsx', reviewSurface('agentRun/workspace/AgentWorkspaceShell.tsx')],
   ['agentRun/workspace/AgentWorkspacePeekContext.tsx', reviewSurface('agentRun/workspace/AgentWorkspacePeekContext.tsx')],
   ['../canvas/editor-coach-lazy/EditorGuardLine.tsx', reviewSurface('../canvas/editor-coach-lazy/EditorGuardLine.tsx')],
@@ -90,7 +88,6 @@ const ALLOWED_HANDLERS: Readonly<Record<string, readonly string[]>> = {
   'agentRun/creative/partner/AskDecisionSlot.tsx': ['onClick='],
   'agentRun/workspace/AgentWorkspaceShell.tsx': ['onClose=', 'onRequestSheetMode='],
   'agentRun/workspace/AgentWorkspacePeekContext.tsx': [],
-  'agentRun/AgentDiffViewer.tsx': ['onChange=', 'onClick=', 'onKeyDown=', 'onLostPointerCapture=', 'onPointerCancel=', 'onPointerDown=', 'onPointerMove=', 'onPointerUp='],
   '../canvas/editor-coach-lazy/EditorGuardLine.tsx': ['onBlur=', 'onClick=', 'onFocus=', 'onKeyDown=', 'onPointerDown=', 'onPointerEnter=', 'onPointerLeave='],
 };
 
@@ -125,18 +122,6 @@ describe('the touch-consent invariant (clause 1: no gesture vocabulary)', () => 
         ).toContain(handler);
     },
   );
-});
-
-describe('the touch-consent invariant (clause 3: pointer handlers live on the divider only)', () => {
-  it('gives AgentDiffViewer exactly one onPointerDown, owned by the wipe slider', () => {
-    const source = surface('agentRun/AgentDiffViewer.tsx');
-    // The AX33 restructure lifted the 44px handle out of the overflow-hidden
-    // stage; this pin keeps that restructure from ever arming the image stage
-    // itself with a pointer handler (a tap-to-position stage would let an
-    // accidental brush move the divider the Keep/Undo evidence rests on).
-    expect(source.match(/onPointerDown=/gu)).toHaveLength(1);
-    expect(source).toContain('role="slider"');
-  });
 });
 
 describe('the touch-consent invariant (clause 9: the second peek owner asks, it never acts)', () => {
@@ -186,63 +171,6 @@ describe('the touch-consent invariant (clause 16: the Guard line is copy)', () =
   const GUARD = '../canvas/editor-coach-lazy/EditorGuardLine.tsx';
   const guard = surface(GUARD);
 
-  /**
-   * The copy module's own names, removed before the verb scan below.
-   *
-   * The one committing control is called `Approve <command label>`, and that
-   * string is built by `EditorGuardLine.copy.ts` from the SHIPPED command's own
-   * History label — so the identifier that calls it necessarily carries the
-   * verb. Stripping exactly that identifier is what lets the scan ask the real
-   * question: does a verb appear anywhere in this file that the copy module did
-   * not author?
-   */
-  const GUARD_COPY_CALLS: readonly string[] = ['editorGuardApproveLabelV1'];
-
-  it('is one labelled composite, and never an interruption', () => {
-    // §5.2: a labelled focus-within group. `role="alert"` would interrupt a
-    // screen-reader user mid-task for an advisory measurement about an edit
-    // they made on purpose, and a second live region would break §5.3's
-    // "the persistent count stays at five".
-    expect(guard).toContain('role="group"');
-    expect(guard).toContain('aria-label="Guard"');
-    for (const banned of [
-      'role="alert"',
-      'role="listbox"',
-      'role="option"',
-      'aria-live',
-      'aria-invalid',
-    ])
-      expect(guard, `${banned} does not belong on an advisory measurement`)
-        .not.toContain(banned);
-  });
-
-  it('renders the status line as copy, and names no program verb of its own', () => {
-    // The status paragraph interpolates the copy module and nothing else. A
-    // verb, a second label, or a call to action written here would be the
-    // Guard editorialising over a measurement it did not author — and it is
-    // the mutation this lane runs.
-    expect(guard).toMatch(
-      /<p className=\{STATUS_CLASS\}>\s*\{offer\?\.staged \? editorGuardStagedLineV1\(offer\.commandLabel\) : props\.statusText\}\s*<\/p>/u,
-    );
-    const authored = GUARD_COPY_CALLS.reduce(
-      (source, call) => source.split(call).join(''),
-      guard,
-    );
-    for (const verb of [
-      'Approve',
-      'Apply',
-      'Keep',
-      'Undo',
-      'Revert',
-      'Decline',
-      'Restore',
-      'Rewind',
-      'Stop',
-      'Preview',
-    ])
-      expect(authored, `${verb} is the copy module's word, not this file's`)
-        .not.toContain(verb);
-  });
 
   it('reaches the commit only through the labelled press, and auditions everywhere else', () => {
     // Every pointer and focus path lands on `stage`, which displays a

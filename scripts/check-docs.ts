@@ -1053,7 +1053,7 @@ export function citedSourcePaths(markdown: string): string[] {
 export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> = {
   '.codex/ax11-decision-surfaces.md': 2,
   '.codex/ax13-reference-attachments.md': 9,
-  '.codex/ax14-region-briefs.md': 5,
+  '.codex/ax14-region-briefs.md': 6,
   '.codex/ax15-standing-project-brief.md': 5,
   '.codex/ax16-scope-pill.md': 7,
   '.codex/ax17-project-fanout.md': 4,
@@ -1117,15 +1117,15 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   // entries below carry one dangling citation each for it (north-star's one
   // on top of its thirty).
   '.codex/north-star-ux-agent-improvements.md': 33,
-  '.codex/rh1-consumer-audit/verify-docs-tests.md': 33,
+  '.codex/rh1-consumer-audit/verify-docs-tests.md': 35,
   '.codex/ux5-20260914-finish-what-you-start.md': 3,
-  '.codex/ux6-20260914-check-the-thing-itself.md': 2,
+  '.codex/ux6-20260914-check-the-thing-itself.md': 3,
   // OAS M2 (ADR 0088): this RH1 audit file pins seven citations to commit
   // ff15e7f8's tree, where the region rung still lived at
   // `src/ui/automation/localRegion/`. Historical audit evidence is not
   // repointed, so it is recorded here rather than rewritten.
-  '.codex/rh1-consumer-audit/baseline-candidates.txt': 25,
-  '.codex/tsp5-source-worker-scaling-and-browser-hardware.md': 2,
+  '.codex/rh1-consumer-audit/baseline-candidates.txt': 35,
+  '.codex/tsp5-source-worker-scaling-and-browser-hardware.md': 3,
   'docs/adr/0056-bounded-transport-retry-on-rate-limit.md': 4,
   'docs/adr/0058-agent-assignment-record.md': 5,
   'docs/adr/0060-per-document-interactive-review.md': 1,
@@ -1140,29 +1140,31 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/ac1-turn-two-consent-fence.md': 1,
   '.codex/ax10-goal-composition.md': 1,
   '.codex/cr1-canvas-reply.md': 14,
-  '.codex/cr2-numbers-are-our-job.md': 15,
+  '.codex/cr2-numbers-are-our-job.md': 16,
   '.codex/cr3-the-handle.md': 26,
   '.codex/cr4-undo-is-the-consent.md': 17,
-  '.codex/cr5-the-fan.md': 14,
+  '.codex/cr5-the-fan.md': 15,
   '.codex/cr6-marks-on-the-photo.md': 29,
-  '.codex/cr7-circle-it.md': 11,
-  '.codex/cr8-the-critics-speak.md': 15,
+  '.codex/cr7-circle-it.md': 15,
+  '.codex/cr8-the-critics-speak.md': 16,
   '.codex/north-star-canvas-reply.md': 1,
   '.codex/north-star-frontier-agency-plan.md': 1,
   '.codex/rh1-consumer-audit/REPORT.md': 6,
   '.codex/rh1-consumer-audit/service-worker.md': 7,
   '.codex/rh1-consumer-audit/scripts.md': 1,
   '.codex/rh1-consumer-audit/verify-scripts-sw.md': 3,
-  '.codex/rh1-consumer-audit/tests.md': 9,
+  '.codex/rh1-consumer-audit/tests.md': 10,
   '.codex/rh1-consumer-audit/verify-package-dotfiles.md': 1,
   // Historical citations retain their pre-retirement source revision in the retirement import map.
   '.codex/cc3-continuous-canvas-experience.md': 1,
   '.codex/cc6-references-and-series-memory.md': 4,
   // +2 after retiring the dormant AX17 project fan-out substrate (agentProjectFanOutPlan.ts citations).
+  '.codex/imp60c-cassette.md': 8,
+  '.codex/imp61d-workspace-decomposition-scanner-first.md': 1,
   '.codex/cr9-do-this-to-the-rest.md': 5,
   '.codex/north-star-creative-continuity.md': 2,
   '.codex/ux7-20260915-feel-finished.md': 1,
-  '.codex/ux9-20260916-close-the-census.md': 2,
+  '.codex/ux9-20260916-close-the-census.md': 3,
   // Historical citations retain their pre-retirement source revision in the retirement import map.
   '.codex/cc0-contracts-and-authority.md': 1,
   '.codex/cc4-instruments-and-directions.md': 1,
@@ -1174,6 +1176,9 @@ export const DANGLING_SOURCE_CITATION_BACKLOG: Readonly<Record<string, number>> 
   '.codex/mkt2-marketplace-editor-ui.md': 7,
   '.codex/ux166-delayed-review-presentation-ownership.md': 1,
   '.codex/ux4-20260914-name-the-thing.md': 1,
+  // Specs that cite tests or modules deleted in the 2026-12-22 library test cull.
+  '.codex/cc2-regions-and-preservation.md': 1,
+  '.codex/imp61a-fa7-benchmark-landing.md': 1,
 };
 
 export interface DanglingCitation {

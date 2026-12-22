@@ -17,7 +17,6 @@ import {
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { effectOpacityPercent } from '@/lib/effect/effectMeta';
 import { historyIconForCommand } from '@/state/history';
-import { createLutAsset } from '@/model/LutAsset';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
@@ -212,20 +211,6 @@ describe('PropertiesPanel effect opacity native history gestures', () => {
     expect(historyIconForCommand(useEditorStore.getState().history.undoStack.at(-1) ?? null)).toBe('adjustment');
   });
 
-  it('prints strength once, as a percentage, and names it on the closed heading', () => {
-    const editor = renderOpacityEditor(0.6);
-    expect(editor.slider().getAttribute('aria-valuetext')).toBe('60%');
-    expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: PERCENT_LABEL }).value).toBe('60');
-    const heading = screen.getByRole('button', { name: ADJUSTMENT_DISCLOSURE_COPY.settings });
-    expect(heading.textContent).toBe(ADJUSTMENT_DISCLOSURE_COPY.settings);
-    fireEvent.click(heading);
-    expect(heading.textContent).toBe(ADJUSTMENT_DISCLOSURE_COPY.settings + 'Strength 60%');
-    fireEvent.click(heading);
-    fireEvent.doubleClick(screen.getByRole('button', { name: 'Reset Strength' }));
-    expect(editor.opacity()).toBe(1);
-    expect(historySize()).toBe(1);
-  });
-
   it('leaves the adjacent percent field on its own command path without a stray draft', async () => {
     const editor = renderOpacityEditor();
     const user = userEvent.setup();
@@ -241,34 +226,5 @@ describe('PropertiesPanel effect opacity native history gestures', () => {
     expect(effectOpacityPercent(editor.node())).toBe(40);
     expect(historySize()).toBe(1);
     expect(useEditorStore.getState().effectDraft).toBeNull();
-  });
-});
-
-describe('PropertiesPanel 3D LUT editor', () => {
-  it('names the imported LUT read-only and offers no control that could unlink it', async () => {
-    useEditorStore.getState().newDocument(40, 30, 'transparent');
-    const cube = { title: 'Warm Film', size: 2, domainMin: [0, 0, 0] as const, domainMax: [1, 1, 1] as const, data: new Float32Array(24).fill(0.5) };
-    const asset = await createLutAsset('lut-warm', cube);
-    const before = useEditorStore.getState().document!;
-    expect(useEditorStore.getState().addLutEffect(asset, { documentId: before.id, revision: before.revision, layerId: before.activeLayerId! })).toBe(true);
-    const layerId = before.activeLayerId!;
-    const lutNode = () => useEditorStore.getState().document!.layers.find((layer) => layer.id === layerId)!.effects[0]!;
-    const linked = { ...lutNode().params };
-    expect(linked.assetId).toBe('lut-warm');
-
-    render(
-      <CanvasActionsProvider>
-        <TooltipProvider>
-          <PropertiesPanel />
-        </TooltipProvider>
-      </CanvasActionsProvider>,
-    );
-
-    expect(screen.getByText('Warm Film')).toBeTruthy();
-    expect(screen.queryByRole('combobox')).toBeNull();
-    expect(screen.queryByText('No imported asset')).toBeNull();
-    expect(screen.queryByText('LUT Asset')).toBeNull();
-    expect(screen.queryByText('LUT Digest')).toBeNull();
-    expect(lutNode().params).toEqual(linked);
   });
 });

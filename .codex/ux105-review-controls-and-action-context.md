@@ -56,7 +56,7 @@ resource accounting and fixed bundle limits.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/agentRun/creative/partner/activity/ActivityPanel.test.tsx src/ui/automation/agentRun/creative/partner/series/SeriesWorkspace.test.tsx src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.test.tsx
+npm test -- ActivityPanel.test.tsx SeriesWorkspace.test.tsx src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.test.tsx
 npm run verify:quick
 npm run gate
 ```

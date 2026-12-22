@@ -88,7 +88,7 @@ UX42 had 0.29 kB Agent Run headroom; current combined fit remains unknown.
 Deferred command sequence (do not run during this round):
 
 ```sh
-npm test -- src/ui/automation/agentRun/proposal/AgentProposalStrengthRail.test.tsx src/ui/automation/agentRun/run/AgentRunDecisionRegion.membership.test.ts src/ui/automation/agentRun/run/AgentRunDecisionRegion.visibility.test.ts src/ui/automation/agentRun/workspace/focusHandoff.test.tsx src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts
+npm test -- src/ui/automation/agentRun/proposal/AgentProposalStrengthRail.test.tsx src/ui/automation/agentRun/run/AgentRunDecisionRegion.membership.test.ts src/ui/automation/agentRun/run/AgentRunDecisionRegion.visibility.test.ts focusHandoff.test.tsx src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts
 npm run verify:quick
 npm run gate
 ```

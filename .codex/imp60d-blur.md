@@ -294,7 +294,7 @@ Without 3e a portrait-mode user gets the wrong message and loses their accepted 
 **Source-scanning guard tests — the trap, and why this lane is safe from it.** These read files as TEXT and would be tripped by editing `CanvasView.tsx`, which is why Step 2 routes around it:
 - `src/ui/canvas/documentByteAdmissionWiring.test.ts:17`, `pixelProvenanceBoundary.test.ts:5`, `inlineTextEditorBoundary.test.ts:5`, `notificationCenterMount.test.ts:7`, `optionalSurfaceLoader.test.ts:7` — each `readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8')`.
 - `src/ui/canvas/spatialContentAwareFill.test.ts:242` — slices `CanvasView.tsx` between `'const readCreativeStudioEnvironment'` and `'const createCreativeStudioReview'` and asserts the slice contains `'sourceDocumentEditIsActive()'`.
-- `src/ui/canvas/segmentation-lazy/segmentationLazyBoundary.test.ts:10,28` — reads `src/ui/canvas/CanvasView.tsx` twice.
+- `segmentationLazyBoundary.test.ts:10,28` — reads `src/ui/canvas/CanvasView.tsx` twice.
 None assert on the blur bound, and none run if `CanvasView.tsx` is untouched. **If the implementer edits `CanvasView.tsx` anyway, all seven must be re-run and re-read first.**
 
 **Scanners that DO cover the files this lane edits:**

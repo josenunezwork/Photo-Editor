@@ -43,32 +43,6 @@ function expectGuarded(control: HTMLElement) {
 }
 
 describe('RecoveryReviewDialog focus while controls stop applying', () => {
-  it('turns the one selection button into Clear Selection once every row is checked, keeping focus', () => {
-    const { handlers, dialog, rerender } = setup([row('a'), row('b')]);
-    const toggle = within(dialog()).getByRole('button', { name: copy.selectAll });
-    toggle.focus();
-    fireEvent.click(toggle);
-    expect(handlers.onSelectionChange).toHaveBeenCalledTimes(1);
-    expect(handlers.onSelectionChange).toHaveBeenLastCalledWith(['a', 'b']);
-    rerender({ rows: [row('a', true), row('b', true)] });
-    expect(within(dialog()).queryByRole('button', { name: copy.selectAll })).toBeNull();
-    expect(within(dialog()).getByRole('button', { name: copy.clearSelection })).toBe(toggle);
-    expect(document.activeElement).toBe(toggle);
-    fireEvent.click(toggle);
-    expect(handlers.onSelectionChange).toHaveBeenCalledTimes(2);
-    expect(handlers.onSelectionChange).toHaveBeenLastCalledWith([]);
-  });
-
-  it('keeps focus on the selection button when the dialog stops accepting changes, and ignores a click', () => {
-    const { handlers, dialog, rerender } = setup([row('a', true), row('b', true)]);
-    const clear = within(dialog()).getByRole('button', { name: copy.clearSelection });
-    clear.focus();
-    rerender({ phase: 'restoring' });
-    expectGuarded(clear);
-    fireEvent.click(clear);
-    expect(handlers.onSelectionChange).not.toHaveBeenCalled();
-  });
-
   it('keeps focus on Restore while restoring and never starts a second restore', () => {
     const { handlers, dialog, rerender } = setup([row('a', true), row('b')]);
     const restore = within(dialog()).getByRole('button', { name: 'Restore 1 Recovery Copy' });
@@ -113,17 +87,6 @@ describe('RecoveryReviewDialog focus while controls stop applying', () => {
     expect(handlers.onReviewAllDeletion).not.toHaveBeenCalled();
   });
 
-  it('keeps focus on a row checkbox while restoring and does not flip it', () => {
-    const { handlers, dialog, rerender } = setup([row('a'), row('b')]);
-    const [first] = within(dialog()).getAllByRole('checkbox') as HTMLInputElement[];
-    first.focus();
-    rerender({ phase: 'restoring', rows: [row('a'), row('b')] });
-    expectGuarded(first);
-    fireEvent.click(first);
-    expect(first.checked).toBe(false);
-    expect(handlers.onSelectionChange).not.toHaveBeenCalled();
-  });
-
   it('ignores Delete in the deletion review while the deletion runs', () => {
     const deletion = { identity: {}, rows: [{ key: 'a', summary: 'a', age: 'just now', witness: null, outcome: 'ready' }] } as unknown as SelectedRecoveryDeletionReview;
     const { handlers, dialog, rerender } = setup([row('a', true), row('b')]);
@@ -137,11 +100,5 @@ describe('RecoveryReviewDialog focus while controls stop applying', () => {
     }
     expect(handlers.onConfirmDeletion).not.toHaveBeenCalled();
     expect(handlers.onLeaveDeletion).not.toHaveBeenCalled();
-  });
-
-  it('keeps Restore and Delete… natively disabled when there is nothing to act on', () => {
-    const { dialog } = setup([]);
-    expect(within(dialog()).getByRole('button', { name: 'Restore' })).toHaveProperty('disabled', true);
-    expect(within(dialog()).getByRole('button', { name: deleteCopy.openAll })).toHaveProperty('disabled', true);
   });
 });

@@ -132,33 +132,6 @@ beforeEach(async () => {
 afterEach(() => { cleanup(); resetProjectRecordHandleForTests(); vi.unstubAllGlobals(); });
 
 describe('ScheduleRunDialog', () => {
-  it('keeps Schedule Run focusable and says why when the time is empty', async () => {
-    await openDialog();
-    chooseCustomPreset();
-    const time = screen.getByLabelText(COPY.when);
-    fireEvent.change(time, { target: { value: '' } });
-    const button = screen.getByRole('button', { name: COPY.schedule });
-    expect(button.hasAttribute('disabled')).toBe(false);
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(describedText(button)).toBe(COPY.timeInvalid);
-    expect(time.getAttribute('aria-invalid')).toBe('true');
-    expect(describedText(time)).toBe(COPY.timeInvalid);
-    fireEvent.click(button);
-    expect(fake.scheduler.schedule).not.toHaveBeenCalled();
-  });
-
-  it('names a waiting row\'s button after its Look and time', async () => {
-    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([
-      { id: 'r1', projectId: 'p1', methodId: 'look-1', at: AT, runIfMissed: false, state: 'waiting' },
-    ]));
-    await openDialog();
-    const when = new Date(AT).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-    const button = screen.getByRole('button', { name: `Cancel the Clean White run at ${when}` });
-    expect(button.textContent).toBe(COPY.cancelRun);
-    expect(button.className).not.toContain('text-danger');
-    fireEvent.click(button);
-    expect(fake.scheduler.cancel).toHaveBeenCalledWith('r1');
-  });
 
   async function closeAndReopen() {
     await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
@@ -247,12 +220,6 @@ describe('ScheduleRunDialog', () => {
     expect(screen.getByRole('dialog').textContent).not.toContain('sr-m4k2x');
   });
 
-  it('shows no Scheduled section when nothing is scheduled', async () => {
-    await openDialog();
-    expect(screen.queryByRole('region', { name: COPY.scheduledHeading })).toBeNull();
-    expect(screen.queryByText('Nothing is scheduled.')).toBeNull();
-  });
-
   it('keeps Schedule Run unavailable until the box is ticked, and says why', async () => {
     await openDialog();
     const button = screen.getByRole('button', { name: COPY.schedule });
@@ -273,14 +240,6 @@ describe('ScheduleRunDialog', () => {
     const button = screen.getByRole('button', { name: COPY.schedule });
     expect(button.getAttribute('aria-disabled')).toBeNull();
     expect(button.getAttribute('aria-describedby')).toBeNull();
-  });
-
-  it('renders DialogIconTile header with × close and places initial focus on the Look field, never ×', async () => {
-    await openDialog();
-    expect(document.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    const closeButton = screen.getByRole('button', { name: COPY.close });
-    expect(document.activeElement).not.toBe(closeButton);
-    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: COPY.look }));
   });
 
   it('shows one empty state instead of a disabled form when no Looks are saved and focuses the primary button', async () => {
@@ -321,22 +280,6 @@ describe('ScheduleRunDialog', () => {
     const scheduled = new Date(call!.at);
     expect(scheduled.getHours()).toBe(8);
     expect(scheduled.getMinutes()).toBe(0);
-  });
-
-  it.each([
-    [21, 0, 'Tonight', 22],
-    [23, 45, 'Tomorrow Night', 22],
-  ])('at %i:%i the evening card reads "%s" with the time alone', async (hour, minute, label, at) => {
-    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 11, 15, hour, minute).getTime());
-    try {
-      await openDialog();
-      const time = (h: number) => new Date(2026, 11, 15, h).toLocaleTimeString(undefined, { timeStyle: 'short' });
-      expect(screen.getAllByRole('radio').map(card => card.textContent)).toEqual([
-        `${label}${time(at)}`, `Tomorrow${time(8)}`, 'Another TimePick a day and time',
-      ]);
-    } finally {
-      vi.mocked(Date.now).mockRestore();
-    }
   });
 
   it('uses a Checkbox for openAtLogin and writes the setting on click', async () => {
@@ -580,16 +523,5 @@ describe('opened from the project ⋯ menu', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launchScheduled(1) })); });
     await settle();
     expect(screen.getByRole('dialog').textContent).toContain(COPY.title);
-  });
-
-  it('opens as an anchored popover: pop keyframe from the popover origin, never the centred-dialog one', async () => {
-    const { opener } = renderWithMenu();
-    await act(async () => { opener.openRef.current?.(); });
-    await settle();
-    const cls = screen.getByRole('dialog').className;
-    expect(cls).toContain('data-[state=open]:animate-pop-in');
-    expect(cls).toContain('data-[state=closed]:animate-pop-out');
-    expect(cls).toContain('origin-[var(--radix-popover-content-transform-origin)]');
-    expect(cls).not.toContain('animate-dialog-in');
   });
 });

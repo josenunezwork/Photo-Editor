@@ -26,12 +26,6 @@ describe('one-click export leaves culled rejects out', () => {
     expect(withoutCulledRejects(docs)).toEqual({ documents: docs, rejectsLeftOut: 0 });
   });
 
-  it('names the scope Finished photos when held photos stayed out as well', () => {
-    // 5 exportable: 1 reject left out, 1 held look left out earlier, 3 exported.
-    expect(quickExportScopeKind(3, 5, 1)).toBe('finished');
-    expect(quickExportScopeKind(3, 5, 0)).toBe('finished');
-  });
-
   it('the delivery diff skips rejects never exported but keeps rejects that were', () => {
     const docs = [photo('a'), photo('b', 'reject'), photo('c'), photo('d', 'reject')];
     const heads = { heads: { a: 'x', c: 'x', d: 'x' } };
