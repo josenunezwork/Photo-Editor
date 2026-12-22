@@ -2,6 +2,7 @@ import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAsse
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { withoutRepeatedDepthNote } from '@/lib/image/depthNoteOnce';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { loadPhotoshop, PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
@@ -773,8 +774,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
           if (resized) options.onOpenedSmallerCopy?.(file.name);
-          if (warning) {
-            showToast(warning, 'info', undefined, undefined, resized
+          const notice = withoutRepeatedDepthNote(warning);
+          if (notice) {
+            showToast(notice, 'info', undefined, undefined, resized
               ? { subject: { kind: 'document', documentId: nextDocument.id }, ending: { kind: 'dismissed' } }
               : operationNotificationPolicy(nextDocument.id, 'info'));
           }
@@ -873,7 +875,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         deferredPublication.push(() => { rememberRecentFile(file.name, 'image'); });
         deferredPublication.push(() => { captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken); });
       }
-      if (warning) deferredPublication.push(() => { showToast(warning, 'info'); });
+      if (warning) deferredPublication.push(() => {
+        const notice = withoutRepeatedDepthNote(warning);
+        if (notice) showToast(notice, 'info');
+      });
       let commitWitness: ReturnType<typeof commitDocumentChange>;
       try {
         commitWitness = commitDocumentChange(

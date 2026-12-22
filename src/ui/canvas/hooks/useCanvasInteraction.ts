@@ -204,7 +204,7 @@ import {
   type LocalPoint,
   type TransformCorners,
 } from '@/ui/canvas/geometry/rectTransform';
-import { applyBucketFillToLayer, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
+import { applyBucketFillToDrawable, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
 import { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 import {
   eraseCoverageForTarget,
@@ -264,6 +264,7 @@ import {
   magneticSegmentEndsClose,
   polygonLassoPoint,
   snapAngleEndpoint,
+  strokeAxisPoint,
   moveTargetLayer,
   moveHistoryLabel,
   moveSelectionIds,
@@ -282,6 +283,7 @@ import { CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraight
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
+import { useTransformRotating } from '@/ui/canvas/transformRotating';
 import { moveRefusedByLock, toolPressBlock, type ToolPressBlock } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 import type {
@@ -324,17 +326,35 @@ const RULER_LEFT_WIDTH = 28;
 /** Direct Selection grab radius in SCREEN px — a comfortable target over the 6 px anchor squares. */
 const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
 
+/** Tools whose drag may start beside the photo and work from where it enters. */
+const OFF_PHOTO_DRAG_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
+  'brush', 'pencil', 'eraser', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'gradient',
+]);
+
+/**
+ * Where a stroke starts on its drawable, which may be beside it. A perspective
+ * layer must be pressed on: past its vanishing line a point maps to nowhere useful.
+ */
+function strokeStartPoint(target: DrawableTarget, docPoint: LocalPoint): LocalPoint | null {
+  const point = tryDocumentToSourcePoint(target.layer, docPoint);
+  if (!point || !Number.isFinite(point.x) || !Number.isFinite(point.y)) return null;
+  if (target.layer.quad
+    && (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height)) return null;
+  return point;
+}
+
 /**
  * Pointer Events reports 0.5 for an active pointer whose device cannot measure
  * pressure. A mouse therefore always paints at the configured size/flow, while
  * touch keeps a non-sentinel reading from pressure-capable hardware. Pen 0.5 is
- * genuine pressure and passes through; only its existing zero fallback remains.
+ * genuine pressure and passes through. A pen reporting 0 is barely touching (the
+ * start or tip of a taper), so it paints at the lightest dab the stamper has.
  */
 export function pointerPressure(
   event: Pick<PointerEvent<HTMLElement>, 'pointerType' | 'pressure'>,
 ): number {
   if (event.pointerType === 'mouse') return 1;
-  if (event.pointerType === 'pen') return event.pressure === 0 ? 1 : event.pressure;
+  if (event.pointerType === 'pen') return event.pressure > 0 ? event.pressure : 0.05;
   return event.pressure === 0 || event.pressure === 0.5 ? 1 : event.pressure;
 }
 
@@ -1791,8 +1811,8 @@ const convolveSessionMachine = createLayerSessionMachine<
     const currentDocument = useEditorStore.getState().document;
     const target = getTarget();
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
-    const point = documentToSourcePoint(target.layer, docPoint);
-    if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return null;
+    const point = strokeStartPoint(target, docPoint);
+    if (!point) return null;
     const useGpu = canUseGpuConvolve(currentDocument, target);
     const mode = event.altKey ? (ports.mode === 'blur' ? 'sharpen' : 'blur') : ports.mode;
     const backupId = createId('convolve-backup');
@@ -1880,8 +1900,8 @@ const smudgeSessionMachine = createLayerSessionMachine<
     const currentDocument = useEditorStore.getState().document;
     const target = getTarget();
     if (!compositor || !currentDocument || !target || target.kind !== 'layer') return null;
-    const point = documentToSourcePoint(target.layer, docPoint);
-    if (point.x < 0 || point.y < 0 || point.x >= target.width || point.y >= target.height) return null;
+    const point = strokeStartPoint(target, docPoint);
+    if (!point) return null;
     const backupId = createId('smudge-backup');
     ports.copyTarget(target, backupId);
     const sourceSnapshot = compositor.createRasterStrokeSource?.(currentDocument, target.layer, false, backupId);
@@ -2896,8 +2916,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       // A move that did not stamp any new coverage has no GPU work unless a
-      // style/identity change above selected the permanent footprint.
-      if (combinedStrokeDirtyRect(strokes) || !restoreForFallback) {
+      // style/identity change above selected the permanent footprint. Nor has a
+      // stroke that is still beside the drawable and has stamped nothing on it.
+      if (combinedStrokeDirtyRect(strokes) || !restoreForFallback || !strokeHasCoverage(primary)) {
         return;
       }
 
@@ -3045,6 +3066,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [commitCompletedResourceCommand, compositorRef],
   );
 
+  // How far the last finished stroke ran past its final dab; a Shift-click line carries on from there.
+  const lastStrokeGapRef = useRef(0);
+
   const beginPaint = useCallback(
     (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, segmentStart?: LocalPoint) => {
       const target = getDrawableTarget();
@@ -3057,22 +3081,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return false;
       }
 
-      const layerPoint = segmentStart
-        ? tryDocumentToSourcePoint(target.layer, segmentStart)
-        : documentToSourcePoint(target.layer, docPoint);
-
-      if (!layerPoint || !Number.isFinite(layerPoint.x) || !Number.isFinite(layerPoint.y)
-        || layerPoint.x < 0 || layerPoint.y < 0 || layerPoint.x >= target.width || layerPoint.y >= target.height) {
-        return false;
-      }
-
-      if (segmentStart) {
-        const endpoint = tryDocumentToSourcePoint(target.layer, docPoint);
-        if (!endpoint || !Number.isFinite(endpoint.x) || !Number.isFinite(endpoint.y)
-          || endpoint.x < 0 || endpoint.y < 0 || endpoint.x >= target.width || endpoint.y >= target.height) {
-          return false;
-        }
-      }
+      const layerPoint = strokeStartPoint(target, segmentStart ?? docPoint);
+      if (!layerPoint || (segmentStart && !strokeStartPoint(target, docPoint))) return false;
 
       const backupId = createId('paint-backup');
       copyTarget(target, backupId);
@@ -3096,6 +3106,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (gpuStrokeKey) {
         paintOptions.deferCpuRaster = true;
       }
+      if (segmentStart) paintOptions.resumeDistance = lastStrokeGapRef.current;
       const initialSample: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
       const stroke = beginBrushStroke(
         target.width,
@@ -3181,7 +3192,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const appendSample = (rawSample: BrushSample) => {
         session.lastRaw = rawSample;
         const smoothed = session.straightSegment ? rawSample : smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
-        extendBrushStroke(session.stroke, smoothed, paintOptions, selection);
+        extendBrushStroke(session.stroke, smoothed, paintOptions, selection, session.straightSegment);
 
         // Mirror the smoothed sample about the document centre and drive each mirror image
         // through its own sibling stroke (shared coverage → one undo, union dirty-rect).
@@ -3198,20 +3209,24 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const mirrorSample = mirrorSamples[index];
 
           if (mirrorStroke && mirrorSample) {
-            extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection);
+            extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection, session.straightSegment);
           }
         }
       };
+      const lockedPoint = (point: LocalPoint) => strokeAxisPoint(
+        session, point, event.shiftKey && !session.straightSegment, useEditorStore.getState().viewport.zoom,
+        () => sourceToDocumentPoint(target.layer, session.lastRaw),
+      );
 
       const coalesced = !session.straightSegment ? coalescedDocSamples.get(event) : undefined;
       if (coalesced && coalesced.length > 1) {
         for (let i = 0; i < coalesced.length; i += 1) {
           const item = coalesced[i]!;
-          const pt = documentToSourcePoint(target.layer, item.docPoint);
+          const pt = documentToSourcePoint(target.layer, lockedPoint(item.docPoint));
           appendSample({ x: pt.x, y: pt.y, pressure: item.pressure });
         }
       } else {
-        const layerPoint = documentToSourcePoint(target.layer, docPoint);
+        const layerPoint = documentToSourcePoint(target.layer, lockedPoint(docPoint));
         appendSample({ x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) });
       }
 
@@ -3367,6 +3382,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      lastStrokeGapRef.current = session.stroke.distanceSinceLastDab;
       const backupId = session.backupId;
       const label = activeTool === 'eraser'
         ? 'Erase stroke'
@@ -4345,17 +4361,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const backupId = createId('bucket-backup');
       copyTarget(target, backupId);
-      // A layer composites only the filled rectangle from the backup, sampling
-      // one coverage byte per pixel. A mask keeps the whole-drawable pass: its
-      // region pass skips one rounding step and would not give the same mask bytes.
-      let appliedAsRegion = false;
-      if (target.kind === 'layer') {
-        appliedAsRegion = applyBucketFillToLayer(
-          useEditorStore.getState().resourceBridge, target, backupId, coverage,
-          rgbaToLinearTuple(hexToRgba(foregroundColor)), toolOptions.fillOpacity / 100,
-        );
-        if (appliedAsRegion) dirtyRef.current = true;
-        else applyCoverageRegion(target, backupId, coverage.rect, bucketFillCoverageToRectBytes(coverage), false, 'normal', toolOptions.fillOpacity / 100);
+      // Only the filled rectangle is composited from the backup, sampling one
+      // coverage byte per pixel. If that is refused, a mask takes the
+      // whole-drawable pass: the RGBA region pass skips one of its rounding steps.
+      const fill = hexToRgba(foregroundColor);
+      const gray = lumaSrgb(fill);
+      const appliedAsRegion = applyBucketFillToDrawable(
+        useEditorStore.getState().resourceBridge, target, backupId, coverage,
+        target.kind === 'mask' ? [gray, gray, gray, 1] : rgbaToLinearTuple(fill), toolOptions.fillOpacity / 100,
+      );
+      if (appliedAsRegion) {
+        dirtyRef.current = true;
+      } else if (target.kind === 'layer') {
+        applyCoverageRegion(target, backupId, coverage.rect, bucketFillCoverageToRectBytes(coverage), false, 'normal', toolOptions.fillOpacity / 100);
       } else {
         applyCoverage(target, bucketFillCoverageToFullBytes(coverage, target.width, target.height), false, 'normal', toolOptions.fillOpacity / 100);
       }
@@ -7028,7 +7046,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // The transform overlay can extend past the image. A hit there owns the
     // press, while empty workspace must never start the box-scale fallback.
     // A Zoom click (Alt-click, tap) works on the workspace around the photo too.
-    if (outsideDocument && !transformHandle && activeTool !== 'zoom') {
+    // Paint and Gradient drags may start there and work from where they enter;
+    // an Alt press there has no colour to pick.
+    const dragsInFromOutside = OFF_PHOTO_DRAG_TOOLS.has(activeTool)
+      && !(event.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool) && !useEditorStore.getState().quickMaskActive);
+    if (outsideDocument && !transformHandle && activeTool !== 'zoom' && !dragsInFromOutside) {
       return;
     }
 
@@ -9301,6 +9323,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           interaction.startCorners,
         )
       : null;
+  const transformRotating = interaction?.type === 'transform' && interaction.mode === 'rotate';
+  useEffect(() => {
+    useTransformRotating.setState({ rotating: transformRotating });
+    return () => { useTransformRotating.setState({ rotating: false }); };
+  }, [transformRotating]);
   const activeHandleCursorClass = activeCropCursorClass ?? activeTransformCursorClass
     ?? (activeTool === 'transform' && !interaction ? transformHoverCursor : null)
     ?? (interaction?.type === 'vectorEdit' ? 'cursor-grabbing' : activeTool === 'directSelect' && !interaction && vectorEditHover ? 'cursor-move' : null);

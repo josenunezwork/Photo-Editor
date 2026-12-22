@@ -1,6 +1,8 @@
 import { FIRST_RUN_EMPTY_COPY } from './firstRunEmptyCopy';
 import { describe, expect, it } from 'vitest';
 
+import { groupContentBounds } from '@/lib/layer/groupContentBounds';
+import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
@@ -241,6 +243,18 @@ describe('statusBarGeometryMeta', () => {
       tooltip: 'Layer geometry for Retouch · x 10, y 22 · 240 × 120 px · 15°',
     });
   });
+});
+
+it('reads a group where its layers sit, nested ones included, not at its stored 0, 0', () => {
+  const group = createGroupLayer({ id: 'g', name: 'Set', width: 800, height: 600 });
+  const inner = createGroupLayer({ id: 'g2', name: 'Inner', width: 800, height: 600, parentId: 'g' });
+  const raster = (id: string, parentId: string | null, x: number, y: number) =>
+    createRasterLayer({ id, name: id, width: 100, height: 50, offset: { x, y }, parentId });
+  const layers = [raster('out', null, 0, 0), group, raster('a', 'g', 56, 37), inner, raster('b', 'g2', 200, 100)];
+  const document = { ...createDocument({ name: 'Doc', width: 800, height: 600 }), layers };
+  expect(statusBarGeometryMeta(group, groupContentBounds(document, 'g'))?.label).toBe('x 56, y 37 · 244 × 113 px');
+  expect(groupContentBounds({ ...document, layers: [group] }, 'g')).toBeNull();
+  expect(statusBarGeometryMeta(group, null)).toBeNull();
 });
 
 describe('statusBarSelectionMeta', () => {

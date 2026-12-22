@@ -629,11 +629,17 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
           state={trial ? 'done' : id === nextId || step.kind === 'sizing-fix' ? 'trying' : 'waiting'}
           updating={previous ? (id === nextId ? 'trying' : 'waiting') : null} />;
       })}
-      {/* Empty frames sweep only while something is being made; waiting for the person's answer they stay still. */}
-      {samples.length === 0 ? [0, 1, 2].map(index => <li aria-hidden="true" className={`grid grid-cols-2 gap-1 ${PAIR}`} key={index}>
-        <span className={FRAME}>{waitsForModel ? null : <SkeletonSheen index={index * 2} />}</span>
-        <span className={FRAME}>{waitsForModel ? null : <SkeletonSheen index={index * 2 + 1} />}</span>
-      </li>) : null}
+      {/* Empty frames sweep only while something is being made. Waiting for the person's answer to the download, the
+          first photos stand in as pairs still to come, so the strip never opens as a row of black boxes. */}
+      {samples.length > 0 ? null : waitsForModel ? project.documents.slice(0, 3).map(photo => <li aria-hidden="true"
+        className={`grid grid-cols-2 gap-1 ${PAIR}`} data-catalogue-look-proposal-stand-in key={photo.id}>
+        <span className={FRAME}><LibraryThumbnailImage alt="" className="absolute inset-0 m-auto h-full w-full object-contain" fallback={null}
+          value={photo.thumbnail} wrapperClassName="absolute inset-0" /><span className={CAPTION}>{METHODS_COPY.before}</span></span>
+        <span className={FRAME}><WorkingAfter active={false} photo={photo} title={photo.title} /><span className={CAPTION}>{METHODS_COPY.after}</span></span>
+      </li>) : [0, 1, 2].map(index => <li aria-hidden="true" className={`grid grid-cols-2 gap-1 ${PAIR}`} key={index}>
+        <span className={FRAME}><SkeletonSheen index={index * 2} /></span>
+        <span className={FRAME}><SkeletonSheen index={index * 2 + 1} /></span>
+      </li>)}
     </ul>}
     <div className="grid max-w-full shrink-0 content-start gap-1" data-catalogue-look-proposal-actions style={{ width: LOOK_ACTION_COLUMN_WIDTH }}>
       <h2 className="text-[13px] font-medium text-primary" id="catalogue-look-proposal-title">{COPY.title}</h2>
