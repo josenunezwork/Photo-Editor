@@ -24,13 +24,13 @@ crumb or a hair in it that the reply had erased went too, though nobody asked fo
 The bar is that no letter, stroke or mark in the shadow is lost. A part counts as lost when less than half of its contrast is
 left. On saved replies with small things set into real shadows:
 
-- Faint print: 25 of 2355 letters are lost, none of them under a quarter of its contrast. Pasting the reply lost 2355.
+- Faint print: 22 of 2326 letters are lost, none of them under a quarter of its contrast. Pasting the reply lost all 2326.
 - A soft, even stain mostly goes with the shadow. On the tip of a small shadow it is nearly as large as the shadow left to
   read, and it has no edge or grain that tells it from shade. A small pale mark in a shallow shadow is often dimmed too.
 - Taking the light as one depth times one edge profile, so that it could not follow a small thing at all, lost whole letters
   where the shadow's outline was uneven and left bright spots along it.
 
-Counts: 48 of 48 and 116 of 139 stains, and 6 of 14 and 61 of 83 small pale marks, were lost (spoon and cup shadows).
+Counts: 48 of 48 and 117 of 140 stains, and 6 of 14 and 57 of 73 small pale marks, were lost (spoon and cup shadows).
 The 5112 cut-object cases and the picture comparison were not repeated on this version. Both are needed before turning it on.
 The picture comparison is the 17 pairs of pictures, following off and on, of which 11 were judged better with it on.
 At 3x the followed shadow's edge shows faint lines on two of the spoon pictures (t5 and t7).
