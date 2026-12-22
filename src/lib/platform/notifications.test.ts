@@ -75,6 +75,9 @@ describe('notificationAgeLabel', () => {
     expect(notificationAgeLabel(now - 10_000, now)).toBe('Just now');
     expect(notificationAgeLabel(now - 60_000, now)).toBe('1 minute ago');
     expect(notificationAgeLabel(now - 3_600_000, now)).toBe('1 hour ago');
+    expect(notificationAgeLabel(now - 23 * 3_600_000, now)).toBe('23 hours ago');
+    expect(notificationAgeLabel(now - 24 * 3_600_000, now)).toBe('1 day ago');
+    expect(notificationAgeLabel(now - 50 * 3_600_000, now)).toBe('2 days ago');
   });
 });
 

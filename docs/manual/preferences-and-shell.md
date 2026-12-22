@@ -356,7 +356,8 @@ e.g. *Recent notifications, 7 total, 2 errors*. A small red dot appears on the b
 contains at least one error.
 
 Activating it opens a panel headed **Recent notifications**, newest first, each row showing a
-tone icon, the message, and a relative age — **Just now**, then *3 minutes ago*, then *2 hours ago*.
+tone icon, the message, and a relative age — **Just now**, then *3 minutes ago*, *2 hours ago*, *1 day ago*.
+The ages keep up while the panel is open.
 Opening the panel moves keyboard focus to its first enabled action, **Export diagnostics**. The
 bell identifies the panel for assistive technology and reports whether it is expanded.
 A notification that carried an action keeps that action button in the history row. The panel holds

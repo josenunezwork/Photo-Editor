@@ -33,6 +33,8 @@ const TOAST_TONE_CLASS: Record<EditorNotification['tone'], string> = {
   success: 'border-success-border bg-success-surface',
 };
 
+const AGE_REFRESH_MS = 30_000;
+
 type DiagnosticExportOutcome = 'copied' | 'downloaded' | 'unavailable';
 
 async function exportDiagnostics(): Promise<DiagnosticExportOutcome> {
@@ -284,6 +286,14 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
       window.removeEventListener('pointerdown', onPointerDown);
     };
   }, [closePanel, historyVisible, open]);
+
+  // The ages are read from the clock, so an open panel re-reads them; "Just now" must not outlive its minute.
+  const [, setAgeTick] = useState(0);
+  useEffect(() => {
+    if (!open) return;
+    const timer = window.setInterval(() => setAgeTick((current) => current + 1), AGE_REFRESH_MS);
+    return () => window.clearInterval(timer);
+  }, [open]);
 
   useEffect(() => {
     if (!open || detailsFocusRef.current === null) return;

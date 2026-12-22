@@ -163,5 +163,10 @@ export function notificationAgeLabel(createdAt: number, now = Date.now()): strin
   }
 
   const hours = Math.floor(minutes / 60);
-  return hours.toString() + (hours === 1 ? ' hour ago' : ' hours ago');
+  if (hours < 24) {
+    return hours.toString() + (hours === 1 ? ' hour ago' : ' hours ago');
+  }
+
+  const days = Math.floor(hours / 24);
+  return days.toString() + (days === 1 ? ' day ago' : ' days ago');
 }

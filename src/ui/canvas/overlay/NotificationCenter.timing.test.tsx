@@ -96,3 +96,14 @@ describe('toast auto-dismiss timing', () => {
     expect(screen.queryByText('Saved copy 1.')).not.toBeNull();
   });
 });
+
+describe('ages in the open panel', () => {
+  it('move on while the panel stays open', () => {
+    render(<Harness initial={[notice(1, { createdAt: Date.now() })]} />);
+    fireEvent.click(screen.getByRole('button', { name: /^Recent notifications/ }));
+    expect(screen.getByText('Just now')).toBeTruthy();
+    advance(60_000);
+    expect(screen.queryByText('Just now')).toBeNull();
+    expect(screen.getByText('1 minute ago')).toBeTruthy();
+  });
+});
