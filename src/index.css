@@ -1064,7 +1064,7 @@
   }
 
   /* Quiet labels brighten on the lifted hover so they keep 4.5:1. */
-  :root:not([data-theme='light']) .bg-panel button:is(.bg-input, .border-control):is(.text-secondary, .text-muted):not([role='combobox']):hover:not(:disabled):not([aria-disabled='true']) {
+  :root:not([data-theme='light']) [class~='bg-panel'] button:is(.bg-input, .border-control):is([class~='text-secondary'], [class~='text-muted']):not([role='combobox']):hover:not(:disabled):not([aria-disabled='true']) {
     color: var(--text-primary);
   }
 
@@ -1084,8 +1084,10 @@
     }
 
     /* A borderless filled card (the polish look separates cards by fill) gets an edge back under increased contrast.
-       Outline, not border or shadow, so no layout moves and a card's own shadow or keyboard ring is left alone. */
-    :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre):is(.bg-panel, .bg-panel-raised, .bg-elevated, .bg-inset, .bg-control-fill):is(.rounded, .rounded-floating, .rounded-panel, [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], .focus-ring, .btn, .control-field) {
+       Outline, not border or shadow, so no layout moves and a card's own shadow or keyboard ring is left alone. Classes
+       are matched as attributes: Tailwind copies a rule with a `.bg-elevated` onto `::after` wherever `after:bg-elevated`
+       is used, which put an empty outlined box at the end of every filled control. */
+    :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre):is([class~='bg-panel'], [class~='bg-panel-raised'], [class~='bg-elevated'], [class~='bg-inset'], [class~='bg-control-fill']):is([class~='rounded'], [class~='rounded-floating'], [class~='rounded-panel'], [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], [class~='focus-ring'], [class~='btn'], [class~='control-field']) {
       outline: 1px solid var(--border-control);
       outline-offset: -1px;
     }
@@ -1368,6 +1370,7 @@
 [data-catalogue-band-details-panel] [data-detail-body] { font-size: 12px; line-height: 1.4; }
 [data-catalogue-band-details-panel] [data-detail-body] :is(section, [role="group"], [data-project-delivery-receipt]) {
   margin: 0; padding: 0; min-height: 0; border: 0; border-radius: 0; background: transparent; font-size: 12px;
+  outline: 0 !important; /* The increased-contrast card edge would frame a part that is no card here. */
 }
 [data-catalogue-band-details-panel] [data-detail-body] button:not(:hover):not([data-state="open"]) { background: transparent; border-color: transparent; color: var(--text-secondary); }
 
@@ -1521,12 +1524,12 @@
   }
 
   /* Quiet words brighten on the hover fill, where secondary measures 4.38:1 on the app surface. */
-  :root[data-theme='light'] button:is(.bg-input, .border-control):is(.text-secondary, .text-muted):not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted)):hover:not(:disabled):not([aria-disabled='true']) {
+  :root[data-theme='light'] button:is(.bg-input, .border-control):is([class~='text-secondary'], [class~='text-muted']):not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted)):hover:not(:disabled):not([aria-disabled='true']) {
     color: var(--text-primary);
   }
 
   /* Muted words on the grey fill measure 3.97:1 on the app surface; secondary measures 4.94:1. */
-  :root[data-theme='light'] button:is(.bg-input, .border-control).text-muted:not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted)) {
+  :root[data-theme='light'] button:is(.bg-input, .border-control)[class~='text-muted']:not(:is(.btn, .control-segment, .bg-action, .bg-danger-action, .bg-ask-action, .bg-active, .bg-accent-muted)) {
     color: var(--text-secondary);
   }
 }
