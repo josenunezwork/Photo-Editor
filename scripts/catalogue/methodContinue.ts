@@ -1,0 +1,243 @@
+import { createHash } from 'node:crypto';
+import { lstat, mkdir, readdir, rename, rmdir } from 'node:fs/promises';
+import { basename, dirname, join } from 'node:path';
+import { isRecord } from '@/lib/guards';
+import { batchLock, batchRead, batchWrite, clearPendingBatchWrites, missing } from './batchJournal';
+import { BatchStoppedError } from './batchSupervisor';
+import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
+import { readRegularMethodFile } from './methodFileIO';
+import {
+  directory, isDigest, METHOD_REPORT_NAMES, photoOutputBase, readOutput, resolveMethodPaths, retryMethodHold,
+  runMethodFiles, type MethodContinuation, type MethodReportName, type MethodRunOptions, type MethodRunRow,
+} from './methodRun';
+import { methodRowVerdict } from './methodVerdict';
+import { MethodWorkerRecovery } from './methodWorkerRecovery';
+import { CatalogueUsageError } from './spec';
+
+const LOCKS = '.batch-locks';
+const PENDING = '.batch-pending';
+/** Files a new one took the place of. Hidden, because the input scan skips dot folders and so no photo folder maps here. */
+const REPLACED = '.replaced-outputs';
+const JOURNAL = 'rows.ndjson';
+const BINDING = 'run.json';
+
+const hash = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
+const absent = <T>(read: Promise<T>): Promise<T | undefined> => read.catch((error: unknown) => {
+  if (!missing(error)) throw error;
+  return undefined;
+});
+
+export interface MethodContinueOptions {
+  /** Continue although a setting changed; every photo depends on the settings, so each is made again. */
+  readonly resume?: boolean;
+  /** Make every photo again. */
+  readonly fresh?: boolean;
+  readonly log?: (line: string) => void;
+}
+
+/** A row that could not be parsed counts as damage, which only costs the photo being made again. */
+function parseJournal(bytes: Uint8Array | undefined): { rows: Map<string, MethodRunRow>; damaged: boolean } {
+  const rows = new Map<string, MethodRunRow>();
+  let damaged = false;
+  const lines = Buffer.from(bytes ?? []).toString('utf8').split('\n');
+  // Without its newline the last append was interrupted.
+  if (lines.pop()) damaged = true;
+  for (const line of lines) {
+    if (!line) continue;
+    try {
+      const row = JSON.parse(line) as MethodRunRow;
+      if (typeof row.source !== 'string' || !['written', 'needs-check'].includes(row.status)
+        || !Array.isArray(row.failures) || row.failures.some(reason => typeof reason !== 'string') || !Array.isArray(row.outputs)) throw new Error('row');
+      // The strict reader (method package) refuses a journal that replaces a written row.
+      if (rows.get(row.source)?.status === 'written') damaged = true;
+      rows.set(row.source, row);
+    } catch { damaged = true; }
+  }
+  return { rows, damaged };
+}
+
+/** Refuses a folder no Method run made; `true` when it holds a run. */
+async function holdsRun(root: string, input: string): Promise<boolean> {
+  const refuse = (what: string) => new CatalogueUsageError(`--out already holds ${what}. Nothing in it was changed. Use a new or empty folder.`);
+  const names = (await readdir(root)).filter(name => ![LOCKS, PENDING, '.DS_Store'].includes(name));
+  if (names.includes(BINDING)) {
+    let binding: unknown;
+    try { binding = JSON.parse((await batchRead(join(root, BINDING))).toString('utf8')); } catch { /* refused below */ }
+    if (!isRecord(binding) || binding.schema !== 'local-method-journal-v1') throw refuse('a run.json that no method run made');
+    if (binding.input !== input) throw refuse('a run of a different photo folder');
+    return true;
+  }
+  // A run whose shared-mark check failed leaves only its reports.
+  const receipt: unknown = names.includes('receipt.json')
+    ? await batchRead(join(root, 'receipt.json')).then(bytes => JSON.parse(bytes.toString('utf8')) as unknown).catch(() => undefined) : undefined;
+  const failedReports = isRecord(receipt) && receipt.schema === 'local-method-files-v1' && 'preparationError' in receipt;
+  const foreign = names.find(name => !(failedReports && (METHOD_REPORT_NAMES as readonly string[]).includes(name)));
+  if (foreign !== undefined) throw refuse(`files that no method run made (for example ${foreign})`);
+  return false;
+}
+
+async function setAside(root: string, path: string): Promise<void> {
+  const kept = join(root, REPLACED, path);
+  await directory(dirname(kept));
+  await rename(join(root, path), kept);
+}
+
+const RUN_OUTPUT = /^\d{4,}-.+-result\.(?:png|gimpshop)$/u;
+
+async function openContinuation(root: string, options: MethodContinueOptions, log: (line: string) => void): Promise<MethodContinuation> {
+  let accepted = false;
+  /** Folders an earlier run may have delivered into, for photos that are no longer in the input. */
+  const folders = new Set<string>();
+  let journalChanged = false;
+  let moved = 0;
+  const recorded = parseJournal(await absent(batchRead(join(root, JOURNAL))));
+  const holdsPhotos = [...recorded.rows.values()].some(row => !retryMethodHold(row, false));
+
+  async function stillMatches(row: MethodRunRow, input: string, number: number, maximumBytes: number): Promise<boolean> {
+    const original = await readRegularMethodFile(join(input, row.source), maximumBytes).catch(() => null);
+    if ((original && hash(original)) !== row.sourceSha256) return false;
+    const base = photoOutputBase(row.source, number, row.status !== 'written');
+    if (row.status === 'written' ? row.outputs.length !== 2 : !original && row.outputs.length > 0) return false;
+    const seen = new Set<string>();
+    for (const output of row.outputs) {
+      if (![base + '-result.png', base + '-result.gimpshop'].includes(output.path) || seen.has(output.path) || !isDigest(output.sha256)) return false;
+      seen.add(output.path);
+      const bytes = await readOutput(root, output.path).catch(() => null);
+      if (!bytes || hash(bytes) !== output.sha256) return false;
+    }
+    return true;
+  }
+
+  return {
+    changed(found) {
+      // Another Look brings its own parameters, which the person did not change by hand.
+      const changes = found.filter(change => change !== '--parameters changed' || !found.includes('The Look changed'));
+      if (!changes.length || options.fresh) return;
+      if (!holdsPhotos) { accepted = true; return; }
+      if (options.resume) {
+        accepted = true;
+        log(`Settings changed (${changes.join('; ')}): every photo is made again.`);
+        return;
+      }
+      throw new CatalogueUsageError(`--out holds photos made with different settings (${changes.join('; ')}). Nothing in it was changed. `
+        + 'Use --resume to make the photos again with the new settings, --fresh to make every photo again, or another --out.');
+    },
+
+    async read(input, numbers, maximumBytes, target) {
+      const reports = new Map<MethodReportName, Uint8Array>();
+      for (const name of METHOD_REPORT_NAMES) {
+        const bytes = await absent(readOutput(root, name));
+        if (bytes) reports.set(name, bytes);
+      }
+      const previous = new Map<string, MethodRunRow>();
+      const { rows, damaged } = recorded;
+      journalChanged = damaged;
+      for (const row of rows.values()) folders.add(dirname(row.source));
+      if (!options.fresh && !accepted) {
+        for (const row of rows.values()) {
+          const number = numbers.get(row.source);
+          if (number === undefined || !await stillMatches(row, input, number, maximumBytes)) { journalChanged = true; continue; }
+          if (!row.verdict) journalChanged = true;
+          previous.set(row.source, row.verdict ? row : { ...row, ...methodRowVerdict(row, target) });
+        }
+        if (previous.size) log('Continuing the run in --out: finished photos are kept. Use --fresh to make every photo again.');
+      }
+      let receiptRows: readonly MethodRunRow[] | undefined;
+      if (!journalChanged) {
+        try {
+          const receipt: unknown = JSON.parse(new TextDecoder().decode(reports.get('receipt.json')));
+          if (isRecord(receipt) && Array.isArray(receipt.rows)) receiptRows = receipt.rows as MethodRunRow[];
+        } catch { /* The full path writes a new one. */ }
+      }
+      return { previous, reports, receiptRows };
+    },
+
+    async bind(binding, previous, reports) {
+      const saved = await absent(batchRead(join(root, BINDING)));
+      const same = saved !== undefined && hash(saved) === hash(binding);
+      if (saved && !same && previous.size) {
+        previous.clear();
+        log('The marks or captions shared across --in are not the ones the earlier photos were made with '
+          + '(photos were added, removed or changed), so every photo is made again.');
+      }
+      const restarted = recorded.rows.size > 0 && previous.size === 0;
+      if (journalChanged || recorded.rows.size !== previous.size) {
+        // Before the settings, so an interruption between the two never leaves old photos under new settings.
+        await batchWrite(root, JOURNAL, [...previous.values()].map(row => JSON.stringify(row) + '\n').join(''));
+      }
+      if (!same || restarted) {
+        // They describe files that are about to be replaced.
+        for (const name of reports.keys()) await setAside(root, name);
+        reports.clear();
+      }
+      if (!same) await batchWrite(root, BINDING, binding);
+    },
+
+    async deliver(path, bytes, digest) {
+      const before = await absent(readOutput(root, path));
+      if (before && hash(before) === digest) return;
+      if (before) { await setAside(root, path); moved++; }
+      await batchWrite(root, path, bytes);
+      if (hash(await readOutput(root, path)) !== digest) throw new Error('output-readback-hash-mismatch');
+    },
+
+    async finish(rows) {
+      const current = new Set(rows.flatMap(row => row.outputs.map(output => output.path)));
+      for (const row of rows) folders.add(dirname(row.source));
+      for (const folder of folders) for (const parent of [folder, join('needs-check', folder)]) {
+        for (const name of await absent(readdir(join(root, parent))) ?? []) {
+          const path = join(parent, name);
+          if (!RUN_OUTPUT.test(name) || current.has(path) || !(await lstat(join(root, path))).isFile()) continue;
+          await setAside(root, path);
+          moved++;
+        }
+      }
+      if (moved) log(`Files of the earlier run that are no longer part of the result: ${moved}, kept in ${join(basename(root), REPLACED)}.`);
+    },
+  };
+}
+
+/**
+ * `method run` over an output folder that may already hold a run: a photo is kept only while its original, the settings
+ * and its output files are the ones on record. Everything else about the run is `runMethodFiles`.
+ */
+export async function continueMethodRun(options: Omit<MethodRunOptions, 'resume' | 'continuation' | 'workerRecovery'>, how: MethodContinueOptions = {}) {
+  const log = how.log ?? ((line: string) => console.error(line));
+  const { input, destination: root, existing } = await resolveMethodPaths(options);
+  if (existing) await holdsRun(root, input);
+  // The first folder this call makes, so that a refused run leaves none behind.
+  const made = existing ? undefined : await mkdir(root, { recursive: true });
+  let release: (() => Promise<void>) | undefined;
+  try {
+    release = await batchLock(root);
+    await holdsRun(root, input);
+    await clearPendingBatchWrites(root);
+    const tally: BatchTally = emptyTally();
+    const recovery = new MethodWorkerRecovery(log);
+    try {
+      const receipt = await runMethodFiles({
+        ...options, workerRecovery: recovery, continuation: await openContinuation(root, how, log),
+        onProgress: async progress => {
+          const { row } = progress;
+          const review = row.verdict !== 'pass';
+          if (retryMethodHold(row, false)) tallyFailed(tally, row.source, row.reason ?? null);
+          else if (progress.skipped) tallyAlreadyDone(tally, review);
+          else tallyFinished(tally, row.source, recovery.retried.get(row.source) ?? 0, review);
+          await options.onProgress?.(progress);
+        },
+      });
+      log(tallyText(tally));
+      return { receipt, tally };
+    } catch (error) {
+      if (error instanceof BatchStoppedError) log(tallyText(tally));
+      throw error;
+    }
+  } finally {
+    await release?.();
+    // Only folders that are empty by now: a finished run keeps none of the run's own bookkeeping, a refused one nothing.
+    for (const name of [LOCKS, PENDING]) await rmdir(join(root, name)).catch(() => undefined);
+    if (made) for (let path = root; path.length >= made.length; path = dirname(path)) {
+      if (!await rmdir(path).then(() => true, () => false)) break;
+    }
+  }
+}

@@ -33,6 +33,7 @@ import { assertMethodDestination, openCompletedMethodRun, planMethodFiles, runMe
 import { METHOD_EXCEPTION_ACTION_TEXT, METHOD_LOGO_VISIBILITY_REASON, METHOD_MARGIN_REVIEW_TITLE, methodExceptionReport } from './report';
 import { applyOrientation, decodeSourceSrgb } from '../marketplaceBatch/decode';
 import { LIFESTYLE_SOURCE_ACTION, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
+import { continueMethodRun } from './methodContinue';
 
 const roots: string[] = [];
 afterEach(async () => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); await Promise.all(roots.splice(0).map(path => rm(path, { recursive: true, force: true }))); });
@@ -1978,4 +1979,82 @@ it('fails fast on static --resume mismatches naming the changed field without sp
     prepareSpy.mockRestore();
     captionSpy.mockRestore();
   }
+});
+
+it('tries a photo whose worker died once more, records it when that fails too, and finishes it on the next run', async () => {
+  const { options, execute, started, restore } = await workerRun(4);
+  const other = localMethodPixels();
+  for (const name of ['1', '2', '3']) {
+    // Distinct bytes, so the stand-in can tell the photos apart.
+    other.rgba[Number(name) * 4] = 250;
+    await writeFile(join(options.input, `${name}.png`), encodeRgba8Png({ ...other, data: other.rgba }));
+  }
+  const bytesOf = async (name: string) => hash(await readFile(join(options.input, name)));
+  const [once, always] = [await bytesOf('1.png'), await bytesOf('2.png')];
+  let deaths = 0;
+  execute.mockImplementation(async work => {
+    const photo = hash(work.bytes);
+    if (photo === once && deaths++ === 0 || photo === always) throw new Error('method-worker-exited');
+    return executeMethodWork(work);
+  });
+  try {
+    const first = await continueMethodRun({ ...options, brandMarks: 'off' }, { log: () => {} });
+    expect(first.tally).toMatchObject({ done: 2, retriedAndDone: ['1.png'], failed: [{ photo: '2.png' }] });
+    expect(first.receipt.rows.map(row => [row.source, row.status, row.verdict])).toEqual([
+      ['1.png', 'written', 'pass'], ['2.png', 'needs-check', 'held'], ['3.png', 'written', 'pass'], ['product.png', 'written', 'pass']]);
+    expect(first.receipt.rows[1]!.outputs).toEqual([]);
+
+    execute.mockReset().mockImplementation(executeMethodWork);
+    const second = await continueMethodRun({ ...options, brandMarks: 'off' }, { log: () => {} });
+    expect(execute).toHaveBeenCalledTimes(1);
+    expect(second.tally).toMatchObject({ done: 1, alreadyDone: 3, failed: [] });
+    const clean = await continueMethodRun({ ...options, brandMarks: 'off', out: join(options.root, 'clean') }, { log: () => {} });
+    expect(second.receipt.rows).toEqual(clean.receipt.rows);
+    expect(started).toHaveBeenCalled();
+  } finally { restore(); }
+}, 120_000);
+
+it('continues an interrupted run, makes only a changed output again and keeps the changed file', async () => {
+  const fixture = await setup();
+  await writeFile(join(fixture.input, 'second.png'), fixture.bytes);
+  const options = { ...fixture, brandMarks: 'off' as const }, quiet = { log: () => {} };
+  await expect(continueMethodRun({ ...options, onProgress: () => { throw new Error('interrupted'); } }, quiet)).rejects.toThrow('interrupted');
+  const execute = vi.fn(executeMethodWork);
+  const { receipt } = await continueMethodRun({ ...options, execute }, quiet);
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(receipt.rows).toEqual((await continueMethodRun({ ...options, out: join(fixture.root, 'clean') }, quiet)).receipt.rows);
+
+  const output = join(fixture.out, receipt.rows[0]!.outputs[0]!.path), made = await readFile(output);
+  await writeFile(output, 'edited by hand');
+  execute.mockClear();
+  expect((await continueMethodRun({ ...options, execute }, quiet)).receipt).toEqual(receipt);
+  expect(execute).toHaveBeenCalledTimes(1);
+  expect(await readFile(output)).toEqual(made);
+  expect(await readFile(join(fixture.out, '.replaced-outputs', receipt.rows[0]!.outputs[0]!.path), 'utf8')).toBe('edited by hand');
+  // The delivery commands read the same journal strictly.
+  expect((await openCompletedMethodRun(options)).written).toBe(2);
+});
+
+it('leaves the folder untouched when the Look changed or no method run made it, and makes every photo again on --resume', async () => {
+  const fixture = await setup();
+  const options = { ...fixture, brandMarks: 'off' as const }, quiet = { log: () => {} };
+  await continueMethodRun(options, quiet);
+  const files = async (root: string) => {
+    const names = (await readdir(root, { recursive: true, withFileTypes: true })).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name)).sort();
+    return Promise.all(names.map(async name => [name, hash(await readFile(name))]));
+  };
+  const before = await files(fixture.out);
+  const changed = { ...options, parameters: { margin: 0.2 } };
+  await expect(continueMethodRun(changed, quiet)).rejects.toThrow(/--parameters changed/u);
+  expect(await files(fixture.out)).toEqual(before);
+  const remade = await continueMethodRun(changed, { ...quiet, resume: true });
+  expect(remade.receipt.rows).toEqual((await continueMethodRun({ ...changed, out: join(fixture.root, 'clean') }, quiet)).receipt.rows);
+
+  const own = join(fixture.root, 'own');
+  await mkdir(own);
+  await writeFile(join(own, 'notes.txt'), 'mine');
+  for (const how of [{}, { resume: true }, { fresh: true }]) {
+    await expect(continueMethodRun({ ...options, out: own }, { ...quiet, ...how })).rejects.toThrow(/notes\.txt/u);
+  }
+  expect(await readdir(own)).toEqual(['notes.txt']);
 });

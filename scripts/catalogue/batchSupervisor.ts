@@ -64,6 +64,8 @@ const OUT_OF_MEMORY = /heap out of memory|out of memory|allocation failed|cannot
 /** A worker that outlived its browser answers every later photo with one of these, so the worker is lost too. */
 const BROWSER_GONE = /Target crashed|Page crashed|Target (?:page, context or browser|closed)|browser has been closed/iu;
 
+export const outOfMemoryText = (text: string): boolean => OUT_OF_MEMORY.test(text);
+
 export const firstLine = (text: string): string => text.split('\n', 1)[0]!.trim();
 
 /**
@@ -121,14 +123,14 @@ function drained(child: ChildProcess): Promise<void> {
   });
 }
 
-const WORKER_MARK_ENV = 'GIMPSHOP_WORKER_MARK';
+export const WORKER_MARK_ENV = 'GIMPSHOP_WORKER_MARK';
 
 /**
  * Ends the browsers a dead worker left behind. Playwright gives Chromium its own process group, so neither killing the
  * worker's group nor a worker crash ends it. Every process a worker starts inherits its random mark in the environment,
  * so the mark selects only that worker's processes. `ps` output is matched here and never logged.
  */
-async function endWorkerBrowsers(mark: string): Promise<void> {
+export async function endWorkerProcesses(mark: string): Promise<void> {
   if (process.platform === 'win32') return;
   // The user's own processes with their environment: BSD `E` on macOS, `e` elsewhere.
   const { stdout } = await promisify(execFile)('ps', [process.platform === 'darwin' ? 'xwwE' : 'xwwe', '-o', 'pid=,command='],
@@ -170,7 +172,7 @@ export class PersistentPhotoWorker<Work, Result> {
     });
     // A worker that ends by itself (exit 0) has closed its browser. Registered first, so kill() finds this already set.
     child.once('exit', code => {
-      if (code !== 0) this.browsersEnded = Promise.allSettled([this.browsersEnded, endWorkerBrowsers(mark)]);
+      if (code !== 0) this.browsersEnded = Promise.allSettled([this.browsersEnded, endWorkerProcesses(mark)]);
     });
     this.child = child;
     this.stderr = '';

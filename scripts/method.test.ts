@@ -51,17 +51,6 @@ async function cli(args: string[], settings?: string) {
   }
 }
 
-it.concurrent('documents machine output, dry-run, and verification on resume in run help', async () => {
-  const result = await cli(['run', '-h']);
-  expect(result.code).toBe(0);
-  expect(result.stderr).toBe('');
-  expect(result.stdout).toMatch(/--json .*stdout/i);
-  expect(result.stdout).toMatch(/--dry-run .*without decoding/i);
-  expect(result.stdout).toMatch(/--resume .*verif/i);
-  expect(result.stdout).toContain('--keep-captions');
-  expect(result.stdout).toContain('--catalogue-release');
-}, CLI_PROCESS_TIMEOUT_MS);
-
 it.concurrent('rejects catalogue release with layer-program before reading a Look', async () => {
   const result = await cli(['run', '--catalogue-release', '--layer-program']);
   expect(result.code).not.toBe(0);

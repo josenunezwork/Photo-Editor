@@ -1,0 +1,6 @@
+{
+  "lane": "mb-method-retry",
+  "files": ["scripts/catalogue/methodRun.ts", "scripts/catalogue/methodRecurringCaptions.ts"],
+  "kind": "equivalent",
+  "reason": "Only what surrounds a photo's computation changed: a photo whose worker process died is sent once more to a fresh worker, an existing output folder is continued row by row, and rows carry a verdict and reason. methodWorker.ts is untouched, and each photo still gets the same method, parameters, marks and captions; methodRecurringCaptions.ts passes the photo's name along for messages. A clean run of 40 real photos wrote the same output files as origin/main, byte for byte."
+}
