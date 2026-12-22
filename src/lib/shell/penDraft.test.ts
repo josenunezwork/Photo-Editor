@@ -6,6 +6,7 @@ import {
   penAnchorsClose,
   penCloseDistance,
   penDraftCanClose,
+  penCloseCue,
   penDraftSummary,
   penNextSegment,
   penPathFillShows,
@@ -98,6 +99,17 @@ describe('penDraftToVectorPath', () => {
 
     expect(path?.subpaths[0]?.anchors[0]?.hOut).not.toBe(handle);
     expect(path?.subpaths[0]?.anchors[0]?.hOut).toEqual(handle);
+  });
+});
+
+describe('penCloseCue', () => {
+  const draft = [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 100 }];
+
+  it('says what the click will do, and only on the first anchor', () => {
+    expect(penCloseCue(draft, { x: 2, y: 2 }, 1)).toBe('Click to close');
+    expect(penCloseCue(draft.slice(0, 2), { x: 2, y: 2 }, 1)).toBe('Click to finish');
+    expect(penCloseCue(draft, { x: 40, y: 0 }, 1)).toBeNull();
+    expect(penCloseCue(draft.slice(0, 1), { x: 0, y: 0 }, 1)).toBeNull();
   });
 });
 

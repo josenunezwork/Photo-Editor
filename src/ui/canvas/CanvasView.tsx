@@ -181,7 +181,7 @@ import {
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { textToSelection } from '@/lib/text/textSelection';
 import { layoutFrameColumns } from '@/model/LayoutFrame';
-import { penDraftToVectorPath, penNextSegment } from '@/lib/shell/penDraft';
+import { penCloseCue, penDraftToVectorPath, penNextSegment } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { shapePathFromRect } from '@/model/VectorContent';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
@@ -5067,6 +5067,10 @@ export function CanvasView() {
         }
 
         drawPenAnchors(context, toScreen, interaction.anchors, interaction.cursor);
+
+        const closeCue = interaction.drag ? null : penCloseCue(interaction.anchors, interaction.cursor, viewport.zoom);
+        const firstAnchor = interaction.anchors[0];
+        if (closeCue && firstAnchor) drawHudPill(closeCue, toScreen(firstAnchor));
       } else if (interaction?.type === 'gradient') {
         const start = toScreen(interaction.start);
         const end = toScreen(interaction.current);

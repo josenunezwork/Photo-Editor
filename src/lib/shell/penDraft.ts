@@ -39,6 +39,12 @@ export function penDraftCanClose(anchors: readonly PenDraftAnchorLike[], point: 
   return anchors.length >= 2 && first !== undefined && point !== null && penAnchorsClose(first, point, penCloseDistance(zoom));
 }
 
+/** What a click on the first anchor would do, or null when the pointer is not on it. Two anchors enclose nothing. */
+export function penCloseCue(anchors: readonly PenDraftAnchorLike[], point: Point | null, zoom: number): string | null {
+  if (!penDraftCanClose(anchors, point, zoom)) return null;
+  return anchors.length >= 3 ? 'Click to close' : 'Click to finish';
+}
+
 /**
  * Drag-from-anchor produces a smooth point: the outgoing handle follows the
  * pointer and the incoming handle is its mirror through the anchor, which is the
