@@ -682,7 +682,7 @@ carry metadata keeps your entries for later rather than discarding them.
 
 **Saved presets.** Export settings can be stored and recalled by name.
 The preset panel distinguishes stored setups from session-only ones and offers **Refresh Presets**
-or **Try Again** without changing your export settings. Save and Delete use a fresh inventory;
+or **Retry Reading** without changing your export settings. Save and Delete use a fresh inventory;
 changed targets require a new decision. Simultaneous writes in other windows can still conflict.
 
 Export records the browser download request rather than confirming arrival on disk. Complete
