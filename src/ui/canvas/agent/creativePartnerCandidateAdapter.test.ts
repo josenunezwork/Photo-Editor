@@ -846,6 +846,45 @@ describe('a photo whose own mask hides part of it', () => {
   });
 });
 
+describe('a cutout kept over its hidden photo', () => {
+  const raster = (id: string, patch: Partial<Layer> = {}): Layer => ({ ...createRasterLayer({ id, name: id, width: 2, height: 2 }), ...patch });
+  const photo = raster('base', { visible: false }), seeThrough = [0, 255, 255, 40];
+  it.each<[string, Layer[]]>([
+    ['alone', [raster('cutout')]],
+    ['with a mask', [raster('cutout', { hasMask: true, maskEnabled: true, maskLinked: true })]],
+    ['blended and faded', [raster('cutout', { blendMode: 'multiply', opacity: 0.5 })]],
+    ['with a shadow and a blended layer', [raster('shadow', { blendMode: 'multiply', opacity: 0.4 }), raster('cutout'), raster('logo', { blendMode: 'screen', opacity: 0.6 })]],
+    ['with a look above it', [raster('cutout'), createAdjustmentLayer({ id: 'warm', name: 'Warm', width: 2, height: 2, effects: [{ id: 'exposure', type: 'exposure', enabled: true, params: { exposure: 0.2 } }] })]],
+  ])('%s: a look drafts and keeps as shown, and leaves every layer as it was through Undo and Redo', async (_name, above) => {
+    const h = await harness({}, { layers: [photo, ...above], alphas: seeThrough, mask: true });
+    const before = useEditorStore.getState().document!;
+    const r = await h.request(1); const pending = h.adapter.native.prepare(r.attempt, r.draft, r.controller.signal);
+    await waitForState(() => expect(h.waits.size).toBe(1)); h.present();
+    expect((await pending).code).toBe('draft-ready');
+    const shown = vi.mocked(h.ports.previewTransientDocument).mock.calls.map(([request]) => request).filter(request => request.kind === 'show').at(-1)!;
+    if (shown.kind !== 'show') throw new Error('show');
+    const review = h.adapter.preparePublicationReview(r.attempt, r.draft.branchId); if ('code' in review) throw new Error(review.reason);
+    expect((await h.adapter.keep(review)).code).toBe('committed');
+    const kept = useEditorStore.getState().document!;
+    // Every compile gives the layer it adds, and that layer's effects, new ids; everything a person sees must match.
+    const unnamed = (layers: readonly Layer[]) => layers.map((layer, index) => index < layers.length - 1 ? layer
+      : { ...layer, id: '', effects: layer.effects.map(effect => ({ ...effect, id: '' })) });
+    expect(unnamed(kept.layers)).toEqual(unnamed(shown.previewDocument.layers));
+    expect(kept.layers.slice(0, -1)).toEqual(before.layers);
+    expect(kept.layers.at(-1)!.type).toBe('adjustment');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document).toBe(before);
+    useEditorStore.getState().redo();
+    expect(useEditorStore.getState().document!.layers).toEqual(kept.layers);
+    h.adapter.dispose();
+  });
+  it('is refused when nothing in it can be seen, and a hidden layer above a see-through one is no cutout', async () => {
+    await expect(harness({}, { layers: [photo, raster('cutout')], alphas: [0, 15, 15, 0] })).rejects.toThrow('Source admission');
+    await expect(harness({}, { layers: [raster('cutout'), photo], alphas: seeThrough })).rejects.toThrow('Source admission');
+  });
+});
+
 describe('single-layer transparent cutout admission', () => {
   it('admits a single-layer cutout PNG, drafts with 0 History steps, Keeps in 1 step, and restores on Undo', async () => {
     // Empty single-layer transparent raster (maxAlpha === 0) is still refused.
