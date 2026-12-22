@@ -97,21 +97,29 @@ export function moveRectWithinBounds(rect: RectShape, dx: number, dy: number, bo
 }
 
 /**
- * Photoshop-style Fixed Size marquee placement: anchor a rect of the exact
- * configured `width`×`height` with its top-left corner at `anchor`, clamped so
- * the whole rect stays within `bounds`. The size is preserved (only shrunk if it
- * cannot fit the document at all); the position is nudged inward to fit.
+ * The whole-pixel box a rectangular marquee selects. Position and size round
+ * separately, so the size matches the readout shown while dragging and a square
+ * stays square; the box then moves inward if rounding pushed it off the photo.
  */
-export function fixedSizeRect(anchor: RectPoint, width: number, height: number, bounds: RectBounds): RectShape {
-  const w = clampNumber(width, 0, bounds.width);
-  const h = clampNumber(height, 0, bounds.height);
+export function snapRectToPixels(rect: RectShape, bounds: RectBounds): RectShape {
+  const w = clampNumber(Math.round(rect.w), 0, bounds.width);
+  const h = clampNumber(Math.round(rect.h), 0, bounds.height);
 
   return {
-    x: clampNumber(anchor.x, 0, Math.max(0, bounds.width - w)),
-    y: clampNumber(anchor.y, 0, Math.max(0, bounds.height - h)),
+    x: clampNumber(Math.round(rect.x), 0, bounds.width - w),
+    y: clampNumber(Math.round(rect.y), 0, bounds.height - h),
     w,
     h,
   };
+}
+
+/**
+ * Photoshop-style Fixed Size marquee placement: a box of the configured
+ * `width`×`height` with its top-left corner on the whole pixel nearest `anchor`,
+ * moved inward to stay within `bounds` and shrunk only if it cannot fit at all.
+ */
+export function fixedSizeRect(anchor: RectPoint, width: number, height: number, bounds: RectBounds): RectShape {
+  return snapRectToPixels({ x: anchor.x, y: anchor.y, w: width, h: height }, bounds);
 }
 
 export function clampSizedRectWithinBounds(rect: RectShape, bounds: RectBounds, minSize = 1): RectShape {

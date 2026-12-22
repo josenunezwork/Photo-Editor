@@ -80,7 +80,7 @@ import { toolsInFamily } from '@/model/toolRegistry';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
-import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
+import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle, snapRectToPixels } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { updateLayer, type Document as EditorDocument } from '@/model/Document';
@@ -8539,7 +8539,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (rectHasArea(clampedRect)) {
         const selection = toolOptions.marqueeShape === 'ellipse'
           ? rasterizeEllipse(liveMarquee.rect, { width: document.width, height: document.height, antialias: true })
-          : rasterizeRectangle(clampedRect, { width: document.width, height: document.height, antialias: true });
+          : rasterizeRectangle(snapRectToPixels(clampedRect, document), { width: document.width, height: document.height, antialias: false });
         if (selection.bounds) {
           applySelection(
             applyFeatherRadius(selection, toolOptions.featherRadius, true),
