@@ -4,6 +4,8 @@ export const PROJECT_LIFECYCLE_COPY = {
   views: 'Project views', active: 'Active', archived: 'Archived', deleted: 'Recently deleted',
   archive: 'Archive Project', unarchive: 'Unarchive', restore: 'Restore',
   undo: 'Undo',
+  /** Closes the Undo bar. The project stays where it went, and its list still brings it back. */
+  dismissUndo: 'Dismiss',
   archivedNotice: (name: string) => `“${name}” archived`,
   deletedNotice: (name: string) => `“${name}” moved to Recently deleted`,
   deleteProject: 'Delete Project…', deleteTitle: 'Delete Project', deleteConfirm: 'Delete Project',
