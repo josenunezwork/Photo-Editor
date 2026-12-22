@@ -22,7 +22,7 @@ describe('CanvasView Library archive import boundary', () => {
   it('attaches the Open Projects storage action when archive import stops on full storage', () => {
     const operationStart = source.indexOf('const importProjectArchiveFile = useCallback');
     const storageFullBranch = source.indexOf('if (result.storageFull)', operationStart);
-    const nextBranch = source.indexOf('} else if (result.added > 0', storageFullBranch);
+    const nextBranch = source.indexOf('} catch {', storageFullBranch);
     const branch = source.slice(storageFullBranch, nextBranch);
 
     expect(storageFullBranch).toBeGreaterThan(operationStart);

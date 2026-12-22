@@ -19,7 +19,8 @@ interface SeatProps { open?: boolean; onOpenChange?: (open: boolean) => void }
 describe('waiting family', () => {
   it('keeps the CSS delay and the script delay on one number', () => {
     const css = readFileSync('src/theme/energy.css', 'utf8');
-    expect(css).toContain(`animation: wait-arrive var(--mo-swap) linear ${String(WAIT_QUIET_MS)}ms backwards;`);
+    expect(css).toContain('animation: wait-arrive var(--mo-swap) linear var(--mo-wait) backwards;');
+    expect(readFileSync('src/theme/motion.css', 'utf8')).toContain(`--mo-wait:${String(WAIT_QUIET_MS)}ms;`);
   });
 
   it('a lazy dialog shows nothing for a short wait, then its skeleton, then why it is slow', async () => {

@@ -43,12 +43,12 @@
 }
 
 .wait-quiet {
-  animation: wait-arrive var(--mo-swap) linear 300ms backwards;
+  animation: wait-arrive var(--mo-swap) linear var(--mo-wait) backwards;
 }
 
 /* A dialog replacing its own visible skeleton is already in place: it does not enter a second time. */
 :root[data-wait-handoff] [class*='state=open]:animate-'] {
-  animation-duration: 1ms !important;
+  animation-duration: 0.01ms !important;
 }
 
 @keyframes energy-travel {
