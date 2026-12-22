@@ -799,11 +799,13 @@ delete them.
 The **Histogram** disclosure and the graphs inside the Curves and Levels editors show the active
 **raster** layer's tones **after** its effect stack has run, sampled at up to a 192 px long edge into
 256 bins. The strip can isolate a channel (RGB, R, G, B) and switch between **Lin** and **Log** scale
-(*"Log scale — reveals detail hidden under tall spikes"*). For an adjustment or group layer there is
-no layer histogram and the graph shows *No sample*.
+(*"Log scale — reveals detail hidden under tall spikes"*). Point at the graph to
+read the tone under the pointer and the share of the layer that has it. For an adjustment or group layer
+there is no layer histogram and the graph shows *No sample*.
 
 The Pro-only **Scopes** panel builds its waveform, parade, and vectorscope from the full document
-composite instead.
+composite instead. Waveform and parade carry a 0–100 brightness scale; where more pixels share a tone, the
+trace is brighter.
 
 ### Pixel Provenance Inspector
 
