@@ -35,4 +35,9 @@ describe('Ask words', () => {
     expect(ASK_REFINE_ROW_COPY.reasons.colour.text).toMatch(/^The colour is not right/);
     expect(ASK_DRAFT_PARTS_COPY.recoloured('the coat')).toBe('Recolored the coat');
   });
+
+  it('names the engine limit "spending limit" when it runs out, as the line above it does', () => {
+    expect(ASK_SET_REVIEW_COPY.engineAllowanceExhausted).toBe('The remaining spending limit cannot cover the next photo.');
+    expect(ASK_SET_REVIEW_COPY.engineLimit('$5.00')).toBe('Spending limit: $5.00.');
+  });
 });

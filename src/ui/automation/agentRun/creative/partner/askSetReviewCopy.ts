@@ -209,7 +209,7 @@ export const ASK_SET_REVIEW_COPY = {
   engineAuthorizeWhole: 'Allow Editing This Whole Photo',
   engineAnswerLabel: 'Answer for this photo',
   engineSendAnswer: 'Send Answer',
-  engineAllowanceExhausted: 'The remaining allowance cannot cover the next photo.',
+  engineAllowanceExhausted: 'The remaining spending limit cannot cover the next photo.',
   noteEngineSourceUnreadable: 'This photo changed or couldn’t be read, so the image engine didn’t start on it.',
   noteEngineStartFailed: 'The image engine couldn’t start on this photo.',
   noteWaitingForEngine: 'Waiting for the image engine. Press Review and Send… above to send this photo.',
