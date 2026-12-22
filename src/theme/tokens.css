@@ -117,8 +117,6 @@
   --motion-glide: 140ms;
   --ease-out: cubic-bezier(0.2, 0, 0, 1);
   --ease-in: cubic-bezier(0.4, 0, 1, 1);
-  /* A switch knob's small overshoot, and nothing else. */
-  --ease-switch: cubic-bezier(0.34, 1.45, 0.64, 1);
   /* AI motion: things Ask brings in (a draft bar, a reveal, a marked region) move slower and settle softer than
      chrome, so the answer reads as arriving rather than snapping. */
   --motion-ai-enter: 320ms;

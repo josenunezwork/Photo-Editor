@@ -194,7 +194,7 @@ describe('ProjectMethodCapabilitySteps', () => {
     expect(track.className).toContain('h-4');
     const knob = track.querySelector('[data-project-method-switch-knob]') as HTMLElement;
     expect(knob.style.transform).toBe('translateX(12px)');
-    expect(knob.style.transition).toContain('transform var(--motion-base) var(--ease-switch)');
+    expect(knob.style.transition).toContain('transform var(--motion-base) var(--ease-out)');
   });
 
   it('keeps the switch and every glyph decorative and still under reduced motion', () => {

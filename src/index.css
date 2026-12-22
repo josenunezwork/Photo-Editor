@@ -114,6 +114,11 @@
     scrollbar-gutter: stable both-edges;
   }
 
+  /* The copy of a leaving notice (leaveGhost) is out of flow, so an emptied seat has no height left to show it in. */
+  .app-chrome > .editor-notice-seat.editor-notice-seat:has(> .mo-ghost) {
+    overflow: visible;
+  }
+
   /* Immediate Ask and recovery actions lead when the seat needs another row. */
   .editor-notice-seat > :is([data-agent-canvas-reply-peek-host], .editor-notice[role='alert'], [data-project-photo-conflict]) {
     order: -1;
@@ -423,7 +428,7 @@
     mask: none;
     transform: none;
     animation: none;
-    transition: transform var(--motion-base) var(--ease-switch), width var(--motion-fast) var(--ease-out);
+    transition: transform var(--motion-base) var(--ease-out), width var(--motion-fast) var(--ease-out);
   }
 
   :where(input[type='checkbox'][role='switch']):where(:hover)::before {
@@ -886,6 +891,41 @@
   [data-side][data-state='open']:not([class*='animate-']) {
     animation: pop-in var(--motion-fast) var(--ease-out);
     transform-origin: var(--radix-popper-transform-origin);
+  }
+
+  /* One that names its own animation still grows from its anchor, not from its middle. */
+  :where([data-side][data-state][class*='animate-pop-']) {
+    transform-origin: var(--radix-popper-transform-origin);
+  }
+
+  /* Keyboard in use (motionInput.ts): a menu, popover or the palette is there at once. Only the duration changes, so
+     moving the pointer over an open menu cannot replay its entrance, and Radix still gets the end event it waits for. */
+  :root[data-mo-keys] :is([data-side][data-state], [class*='animate-palette-']) {
+    animation-duration: 0.01ms !important;
+  }
+
+  /* Every disclosure opens and closes by height. Elsewhere than Chromium these are unsupported and it switches at once.
+     The clip lasts only as long as the motion, so an open fold never cuts off a shadow or a focus ring. */
+  @supports selector(::details-content) and (interpolate-size: allow-keywords) {
+    details:not([data-fold='none']) {
+      interpolate-size: allow-keywords;
+    }
+
+    details:not([data-fold='none'])::details-content {
+      block-size: 0;
+      overflow: clip;
+      opacity: 0;
+      transition: block-size var(--motion-fast) var(--ease-out), opacity var(--motion-fast) var(--ease-in),
+        content-visibility var(--motion-fast) allow-discrete;
+    }
+
+    details:not([data-fold='none'])[open]::details-content {
+      block-size: auto;
+      overflow: visible;
+      opacity: 1;
+      transition: block-size var(--motion-base) var(--ease-out), opacity var(--motion-base) var(--ease-out),
+        content-visibility var(--motion-base) allow-discrete, overflow 0s var(--motion-base) allow-discrete;
+    }
   }
 
   [data-side][data-state='closed']:not([class*='animate-']) {

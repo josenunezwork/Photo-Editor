@@ -17,6 +17,7 @@ import {
   watchForServiceWorkerUpdate,
 } from './lib/platform/swUpdate';
 import { scheduleOfflineWarm } from './lib/platform/offlineWarm';
+import { installMotionInput } from './ui/primitives/motionInput';
 import { AppErrorBoundary } from './ui/AppErrorBoundary';
 import './index.css';
 
@@ -42,6 +43,7 @@ console.info('GIMPshop Web', __APP_VERSION__, __BUILD_SHA__);
 applyAppearance(loadAppearance());
 watchSystemAppearance();
 applyExperienceMode(loadExperienceMode());
+installMotionInput();
 
 const hostedAccessEnabled = hostedAccessConfig().config.enabled;
 
