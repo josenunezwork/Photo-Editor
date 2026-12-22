@@ -281,7 +281,7 @@ export function generalImageTimeLeftCopy(deadlineAt: number | null, now: number)
 }
 
 export function generalImageUsedCountCopy(value: number, maximum: number, noun: string): string {
-  const nounOnly = countNoun(maximum, noun).replace(/^\d+\s/, '');
+  const nounOnly = countNoun(maximum, noun).replace(/^[\d,]+\s/, '');
   return `${Math.max(0, Math.floor(value))} / ${maximum} ${nounOnly} used`;
 }
 
