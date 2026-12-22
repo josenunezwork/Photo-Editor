@@ -763,7 +763,7 @@ describe('Ask conversation: Ask Again and Copy on a settled latest turn', () => 
       onUseRequestAsDraft={vi.fn()} />);
     expect(screen.getAllByText(ASK_STEP_COPY.earlierSession)).toHaveLength(1);
     expect(document.querySelector('[data-ask-step-earlier="true"]')).not.toBeNull();
-    expect(document.querySelector('[data-ask-row-id="ask-message-1"] [data-ask-turn-again]')).not.toBeNull();
+    expect(document.querySelector('[data-ask-row-id="ask-message-1"] [data-ask-step-reuse]')).not.toBeNull();
 
     rendered.rerender(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={multiRestored}
       onUseRequestAsDraft={vi.fn()} />);

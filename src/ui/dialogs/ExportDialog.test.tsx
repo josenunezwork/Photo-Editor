@@ -114,6 +114,7 @@ import {
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { passTime, skippableClock } from '@/test/skippableClock';
 
 
 type ExportDialogProps = ComponentProps<typeof ExportDialog>;
@@ -3396,6 +3397,18 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
       expect(request!.scope).toBe('document');
       expect(request!.maxEdge).toBeGreaterThanOrEqual(Math.max(request!.rect!.width, request!.rect!.height));
     }
+    // The frame scrolls (a leftover overflow-hidden once won over overflow-auto), and a drag pans it until release.
+    const frame = document.querySelector<HTMLElement>('[data-export-preview-frame]')!;
+    expect(frame.className.split(' ')).toContain('overflow-auto');
+    expect(frame.className.split(' ')).not.toContain('overflow-hidden');
+    // jsdom's pointer events carry no coordinates, so mouse events stand in under the pointer names.
+    const pointer = (type: string, x: number, y: number) => new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+    fireEvent(shown, pointer('pointerdown', 300, 200));
+    fireEvent(window, pointer('pointermove', 180, 150));
+    expect([frame.scrollLeft, frame.scrollTop]).toEqual([120, 50]);
+    fireEvent(window, pointer('pointerup', 180, 150));
+    fireEvent(window, pointer('pointermove', 0, 0));
+    expect([frame.scrollLeft, frame.scrollTop]).toEqual([120, 50]);
     // Fit goes back to the whole picture.
     await user.click(screen.getByRole('radio', { name: EXPORT_FLOW_COPY.fit }));
     expect(document.querySelector('[data-export-preview-frame] img')?.getAttribute('src')).toBe(createSnapshot().dataUrl);
@@ -3410,6 +3423,7 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
   });
 
   it('shows one tooltip at a time at the bit-depth control when 16-bit locks the size field', async () => {
+    skippableClock();
     const user = userEvent.setup({ delay: null });
     saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'tiff', quality: 0.82,
       background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });
@@ -3417,7 +3431,7 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
     // Export opens with the size field focused.
     expect(document.activeElement).toBe(screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge }));
     await user.click(screen.getByRole('radio', { name: '16-bit' }));
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await passTime(400);
     const tooltips = screen.queryAllByRole('tooltip').map((tooltip) => tooltip.textContent ?? '');
     expect(tooltips.filter((text) => text.includes(EXPORT_WORKSPACE_COPY.deepNative))).toEqual([]);
     expect(tooltips.length).toBeLessThanOrEqual(1);

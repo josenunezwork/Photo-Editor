@@ -1,9 +1,10 @@
 import { useEffect, useId, useRef, useState, type Ref } from 'react';
 import { Crop, Link2, Scaling, Sparkles, TriangleAlert, Unlink2 } from 'lucide-react';
 
-import { dimensionText } from '@/lib/shell/copyFormat';
+import { formatBytes, formatDpi } from '@/lib/document/documentStats';
+import { arrowText, dimensionText, numberText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
-import { Dialog, DraftNumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { Dialog, DraftNumberInput, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import {
@@ -11,6 +12,19 @@ import {
   DialogDetails,
 } from '@/ui/primitives/dialogParts';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
+
+import {
+  ANCHOR_FACTORS,
+  anchorAfterKey,
+  canvasEdgeLines,
+  displayInUnit,
+  pixelsPerUnit,
+  readSizeEntry,
+  resampleSentence,
+  SIZE_UNIT_NAMES,
+  type SizeSource,
+  type SizeUnit,
+} from './sizeDialogModel';
 
 const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
   { value: 'top-left', label: 'Top left' },
@@ -24,17 +38,11 @@ const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
   { value: 'bottom-right', label: 'Bottom right' },
 ];
 
-const ANCHOR_FACTORS: Record<CanvasAnchor, { x: number; y: number }> = {
-  'top-left': { x: 0, y: 0 },
-  top: { x: 0.5, y: 0 },
-  'top-right': { x: 1, y: 0 },
-  left: { x: 0, y: 0.5 },
-  center: { x: 0.5, y: 0.5 },
-  right: { x: 1, y: 0.5 },
-  'bottom-left': { x: 0, y: 1 },
-  bottom: { x: 0.5, y: 1 },
-  'bottom-right': { x: 1, y: 1 },
-};
+const SIZE_UNIT_ITEMS = [
+  { ariaLabel: 'Pixels', label: 'px', value: 'px' },
+  { ariaLabel: 'Percent', label: '%', value: '%' },
+  { ariaLabel: 'Inches', label: 'in', value: 'in' },
+];
 
 const DIALOG_SUBMIT_REASON_CLASS =
   'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
@@ -86,7 +94,8 @@ function buildSizeSummaryFacts(sizeHint: string): SizeSummaryFact[] {
       return {
         label: 'Scale',
         tone: 'muted',
-        value: part,
+        // One figure when both sides scale alike.
+        value: part.replace(/^(\S+) × \1$/u, '$1'),
       };
     }
 
@@ -103,6 +112,25 @@ function buildSizeSummaryFacts(sizeHint: string): SizeSummaryFact[] {
       tone: 'muted',
     };
   });
+}
+
+/** Bytes of the flat 8-bit picture: what the size costs before a file format compresses it. */
+function uncompressedText(width: number, height: number): string {
+  return formatBytes(width * height * 4);
+}
+
+function sizeResultFacts(source: SizeSource, width: number, height: number): SizeSummaryFact[] {
+  const before = uncompressedText(source.width, source.height);
+  const after = uncompressedText(width, height);
+  const dpi = Math.max(1, source.dpi);
+  return [
+    { label: 'Uncompressed', tone: 'muted', value: before === after ? after : arrowText(before, after) },
+    {
+      label: 'Print size',
+      tone: 'muted',
+      value: `${dimensionText(numberText(width / dpi), numberText(height / dpi), '')} in at ${formatDpi(source.dpi)} px/in`,
+    },
+  ];
 }
 
 function CanvasAnchorPreview({
@@ -149,13 +177,9 @@ function CanvasAnchorPreview({
 
   const crops = safeTargetW < safeSourceW || safeTargetH < safeSourceH;
   const expands = safeTargetW > safeSourceW || safeTargetH > safeSourceH;
-  const stateLine = crops && expands
-    ? 'Expands and crops edges'
-    : crops
-      ? 'Crops outside frame'
-      : expands
-        ? 'Adds margin around image'
-        : 'Current canvas size';
+  const edgeLines = canvasEdgeLines(
+    { height: safeSourceH, width: safeSourceW }, { height: safeTargetH, width: safeTargetW }, anchor,
+  );
 
   const anchorDotX = srcX + srcW * factors.x;
   const anchorDotY = srcY + srcH * factors.y;
@@ -209,10 +233,15 @@ function CanvasAnchorPreview({
       </svg>
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="break-words text-[12px] font-medium leading-4 text-primary">{anchorLabel}</div>
-        <div className={`flex items-center gap-1 text-[11px] leading-4 ${crops ? 'text-primary' : 'text-muted'}`}>
-          {crops ? <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" /> : null}
-          <span className="min-w-0">{stateLine}</span>
-        </div>
+        {(edgeLines.length > 0 ? edgeLines : ['Current canvas size']).map((line) => {
+          const cuts = line.startsWith('Cuts');
+          return (
+            <div className={`flex items-start gap-1 text-[11px] leading-4 ${cuts ? 'text-primary' : 'text-muted'}`} key={line}>
+              {cuts ? <TriangleAlert aria-hidden="true" className="mt-0.5 h-3 w-3 shrink-0 text-warn" /> : null}
+              <span className="min-w-0">{line}</span>
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -263,7 +292,12 @@ export function SizeOnlyDialog({
   const formId = useId();
   const reasonId = useId();
   const widthInputRef = useRef<HTMLInputElement>(null);
+  const anchorPadRef = useRef<HTMLDivElement>(null);
   const liveDocument = useEditorStore((state) => state.document);
+  const deviceMaxPx = useEditorStore((state) => state.resourceBridge?.maxTextureSize);
+  // Every visit opens in pixels, so "1200 Enter" always means 1200 px.
+  const [unit, setUnit] = useState<SizeUnit>('px');
+  if (!open && unit !== 'px') setUnit('px');
   // MenuBar passes null exactly when the fields hold the document's own size;
   // applying then only added an empty history row. Undefined (no document)
   // leaves the action as it was.
@@ -279,7 +313,14 @@ export function SizeOnlyDialog({
       : isContentAware
         ? 'Resize while preserving key subjects'
         : 'Scale image dimensions';
-  const summaryFacts = sizeHint ? buildSizeSummaryFacts(sizeHint) : [];
+  const summaryFacts = sizeHint ? buildSizeSummaryFacts(sizeHint).filter((fact) =>
+    // The pad and its preview already say these for a canvas, edge by edge.
+    !(isCanvas && ['Anchor', 'Change', 'Crops canvas'].includes(fact.label))) : [];
+  if (sizeHint && liveDocument) summaryFacts.push(...sizeResultFacts(liveDocument, width, height));
+  const note = !sizeHint || !liveDocument || isCanvas ? null
+    : isContentAware
+      ? (liveDocument.layers.length > 1 ? 'Combines all layers into one.' : null)
+      : resampleSentence(liveDocument, { height, width });
 
   const atStart = unchanged && (anchor === undefined || anchor === 'center');
   // Remounts the size fields on Reset, so a clamp reason about the discarded size goes with it.
@@ -355,7 +396,12 @@ export function SizeOnlyDialog({
         {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
         <div className="space-y-2">
-          <div className={DIALOG_SECTION_LABEL_CLASS}>Dimensions</div>
+          <div className="flex items-center justify-between gap-2">
+            <div className={DIALOG_SECTION_LABEL_CLASS}>Dimensions</div>
+            {liveDocument ? (
+              <ToggleGroup items={SIZE_UNIT_ITEMS} label="Unit" onValueChange={(next) => setUnit(next as SizeUnit)} value={unit} />
+            ) : null}
+          </div>
           <SizeFields
             aspectLink={
               aspectLocked !== undefined && onAspectLockedChange
@@ -364,8 +410,12 @@ export function SizeOnlyDialog({
             }
             height={height}
             key={resetCount}
+            math
+            maxPx={Math.min(SIZE_MAX_PX, deviceMaxPx ?? SIZE_MAX_PX)}
             onHeightChange={onHeightChange}
             onWidthChange={onWidthChange}
+            source={liveDocument}
+            unit={unit}
             width={width}
             widthInputRef={widthInputRef}
           />
@@ -381,7 +431,20 @@ export function SizeOnlyDialog({
                 *   fine:   3x24 + 2x4 + 2x4 =  88
                 *   coarse: 3x36 + 2x4 + 2x4 = 124
                 */}
-              <div className="grid h-[88px] w-[88px] shrink-0 grid-cols-3 grid-rows-3 gap-1 rounded-floating bg-control-fill p-1 [@media(pointer:coarse)]:h-[124px] [@media(pointer:coarse)]:w-[124px]">
+              <div
+                aria-label="Anchor"
+                onKeyDown={(event) => {
+                  if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                  const next = anchorAfterKey(anchor, event.key);
+                  if (!next) return;
+                  event.preventDefault();
+                  if (next === anchor) return;
+                  onAnchorChange(next);
+                  anchorPadRef.current?.querySelector<HTMLElement>(`[data-anchor="${next}"]`)?.focus();
+                }}
+                ref={anchorPadRef}
+                role="group"
+                className="grid h-[88px] w-[88px] shrink-0 grid-cols-3 grid-rows-3 gap-1 rounded-floating bg-control-fill p-1 [@media(pointer:coarse)]:h-[124px] [@media(pointer:coarse)]:w-[124px]">
                 {canvasAnchorOptions.map((option) => {
                   const selected = option.value === anchor;
                   return (
@@ -389,6 +452,9 @@ export function SizeOnlyDialog({
                       <button
                         aria-label={'Anchor ' + option.label}
                         aria-pressed={selected}
+                        data-anchor={option.value}
+                        // One tab stop for the pad; the arrow keys move the choice.
+                        tabIndex={selected ? 0 : -1}
                         className={[
                           'focus-ring grid h-6 w-6 place-items-center rounded transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.95] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
                           selected
@@ -458,6 +524,7 @@ export function SizeOnlyDialog({
             </ul>
           </DialogDetails>
         ) : null}
+        {note ? <p className="text-[12px] leading-4 text-secondary">{note}</p> : null}
       </form>
     </Dialog>
   );
@@ -471,18 +538,22 @@ const SIZE_MIN_PX = 1;
 const SIZE_MAX_PX = 16384;
 
 /** "Height set to 4,096 px, the most that keeps Width within the 16,384 px maximum." */
-function linkedStopNotice(field: string, value: number, other: string): string {
+function linkedStopNotice(field: string, value: number, other: string, maxPx: number): string {
   return field + ' set to ' + value.toLocaleString('en-US') + ' px, the most that keeps ' + other
-    + ' within the ' + SIZE_MAX_PX.toLocaleString('en-US') + ' px maximum.';
+    + ' within the ' + maxPx.toLocaleString('en-US') + ' px maximum.';
 }
 
 export function SizeFields({
   aspectLink,
   height,
+  math = false,
+  maxPx = SIZE_MAX_PX,
   notice: controlledNotice,
   onHeightChange,
   onNoticeChange,
   onWidthChange,
+  source = null,
+  unit = 'px',
   width,
   widthInputRef,
 }: {
@@ -492,6 +563,10 @@ export function SizeFields({
    */
   aspectLink?: { locked: boolean; onLockedChange: (locked: boolean) => void };
   height: number;
+  /** Take arithmetic and typed units ("*2", "50%", "8 in") as well as plain figures. */
+  math?: boolean;
+  /** The largest side allowed: the app's own limit, or this device's when that is lower. */
+  maxPx?: number;
   /**
    * The clamp reason shown under the pair, when the parent owns it (New
    * Document clears it from its presets). Absent, the fields keep their own.
@@ -500,6 +575,10 @@ export function SizeFields({
   onHeightChange: (height: number) => void;
   onNoticeChange?: (notice: string | null) => void;
   onWidthChange: (width: number) => void;
+  /** The size and resolution percent and inches are read against. Without it only pixels are understood. */
+  source?: SizeSource | null;
+  /** What the figures are shown in. Sizes passed in and out stay in pixels. */
+  unit?: SizeUnit;
   width: number;
   /** Lands on the W input so a dialog can open ready to retype the width. */
   widthInputRef?: Ref<HTMLInputElement>;
@@ -523,63 +602,50 @@ export function SizeFields({
   const linked = aspectLink?.locked === true;
   useEffect(() => {
     if (!linked) return;
-    if (width > SIZE_MAX_PX) {
+    if (width > maxPx) {
       setLinkedStop('height');
-      onWidthChange(SIZE_MAX_PX);
-    } else if (height > SIZE_MAX_PX) {
+      onWidthChange(maxPx);
+    } else if (height > maxPx) {
       setLinkedStop('width');
-      onHeightChange(SIZE_MAX_PX);
+      onHeightChange(maxPx);
     }
-  }, [height, linked, onHeightChange, onWidthChange, width]);
+  }, [height, linked, maxPx, onHeightChange, onWidthChange, width]);
   const linkedStopText = linkedStop === 'height'
-    ? linkedStopNotice('Height', height, 'Width')
+    ? linkedStopNotice('Height', height, 'Width', maxPx)
     : linkedStop === 'width'
-      ? linkedStopNotice('Width', width, 'Height')
+      ? linkedStopNotice('Width', width, 'Height', maxPx)
       : null;
   const shownNotice = notice ?? linkedStopText;
-  const commitWidth = (next: number) => {
-    setNotice(null);
-    setLinkedStop(null);
-    onWidthChange(next);
-  };
-  const commitHeight = (next: number) => {
-    setNotice(null);
-    setLinkedStop(null);
-    onHeightChange(next);
-  };
-  const widthField = (
-    <div className="flex min-w-0 items-center gap-2">
-      <div className="min-w-0 flex-1">
-        <DraftNumberInput
-          aria-label="Width in pixels"
-          inputRef={widthInputRef}
-          label="Width"
-          min={SIZE_MIN_PX}
-          max={SIZE_MAX_PX}
-          onClamp={(typed, committed) => setNotice(clampNoticeText('Width', typed, committed, 'px'))}
-          onCommit={commitWidth}
-          value={width}
-        />
+  const sizeField = (label: 'Width' | 'Height', px: number, sourcePx: number, onChange: (px: number) => void, inputRef?: Ref<HTMLInputElement>) => {
+    const perUnit = (of: SizeUnit) => pixelsPerUnit(of, sourcePx, source?.dpi ?? 1);
+    const scale = perUnit(unit);
+    return (
+      <div className="flex min-w-0 items-center gap-2">
+        <div className="min-w-0 flex-1">
+          <DraftNumberInput
+            aria-label={`${label} in ${SIZE_UNIT_NAMES[unit]}`}
+            inputRef={inputRef}
+            label={label}
+            math={math}
+            max={maxPx / scale}
+            min={SIZE_MIN_PX / scale}
+            onClamp={(typed, committed) => setNotice(clampNoticeText(label, typed, committed, 'px',
+              typed > committed ? maxPx : SIZE_MIN_PX))}
+            onCommit={(next) => {
+              setNotice(null);
+              setLinkedStop(null);
+              onChange(Math.min(maxPx, Math.max(SIZE_MIN_PX, Math.round(next * scale))));
+            }}
+            readEntry={source ? (text, current) => readSizeEntry(text, current, unit, perUnit) : undefined}
+            value={displayInUnit(px, unit, scale)}
+          />
+        </div>
+        <span className="text-[11px] text-secondary">{unit}</span>
       </div>
-      <span className="text-[11px] text-secondary">px</span>
-    </div>
-  );
-  const heightField = (
-    <div className="flex min-w-0 items-center gap-2">
-      <div className="min-w-0 flex-1">
-        <DraftNumberInput
-          aria-label="Height in pixels"
-          label="Height"
-          min={SIZE_MIN_PX}
-          max={SIZE_MAX_PX}
-          onClamp={(typed, committed) => setNotice(clampNoticeText('Height', typed, committed, 'px'))}
-          onCommit={commitHeight}
-          value={height}
-        />
-      </div>
-      <span className="text-[11px] text-secondary">px</span>
-    </div>
-  );
+    );
+  };
+  const widthField = sizeField('Width', width, source?.width ?? width, onWidthChange, widthInputRef);
+  const heightField = sizeField('Height', height, source?.height ?? height, onHeightChange);
   if (!aspectLink) {
     return (
       <>

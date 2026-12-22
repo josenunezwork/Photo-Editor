@@ -4,7 +4,7 @@ import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { BrushHud } from '@/ui/canvas/overlay/brushRing';
 
 /** The part of a pointer event a stroke reads for one sample. */
-type StrokeSampleEvent = Pick<PointerEvent<HTMLElement>, 'pointerId' | 'pointerType' | 'pressure'>;
+type StrokeSampleEvent = Pick<PointerEvent<HTMLElement>, 'pointerId' | 'pointerType' | 'pressure' | 'shiftKey'>;
 
 export interface SmoothedStroke {
   readonly pointerId: number;
@@ -64,7 +64,7 @@ export function useStrokeCatchUp(ports: StrokeCatchUpPorts, brushHudRef: Mutable
   return useCallback((event, docPoint) => {
     if (portsRef.current.smoothing <= 0 || !portsRef.current.stroke()) return;
     // Copied: the browser's in-between points hang off the event itself and must not be painted twice.
-    const sample = { pointerId: event.pointerId, pointerType: event.pointerType, pressure: event.pressure };
+    const sample = { pointerId: event.pointerId, pointerType: event.pointerType, pressure: event.pressure, shiftKey: event.shiftKey };
     if (runRef.current) Object.assign(runRef.current, { moved: true, event: sample, docPoint });
     else runRef.current = { frame: window.requestAnimationFrame(tick), moved: true, event: sample, docPoint };
   }, [tick]);

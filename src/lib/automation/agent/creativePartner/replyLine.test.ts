@@ -304,7 +304,7 @@ describe('computed subject and background replies', () => {
     const before = regional({ ...navy, amountPermille: 1000 });
     const after = regional({ ...navy, amountPermille: 700 });
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'a little less', before, after })).toMatchObject({
-      parts: [{ quality: 'recolour', direction: 'less' }],
+      parts: [{ quality: 'recolor', direction: 'less' }],
     });
     expect(describeCreativeAssignmentDraftReplyV1({ text: 'undo that', before: after, after: before, undone: true })?.text)
       .toContain('recolor');

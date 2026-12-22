@@ -8,7 +8,7 @@ import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
 import { createId } from '@/model/Layer';
 import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
-import { readAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
+import { writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
 import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
 import { askTriageProjectForDocument } from '@/lib/library/askProjectTriageContext';
@@ -38,7 +38,8 @@ import { AskProjectSave } from './AskProjectSave';
 import { askConversationNote, askProjectNeedYouCount, useAskProjectStillHeld } from '@/ui/automation/agentRun/creative/partner/AskProjectNextStep';
 import type { AskProjectKeptRequest } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
 import { AskDocumentWorkspace, type AskDocumentPort, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
-import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, askKeepReceipt, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, rememberAskKeepReceipt, replayAskPhotoRequests } from './askDocumentConversations';
+import { useAskClearedThread } from './useAskClearedThread';
+import { askEarlierKeepUndoTarget, askKeepBakesPixels, askKeepInHistory, askPhotoKeepMemory, askPhotoReuseRequest, askWholePhotoOperations, bindAskPhotoLook, formatAskOperationsAsWords, askKeepReceipt, isAskKeepCommand, readAskEarlierKeep, recordAskKeepCommand, rememberAskKeepReceipt, replayAskPhotoRequests, restoreAskPhotoMessages } from './askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './askDocumentCopy';
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, describeCreativeAssignmentGraphSummaryV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { Document } from '@/model/Document';
@@ -48,7 +49,9 @@ import { askCanReviewKeep } from '@/ui/automation/agentRun/creative/partner/useA
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { keptAskLook, type KeptAskLook } from '@/ui/automation/agentRun/creative/partner/askSetLook';
 import { ASK_SET_HEADER_COPY, ASK_SET_REVIEW_THREAD_COPY as ASK_SET_REVIEW_COPY } from '@/ui/automation/agentRun/creative/partner/askSetCopy';
-import { isMatchPhotoToOthersRequest, readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { isMatchPhotoToOthersRequest, readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
+import { ASK_COMPOSER_COPY } from '@/ui/automation/agentRun/creative/partner/askComposerCopy';
+import { startsNewAskSet } from '@/ui/automation/agentRun/creative/partner/askSetProjectScope';
 import { detectAvailableAskSetContext } from '@/ui/automation/agentRun/creative/partner/askSetContext';
 import { useDeferredAskSet } from '@/ui/automation/agentRun/creative/partner/useDeferredAskSet';
 import { useAskDiscardedDraft, type AskDiscardedDraft } from '@/ui/automation/agentRun/creative/partner/useAskDiscardedDraft';
@@ -175,6 +178,7 @@ const ProjectContextWorkspaceMount = retryableSurface(async () => ({ default: (a
 // region. They load as `agent-ask-surfaces` once the workspace has painted (preloaded on mount, so they are there
 // before anyone can reach them), which keeps them out of the chunk that opening Ask waits for.
 const AskAreaCanvasOverlay = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/area/AskAreaCanvasOverlay')).AskAreaCanvasOverlay }), 'Marked area', 'inline');
+const AskSetScopeLine = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/AskSetScopeLine')).AskSetScopeLine }), 'Photos to Change', 'inline');
 const DemonstrationHistoryPanel = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/demonstration/DemonstrationHistoryPanel')).DemonstrationHistoryPanel }), 'Follow this edit', 'inline');
 const ProtectedAreaControls = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/regions/ProtectedAreaControls')).ProtectedAreaControls }), 'Protected areas', 'inline');
 const RegionReviewPanel = retryableSurface(async () => ({ default: (await import('@/ui/automation/agentRun/creative/partner/regions/RegionReviewPanel')).RegionReviewPanel }), 'Area review', 'inline');
@@ -354,8 +358,10 @@ interface AskProjectWorkspaceBinding {
    * under the project's pinned row; the project still lends it the brief, export routing, triage and its kept fixes.
    */
   readonly thread: ReturnType<typeof useAskProjectConversation> | null;
-  /** Clears the project thread and any open export plan; only set while the project thread is visible. */
-  readonly clearThread: (() => void) | null;
+  /** Names this project's thread, so an Undo of its clear is never offered over another project's. */
+  readonly threadKey: string | null;
+  /** Clears the project thread and any open export plan, and returns what undoes that; only set while the project thread is visible. */
+  readonly clearThread: (() => () => void) | null;
   readonly hasExportPlan: boolean;
   /** Writes one kept-fix line into the project thread for a Keep on one of its photos. */
   readonly recordKeptFix: (fix: Readonly<{ id: string; photoId: string; request: string }>) => void;
@@ -456,7 +462,14 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
 
   </div> : null;
   const projectWorkspace: AskProjectWorkspaceBinding | null = project ? { thread: projectThreadVisible ? projectConversation : null,
-    clearThread: projectThreadVisible ? () => { projectConversation.clear(); setExportPlan(null); } : null,
+    threadKey: projectKey,
+    clearThread: projectThreadVisible ? () => {
+      // The stored lines, not the ones drawn: a kept fix is drawn with its photo's name and stored without it.
+      const lines = conversation.messages, plan = exportPlan;
+      projectConversation.clear();
+      setExportPlan(null);
+      return () => { projectConversation.update(current => [...lines, ...current]); setExportPlan(current => current ?? plan); };
+    } : null,
     hasExportPlan: exportPlan !== null, controls: projectControls,
     recordKeptFix: fix => { projectConversation.update(lines => withAskProjectKeptFix(lines, fix)); },
     requestExport: requestProjectExport, photoId: documentId ? getProjectDocumentLink(documentId)?.refId ?? null : null, look: projectLook } : null;
@@ -729,6 +742,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const [documentMessages, setDocumentMessages] = useState<readonly AskMessage[]>(conversation.messages);
   const messages = projectWorkspace?.thread?.messages ?? documentMessages;
   const setMessages = projectWorkspace?.thread?.update ?? setDocumentMessages;
+  const clearedThread = useAskClearedThread({ threadKey: projectWorkspace?.thread ? `project:${projectWorkspace.threadKey ?? ''}` : `photo:${currentDocumentId ?? ''}`, messages, setMessages });
   const requestProjectExport = (text: string) => {
     const message = projectWorkspace?.requestExport(text) ?? null;
     if (message && !projectWorkspace?.thread) setDocumentMessages(current => [...current, message]);
@@ -766,7 +780,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const changed = previousStorageKey.current !== key;
     previousStorageKey.current = key;
     if (changed && key && messages.length === 0) {
-      const restored = readAskPhotoConversation(key);
+      const restored = restoreAskPhotoMessages(key);
       if (restored.length) { setDocumentMessages(restored); return; }
     }
     if (!projectThreadVisible) setPhotoStorageFailed(key ? !writeAskPhotoConversation(key, messages) : false);
@@ -1060,6 +1074,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const channel = askProgressiveChannelV1(session);
     if (!channel) { setProgressive(null); return; }
     const refresh = () => { setProgressive(channel.get()); };
+    refresh();
+    return channel.subscribe(refresh);
+  }, [session]);
+  const [findingProduct, setFindingProduct] = useState(false);
+  useEffect(() => {
+    const channel = session?.subjectBackground?.findingProduct;
+    if (!channel) { setFindingProduct(false); return; }
+    const refresh = () => { setFindingProduct(channel.get()); };
     refresh();
     return channel.subscribe(refresh);
   }, [session]);
@@ -2336,17 +2358,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           hasOpenDocument: currentDocumentId !== null,
           availableSetCount: effectiveSetCount,
         });
-        const isStructuralNewSet = Boolean(
-          explicitCompiled
-            && (
-              explicitCompiled.backgroundFill !== null
-              || explicitCompiled.toneMatch !== 'none'
-              || explicitCompiled.referenceLook !== null
-              || explicitCompiled.subjectFilter !== 'all'
-              || explicitCompiled.scope !== 'auto'
-            ),
-        );
-        if (isStructuralNewSet && explicitCompiled) {
+        if (startsNewAskSet(explicitCompiled)) {
           void askSet.startSetDraft(explicitCompiled, recordSetSubmission(input.text));
           return { code: 'accepted' as const };
         }
@@ -2777,6 +2789,19 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return kind === 'explicit' && isExplicitImageEngineRequest(text)
       ? askEngineOpenTarget(handOff.sink, () => projectScopeId ? hubAskPhotoTakesEngine(projectScopeId, handOff.goal) : false) : handOff.sink;
   };
+  /** The box's words as the set request Send would start, or null: `askInput`'s earlier branches come first here too. */
+  const setRequestFor = (text: string): AskSetCompiledIntent | null => {
+    if (!text.trim() || parsePhotoTriageRequest(text) !== null || isHoldWhy(text) || askPhotoReuseRequest(text) !== null
+      || (projectWorkspace && askProjectExportRequest(text) !== null)
+      || (projectWorkspace?.thread && askProjectLookRevision(currentAskProject()?.id, text) !== null)
+      || isNonPhotoRequest(text) || isMatchPhotoToOthersRequest(text)) return null;
+    const count = Math.max(availableSet.availableCount, detectAvailableAskSetContext().availableCount);
+    return count > 0 ? readAskSetRequest(text, { hasOpenDocument: currentDocumentId !== null, availableSetCount: count }) : null;
+  };
+  const setRequest = setRequestFor(draft.text);
+  const setOnGrid = askSet.view.open && askSet.view.onGrid === true;
+  // Beside an open photo the box is about that photo, so the line shows only once the words name a set.
+  const setScopeShown = !generalImageOpen && (askSet.sample !== null || !setPanelOpen && (setRequest !== null || availableSet.availableCount > 0));
   const isExplicitEngineRoute = (text: string): boolean => engineSendFor(text) === 'explicit';
   // Area changes can give removal requests a target even when the draft words stay the same.
   const engineWordsPending = useMemo(
@@ -3024,10 +3049,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     return command.run();
   };
   // Start Fresh clears exactly what the old top-of-thread button cleared: the stored project thread and its export plan.
-  const startFreshProjectThread = projectWorkspace?.clearThread && projectWorkspace.thread
+  const clearProjectThread = projectWorkspace?.clearThread && projectWorkspace.thread
     && (projectWorkspace.thread.messages.length > 0 || projectWorkspace.hasExportPlan)
     ? projectWorkspace.clearThread
-    : undefined;
+    : null;
   return <div className="flex h-full min-h-0 flex-col" data-creative-partner-host="true" data-automation-workspace-host="true"
     onFocusCapture={event => { if (event.target instanceof Element && event.target.matches('[data-ask-composer]')
       && !event.target.hasAttribute('data-workspace-opening-focus')) setInteractedPhoto(currentDocumentId); }}
@@ -3063,7 +3088,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       </div> : null}
       {documentWorkspace.batchControls}
       <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
-        acknowledged={acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: COPY.firstRequestWorking, onStop: stopFirstRequest } : null} checkingPhoto={checking && currentDocumentName !== null}
+        acknowledged={acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null} checkingPhoto={checking && currentDocumentName !== null} findingProduct={findingProduct}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,
@@ -3095,7 +3120,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         engineDoorOpenRequest={engineDoorOpenRequest}
         onOpenEngineStarter={generalImageTasksAvailable && !generalImageOpen && !engineNeedsReconnect && connection.phase === 'connected' ? (text, label) => { pickedInput.current = { text, meta: { via: 'picked', label } }; openEngine(text, 'person', 'new'); } : undefined}
         onKeep={async review => { await keepPhotoDraft(review); }}
-        onStartFresh={startFreshProjectThread}
+        onStartFresh={clearProjectThread ? () => clearedThread.clearAll(clearProjectThread) : undefined}
+        onClearEarlier={currentDocumentId && !projectWorkspace?.thread ? clearedThread.clearEarlier : undefined}
+        clearedThread={clearedThread.cleared ? { line: clearedThread.cleared.line, onUndo: clearedThread.cleared.undo } : null}
         // While the project's repeat offer shows, it is the one offer for the other photos; Apply stays in More Options.
         onApplyToOtherPhotos={setLook && askSetLook.receipt === currentDocumentRevision && !repeatOfferShown ? askSetLook.open : undefined}
         exportQuiet={holdWhyLinked}
@@ -3166,6 +3193,13 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         }),
           project: projectWorkspace?.controls(keptUndo.available && !undone), engineSetup: generalImageTasksAvailable && engineSetupRequest > 0 && !generalImageOpen && !engineNeedsReconnect ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={false} onDismiss={() => { setEngineSetupRequest(0); setConnectionGoal(null); }} onConnected={() => { setEngineSetupRequest(0); openEngine(connectionGoal ?? draftRef.current.text); }} /> : null,
           engineStatus: engineStatusShown ? <GeneralImageConnectionStatus setupRequest={engineSetupRequest} active={active} working={connection.working === true} onConnected={() => { if (connectionGoal !== null || engineWordsPending) openEngine(connectionGoal ?? draft.text, 'person'); }} /> : null,
+          setScope: setScopeShown ? <Suspense fallback={null}><AskSetScopeLine request={setRequest} changesDrafts={setOnGrid && !startsNewAskSet(setRequest)}
+            sample={startsNewAskSet(setRequest) ? null : askSet.sample} preparing={askSet.preparing} rememberedScope={askSet.rememberedScope} forgetScope={askSet.forgetScope}
+            onTryOne={() => {
+              const request = setRequestFor(draft.text);
+              if (request) askSet.startSetDraft(request, recordSetSubmission(draft.text), true);
+            }} onFinishSample={askSet.finishSample} /></Suspense> : null,
+          setPlaceholder: setOnGrid ? ASK_COMPOSER_COPY.placeholderDrafts : undefined,
           submitLabel: draftHasWords ? askSubmitLabel({ route: submitRoute, needsAnswer: false, steer: false, engineOpen: submitRoute === 'engine' ? askSendEngineTargetFor(draft.text) : undefined }) : undefined,
           engineEstimate: routeLine === null ? null : <div data-engine-estimate="true" className="text-[11px] leading-4 text-secondary"><span data-ask-route-line="true" className="inline-block pl-[13px] text-muted">{routeLine}</span>{routeLineEngine && engineSetup && estimate.costMicros !== null && estimate.costMicros > engineSetup.maxModelCostMicros + engineSetup.maxImageCostMicros ? <p>{ENGINE_CONNECTION_COPY.exceeds}</p> : null}</div>,
           selectedAreaAction: session ? <AskSelectedAreaAction session={session} isCurrent={() => sessionRef.current === session} onInput={input => onInput(input)} /> : null, workspaceSwitch: <>{!generalImageTasksAvailable && import.meta.env.DEV ? <details data-general-image-engine="absent" className="group mb-2 text-[11px] leading-4 text-muted"><summary className="focus-ring inline-flex cursor-pointer list-none items-center gap-1 rounded [&::-webkit-details-marker]:hidden"><svg aria-hidden="true" focusable="false" width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round" strokeLinejoin="round" className="shrink-0 transition-transform duration-[var(--mo-exit)] ease-pro group-open:rotate-90 motion-reduce:transition-none"><path d="M6 3.75L10.25 8L6 12.25" /></svg>{ASK_THREAD_COPY.engineAbsentSummary}</summary><p className="mt-1">{COPY.engineAbsent}</p></details> : null}{generalImageTasksAvailable ? <GeneralImageThreadContext.Provider value={engineThreadSeat}><GeneralImageTaskEntry onExportKept={exportEngineKept} exportKeptEnabled={engineExportCommandEnabled && !askOwnKeptRow} onOpenEngineDoor={engineStatusShown ? () => setEngineDoorOpenRequest(value => value + 1) : undefined} onKept={result => {

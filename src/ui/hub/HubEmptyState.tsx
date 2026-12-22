@@ -51,7 +51,7 @@ export function HubEmptyState({ icon: Icon, title, description, primary, ghost, 
       <div className="flex w-full flex-col items-center text-center">
         <Icon aria-hidden="true" className="h-6 w-6 text-muted" />
         <h2 className="mt-3 text-[15px] font-semibold text-primary">{title}</h2>
-        <p className="mt-1 max-w-[60ch] text-[13px] text-secondary">{description}</p>
+        <p className="mt-1 max-w-[60ch] text-balance text-[13px] text-secondary">{description}</p>
         {primary || ghost || extraActions ? (
           <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
             {primary ? <ActionButton action={primary} className={PRIMARY} /> : null}

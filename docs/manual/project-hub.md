@@ -292,17 +292,27 @@ yet present here appear in a separate **In cloud** group of dimmed cards with
 Click a card to open the detail view. **Esc**, or the **All Projects** button, returns to
 the grid — and returns keyboard focus to the card you came from. The detail view is laid
 out top to bottom as: header, documents, the on-device summary line, Cloud backup
-(hosted and signed-in only), **Instructions for Ask**, and **Notes**. Documents lead, so the photos
+(hosted and signed-in only), **Saved Look** (when there is one), **Instructions for Ask**, and **Notes**. Documents lead, so the photos
 are the subject.
 
-**Instructions for Ask.** Ask follows these for every photo in this project. While closed, the section
-shows a short preview of them, **Decisions only**, or **None yet**. Open it to write a **Goal** and
-one-item-per-line lists for **Keep**, **Avoid**, and **Final Checks**. Valid content saves by itself to
-the project on this device. Text that is too long, or that contains links, file paths, identifiers or
-credentials, stays visible with an error but is not saved or handed off. **Clear Instructions**
-empties the section, with **Undo Clear**.
+**Saved Look.** When the project has saved looks that can still be used, a row names them; click it to
+open **Looks…**.
 
-**Saved Decisions** keeps your own notes of what you kept or undid; **Record Decision** adds one. This section saves valid project context on this device; it does not itself start work or grant sharing authority.
+**Instructions for Ask.** The closed row shows the first instruction and how many more there are, or
+**Decisions only** or **None yet**. Open it to write a **Goal** and one-item-per-line lists for **Keep**,
+**Avoid** and **Final Checks**. Two kinds of line are protected: label or text colours that must not change
+(for example *Keep label colours unchanged*), and a white background (*Keep the background white*). **What
+Ask Does with These** lists the lines it protects as you type. Ask refuses a draft it makes on this device
+when it would break a protected line; it shows every other line as a note and does not check it. Looks and
+engine results are not held to these lines.
+
+Valid instructions save on this device as you type, with **Saving…** and then **Saved** beside **Clear
+Instructions**. Text that is too long or looks like a link, a file path or a credential stays visible with
+the reason and is not saved; the closed row then says **Unsaved changes**, and the browser asks before the
+tab closes. If a save fails, choose **Save Again**. **Clear Instructions** becomes **Undo Clear** until the
+next edit. Editing instructions does not send a model request or change a photo.
+
+**Saved Decisions** keeps your own notes, on this device, of what you kept or undid; **Record Decision** adds one. Ask does not act on them. This section does not itself start work or grant sharing authority.
 
 **Title row.** The **All Projects** back button, the project **title** as an editable field
 (type and press Enter or click away to rename; Esc cancels an unsubmitted edit), **Add** (holding
@@ -346,15 +356,16 @@ uncertainty. “This project could not be found” means it may have been delete
 recreate it. Leaving the view
 retires this feedback while an admitted rename can still finish.
 
-**Deleting a project.** **Delete Project** asks first, then moves the project to **Recently deleted**:
-*Move “*name*” to Recently deleted? You can restore it from there. Original files on disk and Cloud
-backups stay where they are.* Its photos and saved versions are kept until you delete it for good.
+**Deleting a project.** **Delete Project** moves the project to **Recently deleted**. Its photos, edits
+and saved versions stay there, and you can restore it, until you delete it permanently. Photo files and
+exports on your computer and Cloud backups stay where they are.
 
-**Active**, **Archived** and **Recently deleted** switch the grid between the three groups. In
-**Archived**, choose **Unarchive** to bring a project back. In **Recently deleted**, choose
-**Restore**, or **Delete Permanently…**, which removes the project with its stored photos and saved
-versions and cannot be undone. Original files on disk stay where they are. To delete a Cloud backup,
-see [Cloud backup](#cloud-backup-hosted-builds-only).
+**Archived and Recently deleted.** Once a project has been archived or deleted, a switch above the list
+offers **Active**, **Archived** and **Recently deleted**. Each row shows the photo count, what the project
+stores on this device when that is known, and when it was put away. **Unarchive** returns a project to Projects. **Restore** returns
+it to where it was: Projects, or Archived if it was archived first. **Delete Permanently…** deletes
+everything saved in the project, including its photos, edits, saved versions, notes and saved looks, and cannot be undone. Photo files and exports
+on your computer, other projects (including duplicates) and Cloud backups stay where they are.
 
 **Looks…** opens the Saved Looks and catalog consistency workflow (needs at least 3 photos). To
 queue a deterministic recipe or run a recorded automation across the project, open **Project options
@@ -468,7 +479,9 @@ The tile's action row offers:
 - **Export** — downloads this one document. A File-backed document exports its original
   bytes; a snapshot rebuilds and encodes a PNG.
 - **Versions (N)** — snapshot documents only; see *Version history*.
-- **Remove from project** — asks first: *"Remove “*photo*” from “*project*”? This can’t be undone. Photo files on your computer are not deleted."* A saved copy held only in the project is deleted with it.
+- **Remove from project** — asks first: *"Any copy this project stores is deleted, with the edits and saved versions.
+  This can’t be undone. Photo files and exports on your computer are not deleted."* While Cloud backup is on
+  for the project, it adds *"The next Cloud backup makes the same removal in your account."*
 
 Document actions are mutually exclusive: while a snapshot capture, reopen, or export is in
 flight, the other buttons on every tile are disabled. An opening document stays named above the
@@ -519,7 +532,12 @@ the criteria while keeping sort order. **Sort documents** orders by:
 | **Rating** | Highest first; unrated documents last |
 | **Name** | Case-insensitive A→Z |
 
-An empty result says that no documents match the filters. Unrated and unflagged describe stored
+The quick filters at the top of the drawer (**Needs you**, **Ready**, **Kept**, **Picks**, **Rejects** and
+more) each show how many photos the grid holds with that one on. Every filter that is on stays named under the
+filter row, with the drawer open or closed; click its × to end just that one.
+
+An empty result names the filters that are on. With several on, it also names the one hiding the most
+photos and offers to clear only that one, beside **Clear Filters**. Unrated and unflagged describe stored
 metadata; they do not establish whether a photo has been reviewed.
 
 Within **Saved Sources**, combine three more choices:
@@ -538,6 +556,11 @@ check it. Choices remain selected even when nothing matches. **Clear Filters** a
 also clear these criteria while keeping sort order. Filters preserve the complete selected set,
 including hidden members; **Recover Sources** still reviews the whole project.
 
+**Export Photos.** Under **Photos to include**, one line says what the export is before it starts: how many
+photos go out, how many are left out, and why (*"38 photos · 4 left out: still need you"*). **Show** lists
+their names. After an earlier export, **Changed or new since last export** is one of the choices. The
+finished export's receipt repeats what was left out.
+
 **Batch actions.** While a filter is narrowing the grid, a bar appears with two actions:
 
 - **Export Picks…** (with the Picks filter on) / **Export Shown…** (any other filter) —
@@ -551,7 +574,8 @@ including hidden members; **Recover Sources** still reviews the whole project.
   titles remain possible. File arrival on disk remains unconfirmed.
 - **Remove All Rejected from Project** — targets every
   rejected document in the project, whether or not the current filter shows it, and
-  the confirmation names that count. It confirms first (*“Snapshot documents have their stored pixels deleted; linked files stay on your device.”*), then removes them in batches; **Stop** ends it between batches. The outcome is reported in a **Rejects Removed** dialog, or **Reject
+  the confirmation names that count. It confirms first, with the same consequences as
+  **Remove from project** above, then removes them in batches; **Stop** ends it between batches. The outcome is reported in a **Rejects Removed** dialog, or **Reject
   Removal Needs Attention** when a removal was not confirmed. Review the named entries and the
   current project before trying again; a failed update can follow a completed removal.
 
@@ -560,7 +584,8 @@ with a portable `.gimpshoproj` archive and with Cloud backup.
 
 ### Work with a chosen set
 
-Choose **Select**, then use tile checkboxes or **Select Shown**. Sorting and filtering
+Choose **Select**, then use tile checkboxes or **Select All** on the selection bar. While filters hide some
+photos the button reads **Select Shown** and takes only the ones on the page. Sorting and filtering
 retain the chosen set; the count tells you how many selected documents are hidden. **Reveal Hidden**
 clears every filter without changing sort order, and **Clear Selection** removes the selection.
 Later imports are not selected automatically.
@@ -974,8 +999,10 @@ lossless `.gimpshop` (layers, masks, ICC, and selection intact, plus a flattened
   uploads off and leaves an account-bound local management state; **Delete cloud copy** is available
   only while that state still matches the signed-in account. A failed deletion stays available as
   **Retry deleting cloud copy**.
-- Deleting a project on this device leaves its Cloud backup in place. Turn off backup with **Delete
-  cloud copy** first if you want both gone.
+- Deleting a project on this device, even permanently, leaves its cloud copy. To delete that too, turn
+  backup off and choose **Delete cloud copy** first, or use the delete button on its **In cloud** card
+  after deleting the project permanently.
+- Removing a photo from a project with backup on also removes it from the cloud copy at the next backup.
 - **Delete from Cloud** on a remote card is a real deletion, confirmed by a dialog that
   states it "removes the stored copy and its files from your account. Copies already on
   other devices are untouched."

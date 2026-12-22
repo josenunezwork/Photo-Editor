@@ -99,7 +99,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
+import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { ProjectPanel } from './ProjectPanel';
 
 /** The row's secondary actions live in its "…" menu: open it, then choose the item. */
@@ -300,8 +300,8 @@ describe('ProjectPanel Remove Document while busy', () => {
     useLibraryStore.setState({ projects: [project({ documents: [snapshotRef()] })] });
     render(<ProjectPanel />);
     await user.click(screen.getByRole('button', { name: 'Remove Hero retouch.psd from Campaign' }));
-    const dialog = screen.getByRole('alertdialog', { name: 'Remove Document' });
-    return { dialog, confirm: () => user.click(within(dialog).getByRole('button', { name: 'Remove Document' })) };
+    const dialog = screen.getByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle });
+    return { dialog, confirm: () => user.click(within(dialog).getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle })) };
   };
 
   it('stays open and says why when document work starts after the dialog opened, then removes on the next press', async () => {
@@ -311,7 +311,7 @@ describe('ProjectPanel Remove Document while busy', () => {
     try {
       await confirm();
       expect((await within(dialog).findByRole('alert')).textContent).toBe(PROJECT_CHANGE_STILL_FINISHING);
-      expect(screen.getByRole('alertdialog', { name: 'Remove Document' })).toBe(dialog);
+      expect(screen.getByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle })).toBe(dialog);
       expect(removeDocumentFromProject).not.toHaveBeenCalled();
     } finally {
       if (lease) act(() => releaseProjectVersionWorkLease(lease));
@@ -327,21 +327,12 @@ describe('ProjectPanel Remove Document while busy', () => {
     removeDocumentFromProject.mockRejectedValueOnce(new Error('disk'));
     await confirm();
     expect((await within(dialog).findByRole('alert')).textContent).toBe(PROJECT_DETAIL_COPY.removeDocumentFailed);
-    expect(screen.getByRole('alertdialog', { name: 'Remove Document' })).toBe(dialog);
+    expect(screen.getByRole('alertdialog', { name: PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle })).toBe(dialog);
   });
 
-  it('describes the photo as it is now when a linked photo becomes a stored one while the confirmation is open', async () => {
-    mocks.actions.current = makeActions();
-    const linked = snapshotRef({ source: { kind: 'handle', handleId: 'handle-1' } as unknown as LibraryDocumentRef['source'] });
-    useLibraryStore.setState({ projects: [project({ documents: [linked] })] });
-    const user = userEvent.setup();
-    render(<ProjectPanel />);
-    await user.click(screen.getByRole('button', { name: 'Remove Hero retouch.psd from Campaign' }));
-    const dialog = screen.getByRole('alertdialog', { name: 'Remove Document' });
-    expect(within(dialog).getByText('The linked file stays on your device')).toBeTruthy();
-    act(() => { useLibraryStore.setState({ projects: [project({ documents: [snapshotRef()] })] }); });
-    expect(within(dialog).getByText('Its stored snapshot will be deleted')).toBeTruthy();
-    expect(within(dialog).queryByText('The linked file stays on your device')).toBeNull();
+  it('says the stored copy is deleted for good and files on the computer are not', async () => {
+    const { dialog } = await openRemove(userEvent.setup());
+    expect(within(dialog).getByText(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody('Hero retouch.psd', { name: 'Campaign' }))).toBeTruthy();
   });
 
   it('hands focus to the project’s menu once the removed row is gone', async () => {

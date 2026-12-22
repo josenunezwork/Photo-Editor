@@ -1,4 +1,4 @@
-# ADR 0316 — Flow builds up within one stroke
+# ADR 0318 — Flow builds up within one stroke
 
 Status: accepted (lane s11-q1, 2026-12-21). Decided by the lane, on a brief asking for build-up within a stroke.
 

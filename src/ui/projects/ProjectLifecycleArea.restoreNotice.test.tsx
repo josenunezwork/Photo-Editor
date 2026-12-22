@@ -144,3 +144,9 @@ it.each([
   expect(calls()).toEqual([['a']]);
   expect(document.querySelector('section')?.getAttribute('aria-busy')).toBe('false');
 });
+it('says Archived when the project was archived before it was deleted', async () => {
+  useLibraryStore.setState({ projects: [make('x', { deletedAt: 2, archivedAt: 1 })], restoreDeletedProject: async () => { useLibraryStore.setState({ projects: [] }); } } as never);
+  const { container } = render(<ProjectLifecycleList view="deleted" />);
+  fireEvent.click(screen.getByRole('button', { name: COPY.restore }));
+  await waitFor(() => expect(status(container)?.textContent).toBe('“x” is restored and back in Archived.'));
+});

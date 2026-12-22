@@ -300,6 +300,12 @@ export interface BrushOptions {
   tipAngle?: number;
   tipFollowDirection?: boolean;
   deferCpuRaster?: boolean;
+  /**
+   * Set when a stroke joins onto the end of an earlier one: the distance that
+   * stroke had travelled since its last dab. The start point is then not
+   * stamped again and the spacing runs on as if it were one stroke.
+   */
+  resumeDistance?: number;
 }
 
 export interface BrushSample {
@@ -372,12 +378,12 @@ export function beginBrushStroke(
     ...(geometry.quad ? { quad: geometry.quad } : {}),
     coverage: backing.flat ?? new Float32Array(0),
     last: sample,
-    distanceSinceLastDab: 0,
+    distanceSinceLastDab: options.resumeDistance ?? 0,
     bounds: null,
     pendingBounds: null,
   };
   attachStrokeCoverageBacking(stroke, backing);
-  stampDab(stroke, sample, options, selection, 0);
+  if (options.resumeDistance === undefined) stampDab(stroke, sample, options, selection, 0);
   return stroke;
 }
 
@@ -404,14 +410,14 @@ export function forkBrushStroke(
     ...(source.quad ? { quad: source.quad } : {}),
     coverage: sourceBacking ? (sourceBacking.flat ?? new Float32Array(0)) : source.coverage,
     last: sample,
-    distanceSinceLastDab: 0,
+    distanceSinceLastDab: options.resumeDistance ?? 0,
     bounds: null,
     pendingBounds: null,
   };
   if (sourceBacking) {
     attachStrokeCoverageBacking(stroke, sourceBacking);
   }
-  stampDab(stroke, sample, options, selection, 0);
+  if (options.resumeDistance === undefined) stampDab(stroke, sample, options, selection, 0);
   return stroke;
 }
 
@@ -513,7 +519,14 @@ export function strokeCoverageSource(stroke: BrushStroke): Float32Array | Stroke
 
 // ── 4. Stroke Extension and Dab Spacing ─────────────────────────────────────
 
-export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, options: BrushOptions, selection: Selection | null): void {
+/** `stampEnd` also puts a dab on `sample` itself when the spacing would stop short of it. */
+export function extendBrushStroke(
+  stroke: BrushStroke,
+  sample: BrushSample,
+  options: BrushOptions,
+  selection: Selection | null,
+  stampEnd = false,
+): void {
   const dx = sample.x - stroke.last.x;
   const dy = sample.y - stroke.last.y;
   const displayDx = dx * stroke.displaySize.w / Math.max(1, stroke.width);
@@ -547,6 +560,10 @@ export function extendBrushStroke(stroke: BrushStroke, sample: BrushSample, opti
       directionAngle,
     ),
   );
+  if (stampEnd && stroke.distanceSinceLastDab > 1e-4) {
+    stampDab(stroke, sample, options, selection, directionAngle);
+    stroke.distanceSinceLastDab = 0;
+  }
   stroke.last = sample;
 }
 
@@ -1672,14 +1689,19 @@ const SMALL_DAB_POINTER_PIXEL_REACH = 0.75;
  * Where a round dab near the 1 px floor is centred. Without this a dab narrower than a
  * pixel's half-diagonal can miss the centre of the pixel under the pointer and paint
  * nothing. The Pencil (hard threshold, GIMP_ALGORITHMS.md §6.4) snaps to that pixel's
- * centre. Brush and Eraser are pulled toward it just enough that the centre sits within
+ * centre, and up to a radius of √2 (too small for a solid 3 × 3) to the pixel's nearest corner,
+ * so a 2 px Pencil is always a 2 × 2 block, never a 5-pixel plus. Brush and Eraser are pulled toward it just enough that the centre sits within
  * SMALL_DAB_POINTER_PIXEL_REACH of the dab, so a soft dab still fades with the sub-pixel
  * position; the pull fades out continuously and is gone from a radius of about 0.94 px.
  */
 function smallDabCentre(pointer: BrushSample, radiusX: number, radiusY: number, pencil: boolean): BrushSample {
   const axis = (value: number, radius: number, mirrored: boolean | undefined): number => {
     const pixelCentre = (mirrored ? Math.ceil(value) - 1 : Math.floor(value)) + 0.5;
-    if (pencil) return radius < Math.SQRT1_2 ? pixelCentre : value;
+    if (pencil) {
+      if (radius < Math.SQRT1_2) return pixelCentre;
+      if (radius >= Math.SQRT2) return value;
+      return mirrored ? Math.ceil(value - 0.5) : Math.floor(value + 0.5);
+    }
     const keep = Math.min(1, SMALL_DAB_POINTER_PIXEL_REACH * radius / Math.SQRT1_2);
     return keep >= 1 ? value : pixelCentre + (value - pixelCentre) * keep;
   };

@@ -84,6 +84,13 @@ history command labeled **Move layer** (or **Move group** when the target is a g
   - `Layer` — the topmost visible, unlocked raster layer under the pointer becomes active and moves.
   - `Group` — the same hit test, but the drag moves the hit layer's nearest enclosing group as a unit.
 - **X / Y** numeric fields for the active layer's offset. These are shared with the Free Transform tool.
+- **Align to** — `Canvas` / `Selection` / `Each other`, then six align buttons and two distribute
+  buttons. With several layers selected they line up with each other unless you choose otherwise.
+  Distribute leaves equal gaps: it needs three layers, or two across the canvas or a selection. A
+  selected group moves as one piece, and each press is one Undo step.
+
+A thin outline marks the selected layer, and a dashed one marks the layer a press would pick up. A
+photo that fills the canvas is not outlined.
 
 X, Y and the Free Transform **Angle** field keep a draft while you type. Bare **Enter** or leaving
 the field settles one changed value; **Escape** discards it. Enter and Escape leave focus in the
@@ -96,7 +103,7 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
 
 - **Shift+drag** constrains the move to the dominant axis (whichever of the horizontal or vertical
   travel is larger at that moment).
-- **Alt** during the drag bypasses guide snapping.
+- **Alt** during the drag bypasses all snapping.
 - **Arrow keys** nudge by 1 px; **Shift+Arrow** nudges by 10 px. These are committed as
   **Nudge layer** / **Nudge group**. Arrow-key nudge only works while the Move tool is active, and it
   refuses on a locked layer or an adjustment layer.
@@ -105,6 +112,11 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
   **Select Layer**, topmost first, so you can pick one directly. While Ask is open, a right-click
   marks the area for Ask instead.
 - **Double-click** with Move over a text layer starts inline text editing instead of a move.
+
+**Lining up.** While you drag, the layer's edges and centre snap to the edges and centre of the canvas
+and of the other visible layers within 6 screen pixels, and a line shows what it lines up with. A
+label by the pointer gives the distance moved, and says **Centered** in the middle of the canvas.
+Text and shapes line up by the words or the shape. Turning off **Snap to Guides** turns this off too.
 
 **Guide snapping.** When **View ▸ Guides ▸ Guides** (`Cmd/Ctrl+;`) is on and **View ▸ Guides ▸ Snap to
 Guides** is on, a raster layer's displayed edges and center snap to guides within 6 screen pixels.
@@ -398,13 +410,17 @@ field, not while you are still typing, and the committed value is clamped into t
 minimum and maximum. **Escape** inside a field you are editing puts it back to its committed value
 and leaves the dialog open; a second **Escape** closes the dialog.
 
-- **Width** and **Height** fields, minimum 1, maximum 16384.
+- **Width** and **Height** fields, from 1 px to 16,384 px, or this device's own limit when that is
+  lower. A larger figure is set to the limit, and the dialog says so.
+- **px**, **%** and **in** show the same size in pixels, percent of the current size, or inches at the
+  document's resolution. The dialog always opens in pixels. In any unit a field also takes arithmetic
+  (`+200`, `/2`) and a figure with its own unit (`50%`, `1200px`, `8 in`).
 - A 3×3 **Anchor** pad (Top left, Top, Top right, Left, Center, Right, Bottom left, Bottom, Bottom
   right). The default is **Center**. The anchor decides where the existing content sits inside the new
-  frame.
-- A **New size** summary line, for example
-  `1600 × 1000 px → 1920 × 1080 px · +320 W, +80 H · Anchor Center`. It appears only when the values
-  would change the size; while both still match the document, no line is shown.
+  frame. The pad is one Tab stop; the arrow keys move the choice. The preview beside it says what each
+  edge gains or loses, for example `Adds 160 px left and right`.
+- **New size** lists the size before and after, the uncompressed size in megabytes, and the print size
+  at the document's resolution. It appears only when the values would change the size.
 
 On apply (history label **Canvas size**), ordinary
 layers keep their pixels and shift by the anchor offset; group and adjustment layers are re-fitted to
@@ -425,12 +441,15 @@ raster layer's source texture and mask** to match. Shrinking averages every sour
 filter **Export Image** uses, so fine lines and small lettering do not turn into moiré, and a
 cut-out's edge takes no color from the hidden pixels beside it.
 
-- **Width** and **Height** fields, minimum 1, maximum 16384.
-- **Keep proportions** — the link button between the fields, on by default. With it on, editing one field updates the other from the
+To make a photo 1200 px wide, press `Cmd/Ctrl+Alt+I`, type `1200`, and press **Enter**. Height follows.
+
+- **Width**, **Height** and the **px / % / in** units, as in Canvas Size.
+- **Keep proportions** — the link between the fields, on by default. With it on, editing one field updates the other from the
   ratio captured when the dialog opened.
-- A **New size** summary line, for example
-  `1600 × 1000 px → 800 × 500 px · 50% × 50% · Locked ratio`, shown only once the target size
-  differs from the document's.
+- **New size** lists the size before and after, the scale, the uncompressed size in megabytes, and the
+  print size, shown only once the target size differs from the document's. The resolution itself does
+  not change. A line below says what happens to detail when shrinking or enlarging; there is one
+  method for each, so there is nothing to choose.
 
 On apply (history label **Scale image**) a toast reads *Scale image applied.* Layer offsets,
 display sizes, and source sizes are all scaled; guides are scaled; the active selection is cleared.
@@ -449,11 +468,11 @@ This is seam carving — a dual-gradient energy map plus a dynamic program that 
 inserts the lowest-energy connected seam — so a photo can be re-proportioned while its subject keeps
 its shape and flat regions absorb the change. Either axis can grow or shrink.
 
-- **Width** and **Height** fields.
+- **Width**, **Height** and the **px / % / in** units, as in Canvas Size.
 - **Keep proportions** — **off** by default here, since the point of the command is usually to
   change the proportions.
-- A **New size** summary line in the same format as Image Size, likewise shown only when the
-  size changes.
+- **New size**, as in Image Size, likewise shown only when the size changes. With more than one layer
+  it is followed by *Combines all layers into one.*
 
 Three things about this command are important and easy to be surprised by:
 

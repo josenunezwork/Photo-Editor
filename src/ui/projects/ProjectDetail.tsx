@@ -63,7 +63,7 @@ import {
 } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Pin, Star, Trash2, Upload, X } from 'lucide-react';
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Pin, Star, SwatchBook, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -178,7 +178,7 @@ import type { RunDetailsInput } from './catalogue-flow/RunDetails';
 import { loadFixes } from './projectMethodFixes';
 import { useProjectFixKinds, useProjectFixedPhotoIds, useProjectPhotoLookSnapshot } from './useProjectPhotoLookStates';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
-import { ProjectPhotoNoMatches } from './ProjectPhotoNoMatches';
+import { ProjectPhotoFilterEmpty } from './ProjectPhotoFilterEmpty';
 import { ProjectGridShortcutsButton, ProjectGridViewControls } from './ProjectGridViewControls';
 import { ProjectAddMenu, type ProjectAddAction } from './ProjectAddMenu';
 import { PHOTOS_IMPORT_COPY, photosImportNotice } from '@/ui/hub/startSectionCopy';
@@ -270,6 +270,7 @@ import {
   retryProjectNotesDraft,
   subscribeProjectNotesDraft,
 } from './projectNotesDraftSession';
+import { readProjectBriefDraftStatus, subscribeProjectBriefDrafts } from './projectBriefDrafts';
 import { editableSnapshotDecision, pendingSnapshotMatches } from './projectSnapshotModel';
 import {
   photoQueryBatchExportLabel,
@@ -281,6 +282,7 @@ import {
   documentSourceBadge,
   firstTextLine,
   notesDefaultOpen,
+  projectBriefMoreCount,
   projectBriefPreview,
   projectContainsOnlyPhotos,
   projectFooterSummary,
@@ -733,6 +735,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     useCallback((listener) => subscribeProjectNotesDraft(project.id, listener), [project.id]),
     useCallback(() => getProjectNotesDraft(project.id), [project.id]),
   );
+  const briefDraftStatus = useSyncExternalStore(subscribeProjectBriefDrafts, () => readProjectBriefDraftStatus(project.id));
   const notesDraft = notesSession?.notes ?? project.notes ?? '';
   const notesInputRef = useRef<HTMLTextAreaElement>(null);
   // The optional Agent graph is on-demand and intentionally absent from the
@@ -970,6 +973,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     for (const photo of photoQuery.visibleDocuments) if (!shownById.has(photo.id)) shownById.set(photo.id, photo);
     return triageResult.photos.flatMap(pick => { const ref = shownById.get(pick.id); return ref ? [ref] : []; });
   }, [triageResult, photoQuery.visibleDocuments]);
+  // What the grid would show under another query, counted inside the same triage list `visibleDocuments` keeps to.
+  const matchingPhotos = photoQuery.matching;
+  const countPhotos = useCallback((query: ProjectPhotoQuery) => {
+    const matching = matchingPhotos(query);
+    if (!triageResult || triageResult.request.kind === 'eyes') return matching.length;
+    const listed = new Set(triageResult.photos.map(photo => photo.id));
+    return matching.filter(ref => listed.has(ref.id)).length;
+  }, [matchingPhotos, triageResult]);
   // With a filter on, Cull takes only the shown photos; the button says how many.
   const cullFilterOn = projectPhotoQueryActive(photoQuery.query);
   const cullLabel = cullFilterOn ? PROJECT_DETAIL_COPY.cullShown(visibleDocuments.length) : 'Cull';
@@ -2029,6 +2040,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   // Remove every reject-flagged document in batched IDB chunks (25 per
   // transaction) so large cleanups finish quickly with live progress and Stop.
+  /** Remove All Project Rejects leaves with the last reject, so its dialogs return focus to a control that stays. */
+  const rejectRemovalFocus = () => selectionTriggerRef.current ?? addPhotosRef.current;
   const confirmRemoveRejects = async () => {
     if (rejectRemovalProgress !== null) return;
     const request = selection.reserveWork();
@@ -2125,7 +2138,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const tabs = useDocumentTabsStore.getState();
     const editor = useEditorStore.getState();
     const unsavedPhotoIds = projectUnsavedPhotoIds(project, tabs.tabs, tabs.activeTabId, editor.document, editor.dirty);
-    void batchExportReview.review({ ...request, namingUniverse, unsavedPhotoIds }).then(async review => {
+    const elsewhere = project.documents.filter(ref => ref.source.kind === 'placeholder');
+    void batchExportReview.review({ ...request, namingUniverse, elsewhere, unsavedPhotoIds }).then(async review => {
       const back = exportReturnRef.current;
       exportReturnRef.current = null;
       if (!review) {
@@ -2153,6 +2167,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         kind: 'export',
         scope: review.scope,
         ...(review.keptOnly ? { keptOnly: true } : {}),
+        ...(review.leftOut ? { leftOut: review.leftOut } : {}),
         resume: batchExportResumeOf(review),
       };
       if (guard) reviewedExportRun.current = { operation, guard };
@@ -2274,11 +2289,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }
   };
   const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
-  /** `changed` comes from the delivery receipt bar: those photos lead the scope menu and are chosen. */
+  /**
+   * `changed` comes from the delivery receipt bar: those photos lead the scope menu and are chosen. Opened any other
+   * way, the menu still offers them last, so sending only what changed is one choice away.
+   */
   const beginProjectExportReview = (changed?: readonly LibraryDocumentRef[]) => {
     // With nothing exportable the dialog still opens and says so: a band button that did nothing gave no reason.
     if (!actions || documentWorkRef.current) return;
     const changedIds = changed ? new Set(changed.map(ref => ref.id)) : null;
+    const offeredChanged = changedIds ? [] : exportableProjectDocuments.filter(ref => changedPhotoIds.has(ref.id));
     // Re-read against the live list so a photo removed since the bar rendered is not exported.
     const changedExportable = changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
     if (changedIds && changedExportable.length === 0) return;
@@ -2298,6 +2317,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       ...(selectedExportable.length > 0
         ? [{ id: 'selected' as const, documents: selectedExportable }]
         : []),
+      ...(offeredChanged.length > 0 ? [{ id: 'changed' as const, documents: offeredChanged }] : []),
     ];
     reviewExport({
       documents: changedIds ? changedExportable : exportableProjectDocuments,
@@ -2744,6 +2764,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const projectDetailsId = `project-footer-details-${project.id}`;
   const notesLength = notesDraft.length;
   const notesPreview = firstTextLine(notesDraft);
+  const usableLooks = (waitingInputs?.looks ?? []).filter(look => !look.stale).map(look => look.name).sort((a, b) => a.localeCompare(b));
   const BriefChevron = briefOpen ? ChevronDown : ChevronRight;
   const NotesChevron = notesOpen ? ChevronDown : ChevronRight;
   const filterActive = photoQuery.active;
@@ -3048,7 +3069,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     onStopImport: stopIngest,
     onStopExport: batchExport.stop,
     onStopKeep: () => stopCatalogueKeepAll(project.id),
-  });
+  }, resultPinned.filter(ref => !setAside.ids.has(ref.id)).map(ref => ref.id));
   // Proposed without being asked only where nothing else is going on: photos, no look, no dialog, strip or busy work.
   const lookProposalShown = stageModel.stage === 'no-look' && methodsRefusal === null && !lookProposalPutAway
     && lookProposalAvailable !== false && !working;
@@ -3097,14 +3118,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const changedIds = quickExportKind === 'export-changed' && delivery?.changed ? new Set(delivery.changed.map(ref => ref.id)) : null;
     return changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
   }, [delivery?.changed, exportableProjectDocuments, quickExportKind, quickExportRejects]);
+  // What one click would leave behind, said beside the button and again on the receipt.
+  const quickExportLeftOut = useMemo(() => quickExportCode && quickExportKind && photoLookSnapshot.status === 'ready'
+    ? quickExportCode.catalogueExportLeftOut({
+      documents: quickExportDocuments, project: project.documents, lookStates: photoLookStates,
+      fixedPhotoIds: new Set([...exportFixedPhotoIds, ...photoFixKinds.keys()]), changedOnly: quickExportKind === 'export-changed',
+    }) : null, [exportFixedPhotoIds, photoFixKinds, photoLookSnapshot.status, photoLookStates, project.documents, quickExportCode, quickExportDocuments, quickExportKind]);
   // Read on each render (one small local read): the export dialog rewrites the remembered settings when it confirms.
   const quickExport = quickExportCode && quickExportKind && quickExportDocuments.length > 0 ? {
     count: quickExportDocuments.length,
-    summary: quickExportCode.catalogueExportSummary(
+    summary: [quickExportLeftOut, quickExportCode.catalogueExportSummary(
       quickExportCode.catalogueExportSettings(),
       quickExportDocuments.length,
       quickExportCode.catalogueExportPresets(project.id),
-    ),
+    )].filter(Boolean).join(' · '),
     withoutLook: quickExportDocuments.filter(ref => photoLookStates.get(ref.id) !== 'kept').length,
     // Only a plain Export of photos with no edits sends "originals"; Export Changed sends photos changed by definition.
     asOriginals: quickExportKind === 'export'
@@ -3137,6 +3164,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     selection.run({
       kind: 'export',
       scope: review.scope,
+      ...(quickExportLeftOut ? { leftOut: quickExportLeftOut } : {}),
       resume: batchExportResumeOf(review),
     }, review.documents, runSelectedExportWithSettings(review));
   };
@@ -3374,7 +3402,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   });
 
   const selectionResults = selection.result !== null || selection.removal !== null || selection.progress !== null
-      ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} removing={selection.removing} projectName={project.name} progress={selection.progress}
+      ? <Suspense fallback={null}><ProjectDocumentSelectionResults result={selection.result} removal={selection.removal} removing={selection.removing} projectName={project.name} projectSync={project.sync} progress={selection.progress}
         exportProjectName={batchExport.view?.projectName}
         exportProgressShown={batchExport.view?.delivery != null && (batchExport.view.phase === 'running' || batchExport.view.phase === 'stopping')}
         busy={working} retryAvailable={retrySelectedAvailable} isCurrentView={selection.isCurrentView}
@@ -3889,7 +3917,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </span> : null}
         </div>
       ) : null}
-      <div className="sticky -top-4 z-20 -mx-4 -mt-4 max-h-[55%] overflow-y-auto bg-app px-4 pb-4 pt-4" data-project-sticky-top="true">
+      <div className="sticky -top-4 z-20 -mx-4 -mt-4 max-h-[60%] overflow-y-auto bg-app px-4 pb-4 pt-4" data-project-sticky-top="true">
         <div className={`flex items-center gap-1.5 ${titleRow.layout === 'stacked' ? 'flex-wrap' : 'flex-nowrap'}`} ref={titleRow.row}>
           <Tooltip content={PROJECT_DETAIL_COPY.allProjects} side="bottom" open={backTipOpen}
             onOpenChange={next => setBackTipOpen(next && backTipWanted(detailBackRef.current))}>
@@ -4021,7 +4049,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           {project.documents.length > 0 ? (
             <ProjectPhotoFilterBar key={project.id} query={photoQuery.query} active={photoQuery.active} expanded={photoQuery.expanded}
               dateError={photoQuery.dateError} cameraOptions={photoQuery.cameraOptions} shown={visibleDocuments.length}
-              total={project.documents.length} photosOnly={photosOnly} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
+              total={project.documents.length} photosOnly={photosOnly} countPhotos={countPhotos} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
               onChange={patch => { tileCull.cancelFocus(); photoQuery.change(patch); }}
               onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion}
               onGoToPhotos={() => {
@@ -4420,8 +4448,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </div>
         </div>
       ) : visibleDocuments.length === 0 ? (
-        <ProjectPhotoNoMatches query={photoQuery.query} documents={project.documents} photosOnly={photosOnly}
-          message={triageResult ? PHOTO_TRIAGE_COPY.empty : undefined}
+        <ProjectPhotoFilterEmpty count={countPhotos} message={triageResult ? PHOTO_TRIAGE_COPY.empty : undefined} photosOnly={photosOnly} query={photoQuery.query}
+          onChange={patch => { photoQuery.titleInputRef.current?.focus(); photoQuery.change(patch); }}
           onShowHidden={() => { photoQuery.titleInputRef.current?.focus(); tileCull.cancelFocus(); photoQuery.keepOnlyTitle(); }}
           onClear={() => { photoQuery.titleInputRef.current?.focus(); photoQuery.clear(); if (triageResult) clearProjectTriage(); }} />
       ) : grid.scope.groupByProduct ? (<>
@@ -4645,7 +4673,30 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* Cloud backup — hosted + signed-in only; renders null otherwise. */}
       <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
 
-      <div className="mt-5 overflow-hidden rounded bg-input" data-project-brief-section="true">
+      {usableLooks.length > 0 ? (
+        <div className="mt-5 overflow-hidden rounded bg-input" data-project-saved-looks="true">
+          <Tooltip content={methodsRefusal ?? usableLooks.join(', ')} side="top">
+            <button
+              aria-disabled={methodsRefusal !== null || undefined}
+              aria-haspopup="dialog"
+              aria-label={refusedProjectControlName(`${PROJECT_DETAIL_COPY.savedLooks(usableLooks.length)}: ${usableLooks.join(', ')}`, methodsRefusal)}
+              className="focus-ring flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:opacity-60"
+              onClick={(event) => {
+                if (methodsRefusal !== null) return;
+                rememberDialogOpener(event.currentTarget);
+                openLooksDialog();
+              }}
+              type="button"
+            >
+              <SwatchBook aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+              <span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>{PROJECT_DETAIL_COPY.savedLooks(usableLooks.length)}</span>
+              <span className="max-w-[60%] truncate text-[11px] text-muted">{usableLooks.join(', ')}</span>
+            </button>
+          </Tooltip>
+        </div>
+      ) : null}
+
+      <div className={`${usableLooks.length > 0 ? 'mt-2' : 'mt-5'} overflow-hidden rounded bg-input`} data-project-brief-section="true">
         <h2>
         <button
           aria-controls="project-brief-editor"
@@ -4662,6 +4713,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <span className="max-w-[60%] truncate text-[11px] text-muted" data-project-brief-preview="true">
             {briefOpen ? null : project.brief ? projectBriefPreview(project.brief) ?? PROJECT_DETAIL_COPY.instructionsStatus.set : project.decisions?.length ? PROJECT_DETAIL_COPY.instructionsStatus.decisionsOnly : PROJECT_DETAIL_COPY.instructionsStatus.none}
           </span>
+          {!briefOpen && project.brief && projectBriefMoreCount(project.brief) > 0 ? (
+            <span className="shrink-0 text-[11px] text-muted" data-project-brief-more="true">{PROJECT_DETAIL_COPY.instructionsMore(projectBriefMoreCount(project.brief))}</span>
+          ) : null}
+          {!briefOpen && (briefDraftStatus === 'blocked' || briefDraftStatus === 'failed') ? (
+            <span className="shrink-0 rounded bg-danger-surface px-1.5 py-0.5 text-[11px] text-secondary" data-project-brief-unsaved="true">
+              {PROJECT_DETAIL_COPY.instructionsUnsaved}
+            </span>
+          ) : null}
         </button>
         </h2>
         {briefOpen ? (
@@ -4755,12 +4814,15 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <ConfirmDialog
         body={projectDeleteConfirmationBody(project)} confirmLabel={PROJECT_LIFECYCLE_COPY.deleteConfirm} facts={PROJECT_DELETE_FACTS(project.documents.length)}
         failureMessage={PROJECT_CLEANUP_COPY.deleteFailed} icon={Trash2} onConfirm={confirmDelete} onOpenChange={setDeleteOpen} open={deleteOpen}
+        // Deleting leaves this page: the project list takes focus, never the canvas behind it.
+        returnFocusFallback={() => document.querySelector<HTMLElement>('button[data-project-card]')
+          ?? document.querySelector<HTMLElement>('button[data-project-create-first], button[data-project-create]')}
         subtitle={project.name} title={PROJECT_LIFECYCLE_COPY.deleteTitle} tone="danger"
       />
 
       {removeTarget ? (
         <ConfirmDialog
-          body={PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeTarget.title, project.name)}
+          body={PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(removeTarget.title, project)}
           confirmLabel={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}
           failureMessage={PROJECT_DETAIL_COPY.removeDocumentFailed}
           key={`${project.id}:${removeTarget.id}`}
@@ -4789,6 +4851,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           }}
           open
           result={rejectRemovalResult}
+          returnFocusFallback={rejectRemovalFocus}
         />
       ) : null}
 
@@ -4818,7 +4881,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         close={closeRestoreVersion} viewVersions={viewRestoreVersions} /> : null}
 
       <Dialog
-        description={projectPhotoRemoveRejectsBody(project.name, rejectDocuments.length)}
+        description={projectPhotoRemoveRejectsBody(project, rejectDocuments.length)}
         descriptionClassName="text-[13px] leading-5 text-secondary"
         dismissable={false}
         escapeDismissable={rejectRemovalProgress === null}
@@ -4873,6 +4936,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           setRemoveRejectsOpen(open);
         }}
         open={removeRejectsOpen}
+        returnFocusFallback={rejectRemovalFocus}
         role="alertdialog"
         showCloseButton={false}
         title={PROJECT_PHOTO_QUERY_COPY.removeRejects}

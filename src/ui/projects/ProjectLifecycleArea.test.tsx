@@ -26,7 +26,7 @@ it('keeps permanent removal behind its irreversible confirmation', async () => {
   expect(screen.getByRole('button', { name: COPY.restore }).className).toBe(SECONDARY);
   fireEvent.click(screen.getByRole('button', { name: COPY.permanent }));
   expect(remove).not.toHaveBeenCalled();
-  expect(COPY.permanentBody(project.name)).toBe('Permanently delete “Campaign”, with its stored photos and saved versions? This cannot be undone. Original files on disk stay where they are.');
+  expect(COPY.permanentBody(project.name)).toBe('Permanently delete “Campaign”? Everything saved in it is deleted, including photos, edits, saved versions, notes and saved looks. This cannot be undone. Photo files and exports on your computer, other projects and Cloud backups stay where they are.');
   expect(screen.getByText(COPY.permanentBody(project.name))).toBeTruthy();
   expect(screen.getByRole('list', { name: COPY.permanentTitle }).textContent).toContain('This cannot be undone');
   fireEvent.click(screen.getByRole('button', { name: COPY.permanentConfirm }));

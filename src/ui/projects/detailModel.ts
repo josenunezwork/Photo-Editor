@@ -92,6 +92,11 @@ export function projectBriefPreview(brief: Pick<LibraryProjectBriefV1, 'objectiv
   return firstTextLine([brief.objective, ...brief.keep, ...brief.avoid, ...brief.successChecks].join('\n'));
 }
 
+/** How many instructions the closed row leaves out beside the one {@link projectBriefPreview} shows. */
+export function projectBriefMoreCount(brief: Pick<LibraryProjectBriefV1, 'objective' | 'keep' | 'avoid' | 'successChecks'>): number {
+  return Math.max(0, [brief.objective, ...brief.keep, ...brief.avoid, ...brief.successChecks].filter(line => line.trim()).length - 1);
+}
+
 /**
  * The accessible star-rating label for a document tile (IMP9 culling). Reads the
  * validated 1–5 rating via {@link documentRating}; unrated / invalid documents

@@ -167,7 +167,7 @@ import {
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
 import {
-  anchorPositionText, guideDragText, hudPanelWidth, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT, pickedColorDetailText,
+  anchorPositionText, guideDragText, hudPanelWidth, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT,
   rotationAngleText, RULER_HINT_TEXT,
 } from './canvasHudText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
@@ -219,7 +219,6 @@ import {
 } from './snapshot/recentCaptureTokens';
 import { assertDocumentFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
 import {
-  checkedClipboardImageTargetDimensions,
   clipboardImageSuccessMessage,
   type ClipboardImageScale,
 } from '@/lib/clipboard/clipboardImage';
@@ -296,7 +295,7 @@ import {
   type RemoveBackgroundReviewBinding,
 } from './pixelOps/localSegmentationRemoveBackground';
 import { clonePreviewSourcePoint } from '@/tools/paint/clone';
-import { copyImageBlobToClipboard, encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
+import { encodePixelsToBlob, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
@@ -321,7 +320,8 @@ import { useActiveDocumentTabSync } from './hooks/useActiveDocumentTabSync';
 import { useAgentCanvasGateway, type AgentCanvasGatewayCommands } from './hooks/useAgentCanvasGateway';
 import { IMAGE_PALETTE_COPY } from '@/ui/canvas/snapshot/imagePaletteCopy';
 import { extractedSwatchesToast } from './paletteExtractCopy';
-import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
+import { PICKER_LOUPE_CANVAS_SIZE } from './hooks/pickerLoupe';
+import { pickerSampleLayer, useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
 import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
@@ -464,6 +464,8 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
+import { drawMoveOutlines, drawSnapLines } from './overlay/moveMarkPainters';
+import { moveOutlines } from './hooks/gestureGeometry';
 import { cropShadeFill, drawCropFrame, drawCropGrid, drawGradientLine, drawHorizonLine } from './overlay/geometryFramePainters';
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
@@ -481,7 +483,6 @@ import {
 import {
   eraseCoverageForTarget,
   fillSelectionRegion,
-  selectionSourceRect,
   selectionValue,
 } from './pixelOps/coverage';
 import {
@@ -497,7 +498,8 @@ import {
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
 import { applySelectionEdit } from './pixelOps/selectionEdit';
 import { createTransientGpuTrimController, type TransientGpuTrimController } from './transientGpuTrim';
-import { scopedExportPixelsAsync, scopedExportPixels, selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
+import { copyLayerPixelsForCut } from './snapshot/cutClipboard';
+import { scopedExportPixelsAsync, scopedExportPixels } from './snapshot/exportRegions';
 import {
   assertSnapshotResourcePixels,
   blobToDataUrl,
@@ -1137,6 +1139,12 @@ export interface OverlayLiveSignature {
   readonly snapMarks: unknown;
   /** Fade step of the newest snap mark, or -1 with none; stops moving once the mark has gone. */
   readonly snapFadeStep: number;
+  /** `moveRef.current.marks` — replaced (never mutated) per move while a layer is dragged. */
+  readonly moveMarks: unknown;
+  /** `moveHoverRef.current` with the Move tool, else null: the layer a press would pick up. */
+  readonly moveHover: string | null;
+  /** The store's `selectedLayerIds` with the Move tool, else null: whose outlines are drawn. */
+  readonly moveSelection: unknown;
   /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
   readonly pressBlocked: boolean;
   /** `brushRingHiddenRef.current` — no ring while panning or picking a color. */
@@ -1234,6 +1242,9 @@ export function overlayRepaintIsRedundant(
     && painted.liquifyMark === live.liquifyMark
     && painted.snapMarks === live.snapMarks
     && painted.snapFadeStep === live.snapFadeStep
+    && painted.moveMarks === live.moveMarks
+    && painted.moveHover === live.moveHover
+    && painted.moveSelection === live.moveSelection
     && painted.pressBlocked === live.pressBlocked
     && painted.brushRingHidden === live.brushRingHidden
     && painted.brushHud === live.brushHud;
@@ -1896,6 +1907,7 @@ export function CanvasView() {
     layerPicker,
     liquifyRef,
     moveRef,
+    moveHoverRef,
     selectionMoveRef,
     dragPreviewDocumentRef,
     pinchRef,
@@ -4830,7 +4842,7 @@ export function CanvasView() {
           h: Math.min(document.height, rect.y + rect.h) - Math.max(0, rect.y),
         };
       } else {
-        const layer = activeRasterLayer(document);
+        const layer = pickerSampleLayer(document);
 
         if (!layer) {
           return;
@@ -4874,7 +4886,6 @@ export function CanvasView() {
 
       context.setLineDash([]);
       context.lineWidth = 1;
-      context.fillStyle = inkAlpha(canvasInk.ink, 0.12);
       context.strokeStyle = inkCasing(canvasInk, 0.9);
 
       if (footprintCorners) {
@@ -4885,7 +4896,6 @@ export function CanvasView() {
           context.lineTo(screenCorners[index]?.x ?? 0, screenCorners[index]?.y ?? 0);
         }
         context.closePath();
-        context.fill();
         context.stroke();
         context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
         context.stroke();
@@ -4893,14 +4903,17 @@ export function CanvasView() {
         const origin = toScreen({ x: rect.x, y: rect.y });
         const width = Math.max(5, rect.w * viewport.zoom);
         const height = Math.max(5, rect.h * viewport.zoom);
-        context.fillRect(origin.x, origin.y, width, height);
+        // Zoomed out, the smallest box still centres on the pixels it stands for.
+        origin.x -= (width - rect.w * viewport.zoom) / 2;
+        origin.y -= (height - rect.h * viewport.zoom) / 2;
         context.strokeRect(origin.x - 1, origin.y - 1, width + 2, height + 2);
         context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
         context.strokeRect(origin.x, origin.y, width, height);
       }
     };
 
-    const drawPickedColorHud = () => {
+    // Where the last pick was taken. The loupe and Tool Options say which colour it was.
+    const drawLastPickMark = () => {
       if (!document || activeTool !== 'picker' || !lastPickedColor) {
         return;
       }
@@ -4910,17 +4923,6 @@ export function CanvasView() {
       }
 
       const anchor = toScreen({ x: lastPickedColor.x + 0.5, y: lastPickedColor.y + 0.5 });
-      const detailText = pickedColorDetailText(lastPickedColor);
-      // The panel fits its widest line: swatch (39 px) on the left, 10 px on the right.
-      context.font = '12px Inter, system-ui, sans-serif';
-      const hexWidth = context.measureText(lastPickedColor.hex).width;
-      context.font = '10px Inter, system-ui, sans-serif';
-      const detailWidth = context.measureText(detailText).width;
-      const panelWidth = hudPanelWidth([hexWidth, detailWidth], 49, canvasSize.width, 120);
-      const panelHeight = 39;
-      const panelX = clampNumber(anchor.x + 12, 6, Math.max(6, canvasSize.width - panelWidth - 6));
-      const panelY = clampNumber(anchor.y - panelHeight - 12, 6, Math.max(6, canvasSize.height - panelHeight - 6));
-
       context.setLineDash([]);
       context.lineWidth = 1;
       context.beginPath();
@@ -4930,24 +4932,9 @@ export function CanvasView() {
       context.lineTo(anchor.x, anchor.y + 6);
       context.rect(anchor.x - 3, anchor.y - 3, 6, 6);
       strokeInk(context, canvasInk);
-
-      context.fillStyle = 'rgba(31,31,34,0.94)';
-      context.strokeStyle = 'rgba(58,58,66,0.98)';
-      context.fillRect(panelX, panelY, panelWidth, panelHeight);
-      context.strokeRect(panelX + 0.5, panelY + 0.5, panelWidth - 1, panelHeight - 1);
-      context.fillStyle = lastPickedColor.hex;
-      context.fillRect(panelX + 7, panelY + 7, 24, 24);
-      context.strokeStyle = 'rgba(14,14,16,0.9)';
-      context.strokeRect(panelX + 6.5, panelY + 6.5, 25, 25);
-      context.font = '12px Inter, system-ui, sans-serif';
-      context.fillStyle = '#ececf0';
-      context.fillText(lastPickedColor.hex, panelX + 39, panelY + 16);
-      context.font = '10px Inter, system-ui, sans-serif';
-      context.fillStyle = '#a6a6b0';
-      context.fillText(detailText, panelX + 39, panelY + 30);
     };
 
-    // A one-line readout in the Eyedropper panel's style, offset from a screen point.
+    // A one-line readout, offset from a screen point.
     const drawHudPill = (text: string, anchor: { x: number; y: number }, avoid?: ReturnType<typeof claimHandles>) => {
       context.font = '11px Inter, system-ui, sans-serif';
       const pillWidth = hudPanelWidth([context.measureText(text).width], 16, canvasSize.width);
@@ -5007,6 +4994,9 @@ export function CanvasView() {
         selectionCarry: selectionMoveRef.current?.delta ?? null,
         snapMarks,
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
+        moveMarks: moveRef.current?.marks ?? null,
+        moveHover: activeTool === 'move' ? moveHoverRef.current : null,
+        moveSelection: activeTool === 'move' ? useEditorStore.getState().selectedLayerIds : null,
         pressBlocked: pressBlockedRef.current,
         brushRingHidden: brushRingHiddenRef.current,
         brushHud: brushHudRef.current,
@@ -5262,7 +5252,21 @@ export function CanvasView() {
 
       if (!handleClaim) handleChromeYield.sync(overlay, null, frameNow);
 
-      drawPickedColorHud();
+      if (activeTool === 'move' && document) {
+        const marks = moveRef.current?.marks;
+        if (marks) {
+          drawMoveOutlines(context, toScreen, marks.outlines, canvasInk, { delta: marks.delta });
+          drawSnapLines(context, toScreen, marks.lines, canvasInk);
+          drawHudPill(marks.text, toScreen(marks.pointer));
+        } else {
+          const { selectedLayerIds } = useEditorStore.getState();
+          const hovered = liveSignature.moveHover;
+          drawMoveOutlines(context, toScreen, moveOutlines(document, selectedLayerIds), canvasInk);
+          if (hovered && !selectedLayerIds.includes(hovered)) drawMoveOutlines(context, toScreen, moveOutlines(document, [hovered]), canvasInk, { hover: true });
+        }
+      }
+
+      drawLastPickMark();
 
       if (guideDraft && document) {
         drawHudPill(guideDragText(guideDraft), toScreen(guideDraft.point));
@@ -5417,7 +5421,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -7465,48 +7469,17 @@ export function CanvasView() {
     try {
       const sourceSize = layerSourceSize(layer);
       const selection = currentDocument.selection;
-      const clipboardRegion = selectedLayerClipboardRegion(layer, selection);
-      if (!clipboardRegion) {
-        showToast('No selected pixels on the active layer.', 'info');
-        return;
-      }
       const sourceRevision = compositor.getSourceRevision(layer.id);
       const stillCurrent = () => compositorRef.current === compositor
         && useEditorStore.getState().document === currentDocument
         && compositor.getSourceRevision(layer.id) === sourceRevision
         && !resourceBridge.isDocumentEditActive?.();
-
-      // Clipboard resampling floors source coordinates. Expand the inverse
-      // center-sampling bound by one source pixel before the readback.
-      const candidate = selection && selectionSourceRect(layer, sourceSize.w, sourceSize.h, clipboardRegion, 0.5);
-      const x = candidate ? Math.max(0, candidate.x - 1) : 0;
-      const y = candidate ? Math.max(0, candidate.y - 1) : 0;
-      const readRect = candidate ? {
-        x, y,
-        w: Math.min(sourceSize.w, candidate.x + candidate.w + 1) - x,
-        h: Math.min(sourceSize.h, candidate.y + candidate.h + 1) - y,
-      } : undefined;
-      const sourcePixels = await (readRect
-        ? compositor.readLayerRegionPixelsSrgbAsync(layer, readRect)
-        : compositor.readLayerPixelsSrgbAsync(layer));
-      if (!stillCurrent()) return;
-      const clipboardPixels = sourcePixels
-        ? selectedLayerPixelsToClipboardBuffer(layer, sourcePixels, selection, { x, y })
-        : null;
-      if (!clipboardPixels) {
-        showToast('No selected pixels on the active layer.', 'info');
+      const prepared = await copyLayerPixelsForCut({ compositor, document: currentDocument, layer, requestedScale, stillCurrent });
+      if (!prepared.copied) {
+        showToast(prepared.message, prepared.tone);
         return;
       }
-
-      const { scale } = checkedClipboardImageTargetDimensions(
-        clipboardPixels.width,
-        clipboardPixels.height,
-        requestedScale,
-      );
-      const blob = await encodePixelsToBlob(clipboardPixels, { format: 'png', scale }, true);
-      if (!stillCurrent()) return;
-      await copyImageBlobToClipboard(blob);
-      if (!stillCurrent()) return;
+      const { scale } = prepared;
 
       const target = { layer, kind: 'layer' as const, width: sourceSize.w, height: sourceSize.h, offset: layer.offset };
       const coverage = eraseCoverageForTarget(target, selection);
@@ -9311,7 +9284,7 @@ export function CanvasView() {
         return;
       }
 
-      await openImageInDocumentTab(file, intent, { recordRecent: false });
+      await openImageInDocumentTab(file, intent, { recordRecent: false, pasted: true });
     } catch (error) {
       showToast(clipboardPasteErrorMessage(error, typeof navigator.clipboard?.read === 'function'), 'error');
     }
@@ -12105,17 +12078,31 @@ export function CanvasView() {
       >
         {pressBlock?.reason}
       </div>
-      {/* The Color Picker's live swatch; `useCanvasInteraction` fills and places it outside React.
-          A fixed box on its own compositor layer: a new hex relayouts only the swatch, and following
-          the pointer composites instead of repainting the canvas area. */}
+      {/* The Color Picker's loupe: magnified pixels inside a ring, the colour a click picks above
+          the one it replaces. `useCanvasInteraction` fills and places it outside React. A fixed box
+          on its own compositor layer: a new colour relayouts only the loupe, and following the
+          pointer composites instead of repainting the canvas area. */}
       <div
-        className="numeric pointer-events-none absolute left-0 top-0 z-30 [&:not([hidden])]:flex h-6 w-[88px] items-center gap-1.5 whitespace-nowrap rounded border border-border bg-panel pl-1 pr-2 text-[11px] text-primary shadow-lg will-change-transform [contain:strict]"
+        aria-hidden="true"
+        className="numeric pointer-events-none absolute left-0 top-0 z-30 [&:not([hidden])]:flex h-[156px] w-[124px] flex-col items-center gap-1.5 whitespace-nowrap rounded-lg border border-border bg-panel p-2 text-[11px] leading-[14px] text-primary shadow-lg will-change-transform [contain:strict]"
         data-picker-loupe=""
         hidden
         ref={pickerLoupeRef}
       >
-        <span className="h-4 w-4 rounded-sm border border-strong" data-picker-loupe-swatch="" />
-        <span data-picker-loupe-hex="" />
+        <div className="relative h-[106px] w-[106px] shrink-0 overflow-hidden rounded-full">
+          <span className="absolute inset-x-0 top-0 h-1/2" data-picker-loupe-swatch="" />
+          <span className="absolute inset-x-0 bottom-0 h-1/2" data-picker-loupe-before="" />
+          <canvas
+            className="absolute left-[9px] top-[9px] h-[88px] w-[88px] rounded-full bg-panel"
+            data-picker-loupe-grid=""
+            height={PICKER_LOUPE_CANVAS_SIZE}
+            width={PICKER_LOUPE_CANVAS_SIZE}
+          />
+        </div>
+        <div className="flex flex-col items-center">
+          <span className="font-medium" data-picker-loupe-hex="" />
+          <span className="text-secondary" data-picker-loupe-rgb="" />
+        </div>
       </div>
       {document && (selectionBounds || selectionIsEmpty) ? (
         <div

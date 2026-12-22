@@ -178,7 +178,7 @@ const fw = (quality: string, more: string, less = `Less ${quality}`, lessOfMore 
   ({ quality, more, less, lessOfMore, lessOfLess });
 const fwl = (quality: string, more: string, less: string, lm: string, ll: string): Words => fw(quality, more, less, `less ${lm}`, `less ${ll}`);
 const BRIGHT_WORDS = fwl('brightness', 'Brighter', 'Darker', 'bright', 'dark');
-const RECOLOR_WORDS = fw('recolour', 'Stronger recolor', 'Softer recolor', 'softer recolor');
+const RECOLOR_WORDS = fw('recolor', 'Stronger recolor', 'Softer recolor', 'softer recolor');
 /** The names a kept “lift this” / “duplicate this” layer gets in the Layers panel. */
 export const CREATIVE_ASSIGNMENT_NEW_LAYER_NAMES_V1 = Object.freeze({ lift: 'Lifted Area', copy: 'Area Copy' } as const);
 

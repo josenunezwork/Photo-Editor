@@ -2,6 +2,7 @@ import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAsse
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { withoutRepeatedDepthNote } from '@/lib/image/depthNoteOnce';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { loadPhotoshop, PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
@@ -12,6 +13,9 @@ import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.cop
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
+import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
+import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
+import { FileOpenRefusal } from './fileOpenRefusal';
 import { replacementMemoryReservation } from './replaceContentsMemory';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
@@ -194,9 +198,6 @@ class LayeredExportPreflightRefusal extends Error {
     super(message);
   }
 }
-
-/** File admission can supply its own recovery text before decoding begins. */
-class FileOpenRefusal extends Error {}
 
 /** Multi-file opens pass a collector so every failed file lands in one application notice. */
 interface BatchOpenFileOptions extends OpenImageFileOptions {
@@ -778,8 +779,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
           if (resized) options.onOpenedSmallerCopy?.(file.name);
-          if (warning) {
-            showToast(warning, 'info', undefined, undefined, resized
+          const notice = withoutRepeatedDepthNote(warning);
+          if (notice) {
+            showToast(notice, 'info', undefined, undefined, resized
               ? { subject: { kind: 'document', documentId: nextDocument.id }, ending: { kind: 'dismissed' } }
               : operationNotificationPolicy(nextDocument.id, 'info'));
           }
@@ -858,31 +860,33 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // Like Photoshop's Place, an image larger than the canvas is scaled to fit
       // inside it. Only the display size changes: the source pixels stay at full
       // resolution, so scaling the layer back up loses nothing.
-      const fit = Math.min(1, currentDocument.width / layer.size.w, currentDocument.height / layer.size.h);
-      const placedSize = fit < 1
-        ? { w: Math.max(1, Math.round(layer.size.w * fit)), h: Math.max(1, Math.round(layer.size.h * fit)) }
-        : layer.size;
+      const { viewport, canvasSize } = useEditorStore.getState();
+      const placement = options.pasted
+        ? pastePlacement({ document: currentDocument, image: layer.size, viewport, canvasSize, copied: lastCopiedRegion() })
+        : centredPlacement(currentDocument, layer.size);
       layers.splice(insertIndex, 0, {
         ...layer,
         parentId,
         name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,
         sourceSize: layerSourceSize(layer),
-        size: placedSize,
-        offset: {
-          x: Math.round((currentDocument.width - placedSize.w) * 0.5),
-          y: Math.round((currentDocument.height - placedSize.h) * 0.5),
-        },
+        size: placement.size,
+        offset: placement.offset,
       });
       const deferredPublication: OpenPublicationEffect[] = [];
       if (options.recordRecent !== false) {
         deferredPublication.push(() => { rememberRecentFile(file.name, 'image'); });
         deferredPublication.push(() => { captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken); });
       }
-      if (warning) deferredPublication.push(() => { showToast(warning, 'info'); });
+      const scaledPercent = options.pasted && placement.scale < 1 ? Math.max(1, Math.floor(placement.scale * 100)) : null;
+      if (warning || scaledPercent !== null) deferredPublication.push(() => {
+        const notice = withoutRepeatedDepthNote(warning);
+        if (notice) showToast(notice, 'info');
+        else if (scaledPercent !== null) showToast(CLIPBOARD_PASTE_COPY.scaled(scaledPercent), 'info');
+      });
       let commitWitness: ReturnType<typeof commitDocumentChange>;
       try {
         commitWitness = commitDocumentChange(
-          'Place image',
+          options.pasted ? 'Paste image' : 'Place image',
           currentDocument,
           replaceLayers(currentDocument, layers, layer.id),
           { consumesFreshCanvas: true },
