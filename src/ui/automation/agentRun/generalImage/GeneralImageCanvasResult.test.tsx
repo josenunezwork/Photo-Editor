@@ -569,6 +569,9 @@ it('shows Keep progress on the photo only after 300 ms, updates percentage, and 
     expect(pill).not.toBeNull();
     expect(pill.textContent).toContain(COPY.keepingOnPhoto);
     expect(pill.textContent).toContain(COPY.keepingPercent(12));
+    // Like the working pill: a floor width with the figure pinned right, so its ends hold still while the figure grows.
+    expect(pill.className).toContain('min-w-[168px]');
+    expect(pill.querySelector('.numeric')!.className).toContain('ml-auto');
     // Keep reports a measured fraction, so its light is the known kind: filled to that fraction, not travelling.
     const keepEdge = workspace.querySelector<HTMLElement>('[data-energy="keeping"]')!;
     expect(keepEdge.dataset.energyProgress).toBe('known');

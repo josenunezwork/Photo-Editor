@@ -1324,14 +1324,14 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
       >{reducedMotion ? null : <DoubtScan working={resultLineInput?.stillImproving === true} />}</div> : null}
       {canReview && !before ? <ResultDivider split={split} onChange={next => { setRevealState('settled'); setSplit(next); updateView({ comparing: next > 0, split: next }); }} /> : null}
     </div>
-    {showKeepProgress ? <div data-general-image-keep-progress="true" className="floating-material pointer-events-none absolute z-[11] flex min-h-6 w-max max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-[12px] leading-4 text-primary shadow-xl" style={{
+    {showKeepProgress ? <div data-general-image-keep-progress="true" className="floating-material pointer-events-none absolute z-[11] flex min-h-6 w-max min-w-[168px] max-w-[calc(100%-3rem)] items-center gap-2 rounded-full border border-border px-2.5 py-0.5 text-[12px] leading-4 text-primary shadow-xl shadow-black/30 animate-fade-in motion-reduce:animate-none" style={{
       left: host.clientWidth > 0 ? Math.min(Math.max(frame.left + frame.width / 2, 120), Math.max(120, host.clientWidth - 120)) : frame.left + frame.width / 2,
       top: host.clientHeight > 0 ? Math.min(Math.max(frame.top + 12, 12), Math.max(12, host.clientHeight - 96)) : frame.top + 12,
       transform: 'translateX(-50%)',
     }}>
       <span aria-hidden="true" data-general-image-keep-progress-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
       <span className="font-medium">{COPY.keepingOnPhoto}</span>
-      {keepProgress !== null && keepProgress > 0 ? <span className="numeric text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
+      {keepProgress !== null && keepProgress > 0 ? <span className="numeric ml-auto tabular-nums text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
     </div> : null}
     {/* The device's bar: what changed, Before, Discard, Keep, with versions, corrections and one line stacked beside it.
         Keep, Discard and Before call this layer's own handlers; Keep is refused unless the panel's keep rule allows it. */}
