@@ -296,6 +296,7 @@ import type {
   ConvolveSession,
   GuideDragSession,
   InlineTextEditState,
+  InlineTextPress,
   LiquifySession,
   MagneticLassoInteraction,
   PenDraftAnchor,
@@ -2044,7 +2045,8 @@ export interface CanvasInteractionPorts {
   readonly showToast: ShowNotification;
   readonly setCursor: EditorState['setCursor'];
   readonly beginInlineTextPlacement?: (rect: RectShape, bounded: boolean) => void;
-  readonly beginInlineTextEdit: (layer: Layer, creationCommand?: Command) => boolean;
+  /** `press` puts the caret where it landed; without it the whole text starts selected. */
+  readonly beginInlineTextEdit: (layer: Layer, creationCommand?: Command, press?: InlineTextPress) => boolean;
   readonly commitInlineTextEdit: () => InlineTextEditSettlement;
   readonly inlineTextEdit: InlineTextEditState | null;
   readonly showZoomReadout: (zoom: number) => void;
@@ -6867,12 +6869,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    let closedUnchangedText = false;
     if (inlineTextEdit) {
       const settlement = commitInlineTextEdit();
       if (inlineTextSettlementRequiresRetry(settlement)) {
         event.preventDefault();
         return;
       }
+      closedUnchangedText = settlement.kind === 'settled' && settlement.status === 'unchanged';
     }
 
     if (!spacePressedRef.current && liveStrokePointerId() === null) {
@@ -7335,7 +7339,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (existingTextLayer) {
         // Consume an existing text target even if its edit cannot start, so
         // this press cannot create an accidental second layer beneath it.
-        beginInlineTextEdit(existingTextLayer);
+        const { clientX, clientY, pointerType, timeStamp } = event;
+        beginInlineTextEdit(existingTextLayer, undefined, { clientX, clientY, pointerType, timeStamp });
         event.preventDefault();
         return;
       }
@@ -7347,6 +7352,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // belongs to it, so it may not mint a second layer over the headline
         // the user was aiming at. Nothing can open, so say why instead.
         refuseLockedTextGesture(lockedTextLayer);
+        event.preventDefault();
+        return;
+      }
+
+      // Clicking away ends an edit and nothing more, whether or not it changed anything.
+      if (closedUnchangedText) {
         event.preventDefault();
         return;
       }

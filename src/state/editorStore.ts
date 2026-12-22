@@ -7391,6 +7391,9 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
             }
             const size = layerSourceSize(layer);
             const finalText = request.layout ? normalizeTextUpdate(replayed.text, {
+              // Admission rounds an origin, so an unmoved fractional one is left out rather than nudged.
+              ...(request.layout.x !== undefined && request.layout.x !== layer.text.x ? { x: request.layout.x } : {}),
+              ...(request.layout.y !== undefined && request.layout.y !== layer.text.y ? { y: request.layout.y } : {}),
               ...Object.prototype.hasOwnProperty.call(request.layout, 'boxWidth') ? { boxWidth: request.layout.boxWidth } : {},
               ...Object.prototype.hasOwnProperty.call(request.layout, 'boxHeight') ? { boxHeight: request.layout.boxHeight } : {},
               ...(request.layout.overflow !== undefined ? { overflow: request.layout.overflow } : {}),

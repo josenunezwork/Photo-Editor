@@ -2481,68 +2481,6 @@ function TextEditorSection({
         <span className="text-[11px] text-muted">Font</span>
         <FontBrowser disabled={locked} onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
       </div>
-      <div className="border-t border-border pt-2">
-        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">{textPlacementCopy.boxInLayer}</p>
-        <div className="grid grid-cols-2 gap-2">
-          <TextMetricField
-            disabled={locked}
-            entry={metricEntry}
-            field="x"
-            label={textPlacementCopy.boxX}
-            max={maxTextX}
-            min={0}
-            step={1}
-            value={Math.round(text.x)}
-          />
-          <TextMetricField
-            disabled={locked}
-            entry={metricEntry}
-            field="y"
-            label={textPlacementCopy.boxY}
-            max={maxTextY}
-            min={0}
-            step={1}
-            value={Math.round(text.y)}
-          />
-          <TextMetricField
-            disabled={locked}
-            entry={metricEntry}
-            field="boxWidth"
-            label="Box width"
-            max={textSourceSize.w}
-            min={1}
-            step={1}
-            value={Math.round(text.boxWidth ?? textSourceSize.w)}
-          />
-          <TextMetricField
-            disabled={locked}
-            entry={metricEntry}
-            field="boxHeight"
-            label="Box height"
-            max={textSourceSize.h}
-            min={1}
-            step={1}
-            value={Math.round(text.boxHeight ?? textSourceSize.h)}
-          />
-        </div>
-        <div className="mt-2 grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-          <span className="text-[11px] text-muted">Overflow</span>
-          <Select
-            disabled={locked}
-            disabledTooltip={textPlacementCopy.unlockToStyle}
-            label="Text box overflow"
-            onChange={(value) => update({ overflow: value as NonNullable<Layer['text']>['overflow'], ...(text.boxWidth === undefined ? { boxWidth: textSourceSize.w } : {}), ...(text.boxHeight === undefined ? { boxHeight: textSourceSize.h } : {}) })}
-            options={[
-              { value: 'visible', label: 'Visible' },
-              { value: 'clip', label: 'Clip' },
-              { value: 'auto-fit', label: 'Auto-fit' },
-            ]}
-            tooltip="Box width wraps words. Auto-fit reduces the rendered size to keep lines inside the box."
-            value={text.overflow ?? 'visible'}
-          />
-        </div>
-        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
-      </div>
       <div className="grid grid-cols-2 gap-2">
         <TextMetricField
           disabled={locked}
@@ -2585,6 +2523,64 @@ function TextEditorSection({
           min={1}
           step={1}
           value={Math.round(text.fontWeight ?? (text.bold ? 700 : 400))}
+        />
+      </div>
+      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
+        <span className="text-[11px] text-muted">Color</span>
+        <div className="flex h-7 items-center gap-2 rounded bg-control-fill px-2">
+          <PickerSwatch
+            disabled={locked}
+            disabledReason={textPlacementCopy.unlockToStyle}
+            hideLabel
+            label="Text color"
+            onChange={(color) => setTextColorDraft({ layerId: layer.id, color })}
+            onClose={(color) => { setTextColorDraft(null); update({ color }); }}
+            onOpenChange={(open) => { if (!open) setTextColorDraft(null); }}
+            value={textColorDraft?.layerId === layer.id ? textColorDraft.color : text.color}
+          />
+          <span className="font-mono text-[11px] uppercase text-secondary">{textColorDraft?.layerId === layer.id ? textColorDraft.color : text.color}</span>
+        </div>
+      </div>
+      <div className="flex gap-1">
+        <TextStyleToggleButton
+          active={text.bold}
+          ariaLabel={boldMeta.ariaLabel}
+          disabled={locked}
+          icon={<Bold aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ bold: !text.bold })}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : boldMeta.tooltip}
+        />
+        <TextStyleToggleButton
+          active={text.italic}
+          ariaLabel={italicMeta.ariaLabel}
+          disabled={locked}
+          icon={<Italic aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ italic: !text.italic })}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : italicMeta.tooltip}
+        />
+        <TextStyleToggleButton
+          active={text.underline ?? false}
+          ariaLabel={underlineMeta.ariaLabel}
+          disabled={locked}
+          icon={<Underline aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ underline: !(text.underline ?? false) })}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : underlineMeta.tooltip}
+        />
+        <TextStyleToggleButton
+          active={text.strikethrough ?? false}
+          ariaLabel={strikethroughMeta.ariaLabel}
+          disabled={locked}
+          icon={<Strikethrough aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ strikethrough: !(text.strikethrough ?? false) })}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : strikethroughMeta.tooltip}
+        />
+        <TextStyleToggleButton
+          active={(text.caps ?? 'none') === 'all'}
+          ariaLabel={(text.caps ?? 'none') === 'all' ? 'Turn all caps off' : 'Turn all caps on'}
+          disabled={locked}
+          icon={<CaseUpper aria-hidden="true" className="h-3.5 w-3.5" />}
+          onClick={() => update({ caps: (text.caps ?? 'none') === 'all' ? 'none' : 'all' })}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : (text.caps ?? 'none') === 'all' ? 'Show letters as typed' : 'Show every letter as a capital; the text keeps its own case'}
         />
       </div>
       <div className="grid grid-cols-2 gap-2">
@@ -2680,63 +2676,67 @@ function TextEditorSection({
           value={text.caps ?? 'none'}
         />
       </div>
-      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
-        <span className="text-[11px] text-muted">Color</span>
-        <div className="flex h-7 items-center gap-2 rounded bg-control-fill px-2">
-          <PickerSwatch
+      <div className="border-t border-border pt-2">
+        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">{textPlacementCopy.boxInLayer}</p>
+        <div className="grid grid-cols-2 gap-2">
+          <TextMetricField
             disabled={locked}
-            disabledReason={textPlacementCopy.unlockToStyle}
-            hideLabel
-            label="Text color"
-            onChange={(color) => setTextColorDraft({ layerId: layer.id, color })}
-            onClose={(color) => { setTextColorDraft(null); update({ color }); }}
-            onOpenChange={(open) => { if (!open) setTextColorDraft(null); }}
-            value={textColorDraft?.layerId === layer.id ? textColorDraft.color : text.color}
+            entry={metricEntry}
+            field="x"
+            label={textPlacementCopy.boxX}
+            max={maxTextX}
+            min={0}
+            step={1}
+            value={Math.round(text.x)}
           />
-          <span className="font-mono text-[11px] uppercase text-secondary">{textColorDraft?.layerId === layer.id ? textColorDraft.color : text.color}</span>
+          <TextMetricField
+            disabled={locked}
+            entry={metricEntry}
+            field="y"
+            label={textPlacementCopy.boxY}
+            max={maxTextY}
+            min={0}
+            step={1}
+            value={Math.round(text.y)}
+          />
+          <TextMetricField
+            disabled={locked}
+            entry={metricEntry}
+            field="boxWidth"
+            label="Box width"
+            max={textSourceSize.w}
+            min={1}
+            step={1}
+            value={Math.round(text.boxWidth ?? textSourceSize.w)}
+          />
+          <TextMetricField
+            disabled={locked}
+            entry={metricEntry}
+            field="boxHeight"
+            label="Box height"
+            max={textSourceSize.h}
+            min={1}
+            step={1}
+            value={Math.round(text.boxHeight ?? textSourceSize.h)}
+          />
         </div>
-      </div>
-      <div className="flex gap-1">
-        <TextStyleToggleButton
-          active={text.bold}
-          ariaLabel={boldMeta.ariaLabel}
-          disabled={locked}
-          icon={<Bold aria-hidden="true" className="h-3.5 w-3.5" />}
-          onClick={() => update({ bold: !text.bold })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : boldMeta.tooltip}
-        />
-        <TextStyleToggleButton
-          active={text.italic}
-          ariaLabel={italicMeta.ariaLabel}
-          disabled={locked}
-          icon={<Italic aria-hidden="true" className="h-3.5 w-3.5" />}
-          onClick={() => update({ italic: !text.italic })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : italicMeta.tooltip}
-        />
-        <TextStyleToggleButton
-          active={text.underline ?? false}
-          ariaLabel={underlineMeta.ariaLabel}
-          disabled={locked}
-          icon={<Underline aria-hidden="true" className="h-3.5 w-3.5" />}
-          onClick={() => update({ underline: !(text.underline ?? false) })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : underlineMeta.tooltip}
-        />
-        <TextStyleToggleButton
-          active={text.strikethrough ?? false}
-          ariaLabel={strikethroughMeta.ariaLabel}
-          disabled={locked}
-          icon={<Strikethrough aria-hidden="true" className="h-3.5 w-3.5" />}
-          onClick={() => update({ strikethrough: !(text.strikethrough ?? false) })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : strikethroughMeta.tooltip}
-        />
-        <TextStyleToggleButton
-          active={(text.caps ?? 'none') === 'all'}
-          ariaLabel={(text.caps ?? 'none') === 'all' ? 'Turn all caps off' : 'Turn all caps on'}
-          disabled={locked}
-          icon={<CaseUpper aria-hidden="true" className="h-3.5 w-3.5" />}
-          onClick={() => update({ caps: (text.caps ?? 'none') === 'all' ? 'none' : 'all' })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : (text.caps ?? 'none') === 'all' ? 'Show letters as typed' : 'Show every letter as a capital; the text keeps its own case'}
-        />
+        <div className="mt-2 grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
+          <span className="text-[11px] text-muted">Overflow</span>
+          <Select
+            disabled={locked}
+            disabledTooltip={textPlacementCopy.unlockToStyle}
+            label="Text box overflow"
+            onChange={(value) => update({ overflow: value as NonNullable<Layer['text']>['overflow'], ...(text.boxWidth === undefined ? { boxWidth: textSourceSize.w } : {}), ...(text.boxHeight === undefined ? { boxHeight: textSourceSize.h } : {}) })}
+            options={[
+              { value: 'visible', label: 'Visible' },
+              { value: 'clip', label: 'Clip' },
+              { value: 'auto-fit', label: 'Auto-fit' },
+            ]}
+            tooltip="Box width wraps words. Auto-fit reduces the rendered size to keep lines inside the box."
+            value={text.overflow ?? 'visible'}
+          />
+        </div>
+        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
       </div>
       <InspectorInlineDisclosure
         id="text-styles"

@@ -5,6 +5,7 @@ import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { layerTransformSize } from '@/lib/layer/layerQuad';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus } from './hooks/useInlineTextBox';
+import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { MaskViewNotice } from './overlay/MaskViewNotice';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
@@ -329,7 +330,7 @@ import { useCompositeExport } from './hooks/useCompositeExport';
 import { useLayerMergeActions } from './hooks/useLayerMergeActions';
 import { useOpenDocumentCloseLauncher } from './hooks/useOpenDocumentCloseLauncher';
 import { OpenDocumentCloseReviewHost } from './OpenDocumentCloseReviewHost';
-import type { InlineTextEditState, LayerPickerState } from './hooks/interactionTypes';
+import type { InlineTextEditState, InlineTextPress, LayerPickerState } from './hooks/interactionTypes';
 import { OPEN_FILE_INPUT_ACCEPT, useDocumentIO, useDocumentLifecycle } from './hooks/useDocumentIO';
 import { useProjectSaveFeedback } from '@/ui/canvas/hooks/useProjectSaveFeedback';
 import {
@@ -5843,7 +5844,19 @@ export function CanvasView() {
     run();
   }, [commandRegistry, showToast]);
 
-  const beginInlineTextEdit = useCallback((layer: Layer, creationCommand?: Command) => {
+  const reopenInlineText = useCallback((edit: InlineTextEditState, session: TextDraftSession) => {
+    setLayerPicker(null);
+    if (!edit.newLayer) inlineTextVisibilityTargetRef.current = { documentId: edit.documentId, layerId: edit.layerId };
+    dirtyRef.current = true;
+    setInlineTextEditVersion((version) => version + 1);
+    setInlineTextEdit(edit);
+    inlineTextDraftSessionRef.current = session;
+  }, [setInlineTextEdit, setLayerPicker]);
+  const { borrowTextTool, leave: leaveInlineText, noticeEmptied, offerBringBack } = useInlineTextExit({
+    containerRef, editRef: inlineTextEditRef, reopen: reopenInlineText, showToast,
+  });
+
+  const beginInlineTextEdit = useCallback((layer: Layer, creationCommand?: Command, press?: InlineTextPress) => {
     const currentDocument = useEditorStore.getState().document;
     // The inline plane and pointer hit mapping share the layer's affine or
     // projective transform; the draft still requires an editable live target.
@@ -5866,6 +5879,7 @@ export function CanvasView() {
     const editLayer = findLayerById(editDocument?.layers, layer.id);
     if (!editDocument || !editLayer?.text || editLayer.locked) return false;
     setLayerPicker(null);
+    borrowTextTool();
     inlineTextVisibilityTargetRef.current = {
       documentId: editDocument.id,
       layerId: editLayer.id,
@@ -5885,6 +5899,7 @@ export function CanvasView() {
       layerId: editLayer.id,
       original: editLayer.text.content,
       splices: [],
+      ...(press ? { openedAt: press } : {}),
     });
     inlineTextDraftSessionRef.current = createTextDraftSession(editLayer.text, {
       direction: 'forward',
@@ -5892,15 +5907,17 @@ export function CanvasView() {
       start: 0,
     });
     return true;
-  }, [setInlineTextEdit, setLayerPicker]);
+  }, [borrowTextTool, setInlineTextEdit, setLayerPicker]);
 
   const cancelInlineTextEdit = useCallback(() => {
     if (inlineTextComposingRef.current) return;
     inlineTextCommitQueuedRef.current = false;
     const edit = inlineTextEditRef.current;
     if (edit?.creationCommand) useEditorStore.getState().cancelTextLayerCreation(edit.layerId, edit.creationCommand);
+    else if (edit) offerBringBack(edit, inlineTextDraftSessionRef.current);
     setInlineTextEdit(null);
-  }, [setInlineTextEdit]);
+    leaveInlineText();
+  }, [leaveInlineText, offerBringBack, setInlineTextEdit]);
 
   const editActiveTextOnCanvas = useCallback((documentId: string, layerId: string): boolean => {
     const state = useEditorStore.getState();
@@ -5946,6 +5963,7 @@ export function CanvasView() {
         return { kind: 'retained', status };
       }
       setInlineTextEdit(null);
+      leaveInlineText();
       return { kind: 'settled', status };
     }
     const beforeEdit = useEditorStore.getState();
@@ -5969,8 +5987,14 @@ export function CanvasView() {
       return { kind: 'retained', status };
     }
     setInlineTextEdit(null);
+    leaveInlineText();
+    if (status === 'committed') noticeEmptied(edit.documentId, edit.layerId);
     return { kind: 'settled', status };
-  }, [setInlineTextEdit, showInlineTextToast]);
+  }, [leaveInlineText, noticeEmptied, setInlineTextEdit, showInlineTextToast]);
+  // Choosing another tool is moving on: the text is applied, as a click away does. A refused edit stays open and says why.
+  useEffect(() => {
+    if (activeTool !== 'text' && inlineTextEditRef.current && useEditorStore.getState().activeTool !== 'text') commitInlineTextEdit();
+  }, [activeTool, commitInlineTextEdit]);
 
   const applyInlineTextMutation = useCallback((mutation: TextInputMutation) => {
     const current = inlineTextEditRef.current;
@@ -11277,8 +11301,8 @@ export function CanvasView() {
       }
     : null;
   const inlineTextLiveBounds = useMemo(() => inlineTextEdit
-    ? inlineTextDraftBounds(inlineTextEdit.currentText, inlineTextEdit.bounds)
-    : null, [inlineTextEdit]);
+    ? inlineTextDraftBounds(inlineTextEdit.currentText, inlineTextEdit.bounds, inlineTextLayer?.text)
+    : null, [inlineTextEdit, inlineTextLayer?.text]);
   const inlineTextScreenBounds = inlineTextLayer?.text && inlineTextLiveBounds
     ? (() => {
         const { x, y, w, h } = inlineTextLiveBounds;
@@ -11699,6 +11723,7 @@ export function CanvasView() {
         >
           <InlineTextInput
             ariaLabel={inlineTextEdit.newLayer ? textPlacementCopy.placeOnCanvas : textPlacementCopy.editLayerOnCanvas(inlineTextLayer.name)}
+            initialSelection={inlineTextEdit.initialSelection}
             inputRef={inlineTextAreaRef}
             key={inlineTextEdit.layerId + ':' + inlineTextEditVersion}
             onCancel={cancelInlineTextEdit}
@@ -11707,6 +11732,7 @@ export function CanvasView() {
             onHistoryIntent={handleInlineTextHistoryIntent}
             onInputMutation={applyInlineTextMutation}
             onInputRejected={rejectInlineTextInput}
+            onToggleStyle={inlineTextBox.toggleStyle}
             origin={inlineTextScreenOrigin}
             value={inlineTextEdit.draft}
           >
@@ -11718,6 +11744,7 @@ export function CanvasView() {
                 fallbackHeight={inlineTextEdit.bounds.h}
                 layer={inlineTextLayer}
                 onLayoutChange={inlineTextBox.changeLayout}
+                openedAt={inlineTextEdit.openedAt}
                 text={inlineTextEdit.currentText}
                 value={inlineTextEdit.draft}
                 viewport={viewport}

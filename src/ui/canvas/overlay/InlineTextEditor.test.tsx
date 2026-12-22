@@ -260,7 +260,7 @@ describe('InlineTextEditor deferred mount', () => {
         onCancel={vi.fn()} onChange={vi.fn()} onCommit={vi.fn()}
         text={{ align: 'right', bold: false, color: '#fff', content: 'Hello', fontFamily: 'Arial', fontSize: 20,
           italic: false, letterSpacing: 0, lineHeight: 1.25, x: 0, y: 0 }} value="Hello" zoom={1} />);
-      const selection = document.querySelector('.bg-accent-veil') as HTMLElement;
+      const selection = document.querySelector('[data-inline-text-selection]') as HTMLElement;
       expect(selection.style.left).toBe('-60px');
       expect(selection.style.width).toBe('60px');
     } finally { getContext.mockRestore(); }
@@ -830,7 +830,7 @@ describe('InlineTextEditor deferred mount', () => {
       expect(caret).toBeTruthy();
       expect(caret.style.width).toBe('8px');
       expect(caret.style.backgroundColor).toBe('rgb(17, 17, 17)');
-      expect(caret.getAttribute('style')).toContain('0 0 0 3px var(--bg-canvas)');
+      expect(caret.getAttribute('style')).toContain('0 0 0 3px rgba(255');
       unmount();
 
       // InlineTextEditorPlane multiplies viewport.zoom by the layer display scale (layer.size.w / layer.sourceSize.w).
@@ -1090,6 +1090,78 @@ describe('InlineTextEditor deferred mount', () => {
       clock.mockRestore();
       getContext.mockRestore();
       container.remove();
+    }
+  });
+
+  it('moves the text by its frame or with Cmd held, stops at the layer edge, and puts it back when the drag is cancelled', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const container = document.createElement('div');
+    const layer = createRasterLayer({ id: 'move', name: 'Caption', width: 200, height: 150 });
+    const opened = { ...createTextContent(200, 150), content: 'Caption', fontSize: 20, x: 40, y: 30 };
+    const onLayoutChange = vi.fn();
+    function Harness() {
+      const [text, setText] = useState(opened);
+      return <InlineTextInput ariaLabel="Edit text" inputRef={createRef<HTMLTextAreaElement>()} onCancel={vi.fn()} onCommit={vi.fn()}
+        onInputMutation={() => ({ ok: true })} origin={{ x: 0, y: 0 }} value={text.content}>
+        <InlineTextEditorPlane containerRef={{ current: container }} fallbackHeight={25} layer={layer} text={text} value={text.content}
+          onLayoutChange={(patch, drag) => { onLayoutChange(patch, drag); setText(current => ({ ...current, ...patch })); }}
+          viewport={{ panX: 0, panY: 0, zoom: 1 }} />
+      </InlineTextInput>;
+    }
+    try {
+      render(<Harness />);
+      const strip = document.querySelector<HTMLElement>('[data-inline-text-move="top"]')!;
+      pointer(strip, 'pointerdown', 50, 3);
+      pointer(strip, 'pointermove', 50, 3);
+      expect(onLayoutChange).not.toHaveBeenCalled();
+      pointer(strip, 'pointermove', 62, 3);
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ x: 52, y: 30 }, 'start');
+      // The origin has moved under the pointer; the text still follows it one to one.
+      pointer(strip, 'pointermove', 70, 3);
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ x: 60, y: 30 }, 'move');
+      pointer(strip, 'pointermove', 900, 3);
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ x: 199, y: 30 }, 'move');
+      pointer(strip, 'pointercancel', 900, 3);
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ x: 40, y: 30 }, 'move');
+
+      const body = document.querySelector<HTMLElement>('[data-inline-text-editor]')!;
+      pointer(body, 'pointerdown', 60, 4, true, { metaKey: true });
+      pointer(body, 'pointermove', 55, 4);
+      pointer(body, 'pointerup', 55, 4);
+      expect(onLayoutChange).toHaveBeenLastCalledWith({ x: 35, y: 30 }, 'start');
+      onLayoutChange.mockClear();
+      pointer(body, 'pointerdown', 60, 5);
+      pointer(body, 'pointermove', 90, 5);
+      expect(onLayoutChange).not.toHaveBeenCalled();
+    } finally {
+      getContext.mockRestore();
+    }
+  });
+
+  it('starts the caret where the Text tool pressed, counts that press toward a double-click, and never moves a caret already typing', () => {
+    const getContext = vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null);
+    const text = { ...createTextContent(400, 100), align: 'left' as const, content: 'Big sale', fontSize: 10, letterSpacing: 0, x: 0, y: 0 };
+    const open = (typed: boolean) => {
+      const inputRef = createRef<HTMLTextAreaElement>();
+      const view = (ready: boolean) => <InlineTextInput ariaLabel="Edit text" inputRef={inputRef} onCancel={vi.fn()} onCommit={vi.fn()}
+        onInputMutation={() => ({ ok: true })} origin={{ x: 0, y: 0 }} value={text.content}>
+        {ready ? <InlineTextPresentation fallbackHeight={12} openedAt={{ clientX: 31, clientY: 5, pointerType: 'mouse', timeStamp: 1000 }} text={text} value={text.content} zoom={1} /> : null}
+      </InlineTextInput>;
+      const { rerender } = render(view(false));
+      if (typed) inputRef.current!.setSelectionRange(2, 2);
+      rerender(view(true));
+      return inputRef.current!;
+    };
+    try {
+      const input = open(false);
+      expect([input.selectionStart, input.selectionEnd]).toEqual([5, 5]);
+      realPress(document.querySelector<HTMLElement>('[data-inline-text-editor]')!, 31, 1200, 2).up();
+      expect(input.value.slice(input.selectionStart, input.selectionEnd)).toBe('sale');
+      cleanup();
+      const typing = open(true);
+      expect([typing.selectionStart, typing.selectionEnd]).toEqual([2, 2]);
+    } finally {
+      getContext.mockRestore();
     }
   });
 });

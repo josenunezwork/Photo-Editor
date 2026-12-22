@@ -102,7 +102,7 @@ export function loadSessionLocalFonts(): Promise<LocalFontSessionSnapshot> {
       const next: LocalFontSessionSnapshot = {
         faces: current.faces,
         status: 'error',
-        message: 'Local fonts could not be loaded. Built-in fonts are still available.',
+        message: 'Installed fonts could not be loaded. Built-in fonts are still available.',
       };
       snapshot = next;
       inFlight = null;

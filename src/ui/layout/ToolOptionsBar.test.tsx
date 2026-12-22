@@ -2215,7 +2215,7 @@ describe('preset and specialist controls', () => {
       expect(screen.getByRole('option', { name: /Use Verdana/ })).toBeTruthy();
       expect(queryLocalFonts).not.toHaveBeenCalled();
 
-      await user.click(screen.getByRole('button', { name: 'Load local fonts' }));
+      await user.click(screen.getByRole('button', { name: 'Load Installed Fonts' }));
       expect(await screen.findByRole('option', { name: /Use Brand Headline/ })).toBeTruthy();
       expect(queryLocalFonts).toHaveBeenCalledTimes(1);
 
@@ -2224,7 +2224,7 @@ describe('preset and specialist controls', () => {
       renderReadyBar('text');
       await user.click(screen.getByRole('button', { name: 'Font: Sans (Inter)' }));
       const brandOption = screen.getByRole('option', { name: /Use Brand Headline/ });
-      expect(screen.queryByRole('button', { name: 'Load local fonts' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Load Installed Fonts' })).toBeNull();
       await user.click(brandOption);
 
       expect(useEditorStore.getState().toolOptions.textFontFamily).toContain('Brand Headline');
