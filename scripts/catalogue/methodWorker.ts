@@ -126,7 +126,7 @@ async function executeMethodWorkInner(work: MethodWork, colorDecoder?: () => Pro
   const method = framingFallback?.method ?? work.method as Parameters<typeof encodeLocalMethodOutputs>[1];
   const keptOwnSize = !!candidate && 'derived' in result.receipt && result.receipt.derived?.marginAdjusted === true;
   const box = candidate?.transform.placedBox;
-  const outputFill = (keptOwnSize || framingFallback?.kind === 'keep-size' || framingFallback?.kind === 'limited-enlargement') && candidate && box
+  const outputFill = (keptOwnSize || framingFallback?.kind === 'keep-size') && candidate && box
     ? Math.max((box.right - box.left) / candidate.width, (box.bottom - box.top) / candidate.height)
     : undefined;
   return { status: heldLogo ? 'needs-check' as const : result.status, receipt,
