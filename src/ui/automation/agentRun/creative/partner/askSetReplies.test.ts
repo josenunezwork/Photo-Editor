@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { AskMessage } from './askPresentationTypes';
-import { retainAskSetActionReply, retainAskSetRequestReply } from './askSetReplies';
+import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
+import { retainAskSetActionReply, retainAskSetRequestReply, withAskSetGridProgress } from './askSetReplies';
 import { projectConversationWords } from './host/askProjectConversations';
 
 describe('set conversation reply ownership', () => {
@@ -32,4 +33,19 @@ describe('set conversation reply ownership', () => {
     const messages = retainAskSetActionReply([kept], 'pending', 'Needs the engine');
     expect(retainAskSetActionReply(messages, 'pending', '')).toEqual([kept]);
   });
+});
+
+it('answers the set being painted on the grid with the live count, and leaves every other reply and the stored words alone', () => {
+  const messages = [
+    { id: 'a', role: 'user' as const, text: 'cooler', reply: ASK_SET_GRID_COPY.preparing(0, 6) },
+    { id: 'b', role: 'user' as const, text: 'warmer', reply: ASK_SET_GRID_COPY.preparing(0, 6) },
+    { id: 'c', role: 'user' as const, text: 'skip 3', reply: 'Skipped #3.' },
+  ];
+  expect(withAskSetGridProgress(messages, null)).toBe(messages);
+  expect(withAskSetGridProgress(messages, 'Making drafts: 1 of 6…').map(message => message.reply))
+    .toEqual(['Making drafts: 0 of 6…', 'Making drafts: 1 of 6…', 'Skipped #3.']);
+  expect(messages[1]!.reply).toBe('Making drafts: 0 of 6…');
+  // Once the drafts landed the request has its own reply, and the count has nothing to stand in for.
+  const landed = [{ id: 'b', role: 'user' as const, text: 'warmer', reply: 'Made all 6 warmer. Check them on the grid.' }];
+  expect(withAskSetGridProgress(landed, 'Making drafts: 6 of 6…')).toBe(landed);
 });

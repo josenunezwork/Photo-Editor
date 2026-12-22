@@ -1,6 +1,7 @@
 import type { AskSetReviewCounts } from './askSetProgress';
 import type { AskSetCloseReason } from './scope/askSetScope';
 import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { ASK_SET_COPY, ASK_SET_REVIEW_THREAD_COPY } from './askSetCopy';
 
@@ -35,7 +36,7 @@ export const ASK_SET_REVIEW_COPY = {
   title: 'Review',
   projectAskButton: 'Ask Set…',
   photoCount: (total: number) => countNoun(total, 'photo'),
-  preparingProgress: (done: number, total: number) => `Preparing drafts: ${done} of ${total}…`,
+  preparingProgress: ASK_SET_GRID_COPY.preparing,
   outcomeCounts: (counts: AskSetReviewCounts, engineBusy = false) =>
     outcomeCountParts(counts, counts.withEngine ? [`${counts.withEngine} ${engineBusy ? 'still with' : 'waiting for'} the image engine`] : []),
   /** True when a status line is the counts form above, the one the review header shortens. */

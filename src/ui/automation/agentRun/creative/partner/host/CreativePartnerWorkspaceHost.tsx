@@ -7,7 +7,7 @@ import { requestProjectVersionInspection } from '@/ui/projects/projectVersionIns
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
 import { createId } from '@/model/Layer';
-import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
+import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler, withAskSetGridProgress } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { readAskPhotoConversation, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
 import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
@@ -729,6 +729,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, [currentDocumentId, documentTabsCount, hubOpen, hubProjectId, libraryProjects, projectScopeId, scopeNavigation, selectionRevision]);
   const [documentMessages, setDocumentMessages] = useState<readonly AskMessage[]>(conversation.messages);
   const messages = projectWorkspace?.thread?.messages ?? documentMessages;
+  const gridProgress = askSet.view.open && askSet.view.onGrid && askSet.preparing ? askSet.status : null;
+  const shownMessages = useMemo(() => withAskSetGridProgress(messages, gridProgress), [messages, gridProgress]);
   const setMessages = projectWorkspace?.thread?.update ?? setDocumentMessages;
   const requestProjectExport = (text: string) => {
     const message = projectWorkspace?.requestExport(text) ?? null;
@@ -3149,7 +3151,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
           if (requestProjectVersionInspection(photo.projectId, photo.photoId)) { askSet.close(); onClose?.(); }
           else setFailure(ASK_SET_REVIEW_COPY.savedPhotoUnavailable);
         }}
-        messages={messages} composerRef={composerRef} onMarkArea={markArea}
+        messages={shownMessages} composerRef={composerRef} onMarkArea={markArea}
         slots={{ conversationNote: askConversationNote({
           // The project save line is a line of the thread, under the turn it saves, never a banner above Ask's header.
           // The project photo's save line stands in for the quiet device note while it shows: one line, not three. A

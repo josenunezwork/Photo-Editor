@@ -11,7 +11,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import type { AskSetReplyHandler } from './askSetReplies';
-import { askSetToneSummary } from './askSetProgress';
+import { askSetPreparedCount, askSetToneSummary } from './askSetProgress';
 import { openAskSetProjectLooks } from './askSetOpenProjectLooks';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import { askSetGridHosted, askSetGridSnapshot, askSetNeedsPanel, publishAskSetGrid, subscribeAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
@@ -880,9 +880,9 @@ export function useAskSetController(options: {
   useLayoutEffect(() => { if (gridHold && open) setGridHold(false); }, [gridHold, open]);
   const gridLabel = intent?.summaryLabel ?? '';
   const publication = useMemo<AskSetGridPublication | null>(() => onGrid && projectId ? {
-    projectId, label: gridLabel, tiles, preparing, preparedCount, keepingAll, keepProgress,
+    projectId, label: gridLabel, tiles, preparing, preparedCount: askSetPreparedCount(tiles), keepingAll, keepProgress,
     onToggle: toggleChecked, onKeepAll: () => { void keepAll(); }, onDiscard: close, onStop: stop,
-  } : null, [onGrid, projectId, gridLabel, tiles, preparing, preparedCount, keepingAll, keepProgress, toggleChecked, keepAll, close, stop]);
+  } : null, [onGrid, projectId, gridLabel, tiles, preparing, keepingAll, keepProgress, toggleChecked, keepAll, close, stop]);
   const publishedRef = useRef<AskSetGridPublication | null>(null);
   useLayoutEffect(() => {
     if (publication) publishAskSetGrid(publication);

@@ -1,4 +1,5 @@
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
+import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import type { AskMessage } from './askPresentationTypes';
 
 export type AskSetReplyHandler = (reply: string, drafted: boolean, actionId?: string, savedPhotos?: readonly StoredAskSavedPhoto[]) => void;
@@ -15,4 +16,14 @@ export function retainAskSetActionReply(messages: readonly AskMessage[], actionI
   if (!reply && !savedPhotos?.length) return existing ? messages.filter(message => message !== existing) : messages;
   return existing ? messages.map(message => message === existing ? { ...message, text: reply, ...(savedPhotos ? { savedPhotos } : {}) } : message)
     : [...messages, { id: actionId, role: 'assistant', text: reply, ...(savedPhotos ? { savedPhotos } : {}) }];
+}
+
+/**
+ * The thread as shown while a set's drafts are painted on the project grid: the request still answered with the line
+ * its set started with says the live count the grid's bar shows instead. Nothing here is stored.
+ */
+export function withAskSetGridProgress(messages: readonly AskMessage[], progress: string | null): readonly AskMessage[] {
+  if (progress === null) return messages;
+  const latest = [...messages].reverse().find(message => message.role === 'user' && message.reply !== undefined && ASK_SET_GRID_COPY.isPreparingStart(message.reply));
+  return latest === undefined ? messages : messages.map(message => message === latest ? { ...message, reply: progress } : message);
 }
