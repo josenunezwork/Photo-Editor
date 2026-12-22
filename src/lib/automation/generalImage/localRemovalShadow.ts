@@ -24,14 +24,16 @@ const SURFACE_DARK_SHARE = 0.2;
 const CONTACT_ROWS = 3;
 /** ...and this many columns inside the object's sides, so the mirror image is this much wider than its match. */
 const MIRROR_SIDE_PX = 2;
-/** The mirror image's far half carries at most this share of the strength of its near half. */
+/** The far bands of a mirror image carry at most this share of the strength of its near bands. */
 const MIRROR_FADE = 0.8;
 /** Contrast (rms, 8-bit levels) the object needs in a band of rows for its strength there to be measured. */
 const MIRROR_MIN_STRUCTURE = 6;
-/** Past the part matched first, the mirror image is followed in bands of this many rows... */
-const MIRROR_BAND_ROWS = 8;
-/** ...while a band still matches the object this well (correlation). One band may hold nothing to compare. */
+/** The mirror image is followed from the contact line in bands of this many rows... */
+const MIRROR_BAND_ROWS = 4;
+/** ...while a band still matches the object this well (correlation)... */
 const MIRROR_BAND_CORRELATION = 0.6;
+/** ...or the object is too plain there to compare, for fewer bands in a row than this. */
+const MIRROR_MAX_PLAIN_BANDS = 6;
 
 export interface LocalRemovalShadowInput {
   readonly source: Source;
@@ -99,10 +101,9 @@ function mirrorImageOf({ source, core, beforeRim, bound, protectedMask }: LocalR
     const reflection = detectAttachedReflection({ source, core: object, bound, protectedMask });
     if (!reflection || reflection.pixels < CONFIDENT_SHADOW_MIN_PIXELS || reflection.correlation <= (best?.correlation ?? 0)) continue;
     const pairs = mirroredPairs(source, object).filter(pair => allowed(pair.below));
-    const matched = pairs.reduce((most, pair) => reflection.mask[pair.below] ? Math.max(most, pair.row + 1) : most, 0);
-    const depth = followedDepth(source, pairs, matched);
-    if (!fadesWithDistance(source, pairs, depth)) continue;
-    const mask = reflection.mask.map((value, i) => allowed(i) && (value || (object[i]! >= 128 && beforeRim[i]! < 128)) ? 255 : 0);
+    const depth = mirrorDepth(source, pairs);
+    if (!depth) continue;
+    const mask = Uint8Array.from(core, (_, i) => allowed(i) && object[i]! >= 128 && beforeRim[i]! < 128 ? 255 : 0);
     for (const pair of pairs) if (pair.row < depth) mask[pair.below] = 255;
     const wide = spread(mask, source.width, source.height, MIRROR_SIDE_PX);
     best = { mask: mask.map((value, i) => value || (wide[i] && allowed(i)) ? 255 : 0), correlation: reflection.correlation };
@@ -157,22 +158,27 @@ function repeats({ data }: Source, pairs: readonly MirroredPair[], from: number,
   return { strength: shared / objectVariance, correlation: belowVariance ? shared / Math.sqrt(objectVariance * belowVariance) : 0 };
 }
 
-/** Whether what lies under the object repeats it more weakly further from the contact line, as a glossy surface does. */
-function fadesWithDistance(source: Source, pairs: readonly MirroredPair[], depth: number): boolean {
-  const near = repeats(source, pairs, 0, depth / 2), far = repeats(source, pairs, depth / 2, depth);
-  return near !== null && far !== null && near.strength > 0 && far.strength <= MIRROR_FADE * near.strength;
-}
-
-/** The depth to which the match goes on: a row in the surface's own colour can end the first match early. */
-function followedDepth(source: Source, pairs: readonly MirroredPair[], depth: number): number {
-  let end = depth, plain = 0;
-  for (let from = depth; plain < 2; from += MIRROR_BAND_ROWS) {
+/**
+ * How many rows below the contact line the surface mirrors the object, or 0 when that is not sure. Every band of rows
+ * must repeat the object, and more weakly further out, as a glossy surface does. Only bands that repeat it count, so the
+ * plain margin under a printed picture cannot pass for fading.
+ */
+function mirrorDepth(source: Source, pairs: readonly MirroredPair[]): number {
+  const strengths: number[] = [];
+  let depth = 0, plain = 0;
+  for (let from = 0; plain < MIRROR_MAX_PLAIN_BANDS; from += MIRROR_BAND_ROWS) {
     const band = repeats(source, pairs, from, from + MIRROR_BAND_ROWS);
-    if (!band) plain++;
-    else if (band.strength > 0 && band.correlation >= MIRROR_BAND_CORRELATION) { end = from + MIRROR_BAND_ROWS; plain = 0; }
-    else break;
+    if (!band) { plain++; continue; }
+    if (band.strength <= 0 || band.correlation < MIRROR_BAND_CORRELATION) break;
+    strengths.push(band.strength);
+    depth = from + MIRROR_BAND_ROWS;
+    plain = 0;
   }
-  return end;
+  // The last band can hold the end of a printed picture, which weakens it: it proves nothing.
+  const whole = strengths.slice(0, -1), half = Math.floor(whole.length / 2);
+  if (!half) return 0;
+  const sum = (values: readonly number[]) => values.reduce((total, value) => total + value, 0);
+  return sum(whole.slice(-half)) <= MIRROR_FADE * sum(whole.slice(0, half)) ? depth : 0;
 }
 
 /** A 0/1 plane grown by `radius` pixels in every direction, diagonals included. */

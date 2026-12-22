@@ -984,6 +984,8 @@ class SceneModelImpl implements SceneModel {
   private invalidateCachesAndRefreshRelations(): void {
     this.workingOwnershipCache = null;
     this.nativeOwnershipCache = null;
+    // A person or product found later must be kept out of what was measured before.
+    for (const target of this.#removalTargets.values()) target.extra = undefined;
     const allParts = [...this.parts.values()];
     this._relations = deriveSceneRelations(allParts, this.workingSize, this.nativeSize);
     const partBounds: Record<string, ScenePart['bounds']> = {};

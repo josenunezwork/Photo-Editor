@@ -264,6 +264,15 @@ describe('a shadow that crosses the search box', () => {
     expect(off / count).toBeLessThan(0.05);
   });
 
+  it('leaves out a product found after the shadow was first measured', async () => {
+    const { model } = await grounded(data, [mask]);
+    const product = rect(box.x + box.w + 1, box.y, 4, box.h);
+    const covered = () => model.getLocalRemovalExtra!({ part: 's1' })!.filter((value, i) => value && product[i]).length;
+    expect(covered()).toBeGreaterThan(20);
+    model.registerPart({ ...model.getPart('s1')!, name: 'mug', kind: 'product', mask: { ...model.getPart('s1')!.mask, resolveWorkingMask: () => product } });
+    expect(covered()).toBe(0);
+  });
+
   it('stays inside a part the target lies within, and inside an area the person painted', async () => {
     const shelf = rect(0, 0, W, box.y + box.h + 2);
     const { model } = await grounded(data, [mask]);
