@@ -5,18 +5,23 @@
 // focused element itself, so its ring comes from its own `focus-ring` class
 // (`ring-focus` is not a class: Tailwind emits no rule for it, and an earlier
 // row shipped with no focus indication because of it).
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TooltipProvider } from '@/ui/primitives';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
 import { DIALOG_PINNED_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { DocumentSizeDialog } from './DocumentSizeDialog';
 import { SizeOnlyDialog } from './SizeOnlyDialog';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  useEditorStore.setState({ document: null, resourceBridge: null });
+});
 
 function renderSizeDialog(anchored = false, aspectLocked = true, onAspectLockedChange = vi.fn()) {
   render(
@@ -140,7 +145,7 @@ describe('SizeOnlyDialog change line', () => {
     expect(list.querySelectorAll('svg')).toHaveLength(0);
     expect(within(list).getByText('960 × 720 → 1200 × 900 px')).toBeTruthy();
     expect(within(list).getByText('Scale')).toBeTruthy();
-    expect(within(list).getByText('125% × 125%')).toBeTruthy();
+    expect(within(list).getByText('125%')).toBeTruthy();
     expect(within(list).getByText('Proportions')).toBeTruthy();
     expect(within(list).getByText('Locked ratio')).toBeTruthy();
     cleanup();
@@ -489,5 +494,129 @@ describe('SizeOnlyDialog Reset', () => {
     expect(screen.queryByText('Width set to the 16,384 px maximum.')).toBeNull();
     expect(reset.getAttribute('aria-disabled')).toBe('true');
     expect(document.activeElement).toBe(reset);
+  });
+});
+
+describe('SizeOnlyDialog against an open document', () => {
+  function Host({ canvas = false, onSubmit = vi.fn(), title = canvas ? 'Canvas Size' : 'Image Size' }: {
+    canvas?: boolean; onSubmit?: (size: { height: number; width: number }) => void; title?: string;
+  }) {
+    const [size, setSize] = useState({ height: 3000, width: 4000 });
+    const [anchor, setAnchor] = useState<'center' | 'left' | 'top-left' | 'right'>('center');
+    const [open, setOpen] = useState(true);
+    const linked = (width: number, height: number) => setSize({ height: Math.round(height), width: Math.round(width) });
+    return (
+      <TooltipProvider>
+        <button onClick={() => setOpen(true)} type="button">Reopen</button>
+        <SizeOnlyDialog
+          actionLabel="Resize"
+          {...(canvas ? { anchor, onAnchorChange: (next) => setAnchor(next as typeof anchor) } : { aspectLocked: true, onAspectLockedChange: vi.fn() })}
+          height={size.height}
+          onHeightChange={(height) => canvas ? setSize({ ...size, height }) : linked(height * 4 / 3, height)}
+          onOpenChange={setOpen}
+          onSubmit={() => onSubmit(size)}
+          onWidthChange={(width) => canvas ? setSize({ ...size, width }) : linked(width, width * 3 / 4)}
+          open={open}
+          sizeHint={size.width === 4000 && size.height === 3000 ? null : `4000 × 3000 px → ${size.width} × ${size.height} px`}
+          summaryLabel="New size"
+          title={title}
+          width={size.width}
+        />
+      </TooltipProvider>
+    );
+  }
+  const input = (name: string) => screen.getByRole('spinbutton', { name }) as HTMLInputElement;
+  const openDocument = () => useEditorStore.setState({ document: { ...createBlankDocument(4000, 3000, 'Photo'), dpi: 300 } });
+
+  it.each([
+    ['1200', 1200, 900], ['1,200', 1200, 900], ['1200px', 1200, 900], ['50%', 2000, 1500], ['4 in', 1200, 900], ['/2', 2000, 1500],
+  ])('applies "%s" and Enter from the keyboard alone', async (typed, width, height) => {
+    openDocument();
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Host onSubmit={onSubmit} />);
+    await waitFor(() => expect(document.activeElement).toBe(input('Width in pixels')));
+    await user.clear(input('Width in pixels'));
+    await user.keyboard(typed + '{Enter}');
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ height, width });
+  });
+
+  it('shows the same size in percent and inches, and opens in pixels again', async () => {
+    openDocument();
+    const user = userEvent.setup();
+    render(<Host />);
+    await user.click(screen.getByRole('radio', { name: 'Percent' }));
+    expect(input('Width in percent').value).toBe('100');
+    await user.clear(input('Width in percent'));
+    await user.type(input('Width in percent'), '30');
+    await user.tab();
+    expect(input('Height in percent').value).toBe('30');
+    await user.click(screen.getByRole('radio', { name: 'Inches' }));
+    expect([input('Width in inches').value, input('Height in inches').value]).toEqual(['4', '3']);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByRole('button', { name: 'Reopen' }));
+    expect(input('Width in pixels').value).toBe('1200');
+  });
+
+  it('states pixels, megabytes, print size and what happens to detail before applying', async () => {
+    openDocument();
+    const user = userEvent.setup();
+    render(<Host />);
+    await user.clear(input('Width in pixels'));
+    await user.type(input('Width in pixels'), '1200');
+    await user.tab();
+    const facts = within(screen.getByRole('list', { name: 'New size' }));
+    expect(facts.getByText('4000 × 3000 → 1200 × 900 px')).toBeTruthy();
+    expect(facts.getByText('46 MB → 4.1 MB')).toBeTruthy();
+    expect(facts.getByText('4 × 3 in at 300 px/in')).toBeTruthy();
+    expect(screen.getByText('Every pixel is averaged in, so fine lines and small text stay clean.')).toBeTruthy();
+
+    await user.clear(input('Width in pixels'));
+    await user.type(input('Width in pixels'), '8000');
+    await user.tab();
+    expect(screen.getByText('Enlarging can’t add detail, so the photo may look softer.')).toBeTruthy();
+  });
+
+  it('stops at this device’s limit in the dialog, in any unit, and holds the first Enter', async () => {
+    openDocument();
+    useEditorStore.setState({ resourceBridge: { maxTextureSize: 8192 } as never });
+    const user = userEvent.setup();
+    const onSubmit = vi.fn();
+    render(<Host onSubmit={onSubmit} />);
+    await user.click(screen.getByRole('radio', { name: 'Percent' }));
+    await user.clear(input('Width in percent'));
+    await user.type(input('Width in percent'), '300{Enter}');
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText('Width set to the 8,192 px maximum.')).toBeTruthy();
+    await user.keyboard('{Enter}');
+    expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ height: 6144, width: 8192 });
+  });
+
+  it('gives the anchor pad one tab stop, arrow keys and an edge-by-edge caption', async () => {
+    openDocument();
+    const user = userEvent.setup();
+    render(<Host canvas />);
+    await user.clear(input('Width in pixels'));
+    await user.type(input('Width in pixels'), '+200');
+    await user.tab();
+    expect(screen.getByText('Adds 100 px left and right')).toBeTruthy();
+
+    const pad = within(screen.getByRole('group', { name: 'Anchor' }));
+    expect(pad.getAllByRole('button').filter((cell) => cell.tabIndex === 0)).toHaveLength(1);
+    pad.getByRole('button', { name: 'Anchor Center' }).focus();
+    await user.keyboard('{ArrowLeft}');
+    expect(document.activeElement).toBe(pad.getByRole('button', { name: 'Anchor Left' }));
+    expect(screen.getByText('Adds 200 px right')).toBeTruthy();
+  });
+
+  it('says Content-Aware Scale combines the layers', async () => {
+    const base = createBlankDocument(4000, 3000, 'Photo');
+    useEditorStore.setState({ document: { ...base, layers: [base.layers[0]!, { ...base.layers[0]!, id: 'second' }] } });
+    const user = userEvent.setup();
+    render(<Host title="Content-Aware Scale" />);
+    await user.clear(input('Width in pixels'));
+    await user.type(input('Width in pixels'), '3000');
+    await user.tab();
+    expect(screen.getByText('Combines all layers into one.')).toBeTruthy();
   });
 });
