@@ -209,7 +209,7 @@ const PAINT_LABEL_TERMS = [
 // Image → Artistic → Painterly is a filter; PAINT's bare 'paint' would otherwise claim it.
 const PAINTERLY_LABEL = /^painterly\b/;
 // Dragging a selection outline: checked before TRANSFORM, whose 'move' would otherwise claim it.
-const MOVE_SELECTION_LABEL = /\bmove selection\b/;
+const MOVE_SELECTION_LABEL = /\b(move|transform) selection\b/;
 const SELECTION_LABEL_TERMS = ['selection', 'select', 'feather', 'grow', 'shrink', 'border', 'deselect', 'marquee', 'lasso', 'wand', 'subject', 'sky'] as const;
 const TRANSFORM_LABEL_TERMS = [
   'transform',

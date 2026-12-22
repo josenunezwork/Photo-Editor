@@ -2,6 +2,7 @@ import { formatBytes } from '@/lib/document/documentStats';
 import { exactTimeText } from '@/lib/shell/timeFormat';
 import type { ProjectSaveAttempt, ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import type { ProjectSaveOutcome } from '@/lib/project/projectSaveOutcome';
+import { supportsSaveFilePicker } from '@/lib/platform/fsAccess';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 export const PROJECT_SAVE_DETAILS_COPY = {
@@ -53,6 +54,7 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   acknowledge: 'I checked the file or my downloads',
   saveAgainGated: 'Tick the box above first',
   get copyRecovery(): string {
+    if (supportsSaveFilePicker()) return 'Save Project As asks where to keep a new file. Save then updates that file instead of the opened one.';
     return savesGoStraightToDownloads()
       ? 'Save Project As saves a copy to Downloads and may switch Save to your Downloads folder, ending updates to the opened file even if the editor cannot finish every step.'
       : 'Save Project As downloads a copy and may switch Save to browser downloads, ending updates to the opened file even if the editor cannot finish every step.';
@@ -87,7 +89,7 @@ export const PROJECT_SAVE_DETAILS_COPY = {
     return destination.kind === 'opened-file'
       ? 'Targeted the opened file on this device.'
       : destination.kind === 'download'
-        ? (savesGoStraightToDownloads() ? 'Targeted your Downloads folder.' : 'Targeted your browser downloads.')
+        ? (supportsSaveFilePicker() ? 'No file has been chosen yet.' : savesGoStraightToDownloads() ? 'Targeted your Downloads folder.' : 'Targeted your browser downloads.')
         : 'Open or create a document to save a project.';
   },
   when: (savedAt: number): string =>
@@ -96,9 +98,9 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   destination: (destination: Readonly<ProjectSaveDestination>): string => destination.kind === 'opened-file'
     ? 'Save targets the opened file on this device.'
     : destination.kind === 'download'
-      ? (savesGoStraightToDownloads() ? 'Save targets your Downloads folder.' : 'Save targets your browser downloads.')
+      ? (supportsSaveFilePicker() ? 'Save asks where to keep the file.' : savesGoStraightToDownloads() ? 'Save targets your Downloads folder.' : 'Save targets your browser downloads.')
       : destination.kind === 'correspondence-review'
-        ? (savesGoStraightToDownloads()
+        ? (supportsSaveFilePicker() || savesGoStraightToDownloads()
           ? 'This file can’t be saved in place any more. Use Save Project As to save a copy.'
           : 'This file can’t be saved in place any more. Use Save Project As to download a copy.')
         : 'Open or create a document to save a project',

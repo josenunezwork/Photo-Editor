@@ -65,6 +65,23 @@ describe('Run Automation review rows', () => {
     expect(previews.count).toBe(0);
   });
 
+  it('offers Save once there is a sample to approve, with the reason it is off as a visible line', async () => {
+    render(<ProjectRoleMethods project={project} selectedIds={[]} readSource={() => Promise.reject(new Error('unused'))} />);
+    chooseSelectOption(await screen.findByRole('combobox'), method.program.name);
+    fireEvent.click(screen.getByRole('button', { name: COPY.replace }));
+    expect(screen.queryByRole('button', { name: COPY.save })).toBeNull();
+    fireEvent.click(screen.getByRole('checkbox', { name: 'a.png' }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.reviewSamples }));
+    const approve = await screen.findByRole('checkbox', { name: COPY.approve });
+    expect((screen.getByRole('button', { name: COPY.save }) as HTMLButtonElement).disabled).toBe(true);
+    expect(screen.getByText(COPY.saveHint).closest('.sr-only')).toBeNull();
+    // The progress line leaves with the work it described.
+    await waitFor(() => expect(screen.queryByText(COPY.previewing(1, 1))).toBeNull());
+    fireEvent.click(approve);
+    expect(screen.queryByText(COPY.saveHint)).toBeNull();
+    expect((screen.getByRole('button', { name: COPY.save }) as HTMLButtonElement).disabled).toBe(false);
+  });
+
   it('keeps Save This List inside More', async () => {
     await runReview();
     const more = screen.getByText(COPY.more).closest('details')!;

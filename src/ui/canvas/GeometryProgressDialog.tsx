@@ -93,7 +93,7 @@ export function GeometryProgressDialog({ work }: { readonly work: GeometryProgre
   }, []);
   return createPortal(
     <div
-      className="pointer-events-none fixed inset-0 z-50 grid place-items-center bg-black/15 backdrop-blur-[1px] animate-fade-in"
+      className="pointer-events-none fixed inset-0 z-dialog grid place-items-center bg-black/15 backdrop-blur-[1px] animate-fade-in"
       data-geometry-progress="true"
     >
       <div
