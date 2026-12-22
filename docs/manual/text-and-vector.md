@@ -96,7 +96,8 @@ opens that layer's on-canvas editor rather than stacking a new layer on top. The
 uses rendered glyph coverage plus a small padding of `max(4, font size × 0.15)` pixels, so
 you do not have to hit a stroke exactly.
 
-The status-bar hint for the tool reads: *Click to place text.*
+The status-bar hint for the tool reads: *Click to add text, or drag a box for it. Click existing
+text to edit it.*
 
 ### With the dialog
 
