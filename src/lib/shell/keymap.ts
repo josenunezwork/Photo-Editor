@@ -457,7 +457,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         // Filter ▸ Repeat. With a document open the chord never reaches the browser's Find bar.
         if (key === 'f') {
           if (hasDocument) {
-            if (admitEdit()) repeatLastFilter(actions?.showToast);
+            if (admitEdit()) repeatLastFilter(actions);
             event.preventDefault();
           }
           return;

@@ -279,7 +279,7 @@ export interface CanvasActions extends AutomationCanvasActions {
   reviewOpenDocumentClose?: (opener?: HTMLElement) => void;
   /** Human-only fresh checkpoint review; absent from AutomationCanvasActions. */
   reviewRecoveryCheckpoints?: () => void;
-  startCropPreview?: (source: 'canvas' | 'selection', opener?: HTMLElement, reset?: boolean, drawHorizon?: boolean) => boolean;
+  startCropPreview?: (source: 'canvas' | 'selection', opener?: HTMLElement, refit?: boolean, drawHorizon?: boolean) => boolean;
   editActiveTextOnCanvas?: (documentId: string, layerId: string) => boolean;
   hasInlineTextDraft?: (documentId: string) => boolean;
   /** Live style of an open inline text draft; human-only, absent from AutomationCanvasActions. */

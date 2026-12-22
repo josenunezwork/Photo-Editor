@@ -630,8 +630,8 @@ export function ToolOptionsBar() {
           ) : null}
           {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool ? (
             <ToggleGroup
-              items={cloneSampleSourceToggleItems(activeTool)}
-              label={activeTool === 'heal' ? 'Heal sample source' : 'Clone sample source'}
+              items={cloneSampleSourceToggleItems()}
+              label={activeTool === 'heal' ? 'Heal sample' : 'Clone sample'}
               onValueChange={(value) => updateToolOptions({ cloneSampleMerged: value === 'merged' })}
               value={options.cloneSampleMerged ? 'merged' : 'layer'}
             />
@@ -1119,7 +1119,7 @@ export function ToolOptionsBar() {
             crop
             onChange={(cropAspectRatio) => {
               if (cropAspectRatio !== 'custom') { selectCropPreset(cropAspectRatio, actions?.startCropPreview); return; }
-              useCropSession.setState({ custom: true });
+              useCropSession.setState({ custom: true, flipped: false });
               actions?.startCropPreview?.('canvas', undefined, true);
             }}
             value={customCropRatio ? 'custom' : options.cropAspectRatio}

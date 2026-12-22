@@ -38,8 +38,11 @@ describe('compact photo filters', () => {
     expect(projectPhotoCullTooltip(true, 12)).toBe('Go through the 12 documents shown one by one: pick, reject or rate');
   });
 
-  it('explains Remove All Project Rejects in one sentence that names no other button', () => {
-    expect(COPY.removeRejectsHelp).toBe('Removes every reject in this project, including ones the filters hide.');
+  it('explains Remove All Rejected from Project in one sentence that names no other button', () => {
+    expect(COPY.removeRejects).toBe('Remove All Rejected from Project');
+    // Label in Name: the spoken name starts with the words on the button.
+    expect(COPY.removeRejectsScope.toLowerCase().startsWith(COPY.removeRejects.toLowerCase())).toBe(true);
+    expect(COPY.removeRejectsHelp).toBe('Removes everything flagged Reject from this project, including what the filters hide.');
   });
 
   it('names the project contents and shows a count only when results are missing', () => {

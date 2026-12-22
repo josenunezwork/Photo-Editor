@@ -18,6 +18,7 @@ it('keeps the scrollbar gutter whether or not More is open, so opening it moves 
   const scroller = container.querySelector<HTMLElement>('[data-start-scroll="true"]')!;
   expect(scroller.classList.contains('overflow-y-auto')).toBe(true);
   expect(scroller.classList.contains('[scrollbar-gutter:stable]')).toBe(true);
+  expect(scroller.dataset.activityClearance).toBe('true');
   // One 16 px side gutter, the same as Projects, Recents and the continue strip.
   expect(scroller.classList.contains('px-4')).toBe(true);
   expect(scroller.className).not.toMatch(/sm:px-10|(^|\s)px-6/);

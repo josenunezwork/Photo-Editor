@@ -531,11 +531,19 @@ for (const [title, phrases] of Object.entries(COMMAND_PHRASES)) {
   }
 }
 
+/** The titles a whole typed phrase names, the likeliest first, in the spelling `commandAliasTitle` gives. */
+export function commandPhraseTitles(query: string): readonly string[] {
+  return PHRASE_TITLES.get(normalizeCommandPhrase(query)) ?? [];
+}
+
+/** A command title as the phrase table spells it. */
+export function commandAliasTitle(title: string): string {
+  return normalizeAliasTitle(title);
+}
+
 /** Lower ranks name the photo before its individual layers, without changing command ids. */
 export function commandPhraseRank(title: string, query: string): number | null {
-  const normalizedQuery = normalizeCommandPhrase(query);
-  const titles = PHRASE_TITLES.get(normalizedQuery) ?? [];
-  const rank = titles.indexOf(normalizeAliasTitle(title));
+  const rank = commandPhraseTitles(query).indexOf(commandAliasTitle(title));
   return rank < 0 ? null : rank;
 }
 

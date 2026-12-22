@@ -437,7 +437,7 @@ export function ColorRangeDialog({
     previewDetail = dimensionText(effectiveBounds.w, effectiveBounds.h);
   } else if (previewReady) {
     previewHeadline = 'No matching pixels';
-    previewDetail = 'Raise Threshold or choose another color.';
+    previewDetail = 'Raise Threshold or pick another color.';
   } else {
     previewHeadline = 'Match preview';
     previewDetail = 'Updates as you adjust color or range.';

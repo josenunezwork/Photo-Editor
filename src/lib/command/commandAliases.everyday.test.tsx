@@ -6,9 +6,10 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { MenuBar } from '@/ui/layout/MenuBar';
 import { askEditorCommands } from './askEditorCommands';
-import { rankPaletteCommands } from './commandPalette';
+import type { PaletteCommandMatch } from './commandPalette';
 import { commandPaletteDisplayTitle } from './commandPaletteCopy';
 import { uniquePaletteActions, type PaletteCommand } from './commandPaletteCore';
+import { searchPaletteCommands } from './commandPaletteSearch';
 
 /**
  * The everyday words people type, against the commands MenuBar really registers. Ask reads the same alias table, so
@@ -58,8 +59,16 @@ beforeAll(async () => {
   withViewAidsOn = await registeredCommands({ showPixelGrid: true, showRulers: true, showGuides: false, snapToGuides: false });
 }, 30_000);
 
-const firstResult = (from: readonly PaletteCommand[], query: string): string | null =>
-  rankPaletteCommands([...uniquePaletteActions(from), PALETTE_ONLY], query, 1, [], commandPaletteDisplayTitle)[0]?.command.title ?? null;
+/** What Search Commands is handed for each registered list; one array per list, as the palette keeps one. */
+const listed = new Map<readonly PaletteCommand[], PaletteCommand[]>();
+function paletteList(from: readonly PaletteCommand[]): PaletteCommand[] {
+  const list = listed.get(from) ?? [...uniquePaletteActions(from), PALETTE_ONLY];
+  listed.set(from, list);
+  return list;
+}
+const results = (from: readonly PaletteCommand[], query: string, recent: readonly string[] = []): PaletteCommandMatch[] =>
+  searchPaletteCommands(paletteList(from), query, recent, commandPaletteDisplayTitle).matches;
+const firstResult = (from: readonly PaletteCommand[], query: string): string | null => results(from, query)[0]?.command.title ?? null;
 const askOffers = (query: string): string[] => askEditorCommands(commands, query).map((command) => command.title);
 
 /** Command title, then the searches that must list it first. */
@@ -157,6 +166,39 @@ const EVERYDAY: ReadonlyArray<readonly [title: string, queries: string]> = [
   ['Keyboard Shortcuts', 'shortcuts | hotkeys | hot keys | help'],
   ['About GIMPshop Web', 'about | version'],
 ];
+
+/**
+ * Searches whose first row Ask's shared ranking gets wrong ("select all" gave Copy Full Editor Report). Ask keeps
+ * those offers (`ASK_KEPT` below), so the order is put right in `commandPaletteSearch.ts` alone.
+ */
+const RANKED_FOR_SEARCH: ReadonlyArray<readonly [query: string, row: string]> = [
+  ['select all', 'Select > All'], ['invert selection', 'Select > Invert'], ['contrast', 'Image > Brightness-Contrast'],
+  ['darken', 'Image > Brightness-Contrast'], ['copy', 'File > Copy to Clipboard'], ['open file', 'File > Open'],
+  ['merge layers', 'Layer > Merge Down'], ['resize canvas', 'Image > Canvas Size'], ['paint', 'Tools > Brush'],
+  ['eyedropper', 'Tools > Color Picker'], ['hand tool', 'Tools > Hand'], ['brush tool', 'Tools > Brush'],
+];
+const MORE_EVERYDAY: typeof RANKED_FOR_SEARCH = [
+  // Tools
+  ['eyedropper tool', 'Tools > Color Picker'], ['paint tool', 'Tools > Brush'], ['pencil tool', 'Tools > Pencil'],
+  ['rectangle select', 'Tools > Marquee'], ['lasso select', 'Tools > Lasso'], ['burn', 'Tools > Dodge / Burn'],
+  ['pen', 'Tools > Pen'], ['trim', 'Tools > Crop'], ['crop image', 'Tools > Crop'], ['crop photo', 'Tools > Crop'],
+  // Adjustments and filters
+  ['curves', 'Image > Curves'], ['exposure', 'Image > Exposure'], ['brighten', 'Image > Brightness-Contrast'],
+  ['lighten', 'Image > Brightness-Contrast'], ['saturate', 'Image > Hue-Saturation'], ['color balance', 'Image > Color Balance'],
+  ['sharpen image', 'Filter > Sharpen'], ['black white', 'Image > Black & White'], ['sepia', 'Image > Sepia'],
+  // File and Edit
+  ['new document', 'File > New'], ['open folder', 'File > Open Folder in Tabs'], ['save project as', 'File > Save Project As'],
+  ['export psd', 'File > Export Photoshop (.psd)'], ['download', 'File > Export for Web'], ['paste', 'Edit > Paste Photo'],
+  // View and Window
+  ['zoom to fit', 'View > Fit on Screen'], ['dark mode', 'View > Switch to Light Theme'], ['history', 'Window > Show History Panel'],
+  ['navigator', 'Window > Show Navigator Panel'],
+  // Project and Ask
+  ['project', 'Window > Project Hub'], ['all projects', 'Window > Project Hub'], ['ask', 'Window > Ask'],
+  ['ask ai', 'Window > Ask'], ['ai', 'Window > Ask'], ['assistant', 'Window > Ask'],
+  // Select and Layer
+  ['select inverse', 'Select > Invert'], ['inverse', 'Select > Invert'], ['select sky', 'Select > Sky'],
+  ['hide layer', 'Layer > Hide Layer'], ['flip layer', 'Layer > Flip Layer Horizontal'],
+];
 const everyday = EVERYDAY.flatMap(([title, queries]) => queries.split(' | ').map((query) => [query, title] as const));
 
 describe('Search Commands finds the command behind an everyday word', () => {
@@ -167,6 +209,58 @@ describe('Search Commands finds the command behind an everyday word', () => {
 
   it('lists the right command first for every one', () => {
     expect(everyday.map(([query]) => [query, firstResult(commands, query)])).toEqual(everyday);
+  });
+
+  it('lists the command a person means first where Ask answers the words another way', () => {
+    const firstRow = (query: string) => {
+      const command = results(commands, query)[0]?.command;
+      return command ? `${command.group} > ${command.title}` : null;
+    };
+    const rows = [...RANKED_FOR_SEARCH, ...MORE_EVERYDAY];
+    expect(RANKED_FOR_SEARCH).toHaveLength(12);
+    expect(MORE_EVERYDAY.length).toBeGreaterThanOrEqual(30);
+    expect(new Set([...rows, ...everyday].map(([query]) => query)).size).toBe(rows.length + everyday.length);
+    expect(rows.map(([query]) => [query, firstRow(query)])).toEqual(rows);
+  });
+
+  it('changes the first row mid-word only when the letter completes a word or ends a match', () => {
+    const list = paletteList(commands);
+    const words = new Set(list.flatMap((command) => (
+      `${commandPaletteDisplayTitle(command)} ${command.keywords ?? ''}`.toLowerCase().match(/\p{L}{3,}/gu) ?? [])));
+    const jumps: string[] = [];
+    for (const word of words) {
+      let before = results(commands, word.slice(0, 1));
+      for (let typed = 2; typed <= word.length; typed += 1) {
+        const query = word.slice(0, typed);
+        const after = results(commands, query);
+        const top = after[0];
+        const was = before[0];
+        const still = was && after.find((match) => match.command === was.command);
+        before = after;
+        if (!top || !still || top.command === still.command || still.score < was.score) continue;
+        const spelled = `${commandPaletteDisplayTitle(top.command)} ${top.command.title} ${top.command.keywords ?? ''}`.toLowerCase().split(/[^\p{L}]+/u);
+        // "colour" is read as "color", and a whole phrase ("frame") need not be a keyword.
+        const completes = spelled.includes(query.replace('colour', 'color')) || (top.matchClass === 0 && top.matchHint?.kind === 'keyword');
+        if (!completes) jumps.push(`${query}: ${was.command.title} -> ${top.command.title}`);
+      }
+    }
+    expect(words.size).toBeGreaterThan(500);
+    expect(jumps).toEqual([]);
+  }, 60_000);
+
+  it('searches the whole catalogue in well under 2 ms', () => {
+    const list = paletteList(commands);
+    expect(list.length).toBeGreaterThan(400);
+    // Nonsense takes the longest path: every matcher, then the search for a near spelling.
+    const queries = [...everyday.map(([query]) => query), 'gausian blur', 'zzzz qqqq', 'xylophone'];
+    for (const query of queries) results(commands, query);
+    const times = queries.map((query) => {
+      const start = performance.now();
+      results(commands, query);
+      return performance.now() - start;
+    }).sort((a, b) => a - b);
+    // The median of ~250 searches (about 0.15 ms) ignores the pauses a busy machine adds to a few of them.
+    expect(times[Math.floor(times.length / 2)]!).toBeLessThan(2);
   });
 
   it('finds an on or off view aid from either word, whichever state it is in', () => {

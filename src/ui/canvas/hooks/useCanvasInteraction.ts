@@ -82,7 +82,7 @@ import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCo
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { snapZoomStep } from '@/lib/shell/viewportZoom';
 import { fitToWindowViewport, hasMeasuredCanvas } from '@/state/slices/viewportSlice';
-import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle, snapRectToPixels } from '@/lib/rect';
+import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, snapRectToPixels } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { updateLayer, type Document as EditorDocument } from '@/model/Document';
@@ -180,7 +180,7 @@ import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransacti
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
 import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
-import { cropOutputRect, horizonAngle, moveConstrainedRotatedCrop } from '@/tools/cropGeometry';
+import { cropOutputRect, cropTurnAngle, drawnCropRect, horizonAngle, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import {
   clampRectToDocument,
@@ -189,10 +189,10 @@ import {
   cornersWithMovedCorner,
   cornersScaledFromHandle,
   cropCursorClass,
+  cropPressTurns,
   cursorClassForTransformHandle,
   hitCropTarget,
   hitTransformHandle,
-  isCropResizeHandle,
   layerRect,
   normalizedRect,
   quadCentroid,
@@ -325,6 +325,8 @@ const RULER_TOP_HEIGHT = 24;
 const RULER_LEFT_WIDTH = 28;
 /** Screen px a press must travel before a guide follows it. */
 const GUIDE_DRAG_SLOP_PX = 2;
+/** Screen px a drawn crop box must reach; a smaller one is a click. */
+const CROP_CLICK_SLOP = 6;
 
 function pointIsOnRulers(point: LocalPoint): boolean {
   return (point.y >= 0 && point.y < RULER_TOP_HEIGHT) || (point.x >= 0 && point.x < RULER_LEFT_WIDTH);
@@ -425,17 +427,6 @@ function healGeometryHasSourceRoom(geometry: ReturnType<typeof healDabGeometry>)
 function healCapacity(diameter: number, geometryAt: (size: number) => ReturnType<typeof healDabGeometry>) {
   return largestFittingHealDiameter(diameter, (size) => geometryAt(size) !== null,
     (size) => healGeometryHasSourceRoom(geometryAt(size)));
-}
-
-/** Screen px a new crop box must span to replace the one already drawn. */
-const CROP_REDRAW_MIN_PX = 6;
-
-/** The crop as it stood before the drag in flight, or null when that drag was drawing the first box. */
-function restoredCropDrag(crop: Extract<CanvasInteraction, { type: 'marquee' | 'crop' }>): typeof crop | null {
-  const rect = crop.drag ? cancelledCropDragRect(crop.drag) : null;
-  if (!rect) return null;
-  const angle = crop.drag?.baseAngle ?? crop.angle;
-  return { ...crop, ...(angle === undefined ? {} : { angle }), current: rectCenter(rect), rect, drag: undefined };
 }
 
 /**
@@ -2560,12 +2551,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (syncModifierKeys(false, false)) {
         refreshMarqueeForModifiers(false, false);
       }
-      // The release of a Draw Horizon line may never arrive: put its angle back now.
+      // The release of a Draw Horizon line or a turn may never arrive: put its angle back now.
       const live = interactionRef.current;
-      if (live?.type === 'crop' && live.horizon) {
+      const held = live?.type === 'crop' ? live.horizon ?? live.turn : undefined;
+      if (live?.type === 'crop' && held) {
         const container = containerRef.current;
-        if (container?.hasPointerCapture?.(live.horizon.pointerId)) container.releasePointerCapture(live.horizon.pointerId);
-        const next = { ...live, angle: live.horizon.baseAngle, horizon: undefined };
+        if (container?.hasPointerCapture?.(held.pointerId)) container.releasePointerCapture(held.pointerId);
+        const next = { ...live, angle: held.baseAngle, horizon: undefined, turn: undefined };
         interactionRef.current = next;
         setInteraction(next);
       }
@@ -6754,7 +6746,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'crop' && interactionRef.current?.type === 'crop') {
       if (event.target instanceof Element && event.target.closest('[data-crop-preview]')) return;
       event.preventDefault();
-      commitCropPreview();
+      const crop = interactionRef.current;
+      if (!document || crop.drawHorizon) return;
+      // Inside the box only: beside it, or on a line being traced, a double-click means something else.
+      const cropRect = cropOutputRect(crop.rect, document, crop.angle ?? 0, crop.constrain !== false);
+      if (hitCropTarget(cropRect, screenToDocument(getLocalPoint(event.clientX, event.clientY)), viewport.zoom)) commitCropPreview();
       return;
     }
     if (!document || (activeTool !== 'move' && activeTool !== 'text')) {
@@ -7044,7 +7040,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     if (activeTool === 'crop' && interaction?.type === 'crop') {
       if (interaction.drawHorizon) {
-        startRectPointer(event, { ...interaction, horizon: { start: docPoint, current: docPoint, pointerId: event.pointerId, baseAngle: interaction.angle ?? 0, angle: interaction.angle ?? 0 } });
+        startRectPointer(event, { ...interaction, horizon: { start: docPoint, current: docPoint, pointerId: event.pointerId, baseAngle: interaction.angle ?? 0 } });
         return;
       }
       const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
@@ -7061,9 +7057,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             kind: target,
             start: docPoint,
             baseRect: cropRect,
+            priorRect: interaction.rect,
           },
         });
         if (started) setCropHoverTarget(target);
+        return;
+      }
+      if (!target && rectHasArea(cropRect) && cropPressTurns(cropRect, docPoint, viewport.zoom, document)) {
+        if (startRectPointer(event, {
+          ...interaction, current: docPoint, turn: { pointerId: event.pointerId, start: docPoint, baseAngle: interaction.angle ?? 0 },
+        })) setCropHoverTarget('turn');
         return;
       }
     }
@@ -7568,7 +7571,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const rect = normalizedRect(docPoint, docPoint, constrainAspect, fromCenter, aspectRatio);
       startRectPointer(event, {
         type: activeTool,
-        ...(activeTool === 'crop' ? { constrain: useCropSession.getState().constrain } : {}),
+        // Redrawing the box keeps the photo as turned as it was.
+        ...(activeTool === 'crop' ? { constrain: useCropSession.getState().constrain, angle: interaction?.type === 'crop' ? interaction.angle : undefined } : {}),
         start: docPoint,
         current: docPoint,
         rect,
@@ -7577,7 +7581,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           kind: 'draw',
           start: docPoint,
           baseRect: interaction?.type === 'crop' ? interaction.rect : rect,
-          ...(interaction?.type === 'crop' && interaction.angle ? { baseAngle: interaction.angle } : {}),
         },
       });
       return;
@@ -7857,7 +7860,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             // Draw Horizon: a press anywhere draws the line, so no resize cursor.
           if (interaction.drawHorizon) return 'draw';
           const cropRect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
-          return rectHasArea(cropRect) ? hitCropTarget(cropRect, docPoint, viewport.zoom) : null;
+          if (!rectHasArea(cropRect)) return null;
+          return hitCropTarget(cropRect, docPoint, viewport.zoom) ?? (cropPressTurns(cropRect, docPoint, viewport.zoom, document) ? 'turn' : null);
         })()
       : null;
 
@@ -8038,8 +8042,16 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (interaction?.type === 'crop' && interaction.horizon?.pointerId === event.pointerId) {
       // The photo turns on release: turning it under the line would move the edge being traced.
       const lineLength = Math.hypot(docPoint.x - interaction.horizon.start.x, docPoint.y - interaction.horizon.start.y) * viewport.zoom;
-      const angle = lineLength >= 12 ? horizonAngle(interaction.horizon.baseAngle, interaction.horizon.start, docPoint) : interaction.horizon.baseAngle;
-      setInteraction({ ...interaction, horizon: { ...interaction.horizon, current: docPoint, angle } });
+      // The line is traced on the photo as it is turned now, so its correction adds to that angle.
+      const proposed = lineLength >= 12 ? horizonAngle(interaction.horizon.baseAngle, interaction.horizon.start, docPoint) : undefined;
+      setInteraction({ ...interaction, horizon: { ...interaction.horizon, current: docPoint, proposed } });
+      event.preventDefault();
+      return;
+    }
+
+    if (document && interaction?.type === 'crop' && interaction.turn?.pointerId === event.pointerId) {
+      const { baseAngle, start } = interaction.turn;
+      setInteraction({ ...interaction, current: docPoint, angle: cropTurnAngle(baseAngle, start, docPoint, document, event.shiftKey) });
       event.preventDefault();
       return;
     }
@@ -8076,25 +8088,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (interaction?.type === 'crop' && interaction.drag?.pointerId === event.pointerId) {
-      const aspectRatio = sessionCropRatio(toolOptions.cropAspectRatio, document);
-      const dx = docPoint.x - interaction.drag.start.x;
-      const dy = docPoint.y - interaction.drag.start.y;
-      const rect = interaction.drag.kind === 'draw'
-        ? normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey, aspectRatio)
-        : interaction.drag.kind === 'move' && document
-          ? moveRectWithinBounds(interaction.drag.baseRect, dx, dy, { width: document.width, height: document.height })
-          : document && isCropResizeHandle(interaction.drag.kind)
-            ? resizeRectFromHandle(
-                interaction.drag.baseRect,
-                dx,
-                dy,
-                interaction.drag.kind,
-                {
-                  aspectRatio: event.shiftKey ? 1 : aspectRatio,
-                  bounds: { width: document.width, height: document.height },
-                },
-              )
-            : interaction.rect;
+      const { baseRect, kind, start } = interaction.drag;
+      const dx = docPoint.x - start.x;
+      const dy = docPoint.y - start.y;
+      const angle = interaction.constrain === false ? 0 : interaction.angle ?? 0;
+      const dragOptions = document && {
+        ratio: sessionCropRatio(toolOptions.cropAspectRatio, document), shiftKey: event.shiftKey, altKey: event.altKey, size: document, angle,
+      };
+      const rect = !document || !dragOptions
+        ? interaction.rect
+        : kind === 'draw'
+          ? drawnCropRect(interaction.start, docPoint, dragOptions)
+          : kind === 'move'
+            ? angle ? slideRotatedCrop(baseRect, dx, dy, document, angle) : moveRectWithinBounds(baseRect, dx, dy, document)
+            : resizedCropRect(baseRect, dx, dy, kind, dragOptions);
       setInteraction({
         ...interaction,
         current: docPoint,
@@ -8586,11 +8593,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    // A Draw Horizon line that did not end in a release on the Crop tool puts
-    // back the angle it started from; the box stays.
-    if (interaction?.type === 'crop' && interaction.horizon?.pointerId === event.pointerId
+    // A Draw Horizon line or a turn that did not end in a release on the Crop
+    // tool puts back the angle it started from; the box stays.
+    const heldTurn = interaction?.type === 'crop' ? interaction.horizon ?? interaction.turn : undefined;
+    if (interaction?.type === 'crop' && heldTurn?.pointerId === event.pointerId
       && (cancelled || event.type !== 'pointerup' || activeTool !== 'crop')) {
-      setInteraction({ ...interaction, angle: interaction.horizon.baseAngle, horizon: undefined });
+      setInteraction({ ...interaction, angle: heldTurn.baseAngle, horizon: undefined, turn: undefined });
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      return;
+    }
+
+    // A crop drag the browser took away is undone like Escape: the box it started from stays.
+    if (cancelled && interaction?.type === 'crop' && interaction.drag?.pointerId === event.pointerId && activeTool === 'crop') {
+      const prior = cancelledCropDragRect(interaction.drag);
+      setInteraction(prior ? { ...interaction, current: rectCenter(prior), rect: prior, drag: undefined } : null);
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
       return;
     }
@@ -8732,20 +8748,24 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     } else if (interaction?.type === 'crop') {
       if (interaction.horizon?.pointerId === event.pointerId) {
-        setInteraction({ ...interaction, angle: interaction.horizon.angle, horizon: undefined, drawHorizon: false });
+        // Too short to be a line: the mode stays on for another try.
+        const { proposed } = interaction.horizon;
+        setInteraction(proposed === undefined ? { ...interaction, horizon: undefined } : { ...interaction, angle: proposed, horizon: undefined, drawHorizon: false });
       }
+      if (interaction.turn?.pointerId === event.pointerId) setInteraction({ ...interaction, turn: undefined });
       const rect = document ? clampRectToDocument(interaction.rect, document) : interaction.rect;
+      const drag = interaction.drag?.pointerId === event.pointerId ? interaction.drag : null;
+      const isClick = drag && (drag.kind === 'draw'
+        ? !rectHasArea(rect) || Math.max(rect.w, rect.h) * viewport.zoom < CROP_CLICK_SLOP
+        : interaction.current.x === drag.start.x && interaction.current.y === drag.start.y);
 
-      // A click, or a drag too small to be a box, beside a finished crop is a slip: the crop stays.
-      const slipped = interaction.drag?.kind === 'draw' && interaction.drag.pointerId === event.pointerId
-        && (!rectHasArea(rect) || Math.max(rect.w, rect.h) * viewport.zoom < CROP_REDRAW_MIN_PX);
-      const kept = slipped ? restoredCropDrag(interaction) : null;
-
-      if (kept) {
-        setInteraction(kept);
+      if (isClick) {
+        // A click draws and moves nothing, so the box that was there stays, whole.
+        const prior = cancelledCropDragRect(drag);
+        setInteraction(prior ? { ...interaction, current: rectCenter(prior), rect: prior, drag: undefined } : null);
       } else if (!rectHasArea(rect)) {
         setInteraction(null);
-      } else if (interaction.drag?.pointerId === event.pointerId) {
+      } else if (drag) {
         setInteraction({
           ...interaction,
           current: rectCenter(rect),
@@ -9044,22 +9064,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         && interaction?.type === 'crop' && interaction.drag) {
         const cropContainer = containerRef.current;
         if (cropContainer?.hasPointerCapture(interaction.drag.pointerId)) cropContainer.releasePointerCapture(interaction.drag.pointerId);
-        const next = restoredCropDrag(interaction);
+        const restored = cancelledCropDragRect(interaction.drag);
+        const next = restored ? { ...interaction, current: rectCenter(restored), rect: restored, drag: undefined } : null;
         interactionRef.current = next;
         setInteraction(next);
         event.preventDefault();
         return;
       }
 
-      // Draw Horizon: Escape mid-line drops the line and its angle; Escape
-      // while armed leaves the mode. The box stays either way.
+      // Escape mid-line or mid-turn puts the angle back; Escape while Draw
+      // Horizon is armed leaves the mode. The box stays either way.
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229
-        && interaction?.type === 'crop' && (interaction.horizon || interaction.drawHorizon)) {
-        const horizon = interaction.horizon;
+        && interaction?.type === 'crop' && (interaction.horizon || interaction.turn || interaction.drawHorizon)) {
+        const held = interaction.horizon ?? interaction.turn;
         const cropContainer = containerRef.current;
-        if (horizon && cropContainer?.hasPointerCapture(horizon.pointerId)) cropContainer.releasePointerCapture(horizon.pointerId);
-        const next = horizon
-          ? { ...interaction, angle: horizon.baseAngle, horizon: undefined }
+        if (held && cropContainer?.hasPointerCapture(held.pointerId)) cropContainer.releasePointerCapture(held.pointerId);
+        const next = held
+          ? { ...interaction, angle: held.baseAngle, horizon: undefined, turn: undefined }
           : { ...interaction, drawHorizon: false };
         interactionRef.current = next;
         setInteraction(next);
@@ -9395,7 +9416,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     return () => setWheelTarget(null);
   }, [containerRef, setWheelTarget]);
 
-  const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.drag?.kind ?? cropHoverTarget : null;
+  const activeCropCursorTarget = interaction?.type === 'crop' ? interaction.turn ? 'turn' : interaction.drag?.kind ?? cropHoverTarget : null;
   const activeCropCursorClass = cropCursorClass(activeCropCursorTarget);
   // Quad drags say which handle is held, so the cursor can name the gesture.
   const activeTransformCursorClass = interaction?.type === 'transform' && interaction.mode === 'rotate'

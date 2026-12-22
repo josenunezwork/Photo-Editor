@@ -327,7 +327,8 @@ With no document open, **Select Colors** is disabled and the line "Open a photo 
 
 While the dialog is open the canvas previews the match as a blue outline, recomputed about 150 ms
 after you stop changing a control. The preview is presentation only — `document.selection` and
-History move exactly once, when you press **Select Colors**.
+History move exactly once, when you press **Select Colors**. If no pixels match, it says so and changes
+nothing.
 
 Color Range samples the merged composite once when the dialog opens and reuses those pixels for the
 rest of the dialog session. If the document changes underneath (for example from another window or
@@ -491,9 +492,9 @@ retained History, opening refuses instead of silently dropping capacity-exceedin
 documents and records needed for Undo are protected from cache pruning. Permanently retiring
 History releases its saved-selection reservations; ordinary Undo keeps them for Redo.
 
-Save Project captures the exact stored-record list together with the document. New tiled crash
-checkpoints also preserve the complete named collection, including parked tabs. Older checkpoints
-may omit it. Invalid or over-capacity recovery records refuse restoration and keep the checkpoint
+Save Project captures the exact stored-record list together with the document. New recovery
+copies also preserve the complete named collection, including parked tabs. Older copies
+may omit it. Invalid or over-capacity recovery records refuse restoration and keep the copy
 available. Recovery counts each serialized coverage record against its limits, even when native
 records share memory. Library tile snapshots still omit named selections; use a `.gimpshop` file
 for a deliberate portable save.
@@ -530,9 +531,8 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 - **Content-Aware Fill** and **Smooth Fill** (Edit menu) both require an unlocked raster
   layer *and* a selection, and both need surrounding pixels outside the selection to sample from.
 - **Image ▸ Crop to Selection** crops the canvas to the selection's bounding rectangle. It asks for
-  confirmation first, naming the old and new sizes and stating that layer pixels and masks stay intact while
-  layer positions, guides and selection coverage shift into the cropped canvas. It can be undone from
-  History.
+  confirmation first, naming the old and new sizes and stating that layer pixels and masks stay intact. Layer
+  positions, guides and selection coverage shift into the cropped canvas. One Undo brings it back.
 - **Layer ▸ Masks ▸ Reveal Selection** (or **Hide Selection**) turns the selection into a layer mask, which is the
   reversible way to hide part of a layer instead of deleting it.
 - **Layer geometry commands** — Center Layer in Selection, Align Layer to Selection …, Snap Layer to
@@ -604,7 +604,7 @@ The older reviewed-run selection workflow is retired. Ask and the retained edito
 The same Color Range command is also reachable headlessly through `run-editor-command` with the full
 `editor.select.color-range` parameter set. It commits through exactly the same maths as the dialog,
 and refuses with a code when there is no document ("Color Range needs an open document.") or no rendered canvas ("Color Range needs a rendered document to
-sample."). A colour that matches nothing gives an empty selection.
+sample."). Unlike the dialog, a colour that matches nothing gives an empty selection.
 
 ## What can go wrong
 
@@ -622,7 +622,8 @@ ignored without a message. Select a raster layer and unlock it.
 usually because there is no rendered canvas yet. Close the dialog, let the document draw, and try
 again.
 
-**Color Range matched nothing.** Raise the **Threshold**, or change **Select by** — matching on `Composite` at a low
+**“No pixels match. Raise Threshold or pick another color.”** Color Range matched nothing, so it
+kept your selection and left the dialog open. Raise **Threshold**, pick another **Reference**, or change **Select by** — matching on `Composite` at a low
 threshold is strict.
 
 **A paint tool does nothing and shows a red canvas.** Quick Mask is on. The toast "Quick mask is on:

@@ -460,6 +460,20 @@ function suggestedScopeBeforeRejects(
     ? finished.id : first.id;
 }
 
+/**
+ * The scope the sheet opens on: the suggestion, or when that holds no photos the first narrower scope that does.
+ * Every photo is the last resort, and the caller says so in words beside the menu.
+ */
+function openingScope(
+  scopeOptions: readonly BatchExportScopeOption[] | undefined,
+  suggested: BatchExportScopeId,
+): BatchExportScopeId {
+  if (!scopeOptions || scopeOptions.find(option => option.id === suggested)?.documents.length) return suggested;
+  const filled = scopeOptions.filter(option => option.documents.length > 0);
+  const narrower = filled.find(option => option.id !== 'all' && option.id !== 'except-rejects');
+  return (narrower ?? filled.find(option => option.id === 'except-rejects') ?? filled[0])?.id ?? suggested;
+}
+
 export interface ConfirmedBatchExportReview {
   readonly settings: BatchExportSettings;
   readonly destination: BatchExportDestination;
@@ -547,7 +561,13 @@ export function ProjectBatchExportReviewDialog({
   const finishedPhotos = scopeOptions?.find(option => option.id === 'edited-kept')?.documents;
   const checkingLookStatus = finishedPhotos !== undefined && lookStatus !== 'ready';
   const noFinishedPhotos = finishedPhotos?.length === 0 && reviewPending;
-  const defaultScopeId = suggestedScope(scopeOptions, reviewPending, lookStatus);
+  const suggestedScopeId = suggestedScope(scopeOptions, reviewPending, lookStatus);
+  // Once the suggestion has held photos in this opening it stays put: were its last photo to stop being kept while the
+  // sheet is open, moving on would put every photo behind a button the person is about to press.
+  const [suggestionFilled, setSuggestionFilled] = useState(false);
+  const suggestionHasPhotos = lookStatus === 'ready' && Boolean(scopeOptions?.find(option => option.id === suggestedScopeId)?.documents.length);
+  useEffect(() => { setSuggestionFilled(filled => open && (filled || suggestionHasPhotos)); }, [open, suggestionHasPhotos]);
+  const defaultScopeId = lookStatus === 'ready' && !suggestionFilled ? openingScope(scopeOptions, suggestedScopeId) : suggestedScopeId;
   const scopeId = keptOnly ? 'kept' : chosenScopeId ?? defaultScopeId;
   const keptScope = useMemo<BatchExportScopeOption>(() => {
     const shown = scopeOptions?.find(option => option.id === 'shown');
@@ -1042,15 +1062,18 @@ export function ProjectBatchExportReviewDialog({
     if (where === 'folder') void pickFolder();
     else submit({ kind: where }, captureAuditContext());
   };
+  const openedElsewhere = !keptOnly && chosenScopeId === null && defaultScopeId !== suggestedScopeId && count > 0
+    ? COPY.scopeOpenedElsewhere(suggestedScopeId, count, activeScope?.id === 'all' && !leftOutIds?.size) : null;
   const scopeSelectOptions = useMemo(() => {
     const options = [...(scopeOptions ?? [])];
     if (keptScope.documents.length > 0 || scopeId === 'kept') options.push(keptScope);
     return options.map(option => ({
       value: option.id,
-      label: COPY.scopeOption(scopeLabel(option), option.documents.length),
+      label: option.documents.length > 0 ? COPY.scopeOption(scopeLabel(option), option.documents.length)
+        : COPY.scopeOptionEmpty(scopeLabel(option), option.id, lookStatus),
       disabled: option.documents.length === 0,
     }));
-  }, [keptScope, scopeId, scopeOptions]);
+  }, [keptScope, lookStatus, scopeId, scopeOptions]);
 
   const formatChoices: DialogChoice<BatchExportFormat>[] = (Object.keys(COPY.formats) as BatchExportFormat[]).map(format => ({
     value: format, label: COPY.formats[format], hint: EXPORT_LAYOUT_COPY.formatHints[format],
@@ -1110,6 +1133,22 @@ export function ProjectBatchExportReviewDialog({
   // Always the count and the place, unfinished photos or not: the callout above says those go out as they are.
   const primaryLabel = severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
     : where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count);
+  if (scopeOptions?.length && scopeOptions.every(option => option.documents.length === 0)) {
+    return (
+      <Dialog
+        description={COPY.nothingToExport}
+        footer={<button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onCancel} type="button">{COPY.close}</button>}
+        icon={Download}
+        onOpenChange={(shown) => { if (!shown) onCancel(); }}
+        open={open}
+        showCloseButton={false}
+        title={COPY.projectTitle}
+        tone="tool"
+      >
+        {null}
+      </Dialog>
+    );
+  }
   return (
     <Dialog
       description={lookOnlyMode ? COPY.lookDescription : COPY.description}
@@ -1165,11 +1204,13 @@ export function ProjectBatchExportReviewDialog({
           <div className="grid gap-1" data-batch-export-scope="true">
             <Select
               className={SELECT_CLASS}
+              describedBy={openedElsewhere ? `${formId}-scope-opened` : undefined}
               label={COPY.scopeLabel}
               onChange={(value) => { setLeftOutChoice(null); setScopeId(value as BatchExportScopeId); }}
               options={scopeSelectOptions}
               value={activeScope.id}
             />
+            {openedElsewhere ? <p className="text-[12px] leading-4 text-primary" id={`${formId}-scope-opened`}>{openedElsewhere}</p> : null}
           </div>
         ) : (
           <p className="font-medium text-primary" data-batch-export-scope="true">

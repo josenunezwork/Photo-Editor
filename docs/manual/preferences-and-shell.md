@@ -28,25 +28,24 @@ The dialog is titled **Preferences**. Close it with **Close** in the footer, the
 (tooltip *Close Preferences (Esc)*), the **Esc** key, or a click outside it. There is no separate
 "apply" step — every control takes effect the moment you use it.
 
-[![Preferences dialog showing Workspace, Appearance, and Editor controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
+[![Preferences dialog showing the workspace, appearance and Ask controls](../screenshots/preferences.jpg)](../screenshots/preferences.jpg)
 
-<sub>Preferences over the layered sample · Workspace, Appearance, and Editor controls · click for full resolution</sub>
+<sub>Preferences over the layered sample · workspace, appearance and Ask controls · click for full resolution</sub>
 
-Preferences opens on Workspace, the first of its four sections: Workspace, Appearance, Editor and Ask.
+Preferences has two sections, **General** and **Ask**, then a closed **Advanced** fold. General holds
+three rows: **Workspace**, **Appearance** and **Panels and view**.
 
 ### Workspace
 
-A segmented control, **Essentials** and **Pro**, showing the active workspace's description below it —
-the same description each workspace carries everywhere else in the app:
+A segmented control, **Essentials** and **Pro**, described everywhere else in the app as:
 
 | Workspace | Description |
 | --- | --- |
 | **Essentials** | *Shows the core tools and panels. Your photos, history and shortcuts are the same in both.* |
 | **Pro** | *Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both.* |
 
-Preferences shows the first sentence for the chosen workspace and, on its own line below, the part
-that never changes: *Your photos, history and shortcuts are the same in both.* Each option also
-carries that line as its accessible description.
+Preferences shows the first sentence for the chosen workspace under the row's name. Each option
+carries the part that never changes as its accessible description.
 
 Picking the other workspace switches immediately. The choice is stored on this
 device and applied on the next boot.
@@ -57,7 +56,7 @@ Workspace** / **Use Pro Workspace**. See
 
 ### Appearance
 
-- **Theme** — a three-way segmented control: **Dark**, **Light**, **System**. On **System** the app
+- **Appearance** — a three-way segmented control: **System**, **Light**, **Dark**. On **System** the app
   follows the operating-system preference and re-resolves live when the OS setting changes.
   **View ▸ Appearance** is the same setting, chosen directly.
 
@@ -68,7 +67,7 @@ so the solid area around the document matches the surface palette. The accent is
 a graphite ink that marks selection, focus, and other state; destructive buttons use a red fill. Fields and segmented controls use a stronger boundary than panel
 dividers, making editable controls easier to pick out in either theme.
 
-### Editor
+### Panels and view
 
 **Window ▸ Go to Panel** moves keyboard focus to a panel header or Essentials tab while preserving
 the other open panels, Automation, widths and split positions. These same **Go to … Panel** actions
@@ -76,15 +75,12 @@ are available in Search Commands. A hidden destination is revealed; on a narrow 
 opens. Destinations available only in Pro read **in Pro** in the Essentials menu (and **in Pro Workspace** in Search Commands) before switching workspaces.
 The existing **Focus … Panel** actions stay in Search Commands to isolate one panel when that is useful.
 
-One checkbox and a button (rulers and the panel dock live in **View ▸ Rulers**, **Cmd+R**, and **Window ▸ All Panels** rather than Preferences):
-
-| Control | What it does | Equivalent elsewhere |
-| --- | --- | --- |
-| **Show pixel grid** | Sub-description: *Visible at 800% zoom and higher.* | **View ▸ Pixel Grid**, **Cmd+'** |
-| **Reset Workspace** | In the *Panels and view* row. Restores the workspace layout defaults | **Window ▸ Reset Workspace** |
+The row holds one button, **Reset Workspace**, the same as **Window ▸ Reset Workspace**. Rulers and the
+panel dock live in **View ▸ Rulers**, **Cmd+R**, and **Window ▸ All Panels** rather than Preferences.
 
 **Reset Workspace** is disabled whenever nothing has drifted, and *Already the default layout.*
-appears under the row's name to say so. When it is live, pressing it opens a confirmation that
+appears under the row's name to say so. When it is live, the row reads *Puts panels, rulers and
+guides back to their defaults.* and pressing it opens a confirmation that
 names every change it is about to make, for example:
 
 > Reset workspace layout? This will restore panel width to 288 px, expand 2 panels (Layers and
@@ -102,8 +98,6 @@ touch the document, and it does not delete presets or saved colours.
 
 ### Ask
 
-The last section:
-
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |
 | **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this checkbox leaves the current layout alone | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
@@ -117,12 +111,21 @@ closes Preferences and opens the Accounts dialog, the same one **Settings…** o
 test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this Mac?*
 Choose **Forget** to confirm or **Don’t forget** (or press **Esc**) to leave the key as it is.
 
+### Advanced
+
+A closed fold at the end of the dialog:
+
+| Row | What it does | Equivalent elsewhere |
+| --- | --- | --- |
+| **Show pixel grid** | Sub-description: *Visible at 800% zoom and higher.* | **View ▸ Pixel Grid**, **Cmd+'** |
+| **Storage used** | A readout of the space GIMPshop uses on this device and how much it may use: *Projects, recovery copies and app files, not exported photos.* Left out where the browser cannot say | The storage line in a project's details |
+
 ### What Preferences persists, and what it does not
 
 | Setting | Survives a reload? |
 | --- | --- |
 | Workspace (Essentials / Pro) | Yes — saved locally |
-| Theme | Yes — saved locally |
+| Appearance | Yes — saved locally |
 | Show panels, the collapsed/focused panel set, panel width | Yes — saved locally |
 | The hidden state of the Essentials contextual action bar | Yes — saved locally |
 | Show rulers, show pixel grid | Yes — saved locally; malformed or unavailable storage uses the existing defaults |
@@ -400,7 +403,7 @@ contains no document pixels or layer contents. Nothing is uploaded automatically
 reset; the dialog says *Already the default layout.* beside the button.
 
 **"I turned the pixel grid on in Preferences and nothing happened."** The grid only draws at **800%**
-zoom or higher — the checkbox says so: *Visible at 800% zoom and higher.*
+zoom or higher — the switch says so: *Visible at 800% zoom and higher.*
 
 **"My guides visibility or Performance HUD reset after a reload."** Rulers and the pixel grid are saved
 locally, while guides visibility, guide snapping, annotations visibility, the Performance HUD, Zen

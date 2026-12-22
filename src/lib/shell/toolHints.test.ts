@@ -116,7 +116,7 @@ describe('toolHintText', () => {
   });
 
   it('explains clone source setup before painting', () => {
-    expect(toolHintText('clone', rasterContext)).toBe('Option-click or Set source pins the clone source, then drag to paint pixels.');
+    expect(toolHintText('clone', rasterContext)).toBe('Option-click or Set source first, then drag to paint pixels.');
   });
 
   it('keeps Gradient honest when its active layer cannot receive pixels', () => {
@@ -250,7 +250,7 @@ describe('idle hints fit the status line', () => {
   it('names the modifier Option on a Mac and Alt elsewhere', () => {
     expect(toolHintText('picker', rasterContext, 'MacIntel')).toBe('Click to sample the active color target; Option-click samples the opposite one.');
     expect(toolHintText('picker', rasterContext, 'Win32')).toBe('Click to sample the active color target; Alt-click samples the opposite one.');
-    expect(toolHintText('clone', rasterContext, 'Win32')).toBe('Alt-click or Set source pins the clone source, then drag to paint pixels.');
+    expect(toolHintText('clone', rasterContext, 'Win32')).toBe('Alt-click or Set source first, then drag to paint pixels.');
     expect(toolHintText('transform', rasterContext, 'Win32')).toContain('Drag a corner to scale (Alt: from center)');
     expect(toolHintText('transform', rasterContext, 'Win32')).toContain('outside it to rotate');
   });
@@ -352,7 +352,7 @@ describe('toolTooltipMeta', () => {
   it('combines canonical labels, shortcuts, accessible copy, and contextual hints', () => {
     expect(toolTooltipMeta('clone', rasterContext)).toEqual({
       ariaLabel: 'Clone tool, shortcut S',
-      hint: 'Option-click or Set source pins the clone source, then drag to paint pixels.',
+      hint: 'Option-click or Set source first, then drag to paint pixels.',
       label: 'Clone',
       shortcut: 'S',
     });

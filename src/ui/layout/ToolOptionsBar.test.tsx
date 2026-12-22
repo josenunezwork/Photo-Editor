@@ -229,10 +229,10 @@ const branchExpectations = {
   },
   clone: {
     present: () => screen.getByLabelText('Clone source alignment'),
-    absent: () => screen.queryByLabelText('Heal sample source'),
+    absent: () => screen.queryByLabelText('Heal sample'),
   },
   heal: {
-    present: () => screen.getByLabelText('Heal sample source'),
+    present: () => screen.getByLabelText('Heal sample'),
     absent: () => screen.queryByLabelText('Clone source alignment'),
   },
   dodgeBurn: {
@@ -858,7 +858,7 @@ describe('ToolOptionsBar Quick Mask truth', () => {
     expect(screen.getByText(toolOptionsBarCopy.quickMaskPausedState)).not.toBeNull();
     expect(screen.queryByRole('button', { name: toolOptionsBarCopy.cloneSourceArm })).toBeNull();
     expect(screen.queryByLabelText('Clone source alignment')).toBeNull();
-    expect(screen.queryByLabelText('Clone sample source')).toBeNull();
+    expect(screen.queryByLabelText('Clone sample')).toBeNull();
     expect(screen.queryByText(/^Clone ·/)).toBeNull();
 
     for (const tool of QUICK_MASK_REFUSED_TOOL_IDS) {
@@ -1299,8 +1299,8 @@ describe('paint controls', () => {
   });
 
   it.each([
-    { control: 'Use aligned clone source', field: 'cloneAligned', initialControl: 'Use fixed clone source', initialValue: false, nextValue: true, tool: 'clone' },
-    { control: 'Heal from the merged visible image', field: 'cloneSampleMerged', initialControl: 'Heal from the active layer', initialValue: false, nextValue: true, tool: 'heal' },
+    { control: 'Aligned source', field: 'cloneAligned', initialControl: 'Same spot source', initialValue: false, nextValue: true, tool: 'clone' },
+    { control: 'Sample all layers', field: 'cloneSampleMerged', initialControl: 'Sample this layer', initialValue: false, nextValue: true, tool: 'heal' },
     { control: 'Burn', field: 'dodgeBurnMode', initialControl: 'Dodge', initialValue: 'dodge', nextValue: 'burn', tool: 'dodgeBurn' },
     { control: 'Desaturate', field: 'spongeMode', initialControl: 'Saturate', initialValue: 'saturate', nextValue: 'desaturate', tool: 'sponge' },
     { control: 'Sharpen', field: 'blurSharpenMode', initialControl: 'Blur', initialValue: 'blur', nextValue: 'sharpen', tool: 'blurSharpen' },
@@ -1776,7 +1776,7 @@ describe('preset and specialist controls', () => {
     setOptions({ healAutomatic: false });
     const healMode = screen.getByLabelText(toolOptionsBarCopy.healModeLabel);
     const healSource = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });
-    const healSampleSource = screen.getByLabelText('Heal sample source');
+    const healSampleSource = screen.getByLabelText('Heal sample');
     expect(healMode.compareDocumentPosition(healSource) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(healSource.compareDocumentPosition(healSampleSource) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

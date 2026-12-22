@@ -458,12 +458,13 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine } from './overlay/geometryFramePainters';
+import { cropShadeFill, drawCropFrame, drawCropGrid, drawHorizonLine } from './overlay/geometryFramePainters';
+import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
+import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
   clampRectToDocument,
-  layerRect,
   rectHasArea,
   transformCorners,
   transformEdgeMidpoints,
@@ -1527,46 +1528,12 @@ export function rectMeasurementPlacement(
   };
 }
 
-/** Clear space around a rotate handle that the size chip may not enter. */
-const HANDLE_CLEARANCE = 8;
-
-/** `rectMeasurementPlacement`, moved to the middle of an edge when the corner seat would sit on a rotate handle. */
-export function transformMeasurementPlacement(
-  anchor: { readonly x: number; readonly y: number },
-  size: RectMeasurementBox,
-  box: RectMeasurementBox,
-  canvasSize: RectMeasurementBox,
-  handles: readonly LocalPoint[],
-): { x: number; y: number } {
-  const corner = rectMeasurementPlacement(anchor, size, box, canvasSize);
-  const middle = anchor.x + (size.width - box.width) / 2;
-  const seats = [
-    corner,
-    { x: middle, y: anchor.y + size.height + 12 },
-    { x: middle, y: anchor.y - box.height - 12 },
-    { x: middle, y: anchor.y + size.height - box.height - 12 },
-  ];
-  return seats.find(({ x, y }) => (
-    x >= 8 && y >= 8 && x + box.width <= canvasSize.width - 8 && y + box.height <= canvasSize.height - 8
-    && !handles.some((handle) => (
-      handle.x > x - HANDLE_CLEARANCE && handle.x < x + box.width + HANDLE_CLEARANCE
-      && handle.y > y - HANDLE_CLEARANCE && handle.y < y + box.height + HANDLE_CLEARANCE
-    ))
-  )) ?? corner;
-}
-
 /**
- * The Free Transform "W x H" chip for a quad: it reads the quad's own side
- * lengths (what the Transform fields show) and is seated off the bounding box
- * of the quad on screen, not off the layer's pre-transform box.
+ * The size the Free Transform readout prints for a quad: the quad's own side
+ * lengths (what the Transform fields show), not the layer's pre-transform box.
  */
-export function transformMeasurement(corners: TransformCorners): { rect: RectShape; size: { w: number; h: number } } {
-  const xs = corners.map(({ x }) => x), ys = corners.map(({ y }) => y);
-  const x = Math.min(...xs), y = Math.min(...ys);
-  return {
-    rect: { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y },
-    size: layerTransformSize({ size: { w: 0, h: 0 }, quad: { corners } }),
-  };
+export function transformMeasurement(corners: TransformCorners): { w: number; h: number } {
+  return layerTransformSize({ size: { w: 0, h: 0 }, quad: { corners } });
 }
 
 /**
@@ -1754,6 +1721,9 @@ export function CanvasView() {
   const cropPreviewCompletionRef = useRef<CropPreviewCompletion | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const overlayRef = useRef<HTMLCanvasElement | null>(null);
+  // Outlives the overlay effect, which restarts on every step of a drag: a fresh one would flash the controls back.
+  const [handleChromeYield] = useState(createHandleChromeYield);
+  useEffect(() => () => handleChromeYield.dispose(), [handleChromeYield]);
   const cloneCursorPreviewRef = useRef(new CloneCursorPreview());
   const comparisonDividerRef = useRef<HTMLDivElement | null>(null);
   const comparisonDividerPointerIdRef = useRef<number | null>(null);
@@ -4302,6 +4272,13 @@ export function CanvasView() {
       x: viewport.panX + point.x * viewport.zoom,
       y: viewport.panY + point.y * viewport.zoom,
     });
+    const cornersOnScreen = (corners: TransformCorners): TransformCorners => (
+      [toScreen(corners[0]), toScreen(corners[1]), toScreen(corners[2]), toScreen(corners[3])]
+    );
+    /** A lasso's first point, once there are enough points for a click on it to close the outline. */
+    const closingPointZones = (points: readonly LocalPoint[], enough: number) => (
+      points.length >= enough ? [pointZone(toScreen(points[0]!))] : []
+    );
     // While quick mask is active the committed selection renders as the red
     // tint instead of marching ants, so the boundary extraction is skipped
     // outright; wand/overlay *preview* boundaries keep drawing.
@@ -4452,14 +4429,11 @@ export function CanvasView() {
       }
     };
 
-    const drawRectMeasurement = (rect: RectShape, size: { w: number; h: number } = rect, quad: TransformCorners | null = null) => {
+    const drawSizeChip = (size: { w: number; h: number }, place: (box: RectMeasurementBox) => LocalPoint) => {
       if (size.w < 1 || size.h < 1) {
         return;
       }
 
-      const a = toScreen({ x: rect.x, y: rect.y });
-      const w = rect.w * viewport.zoom;
-      const h = rect.h * viewport.zoom;
       const label = dimensionText(Math.round(size.w), Math.round(size.h));
       const padX = 6;
       const height = 20;
@@ -4468,10 +4442,7 @@ export function CanvasView() {
       context.textBaseline = 'middle';
 
       const width = Math.ceil(context.measureText(label).width) + padX * 2;
-      const { x, y } = transformMeasurementPlacement(
-        a, { height: h, width: w }, { height, width }, canvasSize,
-        quad ? transformRotateHandles(quad, viewport.zoom).map(toScreen) : [],
-      );
+      const { x, y } = place({ height, width });
 
       context.setLineDash([]);
       context.fillStyle = 'rgba(31,31,34,0.94)';
@@ -4483,6 +4454,32 @@ export function CanvasView() {
       context.fillText(label, x + padX, y + height / 2);
       // The other readouts place their text on the default baseline; a leaked 'middle' drops it below their pill's centre.
       context.textBaseline = 'alphabetic';
+    };
+
+    const drawRectMeasurement = (rect: RectShape) => drawSizeChip(rect, (box) => rectMeasurementPlacement(
+      toScreen({ x: rect.x, y: rect.y }),
+      { height: rect.h * viewport.zoom, width: rect.w * viewport.zoom },
+      box,
+      canvasSize,
+    ));
+
+    const canvasBox = {
+      left: showRulers ? RULER_LEFT_WIDTH : 0,
+      right: canvasSize.width,
+      top: showRulers ? RULER_TOP_HEIGHT : 0,
+      bottom: canvasSize.height,
+    };
+    /** Set by the frame painters each repaint; null when nothing on screen has a handle to keep clear. */
+    let handleClaim: HandleClaim | null = null;
+    /** Clears the floating controls off a frame's handles; returns what its readouts must stay off. */
+    const claimHandles = (claim: HandleClaim) => {
+      handleClaim = claim;
+      const seats = handleChromeYield.sync(overlay, claim, performance.now());
+      return claim.drag ? [...claim.zones, ...seats, pointerZone(claim.drag)] : [...claim.zones, ...seats];
+    };
+    /** The size readout of a frame with handles, given its corners on screen. */
+    const drawFrameSize = (corners: TransformCorners, size: { w: number; h: number }, avoid: ReturnType<typeof claimHandles>) => {
+      drawSizeChip(size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
     };
 
     const drawCropShield = (rect: RectShape, dragging: boolean) => {
@@ -4966,12 +4963,14 @@ export function CanvasView() {
     };
 
     // A one-line readout in the Eyedropper panel's style, offset from a screen point.
-    const drawHudPill = (text: string, anchor: { x: number; y: number }) => {
+    const drawHudPill = (text: string, anchor: { x: number; y: number }, avoid?: ReturnType<typeof claimHandles>) => {
       context.font = '11px Inter, system-ui, sans-serif';
       const pillWidth = hudPanelWidth([context.measureText(text).width], 16, canvasSize.width);
       const pillHeight = 20;
-      const pillX = clampNumber(anchor.x + 14, 6, Math.max(6, canvasSize.width - pillWidth - 6));
-      const pillY = clampNumber(anchor.y + 14, 6, Math.max(6, canvasSize.height - pillHeight - 6));
+      const { x: pillX, y: pillY } = avoid ? pointerPillPlacement(anchor, { width: pillWidth, height: pillHeight }, canvasBox, avoid) : {
+        x: clampNumber(anchor.x + 14, 6, Math.max(6, canvasSize.width - pillWidth - 6)),
+        y: clampNumber(anchor.y + 14, 6, Math.max(6, canvasSize.height - pillHeight - 6)),
+      };
 
       context.setLineDash([]);
       context.lineWidth = 1;
@@ -4981,6 +4980,7 @@ export function CanvasView() {
       context.strokeRect(pillX + 0.5, pillY + 0.5, pillWidth - 1, pillHeight - 1);
       context.fillStyle = '#ececf0';
       context.fillText(text, pillX + 8, pillY + 14);
+      return { left: pillX, right: pillX + pillWidth, top: pillY, bottom: pillY + pillHeight };
     };
 
     const pickedSource = cloneSourcePoint(cloneSource, document?.id);
@@ -5038,6 +5038,8 @@ export function CanvasView() {
       }
 
       if (overlayRepaintIsRedundant(paintedOverlaySignature, liveSignature)) {
+        // Controls that moved since: repaint next frame so the readout stays off them.
+        if (handleChromeYield.recheck(overlay, frameNow)) paintedOverlaySignature = null;
         frame = window.requestAnimationFrame(draw);
         return;
       }
@@ -5060,6 +5062,7 @@ export function CanvasView() {
       }
 
       paintedOverlaySignature = liveSignature;
+      handleClaim = null;
 
       context.setTransform(canvasSize.dpr, 0, 0, canvasSize.dpr, 0, 0);
       context.clearRect(0, 0, canvasSize.width, canvasSize.height);
@@ -5108,6 +5111,7 @@ export function CanvasView() {
           cursorScreen: brushCursorRef.current,
           ink: canvasInk,
         });
+        claimHandles({ zones: [], drag: toScreen(interaction.current) });
       } else if (interaction?.type === 'text-placement') {
         drawRect(interaction.rect);
         drawRectMeasurement(interaction.rect);
@@ -5121,6 +5125,10 @@ export function CanvasView() {
           cursorScreen: brushCursorRef.current,
           ink: canvasInk,
         });
+        const lastPoint = interaction.points[interaction.points.length - 1];
+        // Between a polygon's clicks no button is down, so only its closing point claims room.
+        if (interaction.mode === 'polygon') claimHandles({ zones: closingPointZones(interaction.points, 3), drag: null });
+        else if (lastPoint) claimHandles({ zones: [], drag: toScreen(lastPoint) });
       } else if (interaction?.type === 'magneticLasso') {
         drawMagneticLassoDragOverlay(context, interaction, {
           toScreen,
@@ -5128,6 +5136,7 @@ export function CanvasView() {
           cursorScreen: brushCursorRef.current,
           ink: canvasInk,
         });
+        claimHandles({ zones: closingPointZones(interaction.anchors, 2), drag: null });
       } else if (interaction?.type === 'shape') {
         // Preview the primitive the tool will actually commit, not a generic
         // rubber band: the same `shapePathFromRect` the store calls, flattened.
@@ -5193,28 +5202,21 @@ export function CanvasView() {
         const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
 
         if (rectHasArea(cropRect)) {
-          drawCropShield(cropRect, interaction.drag !== undefined);
-          drawRectMeasurement(cropRect);
-          const a = toScreen({ x: cropRect.x, y: cropRect.y });
-          const w = cropRect.w * viewport.zoom;
-          const h = cropRect.h * viewport.zoom;
-          context.strokeStyle = cropThirdsInk(interaction.drag !== undefined);
-          context.beginPath();
-          context.moveTo(a.x + w / 3, a.y);
-          context.lineTo(a.x + w / 3, a.y + h);
-          context.moveTo(a.x + (w * 2) / 3, a.y);
-          context.lineTo(a.x + (w * 2) / 3, a.y + h);
-          context.moveTo(a.x, a.y + h / 3);
-          context.lineTo(a.x + w, a.y + h / 3);
-          context.moveTo(a.x, a.y + (h * 2) / 3);
-          context.lineTo(a.x + w, a.y + (h * 2) / 3);
-          context.stroke();
-          drawCropFrame(context, { x: a.x, y: a.y, w, h }, interaction.drag?.kind ?? null);
+          const turning = interaction.turn !== undefined || interaction.horizon !== undefined || interaction.turning === true;
+          drawCropShield(cropRect, turning || interaction.drag !== undefined);
+          const origin = toScreen({ x: cropRect.x, y: cropRect.y });
+          const box = { x: origin.x, y: origin.y, w: cropRect.w * viewport.zoom, h: cropRect.h * viewport.zoom };
+          drawCropGrid(context, box, turning ? 'turning' : interaction.drag ? 'dragging' : 'rest');
+          drawCropFrame(context, box, interaction.drag?.kind ?? null);
+          const held = interaction.horizon?.current ?? (interaction.drag || interaction.turn ? interaction.current : null);
+          const avoid = claimHandles({ zones: cropHandleZones(box), drag: held && toScreen(held) });
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             drawHorizonLine(context, start, end);
-            drawHudPill(rotationAngleText(interaction.horizon.angle), end);
+            avoid.push(drawHudPill(rotationAngleText(interaction.horizon.proposed ?? interaction.angle ?? 0), end, cropHandleZones(box)));
           }
+          if (interaction.turn) avoid.push(drawHudPill(rotationAngleText(interaction.angle ?? 0), toScreen(interaction.current), cropHandleZones(box)));
+          drawFrameSize(cropFrameCorners(box), cropRect, avoid);
         }
       } else if (interaction?.type === 'transform') {
         const corners = interaction.corners ?? null;
@@ -5227,20 +5229,23 @@ export function CanvasView() {
           size: { w: interaction.rect.w, h: interaction.rect.h },
         });
         drawTransformQuad(quad, interaction);
-        const measured = corners ? transformMeasurement(corners) : null;
-        drawRectMeasurement(measured?.rect ?? interaction.rect, measured?.size, quad);
+        const shown = cornersOnScreen(quad);
+        const zones = transformHandleZones(shown);
+        const pointer = toScreen(interaction.current);
+        const avoid = claimHandles({ zones, drag: pointer });
 
         if (interaction.mode === 'rotate') {
-          drawHudPill(rotationAngleText(interaction.rotation), toScreen(interaction.current));
+          avoid.push(drawHudPill(rotationAngleText(interaction.rotation), pointer, zones));
         }
+        drawFrameSize(shown, corners ? transformMeasurement(corners) : interaction.rect, avoid);
       } else if (activeTool === 'transform' && document) {
         const layer = activeRasterLayer(document);
 
         if (layer) {
           const quad = transformCorners(layer);
           drawTransformQuad(quad);
-          const measured = layer.quad ? transformMeasurement(quad) : null;
-          drawRectMeasurement(measured?.rect ?? layerRect(layer), measured?.size, quad);
+          const shown = cornersOnScreen(quad);
+          drawFrameSize(shown, layer.quad ? transformMeasurement(quad) : layer.size, claimHandles({ zones: transformHandleZones(shown), drag: null }));
         }
       }
 
@@ -5272,6 +5277,8 @@ export function CanvasView() {
           if (dragged) drawHudPill(anchorPositionText(dragged.point), toScreen(dragged.point));
         }
       }
+
+      if (!handleClaim) handleChromeYield.sync(overlay, null, frameNow);
 
       drawPickedColorHud();
 
@@ -5449,7 +5456,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -8599,7 +8606,7 @@ export function CanvasView() {
       // `reject` is what the teardown effect calls, so unmount terminates the worker.
       const busyEntry = {
         firstFrame: null as number | null,
-        label,
+        label: entry.label,
         reject: () => {
           readbackAbort.abort();
           workerHost.cancel('The filter was cancelled because the editor view closed.');
@@ -8610,18 +8617,19 @@ export function CanvasView() {
         timer: null as number | null,
       };
       deferHeavyWorkRef.current.add(busyEntry);
-      setBusyLabel(label);
+      // The filter's name alone: its settings belong to the History row, not to a wait or to Cancel's name.
+      setBusyLabel(entry.label);
       setCancellableBusyWork({
         cancel: () => {
           readbackAbort.abort();
           workerHost.cancel('The filter was cancelled.');
         },
-        label,
+        label: entry.label,
         owner: busyEntry,
       });
 
       try {
-        await deferHeavyWork(label, async () => {
+        await deferHeavyWork(entry.label, async () => {
           // This is deliberately the first work after the two-frame yield. Do
           // not move a GPU readback, CPU process, or resource allocation above
           // this exact identity/revision fence.
@@ -11346,6 +11354,9 @@ export function CanvasView() {
         onConstrainChange={(constrain) => {
           useCropSession.setState({ constrain });
           if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, constrain } : current);
+        }}
+        onTurning={(turning) => {
+          setInteraction(current => current?.type === 'crop' && (current.turning ?? false) !== turning ? { ...current, turning } : current);
         }}
         onDrawHorizon={() => {
           if (cropPreviewEntry.current()) setInteraction(current => current?.type === 'crop' ? { ...current, drawHorizon: !current.drawHorizon } : current);

@@ -1,6 +1,8 @@
 import { forwardRef, useId, useImperativeHandle, useRef, useState, type MutableRefObject } from 'react';
 
 import type { RectShape } from '@/model/Selection';
+import { useEditorStore } from '@/state/editorStore';
+import { lockedCropRatioName, useCropSession } from '@/tools/cropSession';
 import { Checkbox, Slider, Tooltip } from '@/ui/primitives';
 import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { clampNoticeText } from '@/ui/primitives/clampNotice';
@@ -27,6 +29,8 @@ interface CropActionStripProps {
   drawing?: boolean;
   onAngleChange?: (angle: number) => void;
   onConstrainChange?: (constrain: boolean) => void;
+  /** The straighten slider was picked up or let go. */
+  onTurning?: (turning: boolean) => void;
   onDrawHorizon?: () => void;
   onAuto?: () => Promise<boolean | null>;
   /**
@@ -48,7 +52,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   onRectChange,
   onApply,
   onCancel,
-  angle = 0, constrain = true, drawing = false, onAngleChange, onConstrainChange, onDrawHorizon, onAuto, idle = false,
+  angle = 0, constrain = true, drawing = false, onAngleChange, onConstrainChange, onTurning, onDrawHorizon, onAuto, idle = false,
 }, forwardedCompletionRef) {
   const stripRef = useRef<HTMLDivElement>(null);
   const geometryScrollRef = useRef<HTMLDivElement>(null);
@@ -126,6 +130,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   /** The id of the line that says why, while this field holds a refused number. */
   const reasonFor = (field: string) => (refusal !== '' && refusedField === field ? statusId : undefined);
 
+  const lockedRatio = lockedCropRatioName(useCropSession(), useEditorStore(state => state.toolOptions.cropAspectRatio));
   const angleText = rotationAngleText(angle);
   const straightened = angleText !== rotationAngleText(0);
   const resetAngle = () => {
@@ -137,7 +142,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   const status = idle ? cropActionStripCopy.idle : finishFields ? cropActionStripCopy.finishFields
     : refusal ? refusal : clampNote ? clampNote
       : drawing ? cropActionStripCopy.drawing : analysing ? cropActionStripCopy.analysing
-        : autoMessage || cropActionStripCopy.liveHint;
+        : autoMessage || (lockedRatio ? cropActionStripCopy.locked(lockedRatio) + ' · ' : '') + cropActionStripCopy.liveHint;
 
   return (
     <div
@@ -271,7 +276,13 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
       {onAngleChange ? <div className={'flex min-w-0 flex-[1_1_420px] flex-wrap items-center gap-2 text-[11px]' + (idle ? ' opacity-50' : '')} {...(idle ? INERT : null)}>
         <div className="flex min-w-40 flex-1 items-center gap-2">
           <span>{cropActionStripCopy.straighten}</span>
-          <div className="min-w-12 flex-1">
+          <div
+            className="min-w-12 flex-1"
+            onLostPointerCapture={() => onTurning?.(false)}
+            onPointerCancelCapture={() => onTurning?.(false)}
+            onPointerDownCapture={() => { clearAutoMessage(); onTurning?.(true); }}
+            onPointerUpCapture={() => onTurning?.(false)}
+          >
             <Slider label={cropActionStripCopy.straighten} max={45} min={-45} onChange={value => { clearAutoMessage(); onAngleChange(value * Math.PI / 180); }} onThumbDoubleClick={resetAngle} origin={0} step={0.1} value={angle * 180 / Math.PI} valueText={angleText} />
           </div>
           <Tooltip content={straightened ? cropActionStripCopy.resetAngle : cropActionStripCopy.resetAngleIdle} side="top">

@@ -2096,7 +2096,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     });
   };
   const reviewExport = (request: BatchExportReviewRequest, guard?: ReviewedExportGuard) => {
-    if (!actions || documentWorkRef.current || request.documents.length === 0) return false;
+    if (!actions || documentWorkRef.current || (request.documents.length === 0 && !request.scopeOptions)) return false;
     const namingUniverse = guard?.namingUniverse ?? exportableProjectDocuments;
     const tabs = useDocumentTabsStore.getState();
     const editor = useEditorStore.getState();
@@ -2252,7 +2252,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const beginSelectedExportReview = () => reviewSelectedExport(captureSelectedDocuments());
   /** `changed` comes from the delivery receipt bar: those photos lead the scope menu and are chosen. */
   const beginProjectExportReview = (changed?: readonly LibraryDocumentRef[]) => {
-    if (!actions || documentWorkRef.current || exportableProjectDocuments.length === 0) return;
+    // With nothing exportable the dialog still opens and says so: a band button that did nothing gave no reason.
+    if (!actions || documentWorkRef.current) return;
     const changedIds = changed ? new Set(changed.map(ref => ref.id)) : null;
     // Re-read against the live list so a photo removed since the bar rendered is not exported.
     const changedExportable = changedIds ? exportableProjectDocuments.filter(ref => changedIds.has(ref.id)) : [];
@@ -3730,6 +3731,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         scrollPaddingTop: 'var(--project-sticky-h, 0px)',
         scrollPaddingBottom: selectionBarVisible ? 'var(--project-floating-inset, 0px)' : undefined,
       }}
+      data-activity-clearance={selectionBarVisible ? undefined : 'true'}
       data-project-detail={project.id}
       data-project-scroll-pending={grid.scrollPending ? 'true' : undefined}
       data-project-ingest-drop="true"
