@@ -71,7 +71,7 @@ describe('the kept line names the change this Keep made', () => {
   });
 
   it('less of a change that was kept is named as less, with the value it leaves', async () => {
-    let view = await draftOf([{ ...contrast, contrastPermille: 180 } as typeof contrast], 'More contrast, +18 %', 10);
+    let view = await draftOf([{ ...contrast, contrastPermille: 180 }], 'More contrast, +18 %', 10);
     const onKeep = keepFor(() => view);
     let messages: readonly AskMessage[] = [{ id: 'm1', role: 'user', text: 'more contrast', requestOrdinal: 1, reply: 'More contrast, +18 %', replyDrafted: true, unkept: true }];
     const props = (keptUndo: AskExperienceProps['keptUndo'] = null): AskExperienceProps => ({ view, draft: { text: '', context: null }, onDraftChange: vi.fn(),
@@ -83,7 +83,7 @@ describe('the kept line names the change this Keep made', () => {
     view = committed(view);
     messages = [{ ...messages[0]!, unkept: false }, { id: 'm2', role: 'user', text: 'a bit less contrast', requestOrdinal: 2, reply: 'A bit less contrast', replyDrafted: true, unkept: true }];
     rendered.rerender(<AskExperience {...props(keptUndo)} />);
-    view = await draftOf([{ ...contrast, contrastPermille: 90 } as typeof contrast], 'A bit less contrast', 20);
+    view = await draftOf([{ ...contrast, contrastPermille: 90 }], 'A bit less contrast', 20);
     rendered.rerender(<AskExperience {...props(keptUndo)} />);
     view = committed(view);
     rendered.rerender(<AskExperience {...props(keptUndo)} />);
