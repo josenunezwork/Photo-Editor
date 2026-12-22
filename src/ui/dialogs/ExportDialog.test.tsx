@@ -787,7 +787,7 @@ describe('ExportDialog', () => {
     expect(saveLastExportPreset({ ...rememberedJpeg, size: { kind: 'scale', value: 8 } })).toBe(true);
     try {
       const { onSubmit } = renderExportDialog({ documentWidth: 2_000, documentHeight: 1_341, expandOptions: false });
-      expect(exportTargetValidationError(2_000, 1_341, 8)).toContain('RGBA memory');
+      expect(exportTargetValidationError(2_000, 1_341, 8)).toContain('too large for this device');
       const width = Number(sizeField(EXPORT_WORKSPACE_COPY.width).value), height = Number(sizeField(EXPORT_WORKSPACE_COPY.height).value);
       expect(width).toBeGreaterThan(14_000);
       expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(width, height));

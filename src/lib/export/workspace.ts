@@ -1,5 +1,4 @@
 import { checkedRgba8BufferByteLength } from '@/lib/dimensions';
-import { errorMessage } from '@/lib/platform/errors';
 import { exportExtension, type ExportFormat } from '@/lib/export/encode';
 import { exportFileNamePreview, type ExportBackground } from '@/lib/export/summary';
 import { sanitizeFileName } from '@/lib/project/projectFileKinds';
@@ -160,11 +159,16 @@ export function exportTargetValidationError(
   try {
     // The photo is read at its own size first, so one too large to read cannot be exported smaller either.
     checkedRgba8BufferByteLength(sourceWidth!, sourceHeight!, 'Photo');
+  } catch {
+    return 'This photo is too large to export on this device.';
+  }
+
+  try {
     checkedRgba8BufferByteLength(dimensions.width, dimensions.height, 'Export target');
     if (squareSize !== undefined) checkedRgba8BufferByteLength(squareSize, squareSize, 'Export target');
     return null;
-  } catch (error) {
-    return errorMessage(error, 'The export target is too large.');
+  } catch {
+    return 'This export size is too large for this device. Choose a smaller size.';
   }
 }
 

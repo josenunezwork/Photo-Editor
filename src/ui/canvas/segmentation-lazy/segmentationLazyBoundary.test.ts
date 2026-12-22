@@ -29,7 +29,7 @@ describe('local segmentation first-use source boundary', () => {
     const capture = canvas.indexOf('captureSource={captureLocalSegmentationSource}');
     expect(failure).toBeGreaterThan(-1);
     expect(capture).toBeGreaterThan(failure);
-    expect(canvas).toContain('No image pixels were read or changed.');
+    expect(canvas).toContain('Your photo was not read or changed.');
     expect(canvas).toContain('Try Again');
   });
 });

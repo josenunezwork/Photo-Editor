@@ -230,7 +230,7 @@ const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
   sourceGeneration: null,
   error: null,
   fallbackReason: null,
-  measurementNote: 'Waiting for the compositor preview.',
+  measurementNote: 'Waiting for the preview.',
   scope: null,
   source: 'source',
   sourceHeight: null,
@@ -990,8 +990,8 @@ export function ExportDialog({
             clearShownPreview();
             setPreview({
               ...INITIAL_EXPORT_PREVIEW_STATE,
-              error: 'The compositor preview hook is still starting. Try again in a moment.',
-              measurementNote: 'Encoded size is unavailable until the compositor is ready.',
+              error: EXPORT_DELIVERY_COPY.unavailable,
+              measurementNote: 'The file size shows here once the preview is ready.',
               status: 'error',
             });
           }

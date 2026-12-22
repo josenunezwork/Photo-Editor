@@ -4,6 +4,7 @@ import { FILL_HOLE, FILL_IGNORED, FILL_KNOWN } from '@/lib/fill/textureFill';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import type { RectShape, Selection } from '@/model/Selection';
 import type { ToastTone } from '@/ui/canvas/CanvasActionsContext';
+import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 
 import { selectionSourceRect, selectionValue } from './coverage';
 import type { SelectionFillKind } from './selectionFillWorkerProtocol';
@@ -87,7 +88,7 @@ export function prepareSelectionFill(
   const rx = Math.max(0, x0 - margin), ry = Math.max(0, y0 - margin);
   const region = { x: rx, y: ry, w: Math.min(width, x1 + 1 + margin) - rx, h: Math.min(height, y1 + 1 + margin) - ry };
   const original = regionPixels(source, region, width, height);
-  if (!original) return { skip: { message: 'Could not read the active layer.', tone: 'error' } };
+  if (!original) return { skip: { message: PIXEL_EDIT_FAILURE_COPY.unreadable, tone: 'error' } };
   // Every selected pixel lies in `changed`, inside the region just read.
   let opaque = 0;
   for (let y = 0; y < changed.h; y += 1) for (let x = 0; x < changed.w; x += 1) {

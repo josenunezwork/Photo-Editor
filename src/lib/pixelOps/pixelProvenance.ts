@@ -468,7 +468,7 @@ export function inspectPixelProvenance(
   if (!Number.isFinite(x) || !Number.isFinite(y) || x < 0 || y < 0 || x >= document.width || y >= document.height) {
     return { status: 'outside-document', message: 'Choose a pixel inside the document canvas.' };
   }
-  if (!compositor.isRendererAvailable()) return { status: 'renderer-unavailable', message: 'The renderer is unavailable, so this pixel cannot be inspected.' };
+  if (!compositor.isRendererAvailable()) return { status: 'renderer-unavailable', message: 'The photo display is unavailable right now, so this pixel can’t be inspected. Try again in a moment.' };
   // NaN fails every comparison, so without the fallback `evaluated >= NaN` never stops.
   const safeCap = Number.isNaN(stageCap)
     ? PIXEL_PROVENANCE_STAGE_CAP
@@ -564,10 +564,10 @@ export function inspectPixelProvenance(
           }
         : null,
     };
-  } catch (error) {
+  } catch {
     return {
       status: 'error',
-      message: error instanceof Error ? `Pixel inspection could not complete: ${error.message}` : 'Pixel inspection could not complete.',
+      message: 'This pixel could not be inspected. Your photo is unchanged. Try another point.',
     };
   }
 }

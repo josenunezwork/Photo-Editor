@@ -1,3 +1,4 @@
+import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import type { SelectionEditCoverage } from './coverage';
 import type { WholeLayerFilterCoverage } from './wholeLayerFilterSelection';
 import { PHOTO_NOISE_METHOD } from './wholeLayerFilterWorkerProtocol';
@@ -352,10 +353,10 @@ function sliceRowBand(
 }
 
 const FAILURE_REASONS: Readonly<Record<string, string>> = Object.freeze({
-  'unknown-operation': 'Could not apply the whole-layer operation.',
-  'bad-request': 'Could not apply the whole-layer operation.',
-  'kernel-threw': 'Could not apply the whole-layer operation.',
-  'bad-output': 'Could not verify the whole-layer operation output.',
+  'unknown-operation': PIXEL_EDIT_FAILURE_COPY.failed,
+  'bad-request': PIXEL_EDIT_FAILURE_COPY.failed,
+  'kernel-threw': PIXEL_EDIT_FAILURE_COPY.failed,
+  'bad-output': PIXEL_EDIT_FAILURE_COPY.failed,
 });
 
 function identityMatches(
@@ -522,7 +523,7 @@ export class WholeLayerFilterWorkerHost {
     }
     const activeCoverage: SelectionEditCoverage | null = !coverage || coverage === 'whole' ? null : coverage;
     if (activeCoverage !== null && !isValidCoverageForSize(activeCoverage, request.width, request.height)) {
-      return Promise.resolve({ kind: 'failed', reason: 'Could not apply the whole-layer operation.' });
+      return Promise.resolve({ kind: 'failed', reason: PIXEL_EDIT_FAILURE_COPY.failed });
     }
     const refusal = this.#checkAdmission(request.identity, signal);
     if (refusal) return Promise.resolve(refusal);
@@ -623,13 +624,13 @@ export class WholeLayerFilterWorkerHost {
     signal?: AbortSignal,
   ): WholeLayerFilterWorkerOutcome | null {
     if (this.#pending) {
-      return { kind: 'failed', reason: 'Another whole-layer operation is already running.' };
+      return { kind: 'failed', reason: PIXEL_EDIT_FAILURE_COPY.busy };
     }
     if (identity.generation !== this.#generation) {
-      return { kind: 'cancelled', reason: 'The whole-layer operation was cancelled.' };
+      return { kind: 'cancelled', reason: PIXEL_EDIT_FAILURE_COPY.cancelled };
     }
     if (signal?.aborted) {
-      return { kind: 'cancelled', reason: 'The whole-layer operation was cancelled.' };
+      return { kind: 'cancelled', reason: PIXEL_EDIT_FAILURE_COPY.cancelled };
     }
     return null;
   }
@@ -731,7 +732,7 @@ export class WholeLayerFilterWorkerHost {
     if (!workers || workers.length === 0) {
       return Promise.resolve({
         kind: 'failed',
-        reason: 'This browser could not start the background filter worker.',
+        reason: PIXEL_EDIT_FAILURE_COPY.couldNotStart,
       });
     }
     const worker = workers[0]!;
@@ -752,8 +753,8 @@ export class WholeLayerFilterWorkerHost {
     signal?: AbortSignal,
   ): void {
     const onMessage = (event: MessageEvent): void => { this.#onMessage(event); };
-    const onError = (): void => { this.#failPending('Could not apply the whole-layer operation.'); };
-    const onAbort = (): void => { this.cancel('The whole-layer operation was cancelled.'); };
+    const onError = (): void => { this.#failPending(PIXEL_EDIT_FAILURE_COPY.failed); };
+    const onAbort = (): void => { this.cancel(PIXEL_EDIT_FAILURE_COPY.cancelled); };
 
     const pending: PendingSingleJob = {
       kind: 'single',
@@ -779,7 +780,7 @@ export class WholeLayerFilterWorkerHost {
     try {
       worker.postMessage(payload, transfer);
     } catch {
-      this.#failPending('Could not apply the whole-layer operation.');
+      this.#failPending(PIXEL_EDIT_FAILURE_COPY.failed);
     }
   }
 
@@ -816,7 +817,7 @@ export class WholeLayerFilterWorkerHost {
     if (!initialWorkers || initialWorkers.length === 0) {
       return Promise.resolve({
         kind: 'failed',
-        reason: 'This browser could not start the background filter worker.',
+        reason: PIXEL_EDIT_FAILURE_COPY.couldNotStart,
       });
     }
     if (!needsMeasureNoise && initialNeeded >= 2 && initialWorkers.length < 2) {
@@ -843,8 +844,8 @@ export class WholeLayerFilterWorkerHost {
     return new Promise<WholeLayerFilterWorkerOutcome>((resolve) => {
       const attachedWorkers = new Set<Worker>();
       const onMessage = (event: MessageEvent): void => { this.#onMessage(event); };
-      const onError = (): void => { this.#failPending('Could not apply the whole-layer operation.'); };
-      const onAbort = (): void => { this.cancel('The whole-layer operation was cancelled.'); };
+      const onError = (): void => { this.#failPending(PIXEL_EDIT_FAILURE_COPY.failed); };
+      const onAbort = (): void => { this.cancel(PIXEL_EDIT_FAILURE_COPY.cancelled); };
 
       const attachWorkers = (list: readonly Worker[]): void => {
         for (const worker of list) {
@@ -972,7 +973,7 @@ export class WholeLayerFilterWorkerHost {
             item.worker.postMessage(item.message, item.transfer);
           }
         } catch {
-          this.#failPending('Could not apply the whole-layer operation.');
+          this.#failPending(PIXEL_EDIT_FAILURE_COPY.failed);
         }
       };
 
@@ -1073,7 +1074,7 @@ export class WholeLayerFilterWorkerHost {
             item.worker.postMessage(item.message, item.transfer);
           }
         } catch {
-          this.#failPending('Could not apply the whole-layer operation.');
+          this.#failPending(PIXEL_EDIT_FAILURE_COPY.failed);
         }
       };
 
@@ -1110,7 +1111,7 @@ export class WholeLayerFilterWorkerHost {
           const needed = desiredBandWorkerCount();
           const pool = this.#ensureWorkers(needed);
           if (!pool || pool.length === 0) {
-            this.#failPending('This browser could not start the background filter worker.');
+            this.#failPending(PIXEL_EDIT_FAILURE_COPY.couldNotStart);
             return;
           }
           if (needed >= 2 && pool.length < 2) {
@@ -1153,7 +1154,7 @@ export class WholeLayerFilterWorkerHost {
         try {
           initialWorkers[0]!.postMessage(measureMsg, [buffer]);
         } catch {
-          this.#failPending('Could not apply the whole-layer operation.');
+          this.#failPending(PIXEL_EDIT_FAILURE_COPY.failed);
         }
         return;
       }
@@ -1279,7 +1280,7 @@ export class WholeLayerFilterWorkerHost {
     if (response.kind === 'failed') {
       pending.settle({
         kind: 'failed',
-        reason: FAILURE_REASONS[response.reason] ?? 'Could not apply the whole-layer operation.',
+        reason: FAILURE_REASONS[response.reason] ?? PIXEL_EDIT_FAILURE_COPY.failed,
       });
       return;
     }
@@ -1288,7 +1289,7 @@ export class WholeLayerFilterWorkerHost {
     if (response.width !== pending.width
       || response.height !== pending.height
       || response.pixels.byteLength !== expectedBytes) {
-      pending.settle({ kind: 'failed', reason: 'Could not verify the whole-layer operation output.' });
+      pending.settle({ kind: 'failed', reason: PIXEL_EDIT_FAILURE_COPY.failed });
       return;
     }
 
@@ -1303,14 +1304,14 @@ export class WholeLayerFilterWorkerHost {
   #onBandMessage(pending: PendingBandJob, response: WholeLayerFilterWorkerResponse): void {
     if (response.kind === 'failed') {
       // Terminate sibling workers that may still be burning CPU on the remaining bands.
-      this.#failPending(FAILURE_REASONS[response.reason] ?? 'Could not apply the whole-layer operation.');
+      this.#failPending(FAILURE_REASONS[response.reason] ?? PIXEL_EDIT_FAILURE_COPY.failed);
       return;
     }
     if (pending.awaitingNoise !== null) {
       if (response.kind !== 'noise-ok') return;
       const expectedBytes = pending.width * pending.height * 4;
       if (response.pixels.byteLength !== expectedBytes) {
-        this.#failPending('Could not verify the whole-layer operation output.');
+        this.#failPending(PIXEL_EDIT_FAILURE_COPY.failed);
         return;
       }
       const resume = pending.awaitingNoise;
@@ -1330,7 +1331,7 @@ export class WholeLayerFilterWorkerHost {
     if (response.width !== stage.expectedWidth
       || response.height !== slot.dstRowCount
       || response.pixels.byteLength !== expectedBytes) {
-      this.#failPending('Could not verify the whole-layer operation output.');
+      this.#failPending(PIXEL_EDIT_FAILURE_COPY.failed);
       return;
     }
 

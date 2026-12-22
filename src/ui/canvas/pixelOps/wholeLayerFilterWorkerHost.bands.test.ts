@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it, vi } from 'vitest';
 
+import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import { encodeNoiseProfile, measurePhotoNoise } from '@/lib/photoNoise';
 import { mergeInsideSelection } from './wholeLayerFilterMerge';
 import { PHOTO_NOISE_FILTER, WHOLE_LAYER_FILTERS } from './wholeLayerFilterRegistry';
@@ -591,19 +592,19 @@ describe('WholeLayerFilterWorkerHost row-band pool routing & lifecycle', () => {
       {
         name: 'worker error event',
         trigger: (workers) => { workers[2]!.raise(); },
-        expectedReason: 'Could not apply the whole-layer operation.',
+        expectedReason: PIXEL_EDIT_FAILURE_COPY.failed,
       },
       {
         name: 'closed kernel-threw reply',
         trigger: (workers, id) => { workers[1]!.deliver({ kind: 'failed', identity: id, reason: 'kernel-threw' }); },
-        expectedReason: 'Could not apply the whole-layer operation.',
+        expectedReason: PIXEL_EDIT_FAILURE_COPY.failed,
       },
       {
         name: 'bad band byteLength',
         trigger: (workers, id) => {
           workers[3]!.deliver({ kind: 'band-ok', identity: id, stage: 0, bandIndex: 3, width: 40, height: 10, pixels: new ArrayBuffer(4) });
         },
-        expectedReason: 'Could not verify the whole-layer operation output.',
+        expectedReason: PIXEL_EDIT_FAILURE_COPY.failed,
       },
     ];
 
@@ -708,7 +709,7 @@ describe('WholeLayerFilterWorkerHost row-band pool routing & lifecycle', () => {
         await expect(p).resolves.toEqual({ kind: 'cancelled', reason: 'Cancelled during final upsample.' });
       } else {
         pool[1]!.deliver({ kind: 'failed', identity: id, reason: 'kernel-threw' });
-        await expect(p).resolves.toEqual({ kind: 'failed', reason: 'Could not apply the whole-layer operation.' });
+        await expect(p).resolves.toEqual({ kind: 'failed', reason: PIXEL_EDIT_FAILURE_COPY.failed });
       }
 
       expect(host.generation).not.toBe(genBefore);
