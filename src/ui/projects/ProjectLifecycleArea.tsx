@@ -7,6 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { Archive, FolderKanban, Trash2, X } from 'lucide-react';
 import { ConfirmDialog, Tooltip } from '@/ui/primitives';
 import type { DialogFact } from '@/ui/primitives/dialogParts';
+import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
@@ -105,14 +106,13 @@ function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; pro
   </div>;
 }
 
-/** The current view reads as selected: the app's selected-surface fill, primary ink and a semibold label; unselected hover changes ink only so only the current view is filled. */
-export const LIFECYCLE_SEGMENT_CLASS = 'focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-[6px] px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary aria-[current=page]:bg-elevated aria-[current=page]:text-primary aria-[current=page]:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)] [@media(pointer:coarse)]:h-9';
+const LIFECYCLE_SEGMENT_CLASS = 'focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-[6px] px-3 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9';
 
 /** The scope switch: one segmented control, the current view marked with `aria-current`. */
 export function ProjectLifecycleNavigation({ view, onChange }: { view: ProjectLifecycleView; onChange: (view: ProjectLifecycleView) => void }) {
-  return <nav aria-label={COPY.views} className="inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5" data-project-scope>
+  return <nav aria-label={COPY.views} className={`${SEGMENT_TRACK_CLASS} inline-flex shrink-0 items-center`} data-project-scope>
     {(['active', 'archived', 'deleted'] as const).map(value => <button aria-current={value === view ? 'page' : undefined}
-      className={LIFECYCLE_SEGMENT_CLASS} key={value}
+      className={`${LIFECYCLE_SEGMENT_CLASS} ${segmentStateClass(value === view)}`} key={value}
       onClick={() => onChange(value)} type="button">{COPY[value]}</button>)}
   </nav>;
 }

@@ -5,6 +5,7 @@ import { RadiusGlyph } from '@/ui/panels/properties/custom/RadiusGlyph';
 import type { EffectGesture } from '@/ui/panels/properties/useEffectDraftGesture';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
 import type { RefinementKind, RefinementViewMode } from '@/lib/selection/refinementMask';
 import { SelectionRefinementPreview } from './SelectionRefinementPreview';
 import { EdgeRefinementArea } from './EdgeRefinementArea';
@@ -20,7 +21,7 @@ export interface SelectionRefinementPanelProps {
 }
 
 const SEGMENT_BUTTON =
-  'focus-ring inline-flex min-h-7 items-center justify-center rounded-[6px] border border-transparent px-1.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:bg-elevated aria-pressed:font-semibold aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)] [@media(pointer:coarse)]:min-h-11';
+  'focus-ring inline-flex min-h-7 items-center justify-center rounded-[6px] border border-transparent px-1.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11';
 const PRIMARY_ARIA_DISABLED =
   'aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 const QUIET_ARIA_DISABLED =
@@ -67,10 +68,10 @@ export function SelectionRefinementPanel({ workflow, view }: SelectionRefinement
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-3 pt-1">
         <div className="space-y-1.5">
           <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.operation}</div>
-          <div className="grid grid-cols-3 gap-0.5 rounded-floating bg-control-fill p-0.5" role="group" aria-label={COPY.operation}>
+          <div className={`${SEGMENT_TRACK_CLASS} grid grid-cols-3`} role="group" aria-label={COPY.operation}>
             {(Object.keys(COPY.operations) as RefinementKind[]).map((kind) => (
               <button key={kind} type="button" aria-pressed={kind === view.kind}
-                className={SEGMENT_BUTTON}
+                className={`${SEGMENT_BUTTON} ${segmentStateClass(kind === view.kind)}`}
                 onClick={() => workflow.change(view.token, kind)}>{COPY.operations[kind]}</button>
             ))}
           </div>
