@@ -133,7 +133,7 @@ describe('RecentFilesDialog dialogParts redesign', () => {
     renderDialog([]);
     const dialog = screen.getByRole('dialog', { name: 'Open Recent' });
     expect(dialog.textContent).toContain('No recent files yet');
-    expect(dialog.textContent).toContain('Open an image or project and it will appear here.');
+    expect(dialog.textContent).toContain('Photos and projects you open, save or export appear here.');
     expect(dialog.innerHTML).not.toContain('border-dashed');
     expect(dialog.innerHTML).not.toContain('bg-input');
   });

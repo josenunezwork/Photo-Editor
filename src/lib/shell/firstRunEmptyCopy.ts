@@ -11,7 +11,7 @@ export const FIRST_RUN_EMPTY_COPY = Object.freeze({
   layersPhotoBody: 'Layers let you edit parts of a photo separately.',
   layersEmptyBody: 'Add a layer to paint on, or a group to organize your layers.',
   historyPurpose: 'Your edits appear here so you can go back.',
-  historyFirstEdit: 'No edits yet. Make a change and it will appear here; Undo brings you back.',
+  historyFirstEdit: 'No edits yet. Each change you make appears here; Undo steps back.',
   historyAsk: 'Ask for a Change',
   selectionHint: 'Press M and drag over the photo to select the area you want to edit',
 });

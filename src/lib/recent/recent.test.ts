@@ -267,7 +267,7 @@ describe('recentFilesEmptyState', () => {
   it('offers opening a file when there are no recent entries', () => {
     expect(recentFilesEmptyState({ hasEntries: false, query: '' })).toEqual({
       actionLabel: null,
-      body: 'Open an image or project and it will appear here.',
+      body: 'Photos and projects you open, save or export appear here.',
       kind: 'open-file',
       title: 'No recent files yet',
     });
