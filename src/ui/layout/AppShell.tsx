@@ -80,6 +80,7 @@ import {
   clampAgentWorkspaceSharedWidth,
   agentWorkspaceUsesSheet,
   useAgentWorkspaceStore,
+  hubKeepLetsThrough,
 } from '@/lib/shell/agentWorkspaceLayout';
 import { openAskOnEngineLinkArrival } from '@/lib/shell/askEntryRouting';
 import { useHubAskRetirement } from '@/lib/shell/useHubAskRetirement';
@@ -594,6 +595,9 @@ export function AppShell() {
   const agentWorkspaceRetained = useAgentWorkspaceStore((state) => state.retained);
   const agentHubAskProjectId = useAgentWorkspaceStore((state) => state.hubAskProjectId);
   const agentHubAskTransientLease = useAgentWorkspaceStore((state) => state.hubAskTransientLeaseCount > 0);
+  // Ask is saving photos behind the project page: the page stays lit and in reach (it refuses its own writes meanwhile).
+  const projectPageOpen = useLibraryStore((state) => state.hubSection === 'projects' && state.hubProjectId !== null);
+  const keepBehindPage = useAgentWorkspaceStore((state) => state.hubKeepCount > 0) && hubOpen && projectPageOpen;
   const hubProjectMatch = useLibraryStore((state) =>
     state.hubSection === 'projects' && state.hubProjectId !== null && state.hubProjectId === agentHubAskProjectId);
   const pendingPhotoId = useAgentWorkspaceStore((state) => state.pendingPhotoId);
@@ -807,6 +811,7 @@ export function AppShell() {
   const [pendingNarrowAutomationCommand, setPendingNarrowAutomationCommand] =
     useState<PendingNarrowAutomationFocus | null>(null);
   const appChromeRef = useRef<HTMLDivElement | null>(null);
+  const menuSeatRef = useRef<HTMLDivElement | null>(null);
   useLostFocusReturn(appChromeRef);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const [noticeSeat, setNoticeSeat] = useState<HTMLDivElement | null>(null);
@@ -1153,14 +1158,17 @@ export function AppShell() {
     }
 
     if (
-      automationDocumentIsolationActive || creativeStudioOpen ||
-      chrome.dataset.documentTabsBusy === 'true'
+      creativeStudioOpen || !keepBehindPage &&
+      (automationDocumentIsolationActive || chrome.dataset.documentTabsBusy === 'true')
     ) {
       chrome.setAttribute('inert', '');
     } else {
       chrome.removeAttribute('inert');
     }
-  }, [automationDocumentIsolationActive, creativeStudioOpen]);
+    // The menus act on the open photo, which during such a Keep is the one being saved.
+    if (keepBehindPage) menuSeatRef.current?.setAttribute('inert', '');
+    else menuSeatRef.current?.removeAttribute('inert');
+  }, [automationDocumentIsolationActive, creativeStudioOpen, keepBehindPage]);
 
   useEffect(() => {
     const stage = canvasStageRef.current;
@@ -1347,7 +1355,7 @@ export function AppShell() {
                 ) : null}
               </div>
               {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. In the hub it is the one persistent global header, so it renders even when zen is also set. */}
-              <div className={zenMode && !hubOpen ? 'hidden' : 'contents'}>
+              <div className={zenMode && !hubOpen ? 'hidden' : 'contents'} ref={menuSeatRef}>
                 <LazySurfaceBoundary catches="defects" name="Menu Bar" presentation="seat-below" whileBroken={<KeysWithoutMenuBar />}>
                   <MenuBar />
                 </LazySurfaceBoundary>
@@ -1541,6 +1549,7 @@ export function AppShell() {
                 automationDocumentIsolationActive &&
                 !automationIsolationQuarantine
               }
+              behindPage={keepBehindPage}
             />
             <AutomationRecoveryGuard
               quarantine={automationIsolationQuarantine}
@@ -1739,14 +1748,14 @@ function recoverySurfaceStyleFromWindow(): CSSProperties {
   return recoveryDialogSurfaceStyle(width, height, rootZoom);
 }
 
-function AutomationIsolationGuard({ active }: { active: boolean }) {
+function AutomationIsolationGuard({ active, behindPage }: { active: boolean; behindPage: boolean }) {
   useEffect(() => {
     if (!active) {
       return;
     }
 
     const blockInteractiveShortcut = (event: globalThis.KeyboardEvent) => {
-      if (!shouldBlockAutomationIsolationKey(event)) {
+      if (!shouldBlockAutomationIsolationKey(event) || hubKeepLetsThrough(event)) {
         return;
       }
 
@@ -1759,7 +1768,8 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
       window.removeEventListener('keydown', blockInteractiveShortcut, true);
   }, [active]);
 
-  if (!active) {
+  // The drafts bar shows a Keep's progress; a dimmed window per photo would strobe over it.
+  if (!active || behindPage) {
     return null;
   }
 

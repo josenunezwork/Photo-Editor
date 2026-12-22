@@ -41,7 +41,7 @@ import type { CropOperationValueV1 } from '@/lib/automation/agent/creativePartne
 import { readComparativeSteeringV1, readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import {
   creativeAssignmentClauseBudgetOverflowV1, creativeAssignmentFieldChangesV1, creativeAssignmentStrengthChangesV1, creativeAssignmentFollowUpV1, creativeAssignmentContextualFollowUpV1, creativeAssignmentGraphsLookAlikeV1,
-  creativeAssignmentSubmittedClauseIdsV1, creativeAssignmentUndoWordsV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, scaleCreativeAssignmentChangeV1,
+  creativeAssignmentSubmittedClauseIdsV1, creativeAssignmentUndoWordsV1, interpretCreativeAssignmentLocallyV1, isCreativeAssignmentExplorationRequestV1, isCreativeAssignmentInspectionQuestionV1, namesCreativeAssignmentChangeToUndoV1, scaleCreativeAssignmentChangeV1,
   type CreativeAssignmentConversationV1, type CreativeAssignmentEarlierKeepV1, type CreativeAssignmentFieldChangeV1,
 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import {
@@ -302,7 +302,13 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
   /** Where the newest change of look in the draft is, or -1. A later crop or straighten leaves that look, and its strength, in place. */
   const lookStepIndex = (): number => {
     for (let index = steps.length - 1; index >= keptDepth; index--) {
-      if (creativeAssignmentStrengthChangesV1(steps[index]!.before, steps[index]!.reference).length > 0) return index;
+      const step = steps[index]!, moved = creativeAssignmentStrengthChangesV1(step.before, step.reference);
+      if (moved.length === 0) continue;
+      // A change taken back by name is no look: at a lower strength it would put part of that change back. The same
+      // words can ask for an edit ("remove the grain" of a noisy photo), so every value must be back where the draft began.
+      const slot = (change: CreativeAssignmentFieldChangeV1) => JSON.stringify([change.scope, change.kind, change.field]);
+      const left = new Set(creativeAssignmentFieldChangesV1(steps[keptDepth]!.before, step.reference).map(slot));
+      return namesCreativeAssignmentChangeToUndoV1(step.text) && moved.every(change => !left.has(slot(change))) ? -1 : index;
     }
     return -1;
   };
@@ -2059,6 +2065,16 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
         return true;
       }
       return startCropReposition(crop);
+    }, previewLocalWords(text: string): CreativeAssignmentGraphV1 | null {
+      const { source, brief, currentDraft, scope } = state.view, graph = state.graph;
+      if (state.disposed || state.publicationAttempt || interruption.hasPending() || !state.contextCurrent || !source || !graph || !brief || !currentDraft
+        || (options.getOrigin?.(text, graph) ?? 'local') !== 'local') return null;
+      const attempt = parseCreativeAssignmentAttemptV1({ sessionId: state.view.sessionId, assignmentId: state.view.assignmentId, intentRevision: state.intentRevision + 1,
+        workEpoch: state.workEpoch + 1, attemptId: 'attempt-preview', source, parentBranchId: currentDraft.branchId, origin: 'local' });
+      if (!attempt) return null;
+      const read = interpretCreativeAssignmentLocallyV1({ attempt, brief: { ...brief, intentRevision: attempt.intentRevision }, graph, currentDraft, scope,
+        subjectBackgroundCapability: options.getSubjectBackgroundCapability?.(), text, conversation: conversation() });
+      return read.code === 'interpreted' ? read.graph : null;
     }, refersToKeep(text: string): boolean {
       return !state.disposed && keptIsNewest && unkeptStep() === null && !interruption.hasPending() && !state.publicationAttempt
         && creativeAssignmentUndoWordsV1(text, conversation());

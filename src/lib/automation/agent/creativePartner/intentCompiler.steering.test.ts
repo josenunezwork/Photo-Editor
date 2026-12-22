@@ -59,7 +59,7 @@ function conversation(photoStatistics: ReturnType<typeof analysePhotoStatistics>
     });
     return view();
   };
-  return { say, view, operations: () => view().currentDraft?.graph.operations ?? [] };
+  return { say, view, preview: (text: string) => coordinator.host.previewLocalWords!(text), operations: () => view().currentDraft?.graph.operations ?? [] };
 }
 
 
@@ -209,5 +209,54 @@ describe('undoing one named change, or all of them', () => {
     const ask = conversation();
     for (const text of ['brighten it', 'make it warmer', 'add grain', 'undo both']) await ask.say(text);
     expect(kinds(ask)).toEqual(['exposure', 'film-grain', 'temperature']);
+  });
+});
+
+describe('reading words without running them', () => {
+  it.each([
+    [['brighten it', 'make it warmer'], 'undo that'],
+    [['brighten it and make it warmer'], 'undo that'],
+    [['brighten it and lift the shadows'], 'undo the shadows'],
+  ])('%j, then "%s": the reading is what sending leaves, and changes nothing', async (first, words) => {
+    const ask = conversation(TEXTURED);
+    for (const text of first) await ask.say(text);
+    const before = ask.view();
+    const read = ask.preview(words);
+    expect(ask.view()).toBe(before);
+    await ask.say(words);
+    expect(read?.operations).toEqual(ask.operations());
+  });
+
+  it('reads nothing without an open draft', () => {
+    expect(conversation().preview('undo that')).toBeNull();
+  });
+
+  it('offers no strength for a change taken back by name, and offers it again once that is undone', async () => {
+    const ask = conversation(TEXTURED);
+    await ask.say('brighten it and lift the shadows');
+    expect(ask.view().strength).not.toBeNull();
+    await ask.say('undo the shadows');
+    expect(ask.view().strength).toBeNull();
+    await ask.say('undo that');
+    expect(ask.view().strength).not.toBeNull();
+  });
+
+  it.each([[[]], [['make it warmer']]])('after %j, "remove the grain" asks for less noise and keeps its strength', async first => {
+    const ask = conversation(TEXTURED);
+    for (const text of first) await ask.say(text);
+    await ask.say('remove the grain');
+    expect(ask.operations().map(operation => operation.kind)).toContain('denoise');
+    expect(ask.view().strength).not.toBeNull();
+  });
+
+  it('leaves a draft usable after a change is taken back by name', async () => {
+    const ask = conversation(TEXTURED);
+    await ask.say('brighten it and lift the shadows');
+    const { keep } = ask.view().actions, { presentation } = ask.view();
+    await ask.say('undo the shadows');
+    expect(ask.view()).toMatchObject({ presentation, actions: { keep } });
+    await ask.say('warmer');
+    expect(ask.view().strength).not.toBeNull();
+    expect(ask.operations().map(operation => operation.kind)).toContain('temperature');
   });
 });

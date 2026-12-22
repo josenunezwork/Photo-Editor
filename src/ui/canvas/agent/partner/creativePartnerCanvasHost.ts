@@ -2847,6 +2847,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         ...(curCrop.outputSquarePixels === undefined ? {} : { outputSquarePixels: curCrop.outputSquarePixels }) };
       return controller.host.repositionCrop?.(nextCrop) ?? false;
     },
+    previewLocalWords: text => disposed || recovering || publishing ? null : controller.host.previewLocalWords?.(text) ?? null,
     refersToKeep: text => !disposed && (controller.host.refersToKeep?.(text) ?? false),
     peekRestorableKeep: () => {
       const held = disposed ? null : controller.host.peekRestorableKeep?.() ?? null;

@@ -555,7 +555,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   actionsRef.current = actions;
   const projectScopeId = useEffectiveAskProjectScopeId();
   const hubAskTransientLeaseCount = useAgentWorkspaceStore(state => state.hubAskTransientLeaseCount);
-  const hubOpen = useEditorStore(state => (state.automationDocumentIsolationActive ? false : state.hubOpen || hubAskTransientLeaseCount > 0));
+  const hubOpen = useEditorStore(state => (hubAskTransientLeaseCount > 0 || !state.automationDocumentIsolationActive && state.hubOpen));
   const currentDocumentName = useEditorStore(state => projectScopeId ? null : state.document?.name ?? null);
   const currentDocumentId = useEditorStore(state => projectScopeId ? null : state.document?.id ?? null);
   const preparationEnabled = !projectScopeId && (!automatic || currentDocumentId !== null && interactedPhoto === currentDocumentId);
@@ -1361,6 +1361,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       onMoreMoodsOpenChange,
       onRepositionCrop,
       peekSquareCropChoice: session.peekSquareCropChoice,
+      previewLocalWords: session.previewLocalWords,
     } : undefined),
     [audition, auditioning, captureBefore, endAudition, session, measuredEnhance, starterThumbnails, starterFit, onMoreMoodsOpenChange, onRepositionCrop],
   );

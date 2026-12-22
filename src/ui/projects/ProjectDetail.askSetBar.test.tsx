@@ -1,11 +1,18 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
 import { publishAskSetGrid, type AskSetGridPublication } from '@/ui/automation/agentRun/creative/partner/askSetGridResults';
 import type { AskSetTileView } from '@/ui/automation/agentRun/creative/partner/useAskSetController';
+import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
-import { installProjectDetailHarness, project, renderDetail, versionedDocument } from './ProjectDetail.interactions.harness';
+import { useLibraryStore } from '@/state/libraryStore';
+import { openProjectMethodsFlow, requestProjectMethods } from './projectMethodsRequest';
+import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
+import { PROJECT_BUSY_REFUSAL, PROJECT_CHANGE_STILL_FINISHING } from './refusedProjectControlCopy';
+import { chooseProjectOption, installProjectDetailHarness, project, renderDetail, versionedDocument } from './ProjectDetail.interactions.harness';
 
 // Project Ask's drafts on the project grid: the one bar across the top, and the suggested look folded under it.
 const mocks = vi.hoisted(() => ({ mounts: 0 }));
@@ -166,5 +173,83 @@ describe('Project page: Ask drafts on the grid', () => {
     expect(calls).toEqual(['discard']);
     await waitFor(() => expect(folded()).toBeNull());
     expect(stub()!.closest('[hidden]')).toBeNull();
+  });
+
+  it('while its photos are being kept: Stop is on the bar, nothing on the page opens or edits a photo, and tiles hold their places', async () => {
+    const open = vi.fn(async () => ({ id: 'tab' }));
+    renderDetail(threePhotos(), { canAddDocumentTab: true, showToast: vi.fn(), openLibrarySnapshotInTab: open } as unknown as CanvasActions);
+    await waitFor(() => expect(stub()).not.toBeNull());
+    const { publication, calls } = drafts([1, 2, 3]);
+    act(() => publishAskSetGrid(publication));
+    await waitFor(() => expect(keepButton()).not.toBeNull());
+    const order = () => [...document.querySelectorAll<HTMLElement>('[data-project-photo-target]')].map(node => node.dataset.projectPhotoTarget);
+    const before = order();
+    let end = () => undefined as void;
+    act(() => {
+      end = beginHubKeep();
+      publishAskSetGrid({ ...publication, keepingAll: true, keepProgress: { done: 1, total: 3 },
+        tiles: publication.tiles.map((entry, at) => at === 1 ? { ...entry, status: 'kept', checked: false } as AskSetTileView : entry) });
+    });
+    expect(order()).toEqual(before);
+    expect(document.querySelector('[data-ask-set-grid-bar]')!.textContent).toContain('Keeping 1 of 3');
+    const photo = document.querySelector<HTMLElement>('[data-project-photo-target]')!;
+    fireEvent.doubleClick(photo);
+    fireEvent.keyDown(photo, { key: 'Enter' });
+    expect(open).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(calls).toEqual(['stop']);
+    act(() => { end(); publishAskSetGrid(publication); });
+    expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull();
+    fireEvent.doubleClick(document.querySelector<HTMLElement>('[data-project-photo-target]')!);
+    await waitFor(() => expect(open).toHaveBeenCalledTimes(1));
+  });
+
+  it('while its photos are being kept, starting a run, a recipe or Looks, and deleting the project, wait with the reason', async () => {
+    const user = userEvent.setup(), showToast = vi.fn();
+    const shown = threePhotos();
+    const remove = vi.fn(async () => undefined);
+    useLibraryStore.setState({ projects: [shown], deleteProject: remove, projectAutomationProjectId: null });
+    renderDetail(shown, { canAddDocumentTab: true, showToast } as unknown as CanvasActions);
+    await waitFor(() => expect(stub()).not.toBeNull());
+    // Open before the Keep starts, answered while it runs.
+    await chooseProjectOption(user, PROJECT_LIFECYCLE_COPY.deleteProject);
+    const dialog = await screen.findByRole('alertdialog', { name: PROJECT_LIFECYCLE_COPY.deleteTitle });
+    const confirm = within(dialog).getByRole('button', { name: PROJECT_LIFECYCLE_COPY.deleteConfirm });
+    let end = () => undefined as void;
+    act(() => { end = beginHubKeep(); });
+    await user.click(confirm);
+    await within(dialog).findByText(PROJECT_CHANGE_STILL_FINISHING);
+    expect(remove).not.toHaveBeenCalled();
+    await user.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+
+    for (const attribute of ['data-project-automation-open', 'data-project-run-automation']) {
+      await user.click(screen.getByRole('button', { name: 'Project options' }));
+      const item = await waitFor(() => { const found = document.querySelector<HTMLElement>(`[${attribute}]`); expect(found).not.toBeNull(); return found!; });
+      expect(item.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(item);
+      await user.keyboard('{Escape}');
+    }
+    expect(useLibraryStore.getState().projectAutomationProjectId).toBeNull();
+    await chooseProjectOption(user, PROJECT_LIFECYCLE_COPY.deleteProject);
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    act(() => requestProjectMethods(shown.id));
+    expect(openProjectMethodsFlow(shown.id)).toBeNull();
+    expect(showToast.mock.calls.filter(call => call[0] === PROJECT_BUSY_REFUSAL).length).toBeGreaterThanOrEqual(2);
+    expect(stub()!.closest('[inert]')).not.toBeNull();
+    act(() => end());
+    expect(stub()!.closest('[inert]')).toBeNull();
+  });
+
+  it('Undo on the page after a Keep points at the way to undo it, and undoes nothing itself', async () => {
+    renderDetail(threePhotos());
+    await waitFor(() => expect(stub()).not.toBeNull());
+    const { publication, calls } = drafts([]);
+    act(() => publishAskSetGrid({ ...publication, tiles: publication.tiles.map(entry => ({ ...entry, status: 'kept', canUndo: true }) as AskSetTileView) }));
+    const bar = () => document.querySelector('[data-ask-set-grid-bar]')?.textContent ?? '';
+    await waitFor(() => expect(bar()).toContain('kept'));
+    expect(bar()).not.toContain('Name which photo number to undo');
+    fireEvent.keyDown(document.querySelector('[data-project-photo-target]')!, { key: 'z', ctrlKey: true });
+    await waitFor(() => expect(bar()).toContain('Name which photo number to undo (#1–#3), for example “undo #3”.'));
+    expect(calls).toEqual([]);
   });
 });
