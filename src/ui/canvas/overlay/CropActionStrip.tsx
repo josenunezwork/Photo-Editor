@@ -2,6 +2,7 @@ import { forwardRef, useImperativeHandle, useRef, useState, type MutableRefObjec
 
 import type { RectShape } from '@/model/Selection';
 import { Checkbox, Slider, Tooltip } from '@/ui/primitives';
+import { BUTTON_GHOST, BUTTON_PRIMARY } from '@/ui/primitives/buttonStyles';
 import { clampNoticeText } from '@/ui/primitives/clampNotice';
 import { CropGeometryInput } from '@/ui/canvas/geometry/rectTransform';
 import { cropActionStripCopy } from './cropActionStripCopy';
@@ -225,24 +226,24 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          <Tooltip content={cropActionStripCopy.applyHint} side="top">
-            <button
-              aria-label={cropActionStripCopy.apply}
-              className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
-              onClick={() => applyPreview(true)}
-              type="button"
-            >
-              {cropActionStripCopy.applyText}
-            </button>
-          </Tooltip>
           <Tooltip content={cropActionStripCopy.cancelHint} side="top">
             <button
               aria-label={cropActionStripCopy.cancel}
-              className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11"
+              className={BUTTON_GHOST}
               onClick={cancelPreview}
               type="button"
             >
               {cropActionStripCopy.cancelText}
+            </button>
+          </Tooltip>
+          <Tooltip content={cropActionStripCopy.applyHint} side="top">
+            <button
+              aria-label={cropActionStripCopy.apply}
+              className={BUTTON_PRIMARY}
+              onClick={() => applyPreview(true)}
+              type="button"
+            >
+              {cropActionStripCopy.applyText}
             </button>
           </Tooltip>
         </div>
