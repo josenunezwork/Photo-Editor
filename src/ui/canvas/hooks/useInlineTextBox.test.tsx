@@ -3,9 +3,9 @@ import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditorStore } from '@/state/editorStore';
+import { InlineTextInput } from '@/ui/canvas/overlay/InlineTextInput';
 import { applyTextDraftMutation, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 
-import { InlineTextInput } from '../overlay/InlineTextInput';
 import type { InlineTextEditState } from './interactionTypes';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus } from './useInlineTextBox';
 

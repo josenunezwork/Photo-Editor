@@ -5,9 +5,8 @@ import { resolveTextEditingLayout, type TextEditingLayout } from '@/lib/text/tex
 import { applyTextCanvasFont, renderTextToPixels } from '@/lib/text/text';
 import type { TextDraftLayout } from '@/lib/text/textDraft';
 import { currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
+import type { InlineTextPress } from '@/ui/canvas/hooks/interactionTypes';
 import { inlineTextBoxCopy } from '@/ui/canvas/textEditCopy';
-
-import type { InlineTextPress } from '../hooks/interactionTypes';
 
 import { InlineTextBoxControls } from './InlineTextBoxControls';
 import { inlineTextCaretCasing, inlineTextFrameCasing } from './inlineTextInk';
@@ -291,9 +290,8 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     if (node.selectionStart !== 0 || node.selectionEnd !== node.value.length) return;
     const hit = caretStopAt(press);
     if (!hit) return;
-    const { offset, affinity } = hit.stop;
-    node.setSelectionRange(offset, offset);
-    setSelection({ anchor: offset, focus: offset, anchorAffinity: affinity, focusAffinity: affinity, preferredX: null });
+    node.setSelectionRange(hit.stop.offset, hit.stop.offset);
+    readSelection();
     // Its second press, if one follows, lands on this surface and still counts as a double-click.
     lastClickRef.current = { time: press.timeStamp, x: press.clientX, y: press.clientY, pointerType: press.pointerType, count: 1 };
   });

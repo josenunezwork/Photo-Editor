@@ -6861,7 +6861,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         event.preventDefault();
         return;
       }
-      closedUnchangedText = settlement.status === 'unchanged';
+      closedUnchangedText = settlement.kind === 'settled' && settlement.status === 'unchanged';
     }
 
     if (event.button === 2) {
