@@ -11,12 +11,22 @@ export interface ProjectMenuOpener {
   readonly menuTriggerRef: RefObject<HTMLButtonElement>;
 }
 
+/** Menu picks made before their lazily loaded popover mounted. */
+const waiting = new WeakSet<ProjectMenuOpener['openRef']>();
+
+/** Opens the popover, or remembers the pick so the popover opens as soon as it has loaded. */
+export function openFromProjectMenu(openRef: ProjectMenuOpener['openRef']): void {
+  if (openRef.current) openRef.current();
+  else waiting.add(openRef);
+}
+
 export function useProjectMenuOpener(opener: ProjectMenuOpener | undefined, setOpen: (open: boolean) => void) {
   const fromMenu = useRef(false);
   const openRef = opener?.openRef;
   useEffect(() => {
     if (!openRef) return;
     openRef.current = () => { fromMenu.current = true; setOpen(true); };
+    if (waiting.delete(openRef)) openRef.current();
     return () => { openRef.current = null; };
   }, [openRef, setOpen]);
   return {
