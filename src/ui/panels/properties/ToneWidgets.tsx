@@ -357,7 +357,7 @@ export function LevelsWidget({ createGesture, histogram, levels, nodeId, onSet }
   };
 
   return <div className="space-y-2 rounded-floating bg-panel-raised p-2" data-tone-primary="levels">
-    <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+    <div className="grid grid-cols-[72px_minmax(0,1fr)] items-center gap-2">
       <span className="text-[11px] text-muted">{LEVELS_INLINE_COPY.channel}</span>
       <Select label="Levels channel" onChange={next => setChannel(next as LevelsChannel)}
         options={TONE_CHANNELS.map(entry => ({ value: entry, label: CHANNEL_LABELS[entry] }))} value={channel} />
@@ -620,7 +620,7 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         {editing.feedback || CURVE_EDIT_COPY.help}
       </div>
       {selectedPoint ? (
-        <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-end gap-2">
           <label className="space-y-1 text-[11px] text-muted">
             <span>{CURVE_EDIT_COPY.input}</span>
             <input
