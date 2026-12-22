@@ -459,6 +459,18 @@ describe('Project Detail import ownership', () => {
 
 
 describe('Project Detail notes recovery', () => {
+  it('shows the first line of closed Notes and Instructions, and hides it once each is open', () => {
+    renderDetail({ ...project('project-1', []), notes: 'Reshoot the blue one\nthen export', brief: { objective: 'White background', keep: [], avoid: [], successChecks: [], updatedAt: 1 } });
+    const notes = document.querySelector('[data-project-notes-toggle]')!;
+    expect(notes.textContent).toBe('Notes');
+    fireEvent.click(notes);
+    expect(notes.textContent).toBe('NotesReshoot the blue one');
+    const instructions = document.querySelector('[data-project-brief-toggle]')!;
+    expect(instructions.textContent).toBe('Instructions for AskWhite background');
+    fireEvent.click(instructions);
+    expect(instructions.textContent).toBe('Instructions for Ask');
+  });
+
   it('retains a failed edit in the textarea and retries the same bounded draft', async () => {
     const save = vi.fn()
       .mockRejectedValueOnce(new Error('Notes write failed.'))

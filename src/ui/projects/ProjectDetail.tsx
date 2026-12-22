@@ -267,7 +267,9 @@ import {
   captureLine,
   photoQueryCullTooltip,
   documentSourceBadge,
+  firstTextLine,
   notesDefaultOpen,
+  projectBriefPreview,
   projectContainsOnlyPhotos,
   projectFooterSummary,
   shouldShowNotesCounter,
@@ -2646,6 +2648,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const evictionPlacement = projectStorageEvictionPlacement(storage, storagePersisted, isDesktopHost);
   const projectDetailsId = `project-footer-details-${project.id}`;
   const notesLength = notesDraft.length;
+  const notesPreview = firstTextLine(notesDraft);
   const BriefChevron = briefOpen ? ChevronDown : ChevronRight;
   const NotesChevron = notesOpen ? ChevronDown : ChevronRight;
   const filterActive = photoQuery.active;
@@ -4526,8 +4529,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>
             Instructions for Ask
           </span>
-          <span className="text-[11px] text-muted">
-            {project.brief ? PROJECT_DETAIL_COPY.instructionsStatus.set : project.decisions?.length ? PROJECT_DETAIL_COPY.instructionsStatus.decisionsOnly : PROJECT_DETAIL_COPY.instructionsStatus.none}
+          <span className="max-w-[60%] truncate text-[11px] text-muted" data-project-brief-preview="true">
+            {briefOpen ? null : project.brief ? projectBriefPreview(project.brief) ?? PROJECT_DETAIL_COPY.instructionsStatus.set : project.decisions?.length ? PROJECT_DETAIL_COPY.instructionsStatus.decisionsOnly : PROJECT_DETAIL_COPY.instructionsStatus.none}
           </span>
         </button>
         {briefOpen ? (
@@ -4561,8 +4564,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         >
           <NotesChevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
           <span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>Notes</span>
+          {!notesOpen && notesPreview ? (
+            <span className="max-w-[60%] truncate text-[11px] text-muted" data-project-notes-preview="true">{notesPreview}</span>
+          ) : null}
           {notesSession?.status === 'failed' ? (
-            <span className="rounded bg-danger-surface px-1.5 py-0.5 text-[11px] text-secondary">
+            <span className="shrink-0 rounded bg-danger-surface px-1.5 py-0.5 text-[11px] text-secondary">
               {PROJECT_DETAIL_COPY.notesHeaderFailed}
             </span>
           ) : null}

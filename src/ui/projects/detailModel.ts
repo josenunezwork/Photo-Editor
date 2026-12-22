@@ -12,7 +12,7 @@ import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import { formatProjectBytes } from '@/lib/library/projectStats';
 import type { BrowserStorageEstimate } from '@/lib/library/storageUsage';
-import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject, LibraryProjectBriefV1 } from '@/lib/library/types';
 
 import {
   documentCamera,
@@ -91,6 +91,16 @@ export function shouldShowSourceBadge(ref: LibraryDocumentRef): boolean {
  */
 export function notesDefaultOpen(notes: string | null | undefined): boolean {
   return typeof notes === 'string' && notes.trim().length > 0;
+}
+
+/** The first line with words in it: what a closed Notes row shows. Null when there is none. */
+export function firstTextLine(text: string): string | null {
+  return text.split(/\r\n?|\n/u).map(line => line.trim()).find(line => line.length > 0) ?? null;
+}
+
+/** What a closed Instructions for Ask row shows: the goal, or the first instruction when no goal is set. */
+export function projectBriefPreview(brief: Pick<LibraryProjectBriefV1, 'objective' | 'keep' | 'avoid' | 'successChecks'>): string | null {
+  return firstTextLine([brief.objective, ...brief.keep, ...brief.avoid, ...brief.successChecks].join('\n'));
 }
 
 /**
