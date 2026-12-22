@@ -171,8 +171,8 @@ export function drawPenAnchors(
   anchors.forEach((anchor, index) => {
     const screen = toScreen(anchor);
     const isClosingTarget = index === 0 && canClose;
-    context.fillStyle = isClosingTarget ? '#3b82f6' : '#1f1f22';
-    context.strokeStyle = '#5a98ff';
+    context.fillStyle = isClosingTarget ? ink : '#1f1f22';
+    context.strokeStyle = ink;
     drawAnchorSquare(context, screen, isClosingTarget);
   });
 }
@@ -247,8 +247,8 @@ export function drawVectorEditAnchors(
   for (const anchor of anchors) {
     const screen = toScreen(anchor.point);
     const isSelected = sameAnchorRef(anchor.ref, selected);
-    context.fillStyle = isSelected ? '#3b82f6' : '#1f1f22';
-    context.strokeStyle = isSelected ? '#93bbff' : '#5a98ff';
+    context.fillStyle = isSelected ? ink : '#1f1f22';
+    context.strokeStyle = isSelected ? '#ffffff' : ink;
     drawAnchorSquare(context, screen, isSelected);
   }
 }

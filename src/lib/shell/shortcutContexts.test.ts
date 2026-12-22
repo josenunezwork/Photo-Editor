@@ -108,7 +108,7 @@ describe('The editor sheet order', () => {
     expect(titles.slice(0, 4)).toEqual(['General', 'Edit', 'Tools', 'Brush and Color']);
     expect(titles.at(-1)).toBe('Project Hub');
     expect([...titles].sort()).toEqual(KEYBOARD_SHORTCUT_SECTIONS.map(section => section.title)
-      .filter(title => title !== 'Ask' && title !== 'Cull Mode').sort());
+      .filter(title => title !== 'Ask' && title !== 'Cull').sort());
   });
 
   it('prints a second key beside the first, and still finds the row by either chord', () => {

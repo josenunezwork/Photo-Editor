@@ -5125,12 +5125,12 @@ export function CanvasView() {
 
         if (nextSegment) {
           context.setLineDash([4, 4]);
-          context.strokeStyle = '#7aa8ff';
+          context.strokeStyle = canvasInk.ink;
           strokeDocumentPolylines(context, toScreen, flattenVectorPath(nextSegment));
           context.setLineDash([]);
         }
 
-        drawPenAnchors(context, toScreen, interaction.anchors, interaction.cursor);
+        drawPenAnchors(context, toScreen, interaction.anchors, interaction.cursor, canvasInk);
 
         const closeCue = interaction.drag ? null : penCloseCue(interaction.anchors, interaction.cursor, viewport.zoom);
         const firstAnchor = interaction.anchors[0];
@@ -5222,7 +5222,7 @@ export function CanvasView() {
           context.strokeStyle = inkAlpha(canvasInk.ink, 0.65);
           strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content));
           const editAnchors = vectorAnchorsInDocumentSpace(vectorLayer, content);
-          drawVectorEditAnchors(context, toScreen, editAnchors, selected);
+          drawVectorEditAnchors(context, toScreen, editAnchors, selected, canvasInk);
 
           const dragged = vectorEdit?.kind === 'anchor' && content !== vectorEdit.startContent
             ? editAnchors.find((anchor) => sameAnchorRef(anchor.ref, vectorEdit.ref))
