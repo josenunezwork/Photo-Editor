@@ -380,6 +380,22 @@ export function PanelDock({
     const editor = viewport?.querySelector<HTMLElement>('[data-inspector-primary="effects"] [data-effect-editor]');
     if (viewport && editor) revealEffectEditor(viewport, editor);
   }, [customProSplit, experienceMode, collapsedPanels.properties, activeLayerId, selectedEffectId, activeLayerEffectCount, defaultStackHeight]);
+  // An adjustment that goes away (Undo, Delete) leaves the panel scrolled to where its controls were, partway down
+  // whatever is left. Show what the person is on: the focused control, else the open adjustment, else the top.
+  const effectCountRef = useRef({ layerId: activeLayerId, count: activeLayerEffectCount });
+  useLayoutEffect(() => {
+    const previous = effectCountRef.current;
+    effectCountRef.current = { layerId: activeLayerId, count: activeLayerEffectCount };
+    if (previous.layerId !== activeLayerId || activeLayerEffectCount >= previous.count) return;
+    const viewport = document.querySelector<HTMLElement>(experienceMode === 'essentials'
+      ? '#editor-panel-dock [data-essential-panel-scroll="properties"]' : '#editor-panel-dock [data-pro-dock-scroll="inspector"]');
+    if (!viewport) return;
+    const focused = document.activeElement;
+    const editor = viewport.querySelector<HTMLElement>('[data-effect-editor]');
+    if (focused instanceof HTMLElement && focused !== viewport && viewport.contains(focused)) revealProPanelDockTarget(viewport, focused, 0);
+    else if (editor) revealEffectEditor(viewport, editor);
+    else viewport.scrollTop = 0;
+  }, [activeLayerId, activeLayerEffectCount, experienceMode]);
   const panelHeaderRefs = useRef<Partial<Record<PanelDockPanelId, HTMLButtonElement | null>>>({});
   // A panel opened anywhere but its own header (Window ▸ Panels, a shortcut) can land below the
   // visible bottom of its group, so the menu shows a check and nothing visibly changes. Scroll

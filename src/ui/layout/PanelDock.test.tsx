@@ -209,6 +209,18 @@ describe('Pro dock content reveal', () => {
     act(() => useEditorStore.getState().setDocument(null));
   });
 
+  it('returns the inspector to its top when Undo takes the last adjustment away', () => {
+    useEditorStore.getState().newDocument(40, 30, 'transparent');
+    act(() => useEditorStore.getState().addEffectToActiveLayer('vibrance'));
+    useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: { ...useEditorStore.getState().collapsedPanels, properties: false } });
+    render(<TooltipProvider><PanelDock /></TooltipProvider>);
+    const viewport = document.querySelector<HTMLElement>('[data-pro-dock-scroll="inspector"]')!;
+    viewport.scrollTop = 300;
+    act(() => useEditorStore.getState().undo());
+    expect(viewport.scrollTop).toBe(0);
+    act(() => useEditorStore.getState().setDocument(null));
+  });
+
   it('reveals a panel opened from an entirely collapsed group', () => {
     const reveal = vi.spyOn(dockReveal, 'revealProPanelDockTarget');
     useEditorStore.setState({ experienceMode: 'pro', collapsedPanels: {
