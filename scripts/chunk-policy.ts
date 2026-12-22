@@ -116,8 +116,7 @@ export const AUTOMATION_RUNTIME_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/recipe/status.ts',
   'src/lib/automation/recipe/taskPacks.ts',
   'src/lib/automation/recipe/tonePolicySchema.ts',
-  'src/lib/automation/recipe/toolCalls.ts',
-  'src/lib/automation/recipe/toolCatalog.ts',
+  'src/lib/automation/recipe/toolCallNames.ts',
   'src/lib/automation/recipe/validation.ts',
   'src/lib/library/creativeCompanionActions.ts',
   'src/lib/library/libraryVersionActions.ts',
@@ -583,8 +582,8 @@ export const AGENT_PROJECT_CONTRACT_SOURCE_PATHS = Object.freeze([
 /**
  * The Agent-owned subset of the frozen `agentRunReplay` artifact at RF1's
  * Node 24.20 baseline (`dist-854c5249`): 130 of its 132 sources. RF3 excludes
- * recipe/toolCatalog.ts and recipe/toolCalls.ts because their static value
- * importers also serve the empty Hub; they retain caller-owned placement.
+ * recipe/toolCatalog.ts and recipe/toolCalls.ts: provider turns read them, so
+ * they live in `agent-provider`.
  * Rollup split the Replay set from `agent-run`, then introduced a static
  * chunk cycle across that emitted interface. Every fetch of either chunk fetched
  * its peer, so locating this exact set in `agent-run` removes that artificial

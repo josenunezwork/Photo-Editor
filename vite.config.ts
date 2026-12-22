@@ -492,6 +492,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/agentBrowserProviderTurn.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/boundedJsonResponse.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/hostedAgentTurnLimits.ts' },
+  // The planner's tool schemas. Recipe validation, which starts with the app, reads only `toolCallNames.ts`.
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/recipe/toolCalls.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/recipe/toolCatalog.ts' },
   { chunk: 'agent-provider', match: 'exact', modes: ['agentic'], path: 'src/lib/automation/provider/geminiNodeTransport.ts' },
   { chunk: 'agent-provider', match: 'exact', modes: ['agentic'], path: 'src/lib/automation/provider/openaiNodeTransport.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },

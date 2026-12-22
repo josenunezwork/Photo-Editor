@@ -216,10 +216,10 @@ const ROOTS_NOT_ENUMERATED_FOR_THE_PRECACHE_BUILDER = [
   'design-substrate-lazy',
 ];
 
-// These two members of RF1's frozen 132-source artifact also have Hub-side
-// value importers. Keep the original source-map oracle while checking that
+// These two members of RF1's frozen 132-source artifact serve provider turns.
+// Keep the original source-map oracle while checking that
 // no first-use family pin claims them in any mode.
-const HUB_RECIPE_SOURCES = [
+const PLANNER_TOOL_SOURCES = [
   'src/lib/automation/recipe/toolCatalog.ts',
   'src/lib/automation/recipe/toolCalls.ts',
 ] as const;
@@ -540,16 +540,16 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(emittedChunkFileName('photoshop-vendor')).toBe('photoshop-vendor-lazy/[name]-[hash].js');
   });
 
-  it('co-locates the frozen Replay set minus the shared Hub contracts by artifact mode', () => {
+  it('co-locates the frozen Replay set minus the planner tool schemas by artifact mode', () => {
     // The retained projection excludes removed UI sources while pinning its exact membership.
     expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).toHaveLength(85);
     expect(new Set(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).size).toBe(85);
     const replaySourceMapDigest = createHash('sha256')
-      .update(`${[...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
+      .update(`${[...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS, ...PLANNER_TOOL_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
     expect(replaySourceMapDigest).toBe('867a7bf548da60a12de3c2b4e5d14b1bfee38ffca2b51225ec6043b47c7cdc32');
     const commonDigest = createHash('sha256')
-      .update(`${[...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS, ...HUB_RECIPE_SOURCES].sort().join('\n')}\n`)
+      .update(`${[...AGENT_RUN_REPLAY_COMMON_SOURCE_PATHS, ...PLANNER_TOOL_SOURCES].sort().join('\n')}\n`)
       .digest('hex');
     expect(commonDigest).toBe('0c06cebed41e609b30a5a923a7cbea4e0628e846840ddbe1a8d0d1145c662a56');
     const agenticDeltaDigest = createHash('sha256')
@@ -559,7 +559,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     const agenticDigest = createHash('sha256')
       .update(`${[
         ...AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS,
-        ...HUB_RECIPE_SOURCES,
+        ...PLANNER_TOOL_SOURCES,
         ...AGENT_RUN_REPLAY_AGENTIC_SOURCE_PATHS,
       ].sort().join('\n')}\n`)
       .digest('hex');
@@ -583,13 +583,17 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     }
   });
 
-  it('keeps the shared Hub recipe contracts installed in every artifact mode', () => {
-    for (const path of HUB_RECIPE_SOURCES) {
+  it('keeps planner tool schemas with the provider and out of the installed Hub in every artifact mode', () => {
+    for (const path of PLANNER_TOOL_SOURCES) {
       expect(AGENT_RUN_REPLAY_COLOCATION_SOURCE_PATHS).not.toContain(path);
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
-        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('AutomationRoot');
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('agent-provider');
       }
     }
+    // Recipe validation starts with the app and needs only the tool names.
+    const validation = readFileSync(resolve(import.meta.dirname, '../src/lib/automation/recipe/validation.ts'), 'utf8');
+    expect(validation).toContain("from './toolCallNames'");
+    expect(validation).not.toMatch(/from '[^']*\/(?:toolCalls|toolCatalog)'/u);
   });
 
   it('does not widen Replay co-location to adjacent Agent or Library paths', () => {
@@ -2112,6 +2116,8 @@ const PROJECT_AUTOMATION_SOURCES: readonly string[] = [
 ];
 
 const AGENT_PROVIDER_SOURCES: readonly string[] = [
+  'src/lib/automation/recipe/toolCalls.ts',
+  'src/lib/automation/recipe/toolCatalog.ts',
   'src/lib/automation/provider/responsesProtocol.ts',
   'src/lib/automation/provider/openaiSmoke.ts',
   'src/lib/automation/provider/openaiBrowser.ts',
