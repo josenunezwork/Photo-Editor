@@ -55,9 +55,9 @@ export function propertiesPanelEmptyState(hasDocument: boolean): PropertiesPanel
   };
 }
 
-/** With several layers selected the panel still edits one of them, so it says which. */
+/** With several layers selected only their position is edited together, so it says which one takes the rest. */
 export function inspectorSelectionNote(count: number, activeLayerName: string): string {
-  return countNoun(count, 'layer') + ' selected. Changes here apply to “' + activeLayerName + '”.';
+  return countNoun(count, 'layer') + ' selected. Position applies to all of them, other changes to “' + activeLayerName + '”.';
 }
 
 /** What limits where this layer shows, or null: the reason an edit here can seem to do nothing. */

@@ -340,8 +340,9 @@ Project Hub's under **Project Hub**.
 | Constrain move to axis | Shift+drag |
 | Nudge the layer, crop, selection or focused gradient handle | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
-| Apply a crop, transform, or path | Enter |
-| Cancel a crop, transform, path, or lasso | Esc |
+| Apply Free Transform | Release drag |
+| Apply a crop or path, or finish Free Transform | Enter |
+| Cancel a crop, path, lasso, or active transform drag | Esc |
 | Put the gradient handles away and keep the gradient | Enter / Esc |
 | Remove the last lasso point | Delete / Backspace |
 | Remove the focused gradient color stop | Delete / Backspace |

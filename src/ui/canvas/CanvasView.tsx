@@ -443,7 +443,7 @@ import { NotificationCenterHost } from './overlay/NotificationCenterHost';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { drawMoveOutlines, drawSnapLines } from './overlay/moveMarkPainters';
+import { drawMoveOutlines, drawSnapGaps, drawSnapLines } from './overlay/moveMarkPainters';
 import { moveOutlines } from './hooks/gestureGeometry';
 import { cropShadeFill, drawCropFrame, drawCropGrid, drawGradientLine, drawHorizonLine } from './overlay/geometryFramePainters';
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
@@ -455,9 +455,9 @@ import {
   quadCentroid,
   rectHasArea,
   shapeDragHasExtent,
-  transformCorners,
   transformEdgeMidpoints,
   transformRotateHandles,
+  transformSideHasMark,
   type LocalPoint,
   type TransformCorners,
 } from './geometry/rectTransform';
@@ -4556,6 +4556,7 @@ export function CanvasView() {
       strokeCased(context, canvasInk);
 
       transformEdgeMidpoints(quadCorners).map(toScreen).forEach((midpoint, index) => {
+        if (!transformSideHasMark(quadCorners, index, viewport.zoom)) return;
         drawHandle(context, 'side', midpoint, canvasInk, stateOf('edge', index), upright ? 0 : angle);
       });
       [a, b, c, d].forEach((corner, index) => {
@@ -5148,25 +5149,17 @@ export function CanvasView() {
           drawFrameSize(cropFrameCorners(box), cropRect, avoid);
         }
       } else if (interaction?.type === 'transform') {
-        const corners = interaction.corners ?? null;
-
-        // Live quad drags carry their corners; a legacy box-scale or rotate drag
-        // is described by its rect plus the scalar angle.
-        const quad = corners ?? transformCorners({
-          offset: { x: interaction.rect.x, y: interaction.rect.y },
-          rotation: interaction.rotation,
-          size: { w: interaction.rect.w, h: interaction.rect.h },
-        });
-        drawTransformQuad(quad, interaction);
-        const shown = cornersOnScreen(quad);
-        const zones = transformHandleZones(shown);
-        const pointer = toScreen(interaction.current);
-        const avoid = claimHandles({ zones, drag: pointer });
-
-        if (interaction.mode === 'rotate') {
-          avoid.push(drawAnglePill(interaction.rotation, pointer, zones));
+        const { corners, marks } = interaction;
+        drawTransformQuad(corners, interaction);
+        if (marks) {
+          drawSnapLines(context, toScreen, marks.lines, canvasInk);
+          drawSnapGaps(context, toScreen, marks.gaps, canvasInk);
         }
-        drawFrameSize(shown, corners ? transformMeasurement(corners) : interaction.rect, avoid);
+        const zones = transformHandleZones(cornersOnScreen(corners));
+        const pointer = toScreen(interaction.current);
+        claimHandles({ zones, drag: pointer });
+        // One readout, by the pointer: beside a large box it would be far from where the eyes are.
+        if (marks) drawHudPill(marks.text, pointer, [...zones, ...floatingSeats]);
       } else if (activeTool === 'transform' && document) {
         const set = layerSetTarget(document, document.activeLayerId, useEditorStore.getState().selectedLayerIds);
         const setFrame = set && layerSetFrame(set);
@@ -5230,6 +5223,7 @@ export function CanvasView() {
         if (marks) {
           drawMoveOutlines(context, toScreen, marks.outlines, canvasInk, { delta: marks.delta });
           drawSnapLines(context, toScreen, marks.lines, canvasInk);
+          drawSnapGaps(context, toScreen, marks.gaps, canvasInk);
           drawHudPill(marks.text, toScreen(marks.pointer));
         } else {
           const { selectedLayerIds } = useEditorStore.getState();

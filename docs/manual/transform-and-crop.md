@@ -107,7 +107,7 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
   travel is larger at that moment).
 - **Alt** during the drag bypasses all snapping.
 - **Arrow keys** nudge by 1 px; **Shift+Arrow** nudges by 10 px. These are committed as
-  **Nudge layer** / **Nudge group**. Arrow-key nudge only works while the Move tool is active, and it
+  **Nudge layer** / **Nudge group**. Arrow-key nudge works with Move and Free Transform, and it
   refuses on a locked layer or an adjustment layer.
 - **Right-click** on the photo offers Select Subject, Select All, Deselect, Copy, Paste and Ask About
   This Area…. When two or more visible raster layers are under the cursor, they follow under
@@ -119,6 +119,9 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
 and of the other visible layers within 6 screen pixels, and a line shows what it lines up with. A
 label by the pointer gives the distance moved, and says **Centered** in the middle of the canvas.
 Text and shapes line up by the words or the shape. Turning off **Snap to Guides** turns this off too.
+
+**Even spaces.** A layer also snaps halfway between the two layers beside it, or as far from one layer as
+that one is from the next. Matching bars mark the spaces that are equal.
 
 **Guide snapping.** When **View ▸ Guides ▸ Guides** (`Cmd/Ctrl+;`) is on and **View ▸ Guides ▸ Snap to
 Guides** is on, a raster layer's displayed edges and center snap to guides within 6 screen pixels.
@@ -148,9 +151,10 @@ or distort it, the canvas draws it plainly and averages it again when you let go
 With the tool active, the layer's four document-space corners are outlined, with:
 
 - **4 corner handles** (squares),
-- **4 edge-midpoint handles** (diamonds),
+- **4 edge-midpoint handles** (diamonds), left out on a side too short on screen to hold one; the whole side stretches either way,
 - **4 rotate handles** (circles) sitting just outside the corners,
-- a live **`W x H px`** measurement badge beside the box.
+- a live **`W × H px`** measurement badge beside the box. During a drag it moves beside the pointer and gives the
+  size with its percentage, the distance moved, or the angle.
 
 The tool options bar has a **Scale** / **Distort** switch. **Scale** is the default.
 
@@ -164,23 +168,33 @@ plain box, a rotated layer, and a perspective-warped layer all present the same 
 | Drag a **corner** handle with **Scale** on | Resizes the layer and keeps its proportions. The opposite corner stays put. | **Free transform** |
 | Drag a **corner** handle with **Distort** on, or with `Cmd/Ctrl` held | Moves that one corner. The layer warps in perspective. | **Perspective transform** |
 | Drag an **edge midpoint** | Stretches the layer in that direction. The opposite edge stays put. | **Free transform** |
-| Drag a **rotate** handle, or drag near a corner from outside the box | Rotates about the shape's center. | **Free transform** |
+| Drag a **rotate** handle, or drag anywhere **outside** the box | Rotates about the shape's center. | **Free transform** |
 | Drag **inside** the layer | Moves it. | **Free transform** |
-| Drag on the canvas **away from** a layer with no perspective | Rubber-bands the layer's box: the layer's top-left corner stays anchored and the pointer defines the opposite corner. | **Free transform** |
+| Drag an **edge** with **Distort** on, or with `Cmd/Ctrl` held | Slides that side and leans the layer (skew). | **Free transform** |
 
 **Modifiers:**
 
-- **Shift** while rotating snaps to 15° steps.
+- **Shift** while rotating stops the layer at every 15°, counted from upright.
+- **Alt** while rotating turns the layer about the opposite corner.
 - **Shift** while dragging a corner in **Scale** frees the proportions.
 - **Alt** while dragging a corner or edge resizes from the layer's center.
-- **Shift** during the plain box drag makes the box square. It does *not* preserve the layer's
-  original aspect ratio.
+- **Shift** while moving keeps to one axis. In **Distort** it keeps a corner to one axis, and a side to its own line.
+- **Arrow keys** nudge by 1 px and **Shift+Arrow** by 10 px. A run of nudges is one Undo step.
+
+**Lining up.** Moving, sizing an upright layer and dragging a corner in **Distort** snap to the canvas, the other
+visible layers and visible guides, with the same lines as the Move tool; moving snaps to even spaces too. Hold
+`Cmd/Ctrl` during a drag to let go of the lines, or **Alt** while moving. Pressing `Cmd/Ctrl` before the drag starts
+is Distort. **View ▸ Guides ▸ Snap to Guides** turns all of it off.
 
 **Committing and canceling:**
 
-- **Enter** commits the current transform.
+- **Enter** commits the current transform. With no drag running it goes back to the tool you had before.
 - **Esc** cancels and restores the exact pre-drag state.
 - Releasing the pointer also commits. A drag that ends where it started commits nothing.
+
+A drag starts after 3 screen pixels, so a click on a handle changes nothing. Text and shapes scaled in proportion are
+drawn again at their new size and stay sharp, from a corner or from the **W**, **H** and **Scale** fields. A shape with
+a mask, or one that would no longer fit its own layer, is stretched instead.
 
 Every one of these edits is non-destructive: the stored pixels are never resampled, and the preview
 you see while dragging is the real compositor output, not an approximation.
@@ -205,11 +219,12 @@ move, measured by the artwork and not by the empty layer around it.
 - One release is one Undo step, and **Esc** during a drag puts every layer back.
 - A frame you turned stays turned while you keep working on the same layers, so a side still stretches
   along its own direction and **Angle** shows the turn. Changing one of the layers makes it upright again.
-- **Distort** and the plain box drag away from the frame work on one layer only.
+- **Distort** works on one layer only.
 
 ### Perspective specifics
 
-Once a layer carries a perspective quad:
+Only a drag that leaves the layer's sides no longer square stores a perspective quad. Moving, turning and sizing keep a
+plain position, size and angle. Once a layer carries a quad:
 
 - The quad **supersedes** the layer's offset, display size, and rotation for rendering, hit testing,
   selection mapping, and paint targeting. The underlying offset/size/rotation values are still kept on
@@ -255,8 +270,8 @@ summary shows `x, y · w×h`. Expanded, it offers:
 
 - **X**, **Y**, **W**, **H**, **Angle** and **Scale** fields for the active layer. Drag a name to change
   its figure, or double-click it to reset; a name reads brighter while its figure is off the default.
-  A group shows **X**, **Y**, **W**, **H** and **Angle** for the frame around its layers, with buttons to
-  turn and flip it. An adjustment layer shows one sentence here instead.
+  A group, or several selected layers, shows **X**, **Y**, **W**, **H** and **Angle** for the frame around them, with
+  buttons to turn and flip them together. An adjustment layer shows one sentence here instead.
 - A **nudge step** toggle (`1` / `10`) with four arrow buttons.
 - Buttons to rotate 90° left or right, reset the transform, and flip horizontally or vertically.
 - **Relative to** — **Canvas** or **Selection**. It sets what **Fit**, **Fill**, **Crop**,

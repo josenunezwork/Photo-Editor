@@ -4,13 +4,13 @@
  * A transform starts by touch and, before UX7, ended only at a keyboard: Enter
  * commits, Escape cancels, and nothing in the options bar renders an action for
  * the transform tool. The touch strip in `CanvasView` cannot re-derive either
- * half — `commitTransform`, `commitQuadTransform`, `commitRotation` and
+ * half — `commitQuadTransform`, `commitSetTransform` and
  * `restoreDragStartDocument` are all private to this hook — so the fork and the
  * cancel restore live here and both routes call the same two functions.
  *
  * The real gesture needs pointer capture and a canvas, so this pins the wiring
  * on source the way its sibling `transformCommitPredecessor.test.ts` does. The
- * cancel guard is the load-bearing half: rotate and every quad drag preview
+ * cancel guard is the load-bearing half: every drag previews
  * live, so a cancel that skipped the restore would BAKE the transform the user
  * just abandoned.
  */
@@ -43,19 +43,10 @@ function cancelActiveTransform(): string {
 }
 
 describe('Free Transform commit fork', () => {
-  it('keeps all three commits behind one function, in the shipped order', () => {
+  it('keeps both commits behind one function', () => {
     const commit = commitActiveTransform();
-    const quad = commit.indexOf('commitQuadTransform(draft)');
-    const rotation = commit.indexOf('commitRotation(draft)');
-    const scale = commit.indexOf('commitTransform(draft.rect)');
-
-    // A quad drag is a quad drag whatever its mode, so `startCorners` is tested
-    // first; only then does `rotate` divert from the plain box commit.
-    expect(commit).toContain('if (draft.startCorners)');
-    expect(commit).toContain("draft.mode === 'rotate'");
-    expect(quad).toBeGreaterThan(-1);
-    expect(rotation).toBeGreaterThan(quad);
-    expect(scale).toBeGreaterThan(rotation);
+    expect(commit).toContain('if (draft.set) commitSetTransform(draft);');
+    expect(commit).toContain('else commitQuadTransform(draft);');
   });
 
   it('is the only route the Enter key takes, so the strip cannot diverge from it', () => {
@@ -67,23 +58,18 @@ describe('Free Transform commit fork', () => {
 
     expect(enter).toContain('commitActiveTransform(interaction);');
     expect(enter).not.toContain('commitQuadTransform');
-    expect(enter).not.toContain('commitRotation');
-    expect(enter).not.toContain('commitTransform');
+    expect(enter).not.toContain('commitSetTransform');
   });
 });
 
 describe('Free Transform cancel', () => {
-  it('replays the pre-drag document for every mode that previewed live', () => {
+  it('replays the pre-drag document before it lets go', () => {
     const cancel = cancelActiveTransform();
-    const guard = cancel.indexOf("if (draft.mode !== 'scale')");
     const restore = cancel.indexOf('restoreDragStartDocument(draft.before)');
     const clear = cancel.indexOf('setInteraction(null)');
 
-    // Rotate and quad drags preview live; a box scale never published one. A
-    // cancel that restored unconditionally would fight a gesture that owns no
-    // preview, and one that never restored would bake the abandoned drag.
-    expect(guard).toBeGreaterThan(-1);
-    expect(restore).toBeGreaterThan(guard);
+    // A cancel that never restored would bake the abandoned drag.
+    expect(restore).toBeGreaterThan(-1);
     expect(clear).toBeGreaterThan(restore);
   });
 

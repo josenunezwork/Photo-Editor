@@ -76,7 +76,7 @@ describe('layer notes', () => {
   it('names the one layer that changes when several are selected', () => {
     show([raster('Card'), raster('Shadow')]);
     act(() => useEditorStore.setState({ selectedLayerIds: ['Card', 'Shadow'] }));
-    expect(notes()).toBe('2 layers selected. Changes here apply to “Card”.');
+    expect(notes()).toBe('2 layers selected. Position applies to all of them, other changes to “Card”.');
   });
 });
 
