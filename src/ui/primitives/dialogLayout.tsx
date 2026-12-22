@@ -98,8 +98,8 @@ export const DIALOG_SCROLL_HINT_STYLE = {
   background: [
     'linear-gradient(var(--bg-elevated) 30%, transparent) center top / 100% 32px no-repeat local',
     'linear-gradient(transparent, var(--bg-elevated) 70%) center bottom / 100% 32px no-repeat local',
-    'radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.38), transparent) center top / 100% 14px no-repeat scroll',
-    'radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.38), transparent) center bottom / 100% 14px no-repeat scroll',
+    'radial-gradient(farthest-side at 50% 0, var(--scroll-edge), transparent) center top / 100% 14px no-repeat scroll',
+    'radial-gradient(farthest-side at 50% 100%, var(--scroll-edge), transparent) center bottom / 100% 14px no-repeat scroll',
   ].join(', '),
 } as const;
 

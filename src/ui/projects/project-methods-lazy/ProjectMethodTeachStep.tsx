@@ -231,7 +231,7 @@ function ExampleThumbnail({
       {kind !== 'verdict' && example.positive && example.box ? (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute border-2 border-[#ff7a50] bg-[#ff7a50]/25"
+          className="pointer-events-none absolute border-2 border-ask-action bg-[color-mix(in_srgb,var(--ask-action)_25%,transparent)]"
           style={{
             left: `${(example.box.x / Math.max(1, example.width)) * 100}%`,
             top: `${(example.box.y / Math.max(1, example.height)) * 100}%`,

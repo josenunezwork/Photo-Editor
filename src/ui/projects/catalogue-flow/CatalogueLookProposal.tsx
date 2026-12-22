@@ -111,7 +111,7 @@ function WorkingAfter({ photo, title, active }: {
     role="img">
     <LibraryThumbnailImage alt="" className="absolute inset-0 m-auto h-full w-full object-contain opacity-40" fallback={null}
       value={photo?.thumbnail} wrapperClassName="absolute inset-0" />
-    {active ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-[45%] bg-gradient-to-r from-transparent via-white/20 to-transparent"
+    {active ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-[45%] bg-gradient-to-r from-transparent via-white/20 [:root[data-theme=light]_&]:via-black/10 to-transparent"
       ref={band} style={{ left: '-45%' }} /> : null}
   </div>;
 }

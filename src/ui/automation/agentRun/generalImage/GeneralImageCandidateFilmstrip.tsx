@@ -97,13 +97,13 @@ function DraftingSlot() {
   const frame = useRef<SVGSVGElement>(null);
   useSvgLoopsPauseWhenHidden(frame, !reduced);
   const sheen = `drafting-sheen-${useId().replace(/:/g, '')}`;
-  return <span aria-hidden="true" data-general-image-drafting-slot={reduced ? 'still' : 'shimmer'} className="relative block h-10 w-12 overflow-hidden rounded border-2 border-border bg-panel-raised [--sheen:0.12] [[data-theme=light]_&]:[--sheen:0.55]">
+  return <span aria-hidden="true" data-general-image-drafting-slot={reduced ? 'still' : 'shimmer'} className="relative block h-10 w-12 overflow-hidden rounded border-2 border-border bg-panel-raised text-white [--sheen:0.12] [[data-theme=light]_&]:text-black [[data-theme=light]_&]:[--sheen:0.08]">
     <svg ref={frame} viewBox="0 0 44 36" className="absolute inset-0 h-full w-full" preserveAspectRatio="none">
       <defs>
         <linearGradient id={sheen} gradientTransform="rotate(20)">
-          <stop offset="0" stopColor="#fff" style={{ stopOpacity: 0 }} />
-          <stop offset="0.5" stopColor="#fff" style={{ stopOpacity: 'var(--sheen)' }} />
-          <stop offset="1" stopColor="#fff" style={{ stopOpacity: 0 }} />
+          <stop offset="0" stopColor="currentColor" style={{ stopOpacity: 0 }} />
+          <stop offset="0.5" stopColor="currentColor" style={{ stopOpacity: 'var(--sheen)' }} />
+          <stop offset="1" stopColor="currentColor" style={{ stopOpacity: 0 }} />
         </linearGradient>
       </defs>
       {reduced ? null : <rect x="-14" y="-6" width="14" height="48" fill={`url(#${sheen})`}>
