@@ -207,9 +207,11 @@ horizontally or vertically. Each press is one undoable step.
 **Adjust ▸ Position & transform** (Focus Dock in Essentials, right dock in Pro). Its collapsed
 summary shows `x, y · w×h`. Expanded, it offers:
 
-- **X**, **Y**, and **Deg** fields for the active layer.
+- **X**, **Y**, **W**, **H**, **Angle** and **Scale** fields for the active layer. Drag a name to change
+  its figure, or double-click it to reset; a name reads brighter while its figure is off the default.
+  Group and adjustment layers show one sentence here instead.
 - A **nudge step** toggle (`1` / `10`) with four arrow buttons.
-- **-90** / **Reset** / **+90** buttons.
+- **−90°** / **Reset** / **+90°** buttons.
 - **Flip H** / **Flip V**.
 - **Fit Canvas** / **Fit Selection**, **Fill Canvas** / **Fill Selection**, **Crop Canvas** /
   **Crop Selection**.

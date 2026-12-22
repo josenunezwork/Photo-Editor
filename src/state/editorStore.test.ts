@@ -2901,7 +2901,7 @@ describe('editorStore.setLayerStylesEnabled', () => {
 
     expect(activeLayer().styles.map((style) => style.enabled)).toEqual([false, false]);
     const undoStack = useEditorStore.getState().history.undoStack;
-    expect(undoStack[undoStack.length - 1]?.label).toBe('Bypass layer effects');
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Hide layer styles');
 
     useEditorStore.getState().undo();
 
@@ -2929,7 +2929,7 @@ describe('editorStore.setLayerStylesEnabled', () => {
 
     expect(activeLayer().styles.map((style) => style.enabled)).toEqual([true, true]);
     const enabledUndoStack = useEditorStore.getState().history.undoStack;
-    expect(enabledUndoStack[enabledUndoStack.length - 1]?.label).toBe('Enable layer effects');
+    expect(enabledUndoStack[enabledUndoStack.length - 1]?.label).toBe('Show layer styles');
 
     const historyLength = enabledUndoStack.length;
     useEditorStore.getState().setLayerStylesEnabled(layerId, true);
@@ -2960,7 +2960,7 @@ describe('editorStore.reorderLayerStyle', () => {
 
     expect(activeLayer().styles.map((style) => style.id)).toEqual([stroke.id, glow.id, shadow.id]);
     const undoStack = useEditorStore.getState().history.undoStack;
-    expect(undoStack[undoStack.length - 1]?.label).toBe('Reorder layer effect');
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Reorder layer styles');
 
     useEditorStore.getState().undo();
 

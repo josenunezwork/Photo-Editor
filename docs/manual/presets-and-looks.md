@@ -267,11 +267,11 @@ The search box is labelled **Search layer style presets** with the placeholder
 `Search style presets…`. It matches the preset label, the style count phrasing (`2`,
 `2 effects`), the words `fx` and `preset`, and any contained style's type id or display label —
 so `bevel`, `shadow`, `outer-glow`, or `Gradient Overlay` all narrow the row. With no matches:
-`No layer effects presets match “xyz”. Clear Search to show every FX preset.`
+`No style presets match “xyz”. Clear Search to show them all.`
 
 Applied styles behave like any hand-added style: re-orderable by drag, individually toggleable,
-resettable to defaults, and deletable. The eye button in the **Layer Styles** header bypasses or
-re-enables the whole style stack and names how many styles that is.
+resettable to defaults, and deletable. The eye button in the **Layer Styles** header hides or
+shows the whole style stack and names how many styles that is.
 
 ---
 
@@ -543,7 +543,7 @@ want tone corrected and colour relationships preserved.
 
 **Save Effect Preset… / + Save styles is disabled.**
 The layer has nothing to save. Tooltips: *Add an effect before saving a reusable effect preset* and
-*Add a layer effect before saving a reusable FX preset*.
+*Add a layer style before saving a style preset*.
 
 **The Save button in the dialog is dead.**
 The name field is empty or whitespace-only. Type a name.
@@ -560,7 +560,7 @@ the accent border and the `×`. Rename by saving a new one and deleting the old.
 **The search box says nothing matches.**
 Each row has its own inline empty state and its own **Clear Search** button:
 `No look presets match “xyz”. Clear Search to show every look preset.` /
-`No layer effects presets match “xyz”. Clear Search to show every FX preset.` /
+`No style presets match “xyz”. Clear Search to show them all.` /
 `No Type Styles match “xyz”. Clear Search to show every Type Style.`
 
 **A Type Style preset did not change the size I expected.**

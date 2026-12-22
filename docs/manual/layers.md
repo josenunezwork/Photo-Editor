@@ -638,9 +638,9 @@ for full style stacks." — with three one-click starters: **Drop Shadow**, **St
 
 Each style in the stack is a card with its label, a live parameter summary (for example
 `55% · 8 px distance · 8 px blur`), and six controls: **Move up**, **Move down**, **Reset … to
-defaults** (disabled when already at defaults), **Enable/Disable**, **Duplicate**, and **Delete**.
+defaults** (disabled when already at defaults), **Hide/Show**, **Duplicate**, and **Delete**.
 Cards can also be dragged by their grip handle to reorder. An eye button in the section header
-enables or disables the whole stack at once.
+hides or shows the whole stack at once.
 
 On a coarse pointer, the style controls use 44 px targets in a three-column layout inside the
 Adjust panel. Every color, choice, slider, and numeric control names its style, so equivalent
@@ -648,8 +648,10 @@ parameters on different cards remain distinguishable.
 
 Dragging any of these parameters is one undoable gesture, not one History entry per step: the drag
 commits a single History entry named for the style and the parameter (for example *Drop Shadow
-Opacity*) and Undo returns to the look you had before you started. Typing a value into a style's numeric field, and double-clicking its scrubby readout to
-reset it, each commit their own separate entry.
+Opacity*) and Undo returns to the look you had before you started. Each number appears once: drag it or its name, or click it to
+type. The name reads brighter while the value is off its default, and double-clicking the name resets
+it. A typed value and a reset each commit their own separate entry; Escape during a drag restores
+the starting value.
 
 Parameter ranges, exactly as shipped:
 

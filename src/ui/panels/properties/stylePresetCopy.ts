@@ -13,7 +13,7 @@ export const STYLE_PRESET_COPY = {
   showUnavailable: 'The saved preset is unavailable in the current list.',
   delete: 'Delete Preset', deleteFXTitle: 'Delete Layer Styles Preset', deleteTypeTitle: 'Delete Type Style',
   deleteUncertain: 'Could not confirm the delete. Check the list before trying again.',
-  enabled: 'Enabled', disabled: 'Disabled', inherited: 'Inherited', yes: 'Yes', no: 'No',
+  enabled: 'Shown', disabled: 'Hidden', inherited: 'Inherited', yes: 'Yes', no: 'No',
   typeFields: { align: 'Alignment', bold: 'Bold', color: 'Color', fontFamily: 'Font', fontSize: 'Font size',
     fontWeight: 'Font weight', fontStretch: 'Font stretch', italic: 'Italic', letterSpacing: 'Letter spacing', lineHeight: 'Line height' },
 } as const;
