@@ -2,7 +2,7 @@ import { forwardRef, useId, useImperativeHandle, useRef, useState, type MutableR
 
 import type { RectShape } from '@/model/Selection';
 import { Checkbox, Slider, Tooltip } from '@/ui/primitives';
-import { BUTTON_GHOST, BUTTON_PRIMARY } from '@/ui/primitives/buttonStyles';
+import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
 import { clampNoticeText } from '@/ui/primitives/clampNotice';
 import { CropGeometryInput } from '@/ui/canvas/geometry/rectTransform';
 import { rotationAngleText } from '@/ui/canvas/canvasHudText';
@@ -281,7 +281,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         </div>
         <Tooltip content={cropActionStripCopy.autoHint} side="top">
           {/* aria-disabled, not disabled: a disabled button never opens its tooltip. */}
-          <button aria-disabled={analysing || undefined} className="btn btn-quiet focus-ring mo-press inline-flex h-7 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover" onClick={() => {
+          <button aria-busy={analysing || undefined} aria-disabled={analysing || undefined} className={BUTTON_SECONDARY} onClick={() => {
             if (!onAuto || analysing) return;
             setAnalysing(true);
             const run = ++autoRunRef.current;
@@ -289,7 +289,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
             void onAuto().then(result => report(result === null ? '' : result ? cropActionStripCopy.autoProposed : cropActionStripCopy.autoNone)).catch(() => report(cropActionStripCopy.autoFailed)).finally(() => setAnalysing(false));
           }} type="button">{cropActionStripCopy.auto}</button>
         </Tooltip>
-        <button aria-pressed={drawing} className={`focus-ring inline-flex h-7 items-center rounded px-3 text-[12px] font-medium transition-colors duration-150 ease-pro ${drawing ? 'bg-accent-surface-strong text-primary' : 'text-secondary hover:bg-button-fill hover:text-primary'}`} onClick={() => { clearAutoMessage(); onDrawHorizon?.(); }} type="button">{cropActionStripCopy.draw}</button>
+        <button aria-pressed={drawing} className={`${BUTTON_SECONDARY} aria-pressed:bg-accent-surface-strong`} onClick={() => { clearAutoMessage(); onDrawHorizon?.(); }} type="button">{cropActionStripCopy.draw}</button>
         <Checkbox checked={constrain} label={cropActionStripCopy.constrain} onChange={event => onConstrainChange?.(event.target.checked)} rowClassName="min-h-6" />
       </div> : null}
       {/* Reserve prompt space so entering and finishing horizon mode leaves the photo under the pointer. */}
