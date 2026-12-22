@@ -9,7 +9,7 @@ const defaultWorkspace: WorkspaceResetState = {
   showPanels: true,
   showPerfHud: false,
   showPixelGrid: false,
-  showRulers: true,
+  showRulers: false,
   showGuides: true,
   snapToGuides: true,
 };
@@ -19,7 +19,7 @@ describe('workspaceResetSummary', () => {
     expect(workspaceResetSummary(defaultWorkspace)).toBeNull();
   });
 
-  it('summarizes hidden panel dock, collapsed panels, hidden rulers, and visible pixel grid', () => {
+  it('summarizes hidden panel dock, collapsed panels, shown rulers, and visible pixel grid', () => {
     expect(workspaceResetSummary({
       collapsedPanels: {
         layers: true,
@@ -35,9 +35,9 @@ describe('workspaceResetSummary', () => {
       showPanels: false,
       showPerfHud: true,
       showPixelGrid: true,
-      showRulers: false,
+      showRulers: true,
     })).toEqual({
-      body: 'Reset workspace layout? This will show the panel dock, restore panel width to 288 px, expand 1 panel (Layers), collapse 4 panels (Color, Scopes, Navigator, and Channels), show rulers, hide the pixel grid, and hide the performance HUD. The current document, layers, and history stay unchanged.',
+      body: 'Reset workspace layout? This will show the panel dock, restore panel width to 288 px, expand 1 panel (Layers), collapse 4 panels (Color, Scopes, Navigator, and Channels), hide rulers, hide the pixel grid, and hide the performance HUD. The current document, layers, and history stay unchanged.',
       collapsedPanelCount: 1,
       collapsedPanelLabels: ['Layers'],
       confirmLabel: 'Reset Workspace',
