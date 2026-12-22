@@ -1092,6 +1092,8 @@ function JobRow({
       ? ACTIVITY_COPY.applyingLook(displayName, project.name)
       : ACTIVITY_COPY.lookInProject(displayName, project.name)
     : displayName;
+  // A finished run has no progress left to show, and its badge already reads the outcome sentence.
+  const finishedSteps = !isLook && job.status === 'succeeded';
   const rowTime = activityRowTime(automationJobEndedAt(job));
   // CR8 — the aggregate pixel-check sentence for a job that settles while this
   // card is mounted. The narration gate decides it rides only the terminal
@@ -1249,7 +1251,7 @@ function JobRow({
       />
       <div className="mt-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-secondary">
-          {isLook ? <span className="numeric">{progressLabel}</span> : <>
+          {finishedSteps ? null : isLook ? <span className="numeric">{progressLabel}</span> : <>
             <span>{batchProgress ? 'Photo progress' : currentStep?.label ?? 'Step progress'}</span>
             <span className="shrink-0 numeric">{displayedProgress.completed} of {displayedProgress.total} done</span>
           </>}
@@ -1259,7 +1261,7 @@ function JobRow({
             {automationJobOutcomeLabel(job)}
           </span>
         </div>
-        <div
+        {finishedSteps ? null : <div
           aria-label={progressLabel}
           aria-valuemax={progressMaximum}
           aria-valuemin={0}
@@ -1273,11 +1275,11 @@ function JobRow({
               width: `${displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100}%`,
             }}
           />
-        </div>
+        </div>}
       </div>
 
       {batchStats ? <div className="mt-3"><DialogStatRow label="Photo counts" stats={batchStats} /></div> : null}
-      {outcomeSummary && !isLook ? (
+      {outcomeSummary && !isLook && !finishedSteps ? (
         <p
           className={
             'mt-3 text-[12px] leading-4 ' +
