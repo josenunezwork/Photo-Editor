@@ -27,6 +27,13 @@ describe('brushCursorMetrics', () => {
     });
   });
 
+  it('omits the inner ring for an image tip, per tool', () => {
+    expect(brushCursorMetrics('brush', { ...options, brushTipId: 'starter:chalk' }, 1)?.innerRadius).toBeNull();
+    expect(brushCursorMetrics('eraser', { ...options, eraserTipId: 'starter:chalk' }, 1)?.innerRadius).toBeNull();
+    expect(brushCursorMetrics('eraser', { ...options, brushTipId: 'starter:chalk' }, 1)?.innerRadius).toBe(16);
+    expect(brushCursorMetrics('clone', { ...options, brushTipId: 'starter:chalk' }, 1)?.innerRadius).toBe(16);
+  });
+
   it('omits the inner ring at full hardness', () => {
     expect(brushCursorMetrics('clone', { brushHardness: 100, brushSize: 40, healHardness: 80, liquifySize: 120 }, 1)).toEqual({
       innerRadius: null,

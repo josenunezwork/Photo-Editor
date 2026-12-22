@@ -132,10 +132,12 @@ export const colorPickerCopy = {
   alpha: 'Opacity',
   alphaValue: (a: number) => `${Math.round(a * 100)}%`,
   hex: 'Hex',
-  hexInvalid: 'Type a hex colour such as #3366cc.',
+  hexInvalid: 'Type a hex color such as #3366cc.',
   recent: 'Recent',
   recentSwatch: (hex: string) => `Use ${hex}`,
-  eyedropper: 'Pick colour from screen',
+  eyedropper: 'Pick color from screen',
+  goBack: (hex: string) => `Go back to ${hex}`,
+  goBackSame: 'The color you started with',
 } as const;
 
 const clamp01 = (n: number) => Math.min(1, Math.max(0, n));
@@ -218,6 +220,8 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
   const [hexTried, setHexTried] = useState(false);
   const pointerDownOnHex = useRef(false);
   const [recentList] = useState(() => recentPickerColors());
+  // The popover mounts the panel on each open, so this is the color the person started from.
+  const [startedWith] = useState(() => hsvaToHex(hexToHsva(value), alpha));
 
   useEffect(() => {
     const norm = normalizeHex(value, alpha);
@@ -308,6 +312,9 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
   const opaqueHex = hsvaToHex({ ...hsva, a: 1 });
   const pureHue = hsvaToHex({ h: hsva.h, s: 1, v: 1, a: 1 });
   const shownHex = hsvaToHex(hsva, alpha);
+  const changed = shownHex !== startedWith;
+  const goBackLabel = changed ? colorPickerCopy.goBack(startedWith) : colorPickerCopy.goBackSame;
+  const halfStyle = (hex: string) => ({ backgroundColor: hex.slice(0, 7), opacity: alpha ? parseInt(hex.slice(7, 9), 16) / 255 : 1 });
   // A half-typed hex or rgb() is not an error: only an impossible character, or Enter on an unfinished one, is.
   const draftValid = hexDraft === null || parseCssColorInput(hexDraft, { alpha }) !== null
     || (!hexTried && isPartialCssColorDraft(hexDraft, alpha));
@@ -347,12 +354,26 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
         <span className={THUMB_CLASS} data-color-picker-thumb="" style={{ left: `${hsva.s * 100}%`, top: `${(1 - hsva.v) * 100}%`, backgroundColor: opaqueHex }} />
       </div>
       <div className="flex items-center gap-3">
-        <span
-          aria-hidden="true"
-          className="checkerboard relative h-8 w-8 shrink-0 overflow-hidden rounded-full shadow-[inset_0_0_0_1px_var(--hairline)]"
-        >
-          <span className="absolute inset-0" style={{ backgroundColor: shownHex.slice(0, 7), opacity: alpha ? hsva.a : 1 }} />
-        </span>
+        {/* Before | now: the left half is where the person started, and puts it back. */}
+        <div className="checkerboard relative flex h-7 w-12 shrink-0 overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)]">
+          <Tooltip content={goBackLabel} side="top">
+            <button
+              aria-disabled={changed ? undefined : 'true'}
+              aria-label={goBackLabel}
+              className="focus-ring-overlay relative h-full w-6 rounded-l outline-none aria-disabled:cursor-default"
+              data-color-picker-before=""
+              onClick={() => {
+                if (!changed) return;
+                commit(hexToHsva(startedWith));
+                revertHexDraft();
+              }}
+              type="button"
+            >
+              <span aria-hidden="true" className="block h-full w-full rounded-l" style={halfStyle(startedWith)} />
+            </button>
+          </Tooltip>
+          <span aria-hidden="true" className="h-full w-6" data-color-picker-now="" style={halfStyle(shownHex)} />
+        </div>
         {eyedropperAvailable ? (
           <Tooltip content={colorPickerCopy.eyedropper} side="top">
             <button

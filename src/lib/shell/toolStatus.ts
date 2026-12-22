@@ -10,6 +10,7 @@ import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelS
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { dimensionText, gridText, shortenName } from './copyFormat';
+import { SHORTCUTS } from './shortcutLabels';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Option Shapes and Shared Ranges  — The Pick option slices, the shared brush-size range, and every readout meta interface.
@@ -201,7 +202,7 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
     ariaLabel: 'Bucket fill threshold',
     defaultValue: 15,
     label: 'Threshold',
-    tooltip: 'Bucket fill threshold controls how similar clicked pixels must be to receive the fill',
+    tooltip: 'How far a color may differ from the one you click; higher fills more',
   },
   'marquee-fixed-height': {
     ariaLabel: 'Fixed size marquee height',
@@ -219,7 +220,7 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
     ariaLabel: 'Brush spacing',
     defaultValue: 10,
     label: 'Spacing',
-    tooltip: 'Brush spacing sets the distance between paint dabs as a percentage of brush size',
+    tooltip: 'Gap between dabs, as a share of brush size; higher leaves a dotted line',
   },
   'magnetic-contrast': {
     ariaLabel: 'Magnetic lasso edge contrast',
@@ -269,13 +270,13 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
     ariaLabel: 'Brush flow',
     defaultValue: 35,
     label: 'Flow',
-    tooltip: 'Brush flow controls how quickly paint builds up while dragging',
+    tooltip: 'How quickly the stroke builds up as you drag',
   },
   'brush-hardness': {
     ariaLabel: 'Brush hardness',
     defaultValue: 80,
     label: 'Hardness',
-    tooltip: 'Brush hardness controls edge softness; 100% is a crisp edge',
+    tooltip: 'How crisp the edge is (' + SHORTCUTS.brushHardnessDown + ' and ' + SHORTCUTS.brushHardnessUp + ')',
   },
   'brush-opacity': {
     ariaLabel: 'Brush opacity',
@@ -287,19 +288,19 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
     ariaLabel: 'Brush size',
     defaultValue: 48,
     label: 'Size',
-    tooltip: 'Brush size controls the paint diameter in pixels',
+    tooltip: 'Brush width in pixels (' + SHORTCUTS.brushSizeDown + ' and ' + SHORTCUTS.brushSizeUp + ')',
   },
   'brush-smoothing': {
     ariaLabel: 'Brush smoothing',
     defaultValue: 0,
     label: 'Smoothing',
-    tooltip: 'Brush smoothing stabilizes shaky strokes by trailing the pointer; higher values lag more',
+    tooltip: 'Steadies a shaky hand; higher values trail further behind the pointer',
   },
   'fill-opacity': {
     ariaLabel: 'Fill opacity',
     defaultValue: 100,
     label: 'Opacity',
-    tooltip: 'Fill opacity controls transparency for bucket fills and gradients',
+    tooltip: 'How opaque the fill is',
   },
 };
 
@@ -550,13 +551,13 @@ export function bucketScopeToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Fill only contiguous matching pixels',
       label: 'Touching',
-      tooltip: 'Limit the fill to matching pixels connected to the click point',
+      tooltip: 'Only matching pixels connected to where you click',
       value: 'on',
     },
     {
       ariaLabel: 'Fill all similar pixels',
       label: 'Everywhere',
-      tooltip: 'Fill every matching pixel in the sampled source, even if separated',
+      tooltip: 'Every matching pixel, connected or not',
       value: 'off',
     },
   ];
@@ -584,20 +585,20 @@ export function bucketSampleSourceToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Sample the merged visible image for fill',
       label: 'All layers',
-      tooltip: 'Compare against the visible merged composite when finding pixels to fill',
+      tooltip: 'Match against everything you see',
       value: 'on',
     },
     {
       ariaLabel: 'Sample only the active layer for fill',
       label: 'This layer',
-      tooltip: 'Compare against pixels from the active layer only when filling',
+      tooltip: 'Match against the active layer only',
       value: 'off',
     },
   ];
 }
 
 export function bucketEdgeSwitchMeta(): ToolSwitchOptionMeta {
-  return { label: 'Smooth edge', tooltip: 'Antialias the fill edge for smoother boundaries' };
+  return { label: 'Smooth edge', tooltip: 'Smooth the jagged steps along the fill edge' };
 }
 
 export function gradientBlendSpaceToggleItems(): ToolToggleOptionMeta[] {
@@ -605,13 +606,13 @@ export function gradientBlendSpaceToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Blend gradient colors in sRGB space',
       label: 'sRGB',
-      tooltip: 'Interpolate gradient colors in perceptual sRGB space',
+      tooltip: 'Blend evenly to the eye',
       value: 'perceptual',
     },
     {
       ariaLabel: 'Blend gradient colors in linear light',
       label: 'Linear light',
-      tooltip: 'Interpolate gradient colors in linear-light RGB for smoother light ramps',
+      tooltip: 'Blend the way light mixes, with brighter middles',
       value: 'linear',
     },
   ];
@@ -656,13 +657,13 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Use fixed clone source',
       label: 'Same spot',
-      tooltip: 'Each clone stroke starts from the original ' + altKeyLabel() + '-click source point',
+      tooltip: 'Every stroke copies from the source you set',
       value: 'fixed',
     },
     {
       ariaLabel: 'Use aligned clone source',
       label: 'Aligned',
-      tooltip: 'Keep the clone source offset aligned as you paint across strokes',
+      tooltip: 'The source follows the brush from one stroke to the next',
       value: 'aligned',
     },
   ];
@@ -671,18 +672,17 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
 /** All layers / This layer sample source (All layers first, as in Wand, Bucket Fill, Magnetic Lasso and Picker), shared by Clone and Healing; `tool` picks the verb. */
 export function cloneSampleSourceToggleItems(tool: 'clone' | 'heal' = 'clone'): ToolToggleOptionMeta[] {
   const verb = tool === 'heal' ? 'Heal' : 'Clone';
-  const sample = tool === 'heal' ? 'Sample healing texture' : 'Sample clone pixels';
   return [
     {
       ariaLabel: verb + ' from the merged visible image',
       label: 'All layers',
-      tooltip: sample + ' from the visible merged composite',
+      tooltip: verb + ' from everything you see',
       value: 'merged',
     },
     {
       ariaLabel: verb + ' from the active layer',
       label: 'This layer',
-      tooltip: sample + ' from the active raster layer only',
+      tooltip: verb + ' from the active layer only',
       value: 'layer',
     },
   ];
@@ -1008,20 +1008,6 @@ export function paintToolFixedBehavior(activeTool: ToolId): PaintToolFixedBehavi
     return {
       label: 'Hard edge',
       tooltip: 'Pencil always paints with a hard edge; hardness is locked at 100%',
-    };
-  }
-
-  if (activeTool === 'eraser') {
-    return {
-      label: 'Erases to transparent',
-      tooltip: 'Eraser makes pixels transparent, so it has no blend mode',
-    };
-  }
-
-  if (activeTool === 'smudge') {
-    return {
-      label: 'Drags color',
-      tooltip: 'Smudge drags the color under the brush along the stroke, so opacity and flow do not apply',
     };
   }
 

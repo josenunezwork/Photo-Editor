@@ -59,5 +59,7 @@ describe('canvas brush-cursor ring gate', () => {
   it('redraws the ring when either hardness changes', () => {
     expect(CANVAS_VIEW).toContain('toolOptions.brushHardness, toolOptions.brushSize,');
     expect(CANVAS_VIEW).toContain('toolOptions.healAutomatic, toolOptions.healHardness,');
+    // An image tip drops the inner ring, so choosing one must redraw it too.
+    expect(CANVAS_VIEW).toContain('toolOptions.brushTipId, toolOptions.eraserTipId,');
   });
 });

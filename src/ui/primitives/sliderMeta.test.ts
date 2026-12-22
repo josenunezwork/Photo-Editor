@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { sliderDetent, sliderDisabledLabel, sliderFillPercent, sliderFineDragValue, sliderOriginFill, sliderValueText } from './sliderMeta';
+import { SLIDER_EASED_TRACK, sliderDetent, sliderDisabledLabel, sliderEasedPosition, sliderEasedValue, sliderFillPercent, sliderFineDragValue, sliderOriginFill, sliderValueText } from './sliderMeta';
 
 describe('sliderFillPercent', () => {
   it('maps values into track percentages', () => {
@@ -61,5 +61,20 @@ describe('centre-zero slider maths', () => {
     expect(sliderFineDragValue(1, 2, false, -4, 4)).toBe(3);
     expect(sliderFineDragValue(1, 2, true, -4, 4)).toBe(1.5);
     expect(sliderFineDragValue(3.9, 2, false, -4, 4)).toBe(4);
+  });
+});
+
+describe('eased track', () => {
+  it('keeps the ends and gives small values most of the track', () => {
+    expect(sliderEasedPosition(1, 1, 1000)).toBe(0);
+    expect(sliderEasedPosition(1000, 1, 1000)).toBe(SLIDER_EASED_TRACK);
+    expect(sliderEasedValue(SLIDER_EASED_TRACK / 2, 1, 1000)).toBeCloseTo(250.75);
+    expect(sliderEasedPosition(48, 1, 1000)).toBeGreaterThan(200);
+  });
+
+  it('maps every whole pixel size back to itself', () => {
+    for (let size = 1; size <= 250; size += 1) {
+      expect(Math.round(sliderEasedValue(sliderEasedPosition(size, 1, 1000), 1, 1000))).toBe(size);
+    }
   });
 });

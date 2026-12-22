@@ -120,13 +120,27 @@ describe('ColorPickerPanel keyboard', () => {
     const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
     fireEvent.change(hex, { target: { value: '#12zz' } });
     expect(hex.getAttribute('aria-invalid')).toBe('true');
-    expect(screen.getByRole('alert').textContent).toBe('Type a hex colour such as #3366cc.');
+    expect(screen.getByRole('alert').textContent).toBe('Type a hex color such as #3366cc.');
     fireEvent.blur(hex);
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.change(hex, { target: { value: 'f80' } });
     fireEvent.keyDown(hex, { key: 'Enter' });
     expect(onChange).toHaveBeenLastCalledWith('#ff8800');
     expect(hex.value).toBe('#ff8800');
+  });
+
+  it('keeps the starting color beside the new one and goes back to it', () => {
+    const onChange = vi.fn();
+    render(<ColorPickerPanel onChange={onChange} value="#336699" />);
+    const before = screen.getByRole('button', { name: 'The color you started with' });
+    expect(before.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(before);
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Hue' }), { key: 'End' });
+    expect(onChange).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole('button', { name: 'Go back to #336699' }));
+    expect(onChange).toHaveBeenLastCalledWith('#336699');
+    expect(screen.getByRole('button', { name: 'The color you started with' })).toBe(before);
   });
 
   it('follows a new value from outside', () => {
@@ -157,7 +171,7 @@ describe('ColorPickerPanel paste, eyedropper and handle', () => {
 
   it('hides the eyedropper without window.EyeDropper and applies the picked colour with it', async () => {
     const { unmount } = render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
-    expect(screen.queryByRole('button', { name: 'Pick colour from screen' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Pick color from screen' })).toBeNull();
     unmount();
     const open = vi.fn().mockResolvedValue({ sRGBHex: '#12ab34' });
     (window as unknown as { EyeDropper: unknown }).EyeDropper = class { open = open; };
@@ -165,10 +179,10 @@ describe('ColorPickerPanel paste, eyedropper and handle', () => {
       const onChange = vi.fn();
       const onEyedroppingChange = vi.fn();
       render(<ColorPickerPanel onChange={onChange} onEyedroppingChange={onEyedroppingChange} value="#000000" />);
-      const eyedropper = screen.getByRole('button', { name: 'Pick colour from screen' });
+      const eyedropper = screen.getByRole('button', { name: 'Pick color from screen' });
       expect(eyedropper.getAttribute('data-state')).toBe('closed');
       fireEvent.focus(eyedropper);
-      expect(document.querySelector('[data-gimpshop-tooltip="true"] [role="tooltip"]')?.textContent).toBe('Pick colour from screen');
+      expect(document.querySelector('[data-gimpshop-tooltip="true"] [role="tooltip"]')?.textContent).toBe('Pick color from screen');
       fireEvent.click(eyedropper);
       await waitFor(() => expect(onChange).toHaveBeenLastCalledWith('#12ab34'));
       expect(open).toHaveBeenCalledTimes(1);
