@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d1105a2ba9fc0e10cceeabbced8a7881f2784f98",
-  "editorRevision": "d1105a2ba9fc0e10cceeabbced8a7881f2784f98",
+  "qualifiedBase": "e1e2a93c45f16068ec7418987724e856126c1d2e",
+  "editorRevision": "e1e2a93c45f16068ec7418987724e856126c1d2e",
   "files": [
     {
       "path": "index.html",
@@ -2031,8 +2031,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/pipeline.ts",
-      "sha256": "f966942e804553b1499c04cbe2dfa80bcb971ed46e11e00efa9e8c65420c6ec9",
-      "bytes": 43300
+      "sha256": "68643eabb168e515e8a5fa8580cf4c8ae4facaa06bf49c2a656bccd3195b4ab0",
+      "bytes": 43387
     },
     {
       "path": "scripts/marketplaceBatch/pythonChild.ts",
