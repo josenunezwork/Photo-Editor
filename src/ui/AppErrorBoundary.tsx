@@ -41,11 +41,11 @@ interface AppErrorBoundaryState {
  * work or destroys it rationally freezes.
  */
 export const APP_ERROR_BOUNDARY_COPY = {
-  body: 'The editor stopped working, but your saved files are unchanged. Reload checks for a crash-recovery copy; tabs marked Not protected may have none, and restored tabs start with no Undo history.',
+  body: 'Your saved photos and projects are unchanged. Reload to bring back open work from its crash-recovery copy. Tabs marked Not protected may have none, and restored tabs start with no Undo history.',
   copyCopied: 'Copied diagnostic details.',
   copyDownloaded: 'Downloaded gimpshop-diagnostics.json.',
   copyFailed: 'Could not copy or download diagnostics.',
-  heading: 'Something went wrong',
+  heading: 'GIMPshop Web Stopped Working',
 } as const;
 
 async function copyDiagnostics(): Promise<Exclude<DiagnosticCopyStatus, 'idle'>> {

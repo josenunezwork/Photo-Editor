@@ -280,7 +280,7 @@ export function autosaveProtectionMeta(state: AutosaveProtectionSnapshot): Autos
     return {
       ariaLabel: 'Crash recovery is unavailable in this browser — save the project to keep your work',
       label: 'Not protected',
-      tooltip: 'This browser exposes no local database, so no crash-recovery checkpoint can be written — save the project to keep your work',
+      tooltip: 'This browser is blocking storage, often because the window is private, so work can’t be restored after a crash — save the project to keep your work',
     };
   }
 

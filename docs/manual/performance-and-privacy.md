@@ -368,7 +368,7 @@ and Pro) and stays until protection returns:
 
 | Badge | Tooltip |
 | --- | --- |
-| **Not protected** | This browser exposes no local database, so no crash-recovery checkpoint can be written — save the project to keep your work |
+| **Not protected** | This browser is blocking storage, often because the window is private, so work can’t be restored after a crash — save the project to keep your work |
 | **Storage full** | This browser is out of storage, so the crash-recovery checkpoint could not be written — check the storage meter, export projects you need to keep, then free space and edit again to retry |
 | **Recovery limit** | The document is too large for a crash-recovery copy in {tab scope} — in each affected tab, save the project to keep your work |
 | **Autosave failed** | The crash-recovery checkpoint could not be written, so unsaved work may not survive a crash — save the project to keep your work |
@@ -456,7 +456,7 @@ The worker calls `skipWaiting()` and `clients.claim()`, so a freshly deployed wo
 of already-open tabs immediately. That would leave an open tab running old in-memory JavaScript
 against a new cache. Instead of swapping silently, a banner appears at the bottom of the window:
 
-> A new version of GIMPshop Web is available.  **[Reload]** **[Later]**
+> A new version of GIMPshop Web is ready. Reload saves your open work first, but clears Undo history.  **[Reload]** **[Later]**
 
 **The app never reloads your tab on its own.** The reload happens only when you press the button.
 **Later** puts the notice away for the rest of this browser session without reloading — the update
