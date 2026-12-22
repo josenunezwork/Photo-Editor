@@ -98,7 +98,8 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
       ]);
       if (abort.signal.aborted) return;
       if (list.status === 'project-missing' || !isCurrent()) throw new Error(COPY.changed);
-      if (list.status !== 'ready') throw new Error(COPY.readFailed);
+      // Save refuses while any saved look is unreadable, so say so before the samples are made.
+      if (list.status !== 'ready' || list.unreadableMethodIds) throw new Error(COPY.readFailed);
       if (list.fence.incarnation !== incarnation) throw new Error(COPY.changed);
       const ids = samples.map(({ photo }) => photo.id);
       const heads = new Map(project.documents.map(photo => [photo.id, photo]));

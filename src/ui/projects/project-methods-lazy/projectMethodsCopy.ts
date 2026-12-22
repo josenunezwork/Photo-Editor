@@ -665,6 +665,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   newerVersionLooks: (count: number) => count === 1
     ? 'A saved look was made in a newer version of the editor. Reload this tab to use it.'
     : `${countNoun(count, 'saved look')} were made in a newer version of the editor. Reload this tab to use them.`,
+  unreadableLooks: (count: number) => count === 1
+    ? 'A saved look couldn’t be read, so it isn’t shown. It’s still on this device, unchanged.'
+    : `${countNoun(count, 'saved look')} couldn’t be read, so they aren’t shown. They’re still on this device, unchanged.`,
   methodsUnavailable: 'Saved looks are unavailable in this browser.',
   askStarter: 'Make These Consistent',
   // Shared looks
