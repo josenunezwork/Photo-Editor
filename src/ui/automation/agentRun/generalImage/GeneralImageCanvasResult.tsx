@@ -34,11 +34,12 @@ import {
   useGeneralImageScaledPreview,
   useGeneralImageNativePreview,
 } from './generalImageAreaPreview';
+import { GeneralImagePhaseGlyph } from './GeneralImagePhaseGlyph';
 import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkStep, PILL_DOT, PILL_OF } from './generalImageCanvasResultCopy';
 import { askEnergyBehindDraft, askEnergyForKeep, askEnergyForPhotoStep, askEnergyMaskBounds, askEnergyOutlineUrl, askEnergyPillPlace, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ENERGY_REST } from '@/ui/primitives/energy';
-import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
+import { EnergyEdge, EnergyMark, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
 import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askSpark';
 import { MOTION_EASE, MOTION_MS, playLoop, usePresence } from '@/ui/primitives/motion';
 
@@ -595,7 +596,8 @@ export function GeneralImageCanvasProgress({
       // A floor width with the clock pinned right keeps both ends still as the words and clock change; a new place glides.
       // One transition list, so the move does not drop the exit fade (each duration collapses under reduced motion).
       style={{ left: pill.centre, top: pill.top, transform: 'translateX(-50%)', transition: 'left var(--mo-swap) var(--ease-out), top var(--mo-swap) var(--ease-out), opacity var(--mo-exit) var(--ease-out)' }}>
-      <span aria-hidden="true" data-general-image-photo-pill-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
+      {/* The step's own glyph, still: the photo's edge already carries the moving light. */}
+      {pill.step ? <GeneralImagePhaseGlyph step={pill.step} status="live" paused={false} still /> : null}
       <span className="text-left font-medium">{pill.label}</span>
       {pill.trailing ? <span className="numeric ml-auto tabular-nums text-secondary">{pill.trailing}</span> : null}
     </div> : null}
@@ -1333,7 +1335,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
       top: host.clientHeight > 0 ? Math.min(Math.max(frame.top + 12, 12), Math.max(12, host.clientHeight - 96)) : frame.top + 12,
       transform: 'translateX(-50%)',
     }}>
-      <span aria-hidden="true" data-general-image-keep-progress-dot="static" className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: 'var(--ask)' }} />
+      <EnergyMark view={askEnergyForKeep(true, keepProgress)} ask={false} />
       <span className="font-medium">{COPY.keepingOnPhoto}</span>
       {keepProgress !== null && keepProgress > 0 ? <span className="numeric ml-auto tabular-nums text-secondary">{COPY.keepingPercent(keepProgress * 100)}</span> : null}
     </div> : null}

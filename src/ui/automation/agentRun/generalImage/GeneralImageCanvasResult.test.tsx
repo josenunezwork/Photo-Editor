@@ -400,7 +400,8 @@ describe('on-photo energy, emerging partial preview, reduced motion, and the dra
     expect(edge.dataset.energy).toBe('working');
     expect(edge.dataset.energyProgress).toBe('unknown');
     expect(edge.dataset.energyOn).toBe('photo');
-    expect(workspace.querySelector('[data-general-image-photo-pill-dot="static"]')).not.toBeNull();
+    // The pill names the step by its own glyph, still.
+    expect(workspace.querySelector('[data-general-image-photo-pill] [data-general-image-rail-glyph="painting"]')!.querySelector('animate, animateTransform')).toBeNull();
     expect(workspace.querySelector('.animate-pulse')).toBeNull();
     const partial0 = screen.getByAltText(COPY.partialAlt);
     expect(partial0.style.filter).toBe('blur(8px)');
@@ -475,7 +476,8 @@ describe('on-photo energy, emerging partial preview, reduced motion, and the dra
     // The state stays visible; `src/theme/energy.css` stops its travel under the same media query.
     expect(workspace.querySelector<HTMLElement>('[data-energy-live]')!.dataset.energy).toBe('reading');
     expect(workspace.querySelector('[data-general-image-photo-pill="reading"]')).not.toBeNull();
-    expect(workspace.querySelector('[data-general-image-photo-pill-dot="static"]')).not.toBeNull();
+    // The pill names the step by its own glyph, still.
+    expect(workspace.querySelector('[data-general-image-photo-pill] [data-general-image-rail-glyph="reading"]')!.querySelector('animate, animateTransform')).toBeNull();
     progress.unmount();
 
     show();
