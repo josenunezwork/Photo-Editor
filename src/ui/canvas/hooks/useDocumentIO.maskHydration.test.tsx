@@ -3,7 +3,7 @@ import { renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentIO, useDocumentLifecycle, type DocumentIOPorts, type DocumentLifecyclePorts } from './useDocumentIO';
 
@@ -42,7 +42,7 @@ function fixture() {
   const compositor = {
     caps: { maxTextureSize: 4096 },
     resources: {
-      disposeAll: vi.fn(), createLayerSourceTexture: vi.fn(), updateSelectionTexture: vi.fn(),
+      disposeAll: vi.fn(), createLayerSourceTexture: vi.fn(), ensureLayerSourceTexture: vi.fn(), updateSelectionTexture: vi.fn(),
       uploadMaskDataTopDown, uploadMaskData,
     },
     uploadPixelsToLayer: vi.fn(), uploadImageToLayer: vi.fn(), clearLayer: vi.fn(),
@@ -103,6 +103,39 @@ describe('persisted mask hydration entry points', () => {
 
     expect(f.uploadMaskDataTopDown).toHaveBeenCalledExactlyOnceWith('layer', width, height, coverage);
     expect(f.uploadMaskData).not.toHaveBeenCalled();
+  });
+
+  function openMaskedGroup(f: ReturnType<typeof fixture>, mask: { width: number; height: number; data: Float32Array }) {
+    const group = createGroupLayer({ id: 'group', name: 'Masked group', width, height, hasMask: true });
+    const child = createRasterLayer({ id: 'layer', name: 'Child', width, height, parentId: group.id });
+    mocks.parsePhotoshop.mockReturnValueOnce({
+      document: createDocument({ id: 'document', name: 'Masked', width, height, layers: [group, child], activeLayerId: child.id }),
+      layerAssets: { layer: { width, height, data: new Uint8Array(width * height * 4) } },
+      maskAssets: { group: mask }, warnings: [],
+    });
+    const { result } = renderHook(() => useDocumentLifecycle(lifecyclePorts(f)));
+    return result.current.openPhotoshop(inputFile('masked-group.psd'), { recordRecent: false });
+  }
+
+  it('gives a masked Photoshop group a texture, then uploads its mask', async () => {
+    const f = fixture();
+    await openMaskedGroup(f, { width, height, data: coverage });
+
+    expect(f.compositor.resources.ensureLayerSourceTexture).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'group' }));
+    expect(f.uploadMaskDataTopDown).toHaveBeenCalledExactlyOnceWith('group', width, height, coverage);
+    expect(f.compositor.resources.ensureLayerSourceTexture.mock.invocationCallOrder[0])
+      .toBeLessThan(f.uploadMaskDataTopDown.mock.invocationCallOrder[0]!);
+    expect(f.compositor.uploadPixelsToLayer).toHaveBeenCalledTimes(1);
+  });
+
+  it('refuses a group mask of the wrong size and releases a group whose mask upload fails', async () => {
+    const f = fixture();
+    await expect(openMaskedGroup(f, { width: 1, height: 1, data: new Float32Array(1) })).rejects.toThrow('do not match its layer');
+    expect(f.compositor.resources.ensureLayerSourceTexture).not.toHaveBeenCalled();
+
+    f.uploadMaskDataTopDown.mockImplementationOnce(() => { throw new Error('GPU is full'); });
+    await expect(openMaskedGroup(f, { width, height, data: coverage })).rejects.toThrow('GPU is full');
+    expect(f.compositor.disposeLayerResource).toHaveBeenCalledWith('group');
   });
 
   it('passes the decoded native archive mask through the canonical upload', async () => {

@@ -201,7 +201,6 @@ import {
   historySnapshotRevealTooltip,
   historyStaleSnapshotNotice,
   historyTimelineRowTooltip,
-  HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE,
 } from './historyPanelCopy';
 import { historySnapshotDiscovery } from './historySnapshotDiscovery';
 import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
@@ -988,20 +987,23 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     actions?.showToast(historySnapshotRenamedToast(normalizedName), 'success');
   };
 
-  const jumpToBookmark = (bookmark: HistoryBookmark, present = true): HistoryBookmarkReturnResult => {
-    // Only the row's own click waits for a load; the return review needs its answer at once.
-    const outcome = snapshotWorkflow.jump(bookmark, documentId, present ? (loaded) => {
+  /** `showInReview` is the return review's own report; when it says the review has closed, the panel reports instead. */
+  const jumpToBookmark = (
+    bookmark: HistoryBookmark, showInReview?: (result: HistoryBookmarkReturnResult) => boolean,
+  ): HistoryBookmarkReturnResult | { readonly status: 'loading' } => {
+    const present = !showInReview;
+    const outcome = snapshotWorkflow.jump(bookmark, documentId, (loaded) => {
+      if (showInReview?.(loaded)) return;
       // A photo switched to during the load has its own notices.
       if (useEditorStore.getState().document?.id !== documentId) return;
       if (loaded.status !== 'confirmed') { setBookmarkNotice(loaded.notice); return; }
       setBookmarkNotice(null);
       actions?.showToast(historySnapshotJumpedToast(loaded.name), 'success');
-    } : undefined);
+    });
 
     if (outcome.status === 'loading') {
       setBookmarkNotice(null);
-      // Not there yet. The row's caller ignores this value; the callback above reports the real outcome.
-      return { status: 'refused', notice: HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE };
+      return { status: 'loading' };
     }
 
     if (outcome.status === 'missing') {
@@ -1595,7 +1597,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
           </p> : BookmarkReturnReview ? <BookmarkReturnReview
             key={bookmarkReturnReview.visit.id}
             workflow={bookmarkReturnReview}
-            jump={bookmark => jumpToBookmark(bookmark, false)}
+            jump={jumpToBookmark}
             timelineRef={historyTimelineRef}
             clearPreview={clearHistoryPreview}
             clearFilters={clearTimelineReturnFilters}
