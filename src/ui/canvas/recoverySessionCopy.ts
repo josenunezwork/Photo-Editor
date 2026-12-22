@@ -94,7 +94,7 @@ const newerRecoveryRowCopy = 'Has edits made after your last save.';
 
 export function recoveryReviewAutosave(age: string, mayMissLatestEdits = false, newerThanSave = false): string {
   const notes = [newerThanSave ? newerRecoveryRowCopy : '', mayMissLatestEdits ? olderRecoveryCopy : ''].filter(Boolean);
-  return 'Saved ' + age + (notes.length > 0 ? '. ' + notes.join(' ') : '');
+  return 'Autosaved ' + age + (notes.length > 0 ? '. ' + notes.join(' ') : '');
 }
 
 export function recoveryReviewSelectedCount(count: number): string {
