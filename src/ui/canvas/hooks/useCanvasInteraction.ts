@@ -3482,7 +3482,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       lastStrokeGapRef.current = session.stroke.distanceSinceLastDab;
       const backupId = session.backupId;
-      const label = activeTool === 'eraser'
+      const label = paintStrokeCopy.historyLabel(activeTool === 'eraser'
         ? 'Erase stroke'
         : activeTool === 'pencil'
           ? 'Pencil stroke'
@@ -3490,7 +3490,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             ? `${(toolOptions.dodgeBurnMode === 'dodge') !== Boolean(session.invertMode) ? 'Dodge' : 'Burn'} stroke`
             : activeTool === 'sponge'
               ? 'Sponge stroke'
-              : 'Brush stroke';
+              : 'Brush stroke', target.kind);
       const currentState = useEditorStore.getState();
       const eraserLeavesVisibleContent = activeTool !== 'eraser'
         || currentState.documentStartContext !== 'blank-canvas'
@@ -4508,6 +4508,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const coverage = bucketFillCoverage(target, region, documentSelection, regionIsDocumentSized);
       if (!coverage) return;
 
+      const fillLabel = paintStrokeCopy.historyLabel('Bucket fill', target.kind);
       const backupId = createId('bucket-backup');
       copyTarget(target, backupId);
       // Only the filled rectangle is composited from the backup, sampling one
@@ -4534,7 +4535,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (
         target.kind === 'layer'
         && tryScheduleAsyncLayerTileCommit(
-          pendingAsyncCommitRef, target, backupId, tileRects, 'Bucket fill', commitRegionTileCommand,
+          pendingAsyncCommitRef, target, backupId, tileRects, fillLabel, commitRegionTileCommand,
           { consumesFreshCanvas: true }, true,
         )
       ) {
@@ -4548,7 +4549,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (plan.status === 'tiles') {
-        commitRegionTileCommand('Bucket fill', target, plan.diff, { consumesFreshCanvas: target.kind === 'layer' });
+        commitRegionTileCommand(fillLabel, target, plan.diff, { consumesFreshCanvas: target.kind === 'layer' });
         useEditorStore.getState().resourceBridge?.disposeBackup(backupId);
         return;
       }
@@ -4557,7 +4558,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const finalId = createId('bucket-final');
       copyTarget(target, finalId);
       commitCompletedResourceCommand(
-        'Bucket fill',
+        fillLabel,
         () => restoreTarget(target, finalId),
         () => restoreTarget(target, backupId),
         [finalId, backupId],

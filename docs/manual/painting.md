@@ -230,7 +230,8 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 ## Brush and Pencil
 
 Select the Brush (`B`) or Pencil (`N`), pick a foreground color, and drag on the canvas. Each drag is
-one History step — **Brush stroke** or **Pencil stroke**.
+one History step — **Brush stroke** or **Pencil stroke**. Paint, a bucket fill or a gradient that went to a
+layer mask is named for it: **Brush stroke on mask**.
 
 **The controls, and what each one actually does:**
 
