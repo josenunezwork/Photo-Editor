@@ -64,8 +64,9 @@ function cliGlyph(cli: DesktopAccountCli): readonly [LucideIcon, string] {
   return cli.signedIn === 'yes' ? [CircleCheck, 'signed-in'] : cli.signedIn === 'no' ? [LogIn, 'sign-in'] : [CircleHelp, 'cant-tell'];
 }
 
-const ROW = 'grid gap-1 border-t border-hairline py-2.5 first:border-t-0';
+const ROW = 'grid gap-1 border-t border-hairline py-1.5 first:border-t-0';
 // The name column (w-28) plus the row's gap: a key's second lines start under its status, not under its name.
+// An AI tool's do too.
 const UNDER_STATUS = 'pl-[120px]';
 // What the dialog focuses once its rows are in place: the first control that is there and enabled, in reading order.
 const USEFUL_CONTROL = 'button:not([disabled]):not([aria-disabled="true"]), input:not([disabled]), select:not([disabled]), summary';
@@ -150,7 +151,7 @@ export function DesktopAccountsDialog({
   return (
     <Dialog open={open} onOpenChange={onOpenChange} footer={footer} title={COPY.title} description={COPY.description} icon={UserCog} tone="ask"
       surfaceWidthClass="w-[min(620px,calc(100vw-32px))]" initialFocusRef={bodyRef as RefObject<HTMLElement>}>
-      <div ref={bodyRef} tabIndex={-1} className="grid gap-4 pt-2 text-[12px] text-secondary outline-none" data-desktop-accounts="true">
+      <div ref={bodyRef} tabIndex={-1} className="grid gap-4 pt-4 text-[12px] text-secondary outline-none" data-desktop-accounts="true">
         {readiness !== null && setup !== null ? <PlannerNotice readiness={readiness} clis={clis ?? undefined} canCheck={host.accounts !== null}
           checking={state.checkingClis} actions={actions} onCheck={checkClis} onSetup={setSetup} /> : null}
         {setup !== null ? <EngineSection setup={setup} actions={actions} onSetup={setSetup} onRecheck={reloadSetup} clis={clis ?? undefined}
@@ -342,7 +343,7 @@ function CliRow({ cli, checking, actions, onCheck }: Readonly<{
   useEffect(() => { setNote(null); }, [cli.signedIn, cli.installed]);
   const [cliIcon, cliIconName] = cliGlyph(cli);
   return <div className={ROW} data-cli-row={cli.id} data-cli-state={cli.installed ? cli.signedIn : 'missing'}>
-    <div className="flex min-w-0 flex-wrap items-center gap-2">
+    <div className="flex min-h-8 min-w-0 flex-wrap items-center gap-2">
       <span className="w-28 shrink-0 text-primary">{CLI_NAMES[cli.id]}</span>
       <Glyph icon={cliIcon} name={cliIconName} />
       <ShortStatus full={cliStatusLine(cli)} lead={cliShortStatus(cli) === cliStatusLine(cli) ? '' : `${COPY.installed} · `} shown={cliShortStatus(cli)} />
@@ -352,9 +353,9 @@ function CliRow({ cli, checking, actions, onCheck }: Readonly<{
       {cli.installed && cli.signedIn === 'unknown' ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
         <SteadyLabel busy={checking} rest={COPY.checkAgain} working={COPY.checking} /></button> : null}
     </div>
-    {!cli.installed ? <p className="text-muted">{CLI_WHERE[cli.id]}</p> : null}
-    {cli.installed && cli.signedIn === 'unknown' ? <p className="text-muted">{cantTellNextStep(cli.id)}</p> : null}
-    {note ? <p role="status">{note}</p> : null}
+    {!cli.installed ? <p className={clsx('text-muted', UNDER_STATUS)}>{CLI_WHERE[cli.id]}</p> : null}
+    {cli.installed && cli.signedIn === 'unknown' ? <p className={clsx('text-muted', UNDER_STATUS)}>{cantTellNextStep(cli.id)}</p> : null}
+    {note ? <p className={UNDER_STATUS} role="status">{note}</p> : null}
   </div>;
 }
 

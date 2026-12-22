@@ -9,13 +9,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { choiceCardLabel } from '@/ui/primitives/choiceCard';
 import { SearchInput } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SPLIT_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogDetails,
-  DialogEmptyState,
-  DialogPreviewStrip,
-  type DialogPreviewImage,
-} from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
+import { DialogPreviewStrip, type DialogPreviewImage } from '@/ui/primitives/dialogChoiceParts';
 import { PROJECT_COLLECTION_APPEND_COPY as COPY } from '@/ui/projects/projectCollectionAppendCopy';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';

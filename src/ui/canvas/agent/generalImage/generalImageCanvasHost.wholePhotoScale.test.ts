@@ -1,3 +1,4 @@
+import { renderGeneralImageScaledPreview, subscribeGeneralImageKeepProgress } from './generalImageLivePreview';
 import { Buffer } from 'node:buffer';
 import { generalImageInspectionCapture, copyGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
@@ -20,10 +21,8 @@ import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import {
   createGeneralImageCanvasPort,
-  renderGeneralImageScaledPreview,
   renderGeneralImageNativePreviewPngAsync,
   renderGeneralImageInspectionPair,
-  subscribeGeneralImageKeepProgress,
 } from './generalImageCanvasHost';
 import { generalImagePixelsAreAdmissible } from './generalImageCanvasSafety';
 

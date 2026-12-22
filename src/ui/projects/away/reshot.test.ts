@@ -7,17 +7,16 @@ import { useLibraryStore } from '@/state/libraryStore';
 import {
   answerReshot,
   pendingReshots,
-  replacePort,
   reshotKey,
   reshotLibrary,
   reshotOutcome,
-  reshotPort,
   resetReshotsForTests,
   undoLastReplace,
   type ReshotAddResult,
   type ReshotFile,
   type ReshotLibrary,
 } from './reshot';
+import { reshotPort, replacePort } from './reshotPorts';
 
 const PROJECT = 'proj-reshot';
 

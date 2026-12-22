@@ -2,7 +2,8 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import { EDITOR_COMMAND_PARAMETERS_V1, parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { parseEditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
+import { EDITOR_COMMAND_PARAMETERS_V1 } from '@/lib/automation/recipe/editorCommandExecution';
 import { closeMaskCommand, openMaskCommand, runMaskCommand, useMaskCommandStore } from './maskCommandStore';
 
 const state = () => useEditorStore.getState();

@@ -85,14 +85,16 @@ import { rememberProjectMethodsFlow } from '@/ui/projects/projectMethodsRequest'
 import { PROJECT_GRID_SIZES } from '@/ui/projects/projectGridViewState';
 import { CLOSED_PROJECTS_COPY, unreadablePhotosRefusal } from '@/ui/projects/unreadable-photos/unreadablePhotosCopy';
 import type { ProjectPhotoQuery } from '@/ui/projects/projectPhotoQueryModel';
-import { DROP_PREVIEW_LIMIT, DROP_STAGING_PROJECT_ID, clearPendingDropProjects, createDropPreviews, dropIngestSources, dropProjectFolderSource, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropPreviews, type DropProjectRequest } from './hubDropProject';
+import { clearPendingDropProjects, dropProjectFolderSource, getPendingDropProjectCount, processNextDropProject, reserveDropProjectName, subscribeDropProjectRequest, type DropPreviews, type DropProjectRequest } from './hubDropProject';
+import { dropIngestSources, DROP_STAGING_PROJECT_ID, DROP_PREVIEW_LIMIT, createDropPreviews } from './hubDropPreviews';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { START_SECTION_COPY } from './startSectionCopy';
 import { ProjectsLoading } from './ProjectsLoading';
 import { useReportHubProjectsCount } from './hubProjectsCountContext';
 import { projectHubAnchorProject, projectHubRestoreScrollTop, projectHubTopAnchor, readProjectHubBrowseState, rememberProjectHubBrowseState } from './projectHubBrowseState';
 import { SpokenProgress } from '@/ui/projects/ProgressStatus';
-import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportSettlement } from '@/ui/projects/projectImportResultModel';
+import { type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportSettlement } from '@/ui/projects/projectImportResultModel';
+import { mergePreSkippedSummary, projectImportFeedback } from '@/ui/projects/projectImportResult';
 import { Spot } from '@/ui/primitives/Spot';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)

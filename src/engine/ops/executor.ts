@@ -39,7 +39,7 @@ import {
 import { clarityGuideSigma } from './edgeSafeDetail';
 import { shadowsHighlightsFragmentShader } from '@/engine/shaders/ops/shadowsHighlights';
 import { LAYER_EFFECT_CACHE_BUDGET_BYTES, layerEffectCacheEntryBytes } from './layerEffectCacheBudget';
-import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesSmoothBlurTaps, usesSmoothRgbShift } from './registry';
+import { effectsHash, lensCorrectionReadsYFromTop, lensFlareReadsYFromTop, stableParamHash, usesChannelBoundSelectiveColor, usesEdgeSafeDetail, usesEvenGrain, usesSmoothBlurTaps, usesSmoothRgbShift } from './registry';
 import {
   BOX_STRIDED_MIN_RADIUS,
   boxBlurFragmentShader,
@@ -2509,6 +2509,7 @@ export class OpExecutor {
       program.setUniform('uSize', Math.max(0.001, numberParam(node, 'size', 1)));
       program.setUniform('uSeed', numberParam(node, 'seed', 0));
       program.setUniform('uMono', { kind: 'int', value: booleanParam(node, 'monochrome', true) ? 1 : 0 });
+      program.setUniform('uEven', { kind: 'int', value: usesEvenGrain(node.params) ? 1 : 0 });
       this.quad.drawFullscreen(program);
     });
   }

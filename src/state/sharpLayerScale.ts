@@ -1,0 +1,76 @@
+import type { layerContentCorners } from '@/lib/layer/layerContentBounds';
+import { layerContentSizedTo } from '@/lib/layer/layerContentGeometry';
+import { layerDocumentCorners, layerHasLockedAncestry, tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { vectorPaintHull } from '@/lib/vector/vectorPaintHull';
+import { findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
+import type { Point, Size } from '@/model/types';
+import type { VectorContent, VectorPath } from '@/model/VectorContent';
+
+import { useEditorStore } from './editorStore';
+import { detectUniformTextCornerScale } from './textStateHelpers';
+
+/** How far outside its own layer a redrawn shape may measure before a side would be cut off. */
+const FRAME_SLACK = 0.5;
+
+/**
+ * The shape as `after` shows it, written as a larger or smaller path in the layer's frame as it was before. Drawing that
+ * path gives clean edges where stretching the drawn pixels would not. Null when the change is not an even scale, or
+ * when the new shape would not fit the layer it is drawn in.
+ */
+export function shapeAtScale(before: Layer, after: Layer): VectorContent | null {
+  if (!before.vector || before.quad || after.quad || before.hasMask || before.rotation !== after.rotation) return null;
+  const scale = after.size.w / before.size.w;
+  if (!Number.isFinite(scale) || !(scale > 0) || scale === 1 || Math.abs(after.size.h / before.size.h - scale) > 1e-3 * scale) return null;
+  const carried = (point: Point): Point | null => {
+    const landed = trySourceToDocumentPoint(after, point);
+    return landed && tryDocumentToSourcePoint(before, landed);
+  };
+  const path = ({ subpaths }: VectorPath): VectorPath | null => {
+    const next = subpaths.map((subpath) => ({ ...subpath, anchors: subpath.anchors.map((anchor) => {
+      const at = carried(anchor);
+      return at && {
+        ...anchor, ...at,
+        ...(anchor.hIn ? { hIn: carried(anchor.hIn) } : {}),
+        ...(anchor.hOut ? { hOut: carried(anchor.hOut) } : {}),
+      };
+    }) }));
+    return next.every(({ anchors }) => anchors.every(Boolean)) ? { subpaths: next as VectorPath['subpaths'] } : null;
+  };
+  const shapes = before.vector.shapes.map((shape) => {
+    const next = path(shape.path);
+    const { stroke } = shape;
+    return next && { ...shape, path: next, stroke: {
+      ...stroke, width: stroke.width * scale,
+      ...(stroke.dash ? { dash: { pattern: stroke.dash.pattern.map((step) => step * scale), offset: stroke.dash.offset * scale } } : {}),
+    } };
+  });
+  if (!shapes.every((shape) => shape !== null)) return null;
+  const content = { ...before.vector, shapes };
+  const source = layerSourceSize(before);
+  const fits = vectorPaintHull(content).every(({ x, y }) => x >= -FRAME_SLACK && y >= -FRAME_SLACK && x <= source.w + FRAME_SLACK && y <= source.h + FRAME_SLACK);
+  return fits ? content : null;
+}
+
+/** Draws an evenly scaled shape again in one Undo step. False when it can only be stretched, and nothing was changed. */
+export function redrawScaledShape(before: Layer | null, after: Layer | null, label: string): boolean {
+  const content = before && after && shapeAtScale(before, after);
+  const document = useEditorStore.getState().document;
+  if (!content || !document) return false;
+  useEditorStore.getState().updateVectorContent(before.id, content, label);
+  return useEditorStore.getState().document !== document;
+}
+
+/** The W, H and Scale fields: words and shapes sized evenly are drawn again and stay sharp, as they do when a corner is dragged. */
+export function sizeLayer(layerId: string, size: Size): void {
+  const store = useEditorStore.getState();
+  const layer = findLayerById(store.document?.layers, layerId);
+  if (store.document && layer && !layerHasLockedAncestry(store.document, layer) && (layer.text || layer.vector) && size.w >= 1 && size.h >= 1) {
+    const next = layerContentSizedTo(layer, size);
+    const text = next === layer ? null : detectUniformTextCornerScale(layer, layerDocumentCorners(layer) as Corners, layerDocumentCorners(next) as Corners);
+    if (text && Math.abs(text.scale - 1) > 1e-6 && store.scaleTextLayerUniformly(layerId, text.scale, text.nextOffset)) return;
+    if (redrawScaledShape(layer, next, 'Resize layer')) return;
+  }
+  store.setLayerSize(layerId, size);
+}
+
+type Corners = ReturnType<typeof layerContentCorners>;

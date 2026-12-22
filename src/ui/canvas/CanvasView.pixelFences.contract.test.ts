@@ -27,13 +27,17 @@ function contentAwareScaleBody(): string {
   return sliceBetween('const contentAwareScale = useCallback(', 'const extractImagePalette = useCallback(');
 }
 
-/** The body of `runWholeLayerPixelOp`, from its declaration to the action map that follows it. */
+/**
+ * The body of `runWholeLayerPixelOp`, from its declaration to the action map that follows it, continued by the admitted
+ * part it hands to the lazily loaded `wholeLayerPixelOpRun.ts`: the order a run executes them in.
+ */
 function runWholeLayerPixelOpBody(): string {
-  const start = source.indexOf('const runWholeLayerPixelOp = useCallback(');
-  expect(start, 'runWholeLayerPixelOp must exist').toBeGreaterThan(-1);
-  const end = source.indexOf('const wholeLayerFilterActions = useMemo(', start);
-  expect(end, 'the action map must follow the runner').toBeGreaterThan(start);
-  return source.slice(start, end);
+  const caller = sliceBetween('const runWholeLayerPixelOp = useCallback(', 'const wholeLayerFilterActions = useMemo(');
+  expect(caller.match(/return await runModule\.executeWholeLayerPixelOp\(/g) ?? [], 'the runner must hand over exactly once').toHaveLength(1);
+  const run = readFileSync(new URL('./pixelOps/wholeLayerPixelOpRun.ts', import.meta.url), 'utf8');
+  const admitted = run.indexOf('export async function executeWholeLayerPixelOp(');
+  expect(admitted, 'the admitted part must exist').toBeGreaterThan(-1);
+  return caller + run.slice(admitted);
 }
 
 describe('selection fill in CanvasView', () => {

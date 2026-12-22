@@ -45,6 +45,8 @@ function fakeGpu() {
     uploadImageToLayer: (id) => { calls.push(`upload:${id}`); },
     clearLayer: (id, color) => { calls.push(`clear:${id}:${color.join(',')}`); },
     uploadPixelsToLayer: (id, w, h) => { calls.push(`pixels:${id}:${w}x${h}`); },
+    readLayerPixelsSrgb: () => null,
+    uploadDeepPixelsToLayer: (id, { width, height }) => { calls.push(`deep:${id}:${width}x${height}`); },
   };
   return { gpu, calls };
 }
@@ -67,6 +69,21 @@ describe('context re-open sources', () => {
     pruneContextReopenSources(new Set([kept.id]));
     expect(contextReopenSourceCount()).toBe(1);
     expect(contextReopenSourceFor(closed.id)).toBeNull();
+  });
+
+  it('uploads a project layer’s 8-bit pixels before asking for its 16-bit ones, which replace them only when given', () => {
+    const document = rasterDocument(3, 2);
+    const { gpu, calls } = fakeGpu();
+    const eight = { data: new Uint8Array(24) };
+    gpu.readLayerPixelsSrgb = () => { calls.push('read'); return eight; };
+    const [model] = document.layers;
+    const deep = { format: 'rgba16f-linear' as const, width: 3, height: 2, data: new Uint16Array(24) };
+    for (const answer of [deep, null]) {
+      const readDeep = (read: () => { readonly data: Uint8Array } | null) => { expect(read()).toBe(eight); return answer; };
+      installPreparedReopen({ kind: 'layers', document, close: () => {}, layers: [{ model: model!, pixels: { kind: 'bitmap', bitmap: { width: 3, height: 2 } as ImageBitmap, readDeep }, mask: null }] }, document, gpu);
+    }
+    const eightFirst = [`source:${model!.id}`, `upload:${model!.id}`, 'read'];
+    expect(calls).toEqual([...eightFirst, `deep:${model!.id}:3x2`, ...eightFirst]);
   });
 
   it('installs a decoded image under the live layer id', () => {

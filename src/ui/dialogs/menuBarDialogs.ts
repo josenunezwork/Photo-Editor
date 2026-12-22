@@ -33,4 +33,5 @@ export { SelectionAdjustDialog } from '@/ui/dialogs/SelectionAdjustDialog';
 export { ShortcutsDialog } from '@/ui/dialogs/ShortcutsDialog';
 export { SizeOnlyDialog } from '@/ui/dialogs/SizeOnlyDialog';
 export { TextLayerDialog } from '@/ui/dialogs/TextLayerDialog';
+export { RotateImageDialog } from '@/ui/dialogs/RotateImageDialog';
 export { TrimDialog } from '@/ui/dialogs/TrimDialog';

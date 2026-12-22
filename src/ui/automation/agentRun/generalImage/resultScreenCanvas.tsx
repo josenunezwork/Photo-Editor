@@ -6,7 +6,7 @@ import type { GeneralImageCapture, GeneralImagePixels } from '@/lib/automation/g
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { useEditorStore } from '@/state/editorStore';
-import { renderGeneralImageAreaPreviewPatch, renderGeneralImageScaledPreviewAsync } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
+import { renderGeneralImageAreaPreviewPatch, renderGeneralImageScaledPreviewAsync } from '@/ui/canvas/agent/generalImage/generalImageLivePreview';
 
 /** Device pixels kept clear inside a patch's edge, so every pixel drawn averages only texels the patch holds. */
 const PATCH_EDGE_DEVICE_PX = 2;

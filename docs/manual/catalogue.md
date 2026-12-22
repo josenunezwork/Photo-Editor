@@ -516,7 +516,20 @@ The marketplace CPU path calls the production implementations behind `marketplac
 `npm run marketplace:batch` directly from a coding agent, pass `-h` to print usage to stdout
 (exit 0), or `--json` to send progress lines to stderr and emit one JSON summary object on
 stdout when the run completes (usage and runtime errors still print to stderr and exit 2).
-`--help` stays a usage error (exit 2). Without these flags, output and exit codes are unchanged. It passes only report-designated
+`--help` stays a usage error (exit 2).
+
+Run directly, `marketplace:batch` ends every photo as `pass`, `look` or `held` with a `reason`:
+`verdict`, `reason` and `damage` per image in `report.json`, `photoVerdict` and `photoReason` in
+`report.csv`, and the counts as `verdicts` on stdout. `pass` means every checker rule passed; `look`
+means a rule warned or failed and a person should check it (with `--mask-dir`, a failed rule means `held`); `held` means do not use it. A photo whose
+product could not be cut out is held and gets no picture, instead of the whole photo in a white
+border; one that already stands on white keeps its picture and gets `look`. A cutout that lost, tore
+or whitened a part, or kept old backdrop, is held and written to `held/<profile>/` instead of
+`images/<profile>/`; a picture an earlier run in the same folder delivered for it is moved there too ([the damage check](catalogue-consistency.md#pass-look-or-held)). A supplied
+`--mask-dir` cutout is not checked for damage. With `--on-error fail`, held photos also exit 2.
+`catalogue:prepare` runs without these holds and keeps its own rules.
+
+The marketplace CPU path passes only report-designated
 outputs to the next stage. The editor path applies the supplied mark to the framed pixels in
 memory and keeps a hash-checked crop of the unmarked frame for the branding close-up in triage.
 Every row gets an isolated immutable attempt folder with snapshots of the source and supplied mark.
