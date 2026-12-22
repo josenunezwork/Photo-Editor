@@ -296,7 +296,7 @@ export function ProjectAutomationWorkspace({
     setRecipeId(nextRecipeId);
     setError(null);
     setEnqueueInvocationId(null);
-    announce('Recipe changed. Review the plan before running.');
+    announce('Recorded steps changed. Review the plan before running.');
   };
 
   const updateVariable = (id: string, value: string) => {
@@ -496,7 +496,7 @@ export function ProjectAutomationWorkspace({
                         1. Sources
                       </h2>
                       <p className="mt-1 text-[12px] text-secondary">
-                        Nothing is opened or changed until you queue the recipe.
+                        Nothing is opened or changed until you add the steps to the queue.
                       </p>
                     </div>
                     {plan && (plan.sourceCounts.readySnapshots + plan.sourceCounts.permissionCheck + plan.sourceCounts.unavailable) > 0 ? (
@@ -551,12 +551,12 @@ export function ProjectAutomationWorkspace({
                     className="text-sm font-semibold"
                     id="project-automation-recipe-title"
                   >
-                    2. Recipe
+                    2. Recorded Steps
                   </h2>
-                  <div className="mt-3 block text-[12px] text-secondary">Choose a recipe</div>
+                  <div className="mt-3 block text-[12px] text-secondary">Choose recorded steps</div>
                   <Select
                     className={`mt-1 ${DIALOG_ACTION_HEIGHT_CLASS} w-full`}
-                    label="Choose a recipe"
+                    label="Choose recorded steps"
                     onChange={(next) => selectRecipe(next)}
                     options={recipes.map((recipe) => ({ value: recipe.id, label: `${recipe.name} — ${recipe.description}` }))}
                     value={selectedRecipe?.id ?? ''}
@@ -567,7 +567,7 @@ export function ProjectAutomationWorkspace({
                     </p>
                   ) : (
                     <p className="mt-2 text-[12px] text-secondary">
-                      No automation recipes are available.
+                      No recorded steps are available.
                     </p>
                   )}
                 </section>

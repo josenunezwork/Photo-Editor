@@ -131,9 +131,9 @@ describe('project Run Automation… routing', () => {
     expect(PROJECT_RUN_AUTOMATION_COPY.label).toBe('Run Automation…');
     expect(PROJECT_RUN_AUTOMATION_COPY.close).toBe('Close');
     expect(PROJECT_RUN_AUTOMATION_COPY.title).toBe('Run Automation');
-    expect(PROJECT_RUN_AUTOMATION_COPY.empty).toBe('No recipes yet. Record one from History.');
-    expect(projectRunAutomationUnreadableRowsCopy(1)).toBe("1 saved recipe can't be opened in this version.");
-    expect(projectRunAutomationUnreadableRowsCopy(2)).toBe("2 saved recipes can't be opened in this version.");
+    expect(PROJECT_RUN_AUTOMATION_COPY.empty).toBe('No automations yet. Record one from History.');
+    expect(projectRunAutomationUnreadableRowsCopy(1)).toBe("1 saved automation can't be opened in this version.");
+    expect(projectRunAutomationUnreadableRowsCopy(2)).toBe("2 saved automations can't be opened in this version.");
   });
 
   it('shows one quiet line when rows were skipped, next to the readable ones', async () => {

@@ -426,7 +426,7 @@ model turn; failures, Stop and exhausted limits never trigger that fallback.
 | Surface | What it is | How to open it |
 | --- | --- | --- |
 | **Automation** panel | The recipe workbench: recipe picker, parameters, variant queue, single run, batch, and (behind a disclosure) every developer/agent integration | Pro right dock, **Adjust and tools** group, between **Adjust** and **Scopes** |
-| **Apply Recipe** | Reviews sources, recipe, variables, and steps, then queues a durable local job | Open a saved project in Project Hub (**Cmd/Ctrl+Shift+P**) and choose **Project options ▸ Apply Recorded Steps…** |
+| **Apply Recorded Steps** | Reviews sources, recipe, variables, and steps, then queues a durable local job | Open a saved project in Project Hub (**Cmd/Ctrl+Shift+P**) and choose **Project options ▸ Apply Recorded Steps…** |
 | **Automation Jobs** | The durable local ledger for queued project work — progress, controls, receipts, and reports | **Jobs** beside the canvas controls, **Activity** in the Hub while work is running or has stopped, **Project options ▸ Project Activity…**, or **View Jobs** after queueing |
 
 ### Opening the Automation panel
@@ -669,7 +669,7 @@ durable Jobs runner executes one target at a time. There are two entry points to
 The toast reads *Queued "Product Cleanup White BG" for Autumn Catalog. Open Jobs to track it.* — or
 *Already queued …* when the request deduplicated against an identical earlier one.
 
-### From Apply Recipe on the project grid
+### From Apply Recorded Steps on the project grid
 
 Open a saved project from Project Hub and choose **Project options ▸ Apply Recorded Steps…**. A photo selection
 sets the scope. With no selection, the dialog uses the whole project. You can review the sources,
@@ -678,14 +678,14 @@ recipe and steps before queueing:
 1. **Sources** — every selected document with a status badge, plus a count line such as
    *8 ready snapshots · 5 permission checks · 1 unavailable*. The heading notes: *No source is
    opened or materialized during review.*
-2. **Recipe** — **Choose a recipe** from the same combined built-in and custom list.
+2. **Recorded Steps** — **Choose recorded steps** from the same combined built-in and custom list.
 3. **Variables** — one labelled field per declared parameter; required ones are marked with `*`.
 4. **Review Plan** — potential inputs, steps per source, exports per source, operator notes, and the
    full numbered step list with export settings spelled out (for example *JPEG · 1× · quality 92% ·
    white background*).
 
-Choose **Queue Recipe** in the footer. The **Recipe Queued** screen shows the receipt and current
-run. Choose **View Jobs** for status and results, or **Choose Another Recipe** to set up another run.
+Choose **Add to Queue** in the footer. The **Added to Queue** screen shows the receipt and current
+run. Choose **View Activity** for status and results, or **Choose Other Recorded Steps** to set up another run.
 **Technical Details** shows the Run ID.
 
 ### What a receipt means, and what it does not
@@ -704,7 +704,7 @@ before queueing with a single stable message:
 
 Other refusals you may meet at this boundary:
 
-- *Choose a recipe before reviewing the plan.*
+- *Choose recorded steps before reviewing the plan.*
 - *Select one or more current project targets in project order.*
 - *This project has no available documents. Add a saved snapshot or re-grant an original file before
   queueing automation.*

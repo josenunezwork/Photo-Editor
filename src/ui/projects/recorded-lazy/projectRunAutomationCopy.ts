@@ -10,8 +10,8 @@ export const PROJECT_RUN_AUTOMATION_COPY = Object.freeze({
   label: PROJECT_RUN_AUTOMATION_MENU_COPY.label,
   title: 'Run Automation',
   description: 'You review the results before anything is kept.',
-  empty: 'No recipes yet. Record one from History.',
-  unreadable: "Your saved recipes couldn't be read.",
+  empty: 'No automations yet. Record one from History.',
+  unreadable: 'Your saved automations couldn’t be read.',
   close: 'Close',
   dismiss: 'Close',
   openInEditor: 'Open in editor',
@@ -128,5 +128,5 @@ export type ProjectRunAutomationBlockerV1 = 'adds-text' | 'resizes-canvas' | 'ne
 
 /** The quiet line for stored rows this version skips (kept in storage, never shown as choices). */
 export function projectRunAutomationUnreadableRowsCopy(count: number): string {
-  return `${count} saved ${count === 1 ? 'recipe' : 'recipes'} can't be opened in this version.`;
+  return `${count} saved ${count === 1 ? 'automation' : 'automations'} can't be opened in this version.`;
 }
