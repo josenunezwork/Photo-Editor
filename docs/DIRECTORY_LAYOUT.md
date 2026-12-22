@@ -75,6 +75,7 @@ src/
       catalogue-check-lazy/ # storefront preview and on-device catalogue findings
       duplicates-lazy/ # on-device duplicate matching and removal review
       deliverables-lazy/ # project destinations: strip, export window, report
+      home-lazy/       # project templates and the long projects list
       families-lazy/ # grouped-by-product grid view, shape scanning, and framing checks
       organization-lazy/ # subset, collection append, import-result, replace-on-import, and product-list dialogs
       overview-lazy/ # the project page's stage row, what happened while away, and delivery problems

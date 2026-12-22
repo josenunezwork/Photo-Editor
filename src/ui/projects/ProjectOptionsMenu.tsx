@@ -1,7 +1,7 @@
 import { Fragment, useId, useRef, type RefObject } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Archive, ArrowRight, ChevronRight, Copy, Download, FilePlus2, FolderOpen, FolderPlus, History, ImagePlus, ListChecks, MoreHorizontal, Workflow, Palette, Play, Repeat, SwatchBook, Terminal, type LucideIcon, Send } from 'lucide-react';
+import { Archive, ArrowRight, ChevronRight, Copy, Download, FilePlus2, FolderOpen, FolderPlus, History, ImagePlus, LayoutGrid, ListChecks, MoreHorizontal, Workflow, Palette, Play, Repeat, SwatchBook, Terminal, type LucideIcon, Send } from 'lucide-react';
 import { CalendarClock } from '@/ui/icons/moreIcons';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { Pencil } from '@/ui/icons/toolIcons';
@@ -60,6 +60,7 @@ const ACTION_ICONS: Record<string, LucideIcon> = {
   'add-folder': FolderPlus, export: Download, 'export-photos': Download, 'saved-context': History,
   'match-product-list': ListChecks, 'find-duplicates': Copy, destinations: Send, 'run-recipe': Play, 'run-automation': Workflow, 'recipe-history': Repeat, 'brand-kits': SwatchBook,
   // The same glyphs their dialogs lead with.
+  'save-template': LayoutGrid, 'duplicate-setup': Copy,
   'command-line-copy': Terminal, 'command-line-results': FolderOpen, 'watch-folder': FolderOpen, 'schedule-run': CalendarClock,
 };
 

@@ -554,6 +554,7 @@ src/ui/projects/batch-export-review-lazy/      batch export settings, SKU naming
 src/ui/projects/catalogue-check-lazy/          storefront preview and on-device catalogue findings
 src/ui/projects/duplicates-lazy/               on-device duplicate matching and removal review
 src/ui/projects/deliverables-lazy/             project destinations: strip, export window, report (rules in src/lib/library/deliverables/)
+src/ui/projects/home-lazy/                     project templates and the long projects list
 src/ui/projects/families-lazy/                 grouped-by-product grid view, shape scanning, and framing checks
 src/ui/projects/organization-lazy/             subset, collection append, import-result, replace-on-import, and product-list dialogs
 src/ui/projects/overview-lazy/                 the project page's stage row, what happened while away, and delivery problems

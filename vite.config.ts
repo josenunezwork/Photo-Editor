@@ -45,6 +45,7 @@ import {
   libraryOrganizationOnDemandChunkRoot,
   projectDuplicatesOnDemandChunkRoot,
   projectDeliverablesOnDemandChunkRoot,
+  projectHomeOnDemandChunkRoot,
   projectFamiliesOnDemandChunkRoot,
   projectOverviewOnDemandChunkRoot,
   projectProductsOnDemandChunkRoot,
@@ -344,6 +345,7 @@ function hostedArtifactPostBuild() {
         libraryOrganization: emittedFiles(resolve(dist, 'library-organization-lazy')),
         projectDuplicates: emittedFiles(resolve(dist, 'project-duplicates-lazy')),
         projectDeliverables: emittedFiles(resolve(dist, 'project-deliverables-lazy')),
+        projectHome: emittedFiles(resolve(dist, 'project-home-lazy')),
         projectFamilies: emittedFiles(resolve(dist, 'project-families-lazy')),
         projectOverview: emittedFiles(resolve(dist, 'project-overview-lazy')),
         projectProducts: emittedFiles(resolve(dist, 'project-products-lazy')),
@@ -1085,6 +1087,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/destination.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryState.ts' },
   { chunk: 'project-deliverables', match: 'exact', path: 'src/lib/library/deliverables/deliveryStore.ts' },
+  { chunk: 'project-home', match: 'prefix', path: 'src/ui/projects/home-lazy/' },
   { chunk: 'project-families', match: 'prefix', path: 'src/ui/projects/families-lazy/' },
   { chunk: 'project-overview', match: 'prefix', path: 'src/ui/projects/overview-lazy/' },
   { chunk: 'project-products', match: 'prefix', path: 'src/ui/projects/products-lazy/' },
@@ -2175,6 +2178,8 @@ export function emittedChunkFileName(chunkName: string): string {
   if (projectDuplicatesRoot) return `${projectDuplicatesRoot}/[name]-[hash].js`;
   const projectDeliverablesRoot = projectDeliverablesOnDemandChunkRoot(chunkName);
   if (projectDeliverablesRoot) return `${projectDeliverablesRoot}/[name]-[hash].js`;
+  const projectHomeRoot = projectHomeOnDemandChunkRoot(chunkName);
+  if (projectHomeRoot) return `${projectHomeRoot}/[name]-[hash].js`;
   const projectFamiliesRoot = projectFamiliesOnDemandChunkRoot(chunkName);
   const projectOverviewRoot = projectOverviewOnDemandChunkRoot(chunkName);
   if (projectFamiliesRoot) return `${projectFamiliesRoot}/[name]-[hash].js`;

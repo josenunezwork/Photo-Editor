@@ -3,7 +3,7 @@ import { WaitBlock } from '@/ui/primitives/Waiting';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, type LucideIcon } from 'lucide-react';
+import { Archive, Check, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, Pin, type LucideIcon } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import { Pencil } from '@/ui/icons/toolIcons';
 
@@ -145,6 +145,21 @@ interface ProjectCardProps {
   rovingActive?: boolean;
   onCardFocus?: () => void;
   onCardKeyDown?: (event: ReactKeyboardEvent<HTMLButtonElement>) => void;
+  pinned?: boolean;
+  /** Rows the hub adds above Archive. `opensDialog` leaves focus to the dialog it opens. */
+  menuExtras?: readonly ProjectCardMenuExtra[];
+  /** Draws the card as one list row: what its button holds, given the card's own color dot and pin. */
+  row?: (marks: ReactNode) => ReactNode;
+  /** While projects are being chosen the card is a checkbox: it neither opens nor offers its menu. */
+  selection?: { readonly on: boolean; readonly onToggle: (range: boolean) => void };
+}
+
+export interface ProjectCardMenuExtra {
+  readonly key: string;
+  readonly icon: LucideIcon;
+  readonly label: string;
+  readonly opensDialog?: boolean;
+  readonly onSelect: (opener: HTMLButtonElement | null) => void;
 }
 
 function CardWaitingButton({ projectId, status, onOpen, compact = false, tabIndex }: {
@@ -420,6 +435,10 @@ export function ProjectCard({
   rovingActive = true,
   onCardFocus,
   onCardKeyDown,
+  pinned = false,
+  menuExtras,
+  row,
+  selection,
 }: ProjectCardProps) {
   const setProjectColor = useLibraryStore((state) => state.setProjectColor);
   const [renaming, setRenaming] = useState(false);
@@ -502,6 +521,7 @@ export function ProjectCard({
   // Right-click opens the same menu (one item list) instead of the browser's.
   const handleContextMenu = (event: MouseEvent<HTMLDivElement>) => {
     event.preventDefault();
+    if (selection) return;
     menuProjectCreatedAt.current = project.createdAt;
     // The keyboard context-menu key reports no pointer button; it keeps the ⋯ anchor.
     const fromPointer = event.button === 2 || event.ctrlKey;
@@ -570,9 +590,28 @@ export function ProjectCard({
     if (ownerDocument) requestAnimationFrame(() => focusAfterCardLeaves(ownerDocument, project.id, neighbourId));
   };
 
+  const marks = <>
+    {project.colorTag ? (
+      <span
+        aria-label={`Color label ${project.colorTag}`}
+        className="h-2.5 w-2.5 shrink-0 rounded-full"
+        data-project-card-color={project.colorTag}
+        role="img"
+        style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
+      />
+    ) : null}
+    {pinned ? <Pin aria-label={PROJECT_CARD_COPY.pinned} className="h-3 w-3 shrink-0 text-muted" data-project-card-pinned={project.id} role="img" /> : null}
+  </>;
+  const mark = selection ? (
+    <span aria-hidden="true" className={`grid h-5 w-5 shrink-0 place-items-center rounded-full border ${selection.on ? 'border-accent bg-accent text-on-accent' : 'border-control bg-panel'}`}
+      data-project-card-select={selection.on ? 'on' : 'off'}>
+      {selection.on ? <Check className="h-3.5 w-3.5" /> : null}
+    </span>
+  ) : null;
+
   return (
     <div
-      className="group relative overflow-visible rounded"
+      className={row ? 'group relative flex min-h-12 items-center gap-x-4 rounded px-2 hover:bg-hover' : 'group relative overflow-visible rounded'}
       data-project-card-drop={dropActive ? 'true' : undefined}
       data-ingest-progress={addingProgress ? `${addingProgress.done}/${addingProgress.total}` : undefined}
       data-ingest-phase={shownIngestPhase ?? undefined}
@@ -587,9 +626,10 @@ export function ProjectCard({
       onContextMenu={handleContextMenu}
     >
       <button
-        className="focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left"
+        aria-pressed={selection?.on}
+        className={row ? 'focus-ring flex min-h-12 min-w-0 flex-1 items-center gap-3 rounded text-left' : 'focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left'}
         data-project-card={project.id}
-        onClick={() => onOpen(project.id)}
+        onClick={(event) => { if (selection) selection.onToggle(event.shiftKey); else onOpen(project.id); }}
         onFocus={onOpenIntent}
         onKeyDown={(event) => {
           if (
@@ -599,7 +639,7 @@ export function ProjectCard({
             !event.metaKey &&
             !event.shiftKey &&
             !event.nativeEvent.isComposing &&
-            event.key === 'F2'
+            event.key === 'F2' && !selection
           ) {
             event.preventDefault();
             renameReturnTarget.current = () => cardButton.current;
@@ -615,7 +655,7 @@ export function ProjectCard({
         tabIndex={cardTabIndex}
         type="button"
       >
-        <div className="relative aspect-[4/3] w-full overflow-hidden rounded-floating bg-inset transition-[filter] duration-150 ease-pro group-hover:brightness-[1.04]" data-project-card-cover-frame>
+        {row ? <>{mark}{row(marks)}</> : <><div className="relative aspect-[4/3] w-full overflow-hidden rounded-floating bg-inset transition-[filter] duration-150 ease-pro group-hover:brightness-[1.04]" data-project-card-cover-frame>
           {cover.length > 0 ? (
             <ProjectCardMosaic cover={cover} projectId={project.id} showWholePhoto={documentCount === 1 && summary.allPhotos} />
           ) : (
@@ -624,18 +664,11 @@ export function ProjectCard({
               {documentCount === 0 ? <span className="text-[12px] text-secondary" data-project-card-empty-drop>{PROJECT_CARD_COPY.dropHere}</span> : null}
             </div>
           )}
+          {mark ? <span className="absolute left-2 top-2">{mark}</span> : null}
         </div>
         <div className="flex w-full min-w-0 flex-col gap-1 px-1 pb-2 pt-2">
           <div className="flex items-center gap-1.5">
-            {project.colorTag ? (
-              <span
-                aria-label={`Color label ${project.colorTag}`}
-                className="h-2.5 w-2.5 shrink-0 rounded-full"
-                data-project-card-color={project.colorTag}
-                role="img"
-                style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
-              />
-            ) : null}
+            {marks}
             <span
               className="min-w-0 truncate text-[13px] font-medium text-primary"
               data-project-card-name={project.id}
@@ -656,9 +689,11 @@ export function ProjectCard({
             {...(standing ? { role: 'img', 'aria-label': PROJECT_OVERVIEW_COPY.bar(standing.counts), title: PROJECT_OVERVIEW_COPY.bar(standing.counts) } : {})}>
             {standing ? <ProjectStageBar parts={standing.parts} /> : null}
           </span> : null}
-        </div>
+        </div></>}
       </button>
 
+      <div className={row ? 'min-w-0 w-[200px] shrink-0' : 'contents'}>
+      {row && hubStatus && exportedMark && !shownIngestPhase ? <span className="px-1.5 text-[12px] text-secondary">{PROJECT_CARD_COPY.exported}</span> : null}
       {!shownIngestPhase ? hubStatus
         ? <CardHubWaiting project={project} cull={cull} onOpen={onOpen} tabIndex={cardTabIndex} />
         : (waitingInputs?.jobs?.length || waitingInputs?.looks?.length)
@@ -713,8 +748,9 @@ export function ProjectCard({
           ) : null}
         </div>
       ) : null}
+      </div>
 
-      <DropdownMenu.Root onOpenChange={(open) => {
+      {selection ? (row ? <span aria-hidden="true" className="w-7 shrink-0" /> : null) : <DropdownMenu.Root onOpenChange={(open) => {
         if (open) { menuProjectCreatedAt.current = project.createdAt; contextOpener.current = null; setPointerAt(null); }
         setMenuOpen(open);
       }} open={menuOpen}>
@@ -722,7 +758,7 @@ export function ProjectCard({
           <button
             aria-label={`Project actions for ${project.name}`}
             className={
-              'focus-ring absolute right-1.5 top-1.5 grid h-7 w-7 place-items-center rounded bg-panel-raised text-primary transition-opacity duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 data-[state=open]:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:opacity-100 ' +
+              (row ? 'shrink-0 ' : 'absolute right-1.5 top-1.5 ') + 'focus-ring grid h-7 w-7 place-items-center rounded bg-panel-raised text-primary transition-opacity duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 data-[state=open]:opacity-100 group-focus-within:opacity-100 group-hover:opacity-100 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 [@media(pointer:coarse)]:opacity-100 ' +
               (menuOpen ? 'opacity-100' : 'opacity-0')
             }
             data-project-card-menu={project.id}
@@ -796,6 +832,13 @@ export function ProjectCard({
               </>}
               triggerClassName={MENU_ITEM}
             />
+            {menuExtras?.map(({ icon: Icon, key, label, onSelect, opensDialog }) => (
+              <DropdownMenu.Item className={MENU_ITEM} data-project-card-extra={key} key={key}
+                onSelect={() => { if (opensDialog) duplicateHandoff.current = true; onSelect(menuTrigger.current); }}>
+                <MenuIcon icon={Icon} />
+                {label}
+              </DropdownMenu.Item>
+            ))}
             {/* Refused only while this card is adding photos; like the project's own menu, the row stays focusable and says why. */}
             <RefusableMenuItem
               className={MENU_ITEM}
@@ -820,7 +863,7 @@ export function ProjectCard({
             </RefusableMenuItem>
           </DropdownMenu.Content>
         </DropdownMenu.Portal>
-      </DropdownMenu.Root>
+      </DropdownMenu.Root>}
 
       <ConfirmDialog body={deleting ? projectDeleteConfirmationBody(project) : ''} confirmLabel={PROJECT_LIFECYCLE_COPY.deleteConfirm}
         facts={PROJECT_DELETE_FACTS(documentCount)} failureMessage={PROJECT_LIFECYCLE_COPY.failure} icon={Trash2} onConfirm={confirmDelete}

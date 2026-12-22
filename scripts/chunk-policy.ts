@@ -939,6 +939,7 @@ export const LIBRARY_ORGANIZATION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['librar
 export const PROJECT_DUPLICATES_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-duplicates'] as const);
 /** A project's destinations: the strip with its store, and the window that plans, exports and reports. */
 export const PROJECT_DELIVERABLES_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-deliverables', 'project-deliverables-window'] as const);
+export const PROJECT_HOME_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-home'] as const);
 export const PROJECT_FAMILIES_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-families'] as const);
 export const PROJECT_OVERVIEW_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-overview'] as const);
 export const PROJECT_PRODUCTS_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-products'] as const);
@@ -1145,6 +1146,10 @@ export function projectDuplicatesOnDemandChunkRoot(name: string): string | null 
 
 export function projectDeliverablesOnDemandChunkRoot(name: string): string | null {
   return (PROJECT_DELIVERABLES_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? 'project-deliverables-lazy' : null;
+}
+
+export function projectHomeOnDemandChunkRoot(name: string): string | null {
+  return (PROJECT_HOME_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
 }
 
 export function projectFamiliesOnDemandChunkRoot(name: string): string | null {

@@ -1090,7 +1090,7 @@ export function ProjectHub(props: ProjectHubProps) {
               >
                 <X aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
-            ) : inProjectDetail ? null : <FindFieldKeyCap />}
+            ) : inProjectDetail ? null : <FindFieldKeyCap className="[body:has([data-projects-find])_&]:hidden" />}
 
             {searchActive ? (
               /* The positioned surface is a plain wrapper so the overflow row can

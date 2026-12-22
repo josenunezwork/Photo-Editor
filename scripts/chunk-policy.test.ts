@@ -635,6 +635,7 @@ const REVIEWED_WORKFLOW_FAMILIES = [
   ['library-organization', chunkPolicy.LIBRARY_ORGANIZATION_ON_DEMAND_CHUNK_NAMES, chunkPolicy.libraryOrganizationOnDemandChunkRoot],
   ['project-duplicates', chunkPolicy.PROJECT_DUPLICATES_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectDuplicatesOnDemandChunkRoot],
   ['project-deliverables', chunkPolicy.PROJECT_DELIVERABLES_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectDeliverablesOnDemandChunkRoot],
+  ['project-home', chunkPolicy.PROJECT_HOME_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectHomeOnDemandChunkRoot],
   ['project-families', chunkPolicy.PROJECT_FAMILIES_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectFamiliesOnDemandChunkRoot],
   ['project-overview', chunkPolicy.PROJECT_OVERVIEW_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectOverviewOnDemandChunkRoot],
   ['project-products', chunkPolicy.PROJECT_PRODUCTS_ON_DEMAND_CHUNK_NAMES, chunkPolicy.projectProductsOnDemandChunkRoot],
