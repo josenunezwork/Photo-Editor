@@ -445,7 +445,8 @@ export function CullMode() {
   const retireReference = referencePreview.retire;
   const retireChallenger = challengerPreview.retire;
   useCullPreviewPrefetch(cacheRef, cullRequest, documents, challenger ? challengerIndex : referenceIndex,
-    referenceIndex, referenceZoom.zoomed, challenger ? challengerZoom.zoomed : referenceZoom.zoomed);
+    referenceIndex, referenceZoom.zoomed, challenger ? challengerZoom.zoomed : referenceZoom.zoomed,
+    desktop && (zoomLocked || comparison !== null));
 
   const currentIdRef = useRef<string | null>(current?.id ?? null);
   currentIdRef.current = current?.id ?? null;

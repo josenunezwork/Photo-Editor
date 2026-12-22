@@ -168,9 +168,9 @@ describe('CullMode preview cache wiring', () => {
   });
 
   it('does not retain an over-cap preview after the visible document changes', async () => {
-    // 96 MiB cache cap plus one byte: the rendered preview is allowed, but the
+    // 192 MiB cache cap plus one byte: the rendered preview is allowed, but the
     // cache must decline it so navigating to the same tile reads it again.
-    const oversized = pixels(96 * 1024 * 1024 + 1);
+    const oversized = pixels(192 * 1024 * 1024 + 1);
     loadComposite.mockResolvedValue(oversized);
     open([snapshot('first', 'same-tile'), snapshot('second', 'same-tile')]);
 
@@ -396,6 +396,30 @@ describe('automatic linked-photo previews', () => {
     fireEvent.keyDown(window, { key: 'ArrowLeft' });
     await act(async () => undefined);
     expect(decode).toHaveBeenCalledTimes(4);
+  });
+
+  it('reads two photos ahead in the direction of travel, and the next one at full size while 100% is kept', async () => {
+    const decode = vi.fn(async (_file: Blob, options: ImageBitmapOptions) => ({
+      width: options.resizeWidth ?? 60, height: options.resizeHeight ?? 40, close: vi.fn(),
+    }));
+    vi.stubGlobal('createImageBitmap', decode);
+    const documents = Array.from({ length: 8 }, (_, index) => ({ ...handleDocument(`photo-${index}`), width: 60, height: 40 }));
+    const reads = (index: number) => {
+      const source = documents[index]!.source;
+      return source.kind === 'handle' ? vi.mocked(source.handle.getFile).mock.calls.length : 0;
+    };
+    open(documents);
+    fireEvent.keyDown(window, { key: 'End' });
+    await waitFor(() => expect(reads(6)).toBe(1));
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    await waitFor(() => expect(reads(4)).toBe(1));
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-canvas]')).toBeTruthy());
+
+    fireEvent.keyDown(window, { key: 'l' });
+    fireEvent.keyDown(window, { key: 'z' });
+    // Its own full-size read, and the next photo's (5) beside the fitted one it already had.
+    await waitFor(() => expect(reads(5)).toBe(2));
+    expect(reads(4)).toBe(1);
   });
 
   it('never requests renewed permission in the background and leaves an explicit retry', async () => {

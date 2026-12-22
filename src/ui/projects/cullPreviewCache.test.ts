@@ -40,6 +40,20 @@ describe('CullPreviewCache', () => {
     expect(cache.retainedByteLength).toBe(8);
   });
 
+  it('keeps the next photo when a farther one arrives and there is no room for both', async () => {
+    const cache = new CullPreviewCache(8);
+    cache.cancelOutside(new Set(['current', 'next', 'after-next', 'previous']));
+    await cache.load('previous', async () => pixels(4));
+    await cache.load('next', async () => pixels(4));
+    await cache.load('current', async () => pixels(4));
+    expect(cache.get('previous')).toBeNull();
+    await cache.load('after-next', async () => pixels(4));
+    expect(cache.get('current')).not.toBeNull();
+    expect(cache.get('next')).not.toBeNull();
+    expect(cache.get('after-next')).toBeNull();
+    expect(cache.retainedByteLength).toBe(8);
+  });
+
   it('returns a cached preview and coalesces a current load with its prefetch', async () => {
     const cache = new CullPreviewCache();
     const value = pixels(4);
