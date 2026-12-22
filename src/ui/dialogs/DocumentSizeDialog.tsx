@@ -43,7 +43,7 @@ function dpiPhysicalHint(width: number, height: number, dpi: number): string {
   const safeDpi = Math.max(1, dpi);
   const wIn = formatInches(Math.max(1, width) / safeDpi);
   const hIn = formatInches(Math.max(1, height) / safeDpi);
-  return `px/in · ${wIn} × ${hIn} in`;
+  return `Prints at ${wIn} × ${hIn} in`;
 }
 
 interface DocumentSizeDialogProps {

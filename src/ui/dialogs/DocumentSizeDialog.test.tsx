@@ -91,7 +91,7 @@ describe('DocumentSizeDialog dialog language', () => {
     const activePrint = screen.getByRole('button', { name: /Print/u });
     expect(activePrint.getAttribute('aria-pressed')).toBe('true');
     expect(activePrint.className).toContain('bg-accent-surface');
-    expect(screen.getByText('px/in · 8.5 × 11 in')).toBeTruthy();
+    expect(screen.getByText('Prints at 8.5 × 11 in')).toBeTruthy();
   });
 
   it('gives Print 300 px/in and Letter size, and HD and Square 72 px/in', () => {
