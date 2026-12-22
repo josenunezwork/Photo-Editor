@@ -284,6 +284,22 @@ describe('PhotoActionDialog', () => {
     expect(trackShare()).toBe(0);
   });
 
+  it('keeps the Pixel Sort limits in order by taking the other one along', () => {
+    const defaults = WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults;
+    const onValuesChange = renderDialog('pixelSortImage', defaults);
+    const type = (name: string, value: string) => {
+      const field = screen.getByRole('spinbutton', { name });
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
+    };
+    type('Dark limit value', '220');
+    expect(onValuesChange).toHaveBeenLastCalledWith({ ...defaults, low: 220, high: 220 });
+    type('Bright limit value', '30');
+    expect(onValuesChange).toHaveBeenLastCalledWith({ ...defaults, low: 30, high: 30 });
+    type('Bright limit value', '90');
+    expect(onValuesChange).toHaveBeenLastCalledWith({ ...defaults, high: 90 });
+  });
+
   it('puts the deciding setting first and passes after the rest', () => {
     const names = () => screen.getAllByRole('slider').map((slider) => slider.getAttribute('aria-label'));
     renderDialog('denoiseImage', WHOLE_LAYER_FILTER_PARAMS.denoiseImage.defaults);

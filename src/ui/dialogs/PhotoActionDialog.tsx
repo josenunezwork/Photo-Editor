@@ -74,6 +74,19 @@ function sliderStep(spec: Extract<EditorCommandParamSpec, { kind: 'number' }>): 
   return 1;
 }
 
+/** A low and a high limit that make an empty band once they cross, so moving one past the other takes the other along. */
+const LIMIT_PAIRS: Readonly<Record<string, readonly [low: string, high: string]>> = { pixelSortImage: ['low', 'high'] };
+
+function withLimitsInOrder(method: string, next: EditorCommandParameters, moved: readonly string[]): EditorCommandParameters {
+  const pair = LIMIT_PAIRS[method];
+  if (!pair) return next;
+  const [low, high] = pair;
+  const from = next[low];
+  const to = next[high];
+  if (typeof from !== 'number' || typeof to !== 'number' || from <= to) return next;
+  return moved.includes(high) ? { ...next, [low]: to } : { ...next, [high]: from };
+}
+
 /** Most tracks are even; one whose default sits in its lowest fifth gives that end the room, so small values can be picked. */
 function hasEasedTrack(spec: Extract<EditorCommandParamSpec, { kind: 'number' }>, defaultValue: unknown): boolean {
   const span = spec.max - spec.min;
@@ -93,6 +106,7 @@ function seedSpec(method: string, table: WholeLayerFilterParamTable, spec: Edito
  * Escape mid-drag undoes the drag without closing the dialog.
  */
 function useValueGestures(
+  method: string,
   table: WholeLayerFilterParamTable | undefined,
   values: EditorCommandParameters,
   onValuesChange: (next: EditorCommandParameters) => void,
@@ -109,26 +123,24 @@ function useValueGestures(
       name,
       integers.current.has(name) && typeof value === 'number' ? Math.round(value) : value,
     ]));
-    const next = { ...latest.current, ...whole } as EditorCommandParameters;
+    const next = withLimitsInOrder(method, { ...latest.current, ...whole } as EditorCommandParameters, Object.keys(changes));
     latest.current = next;
     notify.current(next);
-  }, []);
+  }, [method]);
   return useMemo(() => {
     const open = <Value,>(toChanges: (value: Value) => Record<string, AdjustmentParamValue>): EffectGesture<Value> => {
       const start = { ...latest.current };
-      const touched = new Set<string>();
+      let moved = false;
       return {
         preview: (value) => {
-          const changes = toChanges(value);
-          for (const name of Object.keys(changes)) touched.add(name);
-          write(changes);
+          moved = true;
+          write(toChanges(value));
           return true;
         },
         commit: () => true,
         cancel: () => {
-          const back: Record<string, AdjustmentParamValue> = {};
-          for (const name of touched) back[name] = start[name] as AdjustmentParamValue;
-          if (touched.size > 0) write(back);
+          // Everything goes back, not only the dragged value: a limit may have taken its partner along.
+          if (moved) write(start as Record<string, AdjustmentParamValue>);
           return true;
         },
       };
@@ -309,7 +321,7 @@ export function PhotoActionDialog({
   const initialFocusRef = useFirstParamControlRef(paramsRef);
   const liveDocument = useEditorStore((state) => state.document);
   const table = WHOLE_LAYER_FILTER_PARAMS[method];
-  const gestures = useValueGestures(table, values, onValuesChange);
+  const gestures = useValueGestures(method, table, values, onValuesChange);
   // Once per open: the caller seeds the defaults, and the dialog puts back what was last applied for this filter in
   // this session. Reset still returns to the defaults; Cancel never changes what is remembered.
   const restoredFor = useRef<string | null>(null);
@@ -344,7 +356,7 @@ export function PhotoActionDialog({
   if (!table || table.params.length === 0) return null;
 
   const setValue = (name: string, value: boolean | number | string) => {
-    onValuesChange({ ...values, [name]: value });
+    onValuesChange(withLimitsInOrder(method, { ...values, [name]: value }, [name]));
   };
 
   // A locked seed is kept through Reset, as the lock says.
