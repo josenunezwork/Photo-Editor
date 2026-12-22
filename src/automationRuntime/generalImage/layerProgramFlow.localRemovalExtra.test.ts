@@ -246,7 +246,7 @@ describe('an object that has to stay', () => {
 
   async function covered(kind: 'person' | 'product' | 'label', mask: Uint8Array, first: boolean, picked = false) {
     const other = tight({ x: 4, y: 4, w: 14, h: 14 });
-    let segments = picked ? [other, tight(box)] : [tight(box)];
+    let segments: Uint8Array[] = picked ? [other, tight(box)] : [tight(box)];
     const model = buildTier0SceneModel({ pixels: encodeGeneralImagePixels(W, H, data)!, nativeSize: size, documentRevision: 'extra',
       tools: { segmentText: async noun => (/person/.test(noun) ? [mask] : /box/.test(noun) ? segments : [])
         .map(alpha => ({ alpha, width: W, height: H, score: 0.9, scoreKind: 'predicted-iou' as const })) } })!;
