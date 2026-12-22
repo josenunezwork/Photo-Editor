@@ -18,6 +18,7 @@ import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave } from '@
 import {
   clearProjectDocumentLinks, getProjectDocumentLink, projectDocumentLink, recordProjectDocumentCommit, rememberProjectDocumentLink,
 } from '@/ui/projects/projectDocumentLinkage';
+import { noteSaveLeftMaskOut } from '@/ui/projects/projectCollectionSaveState';
 import { saveCurrentDocument } from '@/ui/projects/saveLinkedProjectDocument';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
@@ -208,6 +209,115 @@ describe('a project save that did not hold the edits keeps the copy', () => {
 
     expect((await storedCopy('tab-late'))?.document.revision).toBe(later.revision);
     await expect(saysNewerThanSave('tab-late')).resolves.toBe(true);
+  });
+});
+
+describe('a Library change that does not save what the tab shows keeps the copy', () => {
+  const showRow = (change: (ref: LibraryDocumentRef) => LibraryDocumentRef) => {
+    useLibraryStore.setState(state => ({ projects: state.projects.map(item => ({ ...item, updatedAt: item.updatedAt + 1,
+      documents: item.documents.map(ref => ref.id === 'one' ? change(ref) : ref) })) }));
+  };
+  const headAt = (tileDocumentId: string) => (ref: LibraryDocumentRef): LibraryDocumentRef =>
+    ({ ...ref, source: { kind: 'snapshot', tileDocumentId, fidelity: 'editable' } });
+  const commitAt = (document: Document, tileDocumentId: string) => {
+    const next = { ...project, documents: project.documents.map(ref => ref.id === 'one' ? headAt(tileDocumentId)(ref) : ref) };
+    recordProjectDocumentCommit(document, next, next.documents[0]!);
+  };
+  /** The person edits again and that edit reaches the stored copy. */
+  const editAgain = async (tabId: string, from: Document) => {
+    const later = { ...from, revision: from.revision + 1 };
+    useDocumentTabsStore.getState().publish([documentTab(tabId, later)], tabId);
+    await expect(writeCopy(tabId, later)).resolves.toMatchObject({ status: 'saved' });
+    return later;
+  };
+
+  it('when the row of an older save arrives after a newer edit', async () => {
+    const { edited } = await openEditedPhoto('tab-older', 'one');
+    commitAt(edited, 'older-save');
+    const later = await editAgain('tab-older', edited);
+
+    showRow(headAt('older-save'));
+    await settle();
+
+    expect((await storedCopy('tab-older'))?.document.revision).toBe(later.revision);
+  });
+
+  it('when the tab is edited between the row change and the delete', async () => {
+    const { edited } = await openEditedPhoto('tab-gap', 'one');
+    commitAt(edited, 'saved');
+    showRow(headAt('saved'));
+    // No await since the row change: the delete is queued and must look again.
+    useEditorStore.getState().setDocument({ ...edited, revision: edited.revision + 1 }, { dirty: true });
+    await settle();
+
+    await expect(storedCopy('tab-gap')).resolves.not.toBeNull();
+  });
+
+  it('when the photo goes back to an earlier saved version the tab has moved past', async () => {
+    const { ref, edited } = await openEditedPhoto('tab-undo', 'one');
+    const first = await saveProjectEdit(project.id, ref, edited, actions);
+    await settle();
+    const second = { ...edited, revision: edited.revision + 1 };
+    useDocumentTabsStore.getState().publish([documentTab('tab-undo', second)], 'tab-undo');
+    await saveProjectEdit(project.id, first, second, actions);
+    await settle();
+    const later = await editAgain('tab-undo', second);
+
+    showRow(() => first);
+    await settle();
+
+    expect((await storedCopy('tab-undo'))?.document.revision).toBe(later.revision);
+  });
+
+  it('when the photo is rated, renamed or given a new thumbnail', async () => {
+    const { ref, edited } = await openEditedPhoto('tab-meta', 'one');
+    await saveProjectEdit(project.id, ref, edited, actions);
+    await settle();
+    const later = await editAgain('tab-meta', edited);
+
+    showRow(row => ({ ...row, rating: 4, title: 'Renamed.jpg', thumbnail: 'data:image/png;base64,Yg==' }));
+    await settle();
+
+    expect((await storedCopy('tab-meta'))?.document.revision).toBe(later.revision);
+  });
+
+  it('when another tab saves the same photo a restored tab holds other edits of', async () => {
+    // Same document id and revision on purpose: only the exact document may tell the two tabs apart.
+    const { ref, edited } = await openEditedPhoto('tab-saver', 'one');
+    const restored = { ...edited, name: 'Restored edits' };
+    const restoredTab = documentTab('tab-restored', restored);
+    await expect(writeCopy('tab-restored', restored)).resolves.toMatchObject({ status: 'saved' });
+    useDocumentTabsStore.getState().publish([restoredTab, documentTab('tab-saver', edited)], 'tab-saver');
+
+    await saveProjectEdit(project.id, ref, edited, actions);
+    showRow(row => ({ ...row, rating: 4 }));
+    await settle();
+
+    await expect(storedCopy('tab-saver')).resolves.toBeNull();
+    expect((await storedCopy('tab-restored'))?.document.name).toBe('Restored edits');
+  });
+
+  it('while the tab has named selections, which a project version does not store', async () => {
+    const { edited } = await openEditedPhoto('tab-names', 'one');
+    useEditorStore.setState({ savedSelections: { [edited.id]: [{ id: 'named', name: 'Handle' }] as never } });
+    commitAt(edited, 'saved');
+    showRow(headAt('saved'));
+    await settle();
+
+    await expect(storedCopy('tab-names')).resolves.not.toBeNull();
+  });
+
+  it('when the saved version lacks a mask and a later whole capture was never saved', async () => {
+    const { edited } = await openEditedPhoto('tab-mask', 'one');
+    noteSaveLeftMaskOut(edited, true);
+    commitAt(edited, 'without-mask');
+    showRow(headAt('without-mask'));
+    // Save Version read the mask this time, but its row was refused: the project still holds the version without it.
+    noteSaveLeftMaskOut(edited, false);
+    showRow(row => ({ ...row, rating: 4 }));
+    await settle();
+
+    await expect(storedCopy('tab-mask')).resolves.not.toBeNull();
   });
 });
 
