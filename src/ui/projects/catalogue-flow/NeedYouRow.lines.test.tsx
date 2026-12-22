@@ -160,10 +160,11 @@ describe('NeedYouRow lines', () => {
       const heading = document.querySelector<HTMLElement>('[data-need-you-heading]')!;
       expect(heading.className).toContain('sr-only');
       const title = document.querySelector<HTMLElement>('[data-need-you-title]')!;
-      expect(title.textContent).toBe('Needs youDecide these now or after you keep the ready ones.');
+      // With nothing ready there is nothing to keep first, so the title stands alone.
+      expect(title.textContent).toBe(readyCount === 0 ? 'Needs you' : 'Needs youDecide these now or after you keep the ready ones.');
       expect(title.className).toContain('text-[12px]');
       expect(title.firstElementChild!.className).toContain('font-medium');
-      expect(title.lastElementChild!.className).toContain('text-secondary');
+      if (readyCount !== 0) expect(title.lastElementChild!.className).toContain('text-secondary');
       expect(document.querySelector('[data-need-you-row]')?.getAttribute('aria-labelledby')).toBe(heading.id);
       view.unmount();
     }
