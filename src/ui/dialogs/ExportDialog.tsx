@@ -46,8 +46,9 @@ import { BUSY_REFUSED_CLASS, busyRefusal } from '@/ui/primitives/busyRefusal';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { useDraftSubmitGuard } from '@/ui/primitives/useDraftSubmitGuard';
 import { LayerName } from '@/ui/primitives/LayerName';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
+import { Spot } from '@/ui/primitives/Spot';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogIconTile, type DialogChoice } from '@/ui/primitives/dialogParts';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 
@@ -1862,7 +1863,7 @@ export function ExportDialog({
         >
           {/* The shared header insets 12 px; this body insets 16 px (px-4), the same as the footer, so the header starts where the body does.
               The right stays 12 px: the close button's own padding puts its glyph on the body's right edge. */}
-          <div className="flex min-h-11 shrink-0 items-center justify-between pl-4 pr-3">
+          <div className={DIALOG_HEADER_RICH_CLASS}>
             <div className="flex min-w-0 items-center gap-3">
               <DialogIconTile icon={Download} tone="tool" />
               {/* The source line under the header names the document, so the header carries the title alone (UX12). */}
@@ -1905,7 +1906,8 @@ export function ExportDialog({
               >{EXPORT_SOURCE_REVIEW_COPY.refresh}</button>}
             </section>}
             {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
-              <p className="min-w-0 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
+              <Spot name="exported" size={64} />
+              <p className="min-w-0 flex-1 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
               <button aria-expanded={completionDetailsOpen} aria-controls="export-completion-details"
                 className="btn btn-quiet focus-ring mo-press min-h-8 shrink-0 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
                 onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
