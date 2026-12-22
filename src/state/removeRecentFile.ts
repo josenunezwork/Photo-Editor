@@ -12,9 +12,9 @@ import { useLibraryStore } from '@/state/libraryStore';
 let fallbackQueue: Promise<unknown> = Promise.resolve();
 
 /** One removal at a time: across tabs with Web Locks, within this tab without them. */
-function serialised(work: () => Promise<boolean>): Promise<boolean> {
+async function serialised(work: () => Promise<boolean>): Promise<boolean> {
   const locks = typeof navigator === 'undefined' ? undefined : (navigator as Partial<Navigator>).locks;
-  if (locks) return locks.request(scopedResourceName(PROCESS_RESOURCE_NAMES.recentFiles), work);
+  if (locks) return await locks.request(scopedResourceName(PROCESS_RESOURCE_NAMES.recentFiles), work);
   const pending = fallbackQueue.then(work);
   fallbackQueue = pending.catch(() => undefined);
   return pending;
