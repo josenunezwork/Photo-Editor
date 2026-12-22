@@ -19,7 +19,6 @@ export const EFFECT_WORKSPACE_COPY = {
   atDefaults: 'Already at its defaults',
   searchLabel: 'Search adjustments on this layer',
   searchPlaceholder: 'Search adjustments…',
-  clearSearch: 'Clear adjustment search',
   orderHelp: 'Runs top to bottom.',
   reorderHelp: 'Clear Search to reorder',
   atTop: 'This adjustment is already at the top',
