@@ -57,7 +57,7 @@ import { openHubAskEntry, registerHubAskPhotoOpener } from '@/lib/shell/askEntry
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
-import { Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import {
   PROJECT_BUSY_REFUSAL, PROJECT_EDITOR_NOT_READY_REFUSAL, PROJECT_PLACEHOLDER_REFUSAL, refusedProjectControlName,
 } from '@/ui/projects/refusedProjectControlCopy';
@@ -81,6 +81,7 @@ import { canImportFromPhotos, importFromPhotos, type PersonEvent } from '@/lib/p
 import type { IngestSource } from '@/lib/library/bulkIngest';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import { sharedMenuMarks } from './projectMenuMarks';
+import { ProjectGridRow, projectGridCellId } from './ProjectGridRow';
 import { ProjectGridTile, projectMenuMarkRoute, type ProjectGridTileHost } from './ProjectGridTile';
 import { ProjectQuickLook } from './ProjectQuickLook';
 import { useProjectGridMetadata } from './useProjectGridMetadata';
@@ -1078,7 +1079,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     ? [...firstRow.rowIds.size ? resultGrid.ready.filter(ref => !firstRow.rowIds.has(ref.id)) : resultGrid.ready, ...resultGrid.rest]
     : visibleDocuments, [resultGrid, visibleDocuments, firstRow.rowIds]);
   // Only some rows are mounted, so each tile says its own place and the full count to a screen reader.
-  const gridPositions = useMemo(() => new Map(windowedDocuments.map((ref, index) => [ref.id, index])), [windowedDocuments]);
+  const gridId = useId();
   const isResultReady = useCallback((id: string) => photoResolvedStates.get(id) === 'ready', [photoResolvedStates]);
   /**
    * Opens the look-through on the first row's walk (or, with `rest`, on the ready results not yet looked at). Returns
@@ -4444,15 +4445,22 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         {renderNeedYouBlock()}
         <div
           aria-label={PROJECT_DETAIL_COPY.photoGridName(photosOnly)}
-          className="mt-1.5 grid items-start gap-2"
+          aria-colcount={grid.window.columns}
+          aria-rowcount={Math.ceil(windowedDocuments.length / grid.window.columns)}
+          className="relative mt-1.5 grid items-start gap-2"
           ref={grid.gridRef}
-          role="list"
+          role="grid"
           style={{ gridTemplateColumns: `repeat(auto-fill,minmax(${grid.size.width}px,1fr))`, paddingTop: grid.window.paddingTop, paddingBottom: grid.window.paddingBottom, overflowAnchor: 'none' }}
           data-project-doc-grid="true"
         >
           {/* Only the rows near the viewport are mounted; padding stands in for the rest, and overflow-anchor: none stops browser scroll anchoring from jumping scrollTop when rows swap. */}
-          {grid.window.items.map(ref => <div aria-posinset={(gridPositions.get(ref.id) ?? 0) + 1} aria-setsize={gridPositions.size}
-            className="min-w-0" key={ref.id} role="listitem">{renderGridTile(ref)}</div>)}
+          {Array.from({ length: Math.ceil(grid.window.items.length / grid.window.columns) }, (_, offset) => {
+            const first = grid.window.start + offset * grid.window.columns;
+            return <ProjectGridRow end={Math.min(first + grid.window.columns, grid.window.start + grid.window.items.length)} gridId={gridId}
+              key={first} row={Math.floor(first / grid.window.columns)} start={first} />;
+          })}
+          {grid.window.items.map((ref, offset) => <div aria-colindex={(offset % grid.window.columns) + 1} className="min-w-0"
+            id={projectGridCellId(gridId, grid.window.start + offset)} key={ref.id} role="gridcell">{renderGridTile(ref)}</div>)}
         </div>
       </>)}
 

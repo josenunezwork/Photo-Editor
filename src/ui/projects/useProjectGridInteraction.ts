@@ -629,7 +629,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
       }, 150);
     },
     /** The mounted slice of the shown photos, with the padding that stands in for the rows above and below it. */
-    window: { items, start, paddingTop, paddingBottom },
+    window: { items, start, paddingTop, paddingBottom, columns },
     scrollPending,
     notifyGroupedReady,
     tabStopId,

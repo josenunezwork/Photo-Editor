@@ -68,12 +68,19 @@ vi.mock('@/lib/library/bulkIngest', () => ({
 installProjectDetailHarness();
 
 describe('photo manager grid', () => {
-  it('is a list whose tiles say their place, under headings for the sections below it', () => {
+  it('is a grid whose rows own its cells, under headings for the sections below it', () => {
     const shown = project('project-1', [versionedDocument(), { ...versionedDocument(), id: 'ref-2', title: 'Second photo' }]);
     useLibraryStore.setState({ projects: [shown] });
     renderDetail(shown);
-    const tiles = within(document.querySelector<HTMLElement>('[data-project-doc-grid][role="list"]')!).getAllByRole('listitem');
-    expect(tiles.map(tile => [tile.getAttribute('aria-posinset'), tile.getAttribute('aria-setsize')])).toEqual([['1', '2'], ['2', '2']]);
+    const photos = screen.getByRole('grid');
+    const cells = within(photos).getAllByRole('gridcell');
+    const rows = within(photos).getAllByRole('row');
+    const columns = Number(photos.getAttribute('aria-colcount'));
+    expect(photos.getAttribute('aria-rowcount')).toBe(String(Math.ceil(2 / columns)));
+    expect(rows.map(row => row.getAttribute('aria-rowindex'))).toEqual(rows.map((_, index) => String(index + 1)));
+    expect(rows.flatMap(row => row.getAttribute('aria-owns')!.split(' '))).toEqual(cells.map(cell => cell.id));
+    expect(new Set(cells.map(cell => cell.id)).size).toBe(2);
+    expect(within(cells[1]!).getByRole('button', { name: /Second photo/u }).getAttribute('data-project-photo-target')).toBe('ref-2');
     for (const toggle of ['data-project-brief-toggle', 'data-project-notes-toggle']) {
       expect(document.querySelector(`[${toggle}]`)!.closest('h2')).not.toBeNull();
     }
