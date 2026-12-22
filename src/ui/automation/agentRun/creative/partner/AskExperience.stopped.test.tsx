@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { passSwapHold } from '@/test/passSwapHold';
 import { Blob as NodeBlob } from 'node:buffer';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { useState, useSyncExternalStore } from 'react';
@@ -108,7 +109,7 @@ async function setup(route: 'local' | 'model' = 'local') {
     await act(async () => { fireEvent.keyDown(box, { key: 'Enter' }); });
   };
   const press = async (name: string) => { const control = await screen.findByRole('button', { name }); await act(async () => { fireEvent.click(control); }); };
-  const stop = async () => { await press(ASK_LIVE_LINE_COPY.stopThisRequest); await waitFor(() => expect(client.getView().execution).toBe('stopped')); };
+  const stop = async () => { await screen.findByRole('button', { name: ASK_LIVE_LINE_COPY.stopThisRequest }); await passSwapHold(); await press(ASK_LIVE_LINE_COPY.stopThisRequest); await waitFor(() => expect(client.getView().execution).toBe('stopped')); };
   const approve = async () => {
     await waitFor(() => expect(provider.controls.getView().review).not.toBeNull());
     await act(async () => { expect(provider.controls.approve(provider.controls.getView().review!.reviewId)).toBe(true); });

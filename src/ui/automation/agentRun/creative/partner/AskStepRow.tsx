@@ -1,4 +1,6 @@
 import { useId, useState, type ReactNode, type Ref } from 'react';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import type { AskMessage } from './askPresentationTypes';
 import { AskTurnAgain, AskTurnCopy, AskTurnReuse, canCopyAskTurn } from './AskTurnActions';
 import { AskTurnMark, showHistoryPanel } from './AskTurnGlyph';
@@ -173,6 +175,13 @@ function askStepSummary(turn: AskTurnMessage, keeps: AskKeepStanding): AskStepSu
     ? { ...step, tone: 'no-change', meta: ASK_STEP_COPY.state['no-change'], muted: true, glyph: 'said', primary: askTurnWords(turn) } : step;
 }
 
+/** A row's Undo or Redo. One component for both, so it sees the swap: the second click of a double click must not reverse the first. */
+function AskStepHistoryButton({ kind, onPress }: { readonly kind: 'undo' | 'redo'; readonly onPress: () => void }) {
+  const held = useHeldAfterSwap(kind);
+  return <button type="button" {...(kind === 'undo' ? { 'data-ask-step-undo': 'true' } : { 'data-ask-step-redo': 'true' })} className={ASK_QUIET_ACTION_CLASS}
+    {...busyRefusal(held, onPress)}>{ASK_STEP_COPY[kind]}</button>;
+}
+
 /** The newest row whose key is in `keys`: one Keep can settle several turns, and only its newest carries the action. */
 function newestIn(steps: readonly AskStepSummary[], tone: AskStepTone, keys: ReadonlySet<string> | undefined): string | null {
   if (!keys?.size) return null;
@@ -219,9 +228,8 @@ export function AskStepStack({ turns, keeps, rowAction, again = null, details, h
   const older = restored.length > ASK_RESTORED_ROWS + 1 ? steps.slice(0, restored.length - ASK_RESTORED_ROWS) : [];
   const clearable = turns.filter(turn => !turn.unkept).map(turn => turn.id);
   const historyAction = (step: AskStepSummary): ReactNode => step.id === undoRow && history
-    ? <button type="button" data-ask-step-undo="true" className={ASK_QUIET_ACTION_CLASS} onClick={history.onUndo}>{ASK_STEP_COPY.undo}</button>
-    : step.id === redoRow && history?.onRedo
-      ? <button type="button" data-ask-step-redo="true" className={ASK_QUIET_ACTION_CLASS} onClick={history.onRedo}>{ASK_STEP_COPY.redo}</button> : null;
+    ? <AskStepHistoryButton kind="undo" onPress={history.onUndo} />
+    : step.id === redoRow && history?.onRedo ? <AskStepHistoryButton kind="redo" onPress={history.onRedo} /> : null;
   const row = (step: AskStepSummary) => <AskStepRow key={step.id} step={step} open={openRow === step.id}
     onToggle={() => setOpenRow(current => current === step.id ? null : step.id)}
     action={rowAction?.(step.message) ?? historyAction(step)} again={again} details={details?.(step.message)}

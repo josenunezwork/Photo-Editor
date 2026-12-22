@@ -41,6 +41,23 @@ const order = (root: Element) => [...root.querySelectorAll('[data-ask-result-par
 const filled = (root: Element) => [...root.querySelectorAll('button')].filter(button => button.className.split(/\s+/u).some(token => /^bg-(?!transparent)/u.test(token)));
 const bar = (root: Element = document.body) => root.querySelector<HTMLElement>('[data-ask-result-bar]')!;
 
+describe('a bar that has just come back where its pill was', () => {
+  it('neither keeps nor discards until the hold ends, and keeps focus', () => {
+    const spies = { onKeep: vi.fn(), onDiscard: vi.fn() };
+    const shown = (seatHeld: boolean) => <AskResultBar {...engineProps({ discard: { onDiscard: spies.onDiscard }, keep: { onKeep: spies.onKeep, canKeep: true, seatHeld } })} />;
+    const view = render(shown(true));
+    const keep = view.container.querySelector<HTMLButtonElement>('[data-ask-result-part="keep"]')!;
+    const discard = view.container.querySelector<HTMLButtonElement>('[data-ask-result-part="discard"]')!;
+    keep.focus();
+    for (const button of [keep, discard]) { expect(button.getAttribute('aria-disabled')).toBe('true'); expect(button.disabled).toBe(false); fireEvent.click(button); }
+    expect([spies.onKeep.mock.calls.length, spies.onDiscard.mock.calls.length]).toEqual([0, 0]);
+    view.rerender(shown(false));
+    expect(document.activeElement).toBe(keep);
+    for (const button of [keep, discard]) { expect(button.getAttribute('aria-disabled')).toBeNull(); fireEvent.click(button); }
+    expect([spies.onKeep.mock.calls.length, spies.onDiscard.mock.calls.length]).toEqual([1, 1]);
+  });
+});
+
 describe('one bar for every result', () => {
   it('draws a device draft and an engine result in the same order, with Keep last and the only filled control', () => {
     render(<AskDraftBar {...deviceProps()} />);

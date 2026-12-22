@@ -2,6 +2,8 @@ import { Tooltip } from '@/ui/primitives';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type Ref } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { ASK_CORNER_SPARK, ASK_FRAME_OPEN_PATH } from '@/ui/primitives/askSpark';
 import { ASK_LIVE_LINE_COPY } from './askLiveLineCopy';
 import { ASK_SEND_COPY } from './askSendCopy';
@@ -145,6 +147,9 @@ export interface AskSendButtonProps {
 export function AskSendButton({ label, wordsKind = 'show', sendable, composing, primary, empty, held, nudge, glyphRef, tooltip, reason, describedBy, onStop = null, stopsEngine = false }: AskSendButtonProps) {
   const stopping = onStop !== null;
   const stop = useAskStopOnce(onStop, stopping);
+  // One button, two meanings: a late press on Stop must not send the words in the box, and the second click of a double
+  // click on Send must not stop the run it started. Presses on this button only; Enter and Escape are the panel's.
+  const swapHeld = useHeldAfterSwap(stopping ? 'stop' : 'send');
   const heldId = useId();
   // The hook follows a change of the setting; the direct read covers the first render, before the hook has looked.
   const watchedReduced = usePrefersReducedMotion();
@@ -246,7 +251,7 @@ export function AskSendButton({ label, wordsKind = 'show', sendable, composing, 
     return <Tooltip content={stopName} side="top"><span
       className="relative inline-flex h-7 w-7 shrink-0 rounded-full [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11">
       <button ref={buttonRef} className={sendClass} data-testid="drive-ask-stop" data-ask-send-face="stop" data-ask-stop="true" type="button" aria-label={stopName}
-        aria-keyshortcuts="Escape" aria-disabled={stop.locked || undefined} onClick={stop.press}>{glyphs}</button>
+        aria-keyshortcuts="Escape" {...busyRefusal(stop.locked || swapHeld, stop.press)}>{glyphs}</button>
     </span></Tooltip>;
   }
   return <Tooltip content={heldWords ?? reason ?? tooltip} side="top"><span
@@ -254,7 +259,7 @@ export function AskSendButton({ label, wordsKind = 'show', sendable, composing, 
     role={reason ? 'group' : undefined} aria-label={reason ?? undefined} aria-describedby={describedBy ?? undefined}
     onPointerDown={() => { if (!sendable && !composing && !empty && !holding) setPressed(count => count + 1); }}>
     <button ref={buttonRef} className={sendClass} data-testid="drive-ask-send" data-ask-send-kind={kind} data-ask-send-face={face} data-mo-ready={ready ? 'true' : undefined} data-mo-nudge={nudging ?? undefined}
-      type="submit" aria-label={heldWords ? `${label}. ${heldWords}` : label} aria-keyshortcuts="Enter Meta+Enter Control+Enter" aria-describedby={describedBy ?? undefined} disabled={!sendable || composing}>
+      type="submit" aria-label={heldWords ? `${label}. ${heldWords}` : label} aria-keyshortcuts="Enter Meta+Enter Control+Enter" aria-describedby={describedBy ?? undefined} disabled={!sendable || composing} {...busyRefusal(swapHeld)}>
       {enginePill ? <span aria-hidden="true">{label}</span> : null}
       {glyphs}
     </button>

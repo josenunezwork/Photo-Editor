@@ -80,6 +80,8 @@ import { AskLatestRequestGlyph, AskMarkAreaGlyph, AskOptionsGlyph } from './askO
 import { AskWorkspaceFrame, ASK_SHORT_CHROME } from './AskWorkspaceFrame';
 import { askRequestParts } from './askRequestParts';
 import { askPartsOptions, ASK_REFUSAL_EXAMPLE_STARTERS, keptEdits, graphSinceKeep, keptOperationContents, unchangedKeptOperations } from './askExperienceHelpers';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { askStarterGlyph } from './askStarterGlyphs';
 import { isOpenEndedStarter, ASK_ANNOUNCEMENT_COPY, ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS, ASK_COPY, ASK_MORE_MOODS, ASK_SET_STARTERS, ASK_SHOP_SET_STARTERS, ASK_STARTERS, ASK_SUBJECT_STARTERS, ASK_LAYER_FROM_AREA_REFUSAL_COPY, ASK_REFUSAL_COPY, ASK_REQUEST_DRAFT_REFUSAL_COPY, ASK_THREAD_COPY, askIsStopped, askPointRequest, askPreviousDraftLine, askRefusalLine, askRemovalTarget, askStageCopy, askUnavailableFollowUpHint } from './askCopy';
@@ -1249,15 +1251,18 @@ export function AskExperience(props: AskExperienceProps) {
     onPick={pickOffer} pickDisabled={!offerSendable} describedBy={`${id}-stage`} /> : null;
   // Kept: Export and the set action are in the one Next row. The just-kept turn is still the turn in progress, not a step
   // row with its own Undo, and the photo's Kept pill leaves on its own clock, so Undo stays a quiet word on the kept line.
-  const keptUndoAction = kept && !undone && keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
+  const keptUndoOffered = kept && !undone && keptUndo?.available;
+  // Undo and its Redo share the end of this line: the second click of a double click must not reverse the first.
+  const keptChoiceHeld = useHeldAfterSwap(keptUndoOffered ? 'undo' : undone && keptUndo?.onRedo ? 'redo' : null);
+  const keptUndoAction = kept && !undone && keptUndo?.available ? <button type="button" data-ask-kept-undo="true" className={ASK_QUIET_ACTION_CLASS} {...busyRefusal(keptChoiceHeld, event => {
     if (document.activeElement === event.currentTarget) inputRef.current?.focus({ preventScroll: true });
     keptUndo.onUndo();
-  }}>{ASK_COPY.undoKeep}</button>
+  })}>{ASK_COPY.undoKeep}</button>
     // "Undone." carries its Redo, the editor's Redo of that same Keep (the pill's Redo).
-    : undone && keptUndo?.onRedo ? <button type="button" data-ask-kept-redo="true" className={ASK_QUIET_ACTION_CLASS} onClick={event => {
+    : undone && keptUndo?.onRedo ? <button type="button" data-ask-kept-redo="true" className={ASK_QUIET_ACTION_CLASS} {...busyRefusal(keptChoiceHeld, event => {
       if (document.activeElement === event.currentTarget) inputRef.current?.focus({ preventScroll: true });
       keptUndo.onRedo?.();
-    }}>{ASK_KEPT_PILL_COPY.keepAgain}</button> : null;
+    })}>{ASK_KEPT_PILL_COPY.keepAgain}</button> : null;
   const replyAction = setReviewOpen ? null : retouchReply ? keptUndoAction
     : engineNeededReply ? engineNeededReply : extensionAction ? extensionAction : enginePrompt.kind === 'full'
     ? <>{keptUndoAction}<button key="engine-connect-button" type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onConnectEngine?.(enginePrompt.words)}>{ASK_COPY.connectEngine}</button></>
@@ -1425,6 +1430,8 @@ export function AskExperience(props: AskExperienceProps) {
       if (owned) inputRef.current?.focus({ preventScroll: true });
     }, onLeave: () => setSettledGone(settledKey),
   } : null;
+  // Undo and Bring Back bring the draft's bar back where they were pressed: the second click must not keep it again.
+  const barSeatHeld = useHeldAfterSwap(draftOnPhoto ? 'bar' : settledPill ? 'pill' : null);
   // R32: one render site for a reason sentence. When the composer's reason is the very
   // sentence the shared status region is already announcing, the composer points at that
   // region through `aria-describedby` instead of printing the same words a second time.
@@ -2000,7 +2007,7 @@ export function AskExperience(props: AskExperienceProps) {
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
         keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} />
       {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : draftGraph} keep={keepControl} keptOperations={keptOperations} keptBefore={keptBefore}
-        refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill}
+        refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill} seatHeld={draftOnPhoto && barSeatHeld}
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>
           : pureStraightenDraft

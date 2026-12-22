@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { START_HELD_AFTER_STOP_MS } from '@/ui/primitives/startHeldAfterStop';
 import { AskKeptPill, ASK_KEPT_PILL_MS } from './AskKeptPill';
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
 
@@ -9,6 +10,8 @@ afterEach(() => { cleanup(); vi.useRealTimers(); });
 
 const pill = () => document.querySelector<HTMLElement>('[data-ask-kept-pill]');
 const pass = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+/** The pill arrives, and swaps, under the pointer: a deliberate press comes after the hold. */
+const passHold = () => pass(START_HELD_AFTER_STOP_MS);
 
 describe('AskKeptPill', () => {
   it('is 36 px tall and shadowed like the bar row beside it, so Keep does not shrink the bar', () => {
@@ -27,6 +30,7 @@ describe('AskKeptPill', () => {
     expect(screen.getByRole('status').textContent).toBe(ASK_KEPT_PILL_COPY.kept);
     expect(screen.getAllByRole('status')).toHaveLength(1);
     expect(pill()?.querySelector('[data-ask-draft-bar-glyph="keep"]')).not.toBeNull();
+    passHold();
     fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.undo }));
     expect(onUndo).toHaveBeenCalledTimes(1);
   });
@@ -34,10 +38,12 @@ describe('AskKeptPill', () => {
   it('after Undo it reads Undone with Redo, which calls onRedo once and reads Kept again', () => {
     const onUndo = vi.fn(); const onRedo = vi.fn();
     render(<AskKeptPill kind="kept" onUndo={onUndo} onRedo={onRedo} />);
+    passHold();
     fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.undo }));
     expect(pill()?.dataset.askKeptPill).toBe('undone');
     expect(screen.getByRole('status').textContent).toBe(ASK_KEPT_PILL_COPY.undone);
     expect(screen.queryByRole('button', { name: ASK_KEPT_PILL_COPY.undo })).toBeNull();
+    passHold();
     fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
     expect(onRedo).toHaveBeenCalledTimes(1);
     expect(onUndo).toHaveBeenCalledTimes(1);
@@ -48,6 +54,7 @@ describe('AskKeptPill', () => {
     const onRedo = vi.fn();
     const rendered = render(<AskKeptPill kind="kept" undone onUndo={vi.fn()} onRedo={onRedo} />);
     expect(pill()?.dataset.askKeptPill).toBe('undone');
+    passHold();
     fireEvent.click(screen.getByRole('button', { name: 'Redo' }));
     expect(onRedo).toHaveBeenCalledTimes(1);
     rendered.rerender(<AskKeptPill kind="kept" undone={false} onUndo={vi.fn()} onRedo={onRedo} />);
@@ -78,6 +85,7 @@ describe('AskKeptPill', () => {
   it('Undone gets its own 6 s from the press', () => {
     render(<AskKeptPill kind="kept" />);
     pass(5000);
+    passHold();
     fireEvent.click(screen.getByRole('button', { name: ASK_KEPT_PILL_COPY.undo }));
     pass(5999);
     expect(pill()?.dataset.askKeptPill).toBe('undone');
@@ -127,6 +135,7 @@ describe('AskKeptPill', () => {
   it('discarded: Bring back calls once and the pill goes at once', () => {
     const onBringBack = vi.fn(); const onLeave = vi.fn();
     render(<AskKeptPill kind="discarded" onBringBack={onBringBack} onLeave={onLeave} />);
+    passHold();
     fireEvent.click(screen.getByRole('button', { name: 'Bring Back' }));
     expect(onBringBack).toHaveBeenCalledTimes(1);
     expect(pill()).toBeNull();

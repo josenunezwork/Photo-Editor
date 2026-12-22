@@ -4,6 +4,8 @@ import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/general
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { GROUP_ENGINE_COPY as COPY, type GroupEngineCeilingKind } from './groupEngineCopy';
 
 export interface GroupEngineCardProps {
@@ -130,8 +132,10 @@ function Members({ members, listId }: { readonly members: readonly GroupEngineMe
  * then offers only to show it again or to stop. The picture's box is there before its pixels are, so the card does
  * not jump when they load.
  */
-function FirstResult({ view, nameId, onRelease, onFirstShown, onStop, onOpenFirst, onButtonLeft }: {
+function FirstResult({ view, seatHeld, nameId, onRelease, onFirstShown, onStop, onOpenFirst, onButtonLeft }: {
   readonly view: GroupEngineCardView;
+  /** The card has just put another control where the last phase's was. */
+  readonly seatHeld: boolean;
   readonly nameId: string;
   /** Try Showing It Again leaves once pressed; the card then keeps the keyboard's place. */
   readonly onButtonLeft: () => void;
@@ -143,6 +147,8 @@ function FirstResult({ view, nameId, onRelease, onFirstShown, onStop, onOpenFirs
   const failed = url !== null && failedUrl === url;
   const shown = url !== null && !failed && first?.shown === true;
   const name = first?.name ?? null;
+  // Send the Other N arrives where Stop or Try Showing It Again was: a press aimed at either must not send.
+  const releaseHeld = useHeldAfterSwap(shown && view.notSent > 0 ? 'release' : failed ? 'show-again' : 'stop') || seatHeld;
   const sentence = url === null ? COPY.firstNotReady(name) : failed ? COPY.firstNotShown(name) : shown ? COPY.firstShown(name) : COPY.firstLoading(name);
   // Only on `failed`: when Send the Other N leaves because the picture changed, focus is not moved to a stop.
   useEffect(onButtonLeft, [onButtonLeft, failed]);
@@ -157,7 +163,7 @@ function FirstResult({ view, nameId, onRelease, onFirstShown, onStop, onOpenFirs
     </div>
     {view.notSent > 0 ? <p>{COPY.othersNotSent(view.notSent)}</p> : null}
     <div className={ROW}>
-      {shown && view.notSent > 0 ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={onRelease}>{COPY.release(view.notSent)}</button> : null}
+      {shown && view.notSent > 0 ? <button type="button" className={ASK_PRIMARY_CLASS} {...busyRefusal(releaseHeld, onRelease)}>{COPY.release(view.notSent)}</button> : null}
       {failed ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => { setFailedUrl(null); setAttempt(value => value + 1); }}>{COPY.showAgain}</button> : null}
       <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('not-right')}>{COPY.stopHere}</button>
     </div>
@@ -212,6 +218,10 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
   const focus = useHeldFocus();
   const handFocus = focus.hand;
   useEffect(handFocus, [handFocus, view.phase, needsAnswerKey]);
+  // The first button of each phase takes the seat of the last phase's: a press aimed at Stop must not send, and the
+  // second click of a double click must not send what the first only offered, or stop what it just sent.
+  const seatHeld = useHeldAfterSwap(view.phase === 'first-shown' ? view.first?.shown === true && view.notSent > 0 ? 'release' : 'stop'
+    : view.phase === 'first-sending' || view.phase === 'rest-sending' ? 'stop' : view.phase);
   const jumpToTile = (target: GroupEngineQuestionMemberView) => {
     if (onJumpToTile) {
       onJumpToTile(target.tileId, target.ordinal);
@@ -249,7 +259,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
           {count > 1 ? <p>{COPY.firstBeforeRest}</p> : null}
         </> : <p>{block === 'connect' ? COPY.connectFirst : block === 'too-many' ? COPY.tooMany : COPY.cannotSend}</p>}
         <div className={ROW}>
-          {block === 'approve' ? <button type="button" className={ASK_PRIMARY_CLASS} onClick={() => onApprove(view.members.map(member => member.refId))}>{COPY.approve(count)}</button> : null}
+          {block === 'approve' ? <button type="button" className={ASK_PRIMARY_CLASS} {...busyRefusal(seatHeld, () => onApprove(view.members.map(member => member.refId)))}>{COPY.approve(count)}</button> : null}
           {block === 'connect' ? <button type="button" className={ASK_CONTROL_CLASS} onClick={onOpenEngine}>{COPY.openEngine}</button> : null}
           <button type="button" className={ASK_CONTROL_CLASS} onClick={onNotNow}>{COPY.notNow}</button>
         </div>
@@ -269,12 +279,12 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
             <button key={target.tileId} type="button" data-group-engine-jump={target.ordinal} title={target.name}
               className={ASK_CONTROL_CLASS} onClick={() => jumpToTile(target)}>{COPY.goToPhoto(target.ordinal)}</button>
           ))}
-          <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('person')}>{COPY.stop}</button>
+          <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} {...busyRefusal(seatHeld, () => onStop('person'))}>{COPY.stop}</button>
         </div>
       </>);
     }
     case 'first-shown':
-      return card(<FirstResult view={view} nameId={nameId} onRelease={onRelease} onFirstShown={onFirstShown} onStop={onStop} onOpenFirst={onOpenFirst} onButtonLeft={handFocus} />);
+      return card(<FirstResult view={view} seatHeld={seatHeld} nameId={nameId} onRelease={onRelease} onFirstShown={onFirstShown} onStop={onStop} onOpenFirst={onOpenFirst} onButtonLeft={handFocus} />);
     case 'rest-sending': {
       const inFlight = Math.max(0, count - view.cameBack - view.failed - view.notSent);
       const stillWorking = needsAnswer.length === 0 || inFlight > needsAnswer.length;
@@ -293,7 +303,7 @@ export function GroupEngineCard({ view, onApprove, onRelease, onFirstShown, onSt
             <button key={target.tileId} type="button" data-group-engine-jump={target.ordinal} title={target.name}
               className={ASK_CONTROL_CLASS} onClick={() => jumpToTile(target)}>{COPY.goToPhoto(target.ordinal)}</button>
           ))}
-          <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} onClick={() => onStop('not-right')}>{COPY.stopRest}</button>
+          <button type="button" {...HOLD} className={ASK_CONTROL_CLASS} {...busyRefusal(seatHeld, () => onStop('not-right'))}>{COPY.stopRest}</button>
         </div>
       </>);
     }
