@@ -77,6 +77,10 @@ describe('DocumentSizeDialog dialog language', () => {
     expect(printCard.className).toContain('bg-control-fill');
     expect(printCard.innerHTML).toContain('text-[12px]');
     expect(printCard.innerHTML).not.toContain('text-[10px]');
+    // The tile draws the page: Letter is upright, HD lies flat.
+    const shape = (card: HTMLElement) => card.querySelector<HTMLElement>('[style]')!.style;
+    expect([shape(printCard).width, shape(printCard).height]).toEqual(['12.4px', '16px']);
+    expect([shape(screen.getByRole('button', { name: /HD/u })).width, shape(screen.getByRole('button', { name: /HD/u })).height]).toEqual(['16px', '9px']);
 
     fireEvent.click(printCard);
     expect(onWidthChange).toHaveBeenCalledWith(2550);

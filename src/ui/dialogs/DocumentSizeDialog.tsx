@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { ArrowLeftRight, Check, FilePlus2, Monitor, Printer, Square, type LucideIcon } from 'lucide-react';
+import { ArrowLeftRight, Check, FilePlus2 } from 'lucide-react';
 
 import {
   DOCUMENT_SIZE_PRESETS,
@@ -17,11 +17,16 @@ import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { LAYER_FILL_DIALOG_WIDTH_CLASS, LayerFillChoice } from './LayerFillChoice';
 import { ClampNotice, clampNoticeText, SizeFields } from './SizeOnlyDialog';
 
-const PRESET_ICONS: Record<string, LucideIcon> = {
-  HD: Monitor,
-  Print: Printer,
-  Square,
-};
+/** The page itself, drawn to the preset's proportions inside a 16 px box. */
+function PresetShape({ height, width }: { height: number; width: number }) {
+  const scale = 16 / Math.max(width, height);
+  return (
+    <span
+      className="block rounded-[2px] border-[1.5px] border-current"
+      style={{ height: `${(height * scale).toFixed(1)}px`, width: `${(width * scale).toFixed(1)}px` }}
+    />
+  );
+}
 
 const DOCUMENT_SIZE_COPY = {
   swap: 'Swap width and height',
@@ -153,7 +158,6 @@ export function DocumentSizeDialog({
           <div className="grid grid-cols-3 gap-2">
             {DOCUMENT_SIZE_PRESETS.map((preset) => {
               const active = presetMatchesSize(preset, width, height, includeDpi ? dpi : undefined);
-              const Icon = PRESET_ICONS[preset.label] ?? FilePlus2;
 
               return (
                 <button
@@ -161,8 +165,8 @@ export function DocumentSizeDialog({
                   className={[
                     'focus-ring relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left transition-[background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.98]',
                     active
-                      ? 'bg-accent-surface'
-                      : 'bg-control-fill hover:bg-control-fill-hover',
+                      ? 'bg-accent-surface [&:not(:focus-visible)]:shadow-[inset_0_0_0_1.5px_var(--accent)]'
+                      : 'bg-control-fill hover:bg-control-fill-hover [&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]',
                   ].join(' ')}
                   key={preset.label}
                   onClick={() => applySize(preset)}
@@ -174,7 +178,7 @@ export function DocumentSizeDialog({
                       active ? 'bg-action text-on-action' : 'bg-control-fill-hover text-secondary'
                     }`}
                   >
-                    <Icon className="h-4 w-4" strokeWidth={2} />
+                    <PresetShape height={preset.height} width={preset.width} />
                   </span>
                   <span className="max-w-full break-words text-[13px] font-medium leading-4 text-primary">
                     {preset.label}
