@@ -2,7 +2,7 @@
 //
 // Enter on an icon action that disables itself (Save active color once saved, Clear
 // recent once empty) used to replace the focused button and drop focus to the page.
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -63,19 +63,18 @@ it('keeps focus on Save active color after it saves and turns unavailable', asyn
   expect(document.activeElement).not.toBe(document.body);
 });
 
-it('keeps focus on Clear recent after it clears and turns unavailable', async () => {
+it('returns focus to the Recent menu after Clear Recent empties the section', async () => {
   const user = userEvent.setup();
   renderPanel();
-  const clear = screen.getByRole('button', { name: /^Clear \d+ recent/u });
-  clear.focus();
+  const menu = screen.getByRole('button', { name: 'More recent color actions' });
+  menu.focus();
 
   await user.keyboard('{Enter}');
+  await user.click(await screen.findByRole('menuitem', { name: 'Clear Recent' }));
 
   expect(useEditorStore.getState().recentColors).toEqual([]);
-  expect(clear.isConnected).toBe(true);
-  expect(clear.getAttribute('aria-disabled')).toBe('true');
-  expect(document.activeElement).toBe(clear);
-  expect(document.activeElement).not.toBe(document.body);
+  expect(menu.isConnected).toBe(true);
+  await waitFor(() => expect(document.activeElement).toBe(menu));
 });
 
 function visibleTooltips(): string[] {

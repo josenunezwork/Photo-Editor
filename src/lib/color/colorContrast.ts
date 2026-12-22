@@ -163,21 +163,6 @@ export function colorContrastCopyText(
   return 'FG ' + foreground + ' on BG ' + background + ' - contrast ' + ratioText + ' (' + rating + ')';
 }
 
-export function colorContrastCopyMeta(
-  foregroundHex: string,
-  backgroundHex: string,
-  ratioText: string,
-  rating: ColorContrastRating,
-): ColorContrastControlMeta {
-  const foreground = displayColor(foregroundHex, 'foreground');
-  const background = displayColor(backgroundHex, 'background');
-
-  return {
-    ariaLabel: 'Copy contrast summary for foreground ' + foreground + ' on background ' + background,
-    tooltip: 'Copy FG ' + foreground + ' / BG ' + background + ' contrast ' + ratioText + ' (' + rating + ')',
-  };
-}
-
 export function colorContrastCssTokensText(
   foregroundHex: string,
   backgroundHex: string,
@@ -200,29 +185,4 @@ export function colorContrastCssTokensText(
     '',
     '/* Contrast: ' + ratioText + ' (' + rating + ') */',
   ].join('\n');
-}
-
-export function colorContrastCssTokensMeta(
-  foregroundHex: string,
-  backgroundHex: string,
-  ratioText: string,
-  rating: ColorContrastRating,
-): ColorContrastControlMeta {
-  const foreground = displayColor(foregroundHex, 'foreground');
-  const background = displayColor(backgroundHex, 'background');
-
-  return {
-    ariaLabel: 'Copy CSS color tokens for foreground ' + foreground + ' on background ' + background,
-    tooltip: 'Copy CSS variables for FG ' + foreground + ' / BG ' + background + ' with ' + ratioText + ' ' + rating + ' contrast',
-  };
-}
-
-export function colorContrastSavePairMeta(foregroundHex: string, backgroundHex: string): ColorContrastControlMeta {
-  const foreground = displayColor(foregroundHex, 'foreground');
-  const background = displayColor(backgroundHex, 'background');
-
-  return {
-    ariaLabel: 'Save contrast pair foreground ' + foreground + ' and background ' + background,
-    tooltip: 'Save FG ' + foreground + ' and BG ' + background + ' to the Saved palette',
-  };
 }

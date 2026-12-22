@@ -1,5 +1,3 @@
-import { dimensionText } from './copyFormat';
-
 // Video-scope synthesis: turn a composited RGBA8 (sRGB, display-referred) image
 // sample into the broadcast/colorist scopes editors rely on — a luma waveform,
 // an RGB parade, and a vectorscope. Everything here is a pure function over a
@@ -32,14 +30,6 @@ export interface ScopeImage {
 
 export type ScopeMode = 'waveform' | 'parade' | 'vectorscope';
 
-export interface ScopeSampleMeta {
-  ariaLabel: string;
-  detailLabel: string;
-  label: string;
-  summaryText: string;
-  tooltip: string;
-}
-
 export interface WaveformOptions {
   /** Trace brightness multiplier applied to accumulated density. */
   gain?: number;
@@ -68,46 +58,8 @@ const PB_DIVISOR = 2 * (1 - LUMA_B);
 const PR_DIVISOR = 2 * (1 - LUMA_R);
 // The skin-tone ("I") line: 123° counter-clockwise from +B−Y, in the upper-left quadrant.
 const SKIN_TONE_ANGLE = (123 * Math.PI) / 180;
-const SCOPE_MODE_LABELS: Record<ScopeMode, string> = {
-  parade: 'RGB parade',
-  vectorscope: 'Vectorscope',
-  waveform: 'Luma waveform',
-};
-
-export function scopeSampleMeta(
-  mode: ScopeMode,
-  sampleWidth: number,
-  sampleHeight: number,
-  outputWidth: number,
-  outputHeight: number,
-): ScopeSampleMeta {
-  const modeLabel = SCOPE_MODE_LABELS[mode];
-  const sampleLabel = dimensionLabel(sampleWidth, sampleHeight);
-  const outputLabel = dimensionLabel(outputWidth, outputHeight);
-  const summaryLines = [
-    'Scope sample summary',
-    'Mode: ' + modeLabel,
-    'Composite sample: ' + sampleLabel,
-    'Scope output: ' + outputLabel,
-  ];
-
-  return {
-    ariaLabel: modeLabel + ' built from a ' + sampleLabel + ' composite sample into a ' + outputLabel + ' scope output',
-    detailLabel: 'Scope ' + outputLabel,
-    label: 'Sample ' + sampleLabel,
-    summaryText: summaryLines.join('\n'),
-    tooltip: modeLabel + ' uses a ' + sampleLabel + ' composite sample and renders a ' + outputLabel + ' scope image.',
-  };
-}
-
 function createImage(width: number, height: number): ScopeImage {
   return { width, height, data: new Uint8ClampedArray(width * height * 4) };
-}
-
-function dimensionLabel(width: number, height: number): string {
-  const safeWidth = Number.isFinite(width) ? Math.max(0, Math.floor(width)) : 0;
-  const safeHeight = Number.isFinite(height) ? Math.max(0, Math.floor(height)) : 0;
-  return dimensionText(safeWidth, safeHeight, '');
 }
 
 function emitTrace(

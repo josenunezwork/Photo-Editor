@@ -661,8 +661,8 @@ describe('ColorPanel numeric and HEX transactions', () => {
 });
 
 /** The Saved row keeps Add swatch in view and folds the other actions into one menu; open it, pick the item. */
-async function choosePaletteAction(user: ReturnType<typeof userEvent.setup>, name: string | RegExp) {
-  await user.click(screen.getByRole('button', { name: 'More palette actions' }));
+async function choosePaletteAction(user: ReturnType<typeof userEvent.setup>, name: string | RegExp, menu = 'More palette actions') {
+  await user.click(screen.getByRole('button', { name: menu }));
   await user.click(await screen.findByRole('menuitem', { name }));
 }
 
@@ -727,13 +727,13 @@ describe('ColorPanel contrast and external color actions', () => {
     const user = userEvent.setup();
     const actions = renderPanel();
 
-    await user.click(screen.getByRole('button', { name: /^Copy contrast summary for foreground/ }));
-    await user.click(screen.getByRole('button', { name: /^Copy CSS color tokens for foreground/ }));
+    await choosePaletteAction(user, 'Copy Contrast Summary', 'More contrast actions');
+    await choosePaletteAction(user, 'Copy as CSS Tokens', 'More contrast actions');
     await waitFor(() => expect(external.copyText).toHaveBeenCalledTimes(2));
     expect(external.copyText.mock.calls[0]?.[0]).toContain('FG #777777 on BG #FFFFFF');
     expect(external.copyText.mock.calls[1]?.[0]).toContain('--gimpshop-fg: #777777;');
 
-    await user.click(screen.getByRole('button', { name: /^Save contrast pair foreground/ }));
+    await choosePaletteAction(user, 'Save Contrast Pair…', 'More contrast actions');
     await applyPaletteReview(user, 2);
     expect(useEditorStore.getState().savedColors).toEqual(['#777777', '#ffffff']);
     expect(actions.showToast).toHaveBeenCalledWith('Saved 2 colors; 2 saved colors now.', 'success');
@@ -939,8 +939,8 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Copy 2 recent colors' }));
-    await user.click(screen.getByRole('button', { name: 'Copy 2 recent colors as CSS tokens' }));
+    await choosePaletteAction(user, 'Copy Colors', 'More recent color actions');
+    await choosePaletteAction(user, 'Copy as CSS Tokens', 'More recent color actions');
     await waitFor(() => expect(external.copyPalette).toHaveBeenCalledWith(['#112233', '#445566']));
     expect(external.copyText).toHaveBeenCalledWith(savedPaletteCssTokensText(['#112233', '#445566']));
 
@@ -950,12 +950,12 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
 
     await user.click(screen.getByRole('button', { name: 'Use most recent color #112233 for foreground' }));
     expect(useEditorStore.getState().foregroundColor).toBe('#112233');
-    await user.click(screen.getByRole('button', { name: 'Clear 2 recent colors' }));
+    await choosePaletteAction(user, 'Clear Recent', 'More recent color actions');
     expect(useEditorStore.getState().recentColors).toEqual([]);
 
     act(() => useEditorStore.getState().clearSavedColors());
     await user.click(screen.getByRole('button', {
-      name: 'Save current foreground color #112233 to saved colors',
+      name: /^Save active color #112233/,
     }));
     expect(useEditorStore.getState().savedColors).toEqual(['#112233']);
   });
@@ -967,16 +967,16 @@ describe('ColorPanel saved, recent, and generated palettes', () => {
     const user = userEvent.setup();
     renderPanel();
 
-    await user.click(screen.getByRole('button', { name: 'Copy 5 colors from harmony' }));
-    await user.click(screen.getByRole('button', { name: 'Copy 5 colors from harmony as CSS tokens' }));
+    await choosePaletteAction(user, 'Copy Colors', 'More harmony actions');
+    await choosePaletteAction(user, 'Copy as CSS Tokens', 'More harmony actions');
     await user.click(screen.getByRole('button', { name: 'Save 5 colors from harmony' }));
     await applyPaletteReview(user, 5);
     await waitFor(() => expect(external.copyPalette).toHaveBeenCalledWith(harmony.map((swatch) => swatch.color)));
     expect(external.copyText).toHaveBeenCalledWith(savedPaletteCssTokensText(harmony.map((swatch) => swatch.color)));
     expect(harmony.every((swatch) => useEditorStore.getState().savedColors.includes(swatch.color))).toBe(true);
 
-    await user.click(screen.getByRole('button', { name: 'Copy 6 colors from tints and shades' }));
-    await user.click(screen.getByRole('button', { name: 'Copy 6 colors from tints and shades as CSS tokens' }));
+    await choosePaletteAction(user, 'Copy Colors', 'More tint and shade actions');
+    await choosePaletteAction(user, 'Copy as CSS Tokens', 'More tint and shade actions');
     await user.click(screen.getByRole('button', { name: 'Save 6 colors from tints and shades' }));
     await applyPaletteReview(user, 6);
     await waitFor(() => expect(external.copyPalette).toHaveBeenCalledWith(tones.map((swatch) => swatch.color)));
@@ -1069,6 +1069,18 @@ describe('ColorPanel saved picks', () => {
     await user.click(screen.getByRole('button', { name: 'Delete saved pick Sky tone' }));
     expect(useEditorStore.getState().pinnedColorSamplers).toEqual([]);
     expect(actions.showToast).toHaveBeenCalledWith('Removed saved pick', 'success');
+  });
+
+  it('describes the last pick and a saved pick once each, without revision numbers', async () => {
+    recordPickedColor(firstPick);
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByRole('button', { name: 'Save the last pick' }));
+
+    const section = document.getElementById('color-panel-pinned-readouts-heading')!.closest('section')!;
+    expect(within(section).getAllByText('#123456 · (12, 34)')).toHaveLength(2);
+    expect(within(section).getAllByText(/^Merged image · 3 ?[x×] ?3 average/)).toHaveLength(2);
+    expect(section.textContent).not.toMatch(/ rev \d|identity unavailable|Foreground target/);
   });
 
   it('saves twice from the one Save control and clears every saved pick only after confirmation', async () => {
@@ -1181,9 +1193,8 @@ describe('ColorPanel accessible names', () => {
     const contrast = screen.getByRole('group', { name: /^Foreground #777777 on background #FFFFFF contrast/ });
     expect(contrast.getAttribute('role')).toBe('group');
 
-    // The row wraps its four actions onto a second line, which changes the order a screen reader
-    // walks its children in. The NAME is what carries the whole sentence, so it has to be
-    // byte-identical across that move — built from the meta helper, never retyped here.
+    // The NAME is what carries the whole sentence, so it is
+    // built from the meta helper, never retyped here.
     const summary = colorContrastSummary('#777777', '#ffffff');
     const readout = colorContrastReadoutMeta('#777777', '#ffffff', summary.ratioText, summary.rating);
     expect(contrast.getAttribute('aria-label')).toBe(readout.ariaLabel);

@@ -31,7 +31,11 @@ describe('panelHeaderToggleMeta', () => {
 
 describe('panelHeaderBadgeClassName', () => {
   it('maps badge tones to stable visual classes', () => {
-    expect(panelHeaderBadgeClassName('active')).toContain('border-accent-muted');
+    expect(panelHeaderBadgeClassName('notice')).toContain('border-accent-muted bg-accent-muted');
+    for (const tone of ['active', 'neutral', 'muted'] as const) {
+      expect(panelHeaderBadgeClassName(tone)).toContain('border-transparent');
+      expect(panelHeaderBadgeClassName(tone)).not.toMatch(/\bbg-/);
+    }
     expect(panelHeaderBadgeClassName('muted')).toContain('text-muted');
     expect(panelHeaderBadgeClassName('neutral')).toContain('text-secondary');
     expect(panelHeaderBadgeClassName()).toBe(panelHeaderBadgeClassName('neutral'));

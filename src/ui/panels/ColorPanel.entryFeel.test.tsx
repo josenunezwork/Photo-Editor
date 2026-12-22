@@ -4,6 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedColors';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { ColorSwatch, TooltipProvider } from '@/ui/primitives';
@@ -52,18 +53,23 @@ describe('colorEntryClampNotice', () => {
 });
 
 describe('ColorPanel entry feel', () => {
-  it('moves focus to the new swatch after Save from the empty state', async () => {
+  it('keeps focus on Save while the first color fills the empty palette, and hands it on when Undo empties it', async () => {
     useEditorStore.setState({ foregroundColor: '#abcdef' });
     const user = userEvent.setup();
     renderPanel();
 
-    screen.getByRole('button', { name: 'Save #ABCDEF' }).focus();
+    const save = screen.getByRole('button', { name: /^Save active color #ABCDEF/i });
+    save.focus();
     await user.keyboard('{Enter}');
 
     expect(useEditorStore.getState().savedColors).toContain('#abcdef');
-    expect(document.activeElement).not.toBe(document.body);
-    expect(document.activeElement?.tagName).toBe('BUTTON');
-    expect(document.activeElement?.getAttribute('aria-label') ?? '').toMatch(/#abcdef/i);
+    expect(document.activeElement).toBe(save);
+
+    screen.getByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label }).focus();
+    await user.keyboard('{Enter}');
+    expect(useEditorStore.getState().savedColors).toEqual([]);
+    expect(screen.queryByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'More palette actions' }));
   });
 
   it('says when a channel value was clamped, and clears it on the next edit', () => {

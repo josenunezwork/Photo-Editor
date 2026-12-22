@@ -2,14 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   MAX_SAVED_COLORS,
-  generatedPaletteCopyMeta,
-  generatedPaletteCssTokensMeta,
   generatedPaletteSaveMeta,
   loadSavedColors,
   normalizeSavedColors,
   savedPaletteActionMeta,
   savedPaletteCapacityMeta,
-  savedPaletteEmptyState,
   savedColorsWith,
   savedColorsWithMany,
   savedColorsWithout,
@@ -19,20 +16,6 @@ import {
 } from './savedColors';
 
 describe('saved colors', () => {
-  it('builds actionable empty-palette copy around the active color', () => {
-    expect(savedPaletteEmptyState('#ABC')).toEqual({
-      body: 'Save your active color or paste copied HEX/CSS colors to build a reusable set of up to 24 colors.',
-      pasteLabel: 'Paste HEX/CSS palette',
-      previewColor: '#aabbcc',
-      saveLabel: 'Save #AABBCC',
-      title: 'No saved colors yet',
-    });
-  });
-
-  it('falls back to black for invalid empty-palette previews', () => {
-    expect(savedPaletteEmptyState('not-a-color').previewColor).toBe('#000000');
-  });
-
   it('builds saved-palette clipboard action copy from the color count', () => {
     expect(savedPaletteActionMeta('paste', 0, '#abc', false)).toEqual({
       label: 'Paste HEX/CSS palette from clipboard',
@@ -117,36 +100,6 @@ describe('saved colors', () => {
     expect(generatedPaletteSaveMeta('harmony', 0)).toEqual({
       label: 'No harmony colors to save',
       tooltip: 'No harmony colors to save',
-    });
-  });
-
-  it('builds generated-palette copy action copy', () => {
-    expect(generatedPaletteCopyMeta('harmony', 5)).toEqual({
-      label: 'Copy 5 colors from harmony',
-      tooltip: 'Copy all 5 colors from harmony as HEX values',
-    });
-    expect(generatedPaletteCopyMeta('tones', 6)).toEqual({
-      label: 'Copy 6 colors from tints and shades',
-      tooltip: 'Copy all 6 colors from tints and shades as HEX values',
-    });
-    expect(generatedPaletteCopyMeta('tones', 0)).toEqual({
-      label: 'No tints and shades colors to copy',
-      tooltip: 'No tints and shades colors to copy',
-    });
-  });
-
-  it('builds generated-palette CSS token action copy', () => {
-    expect(generatedPaletteCssTokensMeta('harmony', 5)).toEqual({
-      label: 'Copy 5 colors from harmony as CSS tokens',
-      tooltip: 'Copy all 5 colors from harmony as numbered CSS variables',
-    });
-    expect(generatedPaletteCssTokensMeta('tones', 1)).toEqual({
-      label: 'Copy 1 color from tints and shades as CSS tokens',
-      tooltip: 'Copy all 1 color from tints and shades as numbered CSS variables',
-    });
-    expect(generatedPaletteCssTokensMeta('tones', 0)).toEqual({
-      label: 'No tints and shades colors for CSS tokens',
-      tooltip: 'No tints and shades colors for CSS tokens',
     });
   });
 

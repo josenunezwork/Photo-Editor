@@ -1,17 +1,9 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
 
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import type { ReactNode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
-const mocks = vi.hoisted(() => ({
-  actions: {
-    current: null as null | { showToast: ReturnType<typeof vi.fn> },
-  },
-  copyText: vi.fn<() => Promise<void>>(),
-}));
 
 interface TestToggleItem {
   label: string;
@@ -44,38 +36,9 @@ vi.mock('@/ui/primitives', () => ({
       ))}
     </div>
   ),
-  Tooltip: ({ children, content }: { children: ReactNode; content: ReactNode }) => (
-    <span data-tooltip={String(content)}>{children}</span>
-  ),
-  IconButton: ({ children, label }: { children: ReactNode; label: string }) => (
-    <button aria-label={label} type="button">{children}</button>
-  ),
-  Dropdown: ({ items, trigger }: { items: Array<{ label: string; onSelect: () => void }>; trigger: ReactNode }) => (
-    <span>
-      {trigger}
-      {items.map((item) => (
-        <button aria-label={item.label} key={item.label} onClick={item.onSelect} role="menuitem" type="button">{item.label}</button>
-      ))}
-    </span>
-  ),
-  TooltipIconButton: ({
-    children,
-    label,
-    onClick,
-  }: {
-    children: ReactNode;
-    label: string;
-    onClick?: () => void;
-  }) => <button aria-label={label} onClick={onClick} type="button">{children}</button>,
-}));
-vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
-  useCanvasActions: () => mocks.actions.current,
-}));
-vi.mock('@/lib/clipboard/clipboardText', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/clipboard/clipboardText')>()),
-  copyTextToClipboard: mocks.copyText,
 }));
 
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { createBlankDocument } from '@/model/Document';
 import type { LayerResourceBridge } from '@/state/editorStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -134,16 +97,15 @@ beforeEach(() => {
     return 1;
   }));
   vi.stubGlobal('cancelAnimationFrame', vi.fn());
-  mocks.actions.current = { showToast: vi.fn() };
-  mocks.copyText.mockReset();
-  mocks.copyText.mockResolvedValue(undefined);
   useEditorStore.setState({ document: null, resourceBridge: null });
 });
 
 afterEach(() => {
+  // The panel remembers its scope for the session; put it back for the next test.
+  const waveform = screen.queryByRole('button', { name: 'Waveform' });
+  if (waveform) fireEvent.click(waveform);
   cleanup();
   useEditorStore.setState({ document: null, resourceBridge: null });
-  mocks.actions.current = null;
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
@@ -160,11 +122,11 @@ describe('ScopesPanel', () => {
   it('shows a truthful empty state and does not try to capture pixels without a document', () => {
     render(<ScopesPanel />);
 
-    expect(screen.getByText('Open a document to read its waveform, parade, and vectorscope.')).not.toBeNull();
-    expect(screen.queryByLabelText('Luma waveform — exposure and contrast across the frame.')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Waveform' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Parade' })).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Vector' })).not.toBeNull();
+    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.propertiesPhotoTitle)).not.toBeNull();
+    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.scopesPhotoBody)).not.toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    // Choosing a scope does nothing without a photo, so the choice is not offered.
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('captures the composite and redraws the correct output for every scope mode', async () => {
@@ -172,28 +134,18 @@ describe('ScopesPanel', () => {
     const user = userEvent.setup();
     render(<ScopesPanel />);
 
-    const waveformMeta = await screen.findByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output');
-    // The sample readout is a focus stop, so it needs a role that permits a name: a roleless div
-    // is role=generic, where ARIA 1.2 prohibits aria-label and Chromium drops it — leaving a Tab
-    // stop that announces only its two abbreviations.
-    expect(waveformMeta.getAttribute('role')).toBe('group');
-    expect(waveformMeta.getAttribute('tabindex')).toBe('0');
-    expect(waveformMeta.textContent).toContain('Sample 4 × 2');
-    expect(waveformMeta.textContent).toContain('Scope 256 × 168');
     expect(captureCompositeSample).toHaveBeenLastCalledWith(256);
-    const waveformCanvas = screen.getByLabelText('Luma waveform — exposure and contrast across the frame.') as HTMLCanvasElement;
+    const waveformCanvas = screen.getByRole('img', { name: 'Brightness across the photo, left to right. The top is white.' }) as HTMLCanvasElement;
     expect(waveformCanvas.width).toBe(256);
     expect(waveformCanvas.height).toBe(168);
     expect(lastScopeDigest()).toBe('2d839fdd');
 
     await user.click(screen.getByRole('button', { name: 'Parade' }));
-    expect(await screen.findByLabelText('RGB parade built from a 4 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
-    expect(screen.getByLabelText('RGB parade — diagnose color casts and white balance.')).not.toBeNull();
+    expect(screen.getByLabelText('Red, green and blue side by side. One that sits higher is a color cast.')).not.toBeNull();
     expect(lastScopeDigest()).toBe('6c0afbd7');
 
     await user.click(screen.getByRole('button', { name: 'Vector' }));
-    expect(await screen.findByLabelText('Vectorscope built from a 4 × 2 composite sample into a 200 × 200 scope output')).not.toBeNull();
-    const vectorCanvas = screen.getByLabelText('Vectorscope — hue is angle, saturation is radius.') as HTMLCanvasElement;
+    const vectorCanvas = screen.getByLabelText('Angle is hue. Distance from the center is saturation.') as HTMLCanvasElement;
     expect(vectorCanvas.width).toBe(200);
     expect(vectorCanvas.height).toBe(200);
     expect(createImageData).toHaveBeenLastCalledWith(200, 200);
@@ -201,47 +153,43 @@ describe('ScopesPanel', () => {
     expect(lastScopeDigest()).toBe('2f03d296');
   });
 
-  it('copies the exact rendered sample summary and reports success or failure through canvas toasts', async () => {
+  it('opens on the scope last chosen after the panel is folded and opened again', async () => {
     installSampleBridge();
     const user = userEvent.setup();
+    const first = render(<ScopesPanel />);
+    await user.click(screen.getByRole('button', { name: 'Parade' }));
+    first.unmount();
+
     render(<ScopesPanel />);
-    await screen.findByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output');
-    const copy = screen.getByRole('menuitem', { name: 'Copy summary' });
-
-    await user.click(copy);
-    await waitFor(() => expect(mocks.copyText).toHaveBeenCalledWith([
-      'Scope sample summary',
-      'Mode: Luma waveform',
-      'Composite sample: 4 × 2',
-      'Scope output: 256 × 168',
-    ].join('\n')));
-    expect(mocks.actions.current?.showToast).toHaveBeenCalledWith('Copied the scope summary.', 'success');
-
-    mocks.copyText.mockRejectedValueOnce({});
-    await user.click(copy);
-    await waitFor(() => expect(mocks.actions.current?.showToast).toHaveBeenCalledWith(
-      'Could not copy scope sample summary.',
-      'error',
-    ));
+    expect(screen.getByRole('button', { name: 'Parade' }).getAttribute('aria-pressed')).toBe('true');
+    expect(lastScopeDigest()).toBe('6c0afbd7');
   });
 
-  it('says why the scope is blank when there is no sample, and recovers on a later good sample', async () => {
+  it('shows the scope and how to read it, with no sample sizes or copy menu below', () => {
+    installSampleBridge();
+    const { container } = render(<ScopesPanel />);
+
+    expect(screen.getByText('Brightness across the photo, left to right. The top is white.')).not.toBeNull();
+    expect(container.textContent).not.toMatch(/Sample|256/);
+    expect(screen.queryByRole('menuitem')).toBeNull();
+  });
+
+  it('says why the scope is blank when there is no sample, and recovers on a later good sample', () => {
     let current = null as typeof sample | null;
     const capture = vi.fn(() => current);
     installSampleBridge(capture);
     render(<ScopesPanel />);
 
-    expect(screen.getByText('Nothing visible to measure. Show a layer to see its scope.')).not.toBeNull();
-    expect(screen.queryByText('Luma waveform — exposure and contrast across the frame.')).toBeNull();
+    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.scopesNothingTitle)).not.toBeNull();
+    expect(screen.queryByText('Brightness across the photo, left to right. The top is white.')).toBeNull();
 
     current = sample;
     act(() => {
       const doc = useEditorStore.getState().document!;
       useEditorStore.setState({ document: { ...doc, revision: doc.revision + 1 } });
     });
-    await screen.findByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output');
-    expect(screen.queryByText('Nothing visible to measure. Show a layer to see its scope.')).toBeNull();
-    expect(screen.getByText('Luma waveform — exposure and contrast across the frame.')).not.toBeNull();
+    expect(screen.queryByText(FIRST_RUN_EMPTY_COPY.scopesNothingTitle)).toBeNull();
+    expect(screen.getByText('Brightness across the photo, left to right. The top is white.')).not.toBeNull();
   });
 
   it('replaces the displayed sample when a same-revision document becomes active', () => {
@@ -249,7 +197,7 @@ describe('ScopesPanel', () => {
     let currentSample = sample;
     const capture = installSampleBridge(vi.fn(() => currentSample));
     render(<ScopesPanel />);
-    expect(screen.getByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
+    expect(lastScopeDigest()).toBe('2d839fdd');
 
     currentSample = replacementSample;
     const nextDocument = createBlankDocument(2, 2, 'Second scope document');
@@ -258,8 +206,8 @@ describe('ScopesPanel', () => {
 
     expect(capture).toHaveBeenCalledTimes(2);
     expect(clearRect).toHaveBeenCalled();
-    expect(screen.queryByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output')).toBeNull();
-    expect(screen.getByLabelText('Luma waveform built from a 2 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
+    expect(putImageData).toHaveBeenCalledTimes(2);
+    expect(lastScopeDigest()).not.toBe('2d839fdd');
   });
 
   it('refreshes the scope when a same-id, same-revision document replaces the open one', () => {
@@ -267,7 +215,7 @@ describe('ScopesPanel', () => {
     let currentSample = sample;
     const capture = installSampleBridge(vi.fn(() => currentSample));
     render(<ScopesPanel />);
-    expect(screen.getByLabelText('Luma waveform built from a 4 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
+    expect(lastScopeDigest()).toBe('2d839fdd');
 
     currentSample = replacementSample;
     const state = useEditorStore.getState();
@@ -276,7 +224,8 @@ describe('ScopesPanel', () => {
 
     expect(capture).toHaveBeenCalledTimes(2);
     expect(clearRect).toHaveBeenCalled();
-    expect(screen.getByLabelText('Luma waveform built from a 2 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
+    expect(putImageData).toHaveBeenCalledTimes(2);
+    expect(lastScopeDigest()).not.toBe('2d839fdd');
   });
 
   it('drops an old queued sample after a document change, including a switch during readback', () => {
@@ -297,7 +246,6 @@ describe('ScopesPanel', () => {
     expect(obsoleteFrame).toBeDefined();
 
     act(() => useEditorStore.setState({ document: nextDocument }));
-    expect(screen.queryByRole('menuitem', { name: 'Copy summary' })).toBeNull();
     act(() => obsoleteFrame?.(0));
     expect(capture).not.toHaveBeenCalled();
     expect(putImageData).not.toHaveBeenCalled();
@@ -310,35 +258,29 @@ describe('ScopesPanel', () => {
     act(() => interruptedFrame?.(0));
     expect(capture).toHaveBeenCalledOnce();
     expect(putImageData).not.toHaveBeenCalled();
-    expect(screen.queryByRole('menuitem', { name: 'Copy summary' })).toBeNull();
   });
 
-  it('clears the old bridge sample and suppresses feedback from a copy started for it', async () => {
+  it('clears the old bridge sample at once and draws the new bridge on the next frame', () => {
     installSampleBridge();
-    let finishCopy: (() => void) | null = null;
-    mocks.copyText.mockImplementationOnce(() => new Promise<void>((resolve) => { finishCopy = resolve; }));
     render(<ScopesPanel />);
-    fireEvent.click(screen.getByRole('menuitem', { name: 'Copy summary' }));
-    expect(mocks.copyText).toHaveBeenCalledOnce();
+    clearRect.mockClear();
+    putImageData.mockClear();
 
     const frames: FrameRequestCallback[] = [];
     vi.stubGlobal('requestAnimationFrame', vi.fn((callback: FrameRequestCallback) => {
       frames.push(callback);
       return frames.length;
     }));
-    const replacementSample = { data: sample.data.slice(0, 16), height: 2, width: 2 };
-    const replacementCapture = vi.fn(() => replacementSample);
+    const replacementCapture = vi.fn(() => ({ data: sample.data.slice(0, 16), height: 2, width: 2 }));
     act(() => useEditorStore.setState({
       resourceBridge: { captureCompositeSample: replacementCapture } as unknown as LayerResourceBridge,
     }));
     expect(clearRect).toHaveBeenCalled();
-    expect(screen.queryByRole('menuitem', { name: 'Copy summary' })).toBeNull();
+    expect(putImageData).not.toHaveBeenCalled();
 
-    await act(async () => { finishCopy?.(); });
-    expect(mocks.actions.current?.showToast).not.toHaveBeenCalled();
     act(() => frames.shift()?.(0));
     expect(replacementCapture).toHaveBeenCalledOnce();
-    expect(screen.getByLabelText('Luma waveform built from a 2 × 2 composite sample into a 256 × 168 scope output')).not.toBeNull();
+    expect(putImageData).toHaveBeenCalledOnce();
   });
 
   it('holds the rendered scope across transient negative preview revisions and refreshes once on commit', () => {

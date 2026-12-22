@@ -697,12 +697,21 @@ describe('panelDockBadgeMeta', () => {
     });
   });
 
+  it('marks a channel restriction left on, and prints nothing while every channel is in play', () => {
+    expect(panelDockBadgeMeta('channels', { ...baseInput, channelSummaryLabel: 'RGB', channelDetailLabel: null })).toEqual({
+      ariaLabel: 'Showing every channel', label: 'RGB', tone: 'muted', tooltip: 'Showing every channel',
+    });
+    expect(panelDockBadgeMeta('channels', { ...baseInput, channelSummaryLabel: 'Red', channelDetailLabel: 'Painting into Red only' })).toEqual({
+      ariaLabel: 'Painting into Red only', label: 'Red', tone: 'notice', tooltip: 'Painting into Red only',
+    });
+  });
+
   it('summarizes the scopes panel availability', () => {
     expect(panelDockBadgeMeta('scopes', baseInput)).toEqual({
-      ariaLabel: '3 live scopes for the composite',
-      label: '3',
-      tone: 'neutral',
-      tooltip: '3 live scopes: waveform, RGB parade, and vectorscope',
+      ariaLabel: 'Waveform, parade and vectorscope',
+      label: '—',
+      tone: 'muted',
+      tooltip: 'Waveform, parade and vectorscope',
     });
     expect(panelDockBadgeMeta('scopes', { ...baseInput, hasDocument: false })).toEqual({
       ariaLabel: 'No document open',
@@ -721,8 +730,8 @@ describe('panelDockBadgeMeta', () => {
     });
     expect(panelDockBadgeMeta('navigator', { ...baseInput, navigatorCoverageLabel: 'No coverage' })).toEqual({
       ariaLabel: 'Navigate the document from a minimap',
-      label: 'Map',
-      tone: 'neutral',
+      label: '—',
+      tone: 'muted',
       tooltip: 'Minimap of the composite; click or drag to recenter the view',
     });
     expect(panelDockBadgeMeta('navigator', { ...baseInput, hasDocument: false })).toEqual({

@@ -51,7 +51,7 @@ describe('memoized dock panels', () => {
         .getByRole('button', { name: 'View Red and restrict painting to it' })
         .getAttribute('aria-current'),
     ).toBe('true');
-    expect(screen.getByText(/Strokes write Red only\./)).toBeTruthy();
+    expect(screen.getByText(/Painting changes Red only\./)).toBeTruthy();
   });
 
   it('redraws the Color panel from its own subscription while the parent never re-renders', () => {

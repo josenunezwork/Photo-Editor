@@ -167,7 +167,7 @@ Three more routes to the same framing:
 
 - The **selection HUD**, visible whenever a selection exists, has a **Fit selection in view** button.
   It sits at the lower-left of the canvas in the Pro workspace and at the upper-left in Essentials.
-- The Navigator panel has **Selection** and **Layer** buttons that fit the same two targets.
+- The Navigator panel has **Fit Selection** and **Fit Layer** buttons for the same two targets.
 - **Fit layer in view** in a Layers-panel row's context menu frames that layer.
 
 In the command palette, searches such as `zoom to selection`, `fit layer bounds`, or `viewport
@@ -207,23 +207,22 @@ The panel contains, top to bottom:
 1. A minimap of the composite, up to 240 px wide and sized to the dock, with a blue rectangle
    marking the visible region. It is focusable and keyboard-operable (arrows, **Shift+arrow**,
    **Home**).
-2. The log-scaled **Canvas zoom** slider.
-3. Zoom out / zoom percentage / zoom in / **Fit on screen** / **100%** / **Copy Navigator view
-   summary**.
-4. **Selection** and **Layer** fit buttons, followed by **Remember View**, **Return to View**
-   and **Forget View** for temporary navigation memory.
-5. A read-only view readout: **Document** (`1600 × 1000 px`), **Visible** (`View 812 × 540 px`),
-   **Coverage** (`27% visible`, or `<0.1% visible` at extreme zoom), and the visible range
-   (`x 120-932, y 60-600`). It is plain text, not a live region: every line is rewritten on every
-   pan and zoom frame, so announcing it would read a stream rather than a result. The same sentence
-   is available on demand as the minimap's accessible name.
+2. One line saying how much of the photo is on screen: `812 × 540 px of 1600 × 1000 px`, or
+   `Whole photo · 1600 × 1000 px`. It is plain text, not a live region, because it is rewritten on
+   every pan and zoom frame; the full sentence, with the visible range and coverage, is the
+   minimap's accessible name.
+3. The log-scaled **Canvas zoom** slider between zoom out and zoom in.
+4. Zoom percentage, **Fit on screen** and **100%**.
+5. **Fit Selection** and **Fit Layer**.
+6. **Remember View**, which becomes **Return to View**, **Replace** and **Forget View** once a
+   view is remembered.
 
-With no document open the panel reads *Open a document to navigate it from a minimap.*
+With no photo open the panel reads *A small map of the photo appears here. Drag it to move around.*
 
 **Remember View** keeps one zoom and document-coordinate destination while you explore. After
 using Fit, Actual Size, panning or another framing control, **Return to View** puts that point at
 the centre of the current canvas at the remembered zoom. Resizing the canvas preserves the intended
-centre. **Replace Remembered View** deliberately replaces the destination; **Forget View** clears it.
+centre. **Replace** deliberately replaces the destination; **Forget View** clears it.
 
 This memory lasts only for the current Navigator visit. Collapsing or leaving Navigator, entering
 the Hub or Zen view, changing documents, replacing the document or changing its dimensions retires

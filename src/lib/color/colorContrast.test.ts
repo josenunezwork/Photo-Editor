@@ -1,14 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  colorContrastCopyMeta,
   colorContrastCopyText,
-  colorContrastCssTokensMeta,
   colorContrastCssTokensText,
   colorContrastRating,
   colorContrastRatio,
   colorContrastReadoutMeta,
-  colorContrastSavePairMeta,
   colorContrastSummary,
   formatContrastRatio,
   readableBackgroundSuggestionMeta,
@@ -81,10 +78,6 @@ describe('colorContrastReadoutMeta', () => {
 describe('colorContrastCopyText', () => {
   it('formats a compact foreground/background contrast handoff summary', () => {
     expect(colorContrastCopyText('#000', '#fff', '21:1', 'AAA')).toBe('FG #000000 on BG #FFFFFF - contrast 21:1 (AAA)');
-    expect(colorContrastCopyMeta('#000', '#fff', '21:1', 'AAA')).toEqual({
-      ariaLabel: 'Copy contrast summary for foreground #000000 on background #FFFFFF',
-      tooltip: 'Copy FG #000000 / BG #FFFFFF contrast 21:1 (AAA)',
-    });
   });
 
   it('formats CSS color tokens for prototype handoff', () => {
@@ -103,17 +96,6 @@ describe('colorContrastCopyText', () => {
         '/* Contrast: 21:1 (AAA) */',
       ].join('\n'),
     );
-    expect(colorContrastCssTokensMeta('#000', '#fff', '21:1', 'AAA')).toEqual({
-      ariaLabel: 'Copy CSS color tokens for foreground #000000 on background #FFFFFF',
-      tooltip: 'Copy CSS variables for FG #000000 / BG #FFFFFF with 21:1 AAA contrast',
-    });
-  });
-
-  it('names the foreground/background pair when saving contrast colors', () => {
-    expect(colorContrastSavePairMeta('#000', '#fff')).toEqual({
-      ariaLabel: 'Save contrast pair foreground #000000 and background #FFFFFF',
-      tooltip: 'Save FG #000000 and BG #FFFFFF to the Saved palette',
-    });
   });
 });
 

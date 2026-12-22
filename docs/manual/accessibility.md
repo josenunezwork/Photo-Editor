@@ -425,9 +425,10 @@ The Color panel carries a contrast readout for the current foreground/background
 accessible name is a full sentence — *Foreground #RRGGBB on background #RRGGBB contrast 4.6:1, AA* —
 and the rating is one of **AAA** (≥ 7:1), **AA** (≥ 4.5:1), or **Low**, described in the tooltip as
 *passes WCAG AAA for normal text*, *passes WCAG AA for normal text*, or *below AA contrast for normal
-text*. Beside it are four keyboard-reachable buttons: copy the summary, copy it as CSS tokens, save
-the pair to the palette, and one that sets the foreground to whichever of black or white is more
-readable on the current background (*Set foreground to readable #000000 for background #RRGGBB*).
+text*. Beside it are a button that sets the foreground to whichever of black or white is more
+readable on the current background (*Set foreground to readable #000000 for background #RRGGBB*),
+and a **More contrast actions** menu that copies the summary, copies it as CSS tokens, or saves the
+pair to the palette.
 
 Color panel Paste, Contrast Pair, Recent, Harmony, Tints & Shades and captured sample additions
 open a named **Review Saved Palette** dialog with Cancel as its initial focus. A polite status reports when captured colors are ready and when the proposal needs

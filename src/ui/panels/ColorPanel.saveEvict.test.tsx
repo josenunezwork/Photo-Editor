@@ -57,7 +57,6 @@ function seed(savedColors: string[]): void {
 }
 
 const saveButton = () => screen.getByRole('button', { name: /^Save active color #C0FFEE/i });
-const recentSaveButton = () => screen.getByRole('button', { name: /^Save current foreground color #C0FFEE to saved colors$/i });
 const EVICTED_TOAST = 'Saved 1 color; replaced #000018; 24 saved colors now.';
 
 beforeEach(() => seed([]));
@@ -95,21 +94,6 @@ describe('ColorPanel save active color names an evicted saved color', () => {
 
     expect(useEditorStore.getState().savedColors).toEqual(['#c0ffee', '#110000', '#002200', '#000033']);
     expect(actions.showToast).not.toHaveBeenCalled();
-  });
-
-  it('(c) the Recent save-active path reports the eviction the same way', async () => {
-    seed(FULL);
-    const user = userEvent.setup();
-    const actions = renderPanel();
-
-    await user.click(recentSaveButton());
-
-    expect(useEditorStore.getState().savedColors).toEqual(['#c0ffee', ...FULL.slice(0, 23)]);
-    expect(actions.showToast).toHaveBeenCalledTimes(1);
-    expect(actions.showToast).toHaveBeenCalledWith(EVICTED_TOAST, 'success');
-
-    await user.click(screen.getByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label }));
-    expect(useEditorStore.getState().savedColors).toEqual(FULL);
   });
 
   it('(d) a throwing save keeps the existing error toast', async () => {

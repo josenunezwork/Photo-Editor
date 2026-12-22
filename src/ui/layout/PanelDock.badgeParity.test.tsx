@@ -12,7 +12,7 @@ vi.mock('@/ui/panels/AutomationPanel', () => ({ AutomationPanel: () => <div /> }
 vi.mock('@/ui/panels/ProjectPanel', () => ({ ProjectPanel: () => <div /> }));
 
 import { PanelDock } from './PanelDock';
-import { channelBadgeLabel } from '@/lib/shell/channelsMeta';
+import { channelBadgeDetail, channelBadgeLabel } from '@/lib/shell/channelsMeta';
 import { historyMemoryUsageMeta } from '@/lib/history/historySummary';
 import { navigatorViewSummary } from '@/lib/shell/navigator';
 import {
@@ -60,6 +60,7 @@ function expectedBadgeInput(): PanelDockBadgeInput {
   return {
     activeLayerKind: activeLayer?.text ? 'text' : (activeLayer?.type ?? null),
     activeLayerName: activeLayer?.name ?? null,
+    channelDetailLabel: channelBadgeDetail(state.channelView, state.channelTarget),
     channelSummaryLabel: channelBadgeLabel(state.channelView, state.channelTarget),
     effectCount: activeLayer?.effects.length ?? 0,
     hasDocument: document !== null,
