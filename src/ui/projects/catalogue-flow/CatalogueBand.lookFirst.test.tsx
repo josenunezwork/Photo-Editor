@@ -75,3 +75,15 @@ describe('CatalogueBand: Look Through the Rest after a changed spot check', () =
     expect(screen.getByRole('button', { name: 'Keep 155' }).className).toBe(PRIMARY);
   });
 });
+
+describe('CatalogueBand: the full-size note rides on Keep', () => {
+  it('puts "Keep measures each one at full size" in Keep\'s title, off the results line, only when the pass could not load', () => {
+    const when = { ...inputs, lookFirst: false, run: { ready: 155, held: 8, stopping: false, checkedWhenKept: true } };
+    render(<CatalogueBand model={catalogueStage(when)} details={{}} handlers={handlers()} />);
+    expect(screen.getByRole('button', { name: /^Keep \d+$/ }).getAttribute('title')).toBe('Keep measures each one at full size');
+    expect(screen.getByRole('region').textContent).not.toContain('Keep measures each one at full size');
+    cleanup();
+    render(<CatalogueBand model={catalogueStage({ ...when, run: { ready: 155, held: 8, stopping: false } })} details={{}} handlers={handlers()} />);
+    expect(screen.getByRole('button', { name: /^Keep \d+$/ }).hasAttribute('title')).toBe(false);
+  });
+});
