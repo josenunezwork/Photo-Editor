@@ -15,11 +15,16 @@ and crop to square" then turned the white background grey (229), where "darken i
 
 ## Decision
 
-On a white backdrop a look said with a crop or turn uses the mask of the look asked alone while that mask leaves out at
-most 15% as much of the product as it holds (`leftOut`, `PRODUCT_LEFT_OUT_LIMIT`). Above that the look lies on the whole
-photo, as under 0289: a grey background is better than a mug darkened in bands. What is left out is every pixel unlike
-the backdrop that lies within the product's extent or that edges part from the white. A soft shadow is neither, so a
-coloured product with a shadow keeps its white background.
+On a white backdrop a look said with a crop or turn uses the mask of the look asked alone when
+`lightBackgroundMaskHoldsProductV1` says that mask holds the product. Otherwise the look lies on the whole photo, as
+under 0289: a grey background is better than a hard seam inside the product. The mask holds the product when either
+
+- 0289's measure (`whole`) says so and the mask leaves out at most 15% as much of the product as it holds (`leftOut`), or
+- it leaves out at most 2%, and at most 5% of its rim lies where the photo has no edge (`openRim`).
+
+`leftOut` counts pixels unlike the backdrop that lie within the product's extent or that edges part from the white. It
+cannot see a face that fades into the white, because the missing part looks like a shadow; `openRim` can, because the
+mask then ends in a ramp. A soft shadow the mask ends in looks the same, so those photos often keep 0289's answer.
 
 Where the mask holds nothing at all, the crop or turn is drafted and the reply names the look as not applied.
 
@@ -28,9 +33,10 @@ So is a look asked alone: it keeps the mask however much that leaves out, as 028
 
 ## Consequences
 
-The limit comes from drawn products: white cabinets, a mug, a shirt, a plate, a chair, glass, thin handles, a pale product
-beside a dark one, with and without shadows and grain, and stored cutouts that miss from nothing to half of them. The
-closest cases measured 0.14 (a mug held at 88%, kept to the product) and 0.17 (a pale product held at 70% beside a dark
-one, sent to the whole photo). Two kinds are read wrong: a grainy white shirt with no outline whose cutout misses a third
-is not caught, and a white product whose lower edge melts into its own shadow may go to the whole photo although the
-mask holds nearly all of it.
+The limits were set on 443 drawn products and then scored once on 144 new ones, with the app's own cutout, for "darken it
+and crop to square". On the 144, hard seams went from 11 to 10, none of them new, and tinted backgrounds from 118 to 82.
+On the 443, seams went from 27 to 6, none new, and tints from 347 to 299. All are drawings; no real photo was measured.
+
+Between a sixth and a quarter of the photos whose mask does hold the product still get a tinted background, mostly
+those with a soft shadow under or beside the product. The seams that are left are those `whole` already allowed, such as
+a coloured product that fades to white.

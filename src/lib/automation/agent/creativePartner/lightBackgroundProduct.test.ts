@@ -250,7 +250,12 @@ describe('whether the mask holds the product, for a look said with a crop or tur
   });
 
   it('does not when the cutout ends partway down the product, or the tone alone holds only its print', () => {
-    for (const product of [panelledCabinet(), mug(0), mug(2)]) for (const bottom of [100, 150, 170]) expect(holds(product, 0, bottom)).toBe(false);
+    for (const bottom of [100, 150, 170]) for (const product of [mug(0), mug(2)]) expect(holds(product, 0, bottom)).toBe(false);
+    // The cabinet's own edges complete the mask when its cutout stops lower down.
+    for (const bottom of [100, 150, 170]) {
+      const cabinet = panelledCabinet(), decided = lightBackgroundProductMaskV1(cabinet.sample, reference(cabinet.sample), cutout(cabinet.truth, 0, bottom));
+      expect([bottom, lightBackgroundMaskHoldsProductV1(decided)]).toEqual([bottom, held(decided.mask.alpha, cabinet.truth).product > 0.99]);
+    }
     for (const grain of [0, 2]) expect(lightBackgroundMaskHoldsProductV1(decide(mug(grain).sample))).toBe(false);
   });
 
