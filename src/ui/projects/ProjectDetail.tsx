@@ -243,7 +243,7 @@ import { HotFolderPanel, hotFolderAvailable } from './HotFolderPanel';
 import { HOT_FOLDER_COPY } from './hotFolderCopy';
 import type { ProjectMenuOpener } from './projectMenuOpener';
 import { SCHEDULE_RUN_COPY } from './scheduleRunCopy';
-import { ScheduleRunDialog, scheduleRunAvailable } from './ScheduleRunDialog';
+import { scheduleRunAvailable } from './scheduleRunAvailable';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
 import { useProjectCollectionAppendWorkflow } from './useProjectCollectionAppendWorkflow';
 import { PROJECT_COLLECTION_APPEND_COPY } from './projectCollectionAppendCopy';
@@ -333,6 +333,8 @@ const ProjectDocumentSelectionResults = retryableSurface(() => import('@/ui/proj
 // Saved project methods: sample proof, detached runs and per-photo Keep load on first use.
 const ProjectMethodsDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/project-methods-lazy/ProjectMethodsDialog')).ProjectMethodsDialog }), PROJECT_METHODS_LAUNCH, 'dialog', { widthClass: 'w-[min(1120px,calc(100vw-32px))] h-[min(820px,calc(100vh-24px))]', rows: 8, title: null });
 // Saved recorded automations: the picker and its routing load on first use.
+// Desktop only, so a browser never fetches it.
+const ScheduleRunDialog = retryableSurface(async () => ({ default: (await import('@/ui/projects/ScheduleRunDialog')).ScheduleRunDialog }), SCHEDULE_RUN_COPY.launch, 'inline');
 const ProjectRunAutomationPicker = retryableSurface(async () => ({ default: (await import('@/ui/projects/recorded-lazy/ProjectRunAutomationPicker')).ProjectRunAutomationPicker }), PROJECT_RUN_AUTOMATION_MENU_COPY.label);
 // Photos that need the person, grouped by reason with their decisions; it shares Review's chunk, so it loads on first use.
 const CatalogueNeedYou = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/CatalogueCheckStrip')).CatalogueNeedYou }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
@@ -3983,7 +3985,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               {PROJECT_DETAIL_COPY.methodsReviewOpen(reviewReturn.ready, reviewReturn.kept)}
             </span> : null}
             <HotFolderPanel opener={hotFolderOpener} project={project} />
-            <ScheduleRunDialog opener={scheduleOpener} project={project} />
+            {scheduleRunAvailable() ? <Suspense fallback={null}><ScheduleRunDialog opener={scheduleOpener} project={project} /></Suspense> : null}
             <ProjectOptionsMenu
               actions={projectOptionActions}
               archive={archiveAction}

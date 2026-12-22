@@ -20,7 +20,6 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { AskMark } from '@/ui/primitives/AskMark';
-import { pickFolderAsProject } from './pickFolderAsProject';
 import { canImportFolderAsProject, publishHubFileMenuCommands } from './hubFileMenuCommands';
 import { FindFieldKeyCap, focusFindField, isFindFieldKey } from '@/ui/projects/findField';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
@@ -67,6 +66,11 @@ import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
 import { hasLiveGroupEngineRun, reopenAskForHubGroupRun, useGroupEngineSending } from '@/ui/projects/group-engine/groupEngineBoard';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { SEGMENT_TRACK_CLASS, segmentStateClass } from '@/ui/primitives/segmentStyles';
+
+type FolderPicker = typeof import('./pickFolderAsProject');
+/** Fetched as the hub opens. Once here it is called directly, so the browser's folder picker opens within the click. */
+let folderPicker: FolderPicker | null = null;
+const loadFolderPicker = async (): Promise<FolderPicker> => (folderPicker ??= await import('./pickFolderAsProject'));
 
 /** lucide icon per nav-rail section — kept in the shell (JSX) so `hubModel` stays React-free. */
 const sectionIcons: readonly (typeof FolderKanban)[] = [
@@ -252,6 +256,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const projectCount = projects.length;
   // Arms the one first-run hint on a device that starts with no projects at all.
   useEffect(() => { if (hydrated && hydrationStatus !== 'error') noteLibraryHydrated(allProjects.length); }, [allProjects.length, hydrated, hydrationStatus]);
+  useEffect(() => { void loadFolderPicker().catch(() => undefined); }, []);
   const hubSection = useLibraryStore((state) => state.hubSection);
   useEffect(() => { if (hubSection !== 'projects') cancelProjectCreationRequest(); }, [hubSection]);
   const hubProjectId = useLibraryStore((state) => state.hubProjectId);
@@ -760,7 +765,7 @@ export function ProjectHub(props: ProjectHubProps) {
 
   const importFolderAsProject = () => {
     if (!actions) return;
-    void pickFolderAsProject({
+    const pick = ({ pickFolderAsProject }: FolderPicker) => void pickFolderAsProject({
       showToast: actions.showToast,
       openFileList: actions.openFileList,
       beforeRequest: () => {
@@ -768,6 +773,8 @@ export function ProjectHub(props: ProjectHubProps) {
         navigate('projects');
       },
     });
+    if (folderPicker) pick(folderPicker);
+    else void loadFolderPicker().then(pick, () => { actions.showToast(PROJECTS_SECTION_COPY.importFolderFailed, 'error'); });
   };
 
   const startNewProject = () => { requestProjectCreation(); navigate('projects'); };

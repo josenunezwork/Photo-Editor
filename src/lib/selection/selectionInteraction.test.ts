@@ -169,7 +169,7 @@ describe('selectionInteraction', () => {
       interactionType: 'lasso',
       lassoMode: 'polygon',
       lassoGesture,
-    })).toBe('cursor-crosshair');
+    })).toBe('cursor-select-constrain');
   });
 
   it('starts a new selection in every mode while nothing is selected', () => {

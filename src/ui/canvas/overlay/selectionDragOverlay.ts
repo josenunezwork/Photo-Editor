@@ -348,7 +348,6 @@ export function drawMagneticLassoDragOverlay(
   for (const segment of interaction.segments) {
     strokePolyline(segment);
   }
-  strokePolyline(interaction.livePath);
   context.lineWidth = 1.15;
   context.strokeStyle = inner;
   for (const segment of interaction.segments) {

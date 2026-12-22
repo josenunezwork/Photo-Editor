@@ -1315,6 +1315,25 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/dialogs/preferencesCopy.ts',
     'src/ui/dialogs/EditorHandoffFallbackDialog.tsx',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-dialogs', match: 'exact', path })),
+  // Optional surfaces that open on first use, each behind its own `import()`: stored in the background, not at install.
+  { chunk: 'menu-rare-match-color', match: 'exact', path: 'src/ui/canvas/overlay/MatchColorDialog.tsx' },
+  { chunk: 'menu-rare-replace-background', match: 'exact', path: 'src/ui/canvas/overlay/BackgroundReplacementDialog.tsx' },
+  { chunk: 'menu-rare-annotations', match: 'exact', path: 'src/ui/canvas/overlay/AnnotationOverlay.tsx' },
+  { chunk: 'menu-rare-navigator', match: 'exact', path: 'src/ui/layout/DocumentNavigatorBody.tsx' },
+  { chunk: 'menu-rare-navigator', match: 'exact', path: 'src/ui/layout/documentNavigatorNavigation.ts' },
+  { chunk: 'menu-rare-navigator-host', match: 'exact', path: 'src/ui/layout/DocumentNavigatorHost.tsx' },
+  { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/overlay/GradientLineOverlay.tsx' },
+  { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/overlay/gradientLineCopy.ts' },
+  { chunk: 'gradient-line-overlay', match: 'exact', path: 'src/ui/canvas/geometry/gradientLine.ts' },
+  // Scheduling exists only in the desktop app; a browser never opens it.
+  { chunk: 'project-schedule-run', match: 'exact', path: 'src/ui/projects/ScheduleRunDialog.tsx' },
+  { chunk: 'project-schedule-run', match: 'exact', path: 'src/lib/automation/project/schedule/runSchedule.ts' },
+  { chunk: 'project-schedule-run', match: 'exact', path: 'src/lib/platform/scheduledRunNotice.ts' },
+  // Prepares shaders ahead of need; without it each one is prepared at its first use.
+  { chunk: 'menu-rare-shader-warmup', match: 'exact', path: 'src/engine/gl/idleProgramWarmup.ts' },
+  { chunk: 'menu-rare-shader-warmup', match: 'exact', path: 'src/engine/ops/programPreparation.ts' },
+  // Only a door to the Ask adapter, which is itself stored in the background.
+  { chunk: 'project-context-return-entry', match: 'exact', path: 'src/ui/projects/projectContextReturnMountLazyEntry.ts' },
   { chunk: 'creative-studio-root', match: 'exact', path: 'src/ui/creativeStudio/creativeStudioCopy.ts' },
   // Ask's project photo review measures, ranks and flags at first use; the installed grid keeps only its results view.
   { chunk: 'project-photo-review', match: 'exact', path: 'src/ui/projects/projectTriageReview.ts' },
@@ -2047,7 +2066,11 @@ export function emittedChunkFileName(chunkName: string): string {
   if (chunkName === 'automation-memory-maintenance' || chunkName === 'automation-project-management' || chunkName === 'automation-project-management-copy') {
     return 'project-automation-lazy/[name]-[hash].js';
   }
-  if (chunkName === 'menu-rare-dialogs') return 'menu-rare-lazy/[name]-[hash].js';
+  if (chunkName.startsWith('menu-rare-')) return 'menu-rare-lazy/[name]-[hash].js';
+  if (chunkName === 'gradient-line-overlay') return 'gradient-ramp-lazy/[name]-[hash].js';
+  if (chunkName === 'project-context-return-entry' || chunkName === 'project-schedule-run') return 'project-automation-lazy/[name]-[hash].js';
+  // The refinement panel's seat, useless before the panel it opens has arrived.
+  if (chunkName === 'selection-refinement-host') return 'selection-refinement-lazy/[name]-[hash].js';
   const targetReviewRoot = targetReviewOnDemandChunkRoot(chunkName);
   if (targetReviewRoot) return `${targetReviewRoot}/[name]-[hash].js`;
   const guideWorkflowRoot = guideWorkflowOnDemandChunkRoot(chunkName);

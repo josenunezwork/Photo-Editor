@@ -226,6 +226,7 @@ describe('StartSection', () => {
     const picker = vi.fn(() => picked);
     vi.stubGlobal('showDirectoryPicker', picker);
     const { input, actions } = renderHub();
+    await vi.dynamicImportSettled();
     const queued = vi.fn(() => {
       const { hubSection, hubProjectId } = useLibraryStore.getState();
       return { hubSection, hubProjectId, count: getPendingDropProjectCount() };
@@ -252,6 +253,7 @@ describe('StartSection', () => {
     const picker = vi.fn().mockRejectedValue(Object.assign(new Error('Cancelled'), { name: 'AbortError' }));
     vi.stubGlobal('showDirectoryPicker', picker);
     const { actions } = renderHub();
+    await vi.dynamicImportSettled();
     const button = projectFolderButton();
     button.focus();
     await act(async () => fireEvent.click(button));

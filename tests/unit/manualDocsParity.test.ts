@@ -157,7 +157,7 @@ describe('User manual and command docs parity', () => {
   it('documents every published SHORTCUTS, TOOL_SHORTCUTS, Cull, and Ask key in docs/manual/shortcuts-and-command-palette.md', () => {
     const doc = readFileSync(resolve(MANUAL_DIR, 'shortcuts-and-command-palette.md'), 'utf8');
     const normalizeChord = (key: string, shortcutName?: string): string => (
-      shortcutName === 'redoAlt' ? key : key.replace(/\b(?:Cmd|Ctrl)\+/g, 'Cmd/Ctrl+')
+      shortcutName === 'redoAlt' || shortcutName === 'brushAdjustDrag' ? key : key.replace(/\b(?:Cmd|Ctrl)\+/g, 'Cmd/Ctrl+')
     );
 
     for (const [name, key] of Object.entries(SHORTCUTS)) {
