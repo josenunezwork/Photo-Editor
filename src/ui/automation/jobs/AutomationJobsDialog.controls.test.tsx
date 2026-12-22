@@ -423,7 +423,7 @@ describe('Activity row action grouping', () => {
     const review = entry.getByRole('button', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.review });
     expect(acknowledge.closest('details')?.querySelector('summary')?.textContent).not.toBe('More actions');
     expect(review.closest('details')?.querySelector('summary')?.textContent).not.toBe('More actions');
-    expect(acknowledge.parentElement?.textContent).toContain('Pin this entry to keep it in your history.');
+    expect(acknowledge.parentElement?.textContent).toContain('Pin this run to keep it in Activity.');
     for (const name of ['Pin', AUTOMATION_JOB_CONTROL_OUTCOME_COPY.check]) {
       expect(entry.getByRole('button', { name }).closest('details')?.querySelector('summary')?.textContent?.trim()).toBe('More actions');
     }

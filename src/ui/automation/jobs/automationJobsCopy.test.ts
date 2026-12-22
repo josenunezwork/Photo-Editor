@@ -73,6 +73,13 @@ it('calls the work photos and a run a run, not targets or a batch', async () => 
   const { ACTIVITY_COPY, AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY } = await import('./automationJobsCopy');
   expect(ACTIVITY_COPY.jobFailed).toBe('This run couldn’t finish. Some photos may already be done. Review the results before trying again.');
   expect(AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY).toBe('Resume carries on with the photos that are left.');
+  const { ACTIVITY_COPY: _activity, ...rest } = await import('./automationJobsCopy');
+  const lines = Object.values(rest).flatMap(value => typeof value === 'string' ? [value]
+    : typeof value === 'object' ? Object.values(value) : []);
+  lines.push(rest.automationJobsHistorySearchCount(1, 3), rest.automationJobsArtifactPageSummary(1, 2, 2));
+  for (const line of lines) expect(line).not.toMatch(/batch|artifact|recipe|entr(?:y|ies)|metadata/i);
+  expect(rest.automationJobsHistorySearchCount(1, 3)).toBe('Showing 1 run of 3 runs.');
+  expect(rest.automationJobsArtifactPageSummary(1, 2, 2)).toBe('Showing 1 file on page 2 of 2.');
 });
 
 it('calls an unnamed run "recorded steps" in every Activity line, matching the project menu row', async () => {
