@@ -188,6 +188,8 @@ const CLASS_GLYPHS: Readonly<Record<string, CursorGlyph>> = {
   'cursor-picker-tool': PIPETTE,
   'cursor-text': TEXT,
   'cursor-clone-source': SOURCE,
+  /** A brush too small on screen for its ring: the open center shows the pixel it paints. */
+  'cursor-brush-precise': CROSSHAIR,
   'cursor-ew-resize': GUIDE,
   'cursor-ns-resize': { ...GUIDE, turn: 90, fallback: 'ns-resize' },
   'cursor-crop-ew': RESIZE,

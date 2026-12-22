@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { DEFAULT_CANVAS_INK, type CanvasInk } from './canvasInk';
+import { HANDLE_FILL, DEFAULT_CANVAS_INK, type CanvasInk } from './canvasInk';
 import {
   drawLassoDragOverlay,
   drawMagneticLassoDragOverlay,
@@ -31,6 +31,8 @@ function createMockContext() {
     strokeRect: vi.fn((x: number, y: number, w: number, h: number) => calls.push(['strokeRect', x, y, w, h])),
     fillRect: vi.fn((x: number, y: number, w: number, h: number) => calls.push(['fillRect', x, y, w, h])),
     fillText: vi.fn((text: string, x: number, y: number) => calls.push(['fillText', text, x, y])),
+    roundRect: vi.fn(),
+    fill: vi.fn(),
     measureText: vi.fn((text: string) => ({ width: text.length * 6 })),
   } as unknown as CanvasRenderingContext2D;
   return { calls, context };
@@ -157,14 +159,14 @@ describe('selectionDragOverlay', () => {
 
     // 24 document px = 6 screen px: on target. 40 document px = 10 screen px: off.
     expect(polygon({ x: 64, y: 40 })).toBe(DEFAULT_CANVAS_INK.ink);
-    expect(polygon({ x: 80, y: 40 })).toBe('#1f1f22');
+    expect(polygon({ x: 80, y: 40 })).toBe(HANDLE_FILL);
     expect(magnetic({ x: 64, y: 40 })).toBe(DEFAULT_CANVAS_INK.ink);
-    expect(magnetic({ x: 80, y: 40 })).toBe('#1f1f22');
+    expect(magnetic({ x: 80, y: 40 })).toBe(HANDLE_FILL);
     // Two polygon points cannot close.
     expect(firstFill((context) => drawLassoDragOverlay(context, {
       mode: 'polygon', points: points.slice(0, 2), preview: { x: 41, y: 40 }, toScreen,
       canvasSize: { width: 800, height: 600 }, cursorScreen: null, ink: DEFAULT_CANVAS_INK,
-    }))).toBe('#1f1f22');
+    }))).toBe(HANDLE_FILL);
   });
 
   it('draws every selection drag in one ink per appearance', () => {

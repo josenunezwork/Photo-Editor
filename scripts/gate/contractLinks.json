@@ -389,6 +389,13 @@
       "scopes": ["gate"]
     },
     {
+      "test": "src/ui/canvas/overlay/markPainters.contract.test.ts",
+      "reason": "Reads the canvas mark painters and the stylesheet so handles, readout plates and cursors keep one drawing.",
+      "include": ["^src/ui/canvas/overlay/.*\\.tsx?$", "^src/ui/canvas/CanvasView\\.tsx$", "^src/index\\.css$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/ui/canvas/hubKeyFence.test.ts",
       "reason": "Scans src/ui/canvas/ production sources so window keydown handlers honor the hub key fence.",
       "include": ["^src/ui/canvas/.*\\.tsx?$"],

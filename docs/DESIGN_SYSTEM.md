@@ -455,14 +455,15 @@ and a busy one, so every line is two lines: the ink, and a casing of the opposit
   32 px box with straight lines on half pixels, names its hotspot, and falls back to the nearest system cursor. The
   hotspot is where the press lands: a nib's or pipette's tip, a crosshair's open center.
 - **A small badge** at the lower right says what a held key changes: + add, − subtract, × intersect, a square for
-  constrain, a circle for "closes the path".
+  constrain (with a dot when it grows from the center), a circle for "closes the path".
 - **Directions are true.** Resize arrows cross the side they move and turn arrows wrap the corner they are at, in 15° steps.
 - **Marks** use `--canvas-ink` with its casing, through `src/ui/canvas/overlay/markPainters.ts`: 1 px in Dark, 2 px in
   Light. Solid is there; dashed is not committed yet (or is a boundary that will not print).
 - **Handles** are white in an ink outline. A square resizes, a diamond on a side stretches it, a circle turns or bends.
   Under the pointer a handle grows by 2 px; held or selected it fills with ink. It never changes hue.
 - **The crop frame** is the one white mark: it is the edge of the picture. Its grips thicken in the same two steps.
-- **Readouts** (size, angle, position) share one plate: dark in both appearances, 11 px type, tabular figures.
+- **Readouts** (size, angle, position) share one plate: dark in both appearances, 11 px type, and a width that
+  holds still while the digits change.
 
 ## Copy conventions (product voice — binding for all user-facing strings)
 One product voice across menus, dialogs, tooltips, toasts, and empty states:

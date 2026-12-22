@@ -182,6 +182,7 @@ import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasAction
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
 import { cropOutputRect, horizonCorrection, moveConstrainedRotatedCrop } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
+import { VECTOR_GRAB_RADIUS_SCREEN_PX } from '@/ui/canvas/overlay/hoveredHandle';
 import {
   clampRectToDocument,
   cornersRotated,
@@ -335,8 +336,6 @@ function rulerOrientationAt(point: LocalPoint): GuideOrientation | null {
   if (point.y >= 0 && point.y < RULER_TOP_HEIGHT && point.x >= RULER_LEFT_WIDTH) return 'horizontal';
   return point.x >= 0 && point.x < RULER_LEFT_WIDTH && point.y >= RULER_TOP_HEIGHT ? 'vertical' : null;
 }
-/** Direct Selection grab radius in SCREEN px — a comfortable target over the 6 px anchor squares. */
-const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
 
 /**
  * Pointer Events reports 0.5 for an active pointer whose device cannot measure
