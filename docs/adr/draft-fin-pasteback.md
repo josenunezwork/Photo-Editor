@@ -29,6 +29,9 @@ left. On saved replies with small things set into real shadows:
 - Taking the light as one depth times one edge profile, so that it could not follow a small thing at all, lost whole letters
   where the shadow's outline was uneven and left bright spots along it.
 
+Counts: 48 of 48 and 116 of 139 stains, and 6 of 14 and 61 of 83 small pale marks, were lost (spoon and cup shadows).
+The 5112 cut-object cases and the picture comparison were not repeated on this version. Both are needed before turning it on.
+
 What is missing is a way to tell a thing from the light that does not come from the reply alone, for example the objects and
 print the app already found in the photo, passed as protected pixels.
 
