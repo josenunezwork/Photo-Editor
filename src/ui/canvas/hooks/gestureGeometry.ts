@@ -22,13 +22,13 @@ import {
   sourceSelectionToDocument,
 } from '@/lib/layer/layerTransform';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX, type GuideRect } from '@/lib/shell/guides';
-import { textToSelection } from '@/lib/text/textSelection';
 import { getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
 import type { AspectRatioPreset } from '@/model/EditorValueTypes';
 import type { Guide, GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, layerSourceSize, type Layer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask, type PointShape, type RectShape, type Selection } from '@/model/Selection';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { textSourceInkBounds } from '@/ui/canvas/inlineTextDraftBounds';
 import { selectionValue } from '@/ui/canvas/pixelOps/coverage';
 
 /** Click radius (document px) that closes a magnetic-lasso boundary on its first anchor. */
@@ -87,10 +87,7 @@ function textLayerContainsDocumentPoint(layer: Layer, point: LocalPoint): boolea
     && localPoint.y >= layer.text.y
     && localPoint.x <= layer.text.x + layer.text.boxWidth
     && localPoint.y <= layer.text.y + layer.text.boxHeight) return true;
-  const sourceSize = layerSourceSize(layer);
-  const selection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
-  if (selectionValue(selection, localPoint.x, localPoint.y) > 0.02) return true;
-  const bounds = selection.bounds;
+  const bounds = textSourceInkBounds(layer.text, layerSourceSize(layer));
   const padding = Math.max(4, layer.text.fontSize * 0.15);
   return Boolean(
     bounds

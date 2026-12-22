@@ -79,7 +79,7 @@ import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceS
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
-import { inlineTextDraftBounds } from './inlineTextDraftBounds';
+import { inlineTextDraftBounds, textSourceInkBounds } from './inlineTextDraftBounds';
 import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage, textPlacementCopy } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import {
@@ -183,7 +183,6 @@ import {
   trySourceToDocumentPoint,
 } from '@/lib/layer/layerTransform';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
-import { textToSelection } from '@/lib/text/textSelection';
 import { layoutFrameColumns } from '@/model/LayoutFrame';
 import { penCloseCue, penDraftToVectorPath, penNextSegment } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
@@ -5829,8 +5828,7 @@ export function CanvasView() {
     }
 
     const sourceSize = layerSourceSize(layer);
-    const selection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
-    const bounds = selection.bounds ?? {
+    const bounds = textSourceInkBounds(layer.text, sourceSize) ?? {
       x: Math.max(0, layer.text.x),
       y: Math.max(0, layer.text.y),
       w: Math.min(sourceSize.w, Math.max(160, layer.text.fontSize * 6)),
