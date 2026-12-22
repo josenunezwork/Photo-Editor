@@ -2344,6 +2344,13 @@ it('choosing Square by hand and running its command prepare the same frame witho
   }
 });
 
+it('leaves the size to the W and H fields in Free Transform', () => {
+  renderReadyBar('transform');
+  const region = screen.getByRole('region', { name: toolOptionsBarCopy.controlsLabel('Free Transform') });
+  expect(within(region).getByRole('spinbutton', { name: 'Layer width' })).not.toBeNull();
+  expect(within(region).queryByText(toolOptionsBarCopy.geometrySizeCaption)).toBeNull();
+});
+
 it('offers Custom in the crop Ratio list, which shows it and opens the two side fields', async () => {
   const user = userEvent.setup();
   const start = vi.fn(() => true);

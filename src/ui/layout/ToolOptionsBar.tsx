@@ -971,9 +971,10 @@ export function ToolOptionsBar() {
       ) : null}
 
       {/* When the fields can edit the layer they already show its
-          position, so only the size is left, as a quiet label; otherwise the
+          position, so only the size is left, as a quiet label (Transform has
+          W and H fields, so it needs none); otherwise the
           pill says why they cannot. The tooltip keeps the whole sentence. */}
-      {geometryGuideText && geometryToolGuideIsSizeOnly(activeLayer) ? (
+      {geometryGuideText && geometryToolGuideIsSizeOnly(activeLayer) ? activeTool === 'transform' ? null : (
         <Tooltip content={geometryToolGuideTooltip(activeTool, activeLayer) ?? geometryGuideText} side="bottom">
           <span className="flex shrink-0 items-center gap-2">
             <span className="text-[11px] text-secondary">{toolOptionsBarCopy.geometrySizeCaption}</span>

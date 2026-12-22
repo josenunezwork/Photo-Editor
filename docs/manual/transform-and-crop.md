@@ -192,9 +192,9 @@ button, or **Reset layer transform** in the Layers-panel row context menu. All t
 Two surfaces expose exact numbers.
 
 **Tool options bar** — with Move or Free Transform selected you get **X** and **Y** fields; Free
-Transform adds a rotation control. Beside them a quiet label shows the one fact the fields do not:
-the layer's size, for example `1600 × 1000 px`. Its tooltip keeps the whole sentence, for example
-`Transform · Raster layer · Sky · x 120, y 64 · 1600 × 1000 px · Angle 12 deg`. When the target
+Transform adds **Angle**, **W**, **H** and scale fields. With Move, a quiet label shows the one fact the fields
+do not: the layer's size, for example `1600 × 1000 px`. Its tooltip keeps the whole sentence, for example
+`Move · Raster layer · Sky · x 120, y 64 · 1600 × 1000 px`. When the target
 cannot take numeric geometry, a pill says why instead, naming the layer's kind from the same type
 ladder as the Layers panel and the status bar: `No active layer`, `Locked Raster layer · Sky`, or
 `Group layer · numeric controls unavailable`.
