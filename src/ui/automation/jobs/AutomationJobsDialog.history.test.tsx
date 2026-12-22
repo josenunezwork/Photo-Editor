@@ -153,3 +153,13 @@ it('offers search only once History is long, and Escape clears the search before
   fireEvent.keyDown(search, { key: 'Escape' });
   expect(onOpenChange).toHaveBeenCalledWith(false);
 });
+
+it('draws Stop as a quiet button like Pause beside it; its confirm carries the warning', () => {
+  const queued = { ...run('queued', 1_000, { kind: 'project-batch-v1' }), status: 'queued', outcome: null } as AutomationJobRecord;
+  open([queued]);
+  const stop = within(row('queued')).getByRole('button', { name: 'Stop' });
+  const pause = within(row('queued')).getByRole('button', { name: 'Pause' });
+  expect(stop.className).toBe(pause.className);
+  fireEvent.click(stop);
+  expect(screen.getByRole('alertdialog')).toBeTruthy();
+});

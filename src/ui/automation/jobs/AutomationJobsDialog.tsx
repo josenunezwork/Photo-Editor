@@ -1210,7 +1210,7 @@ function JobRow({
       {/* A running Look keeps Stop out of the row's line; it is the first thing More holds, with the same confirm. */}
       {isRunningLook && interactiveRun.showGenericRunnerControls && cancelCopy ? (
         <button
-          className="focus-ring mb-2 inline-flex min-h-7 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-11"
+          className="btn btn-quiet focus-ring mo-press mb-2 inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
           disabled={
             rowPending !== null || copyPending !== null ||
             job.control.kind === 'cancel'
@@ -1218,7 +1218,7 @@ function JobRow({
           onClick={() => onRequestCancel(job.id, displayName, cancelCopy)}
           type="button"
         >
-          <Square className="h-3.5 w-3.5" />
+          <Square aria-hidden="true" className="h-3.5 w-3.5" />
           {job.control.kind === 'cancel' ? 'Stopping…' : 'Stop'}
         </button>
       ) : null}
@@ -1371,7 +1371,7 @@ function JobRow({
         ) : null}
         {interactiveRun.showGenericRunnerControls && cancelCopy ? (
           <button
-            className="focus-ring inline-flex min-h-7 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-11"
+            className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
             disabled={
               rowPending !== null || copyPending !== null ||
               job.control.kind === 'cancel'
@@ -1379,7 +1379,7 @@ function JobRow({
             onClick={() => onRequestCancel(job.id, displayName, cancelCopy)}
             type="button"
           >
-            <Square className="h-3.5 w-3.5" />
+            <Square aria-hidden="true" className="h-3.5 w-3.5" />
             {job.status === 'running' && job.control.kind === 'cancel'
               ? 'Stopping…'
               : 'Stop'}
