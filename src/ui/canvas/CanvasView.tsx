@@ -76,7 +76,7 @@ import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
 import type { AgentDocumentGeometryResourceBundle } from '@/engine/agentDocumentGeometryResources';
 import { addLayer, getLayerAndDescendantIds, replaceLayers, remapImportedDocumentIds as remapImportedProjectIds, type Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
-import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
+import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, setTextDraftSelection, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { inlineTextDraftBounds } from './inlineTextDraftBounds';
@@ -2326,7 +2326,7 @@ export function CanvasView() {
     if (resolved === null) inlineTextDraftSessionRef.current = null;
     setInlineTextEditState(resolved);
   }, []);
-  const inlineTextBox = useInlineTextBox({ editRef: inlineTextEditRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit });
+  const inlineTextBox = useInlineTextBox({ editRef: inlineTextEditRef, inputRef: inlineTextAreaRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit });
   const sourceDocumentDraftIsActive = useCallback((): boolean => {
     const state = useEditorStore.getState();
     return inlineTextEditRef.current !== null || sourceDocumentDraftBlocksTransientDocument({
@@ -5993,25 +5993,7 @@ export function CanvasView() {
     }
   }, [commitInlineTextEdit, setInlineTextEdit, showInlineTextToast]);
 
-  const handleInlineTextHistoryIntent = useCallback((intent: 'undo' | 'redo') => {
-    const current = inlineTextEditRef.current;
-    const session = inlineTextDraftSessionRef.current;
-    if (!current || !session) return;
-    const node = inlineTextAreaRef.current;
-    const selection = node
-      ? { direction: node.selectionDirection ?? 'none', end: node.selectionEnd ?? 0, start: node.selectionStart ?? 0 } as const
-      : session.current.selection;
-    const draftAtSelection = setTextDraftSelection(session, selection);
-    const nextSession = intent === 'undo' ? undoTextDraft(draftAtSelection) : redoTextDraft(draftAtSelection);
-    if (nextSession === session) return;
-    inlineTextDraftSessionRef.current = nextSession;
-    setInlineTextEdit({ ...current, currentText: nextSession.current.currentText, draft: nextSession.current.currentText.content, splices: nextSession.splices.slice(0, nextSession.current.spliceCount) });
-    queueMicrotask(() => {
-      const selection = nextSession.current.selection;
-      inlineTextAreaRef.current?.setSelectionRange(selection.start, selection.end, selection.direction);
-    });
-  }, [setInlineTextEdit]);
-  const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onHistoryIntent: handleInlineTextHistoryIntent });
+  const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onHistoryIntent: inlineTextBox.stepHistory });
 
   const rejectInlineTextInput = useCallback((rejection: TextInputRejected) => {
     showToast(textInputRefusalMessage(rejection.reason), 'error');
@@ -11679,10 +11661,11 @@ export function CanvasView() {
             onCancel={cancelInlineTextEdit}
             onCommit={commitInlineTextEdit}
             onCompositionLifecycle={handleInlineTextComposition}
-            onHistoryIntent={handleInlineTextHistoryIntent}
+            onHistoryIntent={inlineTextBox.stepHistory}
             onInputMutation={applyInlineTextMutation}
             onInputRejected={rejectInlineTextInput}
             origin={inlineTextScreenOrigin}
+            restoreSelection={inlineTextEdit.restoreSelection}
             value={inlineTextEdit.draft}
           >
             <Suspense fallback={null}>

@@ -5,13 +5,14 @@ import type { RectShape } from '@/model/Selection';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { editorSurfaceKeysSuspended, isEditableTarget } from '@/lib/shell/keymap';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
-import { createTextDraftSession, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
+import { createTextDraftSession, redoTextDraft, setTextDraftSelection, undoTextDraft, updateTextDraftLayout, type TextDraftLayout, type TextDraftSession } from '@/lib/text/textDraft';
 import { useEditorStore, type TextSpliceCommitStatus } from '@/state/editorStore';
 
 import type { InlineTextEditState } from './interactionTypes';
 
 interface Ports {
   editRef: MutableRefObject<InlineTextEditState | null>;
+  inputRef?: MutableRefObject<HTMLTextAreaElement | null>;
   sessionRef: MutableRefObject<TextDraftSession | null>;
   setEdit: (edit: InlineTextEditState) => void;
 }
@@ -30,8 +31,15 @@ function isBoxResize(patch: TextDraftLayout): boolean {
   return keys.length > 0 && keys.every(key => key === 'boxWidth' || key === 'boxHeight');
 }
 
+/** Caret moves reach the session only here, so a step records where the caret really stood. */
+function withLiveSelection(session: TextDraftSession, node: HTMLTextAreaElement | null | undefined): TextDraftSession {
+  return node
+    ? setTextDraftSelection(session, { direction: node.selectionDirection ?? 'none', end: node.selectionEnd ?? 0, start: node.selectionStart ?? 0 })
+    : session;
+}
+
 /** Box and type-size changes belong to the same local transaction as typing. */
-export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
+export function useInlineTextBox({ editRef, inputRef, sessionRef, setEdit }: Ports) {
   // The session a box resize produced. Typing, Undo, Redo or a style change replaces the
   // session object, so the next drag can never fold into a step it did not start.
   const lastBoxResize = useRef<{ readonly at: number; readonly session: TextDraftSession } | null>(null);
@@ -46,12 +54,27 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
     const joins = previous !== null && previous.session === session
       && (drag === 'move' || (drag === undefined && now - previous.at <= BOX_RESIZE_DRAG_GAP_MS));
     const coalesce = resize && joins;
-    const next = updateTextDraftLayout(session, patch, { coalesce });
-    if (next === session) return;
+    const before = withLiveSelection(session, inputRef?.current);
+    const next = updateTextDraftLayout(before, patch, { coalesce });
+    if (next === before) return;
     lastBoxResize.current = resize ? { at: now, session: next } : null;
     sessionRef.current = next;
     setEdit({ ...edit, currentText: next.current.currentText, draft: next.current.currentText.content });
-  }, [editRef, sessionRef, setEdit]);
+  }, [editRef, inputRef, sessionRef, setEdit]);
+
+  /** Moves one step through the draft's own history: typing, style and box changes alike. */
+  const stepHistory = useCallback((intent: 'undo' | 'redo') => {
+    const edit = editRef.current;
+    const session = sessionRef.current;
+    if (!edit || !session) return;
+    const before = withLiveSelection(session, inputRef?.current);
+    const next = intent === 'undo' ? undoTextDraft(before) : redoTextDraft(before);
+    if (next === before) return;
+    sessionRef.current = next;
+    const { currentText, selection, spliceCount } = next.current;
+    // A fresh object each step: the input re-applies the caret only when this identity changes.
+    setEdit({ ...edit, currentText, draft: currentText.content, restoreSelection: { ...selection }, splices: next.splices.slice(0, spliceCount) });
+  }, [editRef, inputRef, sessionRef, setEdit]);
 
   useEffect(() => useEditorStore.subscribe((state, previous) => {
     const next = state.toolOptions;
@@ -100,7 +123,7 @@ export function useInlineTextBox({ editRef, sessionRef, setEdit }: Ports) {
       expectedDocument: document, draft: text.content, layerId: layer.id, original: text.content, splices: [], newLayer: layer });
   }, [sessionRef, setEdit]);
 
-  return { beginPlacement, changeLayout };
+  return { beginPlacement, changeLayout, stepHistory };
 }
 
 /**
