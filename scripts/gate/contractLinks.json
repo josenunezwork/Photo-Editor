@@ -1,6 +1,13 @@
 {
   "links": [
     {
+      "test": "src/ui/icons/iconFamily.contract.test.ts",
+      "reason": "Scans icon imports under src/ so every surface uses the one drawing per meaning.",
+      "include": ["^src/.*\\.tsx?$", "^src/index\\.css$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/theme/hardCodedColors.contract.test.ts",
       "reason": "Scans component sources under src/ so a colour outside the theme tokens is listed with its reason.",
       "include": ["^src/.*\\.tsx$", "^src/(?:ui|automationRuntime)/.*\\.ts$"],

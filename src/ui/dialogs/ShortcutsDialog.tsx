@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
-import { Keyboard, Search } from 'lucide-react';
+import { Search } from 'lucide-react';
+import { Keyboard } from '@/ui/icons/moreIcons';
 
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { currentPlatformLabel, shortcutDisplayLabel, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/keymap';

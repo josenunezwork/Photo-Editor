@@ -1,4 +1,4 @@
-import { Sparkles } from 'lucide-react';
+import { Sparkles } from '@/ui/icons/startupIcons';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import type { Document } from '@/model/Document';

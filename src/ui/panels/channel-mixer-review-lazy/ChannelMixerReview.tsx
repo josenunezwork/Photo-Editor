@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { SlidersHorizontal, X } from 'lucide-react';
+import { X } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { ChannelMixerMatrix, type ChannelMixerCell } from '@/ui/panels/properties/custom/ChannelMixerMatrix';

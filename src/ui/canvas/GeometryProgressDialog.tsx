@@ -1,4 +1,4 @@
-import { Crop, FlipHorizontal2, Maximize2, RotateCw, type LucideIcon } from 'lucide-react';
+import { Crop, FlipHorizontal, Maximize2, RotateCw, type LucideIcon } from 'lucide-react';
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -42,7 +42,7 @@ function parseGeometryProgress(label: string): ParsedGeometryProgress {
 
 /** A still glyph for the operation; the bar alone shows that work is running. */
 function operationGlyph(operation: string): LucideIcon {
-  if (/flip/i.test(operation)) return FlipHorizontal2;
+  if (/flip/i.test(operation)) return FlipHorizontal;
   if (/rotat/i.test(operation)) return RotateCw;
   if (/crop/i.test(operation)) return Crop;
   return Maximize2;

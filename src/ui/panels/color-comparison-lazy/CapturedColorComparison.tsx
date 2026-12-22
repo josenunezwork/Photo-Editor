@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 
-import { ArrowLeftRight, MoreHorizontal, Pipette } from 'lucide-react';
+import { ArrowLeftRight, MoreHorizontal } from 'lucide-react';
+import { Pipette } from '@/ui/icons/toolIcons';
 
 import { colorContrastSummary } from '@/lib/color/colorContrast';
 import type { ColorSamplerTarget } from '@/lib/color/colorSamplers';

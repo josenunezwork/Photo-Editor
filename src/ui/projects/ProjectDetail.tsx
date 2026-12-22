@@ -63,7 +63,8 @@ import {
 } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Pin, Search, Star, Trash2, Upload, X } from 'lucide-react';
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Pin, Search, Star, Upload, X } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';

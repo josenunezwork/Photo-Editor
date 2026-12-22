@@ -1,6 +1,7 @@
 import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Aperture, Layers, SunMedium, X } from 'lucide-react';
+import { Layers, SunMedium, X } from 'lucide-react';
+import { Aperture } from '@/ui/icons/moreIcons';
 
 import type { MultiLayerMergeKind } from '@/lib/multiLayerMerge';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';

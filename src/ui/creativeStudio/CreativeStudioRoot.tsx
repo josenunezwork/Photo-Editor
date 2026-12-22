@@ -1,4 +1,5 @@
-import { ArrowLeft, Check, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, X } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { useCallback, useEffect, useRef, useState, type Dispatch, type KeyboardEvent, type ReactNode, type SetStateAction } from 'react';
 
 import type { CreativeStudioReviewPresentationV1, CreativeStudioSelectedIntentV1 } from '@/automationRuntime/creativeStudioArtifactController';

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ChevronDown, ClipboardPaste, FilePlus2, FolderInput, FolderPlus, Images, Layers3 } from 'lucide-react';
+import { ChevronDown, ClipboardPaste, FilePlus2, FolderInput, FolderPlus, Images, Layers } from 'lucide-react';
 
 import { canImportFromPhotos, importFromPhotos, type PersonEvent } from '@/lib/platform/photosLibraryImport';
 import { emptyCanvasActionMeta, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/emptyCanvas';
@@ -249,7 +249,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
               {more && onCreateSample ? (
                 <Tooltip content={sampleDocument.tooltip} side="bottom">
                   <button aria-label={sampleDocument.ariaLabel} className={BUTTON_GHOST} onClick={onCreateSample} type="button" {...WARM}>
-                    <Layers3 aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
+                    <Layers aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
                   </button>
                 </Tooltip>
               ) : null}

@@ -1,5 +1,6 @@
 import { useId, useRef, useState } from 'react';
-import { Pencil, TriangleAlert } from 'lucide-react';
+import { TriangleAlert } from 'lucide-react';
+import { Pencil } from '@/ui/icons/toolIcons';
 
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';

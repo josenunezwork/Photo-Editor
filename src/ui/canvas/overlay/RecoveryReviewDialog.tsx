@@ -1,6 +1,7 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { useId, useLayoutEffect, useRef } from 'react';
-import { FileImage, History, Trash2, TriangleAlert } from 'lucide-react';
+import { FileImage, History, TriangleAlert } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { Checkbox, Dialog } from '@/ui/primitives';
 import { DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';

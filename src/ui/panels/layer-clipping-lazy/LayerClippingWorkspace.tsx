@@ -1,5 +1,5 @@
 import { useId } from 'react';
-import { ArrowRight, CornerDownRight, FolderOpen, Layers, Link2, Minus, TriangleAlert, Unlink } from 'lucide-react';
+import { ArrowRight, CornerDownRight, FolderOpen, Layers, Link2, Minus, TriangleAlert, Unlink2 } from 'lucide-react';
 
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -57,7 +57,7 @@ function ClippingRowArticle({ row, rows, changed }: { readonly row: ClippingRow;
 
 const CLIP_CHOICES: readonly DialogChoice<ClippingChoice>[] = [
   { value: 'clip', label: COPY.clip, hint: COPY.clipHint, icon: Link2 },
-  { value: 'release', label: COPY.release, hint: COPY.releaseHint, icon: Unlink },
+  { value: 'release', label: COPY.release, hint: COPY.releaseHint, icon: Unlink2 },
 ];
 const SCOPE_CHOICES: readonly DialogChoice<ClippingChoice>[] = [
   { value: 'backdrop', label: COPY.backdrop, hint: COPY.backdropHint, icon: Layers },

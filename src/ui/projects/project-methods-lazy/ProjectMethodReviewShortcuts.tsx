@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Keyboard } from 'lucide-react';
+import { Keyboard } from '@/ui/icons/moreIcons';
 import { Tooltip } from '@/ui/primitives';
 import { PROJECT_HEADER_GHOST_ICON } from '@/ui/projects/projectToolbarStyles';
 import { PROJECT_METHOD_REVIEW_KEYS_COPY as KEYS_COPY } from './projectMethodReviewKeysCopy';

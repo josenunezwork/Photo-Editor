@@ -1,6 +1,8 @@
 import { DialogWait } from '@/ui/primitives/Waiting';
 import { Component, Suspense, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { Brush, Layers, MemoryStick, Move, SquareDashed, type LucideIcon } from 'lucide-react';
+import { Layers, Move, SquareDashed, type LucideIcon } from 'lucide-react';
+import { MemoryStick } from '@/ui/icons/moreIcons';
+import { Brush } from '@/ui/icons/toolIcons';
 
 import {
   useEditorStore,

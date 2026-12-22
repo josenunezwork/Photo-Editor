@@ -8,7 +8,6 @@ import {
   Bookmark,
   BookmarkPlus,
   CircleHelp,
-  Eraser,
   FileText,
   History as HistoryPanelIcon,
   Layers,
@@ -16,19 +15,15 @@ import {
   MoreHorizontal,
   Move,
   MousePointerSquareDashed,
-  Paintbrush,
-  PaintBucket,
-  Pencil,
   RotateCcw,
   RotateCw,
   Search,
-  SlidersHorizontal,
-  Sparkles,
-  SquareArrowOutUpRight,
-  Trash2,
+  ExternalLink,
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
+import { Brush, Eraser, PaintBucket, Pencil } from '@/ui/icons/toolIcons';
 import {
   Fragment,
   memo,
@@ -1199,7 +1194,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
               onClick={() => { if (actions && !actions.documentTabsBusy) void actions.switchDocumentTab(recordingElsewhereTab.id); }}
               type="button"
             >
-              <SquareArrowOutUpRight aria-hidden="true" className="h-3.5 w-3.5" focusable="false" />
+              <ExternalLink aria-hidden="true" className="h-3.5 w-3.5" focusable="false" />
             </button>
           </Tooltip>
         </div>
@@ -2435,7 +2430,7 @@ function isAskStepLabel(label: string): boolean {
 
 function iconComponentForHistoryIcon(icon: HistoryIcon): LucideIcon {
   if (icon === 'brush') {
-    return Paintbrush;
+    return Brush;
   }
 
   if (icon === 'fill') {

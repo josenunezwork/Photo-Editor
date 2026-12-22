@@ -5,7 +5,10 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ChangeEvent } f
 
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
-import { Bot, CheckCircle2, Clipboard, Download, FileJson, Files, FileText, Play, Radio, Save, Trash2, Upload, WandSparkles } from 'lucide-react';
+import { Bot, CheckCircle2, Clipboard, Download, Files, FileText, Play, Radio, Save, Upload } from 'lucide-react';
+import { FileJson } from '@/ui/icons/moreIcons';
+import { Trash2 } from '@/ui/icons/startupIcons';
+import { WandSparkles } from '@/ui/icons/toolIcons';
 
 import { automationAgentPlaybookMarkdown } from '@/lib/automation/recipe/agentPlaybook';
 import { BUILT_IN_AUTOMATION_RECIPES } from '@/lib/automation/recipe/builtInRecipes';

@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, type PointerEvent } from 'react';
 
-import { MessageSquare, Trash2, X } from 'lucide-react';
+import { MessageSquare, X } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import type { Annotation } from '@/model/Annotation';
 import type { Viewport } from '@/model/EditorValueTypes';

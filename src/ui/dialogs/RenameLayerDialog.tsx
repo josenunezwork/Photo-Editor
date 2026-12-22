@@ -1,5 +1,5 @@
 import { useRef } from 'react';
-import { Pencil } from 'lucide-react';
+import { Pencil } from '@/ui/icons/toolIcons';
 
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { Dialog, DialogButtons } from '@/ui/primitives';

@@ -57,7 +57,8 @@ import { useCanvasFitInsets } from './hooks/useCanvasFitInsets';
 import { Component, Fragment, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type PointerEvent as ReactPointerEvent, type ReactNode, type RefObject, type SetStateAction } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
+import { Blend, Copy, Eye, GripVertical, Scan, X } from 'lucide-react';
+import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
 import { inkAlpha, inkCasing, inkHandleFill, readCanvasInk } from './overlay/canvasInk';

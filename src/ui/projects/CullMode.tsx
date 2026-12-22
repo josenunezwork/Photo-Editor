@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronLeft, ChevronRight, Columns2, Keyboard, Pin, Star, X } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Columns2, Pin, Star, X } from 'lucide-react';
+import { Keyboard } from '@/ui/icons/moreIcons';
 
 import { countNoun } from '@/lib/shell/copyFormat';
 import { cullActionAdvances, cullKeyAction, cullShortcutRows, type CullAction } from '@/lib/shell/cullKeys';

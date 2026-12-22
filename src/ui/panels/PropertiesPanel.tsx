@@ -42,14 +42,12 @@ import {
   Ruler,
   Scan,
   Search,
-  SlidersHorizontal,
-  Sparkles,
   SquareDashed,
   Strikethrough,
-  Trash2,
   Underline,
   X,
 } from 'lucide-react';
+import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
 
 import {
   getOpDefinition,

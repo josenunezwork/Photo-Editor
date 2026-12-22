@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
-import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import { Select } from '@/ui/primitives';
 import {
   PROJECT_PHOTO_TITLE_LIMIT, type ProjectPhotoCameraOption, type ProjectPhotoDateError,

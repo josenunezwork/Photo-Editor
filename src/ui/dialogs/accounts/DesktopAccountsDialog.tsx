@@ -12,8 +12,10 @@ import {
 } from 'react';
 import { clsx } from 'clsx';
 import {
-  ChevronDown, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock, Cpu, Download, KeyRound, Lock, LogIn, SquareTerminal, UserRoundCog, WifiOff, type LucideIcon,
+  ChevronDown, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock, Cpu, Download, KeyRound, Lock, LogIn,
+  SquareTerminal, WifiOff, type LucideIcon,
 } from 'lucide-react';
+import { UserCog } from '@/ui/icons/moreIcons';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
@@ -142,7 +144,7 @@ export function DesktopAccountsDialog({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} footer={footer} title={COPY.title} description={COPY.description} icon={UserRoundCog} tone="ask"
+    <Dialog open={open} onOpenChange={onOpenChange} footer={footer} title={COPY.title} description={COPY.description} icon={UserCog} tone="ask"
       surfaceWidthClass="w-[min(620px,calc(100vw-32px))]" initialFocusRef={bodyRef as RefObject<HTMLElement>}>
       <div ref={bodyRef} tabIndex={-1} className="grid gap-4 pt-2 text-[12px] text-secondary outline-none" data-desktop-accounts="true">
         {readiness !== null && setup !== null ? <PlannerNotice readiness={readiness} clis={clis ?? undefined} canCheck={host.accounts !== null}

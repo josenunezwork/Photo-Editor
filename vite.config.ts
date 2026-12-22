@@ -2560,6 +2560,10 @@ export default defineConfig(({ command }) => {
           // only on a mozjpeg encode and is never part of the install precache or the eagerly loaded image-codecs chunk.
           if (id.includes('node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.js')) return 'export-mozjpeg';
           if (id.includes('node_modules/@jsquash/jpeg/')) return undefined;
+          // Icons drawn in the app travel with the library's: start-up ones preloaded, the rest not.
+          if (id.includes('/src/ui/icons/')) {
+            return isEagerReachable(id, getModuleInfo, chunkPolicyCache) ? 'icons' : 'icons-lazy';
+          }
           if (!id.includes('node_modules')) return undefined;
           if (
             id.includes('node_modules/ag-psd')

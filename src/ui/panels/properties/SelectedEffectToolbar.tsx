@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { clsx } from 'clsx';
-import { ArrowDown, ArrowLeft, ArrowUp, Copy, MoreHorizontal, RotateCcw, Trash2, type LucideIcon } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, Copy, MoreHorizontal, RotateCcw, type LucideIcon } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { getOpDefinition } from '@/engine/ops/registry';
 import { isSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';

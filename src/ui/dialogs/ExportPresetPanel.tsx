@@ -1,5 +1,6 @@
 import { useRef } from 'react';
-import { Save, Trash2 } from 'lucide-react';
+import { Save } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { exportScaleLabel } from '@/lib/export/workspace';
 import type { ExportPresetInventory } from '@/lib/export/exportPresetInventory';
 import { Select, TooltipIconButton } from '@/ui/primitives';

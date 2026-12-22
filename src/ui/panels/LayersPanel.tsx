@@ -33,20 +33,17 @@ import {
   Layers,
   Lock,
   MoveVertical,
-  Paintbrush,
-  Pencil,
   Plus,
   Search,
-  Shapes,
-  SlidersHorizontal,
   SquareDashed,
-  Trash2,
   TriangleAlert,
   Type,
   Unlock,
   X,
   type LucideIcon,
 } from 'lucide-react';
+import { SlidersHorizontal, Trash2 } from '@/ui/icons/startupIcons';
+import { Brush, Pencil, Shapes } from '@/ui/icons/toolIcons';
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
@@ -2962,7 +2959,7 @@ export function LayersPanel() {
 
             <LayerWorkflowLauncher
               disabled={!document || selectedLayerIds.length === 0 || Boolean(styleSelectionWorkflow.presentation)}
-              icon={Paintbrush}
+              icon={Brush}
               label={LAYER_STYLE_SELECTION_WORKFLOW_COPY.launcher}
               launcherRef={styleSelectionWorkflow.launcherRef}
               onOpen={styleSelectionWorkflow.open}

@@ -23,7 +23,7 @@ import {
   AlertTriangle,
   ChevronRight,
   CircleAlert,
-  Clock3,
+  Clock,
   Copy,
   Download,
   FileOutput,
@@ -1630,7 +1630,7 @@ function JobRowMoreDetails({
           onClick={(event) => onOpenStartReview(job.id, event.currentTarget)}
           type="button"
         >
-          <Clock3 aria-hidden="true" className="h-3.5 w-3.5" />
+          <Clock aria-hidden="true" className="h-3.5 w-3.5" />
           {job.notBeforeAt === undefined ? JOB_START_REVIEW_COPY.set : JOB_START_REVIEW_COPY.change}
         </button>
       ) : null}
@@ -3410,7 +3410,7 @@ export function AutomationJobsDialog({
                       {AUTOMATION_JOBS_EMPTY_ACTION_LABEL}
                     </button>
                   ) : undefined}
-                  icon={Clock3}
+                  icon={Clock}
                   message={emptyPresentation.body}
                   title={emptyPresentation.heading}
                   titleProps={{ id: 'automation-jobs-empty-heading', tabIndex: -1 }}

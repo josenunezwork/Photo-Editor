@@ -1,5 +1,5 @@
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Trash2 } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { useLayoutEffect, useRef, useState } from 'react';
 
 import {

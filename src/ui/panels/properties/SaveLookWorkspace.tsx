@@ -1,5 +1,5 @@
 import { useId, useRef } from 'react';
-import { Sparkles } from 'lucide-react';
+import { Sparkles } from '@/ui/icons/startupIcons';
 import { getOpDefinition, hasOp } from '@/engine/ops/registry';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';

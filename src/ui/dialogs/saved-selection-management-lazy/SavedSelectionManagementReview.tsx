@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, type RefObject } from 'react';
-import { SquareDashed, Trash2 } from 'lucide-react';
+import { SquareDashed } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { normalizeSavedSelectionName } from '@/model/SavedSelection';
 import type { SavedSelectionDialogRequest } from '@/state/slices/selectionSlices';

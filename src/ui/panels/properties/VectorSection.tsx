@@ -1,7 +1,8 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Layers, Spline, SquareDashed, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Layers, Spline, SquareDashed } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import {
   rasterizeVectorLayerDisabledReason,

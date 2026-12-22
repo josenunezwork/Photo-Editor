@@ -1,6 +1,6 @@
 import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 
-import { SlidersHorizontal } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 
 import type { ParamSpec } from '@/engine/ops/registry';
 import type { EditorCommandParamSpec, EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';

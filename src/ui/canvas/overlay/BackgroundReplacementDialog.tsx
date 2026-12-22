@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent } from 'react';
 
-import { Check, PaintBucket } from 'lucide-react';
+import { Check } from 'lucide-react';
+import { PaintBucket } from '@/ui/icons/toolIcons';
 
 import { BACKGROUND_REPLACEMENT_COPY as COPY } from '@/lib/selection/backgroundReplacementCopy';
 import { ColorSwatch, Dialog } from '@/ui/primitives';

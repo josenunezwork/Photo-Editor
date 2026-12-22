@@ -1,6 +1,7 @@
 import { Fragment, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { ChevronDown, Keyboard } from 'lucide-react';
+import { ChevronDown } from 'lucide-react';
+import { Keyboard } from '@/ui/icons/moreIcons';
 import { Switch, Tooltip } from '@/ui/primitives';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { KEY_CAP } from './projectButtonStyles';

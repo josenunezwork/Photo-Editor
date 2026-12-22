@@ -1,5 +1,6 @@
 import { useId, useMemo, useRef, useState, type CSSProperties } from 'react';
-import { BookmarkPlus, MousePointerSquareDashed, SquareDashed, Trash2, TriangleAlert } from 'lucide-react';
+import { BookmarkPlus, MousePointerSquareDashed, SquareDashed, TriangleAlert } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import {
   decodeSavedSelectionCoverage,

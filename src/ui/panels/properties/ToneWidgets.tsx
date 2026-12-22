@@ -1,4 +1,5 @@
-import { CircleHelp, Pipette, RotateCcw } from 'lucide-react';
+import { CircleHelp, RotateCcw } from 'lucide-react';
+import { Pipette } from '@/ui/icons/toolIcons';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 
 import { CHANNEL_LABELS } from '@/engine/ops/registry';

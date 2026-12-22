@@ -5,37 +5,21 @@ import { clsx } from 'clsx';
 
 import {
   ArrowLeftRight,
-  Bandage,
-  Blend,
-  Brush,
   ChevronDown,
   ChevronUp,
-  Contrast,
   Crop,
-  Droplets,
-  Eraser,
-  Fingerprint,
-  Focus,
-  Frame,
   Hand,
   Lasso,
-  Magnet,
   MoreHorizontal,
   MousePointer2,
   Move,
-  PaintBucket,
-  Pencil,
-  PenTool,
-  Pipette,
-  Shapes,
   SquareDashed,
-  Stamp,
-  SunMedium,
   Type,
-  WandSparkles,
   Waves,
   ZoomIn,
 } from 'lucide-react';
+import { Contrast } from '@/ui/icons/moreIcons';
+import { Bandage, Brush, DodgeBurn, Droplet, Eraser, GradientSwatch, Magnet, PaintBucket, PenTool, Pencil, Pipette, Shapes, Smudge, Sponge, Stamp, TransformBox, WandSparkles } from '@/ui/icons/toolIcons';
 
 import { useEditorStore } from '@/state/editorStore';
 import { sameDocumentExceptEffectPreview, useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
@@ -74,7 +58,7 @@ interface ToolbarEntry {
  */
 export const toolIcons: Record<ToolId, LucideIcon> = {
   move: Move,
-  transform: Frame,
+  transform: TransformBox,
   marquee: SquareDashed,
   lasso: Lasso,
   magneticLasso: Magnet,
@@ -85,13 +69,13 @@ export const toolIcons: Record<ToolId, LucideIcon> = {
   pencil: Pencil,
   eraser: Eraser,
   bucket: PaintBucket,
-  gradient: Blend,
+  gradient: GradientSwatch,
   clone: Stamp,
   heal: Bandage,
-  dodgeBurn: SunMedium,
-  sponge: Droplets,
-  blurSharpen: Focus,
-  smudge: Fingerprint,
+  dodgeBurn: DodgeBurn,
+  sponge: Sponge,
+  blurSharpen: Droplet,
+  smudge: Smudge,
   liquify: Waves,
   text: Type,
   pen: PenTool,

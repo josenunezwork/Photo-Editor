@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-import { Bell, CheckCircle2, CircleAlert, ClipboardCopy, Info, Trash2, X } from 'lucide-react';
+import { Bell, CheckCircle2, CircleAlert, ClipboardCopy, Info, X } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { serializeDiagnostics } from '@/lib/platform/errorLog';
 import { notificationAgeLabel, notificationAutoDismissDelay, notificationsForDocument, type EditorNotification } from '@/lib/platform/notifications';

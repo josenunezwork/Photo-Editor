@@ -6,14 +6,8 @@ import * as ScrollArea from '@radix-ui/react-scroll-area';
 import { LIBRARY_STORAGE_COPY } from '@/lib/library/storageUsage';
 import * as Tabs from '@radix-ui/react-tabs';
 import { clsx } from 'clsx';
-import {
-  History as HistoryIcon,
-  Layers,
-  Palette,
-  PanelRightClose,
-  SlidersHorizontal,
-  type LucideIcon,
-} from 'lucide-react';
+import { History as HistoryIcon, Layers, Palette, PanelRightClose, type LucideIcon } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import {
   Suspense,
   Children,

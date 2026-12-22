@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState, type Ref } from 'react';
-import { Crop, Link2, Scaling, Sparkles, TriangleAlert, Unlink2 } from 'lucide-react';
+import { Crop, Link2, Scaling, TriangleAlert, Unlink2 } from 'lucide-react';
+import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';

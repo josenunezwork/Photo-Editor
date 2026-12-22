@@ -1,7 +1,8 @@
 import { AccountsDialogWait } from './accounts/AccountsDialogWait';
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { KeyRound, RotateCcw, SlidersHorizontal } from 'lucide-react';
+import { KeyRound, RotateCcw } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 
 import {
   APPEARANCE_RESOLVED_EVENT,

@@ -1,4 +1,7 @@
-import { Ban, Check, CircleDot, CircleHelp, Crop, Focus, Images, ListX, Lock, MapPin, Pencil, Save, ScanSearch, Signpost, Sparkles, Trash2, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react';
+import { Ban, Check, CircleDot, CircleHelp, Crop, Focus, Images, Lock, MapPin, Save, ScanSearch, Signpost, TriangleAlert, Undo2, X, type LucideIcon } from 'lucide-react';
+import { ListX } from '@/ui/icons/moreIcons';
+import { Sparkles, Trash2 } from '@/ui/icons/startupIcons';
+import { Pencil } from '@/ui/icons/toolIcons';
 import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
 
 import {

@@ -1,6 +1,7 @@
 import { useId, useRef, useState, type CSSProperties } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Paintbrush, Search, X } from 'lucide-react';
+import { Search, X } from 'lucide-react';
+import { Brush } from '@/ui/icons/toolIcons';
 
 import { getLayerStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { filterLayerStylePresets, LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
@@ -151,7 +152,7 @@ export function LayerStyleSelectionWorkspace({ review, documentName, phase, mess
         onEscapeKeyDown={(event) => { if (composingRef.current || event.isComposing || event.keyCode === 229) event.preventDefault(); }}>
         <div className={DIALOG_HEADER_RICH_CLASS}>
           <div className="flex min-w-0 items-center gap-3">
-            <DialogIconTile icon={Paintbrush} tone="tool" />
+            <DialogIconTile icon={Brush} tone="tool" />
             <div className="flex min-w-0 flex-col gap-0.5">
               <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
               <DialogPrimitive.Description className={DIALOG_SUBTITLE_CLASS}>{COPY.description}</DialogPrimitive.Description>
