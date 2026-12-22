@@ -10,7 +10,7 @@ import { TooltipProvider } from '@/ui/primitives';
 
 import { ChannelsPanel } from './ChannelsPanel';
 import { CHANNEL_RESTRICTION_INFO } from './channelRestrictionCopy';
-import { CHANNELS_NO_DOCUMENT_BODY } from './channelsPanelCopy';
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 
 afterEach(() => {
   cleanup();
@@ -26,7 +26,7 @@ describe('ChannelsPanel', () => {
   it('explains itself instead of showing five inert rows when no document is open', () => {
     renderPanel();
 
-    expect(screen.getByText(CHANNELS_NO_DOCUMENT_BODY)).not.toBeNull();
+    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.channelsPhotoBody)).not.toBeNull();
     // A disabled button cannot raise its tooltip, so the disabled rows carried no explanation at
     // all — and they sat in the tab order. Both are gone.
     expect(screen.queryByRole('button')).toBeNull();
@@ -38,7 +38,7 @@ describe('ChannelsPanel', () => {
     useEditorStore.setState({ document: createBlankDocument(8, 8, 'Channels') });
     renderPanel();
 
-    expect(screen.queryByText(CHANNELS_NO_DOCUMENT_BODY)).toBeNull();
+    expect(screen.queryByText(FIRST_RUN_EMPTY_COPY.channelsPhotoBody)).toBeNull();
     expect(screen.getAllByRole('listitem')).toHaveLength(5);
     expect(screen.getByRole('button', { name: 'Show every channel and paint without restriction' })).not.toBeNull();
     expect(screen.getByText(/Strokes write every color channel\./)).not.toBeNull();

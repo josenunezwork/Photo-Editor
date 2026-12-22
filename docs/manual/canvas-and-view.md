@@ -219,7 +219,7 @@ The panel contains, top to bottom:
    pan and zoom frame, so announcing it would read a stream rather than a result. The same sentence
    is available on demand as the minimap's accessible name.
 
-With no document open the panel reads *Open a document to navigate it from a minimap.*
+With no photo open the panel reads *A small map of the photo appears here. Drag it to move around.*
 
 **Remember View** keeps one zoom and document-coordinate destination while you explore. After
 using Fit, Actual Size, panning or another framing control, **Return to View** puts that point at

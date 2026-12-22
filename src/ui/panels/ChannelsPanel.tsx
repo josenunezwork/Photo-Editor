@@ -1,14 +1,15 @@
 import { memo } from 'react';
 
 import { clsx } from 'clsx';
-import { Eye, EyeOff, Info } from 'lucide-react';
+import { Blend, Eye, EyeOff, Info } from 'lucide-react';
 
 import { channelRows, channelTargetSummary, type ChannelRow } from '@/lib/shell/channelsMeta';
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives';
 
 import { CHANNEL_RESTRICTION_INFO } from './channelRestrictionCopy';
-import { CHANNELS_NO_DOCUMENT_BODY } from './channelsPanelCopy';
+import { DockPanelEmpty } from './DockPanelEmpty';
 
 /**
  * Photoshop's Channels panel, reduced to the two things this renderer can honestly do: look at a
@@ -28,18 +29,8 @@ function ChannelsPanelBody() {
   const showAllChannelsVisible = useEditorStore((state) => state.showAllChannelsVisible);
   const hasDocument = useEditorStore((state) => state.document !== null);
 
-  // With no document the rows had every control disabled and said nothing about why, while a
-  // disabled button cannot raise its tooltip either — so the only per-row explanations that
-  // existed were unreachable exactly when they were needed. Swap the surface for the sentence,
-  // the way Scopes and Navigator do; that also takes five inert controls out of the tab order.
   if (!hasDocument) {
-    return (
-      <div className="flex flex-col gap-2 p-2">
-        <p className="flex h-28 w-full items-center justify-center px-3 text-center text-[12px] text-muted">
-          {CHANNELS_NO_DOCUMENT_BODY}
-        </p>
-      </div>
-    );
+    return <DockPanelEmpty body={FIRST_RUN_EMPTY_COPY.channelsPhotoBody} icon={Blend} title={FIRST_RUN_EMPTY_COPY.propertiesPhotoTitle} />;
   }
 
   const rows = channelRows(channelView, channelTarget);

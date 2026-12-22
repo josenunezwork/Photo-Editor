@@ -454,8 +454,8 @@ and parade, 200 × 200 for the vectorscope) and CSS-scaled to the panel width.
 Scopes recompute once per animation frame when the document revision changes, so
 a slider drag produces one readback per frame rather than one per value.
 
-With no document open the panel reads *"Open a document to read its waveform,
-parade, and vectorscope."*
+With no photo open the panel reads *"Brightness and color graphs of the photo
+appear here."*
 
 Scopes always inspect the canonical **After** composite. Turning on the
 Before/After effects comparison, a look audition, or an effect solo does not
@@ -589,7 +589,7 @@ a read-only checkpoint from the actual GPU compositor, in pipeline order."*
 
 ## What can go wrong
 
-**"Open a document to read its waveform, parade, and vectorscope."**
+**"Brightness and color graphs of the photo appear here."**
 The Scopes panel has nothing to sample. Open or create a document.
 
 **The Histogram section says "Tone readout" and the graph is empty.**

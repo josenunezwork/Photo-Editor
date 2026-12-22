@@ -1,6 +1,6 @@
 import { useCallback, useId, useEffect, useLayoutEffect, useRef, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 
-import { Layers, Scan, ZoomIn, ZoomOut } from 'lucide-react';
+import { Layers, Map, Scan, ZoomIn, ZoomOut } from 'lucide-react';
 
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerDocumentBounds } from '@/lib/layer/layerTransform';
@@ -16,6 +16,7 @@ import {
   type NavigatorRect,
 } from '@/lib/shell/navigator';
 import { canvasHudZoomActionLabel, canvasHudZoomActionTooltip } from '@/lib/shell/canvasHud';
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { SHORTCUTS } from '@/lib/shell/keymap';
 import {
   formatZoomPercent,
@@ -33,6 +34,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 import { Slider, Tooltip } from '@/ui/primitives';
 
+import { DockPanelEmpty } from './DockPanelEmpty';
 import { NavigatorViewMemory } from './NavigatorViewMemory';
 
 const MINIMAP_WIDTH = 240;
@@ -628,9 +630,7 @@ export function NavigatorPanel() {
           ) : null}
         </>
       ) : (
-        <div className="flex min-h-28 w-full items-center justify-center p-6 text-center text-[12px] text-secondary">
-          Open a document to navigate it from a minimap.
-        </div>
+        <DockPanelEmpty body={FIRST_RUN_EMPTY_COPY.navigatorPhotoBody} icon={Map} title={FIRST_RUN_EMPTY_COPY.propertiesPhotoTitle} />
       )}
     </div>
   );

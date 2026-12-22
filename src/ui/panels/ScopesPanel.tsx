@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
+import { Activity } from 'lucide-react';
+
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import {
   buildLumaWaveform,
@@ -10,6 +13,8 @@ import {
   type ScopeMode,
 } from '@/lib/shell/scopes';
 import { ToggleGroup, type ToggleGroupItem } from '@/ui/primitives';
+
+import { DockPanelEmpty } from './DockPanelEmpty';
 
 // Native scope resolutions. The composite is sampled at SAMPLE_MAX_EDGE and the
 // scope is drawn at these sizes, then CSS-scaled to the panel width.
@@ -139,34 +144,29 @@ export function ScopesPanel() {
     };
   }, [bridge, documentEpoch, documentId, revision, mode]);
 
+  if (!hasDocument) {
+    return <DockPanelEmpty body={FIRST_RUN_EMPTY_COPY.scopesPhotoBody} icon={Activity} title={FIRST_RUN_EMPTY_COPY.propertiesPhotoTitle} />;
+  }
+
   return (
     <div className="flex flex-col gap-2 p-2">
-      <ToggleGroup coarse="floor" items={MODE_ITEMS} label="Scope type" onValueChange={(value) => {
-        lastScopeMode = value as ScopeMode;
-        setMode(lastScopeMode);
-      }} value={mode} />
-      <div className="overflow-hidden rounded bg-canvas">
-        {hasDocument ? (
-          <>
-            <canvas
-              aria-label={MODE_CAPTIONS[mode]}
-              className={noSample ? 'hidden' : 'block h-auto w-full'}
-              ref={canvasRef}
-              role="img"
-            />
-            {noSample ? (
-              <div className="flex h-32 items-center justify-center p-6 text-center text-[12px] text-on-canvas">
-                Nothing visible to measure. Show a layer to see its scope.
-              </div>
-            ) : null}
-          </>
-        ) : (
-          <div className="flex h-32 items-center justify-center p-6 text-center text-[12px] text-on-canvas">
-            Open a document to read its waveform, parade, and vectorscope.
-          </div>
-        )}
+      <ToggleGroup
+        coarse="floor"
+        items={MODE_ITEMS}
+        label="Scope type"
+        onValueChange={(value) => {
+          lastScopeMode = value as ScopeMode;
+          setMode(lastScopeMode);
+        }}
+        value={mode}
+      />
+      {/* Kept mounted while there is nothing to measure, so the next good sample has a canvas to draw on. */}
+      <div className={noSample ? 'hidden' : 'overflow-hidden rounded bg-canvas'}>
+        <canvas aria-label={MODE_CAPTIONS[mode]} className="block h-auto w-full" ref={canvasRef} role="img" />
       </div>
-      {hasDocument && !noSample ? <p className="text-[11px] leading-snug text-muted">{MODE_CAPTIONS[mode]}</p> : null}
+      {noSample
+        ? <DockPanelEmpty body={FIRST_RUN_EMPTY_COPY.scopesNothingBody} icon={Activity} title={FIRST_RUN_EMPTY_COPY.scopesNothingTitle} />
+        : <p className="text-[11px] leading-snug text-muted">{MODE_CAPTIONS[mode]}</p>}
     </div>
   );
 }

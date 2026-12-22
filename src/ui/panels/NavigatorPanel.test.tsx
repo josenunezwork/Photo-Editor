@@ -65,6 +65,7 @@ vi.mock('@/lib/clipboard/clipboardText', async (importOriginal) => ({
 }));
 
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { createBlankDocument } from '@/model/Document';
 import { rasterizeRectangle } from '@/model/Selection';
 import type { LayerResourceBridge } from '@/state/editorStore';
@@ -189,7 +190,7 @@ describe('NavigatorPanel', () => {
   it('shows only the minimap precondition when no document is open', () => {
     render(<NavigatorPanel />);
 
-    expect(screen.getByText('Open a document to navigate it from a minimap.')).not.toBeNull();
+    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.navigatorPhotoBody)).not.toBeNull();
     expect(screen.queryByRole('application')).toBeNull();
     expect(screen.queryByRole('slider', { name: 'Canvas zoom' })).toBeNull();
   });

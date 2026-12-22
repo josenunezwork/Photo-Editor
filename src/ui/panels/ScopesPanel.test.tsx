@@ -38,6 +38,7 @@ vi.mock('@/ui/primitives', () => ({
   ),
 }));
 
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { createBlankDocument } from '@/model/Document';
 import type { LayerResourceBridge } from '@/state/editorStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -121,11 +122,11 @@ describe('ScopesPanel', () => {
   it('shows a truthful empty state and does not try to capture pixels without a document', () => {
     render(<ScopesPanel />);
 
-    expect(screen.getByText('Open a document to read its waveform, parade, and vectorscope.')).not.toBeNull();
-    expect(screen.queryByLabelText('Brightness across the photo, left to right. The top is white.')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Waveform' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'Parade' })).not.toBeNull();
-    expect(screen.getByRole('button', { name: 'Vector' })).not.toBeNull();
+    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.propertiesPhotoTitle)).not.toBeNull();
+    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.scopesPhotoBody)).not.toBeNull();
+    expect(screen.queryByRole('img')).toBeNull();
+    // Choosing a scope does nothing without a photo, so the choice is not offered.
+    expect(screen.queryByRole('button')).toBeNull();
   });
 
   it('captures the composite and redraws the correct output for every scope mode', async () => {
@@ -179,7 +180,7 @@ describe('ScopesPanel', () => {
     installSampleBridge(capture);
     render(<ScopesPanel />);
 
-    expect(screen.getByText('Nothing visible to measure. Show a layer to see its scope.')).not.toBeNull();
+    expect(screen.getByText(FIRST_RUN_EMPTY_COPY.scopesNothingTitle)).not.toBeNull();
     expect(screen.queryByText('Brightness across the photo, left to right. The top is white.')).toBeNull();
 
     current = sample;
@@ -187,7 +188,7 @@ describe('ScopesPanel', () => {
       const doc = useEditorStore.getState().document!;
       useEditorStore.setState({ document: { ...doc, revision: doc.revision + 1 } });
     });
-    expect(screen.queryByText('Nothing visible to measure. Show a layer to see its scope.')).toBeNull();
+    expect(screen.queryByText(FIRST_RUN_EMPTY_COPY.scopesNothingTitle)).toBeNull();
     expect(screen.getByText('Brightness across the photo, left to right. The top is white.')).not.toBeNull();
   });
 
