@@ -320,8 +320,8 @@ export function StatusBar() {
   const memoryMeta = documentMemoryStatusMeta(document, history);
   const transformMode = useEditorStore((state) => state.toolOptions.transformMode);
   // An armed Ask Point or Brush has its one hint in the tool options bar, so the
-  // status bar says nothing here (the field keeps its place, so the row does not
-  // move) rather than repeat it or describe a tool the canvas is not using.
+  // status bar says nothing here (the field keeps its place but drops its middot,
+  // which would separate nothing) rather than repeat it or describe a tool the canvas is not using.
   const askAreaArmed = useAskAreaHint().askAreaToolMode !== 'idle';
   const hintMeta = toolHintStatusMeta(activeTool, {
     transformMode,
@@ -372,17 +372,19 @@ export function StatusBar() {
           <SaveDetailsEntry className="text-muted" meta={saveStatusMeta} savedProjectName={savedProjectName} linked={projectCollectionStatus !== null} />
         </span>
         <AutosaveProtectionIndicator />
-        <div className={'hidden min-w-0 max-w-[640px] flex-[3_1_0%] items-center min-[760px]:flex ' + FACT_DOT}>
+        <div className={'hidden min-w-0 max-w-[640px] flex-[0_1_auto] items-center min-[760px]:flex' + (hintValue ? ' ' + FACT_DOT : '')}>
           {hintValue}
         </div>
-        <span className={'hidden shrink-0 min-[1024px]:inline ' + FACT_DOT}>
-          <StatusValue className="text-muted" meta={documentSizeStatusMeta(document.width, document.height)} />
-        </span>
+        {/* Messages read from the left; the photo's own facts end the row, the size last so it never moves. */}
+        <span aria-hidden="true" className="min-w-0 flex-1" />
         {hasSelection ? (
-          <span className={'hidden max-w-[180px] min-w-0 shrink items-center min-[1120px]:flex ' + FACT_DOT}>
+          <span className="hidden max-w-[180px] min-w-0 shrink items-center min-[1120px]:flex">
             <StatusValue meta={selectionMeta} />
           </span>
         ) : null}
+        <span className={'hidden shrink-0 min-[1024px]:inline' + (hasSelection ? ' min-[1120px]:before:mr-2 min-[1120px]:before:text-muted min-[1120px]:before:content-[\'·\']' : '')}>
+          <StatusValue className="text-muted" meta={documentSizeStatusMeta(document.width, document.height)} />
+        </span>
       </footer>
     );
   }
@@ -419,7 +421,7 @@ export function StatusBar() {
           min-content came to 1041 px and the DOCUMENT scrolled 17 px sideways
           (measured 2026-09-16). Between 1024 and 1279 the sentence truncates
           like every other field; the 640 px cap hands the surplus back. */}
-      <span className={statusBarFieldClass('hint') + ' min-w-0 min-[1280px]:min-w-[380px] max-w-[640px] flex-[0_1_auto] items-center ' + FACT_DOT}>
+      <span className={statusBarFieldClass('hint') + ' min-w-0 min-[1280px]:min-w-[380px] max-w-[640px] flex-[0_1_auto] items-center' + (hintValue ? ' ' + FACT_DOT : '')}>
         {hintValue}
       </span>
       <StatusBarColorPipelineField colorSettings={document.colorSettings} />

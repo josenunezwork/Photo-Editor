@@ -59,11 +59,11 @@ describe('MenuBar workspace toggle', () => {
     expect(group.parentElement?.getAttribute('data-tooltip-content')).toBeNull();
     fireEvent.focus(essentials);
     expect((await screen.findByRole('tooltip')).textContent).toBe(
-      'Layers, Adjust, History and Color. Hides Scopes, Navigator, Channels, Project and Automation.',
+      'Layers, Adjust, History and Color',
     );
     fireEvent.blur(essentials);
     fireEvent.focus(pro);
-    expect((await screen.findAllByRole('tooltip')).map((tip) => tip.textContent)).toContain('Every panel and tool.');
+    expect((await screen.findAllByRole('tooltip')).map((tip) => tip.textContent)).toContain('Every tool, plus Scopes, Navigator, Channels, Project and Automation');
   });
 
   it('switches workspace through the same handler and has no handoff icon or second palette launcher', () => {

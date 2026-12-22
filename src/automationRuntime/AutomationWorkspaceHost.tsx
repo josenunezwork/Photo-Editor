@@ -20,6 +20,7 @@ import { ACTIVITY_COPY, activityLookRunSummary } from '@/ui/automation/jobs/auto
 import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 
 export const AUTOMATION_JOBS_LAUNCHER_BASE_CLASS = 'focus-ring fixed z-40 inline-flex min-h-11 min-w-11 items-center justify-center gap-2 rounded-floating border border-border floating-material px-3 [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:min-h-9 [@media(pointer:fine)]:min-w-9 [@media(pointer:fine)]:px-2 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-colors hover:bg-hover';
 
@@ -471,6 +472,8 @@ export function AutomationWorkspaceHost() {
         </Suspense>
       ) : null}
       {launcherVisible ? (
+        // Icon-only in the editor, so it names itself like the bell beside it; Projects prints the name.
+        <Tooltip content={launcherSummary.badge ? launcherSummary.ariaLabel : ACTIVITY_COPY.title} open={hubOpen ? false : undefined} side="top">
         <button
           aria-describedby={hubLine ? 'hub-activity-progress' : undefined}
           aria-label={hubOpen ? ACTIVITY_COPY.open : launcherSummary.ariaLabel}
@@ -492,7 +495,8 @@ export function AutomationWorkspaceHost() {
               ) : null}
             </>
           ) : <>
-            <Activity aria-hidden="true" className={`h-4 w-4 ${launcherSummary.badge && launcherSummary.badge !== 'active' ? 'text-primary' : 'text-secondary'}`} />
+            {/* The glyph Activity has in Projects, at the size of the bell and view bar icons in this row. */}
+            <Activity aria-hidden="true" className={`h-3.5 w-3.5 shrink-0 ${launcherSummary.badge && launcherSummary.badge !== 'active' ? 'text-primary' : 'text-secondary'}`} />
             {/* In the editor a quiet launcher is its icon alone; the name stays for assistive technology and returns with a badge. */}
             <span className={launcherSummary.badge ? undefined : 'sr-only'}>Activity</span>
             {launcherSummary.badge === 'fatal-load' ? <span aria-hidden="true" className="rounded-full border border-danger bg-danger-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">!</span> : null}
@@ -501,11 +505,12 @@ export function AutomationWorkspaceHost() {
             {launcherSummary.badge === 'active' ? <span aria-hidden="true" className="rounded-full border border-accent bg-accent-surface px-1.5 py-0.5 text-[10px] font-semibold text-primary">{launcherSummary.activeCount}</span> : null}
           </>}
         </button>
+        </Tooltip>
       ) : !hubOpen && hydrationState === 'loading' ? (
         // A bare span is role=generic, where ARIA 1.2 prohibits naming, so this seat
         // announced nothing while it loaded. Its one child is an aria-hidden pulse,
         // so role=img is what the element is — and that role permits the name.
-        <span aria-label="Loading activity" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`} role="img"><span aria-hidden="true" className="h-4 w-4 rounded bg-hover animate-pulse" /></span>
+        <span aria-label="Loading activity" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded-floating border border-border floating-material text-muted shadow-xl shadow-black/30 [@media(pointer:fine)]:h-9 [@media(pointer:fine)]:w-9 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`} role="img"><span aria-hidden="true" className="h-4 w-4 rounded bg-hover animate-pulse" /></span>
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>

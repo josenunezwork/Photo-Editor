@@ -401,13 +401,6 @@ export function DocumentTabStrip() {
                 <span aria-hidden="true" className="grid h-5 w-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
                   {tab.preview ? <img alt="" className="h-full w-full object-contain" src={tab.preview} /> : null}
                 </span>
-                {/* One dot rule: accent means unsaved, nothing means saved. The slot
-                    stays 6 px wide either way so a tab never shifts on save. */}
-                <span
-                  aria-hidden="true"
-                  className={`h-1.5 w-1.5 shrink-0 rounded-full ${tabDirty ? 'bg-accent' : 'bg-transparent'}`}
-                  data-tab-unsaved-dot={tabDirty ? 'true' : undefined}
-                />
                 <span className="min-w-0 truncate">{shortenName(baseTitle, DOCUMENT_TAB_STRIP_COPY.nameMax)}</span>
                 {suffix ? <span className="shrink-0">{suffix}</span> : null}
               </button>
@@ -436,7 +429,7 @@ export function DocumentTabStrip() {
               <button
                 aria-label={`Close ${tab.title}${tabDirty ? ', unsaved changes' : ''}`}
                 aria-disabled={transitionBusy || undefined}
-                className={`focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${transitionBusy ? 'cursor-default text-[var(--button-disabled-text)]' : 'text-muted opacity-70 hover:bg-active hover:text-primary group-hover:opacity-100 focus:opacity-100'}`}
+                className={`focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${transitionBusy ? 'cursor-default text-[var(--button-disabled-text)]' : 'group/close text-muted hover:bg-active hover:text-primary'}`}
                 onClick={(event) => {
                   // aria-disabled, not disabled: a disabled native button opens no tooltip.
                   if (transitionBusy) return;
@@ -445,7 +438,17 @@ export function DocumentTabStrip() {
                 tabIndex={-1}
                 type="button"
               >
-                <X aria-hidden="true" className="h-3 w-3" />
+                {/* One dot rule: accent means unsaved, nothing means saved. The dot rests in the close
+                    button's seat, so a tab never shifts on save, and gives way to the X under the
+                    pointer or focus. Touch has no hover, so there both stay, the dot at the corner. */}
+                {tabDirty ? (
+                  <span
+                    aria-hidden="true"
+                    className="col-start-1 row-start-1 h-1.5 w-1.5 rounded-full bg-accent transition-opacity duration-150 ease-pro group-hover:opacity-0 group-focus-visible/close:opacity-0 [@media(pointer:coarse)]:-translate-y-2 [@media(pointer:coarse)]:translate-x-2 [@media(pointer:coarse)]:opacity-100"
+                    data-tab-unsaved-dot="true"
+                  />
+                ) : null}
+                <X aria-hidden="true" className={`col-start-1 row-start-1 h-3 w-3 transition-opacity duration-150 ease-pro group-hover:opacity-100 group-focus-visible/close:opacity-100 [@media(pointer:coarse)]:opacity-100 ${tabDirty ? 'opacity-0' : 'opacity-70'}`} />
               </button>
               </Tooltip>
             </div>

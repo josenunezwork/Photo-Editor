@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 
 import { nextZoomPercent } from '@/lib/shell/viewportZoom';
@@ -47,6 +47,24 @@ beforeEach(() => resetStore(DOCUMENT));
 afterEach(() => {
   cleanup();
   resetStore(null);
+});
+
+describe('canvas view bar zoom limits', () => {
+  it.each([
+    ['Zoom in', 'Zoom out', 64, 'Largest zoom (6400%)'],
+    ['Zoom out', 'Zoom in', 0.02, 'Smallest zoom (2%)'],
+  ] as const)('%s goes unavailable at its limit, keeps focus and says why', async (name, other, zoom, reason) => {
+    renderBar();
+    const button = screen.getByRole('button', { name });
+    button.focus();
+    act(() => useEditorStore.setState({ viewport: { panX: 0, panY: 0, zoom } }));
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    expect(document.activeElement).toBe(button);
+    expect((await screen.findByRole('tooltip')).textContent).toContain(reason);
+    fireEvent.click(button);
+    expect(useEditorStore.getState().viewport.zoom).toBe(zoom);
+    expect(screen.getByRole('button', { name: other }).getAttribute('aria-disabled')).toBeNull();
+  });
 });
 
 describe('canvas view bar zoom field arrow keys', () => {

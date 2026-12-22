@@ -731,8 +731,8 @@ export const MenuBarLaunchers = memo(function MenuBarLaunchers({
     label: option.label,
     value: option.value,
     tooltip: option.value === 'essentials'
-      ? 'Layers, Adjust, History and Color. Hides Scopes, Navigator, Channels, Project and Automation.'
-      : 'Every panel and tool.',
+      ? 'Layers, Adjust, History and Color'
+      : 'Every tool, plus Scopes, Navigator, Channels, Project and Automation',
   }));
   const [paletteTooltipOpen, setPaletteTooltipOpen] = useState(false);
   useEffect(() => { if (paletteOpen) setPaletteTooltipOpen(false); }, [paletteOpen]);

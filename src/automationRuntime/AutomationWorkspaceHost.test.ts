@@ -401,6 +401,27 @@ describe('Hub Activity', () => {
     }
   });
 
+  it('names the icon-only launcher in the editor with a tooltip, and leaves the printed name alone in Projects', async () => {
+    const priorHubOpen = useEditorStore.getState().hubOpen;
+    const priorJobs = useAutomationJobsStore.getState().jobs;
+    try {
+      useEditorStore.setState({ hubOpen: false });
+      useAutomationJobsStore.setState({ jobs: [job('succeeded')] });
+      const { container } = render(createElement(AutomationWorkspaceHost));
+      const launcher = () => container.querySelector<HTMLButtonElement>('[data-automation-jobs-launcher]')!;
+      // One glyph for Activity in both places.
+      expect(launcher().querySelector('svg')?.getAttribute('class')).toContain('lucide-activity');
+      fireEvent.focus(launcher());
+      expect((await screen.findByRole('tooltip')).textContent).toBe(ACTIVITY_COPY.title);
+      act(() => useEditorStore.setState({ hubOpen: true }));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+      expect(launcher().querySelector('svg')?.getAttribute('class')).toContain('lucide-activity');
+    } finally {
+      useEditorStore.setState({ hubOpen: priorHubOpen });
+      useAutomationJobsStore.setState({ jobs: priorJobs });
+    }
+  });
+
   it('resolves only the matching ordinals when isolating target results in a project', () => {
     const batch = job('succeeded');
     batch.plan = {

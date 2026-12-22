@@ -29,6 +29,8 @@ import { inkAlpha, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
 import { gridText } from '@/lib/shell/copyFormat';
 
+import { RulerPointerMark } from './RulerPointerMark';
+
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Vector, picker and guide painters             — Document-space geometry and labels for paths, anchors, picker readouts and guides.
 //   2. Ruler chrome                                  — Two strip canvases paint ticks so pan and zoom touch no DOM tick nodes.
@@ -266,6 +268,11 @@ export function guidePositionAnnouncement(guide: Guide): string {
 }
 
 export const RULER_LEFT_WIDTH = 28;
+/** Tick lengths. The 10 px labels end 10 px from the ruler's inner edge, so a longer major tick runs into its own number. */
+const RULER_MAJOR_TICK = 8;
+const RULER_MINOR_TICK = 4;
+/** Ticks are the label ink, softened: the theme's hairline border is 6% white in Dark, which no one could see here. */
+const RULER_TICK_ALPHA = 0.55;
 const RULER_FONT = "10px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif";
 
 // ── 2. Ruler chrome ───────────────────────────────────────────────────────
@@ -285,7 +292,7 @@ export function RulerOverlay({
 }) {
   const horizontalCanvasRef = useRef<HTMLCanvasElement | null>(null);
   const verticalCanvasRef = useRef<HTMLCanvasElement | null>(null);
-  const paletteRef = useRef<{ inkColor: string; themeKey: string; tickColor: string } | null>(null);
+  const paletteRef = useRef<{ inkColor: string; themeKey: string } | null>(null);
 
   // The OS appearance can flip under the System theme without any prop changing.
   const [themeRepaint, setThemeRepaint] = useState(0);
@@ -312,7 +319,6 @@ export function RulerOverlay({
       palette = {
         inkColor: styles?.getPropertyValue('--ruler-ink').trim() || '#8b8b90',
         themeKey,
-        tickColor: styles?.getPropertyValue('--border').trim() || 'rgba(255, 255, 255, 0.06)',
       };
       paletteRef.current = palette;
     }
@@ -331,12 +337,13 @@ export function RulerOverlay({
       if (context) {
         context.setTransform(scale, 0, 0, scale, 0, 0);
         context.clearRect(0, 0, cssWidth, RULER_TOP_HEIGHT);
-        context.fillStyle = palette.tickColor;
+        context.fillStyle = palette.inkColor;
+        context.globalAlpha = RULER_TICK_ALPHA;
         for (const tick of horizontalTicks) {
-          const tickHeight = tick.major ? 12 : 6;
+          const tickHeight = tick.major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
           context.fillRect(tick.position, RULER_TOP_HEIGHT - tickHeight, 1, tickHeight);
         }
-        context.fillStyle = palette.inkColor;
+        context.globalAlpha = 1;
         context.font = RULER_FONT;
         context.textAlign = 'center';
         context.textBaseline = 'top';
@@ -363,12 +370,13 @@ export function RulerOverlay({
       if (context) {
         context.setTransform(scale, 0, 0, scale, 0, 0);
         context.clearRect(0, 0, RULER_LEFT_WIDTH, cssHeight);
-        context.fillStyle = palette.tickColor;
+        context.fillStyle = palette.inkColor;
+        context.globalAlpha = RULER_TICK_ALPHA;
         for (const tick of verticalTicks) {
-          const tickWidth = tick.major ? 12 : 6;
+          const tickWidth = tick.major ? RULER_MAJOR_TICK : RULER_MINOR_TICK;
           context.fillRect(RULER_LEFT_WIDTH - tickWidth, tick.position - RULER_TOP_HEIGHT, tickWidth, 1);
         }
-        context.fillStyle = palette.inkColor;
+        context.globalAlpha = 1;
         context.font = RULER_FONT;
         context.textAlign = 'center';
         context.textBaseline = 'middle';
@@ -389,6 +397,7 @@ export function RulerOverlay({
     <>
       <div className="graphite-ruler pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm" data-canvas-horizontal-ruler="true">
         <canvas aria-hidden="true" className="block h-full w-full" ref={horizontalCanvasRef} />
+        <RulerPointerMark axis="x" />
         <div
           aria-hidden="true"
           className="graphite-ruler absolute inset-y-0 left-0 z-10 flex w-7 select-none items-center justify-center border-r border-strong bg-panel-raised text-[10px] leading-none text-ruler-ink"
@@ -398,6 +407,7 @@ export function RulerOverlay({
       </div>
       <div className="graphite-ruler pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel backdrop-blur-sm">
         <canvas aria-hidden="true" className="block h-full w-full" ref={verticalCanvasRef} />
+        <RulerPointerMark axis="y" stripOffset={RULER_TOP_HEIGHT} />
       </div>
     </>
   );

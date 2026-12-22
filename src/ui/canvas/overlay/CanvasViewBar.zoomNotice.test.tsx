@@ -63,9 +63,10 @@ describe('canvas view bar zoom notice', () => {
     expect(bar.contains(notice)).toBe(false);
     expect(notice.parentElement).toBe(bar.parentElement);
     expect(notice.className).toContain('absolute');
-    expect(notice.className).toContain('max-w-[220px]');
+    // It wraps rather than cutting off the end of its sentence.
+    expect(notice.className).toContain('max-w-[240px]');
+    expect(notice.className).not.toContain('truncate');
     expect(notice.style.bottom.replaceAll(' ', '')).toContain('+40px');
-    expect(notice.getAttribute('title')).toBe(notice.textContent);
     expect(input.getAttribute('aria-describedby')).toBe(notice.id);
   });
 

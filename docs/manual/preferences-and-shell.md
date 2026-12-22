@@ -345,9 +345,9 @@ Again**. Pressing the action both dismisses the toast and runs the action.
 The bell sits in the bottom-right corner, above the zoom bar. **It only exists once there is
 something in the history** — on a fresh session with no messages yet, there is no bell.
 
-Its tooltip is *Review recent editor notifications* and its accessible name counts what is inside,
-e.g. *Recent notifications, 7 total, 2 errors*. A small red dot appears on the bell when the history
-contains at least one error.
+Its tooltip is *Recent notifications* and its accessible name counts what is inside,
+e.g. *Recent notifications, 7 total, 2 errors*. A small red dot appears on the bell when an error
+arrives, and goes once you open the panel.
 
 Activating it opens a panel headed **Recent notifications**, newest first, each row showing a
 tone icon, the message, and a relative age — **Just now**, then *3 minutes ago*, then *2 hours ago*.
