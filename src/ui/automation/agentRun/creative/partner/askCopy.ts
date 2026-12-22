@@ -227,6 +227,8 @@ export const ASK_COPY = Object.freeze({
   keptInThisTab: 'Kept in this tab. Export to save a file.',
   // MAGIC1 A2: strength on the bar, and the likely next words after a draft.
   strength: 'Strength', strengthDown: 'Less Strength', strengthUp: 'More Strength',
+  /** The slider's tooltip. */
+  strengthTip: 'Double-click to reset',
   strengthOf: (look: string) => `Strength: ${look}`,
   strengthValue: (percent: number) => `${percent.toString()}%`,
   straightenAngle: 'Straighten Angle',

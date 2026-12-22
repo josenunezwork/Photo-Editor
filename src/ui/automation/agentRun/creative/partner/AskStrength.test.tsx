@@ -396,6 +396,20 @@ describe('ux-askstrengthdose: the dose track', () => {
     expect(strengthInputs(onInput)).toEqual([170, 197]);
   });
 
+  it('a double-click goes back to 100, and a cancelled drag keeps the last value seen, not where the cancel says it was', async () => {
+    const view = await drafted();
+    const onInput = vi.fn(() => ({ code: 'accepted' as const }));
+    render(<AskExperience {...props(view, { onInput })} />);
+    await screen.findByRole('slider');
+    vi.spyOn(trackSvg(), 'getBoundingClientRect').mockReturnValue({ left: 10, right: 210, width: 200, top: 0, bottom: 20, height: 20, x: 10, y: 0, toJSON: () => ({}) });
+    pointer('pointerdown', 10 + 150); pointer('pointermove', 10 + 160);
+    pointer('pointercancel', 0);
+    expect(strengthInputs(onInput)).toEqual([160]);
+    fireEvent.doubleClick(dose());
+    expect(dose().getAttribute('aria-valuenow')).toBe('100');
+    expect(strengthInputs(onInput).at(-1)).toBe(100);
+  });
+
   it('a pending value carries a slow sheen; reduced motion keeps everything still', async () => {
     const view = await drafted();
     const rendered = render(<AskExperience {...props(view)} />);
