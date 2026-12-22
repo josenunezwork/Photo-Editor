@@ -140,6 +140,21 @@ describe('Inspector vector anchor commands', () => {
     expect(screen.getByText('Anchor 2 of 4 · corner')).toBeTruthy();
   });
 
+  it('scrolls only the anchor list to an anchor picked on the canvas', () => {
+    renderInspectorWithShapeLayer();
+    const list = screen.getByRole('list', { name: 'Anchors' });
+    const row = screen.getByRole('button', { name: 'Select anchor 4 of 4' });
+    list.getBoundingClientRect = () => new DOMRect(0, 100, 200, 144);
+    row.getBoundingClientRect = () => new DOMRect(0, 300, 100, 28);
+
+    act(() => useEditorStore.getState().setVectorSelection({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 3 }));
+    expect(list.scrollTop).toBe(84);
+
+    row.getBoundingClientRect = () => new DOMRect(0, 60, 100, 28);
+    act(() => useEditorStore.getState().setVectorSelection({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 3 }));
+    expect(list.scrollTop).toBe(44);
+  });
+
   it('selects and nudges an anchor through the semantic navigator without canvas input', () => {
     renderInspectorWithShapeLayer();
 

@@ -610,8 +610,8 @@ The dialog does not retry or undo an unconfirmed change by itself.
 
 The Adjust panel's vector section reflects the selection (for example `Anchor 2 of 9 · smooth`)
 and provides an anchor navigator as well as two anchor commands. The navigator follows the ordered
-live anchor list: select an anchor there, then use its four 1 px nudge controls or the canvas arrow
-keys. It uses the existing Direct Selection state, so the canvas and Adjust stay on the same
+live anchor list, which scrolls to the anchor you pick on the canvas. Select an anchor there, then
+use its four 1 px nudge controls or the canvas arrow keys. It uses the existing Direct Selection state, so the canvas and Adjust stay on the same
 anchor. Its smooth/corner and Delete controls remain available without a canvas pointer hit.
 
 - **Make smooth** / **Make corner** — corner → smooth derives handles from the neighbouring anchors (one
