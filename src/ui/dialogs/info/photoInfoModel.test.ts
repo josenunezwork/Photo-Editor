@@ -20,7 +20,7 @@ describe('photoInfoSections', () => {
       importedSnapshot: imported, capture: { capturedAt: 1_600_000_000_000, make: 'FUJIFILM', model: 'X-T5' }, flag: 'pick', rating: 3,
     }), null, 'Kept');
     expect(rows(sections, COPY.sections.file)).toEqual({
-      Name: 'Blue chair', 'File name': 'IMG_1.JPG', Type: 'JPEG', Size: '4000 × 3000 px · 12 MP', 'File size': '2 KB', Where: COPY.whereSaved,
+      Name: 'Blue chair', 'File name': 'IMG_1.JPG', Type: 'JPEG', Size: '4000 × 3000 px · 12 MP', 'File size': '2.0 KB', Where: COPY.whereSaved,
     });
     expect(rows(sections, COPY.sections.camera)).toEqual({ 'Date taken': exactTimeText(1_600_000_000_000), Camera: 'FUJIFILM X-T5' });
     expect(rows(sections, COPY.sections.project)).toMatchObject({ Status: 'Kept', Flag: 'Pick', Rating: '3 stars' });
@@ -37,7 +37,7 @@ describe('photoInfoSections', () => {
   it('takes a linked file’s size and type from the file, and never guesses them while access is missing', () => {
     const linked = photo({ source: { kind: 'handle', handle }, importedSnapshot: imported });
     expect(rows(photoInfoSections(linked, { state: 'ready', type: 'image/png', byteSize: 1024, modified: 1_650_000_000_000 }), COPY.sections.file))
-      .toMatchObject({ 'File name': 'IMG_2.png', Type: 'PNG', 'File size': '1 KB', Modified: exactTimeText(1_650_000_000_000) });
+      .toMatchObject({ 'File name': 'IMG_2.png', Type: 'PNG', 'File size': '1.0 KB', Modified: exactTimeText(1_650_000_000_000) });
     const denied = photoInfoSections(linked, { state: 'no-access' })[0]!;
     expect(denied.note).toBe(COPY.noFileAccess);
     expect(denied.rows.map(row => row.label)).not.toContain(COPY.fileSize);
