@@ -25,7 +25,7 @@ import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectMo
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { askSetProgress, askSetTileRuns, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice, type AskSetTileRun } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
-import { BUTTON_GHOST, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
+import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSetCopy';
@@ -2162,7 +2162,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button ref={closeCancelRef} type="button" className={ASK_CONTROL_CLASS}
           onClick={() => setConfirmClose(false)}>{COPY.closeGuardCancel}</button>
-        <button type="button" className={ASK_CONTROL_CLASS}
+        <button type="button" className={BUTTON_DANGER}
           onClick={() => { setConfirmClose(false); onClose(); }}>{COPY.closeGuardConfirm}</button>
       </div>
     </Dialog>
