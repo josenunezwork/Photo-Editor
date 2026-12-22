@@ -1,5 +1,5 @@
 import { concatenateBytes as concatBytes } from '@/lib/bytes';
-import { unzlibSync } from 'fflate';
+import { inflateWithin } from '@/lib/platform/boundedInflate';
 import { MAX_EMBEDDED_ICC_PROFILE_BYTES, SRGB_PROFILE, UNMANAGED_PROFILE, type ColorProfileSummary, type ExtractedColorProfile, type ImageContainer } from './documentColorSettings';
 import { extractIsobmffColorProfile, isAvifContainer } from './isobmffColorProfile';
 import { resolveTiffProfile, tiffProfileChannels } from './tiffIcc';
@@ -139,20 +139,15 @@ function extractPngProfile(bytes: Uint8Array): { data: Uint8Array | null; declar
           throw new Error('PNG iCCP compressed profile exceeds the supported size limit.');
         }
 
-        const profile = unzlibSync(compressedProfile, {
-          // fflate truncates to a caller-provided output buffer. The sentinel
-          // byte distinguishes an accepted 16 MiB profile from any larger
-          // expansion without ever allocating the attacker-declared output.
-          out: new Uint8Array(MAX_EMBEDDED_ICC_PROFILE_BYTES + 1),
-        });
+        const profile = inflateWithin(compressedProfile, MAX_EMBEDDED_ICC_PROFILE_BYTES, true);
 
         if (profile.byteLength > MAX_EMBEDDED_ICC_PROFILE_BYTES) {
           throw new Error('PNG iCCP profile expands beyond the supported size limit.');
         }
 
         return {
-          // fflate hands back a short view over the sentinel-sized output
-          // buffer above, so returning it uncopied would retain
+          // `inflateWithin` hands back a short view over a limit-sized
+          // buffer, so returning it uncopied would retain
           // MAX_EMBEDDED_ICC_PROFILE_BYTES + 1 for as long as any caller holds
           // the profile. Copy to an exactly-sized buffer instead.
           data: profile.slice(),
