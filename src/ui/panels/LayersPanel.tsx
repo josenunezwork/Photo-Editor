@@ -1013,6 +1013,9 @@ const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
 
 const LAYER_TOOLS_LABEL = 'Layer tools';
 
+/** Where a row's name cell starts: the row's `px-2`, the 22px and 34px tracks and their two `gap-2` gutters. */
+const ROW_NAME_START_PX = 80;
+
 /** A footer button's registry shortcut, shown as the tooltip's key chip; a refusal reason stays bare. */
 function tooltipShortcut(shortcut: string, available: boolean): string | undefined {
   return available ? shortcutGlyphLabel(shortcut) : undefined;
@@ -3529,10 +3532,12 @@ const LayerRow = memo(function LayerRow({
                 'pointer-events-none absolute',
                 dropIndicator === 'inside'
                   ? 'inset-0.5 rounded bg-transparent ring-2 ring-inset ring-accent'
-                  : 'left-1 right-1 h-[2px] bg-accent',
+                  : 'left-1 right-1 h-[2px] rounded-full bg-accent',
                 dropIndicator === 'above' && 'top-0',
                 dropIndicator === 'below' && 'bottom-0',
               )}
+              // Beside a nested row the layer lands in that row's group, so the line starts at the nested name.
+              style={dropIndicator !== 'inside' && depth > 0 ? { left: ROW_NAME_START_PX + Math.min(depth, 3) * 10 } : undefined}
             />
           ) : null}
           <span className="grid place-items-center" role="gridcell">

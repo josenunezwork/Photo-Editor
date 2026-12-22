@@ -2052,6 +2052,18 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     expect(await screen.findByText(/^(Moved\. You can undo it\.|Already in that position\. Nothing moved\.)/u)).toBeTruthy();
   });
 
+  it('starts the drop line at the nested name when the layer will land inside that group', () => {
+    installStandardDocument();
+    renderPanel();
+    const transfer = dataTransfer();
+    fireEvent.dragStart(row('Hero Glow'), { dataTransfer: transfer });
+
+    firePositionedDragEvent(row('Group Child'), 'dragover', transfer, 20, 10);
+    expect(dropGuide('Group Child')?.style.left).toBe('90px');
+    firePositionedDragEvent(row('Background Plate'), 'dragover', transfer, 20, 10);
+    expect(dropGuide('Background Plate')?.style.left).toBe('');
+  });
+
   it('opens a closed destination group so Add Layer lands on a row the user can reach', async () => {
     const { group } = installStandardDocument({ collapsed: true });
     useEditorStore.getState().setActiveLayer(group.id);
