@@ -18,6 +18,8 @@ export function resolveProjectCollectionSaveStatus(
   if (!document) return null;
   const link = getProjectDocumentLink(document.id);
   if (!link) {
+    // A photo's first save makes its project, so there is no link yet to name.
+    if (readLinkedProjectSaveAttempt(document)?.state === 'saving') return { state: 'saving', projectName: document.name.trim() || 'Untitled' };
     const name = detachedProjectPhotos.get(document.id)?.projectName;
     return name ? { state: 'detached', projectName: name, reason: COPY.photoRemoved(name) } : null;
   }

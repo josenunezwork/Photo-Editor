@@ -320,7 +320,8 @@ export function StatusBar() {
   const documentStructureMeta = documentStructureStatusMeta(document);
   const linkedProjectId = useProjectDocumentLinkStore(() => document ? getProjectDocumentLink(document.id)?.projectId ?? null : null);
   const linkedProject = useLibraryStore((state) => linkedProjectId ? state.projects.find((entry) => entry.id === linkedProjectId) ?? null : null);
-  useProjectCollectionSaveStore((state) => linkedProjectId ? state.epoch : 0);
+  // Unlinked photos too: a first save says so before its project exists.
+  useProjectCollectionSaveStore((state) => state.epoch);
   const projectCollectionStatus = resolveProjectCollectionSaveStatus(document, linkedProject ? [linkedProject] : []);
   const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination, projectCollectionStatus, savesGoStraightToDownloads());
   const memoryMeta = documentMemoryStatusMeta(document, history);
