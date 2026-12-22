@@ -540,26 +540,52 @@ describe('NavigatorPanel', () => {
     });
   });
 
-  it('says why Forget View is unavailable when nothing is remembered', () => {
-    const base = createBlankDocument(1600, 1000, 'Forget reason');
-    useEditorStore.setState({ document: base as never, resourceBridge: null });
-    render(<NavigatorPanel />);
-    const forget = screen.getByRole('button', { name: 'Forget View' });
-    expect(forget.getAttribute('aria-disabled')).toBe('true');
-    const id = forget.getAttribute('aria-describedby');
-    expect(id).toBeTruthy();
-    expect(document.getElementById(id as string)?.textContent).toBe('Nothing remembered to forget.');
-  });
+  /** The workspace state in which Navigator may remember a view. */
+  function openNavigator() {
+    act(() => {
+      const { collapsedPanels } = useEditorStore.getState();
+      useEditorStore.setState({
+        collapsedPanels: { ...collapsedPanels, navigator: false }, experienceMode: 'pro', hubOpen: false,
+      } as never);
+    });
+  }
 
-  it('uses borderless fills and keeps Forget View as a quiet icon button in the section header', () => {
+  it('offers one button until a view is remembered', () => {
     installDocument();
     const { container } = render(<NavigatorPanel />);
     expect(container.innerHTML).not.toContain('bg-input');
     expect(container.innerHTML).not.toContain('border-border');
+    expect(screen.getByRole('button', { name: 'Remember View' })).not.toBeNull();
+    expect(screen.queryByRole('button', { name: 'Return to View' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Forget View' })).toBeNull();
+  });
+
+  it('keeps focus through Remember, and hands it back when Forget goes away', () => {
+    installDocument();
+    render(<NavigatorPanel />);
+    openNavigator();
+    const remember = screen.getByRole('button', { name: 'Remember View' });
+    act(() => remember.focus());
+    fireEvent.click(remember);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Replace remembered view' }));
     const forget = screen.getByRole('button', { name: 'Forget View' });
-    expect(forget.textContent).toBe('');
-    expect(forget.closest('section')?.querySelector('h3')?.parentElement?.contains(forget)).toBe(true);
-    expect(screen.getByRole('button', { name: 'Remember View' }).className).toContain('bg-accent-surface');
+    expect(forget.className).toContain('h-8');
+    act(() => forget.focus());
+    fireEvent.click(forget);
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Remember View' }));
+  });
+
+  it('announces a remembered view and a clean return without a visible note, and shows one that needs a look', () => {
+    installDocument();
+    render(<NavigatorPanel />);
+    openNavigator();
+    fireEvent.click(screen.getByRole('button', { name: 'Remember View' }));
+    expect(screen.getByRole('status').textContent).toMatch(/^Remembered view: /);
+    expect(screen.getByRole('status').className).toBe('sr-only');
+    const { document: doc } = useEditorStore.getState();
+    act(() => useEditorStore.setState({ document: { ...doc, width: 800 } as never }));
+    expect(screen.getByRole('status').textContent).toMatch(/was cleared/);
+    expect(screen.getByRole('status').className).not.toContain('sr-only');
   });
 
   it('names the Replace button so its accessible name starts with its visible text', () => {
@@ -799,11 +825,11 @@ describe('NavigatorPanel direct manipulation', () => {
   it('keeps every control at the desktop 32 px kit size', () => {
     installDocument();
     render(<NavigatorPanel />);
-    for (const name of ['Zoom in', 'Zoom out', 'Fit on screen', 'Forget View']) {
+    for (const name of ['Zoom in', 'Zoom out', 'Fit on screen']) {
       const className = screen.getByRole('button', { name }).className;
       expect(className, name).toContain('h-8');
     }
-    for (const name of ['Remember View', 'Return to View']) {
+    for (const name of ['Remember View', 'Fit Layer']) {
       const className = screen.getByRole('button', { name }).className;
       expect(className, name).toContain('min-h-8');
     }
