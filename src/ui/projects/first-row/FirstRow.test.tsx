@@ -111,10 +111,10 @@ describe('FirstRow: the button and nothing', () => {
     expect(button.dataset.firstRowLookThrough).toBe('true');
     // The count the view holds, in the page's section heading; the button under it is the only control.
     const heading = screen.getByRole('heading');
-    expect(heading.textContent).toBe('20 ready');
+    expect(heading.textContent).toBe('20 ready · 13 picked to look through');
     expect(heading.className.split(' ')).toEqual(expect.arrayContaining(SECTION_HEADING.split(' ')));
     expect(heading.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(section!.textContent).toBe('20 readyLook Through the 13');
+    expect(section!.textContent).toBe('20 ready · 13 picked to look throughLook Through the 13');
     expect(section!.querySelector('[data-first-row-tile], [data-first-row-divider]')).toBeNull();
     // The project page's own button recipe: 28 px tall with a quiet fill, so it reads as a button on a line by itself.
     expect(button.className).toContain('min-h-7');
