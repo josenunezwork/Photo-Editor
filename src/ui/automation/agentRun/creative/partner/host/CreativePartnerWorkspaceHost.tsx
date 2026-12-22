@@ -69,7 +69,7 @@ import { askTurnKey } from '@/ui/automation/agentRun/creative/partner/askTurnFat
 import { askTurnWords, formatAskDraftName } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
-import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
+import { ASK_REFUSAL_CAUSE_COPY, SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { useAskCommandCatalog } from './useAskCommandCatalog';
@@ -806,16 +806,24 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setReplyBridgeRef.current = retainSetReply;
     return () => { if (setReplyBridgeRef.current === retainSetReply) setReplyBridgeRef.current = null; };
   }, [retainSetReply, setReplyBridgeRef]);
+  const [subjectSourceFailure, setSubjectSourceFailure] = useState<Readonly<{ document: object; message: string }> | null>(null);
   const briefRules = mapProjectBriefRules(currentAskProject()?.brief);
-  const briefRefusal = view?.refusal === 'unsupported' ? briefRules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked
+  const briefBlock = view?.refusal === 'unsupported' ? briefRules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked
     : briefRules.protectWhiteBackground ? ASK_PROJECT_COPY.whiteBlocked : null : null;
+  const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message
+    : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
+  const refusalCause = session?.subjectBackground?.getRefusalCause?.();
+  const refusalCauseLine = view?.refusal === 'unsupported' && refusalCause && refusalCause !== 'project' ? ASK_REFUSAL_CAUSE_COPY[refusalCause] : null;
+  // The project's instructions are blamed only when they stopped this request. It is answered in the same place either
+  // way, so what is offered beside the answer never depends on the cause.
+  const briefRefusal = briefBlock === null ? null : subjectFailure ?? refusalCauseLine
+    ?? (refusalCause === null ? ASK_THREAD_COPY.cannot : briefBlock);
   useEffect(() => { if (briefRefusal) retainReply(briefRefusal, false); }, [briefRefusal, retainReply, messages.length]);
   const [peekRequested, setPeekRequested] = useState(false);
   const demonstrationForeground = active && !peekRequested
     && presentation !== 'editor-panels' && presentation !== 'sheet-peek';
   const demonstrationForegroundRef = useRef(demonstrationForeground);
   demonstrationForegroundRef.current = demonstrationForeground;
-  const [subjectSourceFailure, setSubjectSourceFailure] = useState<Readonly<{ document: object; message: string }> | null>(null);
   const [reuseReplyOverride, setReuseReplyOverride] = useState<string | null>(null);
   const [failureState, setFailure] = useState<string | CancelledWrittenIntentionNotice | null>(null);
   const failure = typeof failureState === 'string' || failureState === null ? failureState : failureState.message;
@@ -1463,9 +1471,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         if (stopCount.current !== stopsBefore) return false;
         if (requestText && readSubjectBackgroundRequest(requestText, 'local')) {
           setSubjectSourceFailure({ document, message: 'source' in result && result.source === 'translucent'
-            ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source === 'layered'
-              ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered : result.reason === 'capacity'
-                ? SUBJECT_BACKGROUND_REFUSAL_COPY['too-large'] : SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported });
+            ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source === 'layered' || result.reason !== 'unsupported'
+              ? askSourceRefusalCopy(result) : ASK_COPY.photoNotEditable });
         } else setFailure(askSourceRefusalCopy(result));
         return false;
       }
@@ -2701,8 +2708,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   openSetEngineRef.current = generalImageTasksAvailable && !generalImageOpen ? text => {
     handOffToEngine({ sink: 'review', goal: text }, 'person');
   } : undefined;
-  const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message
-    : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
   // Until the first status reply names the worker, the line reads the last worker's timings so its minutes do not change under the person.
   const estimate = generalImageTasksAvailable ? (connection.worker === null && connection.phase === 'checking' ? lastWorkerEngineEstimate() : engineEstimate(connection.worker)) : emptyEngineEstimate;
   const activeAskArea = useActiveAskArea(currentDocumentRevision);
@@ -3056,7 +3061,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         </> : null}
       </div> : null}
       {documentWorkspace.batchControls}
-      <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
+      <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
         acknowledged={acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: COPY.firstRequestWorking, onStop: stopFirstRequest } : null} checkingPhoto={checking && currentDocumentName !== null}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,

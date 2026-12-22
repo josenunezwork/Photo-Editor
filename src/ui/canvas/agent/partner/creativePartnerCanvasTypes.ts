@@ -21,6 +21,7 @@ import type { Command } from '@/state/history';
 import type { TransientDocumentPreviewPresentation } from '@/lib/shell/transientDocumentPreview';
 import type { RegionReviewControllerV1 } from '@/lib/automation/agent/creativePartner/regions/regionReviewController';
 import type { ReviewedAreasControlsV1 } from '@/ui/automation/agentRun/creative/partner/regions/reviewedAreasTypes';
+import type { AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
 import type { SubjectBackgroundStatus } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundPreparation';
 
 /** Local result carrying the native command that this Keep published. */
@@ -36,6 +37,8 @@ export interface CreativePartnerRegionReviewV1 {
 export interface CreativePartnerSubjectBackgroundControls {
   /** Latest typed-request limitation; no mask or execution authority leaves the host. */
   getFailure?(): string | null;
+  /** What stopped a request answered with plain `unsupported`, when known. It only words the answer. */
+  getRefusalCause?(): AskRefusalCause | null;
   hasDraft?(): boolean;
   /** Schedules local inference; never accepts a region or changes the document. */
   prepare(): Promise<SubjectBackgroundStatus>;

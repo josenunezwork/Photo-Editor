@@ -137,7 +137,9 @@ export const ASK_SET_REVIEW_COPY = {
   chosenProductBadge: 'Chosen Product',
   noteChooseProduct: 'Point to the product to prepare its cutout.',
   noteChooseProductFace: 'This photo may show a person or pet. If it’s a product, point to it to prepare its cutout.',
-  noteScenePhoto: 'No product was isolated. The original is shown. Skip this photo to leave it as-is.',
+  noteScenePhoto: 'The background is too busy to find the product. Skip this photo to leave it as is.',
+  noteScenePerson: 'This photo may show a person or pet, so no product was cut out. Skip this photo to leave it as is.',
+  noteFinderOffline: 'Finding the product needs to load once while you’re online. Connect, then ask again.',
   noteWithSubject: (note: string, subject: string | null) => subject ? `${note} · ${subject}` : note,
   replyNeedsSubject: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} still need a draft before they can be included.`,

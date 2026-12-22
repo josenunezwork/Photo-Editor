@@ -96,6 +96,25 @@ describe('local subject proposal host', () => {
     expect(f.capture).not.toHaveBeenCalled();
     expect(f.createReview).not.toHaveBeenCalled();
   });
+  it('says a layered photo with nothing visible is empty, not that its layers are in the way', async () => {
+    const source = { identity: {}, width: 30, height: 20, revision: 0, sourceTier: 'S4' as const };
+    const host = createCreativePartnerSubjectBackground({ read: () => source, capture: () => new Uint8Array(2400), cutout: vi.fn(async () => null),
+      isLocal: () => true, createReview: () => null, cancelReview: vi.fn() });
+    const pending = host.resolve('background', new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await pending).toBeNull();
+    expect(host.getFailure()).toBe(SUBJECT_BACKGROUND_REFUSAL_COPY.translucent);
+    expect(host.missingProductCause()).toBe('nothing-visible');
+    host.dispose();
+  });
+  it('names why the product matte is missing without recording a subject failure', async () => {
+    const f = fixture(); f.cutout.mockRejectedValue(modelStartError('offline', 'no network'));
+    const pending = f.host.prepareProductMatte(new AbortController().signal);
+    await vi.runAllTimersAsync();
+    expect(await pending).toBeNull();
+    expect(f.host.missingProductCause()).toBe('needs-connection');
+    expect(f.host.getFailure()).toBeNull();
+  });
   it('reports a clear subject failure and never creates a review', async () => {
     const f = fixture(); f.cutout.mockResolvedValue(new Uint8Array(600));
     const pending = f.host.resolve('background', new AbortController().signal);
