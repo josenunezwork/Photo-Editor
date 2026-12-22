@@ -134,6 +134,26 @@ describe('PreferencesDialog groups', () => {
     expect(within(fold).getByRole('switch', { name: 'Show pixel grid' })).toBeTruthy();
   });
 
+  it('reads out the storage used in Advanced, and leaves the row out where the browser cannot say', async () => {
+    const estimate = vi.fn().mockResolvedValue({ quota: 60 * 1024 ** 3, usage: 1.5 * 1024 ** 3 });
+    Object.defineProperty(navigator, 'storage', { configurable: true, value: { estimate } });
+    try {
+      const view = renderPreferences();
+      const row = (await screen.findByText('Storage used')).parentElement!.parentElement!;
+      expect(row.closest('details')).toBe(screen.getByText('Advanced').closest('details'));
+      expect(row.textContent).toMatch(/1\.5\d* GB of 60(\.0)? GB$/u);
+      expect(within(row).queryByRole('button', { hidden: true })).toBeNull();
+      view.unmount();
+
+      estimate.mockRejectedValue(new Error('unavailable'));
+      renderPreferences();
+      await act(async () => {});
+      expect(screen.queryByText('Storage used')).toBeNull();
+    } finally {
+      Reflect.deleteProperty(navigator, 'storage');
+    }
+  });
+
   it('leaves Close alone in the footer', () => {
     renderPreferences();
     const close = screen.getByRole('button', { name: 'Close' });

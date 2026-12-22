@@ -21,6 +21,7 @@ import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGeneratio
 import { Dialog, Switch, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
+import { estimateBrowserStorage, storageMeterMeta, type StorageMeterMeta } from '@/lib/library/storageUsage';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFERENCES_COPY as COPY } from './preferencesCopy';
 
@@ -262,6 +263,7 @@ export function PreferencesDialog({
               label={COPY.pixelGrid}
               onChange={onTogglePixelGrid}
             />
+            <StorageRow />
           </div>
         </DialogDetails>
       </div>
@@ -301,6 +303,24 @@ function PreferenceRow({
       </div>
       {children}
     </div>
+  );
+}
+
+/** A readout, read once each time Preferences opens; left out where the browser cannot say. */
+function StorageRow() {
+  const [meter, setMeter] = useState<StorageMeterMeta | null>(null);
+  useEffect(() => {
+    let live = true;
+    void estimateBrowserStorage().then((estimate) => {
+      if (live && estimate && estimate.quotaBytes > 0) setMeter(storageMeterMeta(estimate.usageBytes, estimate.quotaBytes));
+    });
+    return () => { live = false; };
+  }, []);
+  if (!meter) return null;
+  return (
+    <PreferenceRow description={COPY.storageDescription} label={COPY.storage}>
+      <span className="shrink-0 text-[12px] tabular-nums text-secondary">{COPY.storageUsage(meter.usageLabel, meter.quotaLabel)}</span>
+    </PreferenceRow>
   );
 }
 
