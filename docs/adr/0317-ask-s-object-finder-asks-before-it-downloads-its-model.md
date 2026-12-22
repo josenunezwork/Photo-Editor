@@ -1,7 +1,7 @@
-# Draft ADR: Ask's object finder asks before it downloads its model
+# ADR 0317 — Ask's object finder asks before it downloads its model
 
 - Status: accepted (product decision delegated by the owner; decided by the lane that built it, 2026-12-22)
-- Changes: [ADR 0232](0232-draft-adr-markseg-core-on-device-promptable-object-selection.md), "What the browser
+- Amends: [ADR 0232](0232-draft-adr-markseg-core-on-device-promptable-object-selection.md), "What the browser
   contacts, and what leaves the device"
 
 ## Context
@@ -18,7 +18,11 @@ composer showed progress and a Cancel, but nobody was asked first.
 - The question appears only once a mark needs the model, on a computer that can run it. The mark waits for the answer.
 - **Not Now** and **Cancel** take the yes back and stop what is running. The quick on-device pick answers instead, a
   Brush stroke stays as brushed, and a sentence says what is missing, with a way back to the question.
-- Arming a tool still warms a model that is already here. With no yes on record it asks and requests nothing.
+- The question goes when its mark can no longer be made: Point turned off, or the photo changed. The second press of a
+  double click never answers it.
+- The yes stays until it is taken back. If the browser drops the stored model but keeps the yes, the next Point or Brush
+  downloads it again without a new question, with the progress and Cancel shown; clearing the site's data clears both.
+- Arming a tool still warms a model that is already here. With no yes on record, arming shows no question and requests nothing.
 
 ## What still may not happen
 

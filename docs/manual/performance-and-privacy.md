@@ -434,7 +434,7 @@ parts are fetched the first time you use them and then kept:
 
 | Fetched once, on first use | What needs it |
 | --- | --- |
-| The segmentation runtime (`litert-wasm/`) and its models | **Select Subject** and the other subject cutouts, and Ask's **Point** marks |
+| The segmentation runtime (`litert-wasm/`) and its models | **Select Subject** and the other subject cutouts, and Ask's **Point** and **Brush** marks (after you press **Download**) |
 | The upscaling model | Enlarging a photo on this device |
 | The performance panel | The **Performance HUD** |
 
