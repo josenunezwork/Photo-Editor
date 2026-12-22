@@ -11,18 +11,30 @@ import type { Rect } from '@/lib/marketplace/types';
 import { measureToneQuantiles, toneLuminanceDiffers } from '@/lib/marketplace/toneSampling';
 import { TONE_KEPT_FOLDER_UNVERIFIED } from '@/lib/marketplace/toneMatch';
 import type { DecodedSource } from '../marketplaceBatch/decode';
+import { mayHaveMovedProduct, productPixels } from './keepTone';
 import type { PresentationSpec } from './spec';
+import { detachedPartsBeyond, erasedDetachedPixels, mendBackdropPatches, DETACHED_PART_PIXELS, type BackdropMend } from './backdropPatches';
 import { checkConsistencyFrame, MARK_FRAME_REASON, excludeMarkBoxes, paddedMarkBox, pasteConsistencyMarks, planConsistencyMarks, prepareConsistencyMarks, type ConsistencyMark } from './consistencyMarks';
 import { CLIPPED_BACKDROP, TONE_KEPT_NO_PEERS, backdropToneTarget, planBackdropToneCorrection, type ToneScope, type ToneTarget } from './toneMatch';
 
 export const WB_KEPT_NO_REFERENCE = 'White balance unchanged: no neutral source or set reference';
 export const CONSISTENCY_ENLARGEMENT_MAX = TIER_THRESHOLDS.marketplaceCard.enlargementMax;
+/** Raise when `cutout`, `measure` or `correct` gives different pixels or numbers for the same photo, or a rerun keeps files made by the old rules. */
+export const CONSISTENCY_PHOTO_RULES = 'backdrop-patches-and-keep-tone-1';
 export const CONSISTENCY_CLEAN_SOURCE_SUFFIX = '(needs-clean-source)';
+/** --keep-tone promises that no product pixel moves. Where whitening the backdrop may have reached one, a person looks. */
+export const KEEP_TONE_UNSURE_REASON = 'Pale or gray parts of the product may have been lightened with the backdrop';
+/** --keep-tone: the person asked for no change to light or color, so no tone target exists and nothing is missing. */
+export const KEEP_TONE_REASON = 'Light and color kept as asked';
+export const keepToneTarget = (target: SetTarget): SetTarget => ({
+  ...target, exposure: null, whiteBalance: null, frameExposure: null, exposureReason: KEEP_TONE_REASON,
+});
 export const EVIDENCE_ONLY_TONE_REASONS: ReadonlySet<string> = new Set([
   CLIPPED_BACKDROP,
   WB_KEPT_NO_REFERENCE,
   TONE_KEPT_NO_PEERS,
   TONE_KEPT_FOLDER_UNVERIFIED,
+  KEEP_TONE_REASON,
 ]);
 
 export interface ConsistencyPolicy { width: number; height: number; margin: number }
@@ -82,6 +94,8 @@ export interface CutoutCandidate {
   usable: boolean;
   boundsUsable?: boolean;
   sweep?: PlainSweepAnalysis | null;
+  /** The frame was planned again without a backdrop patch once taken for product. */
+  reframed?: true;
 }
 
 const linear = Float64Array.from({ length: 256 }, (_, i) => srgbToLinearChannel(i / 255));
@@ -466,7 +480,7 @@ export function cutout(source: DecodedSource): CutoutCandidate {
   const usable = Boolean(separated && !separated.evidence.framePreserved && !touchesFrame && separated.evidence.retainedComponents === 1
     && separated.evidence.shadowPixels === 0 && separated.evidence.edgeConfidence >= 0.95 && separated.evidence.boundarySharpFraction >= 0.9
     && !separated.evidence.reasons.some(reason => ['thin-parts', 'shadow-or-reflective-subject', 'edge-colour-not-a-background-mixture', 'low-contrast-subject-boundary'].includes(reason)));
-  if (separated && usable) {
+  if (separated && usable && (separated.evidence.removedPixels < DETACHED_PART_PIXELS || erasedDetachedPixels(source, separated.alpha, productBackground(source).rgb) < DETACHED_PART_PIXELS)) {
     let alpha = separated.alpha;
     const raster = { width: source.width, height: source.height, data: source.rgba };
     alpha = preserveAttachedCutoutParts(raster, alpha);
@@ -615,16 +629,24 @@ export function findings(m: Measurement, target: SetTarget, policy: ConsistencyP
 }
 
 function planConsistencyFrame(source: DecodedSource, policy: ConsistencyPolicy, matte: CutoutCandidate,
-  measurement: Measurement, spec?: PresentationSpec, productAlpha = matte.alpha) {
+  measurement: Measurement, spec?: PresentationSpec, productAlpha = matte.alpha, markFramed = false) {
   const full = matte.usable && measurement.subject !== null;
   const sweep = !full && measurement.subject !== null && (matte.boundsUsable ?? true) ? matte.sweep ?? null : null;
   const plainField = sweep !== null;
-  const box = measurement.subject?.box ?? { x: 0, y: 0, width: source.width, height: source.height };
+  let box = measurement.subject?.box ?? { x: 0, y: 0, width: source.width, height: source.height };
 
   let transform = planLayout(box, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: measurement.subject ? 1 - 2 * policy.margin : 1 }, exportCanvas: { width: policy.width, height: policy.height } });
   let cropped = full;
   if (plainField) {
     cropped = !sweep.touchesBorder;
+    // Bounds ignore specks, and small lettering counts as specks: a line of text must not fall off the canvas.
+    // A frame planned around a vendor mark is refused for review instead (MARK_FRAME_REASON).
+    const lettering = cropped && !markFramed ? detachedPartsBeyond(source, sweep, transform) : null;
+    if (lettering) {
+      const x = Math.min(box.x, lettering.x), y = Math.min(box.y, lettering.y);
+      box = { x, y, width: Math.max(box.x + box.width, lettering.x + lettering.width) - x, height: Math.max(box.y + box.height, lettering.y + lettering.height) - y };
+      transform = planLayout(box, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: 1 - 2 * policy.margin }, exportCanvas: { width: policy.width, height: policy.height } });
+    }
     if (!cropped) {
       transform = planLayout({ x: 0, y: 0, width: source.width, height: source.height }, source, { fill: { min: null, targetMin: 0, targetMax: 1, layoutTarget: 1 }, exportCanvas: { width: policy.width, height: policy.height } });
     }
@@ -651,15 +673,28 @@ function planConsistencyFrame(source: DecodedSource, policy: ConsistencyPolicy, 
   return { full, sweep, plainField, box, transform, cropped, baseline };
 }
 
-export function correct(source: DecodedSource, target: SetTarget, policy: ConsistencyPolicy, matte: CutoutCandidate = cutout(source), measurement = measure(source, matte), backdropTarget?: ToneTarget | null, spec?: PresentationSpec, marks: readonly ConsistencyMark[] = []) {
+/** The sweep around the product alone, when that moves the frame by a hundredth of the photo or more. */
+function reframeMendedSubject(source: DecodedSource, sweep: PlainSweepAnalysis, mendedSubject: Uint8Array): PlainSweepAnalysis | null {
+  const { width, height } = source;
+  const closedSubject = preserveProductInteriors(cleanProductComponents(mendedSubject, width, height).mask, width, height).mask;
+  const sanity = maskSanity(closedSubject, { width, height }), was = sweep.subjectBox;
+  const box = sanity.sane ? alphaBoundingBox(closedSubject, { width, height }, 128) : null;
+  if (!box) return null;
+  const moved = Math.max(Math.abs(box.x - was.x), Math.abs(box.y - was.y), Math.abs(box.x + box.width - was.x - was.width), Math.abs(box.y + box.height - was.y - was.height));
+  if (moved < Math.min(width, height) * 0.01) return null;
+  return { ...sweep, rawSubject: mendedSubject, closedSubject, subjectBox: box, touchesBorder: sanity.borderContact > 0 || clippedBox(box, source) };
+}
+
+export function correct(source: DecodedSource, target: SetTarget, policy: ConsistencyPolicy, matte: CutoutCandidate = cutout(source), measurement = measure(source, matte), backdropTarget?: ToneTarget | null, spec?: PresentationSpec, marks: readonly ConsistencyMark[] = [], keepTone = false) {
   validatePolicy(policy, !!spec);
+  if (keepTone) { target = keepToneTarget(target); backdropTarget = null; }
   const originalMeasurement = measurement;
   const prepared = marks.length ? prepareConsistencyMarks(source, matte.alpha, marks, matte.sweep?.closedSubject, matte.usable, matte.sweep?.rawSubject) : null;
   if (prepared?.admitted) {
     const product = matte.usable || matte.boundsUsable ? alphaBoundingBox(prepared.productAlpha, source, 128) : null;
     measurement = { ...measurement, subject: product ? { ...measurement.subject, ...subjectGeometry(product, source) } : null };
   }
-  let framing = planConsistencyFrame(source, policy, matte, measurement, spec, prepared?.admitted ? prepared.productAlpha : matte.alpha);
+  let framing = planConsistencyFrame(source, policy, matte, measurement, spec, prepared?.admitted ? prepared.productAlpha : matte.alpha, prepared?.admitted);
   if (prepared?.admitted) {
     const originalFrame = planConsistencyFrame(source, policy, matte, originalMeasurement, spec);
     const check = checkConsistencyFrame(source, matte, prepared, originalFrame.transform, framing.transform, originalMeasurement.background.rgb);
@@ -698,20 +733,25 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
   const backdropTone = backdrop && backdropTarget ? planBackdropToneCorrection(backdrop, backdropTarget) : undefined;
   const backdropScale = 2 ** (backdropTone?.exposureEv ?? 0);
   let clippedChannels = 0;
+  let mended: BackdropMend | null = null;
 
   if (sweep) {
     const { width, height, rgba } = source;
-    const { gw, grid, x0T, x1T, fxT, y0T, y1T, fyT, cleanSweep, sweepShadow, dist3, noiseSigma, sweepThreshold, touchesBorder } = sweep;
+    const { noiseSigma, sweepThreshold, touchesBorder } = sweep;
     const deadband = Math.max(2.5, Math.min(5, noiseSigma * 1.5));
     const padL = !touchesBorder && transform.translateX > 0.5;
     const padR = !touchesBorder && width * transform.scale + transform.translateX < policy.width - 0.5;
     const padT = !touchesBorder && transform.translateY > 0.5;
     const padB = !touchesBorder && height * transform.scale + transform.translateY < policy.height - 0.5;
     const edgeFade = Math.max(4, Math.round(Math.min(width, height) * 0.02));
-
+    const kept = keepTone ? productPixels(source, sweep) : null;
+    let clipped = 0;
+    const paint = ({ gw, grid, x0T, x1T, fxT, y0T, y1T, fyT, cleanSweep, sweepShadow, dist3 }: PlainSweepAnalysis, foreground: Uint8Array, skipWhite = false) => {
+    clipped = 0;
     for (let y = 0; y < height; y++) {
       const y0 = y0T[y]!, y1 = y1T[y]!, fy = fyT[y]!;
       for (let x = 0; x < width; x++) {
+        if (skipWhite && (foreground[(y * width + x) * 4]! & foreground[(y * width + x) * 4 + 1]! & foreground[(y * width + x) * 4 + 2]!) === 255) continue;
         const i = y * width + x, p = i * 4;
         if (!alpha[i]) continue;
         const x0 = x0T[x]!, x1 = x1T[x]!, fx = fxT[x]!;
@@ -749,6 +789,10 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
           const shadowHold = smoothstep(0.35, 0.8, rMax) * (1 - smoothstep(0.07, 0.16, relChroma));
           wSubj *= 1 - shadowHold;
         }
+        // Dividing by the backdrop field lightens whatever is taken for shadow. With --keep-tone nothing inside the
+        // product may be lightened, so only the 3.5 px edge band still blends.
+        const keepPixel = kept?.[i] === 1;
+        if (keepPixel) wSubj = Math.max(wSubj, edgeWeight);
         if (brightAboveSweep > 0) {
           wSubj = Math.max(wSubj, smoothstep(0.005, 0.04, brightAboveSweep));
         }
@@ -766,10 +810,23 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
           const norm = Math.min(1, lPix[c]! / bLin[c]!);
           const subj = lPix[c]! * gains[c]! * effExp;
           let val = norm * (1 - wSubj) + subj * wSubj;
-          if (borderWhite > 0 && sweepShadow[i]) val = val * (1 - borderWhite) + borderWhite;
-          if (val > 1) clippedChannels++;
+          if (borderWhite > 0 && sweepShadow[i] && !keepPixel) val = val * (1 - borderWhite) + borderWhite;
+          if (val > 1) clipped++;
           foreground[p + c] = Math.round(linearToSrgbChannel(Math.min(1, Math.max(0, val))) * 255);
         }
+      }
+    }
+    };
+    paint(sweep, foreground);
+    clippedChannels += clipped;
+    const mend = mendBackdropPatches(source, sweep, foreground, paint);
+    if (mend) {
+      mended = mend;
+      // A patch once taken for the product had pushed the frame off centre.
+      const reframed = marks.length || !mend.rawSubject ? null : reframeMendedSubject(source, sweep, mend.rawSubject);
+      if (reframed) {
+        return correct(source, target, policy, { ...matte, sweep: reframed, reframed: true },
+          { ...measurement, subject: { ...measurement.subject, ...subjectGeometry(reframed.subjectBox, source) } }, backdropTarget, spec, marks, keepTone);
       }
     }
   } else {
@@ -823,19 +880,20 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
           ? { confidence: 'high', applied: true, reason: 'Centred subject at target margin on normalized white field' }
           : { confidence: 'low', applied: false, reason: 'Full frame retained on normalized white background: subject touches source border' })
         : { confidence: measurement.subject ? 'medium' : 'unavailable', applied: cropped, reason: cropped ? 'Subject bounds support a crop; original edges and background retained' : 'Full frame fitted without cropping; subject bounds or safe crop unavailable' },
-    whiteBalance: { confidence: balance ? 'medium' : 'unavailable', applied: balance, reason: balance ? 'Pale neutral reference matched to product-set median in linear light' : measurement.clippedBackdrop && target.scope === 'product-groups' ? CLIPPED_BACKDROP : WB_KEPT_NO_REFERENCE },
+    whiteBalance: { confidence: balance ? 'medium' : 'unavailable', applied: balance, reason: keepTone ? KEEP_TONE_REASON : balance ? 'Pale neutral reference matched to product-set median in linear light' : measurement.clippedBackdrop && target.scope === 'product-groups' ? CLIPPED_BACKDROP : WB_KEPT_NO_REFERENCE },
     exposure: { confidence: exposureAvailable ? frame ? 'low' : backgroundApplied ? 'medium' : 'low' : 'unavailable', applied: exposureAvailable,
       reason: exposureAvailable
         ? (frame ? 'Full-frame luminance matched only to other full frames; bounded to 0.25 EV with neutral highlights protected' : 'Subject luminance matched to product-set median; bounded to 0.5 EV' + (protectBackground ? '; pixels near the measured neutral backdrop protected' : ''))
-        : (frame ? TONE_KEPT_NO_PEERS : target.exposureReason ?? TONE_KEPT_NO_PEERS) },
+        : keepTone ? KEEP_TONE_REASON : (frame ? TONE_KEPT_NO_PEERS : target.exposureReason ?? TONE_KEPT_NO_PEERS) },
     size: enlargement > CONSISTENCY_ENLARGEMENT_MAX
       ? { confidence: 'high', applied: false, reason: `Source too small: ${enlargement.toFixed(2)}x enlargement exceeds ${CONSISTENCY_ENLARGEMENT_MAX.toFixed(2)}x ${CONSISTENCY_CLEAN_SOURCE_SUFFIX}` }
       : { confidence: 'high', applied: true, reason: backgroundApplied ? 'Exact target dimensions on white background' : 'Exact target dimensions; aspect preserved with measured plain-background padding, otherwise white padding' },
   };
-  const withheld = Object.values(grades).filter(grade => !grade.applied).map(grade => grade.reason);
+  const withheld = Object.values(grades).filter(grade => !grade.applied && grade.reason !== KEEP_TONE_REASON).map(grade => grade.reason);
   for (const item of prepared?.evidence ?? []) if (item.reason && !withheld.includes(item.reason)) withheld.push(item.reason);
   if (spec && !full) withheld.push('Hero backdrop and shadow withheld: product cutout requires review');
   if (baseline && baseline.status !== 'aligned') withheld.push('Hero baseline ' + baseline.status);
+  if (keepTone && sweep && (mended || matte.reframed || mayHaveMovedProduct(source, foreground, sweep))) withheld.push(KEEP_TONE_UNSURE_REASON);
   if (Math.abs(requestedEv) > limit) withheld.push('Exposure match limited to ' + limit + ' EV');
   const empty = !alpha.some(value => value > 0);
   const status = empty ? 'skipped' : backgroundApplied && withheld.length === 0 ? 'corrected-fully' : 'corrected-partly';
@@ -850,7 +908,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
   }, false) : null;
   const image = renderedHero ? { rgba: renderedHero.rgba, alpha: renderedHero.alpha, size: transform.canvas }
     : empty ? null : resampleComposite({ foreground: { ...source, data: foreground }, alpha: Float32Array.from(alpha, v => v / 255), transform });
-  const analysisSource = sweep ? sweep.analysisAlpha : placeMarks && prepared ? prepared.productAlpha : null;
+  const analysisSource = sweep ? mended?.analysisAlpha ?? sweep.analysisAlpha : placeMarks && prepared ? prepared.productAlpha : null;
   const analysisAlpha = empty || !analysisSource ? null
     : Uint8Array.from(resampleComposite({ foreground: { ...source, data: foreground }, alpha: Float32Array.from(placeMarks ? excludeMarkBoxes(analysisSource, source, marks.map(mark => mark.box)) : analysisSource, v => v / 255), transform }).alpha, v => Math.round(v * 255));
   const padding = !backgroundApplied && measurement.background.uniformFraction >= 0.85
@@ -879,6 +937,7 @@ export function correct(source: DecodedSource, target: SetTarget, policy: Consis
       exposureHighlightProtection: backgroundApplied ? null : { fromLinear: 0.75, toLinear: 1, criterion: 'minimum-channel', interpolation: 'smoothstep' },
       exposureBackgroundProtection: protectBackground ? { unchangedDistance: 12, fullCorrectionDistance: 48, interpolation: 'smoothstep' } : null,
       clippedChannels,
+      ...(mended ? { mendedBackdrop: { patches: mended.patches, pixels: mended.pixels } } : {}),
       transform,
       enlargement,
       sourceBox: box,

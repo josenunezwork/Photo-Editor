@@ -4,7 +4,7 @@
 // failing cells carry a halo inset and a drift inset beside the thumbnail.
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 
-export type SheetVerdict = 'fail' | 'warn' | 'pass' | 'error';
+export type SheetVerdict = 'fail' | 'warn' | 'pass' | 'error' | 'held';
 
 export interface SheetRaster { readonly width: number; readonly height: number; readonly rgba: Uint8Array }
 
@@ -26,8 +26,8 @@ const LABEL = 44;
 const GAP = 8;
 const INSET = 96;
 
-const VERDICT_RANK: Record<SheetVerdict, number> = { error: 0, fail: 1, warn: 2, pass: 3 };
-const VERDICT_COLOR: Record<SheetVerdict, readonly [number, number, number]> = { error: [120, 0, 160], fail: [210, 30, 30], warn: [225, 150, 0], pass: [30, 150, 60] };
+const VERDICT_RANK: Record<SheetVerdict, number> = { error: 0, held: 1, fail: 2, warn: 3, pass: 4 };
+const VERDICT_COLOR: Record<SheetVerdict, readonly [number, number, number]> = { error: [120, 0, 160], held: [150, 20, 90], fail: [210, 30, 30], warn: [225, 150, 0], pass: [30, 150, 60] };
 
 /** Failures first (errors lead them), then warnings, then passes; stems break ties. */
 export function orderCells<T extends { readonly verdict: SheetVerdict; readonly stem: string }>(cells: readonly T[]): T[] {

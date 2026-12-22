@@ -1,0 +1,6 @@
+{
+  "lane": "cx-mb-decode-guard",
+  "files": ["scripts/catalogue/localMethod.ts", "scripts/marketplaceBatch/decode.ts", "scripts/marketplaceBatch/iccConvert.ts", "scripts/marketplaceBatch/sourceGuard.ts"],
+  "kind": "identity-change",
+  "reason": "A saved Look run from the command line gives different pixels for a PNG that names only wide-gamut primaries (cHRM) and a JPEG that says Adobe RGB only in EXIF: both are now converted to sRGB instead of being read as sRGB. It holds photos it used to take: HDR or wide cICP that cannot be converted, a greyscale profile on a colour photo, two conflicting JPEG profiles, a PNG with missing rows, and PNG or JPEG files built to exhaust memory or time. Supplied mattes go through the same PNG guard. Every other photo decodes to the same bytes (120 real shop photos compared)."
+}

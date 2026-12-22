@@ -168,6 +168,7 @@ export const LOCAL_METHOD_IMPLEMENTATION_FILES = [
   'scripts/gate/pythonRuntime.mjs',
   'scripts/marketplaceBatch/decode.ts',
   'scripts/marketplaceBatch/iccConvert.ts',
+  'scripts/marketplaceBatch/sourceGuard.ts',
   'scripts/marketplaceBatch/liteRtNode.ts',
   'scripts/marketplaceBatch/localObjectModel.ts',
   // Camera RAW (DNG) decode on the catalogue CLI (rawSource.decodeRawSource); the wasm sha256 is pinned in rawImageDecode.ts.
