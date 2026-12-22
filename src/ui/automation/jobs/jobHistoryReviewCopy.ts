@@ -1,6 +1,6 @@
 export const JOB_HISTORY_REVIEW_COPY = Object.freeze({
-  inspect: 'Inspect Batch History',
-  loading: 'Loading batch history review…',
-  loadFailed: 'Batch history review could not load. Activity controls remain available. Try Inspect Batch History again when the optional review is available.',
+  inspect: 'Inspect Run History',
+  loading: 'Loading run history…',
+  loadFailed: 'Run history could not load. Activity controls remain available. Try Inspect Run History again when the optional review is available.',
   returnToJobs: 'Return to Activity',
 });

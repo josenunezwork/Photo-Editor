@@ -832,9 +832,9 @@ original target where possible. If it no longer matches, the review announces th
 or empty result. A failed refresh keeps the previous capture. Closing the review or opening another
 job clears the investigation. If the optional tools cannot load, basic review remains available.
 
-### Inspecting batch history
+### Inspecting run history
 
-For a project batch, choose **Inspect Batch History** to read its retained attempts and current
+For a project batch, choose **Inspect Run History** to read its retained attempts and current
 execution phases. An interrupted attempt can mean a requested pause. Current phases describe the
 captured job state; they do not reconstruct the phases of earlier attempts.
 
@@ -843,7 +843,7 @@ or omitted, and their capture is separate from the job read. They are not assign
 no such identity was stored. **Refresh** rereads the job and only reloads events if you already
 requested them; a failed part keeps its prior capture with failure feedback.
 
-Inspection performs no Resume, retry, cancellation or export. **Return to Activity** returns to the
+Inspection performs no Resume, retry, cancellation or export. **Close** returns to the
 existing controls. The record does not certify that Resume is safe or that downloads reached disk.
 
 ### Health badges
