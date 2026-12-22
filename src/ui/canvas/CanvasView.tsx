@@ -29,7 +29,7 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { ADJUSTMENT_BEFORE_COPY } from './adjustmentBeforeCopy';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
 import { useAdjustmentBeforePeek, type AdjustmentBeforePeek } from './useAdjustmentBeforePeek';
-import { usesAdjustmentDragPreview } from './adjustmentDragPreview';
+import { usesAdjustmentDragPreview, usesGeometryDragPreview } from './adjustmentDragPreview';
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { samSelectionEntryCopy } from '@/lib/selection/samSelectionEntryCopy';
 import { useSelectionRefinementWorkflow } from './hooks/useSelectionRefinementWorkflow';
@@ -4138,6 +4138,13 @@ export function CanvasView() {
                 compositor.renderBackdropPreview(renderDocument, latest.viewport, latest.canvasSize, backdropPreviewRef.current.spec);
               } else if (usesAdjustmentDragPreview(latest.effectDraft, latest.document, renderDocument)) {
                 // A slider drag already owns the isolated display-pixel renderer; native textures stay full size for release and Undo.
+                resetInteractiveEffectPreview();
+                compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
+              } else if (dragPreview?.preview === renderDocument
+                && isCompositeChannelView(latest.channelView)
+                && useMaskViewStore.getState().mode === null
+                && usesGeometryDragPreview(dragPreview)
+                && compositor.shouldUseViewportPreview(renderDocument, latest.viewport, latest.canvasSize)) {
                 resetInteractiveEffectPreview();
                 compositor.renderDraftPreview(renderDocument, latest.viewport, latest.canvasSize);
               } else {
