@@ -107,7 +107,7 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
     expect([...panel.querySelectorAll<HTMLElement>('[data-catalogue-band-detail]')].map(row => row.dataset.catalogueBandDetail))
       .toEqual(['this-run', 'not-looked-after', 'full-review']);
     expect(within(panel).getAllByRole('heading', { level: 3 }).map(heading => heading.textContent)).toEqual([COPY.runSection, COPY.notLookedAfterSection]);
-    expect(within(panel).getByText('14 photos · 8 ready · 3 need you · 3 left alone')).toBeTruthy();
+    expect(within(panel).getByText('14 photos · 8 ready · 3 need you · 3 left as they were')).toBeTruthy();
     // No stored rows: nothing is said about where the results were made.
     expect(panel.textContent).not.toContain('Nothing was sent');
     await userEvent.tab();
@@ -139,7 +139,7 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
 
   it('says how many are left alone on the line beside an export', () => {
     render(<CatalogueBand model={catalogueStage({ ...base, withLook: 11, leftAlone: 3 })} details={{}} handlers={handlers()} />);
-    expect(screen.getByRole('region', { name: `${COPY.region}: ${COPY.settled(11)} · 3 left alone` })).toBeTruthy();
+    expect(screen.getByRole('region', { name: `${COPY.region}: ${COPY.settled(11)} · 3 left as they were` })).toBeTruthy();
     expect(screen.getByRole('button', { name: COPY.exportPhotos })).toBeTruthy();
   });
 
@@ -365,4 +365,11 @@ describe('CatalogueBand: Details keeps its seat', () => {
     expect(document.querySelector('[data-catalogue-band-quick-export]')).not.toBeNull();
     expect(last()?.dataset.catalogueBandDetails).toBe('true');
   });
+});
+
+it('words its untouched photos as "left as they were"', () => {
+  expect(COPY.exportProblem).toBe('The last export needs a look');
+  expect(COPY.leftAlone(3)).toBe('3 left as they were');
+  expect(COPY.leftAloneExported(3, true)).toBe('3 left as they were, exported as originals');
+  expect(COPY.leftAloneExported(1, false)).toBe('1 left as they were, exported without the look');
 });

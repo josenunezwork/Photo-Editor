@@ -1,5 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, type RefObject } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { askSparkPath } from '@/ui/primitives/askSpark';
 import { AskSelectedCheck } from '@/ui/primitives/askStatusGlyphs';
 import { useGlidingMark, GLIDE_TARGET_ATTRIBUTE } from '@/ui/primitives/useGlidingMark';
 import { MOTION_EASE, MOTION_LOOP_DUR, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
@@ -87,6 +88,9 @@ const THUMB_LIFT = 'transition-transform duration-150 hover:-translate-y-px moti
 
 function thumbBorder(selected: boolean): string { return selected ? 'border-ask' : 'border-border'; }
 
+/** Ask's own spark, the one drawing every Ask mark uses, centred in the slot's 44 x 36 box. */
+const DRAFTING_SPARK = askSparkPath(22, 18, 7);
+
 /** The waiting slot: a panel-raised frame, a diagonal sheen sweeping every half loop beat, and a small Ask spark at the centre. */
 function DraftingSlot() {
   const reduced = usePrefersReducedMotion();
@@ -105,7 +109,7 @@ function DraftingSlot() {
       {reduced ? null : <rect x="-14" y="-6" width="14" height="48" fill={`url(#${sheen})`}>
         <animateTransform attributeName="transform" type="translate" from="0 0" to="58 0" dur={MOTION_LOOP_DUR.half} repeatCount="indefinite" calcMode="spline" keyTimes="0;1" keySplines="0.2 0 0.2 1" />
       </rect>}
-      <path d="M22 11 L23.8 16.2 L29 18 L23.8 19.8 L22 25 L20.2 19.8 L15 18 L20.2 16.2 Z" fill="var(--ask)" />
+      <path d={DRAFTING_SPARK} fill="var(--ask)" />
     </svg>
   </span>;
 }
@@ -194,7 +198,7 @@ export function GeneralImageTriesStrip({ candidates, states, drafting, selectedI
   const shownState = shown ? states.get(shown.id) : undefined;
   return <section data-general-image-tries="true" aria-label={copy.tries} className="grid gap-1">
     <p aria-hidden="true" className="text-[11px] leading-4 text-secondary">{copy.tries}</p>
-    <div role="group" aria-label={copy.tries} className="flex items-end gap-1.5 overflow-x-auto pb-0.5">
+    <div className="flex items-end gap-1.5 overflow-x-auto pb-0.5">
       {candidates.map((candidate, index) => {
         const tryState = states.get(candidate.id) ?? { state: 'checking', reason: null } as const;
         const word = copy.state[tryState.state];

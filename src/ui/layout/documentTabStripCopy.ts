@@ -10,7 +10,7 @@ export const DOCUMENT_TAB_STRIP_COPY = {
   nameMax: 24,
   projects: 'Projects',
   backToProjects: 'Back to Projects',
-  backToProject: (projectName: string) => `Back to ${projectName}`,
+  backToProject: (projectName: string) => `Back to “${projectName}”`,
   loadingStatus: 'Document tabs are loading',
   overflowHint: 'More open documents are available in this row.',
   previous: 'Show previous document tabs',

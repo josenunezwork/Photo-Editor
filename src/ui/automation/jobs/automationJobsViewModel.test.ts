@@ -255,7 +255,7 @@ describe('automation jobs view model', () => {
   });
 
   it('uses stable human status labels and prioritises active work', () => {
-    expect(automationJobStatusLabel('cancelled')).toBe('Cancelled');
+    expect(automationJobStatusLabel('cancelled')).toBe('Stopped');
     expect(
       sortAutomationJobs([
         job('succeeded'),
@@ -698,7 +698,7 @@ describe('automation jobs view model', () => {
       exported: 6,
     });
     expect(canResumeAutomationJob(source)).toBe(true);
-    expect(automationJobResumeMessage(source)).toContain('remaining targets');
+    expect(automationJobResumeMessage(source)).toContain('the photos that are left');
     expect(automationJobActiveElapsedMs(source, 999_000)).toBe(120_000);
     expect(
       automationJobThroughput(
@@ -748,6 +748,11 @@ describe('automation jobs view model', () => {
       ['saved', []],
       ['history', []],
     ]);
+  });
+
+  it('names the sections the way Ask and the Hub do', () => {
+    expect(automationJobSections([]).map((section) => section.label))
+      .toEqual(['Needs You', 'Running', 'Queued', 'Paused', 'History']);
   });
 
   it('moves a reviewed attention record to History without changing its original status', () => {

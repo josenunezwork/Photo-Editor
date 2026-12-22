@@ -138,7 +138,7 @@ describe('CatalogueBand: throttled live announcements', () => {
       '75 of 300 photos · 75 ready',
       '150 of 300 photos · 150 ready',
       '225 of 300 photos · 225 ready',
-      `300 ready · ${COPY.nothingChangedYet}`,
+      `300 drafts ready · ${COPY.nothingChangedYet}`,
     ]);
     expect(announcedUpdates).toHaveLength(5);
   });

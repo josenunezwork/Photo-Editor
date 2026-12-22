@@ -11,6 +11,7 @@ import {
   useRef,
   useState,
   type ComponentProps,
+  type ReactNode,
 } from 'react';
 
 import * as Dialog from '@radix-ui/react-dialog';
@@ -663,17 +664,19 @@ export function automationJobCancelCopy(
     case 'queued':
       return {
         title: hasQueuedBatchCheckpoint
-          ? 'Cancel Remaining Batch?'
+          ? 'Stop the Remaining Photos?'
           : `Cancel Queued ${subject}?`,
         body: hasQueuedBatchCheckpoint
-          ? `The remaining targets will not start. ${browserDownloadCaveat}`
+          ? `The photos that are left will not start. ${browserDownloadCaveat}`
           : isProjectBatch
             ? `This queued batch will not start. No target work or browser download requests have begun. ${browserDownloadCaveat}`
             : `This queued run will not start. No work or browser download requests have begun. ${browserDownloadCaveat}`,
         cancelLabel: hasQueuedBatchCheckpoint
-          ? 'Keep Remaining Batch'
+          ? 'Keep Running'
           : 'Keep Queued',
-        confirmLabel: `Cancel ${subject}`,
+        confirmLabel: hasQueuedBatchCheckpoint
+          ? 'Stop Remaining Photos'
+          : `Cancel ${subject}`,
       };
     case 'running':
       return {
@@ -688,7 +691,7 @@ export function automationJobCancelCopy(
       return {
         title: `Cancel Paused ${subject}?`,
         body: isProjectBatch
-          ? `The remaining targets will not start. This saved batch will be terminally cancelled. ${browserDownloadCaveat}`
+          ? `The photos that are left will not start. This saved batch will be terminally cancelled. ${browserDownloadCaveat}`
           : `This saved run will be terminally cancelled. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Paused',
         confirmLabel: `Cancel ${subject}`,
@@ -1064,7 +1067,7 @@ function JobRow({
   const batchStats = statCounts ? [
     { label: 'Done', value: String(statCounts.processed) },
     { label: 'Skipped', value: String(statCounts.skipped) },
-    ...(statCounts.needsCheck > 0 ? [{ label: 'Need a check', value: String(statCounts.needsCheck) }] : []),
+    ...(statCounts.needsCheck > 0 ? [{ label: 'Need you', value: String(statCounts.needsCheck) }] : []),
     ...(isLook ? [] : [{ label: 'Exported', value: String(statCounts.exported) }]),
   ] : null;
   // Notices are rows with a glyph by meaning, not tinted paragraphs; every sentence stays whole.
@@ -1192,6 +1195,26 @@ function JobRow({
     copyModelActivity,
   };
   const compactSummary = activityLookRunSummary(job.status, statCounts);
+  // The compact row's More: after the actions on a running Look, before them otherwise.
+  const moreDetails = (
+    <CompactJobRowMore moreDetailsProps={moreDetailsProps}>
+      {/* A running Look keeps Stop out of the row's line; it is the first thing More holds, with the same confirm. */}
+      {isRunningLook && interactiveRun.showGenericRunnerControls && cancelCopy ? (
+        <button
+          className="focus-ring mb-2 inline-flex min-h-7 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-11"
+          disabled={
+            rowPending !== null || copyPending !== null ||
+            job.control.kind === 'cancel'
+          }
+          onClick={() => onRequestCancel(job.id, displayName, cancelCopy)}
+          type="button"
+        >
+          <Square className="h-3.5 w-3.5" />
+          {job.control.kind === 'cancel' ? 'Stopping…' : 'Stop'}
+        </button>
+      ) : null}
+    </CompactJobRowMore>
+  );
 
   return !compactLook ? (
     <article
@@ -1340,8 +1363,8 @@ function JobRow({
           >
             <Square className="h-3.5 w-3.5" />
             {job.status === 'running' && job.control.kind === 'cancel'
-              ? 'Cancel Requested'
-              : 'Cancel'}
+              ? 'Stopping…'
+              : 'Stop'}
           </button>
         ) : null}
       </div>
@@ -1356,8 +1379,8 @@ function JobRow({
           {job.control.kind === 'cancel'
             ? // The stored control remains independent of the historical request outcome.
               (automationJobLateCancelNotice(job) ??
-              'Cancel request pending at the next safe checkpoint.')
-            : 'Pausing after the current target reaches a safe checkpoint.'}
+              'Stopping after this photo.')
+            : 'Pausing after this photo.'}
         </p>
       ) : null}
       {controlOutcome ? <AutomationJobControlOutcome outcome={controlOutcome} /> : null}
@@ -1398,19 +1421,7 @@ function JobRow({
         <p className="min-w-0 flex-1 truncate text-[12px] leading-4 text-secondary tabular-nums">
           {isRunningLook ? progressLabel : compactSummary}
         </p>
-        <details
-          className="group/more flex-none text-[11px] text-secondary open:order-last open:mt-1 open:basis-full open:border-t open:border-hairline open:pt-2"
-          data-automation-job-more
-        >
-          <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded px-1.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
-            <ChevronRight
-              aria-hidden="true"
-              className="h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-pro group-open/more:rotate-90"
-            />
-            {ACTIVITY_COPY.more}
-          </summary>
-          <JobRowMoreDetails {...moreDetailsProps} />
-        </details>
+        {isRunningLook ? null : moreDetails}
         <div className="flex shrink-0 items-center gap-1.5" aria-label="Activity actions" role="group">
           {project?.available && onOpenProject ? (
             <button
@@ -1422,36 +1433,25 @@ function JobRow({
               onClick={() => onOpenProject(project.id, job.id)}
               type="button"
             >
-              {isRunningLook ? JOB_OUTCOME_COPY.reviewMethodResults : ACTIVITY_COPY.review}
+              {JOB_OUTCOME_COPY.reviewMethodResults}
             </button>
           ) : null}
           {isRunningLook && interactiveRun.showGenericRunnerControls ? (
             <button
               aria-busy={controlPending === 'pause'}
+              aria-label={job.control.kind === 'pause' ? ACTIVITY_COPY.pausingLook : ACTIVITY_COPY.pauseLook}
               className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
               disabled={pending !== null || job.control.kind !== 'none'}
               onClick={() => runJobControl({ kind: 'pause', requested: 'pause' })}
+              title={ACTIVITY_COPY.pauseLook}
               type="button"
             >
-              <Pause className="h-3.5 w-3.5" />
-              {job.control.kind === 'pause' ? ACTIVITY_COPY.pausingLook : ACTIVITY_COPY.pauseLook}
-            </button>
-          ) : null}
-          {isRunningLook && interactiveRun.showGenericRunnerControls && cancelCopy ? (
-            <button
-              className="focus-ring inline-flex min-h-7 items-center gap-1 rounded border border-danger bg-danger-surface px-3 text-[11px] text-primary hover:bg-danger-surface-strong [@media(pointer:coarse)]:min-h-11"
-              disabled={
-                rowPending !== null || copyPending !== null ||
-                job.control.kind === 'cancel'
-              }
-              onClick={() => onRequestCancel(job.id, displayName, cancelCopy)}
-              type="button"
-            >
-              <Square className="h-3.5 w-3.5" />
-              {job.control.kind === 'cancel' ? 'Cancel Requested' : 'Cancel'}
+              <Pause aria-hidden="true" className="h-3.5 w-3.5" />
+              {job.control.kind === 'pause' ? ACTIVITY_COPY.pausingLook : ACTIVITY_COPY.pause}
             </button>
           ) : null}
         </div>
+        {isRunningLook ? moreDetails : null}
       </div>
       {isRunningLook ? (
         <div
@@ -1475,8 +1475,8 @@ function JobRow({
         <p className="mt-1.5 text-[11px] text-secondary">
           {job.control.kind === 'cancel'
             ? (automationJobLateCancelNotice(job) ??
-              'Cancel request pending at the next safe checkpoint.')
-            : 'Pausing after the current target reaches a safe checkpoint.'}
+              'Stopping after this photo.')
+            : 'Pausing after this photo.'}
         </p>
       ) : null}
       {controlOutcome ? <AutomationJobControlOutcome outcome={controlOutcome} /> : null}
@@ -1534,6 +1534,28 @@ interface JobRowMoreDetailsProps {
   selectedTargetCount: ReturnType<typeof automationJobSelectedTargetCount>;
   modelActivity: ReturnType<typeof automationJobModelActivity>;
   copyModelActivity: () => Promise<void>;
+}
+
+function CompactJobRowMore({ children, moreDetailsProps }: {
+  children: ReactNode;
+  moreDetailsProps: JobRowMoreDetailsProps;
+}) {
+  return (
+    <details
+      className="group/more flex-none text-[11px] text-secondary open:order-last open:mt-1 open:basis-full open:border-t open:border-hairline open:pt-2"
+      data-automation-job-more
+    >
+      <summary className="focus-ring inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded px-1.5 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden="true"
+          className="h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-pro group-open/more:rotate-90"
+        />
+        {ACTIVITY_COPY.more}
+      </summary>
+      {children}
+      <JobRowMoreDetails {...moreDetailsProps} />
+    </details>
+  );
 }
 
 function JobRowMoreDetails({

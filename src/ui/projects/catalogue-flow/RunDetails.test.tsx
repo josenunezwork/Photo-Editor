@@ -34,14 +34,14 @@ describe('RunSummary', () => {
     render(<RunSummary input={input()} />);
     const section = screen.getByRole('region', { name: 'This run' });
     expect(within(section).getByRole('heading', { level: 3, name: 'This run' })).toBeTruthy();
-    expect(within(section).getByText('200 photos · 153 ready · 11 need you · 36 left alone')).toBeTruthy();
+    expect(within(section).getByText('200 photos · 153 ready · 11 need you · 36 left as they were')).toBeTruthy();
     expect(within(section).getByText(MADE_HERE)).toBeTruthy();
     expect(within(section).getByText(FULL_SIZE)).toBeTruthy();
   });
 
   it('counts drafts and measured while the drafts are still being measured', () => {
     render(<RunSummary input={input({ ready: 156, measured: 91, needYou: 8 })} />);
-    expect(screen.getByText('200 photos · 156 drafts · 91 measured at full size · 8 need you · 36 left alone')).toBeTruthy();
+    expect(screen.getByText('200 photos · 156 drafts · 91 measured at full size · 8 need you · 36 left as they were')).toBeTruthy();
   });
 
   it('leaves the made-here sentence out of the page when a row is missing or one was made elsewhere', () => {
@@ -58,7 +58,7 @@ describe('RunSummary', () => {
 
   it('still shows the counts when they disagree, and adds nothing', () => {
     const { container } = render(<RunSummary input={input({ needYou: 12 })} />);
-    expect(container.querySelector('[data-run-details-counts]')?.textContent).toBe('200 photos · 153 ready · 12 need you · 36 left alone');
+    expect(container.querySelector('[data-run-details-counts]')?.textContent).toBe('200 photos · 153 ready · 12 need you · 36 left as they were');
     expect(container.querySelectorAll('p')).toHaveLength(3);
   });
 

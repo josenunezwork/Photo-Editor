@@ -272,7 +272,18 @@ describe('GeneralImageProgress', () => {
     const body = render(<ProgressLine variant="body" view={warned} worker={null} now={() => 1_000} onHold={vi.fn()} />);
     expect(body.container.querySelector('[data-general-image-rail]')).not.toBeNull();
     expect(body.container.querySelector('[data-general-image-deadline-warning]')).toBeNull();
+    // The row above the opened body already says the running sentence, so the rail does not say it again.
+    expect(body.container.querySelector('[data-general-image-rail-latest]')).toBeNull();
+    expect(body.container.querySelector('[data-general-image-rail-quiet]')).toBeNull();
+    // The row's mark is the one mover: the live step's drawing keeps the Ask hue and stands still.
+    const liveGlyph = () => body.container.querySelector<SVGElement>('[data-general-image-rail-status="live"] svg')!;
+    expect(liveGlyph().style.color).toBe('var(--ask)');
+    expect(liveGlyph().querySelector('animate, animateTransform, animateMotion')).toBeNull();
     body.unmount();
+    // The pinned panel's rail is untouched: its live step still moves.
+    const pinned = render(<ProgressLine view={warned} worker={null} now={() => 1_000} onHold={vi.fn()} />);
+    expect(pinned.container.querySelector('[data-general-image-rail-status="live"] svg')!.querySelector('animate, animateTransform, animateMotion')).not.toBeNull();
+    pinned.unmount();
     // Nothing to warn about: the notices draw nothing at all.
     expect(render(<ProgressLine variant="notices" view={view({ deadlineAt: null })} worker={null} now={() => 1_000} />).container.innerHTML).toBe('');
   });

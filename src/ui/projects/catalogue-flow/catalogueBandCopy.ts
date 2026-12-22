@@ -71,7 +71,7 @@ export const CATALOGUE_BAND_COPY = {
   /** The band's one primary once a run's results are on the grid; Keep means what Keep All Ready means. */
   keepReady: (count: number) => `Keep ${count.toString()}`,
   /** The band's line over a finished run's results: what is ready, what the person set aside and how many wait on them. */
-  results: (ready: number, needYou: number, setAside = 0) => `${ready.toString()} ready${rest(needYou, setAside)}`,
+  results: (ready: number, needYou: number, setAside = 0) => `${ready.toString()} ${ready === 1 ? 'draft' : 'drafts'} ready${rest(needYou, setAside)}`,
   /** The results line while ready drafts are still being measured at full size; Keep takes only the measured ones. */
   measuring: (drafts: number, measured: number, needYou: number, setAside = 0) =>
     `${countNoun(drafts, 'draft')} · ${measured.toString()} measured at full size${rest(needYou, setAside)}`,
@@ -83,12 +83,12 @@ export const CATALOGUE_BAND_COPY = {
    * Under an export button while some photos are left out of the look, so none goes out without the band saying so.
    * Details' "This run" counts them in the same words.
    */
-  leftAlone: (count: number) => `${count.toString()} left alone`,
+  leftAlone: (count: number) => `${count.toString()} left as they were`,
   /**
    * The same, when the Export beside it sends them all: the line then adds up to the Export's count. `asOriginals`
    * only while none of them has edits of its own; otherwise they go "without the look".
    */
-  leftAloneExported: (count: number, asOriginals: boolean) => `${count.toString()} left alone, exported ${
+  leftAloneExported: (count: number, asOriginals: boolean) => `${count.toString()} left as they were, exported ${
     asOriginals ? `as ${count === 1 ? 'the original' : 'originals'}` : 'without the look'}`,
   /**
    * What one Export sends when some photos have no kept look: the button's hint and Ask's line say it in these words.
@@ -97,7 +97,7 @@ export const CATALOGUE_BAND_COPY = {
   exportSplit: (kept: number, other: number, asOriginals: boolean) => `${kept.toString()} kept and ${
     asOriginals ? countNoun(other, 'original') : `${other.toString()} without the look`}`,
   /** Muted beside the results line: the results are drafts until Keep. */
-  nothingChangedYet: 'nothing in the project has changed yet',
+  nothingChangedYet: 'nothing kept yet',
   /** Muted beside ready / need-you counts once at least one photo has been kept. */
   keptSoFar: (count: number) => `${count.toString()} kept so far`,
   /** Headline when every photo in the project is settled (kept or left as it was). */
@@ -107,7 +107,7 @@ export const CATALOGUE_BAND_COPY = {
     kept > 0 ? `${kept.toString()} kept` : null,
     leftAsTheyWere > 0 ? `${leftAsTheyWere.toString()} left as they were` : null,
   ].filter(Boolean).join(', '),
-  /** Beside it when the full-size pass could not load on this page: Keep measures each draft itself. */
+  /** The Keep button's tooltip when the full-size pass could not load on this page: Keep measures each draft itself. */
   checkedWhenKept: 'Keep measures each one at full size',
   /** Review stays reachable from Details, no longer from the band itself. */
   fullReview: 'Full Review…',

@@ -228,7 +228,7 @@ it('says only the non-zero counts after a rating, in plain words, with a short r
   expect(screen.getByText('3 changes saved · 1 photo to check')).toBeTruthy();
   expect(screen.queryByText(/\b0 /)).toBeNull();
   expect(screen.getByRole('region', { name: 'Results' })).toBeTruthy();
-  expect(screen.getByRole('button', { name: 'Retry Failed' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Try Failed Again' })).toBeTruthy();
   expect(screen.getByText('Retries only the photos that failed here and are still in this project.')).toBeTruthy();
   expect(screen.getByText(/Not confirmed; check the project before retrying/)).toBeTruthy();
 });
@@ -236,7 +236,7 @@ it('says only the non-zero counts after a rating, in plain words, with a short r
 it('joins only non-zero selection counts in their fixed order, and says "0 changes saved" when all are zero', () => {
   expect(SELECTION_COPY.summary(3, 0, 0, 0, 0, 0)).toBe('3 changes saved');
   expect(SELECTION_COPY.summary(0, 2, 0, 1, 0, 0)).toBe('2 photos unchanged · 1 missing project');
-  expect(SELECTION_COPY.summary(1, 1, 1, 1, 1, 1)).toBe('1 change saved · 1 photo unchanged · 1 photo to check · 1 missing project · 1 photo not processed · 1 download started');
+  expect(SELECTION_COPY.summary(1, 1, 1, 1, 1, 1)).toBe('1 change saved · 1 photo unchanged · 1 photo to check · 1 missing project · 1 photo not processed · 1 photo sent to your browser downloads');
   expect(SELECTION_COPY.summary(0, 0, 0, 0, 0, 0)).toBe('0 changes saved');
   expect(SELECTION_COPY.missing).toBe('Project no longer exists; the rest were skipped');
 });

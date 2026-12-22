@@ -288,10 +288,8 @@ ID without creating another collection.
 **States you may see instead of the grid.** While the library loads the pane draws a skeleton of
 project cards; *"Loading projects…"* is announced to assistive technology rather than printed as a
 line that flashes and vanishes.
-With nothing at all: *"No projects yet — Bring in a folder of photos to review and edit together."*
-and, beneath the buttons, *"Projects are saved in this browser, and the browser can clear them when space runs low. Keep a
-file copy of anything you cannot lose."* When this browser has agreed to keep that storage, the second line instead reads that
-it will not clear them to make space. In the desktop app it reads *"Projects are stored on this Mac."*
+With nothing at all: *"No projects yet — Drop a folder or several photos here, or use Import Folder."*
+with its buttons. The note that the browser may clear saved projects is no longer on this screen; a project's own footer carries it.
 
 If storage cannot be read the pane keeps its title, **Projects could not be loaded**, and names
 what happened. With browser storage switched off: *Library storage is unavailable. Enable
@@ -311,7 +309,7 @@ yet present here appear in a separate **In cloud** group of dimmed cards with
 
 <sub>Three bundled local samples added by dropping them on the project · the import result above the project and the reject's saved result above the grid · saved blue colour checked under Project options → Color Label · one four-star image, one pick, and one reject · the notes and the Standing Project Brief sit below the fold · click for full resolution</sub>
 
-Click a card to open the detail view. **Esc**, or the **All projects** button, returns to
+Click a card to open the detail view. **Esc**, or the **All Projects** button, returns to
 the grid — and returns keyboard focus to the card you came from. The detail view is laid
 out top to bottom as: header, documents, the on-device analytics strip, Cloud backup
 (hosted and signed-in only), **Standing Project Brief**, and Notes. Documents lead, so the photos
@@ -326,7 +324,7 @@ negatively phrased text — stays visible with an error but is not saved or hand
 
 **Settled Decisions** retains local kept or undone records. The brief editor saves valid project context on this device; it does not itself start work or grant sharing authority.
 
-**Title row.** The **All projects** back button, the project **title** as an editable field
+**Title row.** The **All Projects** back button, the project **title** as an editable field
 (type and press Enter or click away to rename; Esc cancels an unsubmitted edit), **Add** (holding
 **Add Photos…** and **Add Folder…** once the project has photos), **Continue This Project** (when a
 saved editing session exists), **Export Photos…** (when the project banner is not already offering
@@ -384,10 +382,10 @@ queue a deterministic recipe or run a recorded automation across the project, op
 ▸ Apply Recipe…** or **Project options ▸ Run Automation…** (both disabled while files are still
 being added).
 
-**An empty project** shows *"Drop photos or a folder here"* with the body *"Add 3 or more and a look is
-suggested for them. Your original files stay where they are."* and buttons to add photos or a folder;
+**An empty project** shows *"Drop photos or a folder here"* with the body *"Add 3 or more photos and GIMPshop
+suggests a look: one background, size and framing for all of them. Your original files stay where they are."* and buttons to add photos or a folder;
 this box is the one place to add (Options has no Add Photos… of its own). With 1 or 2 photos, one line
-above the grid reads *"Add 2 more photos to get a suggested look."* (or *"Add 1 more photo…"*) followed
+above the grid reads *"Add 2 more photos to get a suggested look (one background, size and framing for all)."* (or *"Add 1 more photo…"*) followed
 by a quiet **Add Photos…**.
 
 ## Adding files to a project
@@ -501,7 +499,7 @@ The tile's action row offers:
 Document actions are mutually exclusive: while a snapshot capture, reopen, or export is in
 flight, the other buttons on every tile are disabled. An opening document stays named above the
 tiles even when a filter hides its tile. If opening is refused or cannot finish, the same area
-keeps the outcome with **Retry Open** and **Dismiss**. Retry Open first confirms that the tile, version or
+keeps the outcome with **Try Again** and **Dismiss**. Try Again first confirms that the tile, version or
 file reference is still available; it does not silently substitute a different source.
 
 ### Recovering missing sources

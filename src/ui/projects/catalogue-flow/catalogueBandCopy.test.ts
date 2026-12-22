@@ -3,9 +3,9 @@ import { CATALOGUE_BAND_COPY as COPY, RESULT_GRID_COPY } from './catalogueBandCo
 
 describe('catalogue band copy: one photo needs you, several need you', () => {
   it('says "needs" for one in the results line, the live split and the grid heading', () => {
-    expect(COPY.results(5, 1)).toBe('5 ready · 1 needs you');
-    expect(COPY.results(5, 2)).toBe('5 ready · 2 need you');
-    expect(COPY.results(5, 0)).toBe('5 ready');
+    expect(COPY.results(5, 1)).toBe('5 drafts ready · 1 needs you');
+    expect(COPY.results(5, 2)).toBe('5 drafts ready · 2 need you');
+    expect(COPY.results(5, 0)).toBe('5 drafts ready');
     expect(COPY.runSplit(5, 1)).toBe('5 ready · 1 needs you');
     expect(COPY.runSplit(5, 2)).toBe('5 ready · 2 need you');
     expect(COPY.runSplit(0, 1)).toBe('1 needs you');
@@ -24,9 +24,9 @@ describe('catalogue band copy: drafts still being measured', () => {
 
 describe('catalogue band copy: results the person set aside', () => {
   it('names them before who needs you, and reads as before with none', () => {
-    expect(COPY.results(155, 8, 1)).toBe('155 ready · 1 set aside · 8 need you');
-    expect(COPY.results(155, 0, 2)).toBe('155 ready · 2 set aside');
-    expect(COPY.results(155, 8, 0)).toBe('155 ready · 8 need you');
+    expect(COPY.results(155, 8, 1)).toBe('155 drafts ready · 1 set aside · 8 need you');
+    expect(COPY.results(155, 0, 2)).toBe('155 drafts ready · 2 set aside');
+    expect(COPY.results(155, 8, 0)).toBe('155 drafts ready · 8 need you');
     expect(COPY.measuring(156, 91, 8, 1)).toBe('156 drafts · 91 measured at full size · 1 set aside · 8 need you');
     expect(COPY.measuring(156, 91, 8, 0)).toBe('156 drafts · 91 measured at full size · 8 need you');
   });
@@ -52,8 +52,8 @@ describe('catalogue band copy: a Keep that left drafts made before the look chan
 
 describe('catalogue band copy: photos with no look', () => {
   it('has a form for one photo and for several', () => {
-    expect(COPY.leftAlone(36)).toBe('36 left alone');
-    expect(COPY.leftAlone(1)).toBe('1 left alone');
+    expect(COPY.leftAlone(36)).toBe('36 left as they were');
+    expect(COPY.leftAlone(1)).toBe('1 left as they were');
   });
 });
 

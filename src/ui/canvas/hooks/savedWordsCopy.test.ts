@@ -47,7 +47,7 @@ describe('save and export words', () => {
     expect(projectSaveDownloadedCopy('a.gimpshop')).toBe('Sent a.gimpshop to your browser downloads — check that it arrived; the browser owns the copy.');
     expect(imageExportedCopy('a.jpg')).toBe('Exported a.jpg');
     expect(PROJECT_BATCH_EXPORT_COPY.requestedPhotos(8)).toBe('8 photos sent to Downloads');
-    expect(PROJECT_DOCUMENT_SELECTION_COPY.summary(0, 0, 0, 0, 0, 8)).toBe('8 downloads started');
+    expect(PROJECT_DOCUMENT_SELECTION_COPY.summary(0, 0, 0, 0, 0, 8)).toBe('8 photos sent to your browser downloads');
     expect(projectArchiveRequestCopy('requested')).toBe('Download started; confirm your browser saved it.');
     expect(LAYERED_EXPORT_COPY.requested('a.psd', 'One warning.')).toBe('Download requested for “a.psd”. Check your browser downloads; saving to disk is not confirmed. One warning.');
   });

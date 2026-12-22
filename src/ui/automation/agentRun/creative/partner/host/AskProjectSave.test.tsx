@@ -60,7 +60,7 @@ it('stays hidden on a clean untouched project photo until edits are kept', () =>
   expect(container.querySelector('[data-ask-project-save]')).toBeNull();
 
   act(() => useEditorStore.setState({ dirty: true }));
-  expect(screen.getByText(COPY.keptDirty(project.name))).toBeTruthy();
+  expect(screen.getByText(`Kept on this photo. Save it to “${project.name}” so the project shows it.`)).toBeTruthy();
   const saveButton = screen.getByRole('button', { name: COPY.saveToProject(project.name) });
   // On the last photo Save is the one filled step, on its own row under the sentence (never above Ask's header).
   expect(saveButton.className).toContain('bg-ask-action');

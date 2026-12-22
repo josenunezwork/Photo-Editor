@@ -1,10 +1,11 @@
+import { ChevronRight } from 'lucide-react';
 import { lazy, Suspense, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { GeneralImageTaskView, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { engineEstimateRoute, generalImageUsualMs } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
 import { generalImageLiveStage, generalImageRailStep } from '@/ui/automation/agentRun/generalImage/generalImageStageTiming';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
-import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
+import { leaveGhost, MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 
 import { askEnergyForPanelStage } from './askEnergy';
 import { AskStopControl } from './AskStopControl';
@@ -32,20 +33,13 @@ function useLiveClock(now: () => number, ticking: boolean): number {
 
 type DotStatus = 'done' | 'live' | 'todo';
 
-/** One of the four step dots. The dot that becomes the running step grows into place once; nothing loops. */
+/**
+ * One of the four step dots. The running step is a 14 px pill that widens into place (a paused one is the same pill,
+ * hollow), so it never reads as one more finished dot; nothing loops.
+ */
 function StepDot({ status, paused }: Readonly<{ status: DotStatus; paused: boolean }>) {
-  const dot = useRef<HTMLSpanElement>(null);
-  const before = useRef(status);
-  useLayoutEffect(() => {
-    const was = before.current;
-    before.current = status;
-    const element = dot.current;
-    if (was === status || status !== 'live' || !element || motionStill() || typeof element.animate !== 'function') return undefined;
-    const run = element.animate([{ transform: 'scale(0.5)' }, { transform: 'scale(1)' }], { duration: MOTION_MS.enter, easing: MOTION_EASE.settle });
-    return () => { run.cancel(); };
-  }, [status]);
-  const look = status === 'live' ? (paused ? 'bg-[var(--text-secondary)]' : 'bg-ask') : status === 'done' ? 'bg-[var(--text-secondary)]' : 'border border-control bg-transparent';
-  return <span ref={dot} data-ask-live-dot={status} className={`block h-1.5 w-1.5 rounded-full transition-colors duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none ${look}`} />;
+  const look = status === 'live' ? (paused ? 'w-3.5 border border-[var(--text-secondary)] bg-transparent' : 'w-3.5 bg-ask') : status === 'done' ? 'w-1.5 bg-[var(--text-secondary)]' : 'w-1.5 border border-control bg-transparent';
+  return <span data-ask-live-dot={status} className={`block h-1.5 rounded-full transition-[width,background-color] duration-[var(--mo-enter)] ease-pro motion-reduce:transition-none ${look}`} />;
 }
 
 export interface AskEngineLiveLineProps {
@@ -97,17 +91,29 @@ export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now
     return () => { run.cancel(); };
   }, [open]);
 
+  // When work ends the row goes at once; an inert copy drops 4 px and fades where it stood (none under reduced motion).
+  // Layout cleanup runs before React removes the row, so it is still laid out here.
+  const row = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const element = row.current;
+    return () => {
+      if (!element?.isConnected) return;
+      // Motion must never break the removal: a failure only means no fade.
+      try { leaveGhost(element); } catch { /* no fade */ }
+    };
+  }, []);
+
   const canOpen = children !== undefined && children !== null && children !== false;
   const dots = <span aria-hidden="true" className="flex items-center gap-1.5">
     {ASK_LIVE_PHASES.map((name, index) => <StepDot key={name} status={dotStatus(index)} paused={paused} />)}
   </span>;
   const stepWords = COPY.stepOf(COPY.step[step], stepIndex + 1, ASK_LIVE_PHASES.length);
-  return <div data-ask-engine-live-line={line.stage} data-ask-thread-row="working" data-ask-live-open={open ? 'true' : 'false'} className="grid min-w-0 gap-1 px-1 animate-slide-up-fade motion-reduce:animate-none">
+  return <div ref={row} data-ask-engine-live-line={line.stage} data-ask-thread-row="working" data-ask-live-open={open ? 'true' : 'false'} className="grid min-w-0 gap-1 px-1 animate-slide-up-fade motion-reduce:animate-none">
     {/* A pointer may open the row from the words too; the dots are the one keyboard and screen-reader control. */}
     <p data-ask-live-words="true" title={line.text} onClick={canOpen ? toggle : undefined}
       className={`flex min-w-0 items-center gap-1.5 text-[13px] leading-5 text-primary ${canOpen ? 'cursor-pointer' : ''}`}>
       <span data-ask-working-mark="true" className="inline-flex shrink-0"><EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /></span>
-      <span data-ask-live-sentence="true" className="min-w-0 truncate">{line.words}</span>
+      <span key={line.words} data-ask-live-sentence="true" className="min-w-0 truncate animate-fade-in motion-reduce:animate-none">{line.words}</span>
       {startedAt === null ? null : <span data-ask-live-time="true" aria-hidden="true" className="numeric shrink-0 whitespace-nowrap tabular-nums text-secondary">·&nbsp;{line.time}</span>}
       {/* The words' click opens the row; a press on Stop must only stop. */}
       {stop ? <span data-ask-live-stop="true" className="ml-auto shrink-0" onClick={event => event.stopPropagation()}>{stop}</span> : null}
@@ -115,11 +121,16 @@ export function AskEngineLiveLine({ phase, doing = null, startedAt, usualMs, now
     {/* pl-5 puts the first dot under the first letter: the 14px mark plus the row's 6px gap. */}
     <div className="flex min-w-0 items-center pl-5">
       {canOpen ? <button type="button" data-ask-live-dots="true" aria-expanded={open} aria-controls={bodyId} aria-label={`${stepWords}. ${open ? COPY.hideSteps : COPY.showSteps}`} title={open ? COPY.hideSteps : COPY.showSteps} onClick={toggle}
-        className="btn btn-ghost focus-ring ask-focus-ring -mx-1.5 -my-1 inline-flex min-h-5 items-center rounded px-1.5 py-1 font-medium mo-press hover:bg-button-fill [@media(pointer:coarse)]:min-h-11">{dots}</button>
+        className="btn btn-ghost focus-ring ask-focus-ring -mx-1.5 -my-1 inline-flex min-h-5 items-center gap-1.5 rounded px-1.5 py-1 font-medium mo-press hover:bg-button-fill [@media(pointer:coarse)]:min-h-11">{dots}
+          {/* The visible word and chevron say the dots open the steps; the button's name stays its aria-label. */}
+          <span aria-hidden="true" className="inline-flex items-center gap-0.5 text-[11px] font-normal leading-4 text-secondary">{COPY.steps}
+            <ChevronRight size={12} strokeWidth={1.5} absoluteStrokeWidth className={`shrink-0 transition-transform duration-[var(--mo-swap)] ease-pro motion-reduce:transition-none ${open ? 'rotate-90' : ''}`} /></span></button>
         : <span role="img" data-ask-live-dots="true" aria-label={stepWords} className="inline-flex min-h-3 items-center">{dots}</span>}
     </div>
-    {line.keepWorking ? <p data-ask-live-keep-working="true" className="pl-5 text-[12px] leading-4 text-secondary animate-fade-in motion-reduce:animate-none">{line.keepWorking}</p> : null}
+    {/* The small lines share one size and one left edge (the words'), in this order: stand-in, keep working, then the
+        route line the thread draws under the row. */}
     {standIn ? <p data-ask-live-stand-in="true" className="pl-5 text-[11px] leading-4 text-secondary">{COPY.standIn}</p> : null}
+    {line.keepWorking ? <p data-ask-live-keep-working="true" className="pl-5 text-[11px] leading-4 text-secondary animate-fade-in motion-reduce:animate-none">{line.keepWorking}</p> : null}
     {open && canOpen ? <div ref={body} id={bodyId} role="group" aria-label={COPY.steps} data-ask-live-body="true" className="mt-1 grid min-w-0 gap-2 pl-5">{children}</div> : null}
   </div>;
 }

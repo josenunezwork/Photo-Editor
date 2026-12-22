@@ -320,6 +320,7 @@ describe('DocumentTabStrip', () => {
     const leaveEditorForProjectHub = vi.fn(async () => undefined);
     renderStrip(makeActions({ leaveEditorForProjectHub } as Partial<CanvasActions>));
 
+    expect(DOCUMENT_TAB_STRIP_COPY.backToProject('Shop')).toBe('Back to “Shop”');
     const backButton = await screen.findByRole('button', { name: DOCUMENT_TAB_STRIP_COPY.backToProject(longProjectName) });
     expect(backButton.getAttribute('data-tab-return-project')).toBe('true');
     expect(backButton.textContent).toBe(shortenName(longProjectName, 18));

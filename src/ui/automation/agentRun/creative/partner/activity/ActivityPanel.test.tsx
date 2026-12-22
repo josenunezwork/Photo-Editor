@@ -19,7 +19,21 @@ describe('Activity controlled navigation', () => {
     fireEvent.click(within(screen.getAllByRole('article')[0]!).getByRole('button', { name: new RegExp(`^${COPY.openReview} attention$`) }));
     expect(onOpenReview).toHaveBeenCalledWith({ kind: 'job', id: 'attention' });
     expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.stop} (attention|current|parked|completed)$`) })).toBeNull();
-    expect(screen.getByText(COPY.history)).toBeTruthy();
+    expect(screen.queryByText(COPY.history)).toBeNull();
+  });
+  it('keeps a card short: two-line title with the full text in its tooltip, status and progress on one line, no session line', () => {
+    const long = 'Make every photo in this catalogue sit on a clean white background with soft shadows and even margins';
+    render(<ActivityPanel cards={[{ ...card('current'), origin: 'live', title: long, status: COPY.draft, progress: '3 of 12 photos done', partial: true }]} onOpenReview={vi.fn()} />);
+    const title = screen.getByRole('heading', { level: 4 });
+    expect(title.className).toContain('line-clamp-2');
+    expect(title.getAttribute('title')).toBe(long);
+    expect(screen.getByText(`${COPY.draft} · 3 of 12 photos done`)).toBeTruthy();
+    expect(screen.queryByText('In this session')).toBeNull();
+    expect(screen.getByText(COPY.partial)).toBeTruthy();
+  });
+  it('still says From earlier for work from an earlier session', () => {
+    render(<ActivityPanel cards={[card('completed')]} onOpenReview={vi.fn()} />);
+    expect(screen.getByText('From earlier')).toBeTruthy();
   });
   it('drops its own title and inset inside Ask, which already shows the Activity heading', () => {
     const rendered = render(<ActivityPanel embedded cards={[card('parked')]} onOpenReview={vi.fn()} />);
@@ -37,5 +51,7 @@ describe('Activity controlled navigation', () => {
     expect(onStop).toHaveBeenCalledWith({ kind: 'job', id: 'current' });
     rendered.rerender(<ActivityPanel cards={[]} onOpenReview={vi.fn()} />);
     expect(screen.getByText(COPY.empty)).toBeTruthy();
+    // The explanation sits directly above the empty line and only when there is nothing to show.
+    expect(screen.getByText(COPY.history).nextElementSibling).toBe(screen.getByText(COPY.empty));
   });
 });

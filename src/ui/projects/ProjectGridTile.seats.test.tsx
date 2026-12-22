@@ -72,7 +72,7 @@ describe('the tile seats of the first row, Not This One and Remember this', () =
 
   it('draws a corner control and a state word only when the page gives them', () => {
     const press = vi.fn();
-    const { container } = renderTile(photo('a'), 'held', { corner: <button type="button" onClick={press}>Not This One</button>, lookStateWord: 'Set aside' });
+    const { container } = renderTile(photo('a'), 'held', { corner: <button type="button" onClick={press}>Set Aside</button>, lookStateWord: 'Set aside' });
     fireEvent.click(container.querySelector('[data-project-doc-corner] button')!);
     expect(press).toHaveBeenCalledTimes(1);
     expect(container.querySelector('[data-project-look-state="held"]')?.textContent).toBe('Set aside');

@@ -109,7 +109,7 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
     draftingLocally: 'Editing on this device',
     waitingForService: 'Waiting for the image service',
     checking: 'Comparing it with your request',
-    saving: 'Saving to your document',
+    saving: 'Keeping at full size',
     paused: 'Paused',
   } satisfies Record<GeneralImageLiveStage, string>),
   /** The step rail: the canvas pill carries the one running clock; the rail shows finished steps' times and, past 10 s, the quiet seconds of the one call now running, which restart with each call. */
@@ -130,7 +130,7 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   tryChecking: 'Checking',
   tryPassed: 'Passed',
   tryFlagged: 'Flagged',
-  tryDrafting: 'In progress',
+  tryDrafting: 'Drafting',
   tryLabel: (number: number, state: string) => `Draft ${String(number)} · ${state}`,
   pendingRequest: 'Your request',
   /** Pinned on the photo over the area a repair round is fixing, so no hover is needed to see where it works. */

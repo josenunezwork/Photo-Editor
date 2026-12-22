@@ -48,12 +48,16 @@ export const NEED_YOU_REASON_COPY: Readonly<Record<NeedYouReasonKind, NeedYouRea
 /** Copy for the project grid's pinned "need you" section and its per-reason group headers. */
 export const NEED_YOU_COPY = {
   heading: (count: number) => count === 1 ? '1 needs you' : `${count} need you`,
+  /** The visible title of the panel of held photos, and the line beside it; the counted `heading` stays for screen readers. */
+  title: 'Needs you',
+  titleHint: 'Decide these now or after you keep the ready ones.',
   fixWithAsk: 'Fix with Ask',
   /** A reason with several photos: the button opens only the first of them (the tooltip says how many). */
   fixFirstWithAsk: 'Fix First with Ask',
   fixWithAskTitle: (count: number) => `Opens the first of ${count} in Ask`,
-  originals: (count: number) => `Use Originals (${count})`,
-  leaveOut: (count: number) => `Leave Out (${count})`,
+  /** One photo is a decision about that photo, so it names it plainly; a group carries its count. */
+  originals: (count: number) => count === 1 ? 'Use the Original' : `Use the Originals (${count})`,
+  leaveOut: (count: number) => count === 1 ? 'Leave It Out' : `Leave Out (${count})`,
   fallbackReason: NEED_YOU_REASON_COPY['other-check'].label,
   busyRefusal: 'Wait for the last choice to finish',
   runningDecisionsRefusal: 'Finish or stop the run before deciding groups',

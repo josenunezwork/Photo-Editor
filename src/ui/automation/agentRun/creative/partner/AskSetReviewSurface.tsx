@@ -18,6 +18,7 @@ import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { Select } from '@/ui/primitives/Select';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { askSetProgress, askSetTileRuns, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice, type AskSetTileRun } from './askSetProgress';
@@ -855,9 +856,9 @@ const SetTileCard = memo(function SetTileCard({
                   onEnginePreviewPresented?.(tile.id, tile.afterUrl, tile.enginePreviewCandidateId);
                 }
               }}
-              className="h-full w-full object-contain"
+              className="mo-reveal h-full w-full object-contain"
             />
-          ) : null}
+          ) : tile.engineTaskOpen ? <SkeletonSheen /> : null}
           {tile.beforeUrl ? (
             <div className="pointer-events-none absolute inset-0 bg-panel-raised opacity-0 transition-opacity duration-150 ease-pro motion-reduce:transition-none group-hover/pic:opacity-100 group-has-[:focus-visible]/tile:opacity-100">
               <img

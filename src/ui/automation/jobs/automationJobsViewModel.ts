@@ -42,7 +42,7 @@ export interface AutomationJobThroughput {
 
 export interface AutomationJobSection {
   id: 'attention' | 'running' | 'queued' | 'saved' | 'history';
-  label: 'Needs Attention' | 'Running' | 'Queued' | 'Saved' | 'History';
+  label: 'Needs You' | 'Running' | 'Queued' | 'Paused' | 'History';
   jobs: AutomationJobRecord[];
 }
 
@@ -273,7 +273,7 @@ const STATUS_LABEL: Readonly<Record<AutomationJobStatus, string>> =
     interrupted: 'Interrupted',
     succeeded: JOB_OUTCOME_COPY.done,
     failed: 'Failed',
-    cancelled: 'Cancelled',
+    cancelled: 'Stopped',
   });
 
 export function automationJobStatusLabel(status: AutomationJobStatus): string {
@@ -902,10 +902,10 @@ export function automationJobSections(
     )
     .sort(newest);
   return [
-    { id: 'attention', label: 'Needs Attention', jobs: attention },
+    { id: 'attention', label: 'Needs You', jobs: attention },
     { id: 'running', label: 'Running', jobs: running },
     { id: 'queued', label: 'Queued', jobs: queued },
-    { id: 'saved', label: 'Saved', jobs: saved },
+    { id: 'saved', label: 'Paused', jobs: saved },
     { id: 'history', label: 'History', jobs: history },
   ];
 }

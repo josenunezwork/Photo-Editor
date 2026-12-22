@@ -34,3 +34,7 @@ it('limits the image-cap disclosure to requests with image sharing enabled',()=>
 it('announces the paused state with the same time-limit words the rail shows', () => {
   expect(GENERAL_IMAGE_COPY.held).toBe('Paused. The time limit keeps running.');
 });
+
+it('names the model limit by the field it asks the person to change, Spending limit', () => {
+  expect(GENERAL_IMAGE_COPY.modelAllowanceRequired('$0.21')).toBe('Set the spending limit to at least $0.21 before starting.');
+});

@@ -15,7 +15,7 @@ const numbersIn = (line: string) => [...line.matchAll(/\d+/g)].map(match => Numb
 describe('runDetailsModel: the counts line', () => {
   it('adds up for the plan’s example', () => {
     const model = runDetailsModel(input());
-    expect(model.line).toBe('200 photos · 153 ready · 11 need you · 36 left alone');
+    expect(model.line).toBe('200 photos · 153 ready · 11 need you · 36 left as they were');
     expect(model.parts).toEqual([
       { part: 'photos', count: 200 }, { part: 'ready', count: 153 }, { part: 'needYou', count: 11 }, { part: 'leftAlone', count: 36 },
     ]);
@@ -24,14 +24,14 @@ describe('runDetailsModel: the counts line', () => {
 
   it('counts drafts and measured while the drafts are still being measured at full size', () => {
     const model = runDetailsModel(input({ ready: 156, measured: 91, needYou: 8 }));
-    expect(model.line).toBe('200 photos · 156 drafts · 91 measured at full size · 8 need you · 36 left alone');
+    expect(model.line).toBe('200 photos · 156 drafts · 91 measured at full size · 8 need you · 36 left as they were');
     expect(model.addsUp).toBe(true);
-    expect(runDetailsModel(input({ ready: 156, measured: 156, needYou: 8 })).line).toBe('200 photos · 156 ready · 8 need you · 36 left alone');
+    expect(runDetailsModel(input({ ready: 156, measured: 156, needYou: 8 })).line).toBe('200 photos · 156 ready · 8 need you · 36 left as they were');
   });
 
   it('names kept photos and photos the person settled, and leaves out any part of 0', () => {
     expect(runDetailsModel(input({ ready: 138, kept: 12, decided: 3 })).line)
-      .toBe('200 photos · 138 ready · 11 need you · 12 kept · 3 decided by you · 36 left alone');
+      .toBe('200 photos · 138 ready · 11 need you · 12 kept · 3 decided by you · 36 left as they were');
     const none = runDetailsModel(input({ photos: 153, needYou: 0, leftAlone: 0 }));
     expect(none.line).toBe('153 photos · 153 ready');
     expect(none.parts.map(entry => entry.part)).toEqual(['photos', 'ready']);
@@ -41,12 +41,12 @@ describe('runDetailsModel: the counts line', () => {
 
   it('has a form for one', () => {
     expect(runDetailsModel(input({ photos: 1, ready: 0, needYou: 1, leftAlone: 0 })).line).toBe('1 photo · 1 needs you');
-    expect(runDetailsModel(input({ photos: 2, ready: 1, measured: 0, needYou: 0, leftAlone: 1 })).line).toBe('2 photos · 1 draft · 1 left alone');
+    expect(runDetailsModel(input({ photos: 2, ready: 1, measured: 0, needYou: 0, leftAlone: 1 })).line).toBe('2 photos · 1 draft · 1 left as they were');
   });
 
   it('still shows the line when the counts disagree, and says they do', () => {
     const model = runDetailsModel(input({ needYou: 12 }));
-    expect(model.line).toBe('200 photos · 153 ready · 12 need you · 36 left alone');
+    expect(model.line).toBe('200 photos · 153 ready · 12 need you · 36 left as they were');
     expect(model.addsUp).toBe(false);
     expect(runDetailsModel(input({ photos: 199 })).addsUp).toBe(false);
   });

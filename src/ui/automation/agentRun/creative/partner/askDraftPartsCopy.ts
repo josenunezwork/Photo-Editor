@@ -60,6 +60,6 @@ export const ASK_DRAFT_PARTS_COPY = Object.freeze({
   duplicatedArea: 'Duplicated area',
   splitToning: 'Split toning',
   backgroundFill: (label: string) => `${label} background`,
-  recoloured: (label: string) => `Recoloured ${label}`,
+  recoloured: (label: string) => `Recolored ${label}`,
   adjustedRange: (range: string) => `Adjusted ${range}`,
 });

@@ -32,7 +32,7 @@ describe('CatalogueBand: Look Through the Rest after a changed spot check', () =
     expect(keep.className).toBe(TINTED);
     expect(keep.hasAttribute('data-catalogue-band-keep-second')).toBe(true);
     expect(look.compareDocumentPosition(keep) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(screen.getByRole('region').textContent).toContain('155 ready · 1 set aside · 8 need you');
+    expect(screen.getByRole('region').textContent).toContain('155 drafts ready · 1 set aside · 8 need you');
 
     fireEvent.click(look);
     expect(spy.onLookThrough).toHaveBeenCalledWith('run-7', look);
@@ -73,5 +73,17 @@ describe('CatalogueBand: Look Through the Rest after a changed spot check', () =
     render(<CatalogueBand model={catalogueStage({ ...inputs, lookFirst: false })} details={{}} handlers={handlers()} />);
     expect(document.querySelector('[data-catalogue-band-keep-second]')).toBeNull();
     expect(screen.getByRole('button', { name: 'Keep 155' }).className).toBe(PRIMARY);
+  });
+});
+
+describe('CatalogueBand: the full-size note rides on Keep', () => {
+  it('puts "Keep measures each one at full size" in Keep\'s title, off the results line, only when the pass could not load', () => {
+    const when = { ...inputs, lookFirst: false, run: { ready: 155, held: 8, stopping: false, checkedWhenKept: true } };
+    render(<CatalogueBand model={catalogueStage(when)} details={{}} handlers={handlers()} />);
+    expect(screen.getByRole('button', { name: /^Keep \d+$/ }).getAttribute('title')).toBe('Keep measures each one at full size');
+    expect(screen.getByRole('region').textContent).not.toContain('Keep measures each one at full size');
+    cleanup();
+    render(<CatalogueBand model={catalogueStage({ ...when, run: { ready: 155, held: 8, stopping: false } })} details={{}} handlers={handlers()} />);
+    expect(screen.getByRole('button', { name: /^Keep \d+$/ }).hasAttribute('title')).toBe(false);
   });
 });

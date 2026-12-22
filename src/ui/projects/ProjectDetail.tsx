@@ -3781,7 +3781,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <Tooltip content={PROJECT_DETAIL_COPY.allProjects} side="bottom" open={backTipOpen}
             onOpenChange={next => setBackTipOpen(next && backTipWanted(detailBackRef.current))}>
             <button
-              aria-label="Back to all projects"
+              aria-label={PROJECT_DETAIL_COPY.allProjects}
               className={`${HEADER_GHOST_ICON} -ml-3`}
               data-project-detail-back="true"
               onClick={() => guardExportDeparture(onBack)}

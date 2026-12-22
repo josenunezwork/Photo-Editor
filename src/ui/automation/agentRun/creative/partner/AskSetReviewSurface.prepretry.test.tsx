@@ -57,11 +57,11 @@ it('offers a device Retry for a photo that could not be prepared, and none for a
 
   const retry = second.querySelector('[data-ask-set-retry]') as HTMLButtonElement;
   expect(retry).toBeTruthy();
-  expect(retry.getAttribute('aria-label')).toBe('Retry #2 Photo 2');
+  expect(retry.getAttribute('aria-label')).toBe('Try #2 Photo 2 again');
   expect(retry.getAttribute('aria-label')).toBe(COPY.retryPrepLabel(2, 'Photo 2'));
   expect(retry.textContent).toBe(COPY.retryOne);
   expect(retry.disabled).toBe(false);
-  fireEvent.click(within(second).getByRole('button', { name: 'Retry #2 Photo 2' }));
+  fireEvent.click(within(second).getByRole('button', { name: 'Try #2 Photo 2 again' }));
   expect(onRetryTile).toHaveBeenCalledExactlyOnceWith('photo-2');
 
   expect(third.querySelector('[data-ask-set-retry]')).toBeNull();

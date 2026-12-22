@@ -116,6 +116,7 @@ import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisc
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { GeneralImageThreadContext, type GeneralImageLiveTurn } from './generalImageThreadSeat';
 import { createGeneralImageThreadLiveLineSource, GeneralImageThreadLiveLine } from './GeneralImageThreadLiveLine';
+import { generalImageRequestSentence } from './generalImageLiveLine';
 export { GeneralImageThreadContext, type GeneralImageLiveTurn, type GeneralImageThreadSeat } from './generalImageThreadSeat';
 
 export interface GeneralImageTaskPanelProps {
@@ -1904,7 +1905,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     // The rail's Stop moves onto the row under the rail's own condition, and in the thread that rail drew it only while
     // Ask's box holds words (the send seat is Stop otherwise), so the column keeps exactly one Stop. The route line
     // rides under the row, as it sat under the rail.
-    liveLineSource.write(inThread && runLive && current ? { view: current, worker: state.worker, imageServiceAllowed: Boolean(allowImageServices && imageService),
+    liveLineSource.write(inThread && runLive && current ? { view: current, worker: state.worker, imageServiceAllowed: Boolean(allowImageServices && imageService), doing: generalImageRequestSentence(current),
       now: Date.now, onStop: generalImageProgressStopShown(current) && composerHoldsWords ? () => liveTurnRef.current?.stop() : undefined,
       onHold: () => state.controller?.hold(), onCancelHold: () => void resume(null),
       parts: <GeneralImageLiveRequirements requirements={current.requirements} activeRequirementIds={current.activeRequirementIds} />,

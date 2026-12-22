@@ -162,7 +162,7 @@ const renderPanel = () => render(<CatalogueLookProposal onChange={vi.fn()} onNot
 it('offers Keep Logos As They Are after its reason only when a stuck sample was refused for an unconfirmed logo', () => {
   const revise = stuckProposal('logo-uncertain');
   const { unmount } = renderPanel();
-  // The button follows its own reason sentence; the quiet row under the primary keeps only Change with Ask, Adjust and Not Now.
+  // The button follows its own reason sentence; the quiet row under the primary keeps only Adjust and Not Now.
   const why = document.querySelector('[data-catalogue-look-proposal-logo-why]')!;
   expect(why.textContent).toBe(`${COPY.keepLogosWhy} ${COPY.keepLogos}`);
   const keep = screen.getByRole('button', { name: COPY.keepLogos });

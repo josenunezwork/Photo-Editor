@@ -49,7 +49,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   /** Shown in place of `staleLook`/`staleRun`: those stay as stored run errors are matched against them, while these
    * say the editor changed, not the person's own look (that case is `keptWithEarlierLookOne`). */
   editorUpdatedLook: EDITOR_UPDATED_LOOK,
-  editorUpdatedRun: 'The editor was updated after this run. Apply the look again.',
+  editorUpdatedRun: 'GIMPshop Web was updated after this run. Apply the look again.',
   retryStaleLook: RETRY_STALE_PROJECT_LOOK_LABEL,
   retrySavedSettings: (name: string) => `Using the saved settings for “${name}”.`,
   retryUnavailable: 'This version of the look is no longer in Saved Looks.',
@@ -171,7 +171,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   engineReceiptRetry: 'Check Receipt',
   engineReceiptStorageFailed: 'This browser couldn’t remember the engine run. You can use the controls on this device.',
   engineMatchesCurrent: 'The engine returned the same look as the current version.',
-  engineProofUnavailable: 'The editor couldn’t try the engine’s look on your samples. Try the controls on this device.',
+  engineProofUnavailable: 'Couldn’t try the engine’s look on your samples. Try the controls on this device.',
   enginePreparing: 'Preparing previews on this device…',
   enginePreparingTrial: 'Getting your look ready to try on the samples…',
   engineStop: 'Stop',
@@ -442,7 +442,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runSkipped: (count: number) => `Skipped ${countNoun(count, 'photo')} that couldn’t be read. Open ${count === 1 ? 'it' : 'them'} in the editor to check the source.`,
   runStopped: (done: number, total: number, leftToProcess = 0) => `The run stopped after ${done} of ${countNoun(total, 'photo')}. ${leftToProcess
     ? `${PROJECT_CARD_COPY.leftToProcess(leftToProcess)}.` : 'You can review the results already prepared.'}`,
-  runFailed: 'The editor couldn’t apply the look. Check the photos and try again.',
+  runFailed: 'Couldn’t apply the look. Check the photos and try again.',
   runnerUnavailable: 'This tab isn’t ready to apply the look. Reopen the project and try again.',
   // Review
   reviewTitle: 'Review Results',
@@ -600,7 +600,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     'redone-undo-first': 'This result is redone in the editor but not saved. Undo it in the editor.',
     'keep-storage': 'This result is too large to save here. Try opening the photo in the editor.',
     'full-size-check-failed': PROJECT_METHOD_COPY.fullSizeCheckFailed,
-    'keep-check-unavailable': 'The editor couldn’t check available space for this photo.',
+    'keep-check-unavailable': 'Couldn’t check available space for this photo.',
     'versions-full': 'This photo has no room for another saved version. Open it in the editor to manage its versions.', ...PROJECT_PHOTO_TAB_COPY },
   undoOutcome: { undone: 'Undone', edited: 'Undo the edits made after Keep in the editor, then try Undo again here.', unavailable: 'This photo could not be undone here. It stayed as it was.',
     'close-editor': 'Close this photo in the editor, then try Undo again here.',
@@ -651,7 +651,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   deleteTitle: 'Delete Version',
   deleteAction: 'Delete Version',
   cancel: 'Cancel',
-  loadFailed: 'The editor couldn’t read your saved looks on this device. A look may have been saved by a newer version of the editor—reload this tab to use it.',
+  loadFailed: 'Couldn’t read your saved looks on this device. A look may have been saved by a newer version of the editor—reload this tab to use it.',
   newerVersionLooks: (count: number) => count === 1
     ? 'A saved look was made in a newer version of the editor. Reload this tab to use it.'
     : `${countNoun(count, 'saved look')} were made in a newer version of the editor. Reload this tab to use them.`,
@@ -663,7 +663,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   otherProjectsHelp: 'Copy a saved look’s settings, such as size, framing, background and logo handling. Try the look on samples from this project before applying it.',
   otherProjectsLoading: 'Loading saved looks from your other projects…',
   otherProjectsEmpty: 'No saved looks in your other projects on this device yet.',
-  otherProjectsFailed: 'The editor couldn’t read saved looks from your other projects.',
+  otherProjectsFailed: 'Couldn’t read saved looks from your other projects.',
   useThisLook: 'Use This Look',
   fromProject: (name: string) => `From “${name}”`,
   otherLookSampleAlt: (name: string, projectName: string) => `Sample result for ${name} in ${projectName}`,
@@ -675,10 +675,10 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   saveLookFile: 'Save Look to a File…',
   openLookFile: 'Open a Look File…',
   lookFileSaved: (fileName: string) => `Saved look file ${fileName}.`,
-  lookFileSaveFailed: 'The editor couldn’t save this look to a file.',
+  lookFileSaveFailed: 'Couldn’t save this look to a file.',
   lookFileInvalid: 'This file isn’t a look file this editor can open. Choose a JSON look file.',
   lookFileTooLarge: 'This file is too large to be a look file.',
-  lookFileReadFailed: 'The editor couldn’t read that file. Choose the look file again.',
+  lookFileReadFailed: 'Couldn’t read that file. Choose the look file again.',
 });
 
 const SAMPLE_CHECK_FAILURES: Readonly<Record<string, string>> = Object.freeze({
@@ -802,7 +802,7 @@ const REASONS: Readonly<Record<string, string>> = Object.freeze({
   'source-resource-limit': 'The photo is too large to process on this device.',
   'unsupported-source-intake': 'This photo format couldn’t be read.',
   'source-unavailable': 'This photo is unavailable on this device.',
-  'internal-method-error': 'The editor couldn’t process this photo. Try again.',
+  'internal-method-error': 'Couldn’t process this photo. Try again.',
   'execution-time-limit': 'This photo took too long to process.',
   'stale-subject-evidence': 'The photo changed while it was being checked.',
   'more-than-one-product': PROJECT_METHOD_SUBJECT_REASONS.multiple,
@@ -1068,7 +1068,7 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
     fix: 'This step held these photos so the look wouldn’t change them.',
   },
   'other-check': {
-    title: 'Needs a closer look',
+    title: 'Needs a check',
     fix: 'Open in the editor to check the photo, or try again with other settings.',
   },
 });

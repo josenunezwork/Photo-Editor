@@ -35,8 +35,8 @@ const candidate = (deferred: boolean) => ({
 
 const base = { jobId: 'job-1', plan: {} as AutomationJobPlan, ordinal: 3, title: 'Mug', refresh: 0, ready: true, onClose: () => undefined,
   returnFocus: () => null, onHold: () => undefined };
-const labels = { hold: 'Not This One', held: 'Set aside', help: '→ Next · Esc Close' };
-const keys = [{ cap: '→', does: 'Next' }, { cap: '←', does: 'Back' }, { cap: 'Enter', does: 'Keep' }, { cap: 'H', does: 'Not This One' },
+const labels = { hold: 'Set Aside', held: 'Set aside', help: '→ Next · Esc Close' };
+const keys = [{ cap: '→', does: 'Next' }, { cap: '←', does: 'Back' }, { cap: 'Enter', does: 'Keep' }, { cap: 'H', does: 'Set Aside' },
   { cap: 'B', does: 'Before' }, { cap: 'Esc', does: 'Close' }];
 const button = (name: string) => screen.getByRole<HTMLButtonElement>('button', { name });
 /** jsdom has no Web Animations: stands in for `Element.animate` and returns the spy. */
@@ -56,7 +56,7 @@ function textNodes(): string[] {
 describe('ProjectMethodInspector walk props', () => {
   it('uses the given words for the hold control and the key help, and draws the position', async () => {
     render(<ProjectMethodInspector {...base} rasters={rasters(fullResult)} labels={labels} position="Spot check 4 of 13" />);
-    expect(await screen.findByRole('button', { name: 'Not This One' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Set Aside' })).toBeTruthy();
     expect(screen.getByText('Spot check 4 of 13')).toBeTruthy();
     // The dialog itself takes focus when the result under it changes; it draws no ring round the whole look-through.
     expect(screen.getByRole('dialog').className.split(' ')).toContain('outline-none');
@@ -80,7 +80,7 @@ describe('ProjectMethodInspector walk props', () => {
     const caps = [...footer.querySelectorAll('kbd')];
     expect(caps.map(cap => cap.textContent)).toEqual(['→', '←', 'Enter', 'H', 'B', 'Esc']);
     for (const cap of caps) expect(cap.className).toBe(KEY_CAP);
-    expect(caps.map(cap => cap.parentElement!.textContent)).toEqual(['→Next', '←Back', 'EnterKeep', 'HNot This One', 'BBefore', 'EscClose']);
+    expect(caps.map(cap => cap.parentElement!.textContent)).toEqual(['→Next', '←Back', 'EnterKeep', 'HSet Aside', 'BBefore', 'EscClose']);
     // The run-on sentence is no longer drawn under the photo; it is still the dialog's description.
     expect(footer.textContent).not.toContain(labels.help);
     expect(document.getElementById('method-inspector-help')?.textContent).toBe(labels.help);

@@ -324,7 +324,9 @@ describe('ProjectsSection leave and storage feedback', () => {
 
   it('does not let a stale initial browserStoragePersisted(false) overwrite a grant received from askToKeepProjectsAfterSave', async () => {
     resetKeepProjectsAskForTests();
-    useLibraryStore.setState({ projects: [] });
+    // A project, not an empty library: the empty screen no longer prints the storage line, and the header's keep-on-device
+    // control (shown only while persistence reads `false`) is what makes a stale `false` visible.
+    useLibraryStore.setState({ projects: [project('coats', 'Coats')] });
     const staleCheck = deferredBoolean();
     persistedMock.mockReturnValueOnce(staleCheck.promise);
     vi.stubGlobal('navigator', {
@@ -337,20 +339,19 @@ describe('ProjectsSection leave and storage feedback', () => {
     });
     try {
       const { container } = renderProjects();
-      expect(container.textContent).toContain(LIBRARY_STORAGE_COPY.bestEffort);
 
       // A save grants persistence while ProjectsSection's initial persisted() check is still pending.
       act(() => {
         askToKeepProjectsAfterSave();
       });
       // Confirm the grant listener took effect before the stale check resolves.
-      await waitFor(() => expect(container.textContent).toContain(LIBRARY_STORAGE_COPY.persisted));
+      await waitFor(() => expect(container.querySelector('[data-project-keep-on-device]')).toBeNull());
 
       // The slower initial persisted() check settles with its pre-grant `false`.
       await act(async () => staleCheck.resolve(false));
       await flushMicrotasks();
 
-      expect(container.textContent).toContain(LIBRARY_STORAGE_COPY.persisted);
+      expect(container.querySelector('[data-project-keep-on-device]')).toBeNull();
     } finally {
       vi.unstubAllGlobals();
       resetKeepProjectsAskForTests();

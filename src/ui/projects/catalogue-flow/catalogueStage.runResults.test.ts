@@ -32,7 +32,7 @@ describe('catalogueStage: ready drafts still being measured at full size', () =>
 
   it('reads as it does today once every draft is measured, and when no full-size count is given', () => {
     const today = catalogueStage({ ...base, waiting: ready, needYou: 8 });
-    expect(today.headline).toBe('156 ready · 8 need you');
+    expect(today.headline).toBe('156 drafts ready · 8 need you');
     expect(today.primary).toMatchObject({ kind: 'keep-ready', count: 156, label: 'Keep 156' });
     expect(catalogueStage({ ...base, waiting: ready, needYou: 8, run: run(156) })).toEqual(today);
     expect(catalogueStage({ ...base, waiting: ready, needYou: 8, run: run() })).toEqual(today);
@@ -84,7 +84,7 @@ describe('catalogueStage: a photo left alone is never exported without the line 
   it.each(stageNames)('%s: says so exactly when its button is an export', name => {
     const model = catalogueStage({ ...base, ...EVERY_STAGE[name], leftAlone: 36 });
     expect(model.stage).toBe(name);
-    expect(model.secondary?.includes('36 left alone') ?? false).toBe(exports(model));
+    expect(model.secondary?.includes('36 left as they were') ?? false).toBe(exports(model));
   });
 
   it('covers the four stages that export', () => {
@@ -93,11 +93,11 @@ describe('catalogueStage: a photo left alone is never exported without the line 
   });
 
   it('leads the second line and keeps what the line already said', () => {
-    expect(catalogueStage({ ...base, withLook: 11, leftAlone: 36 }).secondary).toBe('36 left alone');
-    expect(catalogueStage({ ...base, withLook: 11, leftAlone: 1 }).secondary).toBe('1 left alone');
-    expect(catalogueStage({ ...base, withLook: 11, delivery: current, leftAlone: 36 }).secondary).toBe(`36 left alone · ${COPY.upToDate}`);
+    expect(catalogueStage({ ...base, withLook: 11, leftAlone: 36 }).secondary).toBe('36 left as they were');
+    expect(catalogueStage({ ...base, withLook: 11, leftAlone: 1 }).secondary).toBe('1 left as they were');
+    expect(catalogueStage({ ...base, withLook: 11, delivery: current, leftAlone: 36 }).secondary).toBe(`36 left as they were · ${COPY.upToDate}`);
     expect(catalogueStage({ ...base, withLook: 11, delivery: { ...current, changed: 3 }, leftAlone: 36 }).secondary)
-      .toBe(`36 left alone · ${COPY.lastExport(current.when, current.summary)}`);
+      .toBe(`36 left as they were · ${COPY.lastExport(current.when, current.summary)}`);
   });
 
   it.each(stageNames)('%s: says nothing about it when no photo is left alone', name => {

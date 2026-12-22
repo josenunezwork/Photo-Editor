@@ -263,7 +263,7 @@ describe('the band and Ask name one Export count', () => {
     const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
     await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
     await mount(project);
-    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone'));
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left as they were'));
     await waitFor(() => expect(bandButton(/^Export 6 Photos$/)).toBeTruthy());
     const standing = askProjectStanding(project.id);
     expect(standing).not.toBeNull();
@@ -280,7 +280,7 @@ describe('the band and Ask name one Export count', () => {
     const { writeLeftAlone } = await import('@/lib/automation/project/record/lookScope');
     await writeLeftAlone(record.projectRecord(), { projectId: project.id, projectCreatedAt: project.createdAt }, 'look-1', ['a0'], 'leave');
     await mount(project);
-    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone, exported as the original'));
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left as they were, exported as the original'));
     const exportButton = await waitFor(() => { const found = bandButton(/^Export 6 Photos$/); expect(found).toBeTruthy(); return found!; });
     expect(exportButton.getAttribute('aria-label')).toContain('5 kept and 1 original');
     const ask = askProjectRestState({ band: askProjectStanding(project.id)!.band! });
@@ -299,7 +299,7 @@ describe('the band and Ask name one Export count', () => {
     expect(recordFix(project, { jobId: 'job-1', ordinal: 5, kind: 'by-hand',
       recordedHead: { tileDocumentId: 'tile-before', revisionAtAdd: 1, versionCount: 0 } }, fixed)).toBe(true);
     await mount(project);
-    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left alone, exported without the look'));
+    await waitFor(() => expect(band()).toContain('5 photos kept, not exported yet · 1 left as they were, exported without the look'));
     const exportButton = await waitFor(() => { const found = bandButton(/^Export 6 Photos$/); expect(found).toBeTruthy(); return found!; });
     expect(exportButton.getAttribute('aria-label')).toContain('5 kept and 1 without the look');
     expect(exportButton.getAttribute('aria-label')).not.toContain('original');
@@ -333,17 +333,17 @@ describe('the band and Ask name one Export count', () => {
 });
 
 describe('the band claims nothing changed only while nothing was kept', () => {
-  it('drops "nothing in the project has changed yet" once photos are kept, and says it before', async () => {
+  it('drops "nothing kept yet" once photos are kept, and says it before', async () => {
     await mountBoard(3, 0, new Set([0, 1, 2]), 2);
     await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
-    expect(band()).not.toContain('nothing in the project has changed yet');
+    expect(band()).not.toContain('nothing kept yet');
     cleanup();
     await mountBoard(3, 0, new Set([0, 1, 2]));
     await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
-    expect(band()).toContain('nothing in the project has changed yet');
+    expect(band()).toContain('nothing kept yet');
   });
 
-  it('shows "3 ready · 3 need you · 3 kept so far" when held photos were fixed and kept (Fixed · V2), never "nothing in the project has changed yet"', async () => {
+  it('shows "3 drafts ready · 3 need you · 3 kept so far" when held photos were fixed and kept (Fixed · V2), never "nothing kept yet"', async () => {
     const readyIds = ids(3, 'r'), heldIds = ids(3, 'h'), fixedIds = ids(3, 'f');
     const allIds = [...readyIds, ...heldIds, ...fixedIds];
     const fixedDoc = (id: string): LibraryDocumentRef => ({
@@ -378,8 +378,8 @@ describe('the band claims nothing changed only while nothing was kept', () => {
     useAutomationJobsStore.setState({ jobs: [finishedRun(allIds)] });
     await mount(project);
     await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
-    expect(band()).toContain('3 ready · 3 need you · 3 kept so far');
-    expect(band()).not.toContain('nothing in the project has changed yet');
+    expect(band()).toContain('3 drafts ready · 3 need you · 3 kept so far');
+    expect(band()).not.toContain('nothing kept yet');
     expect(document.querySelector('[data-need-you-heading]')?.textContent).toBe('3 need you');
     for (const id of fixedIds) {
       const tile = document.querySelector(`[data-project-doc-tile="${id}"]`)!;
@@ -440,7 +440,7 @@ describe('Use Originals says what it did and keeps its Undo', () => {
   it('keeps the row\'s sentence and Undo on the page after its last photo is decided', async () => {
     await mountBoard(3, 2, new Set([0, 1, 2]));
     const use = await waitFor(() => {
-      const found = [...document.querySelectorAll<HTMLButtonElement>('[data-need-you-row] [data-need-you-action]')].find(item => /^Use Originals/.test(item.textContent ?? ''));
+      const found = [...document.querySelectorAll<HTMLButtonElement>('[data-need-you-row] [data-need-you-action]')].find(item => /^Use the Original/.test(item.textContent ?? ''));
       expect(found).toBeTruthy();
       return found!;
     });
@@ -483,7 +483,7 @@ describe('By Product keeps the need-you rows', () => {
     if (byProduct) writeProjectGridView('project-wave1', { groupByProduct: true });
     await mountDecidable();
     await waitFor(() => expect(document.querySelector('[data-need-you-group="cropped-at-edge"]')).not.toBeNull());
-    const use = needYouButton(/^Use Originals \(2\)$/)!;
+    const use = needYouButton(/^Use the Originals \(2\)$/)!;
     const heading = document.querySelector('[data-need-you-heading]')?.textContent;
     const plainGrid = document.querySelector('[data-project-doc-grid]') !== null;
     fireEvent.click(use);

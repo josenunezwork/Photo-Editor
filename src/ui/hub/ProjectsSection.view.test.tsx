@@ -162,7 +162,10 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
   expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
   expect(screen.getByRole('heading', { name: PROJECTS_SECTION_COPY.emptyTitle })).toBeTruthy();
   expect(screen.getByText(PROJECTS_SECTION_COPY.emptyDescription)).toBeTruthy();
-  expect(PROJECTS_SECTION_COPY.emptyDescription).toBe('Bring in a folder of photos to review and edit together.');
+  expect(PROJECTS_SECTION_COPY.emptyDescription).toBe('Drop a folder or several photos here, or use Import Folder.');
+  // The browser-may-clear caution left this screen; the first project's footer carries it.
+  expect(empty.container.textContent).not.toContain(LIBRARY_STORAGE_COPY.bestEffort);
+  expect(empty.container.querySelector('[data-projects-empty] p.mt-3')).toBeNull();
   expect(empty.container.querySelector('[data-projects-empty] :not(button).border')).toBeNull();
   const trySamples = screen.getByRole('button', { name: FIRST_RUN_COPY.trySamples });
   expect(empty.container.querySelector('[data-projects-empty]')?.contains(trySamples)).toBe(true);
@@ -314,7 +317,8 @@ describe('what the Library says about its own storage', () => {
       expect(container.querySelector('[data-projects-empty="true"]')).not.toBeNull();
     });
 
-    expect(screen.getByText(LIBRARY_STORAGE_COPY.bestEffort)).toBeTruthy();
+    // The caution lives in a project's footer now, not on the empty Projects screen.
+    expect(container.textContent).not.toContain(LIBRARY_STORAGE_COPY.bestEffort);
     expect(container.textContent).not.toMatch(/durable/iu);
   });
 

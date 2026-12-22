@@ -84,8 +84,8 @@ export function automationJobControlReturnedText(
     ? 'The returned record has no start time floor. The queued run may start when the local runner next checks.'
     : 'The returned record still has a start time floor. Check Saved State before trying again.';
   if (state.control === 'cancel') return 'Cancellation already owns control in the returned record; this Pause request did not replace it.';
-  if (state.status === 'paused') return 'The returned record is paused.';
-  if (state.control === 'pause') return 'The returned record requests a pause at the next safe checkpoint; the run has not yet paused.';
+  if (state.status === 'paused') return 'Paused.';
+  if (state.control === 'pause') return 'Pausing after this photo.';
   return 'The returned record does not show a paused state or a pending Pause request. Check Saved State before trying again.';
 }
 

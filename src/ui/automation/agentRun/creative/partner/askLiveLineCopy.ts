@@ -8,7 +8,7 @@ export const ASK_LIVE_LINE_COPY = Object.freeze({
   still: Object.freeze({ reading: 'Still reading', planning: 'Still planning', painting: 'Still drafting', checking: 'Still checking' }),
   step: Object.freeze({ reading: 'Reading', planning: 'Planning', painting: 'Drafting', checking: 'Checking' }),
   paused: 'Paused',
-  finishing: 'Finishing',
+  finishing: 'Keeping at full size',
   longer: 'longer than usual',
   keepWorking: 'You can keep working on the photo; the result will wait for you.',
   standIn: 'Quick preview · the engine’s result will replace it',

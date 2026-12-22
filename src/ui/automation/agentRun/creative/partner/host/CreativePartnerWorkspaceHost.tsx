@@ -3121,9 +3121,6 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             onOpenActivity={() => navigateBody('activity')} subscriptionActive={active && body === 'series'}
             {...(seriesContextSelection ? { contextSelection: seriesContextSelection } : {})} /></Suspense> : undefined,
         activity: <>
-          {active && body === 'activity' ? <AskOpenQuestions key={openQuestions.view.project?.id ?? 'unselected'}
-            view={openQuestions.view} onOpen={openQuestions.open} /> : null}
-          <button type="button" className={ASK_CONTROL_CLASS} onClick={openSeriesReview}>{COPY.reviewSeries}</button>
           {active && body === 'activity' ? <AskActivityBridge savedReadState={savedSeriesStatus} savedSeries={savedSeries}
             assignment={view.brief ? projectAssignmentActivity(view, {
             title: view.brief.originalText, project: null, direction: null, updatedAt: activityUpdatedAt.current,
@@ -3138,6 +3135,10 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
             }} onStopAssignment={id => {
               if (sessionRef.current?.client.getView().assignmentId === id) onInput({ type: 'stop' });
             }} /> : null}
+          {/* Run cards lead so what finished is the first thing seen; the series button and saved questions follow. */}
+          <button type="button" className={ASK_CONTROL_CLASS} onClick={openSeriesReview}>{COPY.reviewSeries}</button>
+          {active && body === 'activity' ? <AskOpenQuestions key={openQuestions.view.project?.id ?? 'unselected'}
+            view={openQuestions.view} onOpen={openQuestions.open} /> : null}
           {savedSeriesStatus === 'loading' || savedSeriesStatus === 'unavailable' || savedSeriesStatus === 'partial'
             ? <div className="grid gap-2"><p role="status" className={savedSeriesStatus === 'loading' ? 'p-6 text-center text-[12px] leading-5 text-secondary' : 'text-[12px] leading-5 text-secondary'}>{savedSeriesStatus === 'loading' ? COPY.savedSeriesLoading
               : savedSeriesStatus === 'partial' ? (savedSeries.length > 0 ? COPY.savedSeriesPartialWithReviews : COPY.savedSeriesPartial)

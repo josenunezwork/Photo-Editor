@@ -116,6 +116,18 @@ describe('AskSetReviewSurface', () => {
     expect(screen.queryByText(ASK_SET_REVIEW_COPY.photoCount(0))).toBeNull();
   });
 
+  it('lets a tile\u2019s result rise into place and sweeps an empty picture while its engine task is open', () => {
+    const rendered = render(<AskSetReviewSurface {...surfaceProps(makeView({ tiles: [
+      makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg' }),
+      makeTile({ id: 't-2', ordinal: 2, name: 'bag-02.jpg', afterUrl: null, engineTaskOpen: true }),
+      makeTile({ id: 't-3', ordinal: 3, name: 'bag-03.jpg', afterUrl: null }),
+    ] }))} />);
+    const tile = (ordinal: number) => rendered.container.querySelector(`[data-ask-set-ordinal="${String(ordinal)}"]`)!.closest('li, article, [data-ask-set-tile]')!;
+    expect(tile(1).querySelector('img[src="blob:after"]')!.className).toContain('mo-reveal');
+    expect(tile(2).querySelector('[data-skeleton-sheen]')).not.toBeNull();
+    expect(tile(3).querySelector('[data-skeleton-sheen]')).toBeNull();
+  });
+
   it('numbers visible tiles in order, excludes low-confidence mattes from Keep All until ticked, and routes per-tile actions', () => {
     const workspace = document.createElement('div');
     workspace.id = 'canvas-workspace';

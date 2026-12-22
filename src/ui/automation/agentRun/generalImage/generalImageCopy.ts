@@ -116,7 +116,7 @@ export const GENERAL_IMAGE_COPY = Object.freeze({
   /** The app's own panel code failed to load (offline, or the app updated under the tab): not an engine fault. */
   panelLoadFailed: "The image panel didn't load. Check your connection, then try again.",
   unavailable: 'The image engine could not connect. Your photo is unchanged. Check that it is running and the address is correct, then connect again.',
-  modelAllowanceRequired: (amount: string) => `Set the model allowance to at least ${amount} before starting.`,
+  modelAllowanceRequired: (amount: string) => `Set the spending limit to at least ${amount} before starting.`,
   workerUpdateRequired: 'Update the paired engine before starting.',
   noSource: 'Add a source image or capture the current photo before starting.',
   noPairing: 'Enter a pairing address before starting.',

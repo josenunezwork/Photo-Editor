@@ -107,7 +107,7 @@ describe('Activity evidence projections', () => {
     const seriesCard = projectSeriesActivity({ ...initial, status: 'settled' as const, targets: [
       { documentRefId: 'target-1', phase: 'ready' as const, evidence: { draftId: 'd', graphDigest: 'g', outputDigest: 'o', proofDigest: 'p', sourceDigest: 's' } }] }, identity, []);
     for (const card of [jobCard, seriesCard]) {
-      for (const line of [card.status, card.progress, card.detail, COPY[card.origin]]) expect(line ?? '').not.toMatch(internal);
+      for (const line of [card.status, card.progress, card.detail, card.origin === 'live' ? null : COPY[card.origin]]) expect(line ?? '').not.toMatch(internal);
     }
     for (const line of Object.values(COPY)) if (typeof line === 'string') expect(line).not.toMatch(internal);
     // Zero counts are left out; anything that may not have finished is still said.

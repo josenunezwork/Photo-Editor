@@ -166,9 +166,9 @@ describe('catalogueStage: checks and Keep All Ready on the page', () => {
 
   it('makes the ready stage one line and one Keep with the count, and no Review primary', () => {
     const model = catalogueStage({ ...base, waiting: readyRun, needYou: 3 });
-    expect(model).toMatchObject({ stage: 'ready', headline: '8 ready · 3 need you', secondary: COPY.nothingChangedYet });
+    expect(model).toMatchObject({ stage: 'ready', headline: '8 drafts ready · 3 need you', secondary: COPY.nothingChangedYet });
     expect(model.primary).toEqual({ kind: 'keep-ready', label: 'Keep 8', count: 8, jobId: 'run', review: readyRun });
-    expect(COPY.results(192, 8)).toBe('192 ready · 8 need you');
+    expect(COPY.results(192, 8)).toBe('192 drafts ready · 8 need you');
     expect(COPY.keepReady(192)).toBe('Keep 192');
   });
 
@@ -178,7 +178,14 @@ describe('catalogueStage: checks and Keep All Ready on the page', () => {
   });
 
   it('leaves the count of need-you photos out when there are none', () => {
-    expect(catalogueStage({ ...base, waiting: readyRun }).headline).toBe('8 ready');
+    expect(catalogueStage({ ...base, waiting: readyRun }).headline).toBe('8 drafts ready');
+  });
+
+  it('keeps "Keep measures each one at full size" off the line and on Keep as its hint', () => {
+    const model = catalogueStage({ ...base, waiting: readyRun, run: { ready: 8, held: 0, stopping: false, checkedWhenKept: true } });
+    expect(model.secondary).toBe(COPY.nothingChangedYet);
+    expect(model.primary).toMatchObject({ kind: 'keep-ready', hint: COPY.checkedWhenKept });
+    expect(catalogueStage({ ...base, waiting: readyRun }).primary).not.toHaveProperty('hint');
   });
 
   it('keeps Full Review in Details for every review stage (ready, checks, stopped, and live run)', () => {
@@ -331,22 +338,22 @@ describe('runPaceLine: nothing until there is a number', () => {
 });
 
 describe('catalogueStage and catalogueStatusCounts: kept so far and all settled', () => {
-  it('keeps "nothing in the project has changed yet" when nothing was kept (with or without held or left-as-they-were)', () => {
+  it('keeps "nothing kept yet" when nothing was kept (with or without held or left-as-they-were)', () => {
     expect(catalogueStage({ ...base, photoCount: 9, waiting: { ...ready, readyCount: 9 }, needYou: 0, keptCount: 0 }))
-      .toMatchObject({ stage: 'ready', headline: '9 ready', secondary: COPY.nothingChangedYet });
+      .toMatchObject({ stage: 'ready', headline: '9 drafts ready', secondary: COPY.nothingChangedYet });
     expect(catalogueStage({ ...base, photoCount: 9, waiting: { ...ready, readyCount: 3 }, needYou: 6, keptCount: 0 }))
-      .toMatchObject({ stage: 'ready', headline: '3 ready · 6 need you', secondary: COPY.nothingChangedYet });
+      .toMatchObject({ stage: 'ready', headline: '3 drafts ready · 6 need you', secondary: COPY.nothingChangedYet });
     expect(catalogueStage({ ...base, photoCount: 9, waiting: { ...ready, readyCount: 3 }, needYou: 3, keptCount: 0, leftAsTheyWere: 3 }))
-      .toMatchObject({ stage: 'ready', headline: '3 ready · 3 need you', secondary: COPY.nothingChangedYet });
+      .toMatchObject({ stage: 'ready', headline: '3 drafts ready · 3 need you', secondary: COPY.nothingChangedYet });
   });
 
-  it('shows "kept so far" instead of "nothing in the project has changed yet" once any photo is kept', () => {
+  it('shows "kept so far" instead of "nothing kept yet" once any photo is kept', () => {
     expect(catalogueStage({ ...base, photoCount: 9, withLook: 0, waiting: { ...ready, readyCount: 3 }, needYou: 3, keptCount: 3 }))
-      .toMatchObject({ stage: 'ready', headline: '3 ready · 3 need you', secondary: '3 kept so far' });
+      .toMatchObject({ stage: 'ready', headline: '3 drafts ready · 3 need you', secondary: '3 kept so far' });
     expect(catalogueStage({ ...base, photoCount: 6, waiting: { ...ready, readyCount: 3 }, needYou: 0, keptCount: 3 }))
-      .toMatchObject({ stage: 'ready', headline: '3 ready', secondary: '3 kept so far' });
+      .toMatchObject({ stage: 'ready', headline: '3 drafts ready', secondary: '3 kept so far' });
     expect(catalogueStage({ ...base, photoCount: 7, waiting: { ...ready, readyCount: 3 }, needYou: 1, keptCount: 3 }))
-      .toMatchObject({ stage: 'ready', headline: '3 ready · 1 needs you', secondary: '3 kept so far' });
+      .toMatchObject({ stage: 'ready', headline: '3 drafts ready · 1 needs you', secondary: '3 kept so far' });
     expect(catalogueStage({ ...base, photoCount: 9, waiting: checks, needYou: 3, keptCount: 6 }))
       .toMatchObject({ stage: 'checking', headline: '3 need you', secondary: '6 photos kept, not exported yet' });
     expect(catalogueStage({ ...base, photoCount: 13, waiting: ready, run: { ready: 8, held: 3, stopping: false, measured: 5 }, needYou: 3, keptCount: 2 }))
@@ -367,7 +374,7 @@ describe('catalogueStage and catalogueStatusCounts: kept so far and all settled'
       .toMatchObject({ stage: 'settled', headline: 'All 9 settled', secondary: '9 left as they were' });
     // Does not claim all settled when photos are left alone or set aside.
     expect(catalogueStage({ ...base, photoCount: 6, withLook: 5, keptCount: 5, leftAlone: 1 }))
-      .toMatchObject({ stage: 'settled', headline: '5 photos kept, not exported yet', secondary: '1 left alone' });
+      .toMatchObject({ stage: 'settled', headline: '5 photos kept, not exported yet', secondary: '1 left as they were' });
     expect(catalogueStage({ ...base, photoCount: 4, withLook: 3, keptCount: 3, setAside: 1 }))
       .toMatchObject({ stage: 'settled', headline: '3 photos kept, not exported yet' });
   });
