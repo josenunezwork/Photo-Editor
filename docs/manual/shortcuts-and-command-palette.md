@@ -314,6 +314,9 @@ These are the sections the cheat sheet publishes across the editor and its scree
 | Keyboard shortcuts | ? |
 | Keyboard shortcuts (alternate) | F1 |
 
+In the editor a bare **/** opens Ask too. The sheet prints a second key beside the first: **?** / **F1**, and
+the two Redo chords.
+
 In the desktop app the **Preferences** row reads **Accounts**: there **Cmd+,** opens Accounts.
 
 Each shortcut is listed in one section: the command palette's chord is under **Search Commands** and
@@ -325,12 +328,15 @@ Project Hub's under **Project Hub**.
 | --- | --- |
 | Hold to pan the canvas | Space+drag |
 | Constrain move to axis | Shift+drag |
-| Nudge the active layer or crop | Arrow keys |
+| Nudge the layer, crop or selection | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
 | Apply Free Transform | Release drag |
 | Apply a crop, path, or active transform drag | Enter |
 | Cancel a crop, path, lasso, or active transform drag | Esc |
+| Remove the last lasso point | Delete / Backspace |
+| Delete the focused guide | Delete / Backspace |
 | Leave Zen mode | Esc |
+| Join to the last stroke with a straight line | Shift+click |
 | Set the clone or heal source | Alt+click |
 | Sample the opposite color target | Alt+click |
 | Sample color with Eyedropper while painting or filling | Alt+click |
@@ -342,8 +348,7 @@ temporary Eyedropper to sample the foreground colour without changing tools, mut
 writing History.
 
 Brush, Pencil and Eraser also support **Shift-click** with a mouse or pen to connect from the last
-confirmed stroke endpoint. Hold Shift to see the guide; Space-pan hides it. This is a canvas gesture,
-outside the generated command list. It does not supply keyboard-only segment placement. See
+confirmed stroke endpoint. Hold Shift to see the guide; Space-pan hides it. It does not supply keyboard-only segment placement. See
 [Connecting straight strokes](painting.md#connecting-straight-strokes) for scope and current
 acceptance limits.
 
@@ -479,6 +484,7 @@ without an image is left alone.
 | Select none (deselect) | Cmd/Ctrl+D |
 | Invert selection | Shift+Cmd/Ctrl+I |
 | Toggle quick mask | Shift+Q |
+| Switch an active Marquee between rectangle and ellipse | M |
 | View layer mask alone | Alt+click mask |
 | Enable or disable layer mask | Shift+click mask |
 | Mask to selection (replace / add / subtract / intersect) | Cmd/Ctrl+click / Cmd/Ctrl+Shift+click / Cmd/Ctrl+Alt+click / Cmd/Ctrl+Shift+Alt+click mask |
@@ -508,6 +514,7 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | Select layer above | Alt+] |
 | Create or release clipping mask | Cmd/Ctrl+Alt+G |
 | Merge down | Cmd/Ctrl+E |
+| Rename focused layer | F2 |
 | Delete focused layer | Delete / Backspace |
 | Set layer or active paint tool opacity | 1–9, 0 |
 
@@ -526,7 +533,7 @@ opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%.
 | Show or hide guides | Cmd/Ctrl+; |
 | Show or hide pixel grid | Cmd/Ctrl+' |
 | Compare effects before and after | Y |
-| Mask overlay when targeting a mask; hold to peek before effects on pixels | \ |
+| Hold to peek before effects; on a mask, show or hide its overlay | \ |
 | Hold to peek without the selected adjustment | Shift+\ |
 | Zen mode (distraction-free) | F |
 
@@ -542,14 +549,15 @@ the keys that work on that screen. Its subtitle reads *Keys for <screen>*, and t
 counts the rows once:
 
 - **Project photos**: Arrow keys (move), Home / End (first/last), Shift+Arrows (extend selection),
-  Space (Quick Look), Enter (open in editor), F2 (rename), 1–5 (rate), P (pick), X (reject),
-  Cmd/Ctrl+Z (undo last project change).
+  Space (Quick Look), Enter (open in editor), F2 (rename), 1–5 (rate), 0 (clear the rating), P (pick),
+  X (reject), U (clear the flag), Cmd/Ctrl+A (select all photos shown), B (hold to see originals while
+  results show), Cmd/Ctrl+Z (undo last project change).
 - **Quick Look**: Arrow keys (previous/next), B (before/after), Space or Esc (close), ? (shortcuts).
 - **Checking photos**: O (use original), L (leave out), Shift+O / Shift+L (apply to all held for
   the same reason), A (fix with Ask), Arrow keys / J / K (previous/next), U (undo), Esc (close).
-- **Review photos**: J / K (next/previous), Enter (inspect), H (hold/release), X (fix menu), Space
+- **Review photos**: J / K (next/previous), Home / End (first/last), Enter (inspect), H (hold/release), X (fix menu), Space
   (tick a photo that needs a check).
-- **Review inspector**: Enter (keep), F (fit/actual size), B (before/after), S (split view), G
+- **Review inspector**: Enter (keep), F (fit/actual size), Arrow keys (move around the photo), B (before/after), S (split view), G
   (guides), A (move on after each Hold), J / K (next/previous), H (hold/release), R (swap sides with
   pinned Reference), E (open in editor), Esc (close).
 

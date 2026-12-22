@@ -67,6 +67,31 @@ describe('Shortcut sheet wording', () => {
   });
 });
 
+describe('Keys the screens act on are listed', () => {
+  const lists = (context: Parameters<typeof shortcutSectionsForContext>[0], title: string) =>
+    shortcutSectionsForContext(context).find(section => section.title === title)?.rows.map(row => row.shortcut);
+
+  it('lists the project grid keys that clear a mark, select everything and show originals', () => {
+    expect(lists('project', 'Project photos')).toEqual(expect.arrayContaining(['0', 'U', SHORTCUTS.selectAll, 'B']));
+  });
+
+  it('lists the layer rename key and the canvas keys that take a point or a guide away', () => {
+    expect(lists('editor', 'Layer')).toContain('F2');
+    expect(lists('editor', 'Canvas and Pointer')).toEqual(expect.arrayContaining(['Delete / Backspace', 'Shift+click']));
+  });
+
+  it('lists the bare slash for Ask in the editor only, where it works', () => {
+    expect(lists('editor', 'General')?.[0]).toBe(`${SHORTCUTS.ask} / /`);
+    expect(lists('hub', 'General')?.[0]).toBe(SHORTCUTS.ask);
+    expect(lists('editor', 'Select')).toContain('M');
+  });
+
+  it('lists the jump and pan keys of Review', () => {
+    expect(lists('review', 'Review photos')).toContain('Home / End');
+    expect(lists('review', 'Review inspector')).toContain('Arrow keys');
+  });
+});
+
 describe('The editor sheet order', () => {
   it('starts with the keys of editing, ends with moving around the app, and drops no section', () => {
     const titles = shortcutSectionsForContext('editor').map(section => section.title);

@@ -20,7 +20,7 @@ function chords(context: ShortcutContext): string[] {
 describe('the shortcut sheet lists the keys of the screen it opened on', () => {
   it('lists a known key for each screen and leaves the others out', () => {
     expect(chords('editor')).toContain(shortcutGlyphLabel('Cmd+K'));
-    expect(chords('editor')).not.toContain('F2');
+    expect(chords('editor')).not.toContain('1–5');
     cleanup();
     const project = chords('project');
     expect(project).toContain('F2');

@@ -9,7 +9,8 @@ export interface ShortcutHint {
   readonly shortcut: string;
 }
 
-/** Keys on a photo tile in the project grid (`ProjectProductFamiliesGrid` `onTileKeyDown`, `ProjectGridTile`). */
+/** Keys on a photo tile in the project grid (`ProjectProductFamiliesGrid` `onTileKeyDown`, `ProjectGridTile`,
+ * `useProjectGridUndo`, `resultBeforeKey`). */
 export const PROJECT_GRID_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Move between photos', shortcut: 'Arrow keys' },
   { action: 'Jump to the first or last photo', shortcut: 'Home / End' },
@@ -18,8 +19,12 @@ export const PROJECT_GRID_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Open the photo in the editor', shortcut: 'Enter' },
   { action: 'Rename the photo', shortcut: 'F2' },
   { action: 'Rate the photo', shortcut: '1–5' },
+  { action: 'Clear the rating', shortcut: '0' },
   { action: 'Flag the photo as a pick', shortcut: 'P' },
   { action: 'Flag the photo as a reject', shortcut: 'X' },
+  { action: 'Clear the flag', shortcut: 'U' },
+  { action: 'Select all photos shown', shortcut: 'Cmd+A' },
+  { action: 'Hold to see originals while results show', shortcut: 'B' },
   { action: 'Undo the last project change', shortcut: 'Cmd+Z' },
 ];
 
@@ -46,6 +51,7 @@ export const CHECK_STRIP_SHORTCUT_HINTS: readonly ShortcutHint[] = [
 /** Keys in Review's photo list (`ProjectMethodReview`, `ProjectMethodNeedCheckGroups`). */
 export const REVIEW_PHOTO_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Previous or next photo', shortcut: 'J / K' },
+  { action: 'Jump to the first or last photo', shortcut: 'Home / End' },
   { action: 'Open the photo to inspect it', shortcut: 'Enter' },
   { action: 'Hold or release the photo', shortcut: 'H' },
   { action: 'Open the fix menu', shortcut: 'X' },
@@ -56,6 +62,7 @@ export const REVIEW_PHOTO_SHORTCUT_HINTS: readonly ShortcutHint[] = [
 export const REVIEW_INSPECTOR_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Keep the photo', shortcut: 'Enter' },
   { action: 'Fit or actual size', shortcut: 'F' },
+  { action: 'Move around the photo', shortcut: 'Arrow keys' },
   { action: 'Switch between before and after', shortcut: 'B' },
   { action: 'Split view', shortcut: 'S' },
   { action: 'Guides', shortcut: 'G' },

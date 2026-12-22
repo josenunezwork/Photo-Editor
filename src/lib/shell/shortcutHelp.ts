@@ -134,13 +134,16 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Hold to pan the canvas', shortcut: 'Space+drag' },
       { action: 'Constrain move to axis', shortcut: 'Shift+drag' },
-      { action: 'Nudge the active layer or crop', shortcut: 'Arrow keys' },
+      { action: 'Nudge the layer, crop or selection', shortcut: 'Arrow keys' },
       { action: 'Nudge by 10 px', shortcut: 'Shift+Arrows' },
       { action: 'Apply a crop, transform, or path', shortcut: 'Enter' },
       // `useCanvasInteraction.ts` cancels a lasso and a magnetic-lasso trace on
       // Escape too; round 5 widened the Enter row above and left this one behind.
       { action: 'Cancel a crop, transform, path, or lasso', shortcut: 'Esc' },
+      { action: 'Remove the last lasso point', shortcut: 'Delete / Backspace' },
+      { action: 'Delete the focused guide', shortcut: 'Delete / Backspace' },
       { action: 'Leave Zen mode', shortcut: 'Esc' },
+      { action: 'Join to the last stroke with a straight line', shortcut: 'Shift+click' },
       { action: 'Set the clone or heal source', shortcut: 'Alt+click' },
       { action: 'Sample the opposite color target', shortcut: 'Alt+click' },
       { action: 'Sample color with Eyedropper while painting or filling', shortcut: 'Alt+click' },
@@ -249,6 +252,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Select none (deselect)', shortcut: SHORTCUTS.selectNone },
       { action: 'Invert selection', shortcut: SHORTCUTS.selectInvert },
       { action: 'Toggle quick mask', shortcut: SHORTCUTS.quickMask },
+      { action: 'Switch an active Marquee between rectangle and ellipse', shortcut: TOOL_SHORTCUTS.marquee },
       { action: 'View layer mask alone', shortcut: 'Alt+click mask' },
       { action: 'Enable or disable layer mask', shortcut: 'Shift+click mask' },
       { action: 'Mask to selection (replace / add / subtract / intersect)', shortcut: MASK_TO_SELECTION_SHORTCUT },
@@ -271,6 +275,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Select layer above', shortcut: SHORTCUTS.selectLayerAbove },
       { action: 'Create or release clipping mask', shortcut: SHORTCUTS.toggleClippingMask },
       { action: 'Merge down', shortcut: SHORTCUTS.mergeDown },
+      { action: 'Rename focused layer', shortcut: 'F2' },
       { action: 'Delete focused layer', shortcut: 'Delete / Backspace' },
       { action: 'Set layer or active paint tool opacity', shortcut: SHORTCUTS.opacity },
       { action: 'Next or previous layer blend mode', shortcut: 'Shift++ / Shift+-' },
@@ -287,7 +292,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Show or hide guides', shortcut: SHORTCUTS.showGuides },
       { action: 'Show or hide pixel grid', shortcut: SHORTCUTS.showPixelGrid },
       { action: 'Compare effects before and after', shortcut: SHORTCUTS.compareEffects },
-      { action: 'Mask overlay when targeting a mask; hold to peek before effects on pixels', shortcut: SHORTCUTS.peekBeforeEffects },
+      { action: 'Hold to peek before effects; on a mask, show or hide its overlay', shortcut: SHORTCUTS.peekBeforeEffects },
       { action: 'Hold to peek without the selected adjustment', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
       { action: 'Zen mode (distraction-free)', shortcut: SHORTCUTS.zenMode },
     ],
@@ -371,7 +376,12 @@ function sectionsForContext(context: ShortcutContext): ShortcutHelpSection[] {
     .sort((a, b) => EDITOR_SECTION_ORDER.indexOf(a.title) - EDITOR_SECTION_ORDER.indexOf(b.title));
   switch (context) {
     case 'editor':
-      return editorSections;
+      // A bare `/` opens Ask here too. The Hub refuses it, so only the editor's row carries it.
+      return editorSections.map((section) => (
+        section.title === 'General'
+          ? { ...section, rows: section.rows.map((row) => (row.shortcut === SHORTCUTS.ask ? { ...row, shortcut: `${row.shortcut} / /` } : row)) }
+          : section
+      ));
     case 'ask':
       // `Ask` already lists `Open Ask` at the top of its section, so drop the duplicate row from `General`.
       return [

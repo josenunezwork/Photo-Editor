@@ -164,6 +164,7 @@ describe('ShortcutsDialog key caps', () => {
     expect(keys('K · Enter in the empty request box')).toEqual(['K', 'Enter']);
     expect(keys('⌘-click / ⇧⌘-click mask')).toEqual(['⌘-click', '⇧⌘-click']);
     expect(keys('Ctrl+/')).toEqual(['Ctrl+/']);
+    expect(keys('⌘/ / /')).toEqual(['⌘/', '/']);
   });
 
   it('loses nothing: the parts of every printed chip join back into it', () => {
