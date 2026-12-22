@@ -6,7 +6,7 @@ export const PROJECT_METHOD_INSPECTOR_COPY = {
   close: 'Close inspector',
   zoomGroup: 'Zoom',
   sideGroup: 'Compare',
-  backTip: 'Back to the photos. Escape also closes this view. Drag or use the arrow keys to move around the photo.',
+  backTip: 'Back to the photos. Esc also closes this view. Drag or use the arrow keys to move around the photo.',
   fit: 'Fit',
   actual: '100%',
   before: 'Before',

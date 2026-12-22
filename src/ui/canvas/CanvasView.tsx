@@ -2745,7 +2745,7 @@ export function CanvasView() {
       + (nextPreview.targetWasEnabled
         ? bypassedCopy.charAt(0).toUpperCase() + bypassedCopy.slice(1) + '. '
         : nextPreview.nodeLabel + ' is temporarily enabled; ' + bypassedCopy + '. ')
-      + 'No document or history change. Press Escape to restore the full stack on ' + layerName + '.',
+      + 'No document or history change. Press Esc to restore the full stack on ' + layerName + '.',
     );
     dirtyRef.current = true;
 

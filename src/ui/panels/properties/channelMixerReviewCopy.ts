@@ -37,7 +37,7 @@ export const CHANNEL_MIXER_EDITOR_COPY = {
   invalidRow: 'Some values are unfinished or out of range',
   invalid: 'Enter a number from −2 to 2 in every field, or keep its original value.',
   composing: 'Finish typing before applying.',
-  longDraft: 'This value is too long. Shorten it or reset the row; Escape kept your text.',
+  longDraft: 'This value is too long. Shorten it or reset the row; Esc kept your text.',
   reset: 'Reset Output Row',
   resetLabel: (output: string) => 'Reset Output Row: ' + output,
   restore: 'Restore Original',

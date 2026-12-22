@@ -132,5 +132,5 @@ export function editorGuardSuppressAnnouncementV1(code: EditorGuardLineCodeV1): 
  * them — the committed finding — is a measurement the evaluator published.
  */
 export function editorGuardStagedAnnouncementV1(commandLabel: string, measuredClause: string): string {
-  return `Guard preview: ${commandLabel}. ${measuredClause} Approve applies one adjustment; Escape returns to the committed canvas.`;
+  return `Guard preview: ${commandLabel}. ${measuredClause} Approve applies one adjustment; Esc returns to the committed canvas.`;
 }
