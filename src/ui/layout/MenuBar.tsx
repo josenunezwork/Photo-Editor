@@ -1431,9 +1431,14 @@ export function MenuBar() {
   }, [casDialogOpen, documentId, seedCasSize]);
 
   const openNewDialog = useCallback(() => {
+    // Said before the form, not after it is filled in.
+    if (actions?.canAddDocumentTab === false) {
+      actions.showToast(documentTabLimitMessage(), 'error');
+      return;
+    }
     setMenuDialogsMounted(true);
     setNewDialogOpen(true);
-  }, []);
+  }, [actions]);
   const openNewGuideDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
 
