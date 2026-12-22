@@ -89,7 +89,7 @@ import { HistoryPanel as HistoryPanelBody } from '@/ui/panels/HistoryPanel';
 import { LayersPanel as LayersPanelBody } from '@/ui/panels/LayersPanel';
 import { NavigatorPanel as NavigatorPanelBody } from '@/ui/panels/NavigatorPanel';
 import { PropertiesPanel as PropertiesPanelBody } from '@/ui/panels/PropertiesPanel';
-import { channelBadgeLabel } from '@/lib/shell/channelsMeta';
+import { channelBadgeDetail, channelBadgeLabel } from '@/lib/shell/channelsMeta';
 import { ChannelsPanel as ChannelsPanelBody } from '@/ui/panels/ChannelsPanel';
 import { ScopesPanel as ScopesPanelBody } from '@/ui/panels/ScopesPanel';
 import { Panel as PanelFrame, Tooltip } from '@/ui/primitives';
@@ -511,6 +511,7 @@ export function PanelDock({
   const badgeInput: PanelDockBadgeInput = {
     activeLayerKind,
     activeLayerName,
+    channelDetailLabel: channelBadgeDetail(channelView, channelTarget),
     channelSummaryLabel: channelBadgeLabel(channelView, channelTarget),
     effectCount: activeLayerEffectCount,
     hasDocument,
@@ -968,8 +969,9 @@ export function PanelDock({
               automationRecipeCount.toString() +
               ' available automation ' +
               (automationRecipeCount === 1 ? 'recipe' : 'recipes'),
+            // The number of recipes on offer, not of anything running, so the header does not print it.
             label: automationRecipeCount.toString(),
-            tone: 'active',
+            tone: 'muted',
             tooltip:
               automationRecipeCount.toString() +
               ' automation ' +

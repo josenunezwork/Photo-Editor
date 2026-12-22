@@ -51,8 +51,9 @@ the command palette (`Cmd/Ctrl+K`), search `focus color panel` (aliases include
 
 The Color dock header carries a badge counting the Palette colours — for example
 `6 in palette`; with no palette or recent colours it is not drawn, and the tooltip still states
-both counts (*6 palette colors and 3 recent colors*). Scopes shows `3` with
-the tooltip "3 live scopes: waveform, RGB parade, and vectorscope".
+both counts (*6 palette colors and 3 recent colors*). The Channels header names
+the channels in play, such as `Red`, while painting is restricted or a channel
+is hidden, so a restriction left on shows even with the panel folded.
 
 ## Foreground and background colours
 

@@ -10,7 +10,7 @@ import {
   type ChannelView,
 } from '@/model/EditorValueTypes';
 
-import { channelBadgeLabel, channelRows, channelTargetSummary } from './channelsMeta';
+import { channelBadgeDetail, channelBadgeLabel, channelRows, channelTargetSummary } from './channelsMeta';
 
 const view = (partial: Partial<ChannelView>): ChannelView => ({ ...ALL_CHANNELS_VISIBLE, ...partial });
 const target = (partial: Partial<ChannelTarget>): ChannelTarget => ({ ...ALL_CHANNELS_TARGETED, ...partial });
@@ -116,15 +116,27 @@ describe('channelBadgeLabel', () => {
   });
 
   it('names the paint target when one is set', () => {
-    expect(channelBadgeLabel(view({ green: false, blue: false }), target({ green: false, blue: false }))).toBe('R');
+    expect(channelBadgeLabel(view({ green: false, blue: false }), target({ green: false, blue: false }))).toBe('Red');
   });
 
   it('names the visible set when only visibility differs', () => {
     // Hiding blue while still painting everything is a legal state, and the badge should say so.
-    expect(channelBadgeLabel(view({ blue: false }), ALL_CHANNELS_TARGETED)).toBe('RG');
+    expect(channelBadgeLabel(view({ blue: false }), ALL_CHANNELS_TARGETED)).toBe('Red, Green');
   });
 
-  it('reads A while inspecting transparency', () => {
-    expect(channelBadgeLabel(view({ alpha: true }), ALL_CHANNELS_TARGETED)).toBe('A');
+  it('reads Alpha while inspecting transparency', () => {
+    expect(channelBadgeLabel(view({ alpha: true }), ALL_CHANNELS_TARGETED)).toBe('Alpha');
+  });
+});
+
+describe('channelBadgeDetail', () => {
+  it('says nothing while every channel is shown and painted', () => {
+    expect(channelBadgeDetail(ALL_CHANNELS_VISIBLE, ALL_CHANNELS_TARGETED)).toBeNull();
+  });
+
+  it('names painting and viewing apart', () => {
+    expect(channelBadgeDetail(ALL_CHANNELS_VISIBLE, target({ green: false, blue: false }))).toBe('Painting into Red only');
+    expect(channelBadgeDetail(view({ blue: false }), ALL_CHANNELS_TARGETED)).toBe('Showing Red and Green');
+    expect(channelBadgeDetail(view({ alpha: true }), target({ red: false }))).toBe('Painting into Green and Blue only. Showing transparency');
   });
 });

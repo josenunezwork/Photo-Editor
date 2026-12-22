@@ -49,7 +49,8 @@ export interface PanelHeaderBadge {
   tooltip: string;
 }
 
-export type PanelHeaderBadgeTone = 'active' | 'muted' | 'neutral';
+/** `notice` is for a setting left on that changes what tools do; a plain count is never one. */
+export type PanelHeaderBadgeTone = 'active' | 'muted' | 'neutral' | 'notice';
 
 export interface PanelHeaderToggleMeta {
   ariaLabel: string;
@@ -134,13 +135,10 @@ export function panelHeaderBadgeClassName(tone: PanelHeaderBadgeTone = 'neutral'
   // 88 px holds the longest Navigator reading ("<0.1% visible") whole; a longer label still ellipsises.
   const base = 'numeric ml-auto inline-block max-w-[88px] shrink-0 truncate rounded border px-1.5 py-0.5 text-center text-[10px] font-normal';
 
-  if (tone === 'active') {
+  if (tone === 'notice') {
     return base + ' border-accent-muted bg-accent-muted text-primary';
   }
 
-  if (tone === 'muted') {
-    return base + ' border-border bg-input text-muted';
-  }
-
-  return base + ' border-border bg-input text-secondary';
+  // Counts sit in the header as quiet text, so a dock of folded panels is not a column of pills.
+  return base + ' border-transparent ' + (tone === 'muted' ? 'text-muted' : 'text-secondary');
 }
