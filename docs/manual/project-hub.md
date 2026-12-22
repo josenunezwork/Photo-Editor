@@ -356,6 +356,13 @@ queue a deterministic recipe or run a recorded automation across the project, op
 ▸ Apply Recorded Steps…** or **Project options ▸ Run Automation…** (both disabled while files are still
 being added).
 
+**Run Automation…** lists your saved automations with their step counts; one that cannot run on a project
+says so on its row. The next screen names the automation, opens its steps, and says how many photos it
+runs on. **Try on One Photo** (where offered) shows one photo before and after; **Run on the Other N** then runs the
+rest. While it runs the one button is **Stop**, which keeps the finished photos, and closing the window
+stops the run. When every photo has a result, **Export Ready Photos…** is the main button. Nothing is
+saved until you export, and closing the window clears the results.
+
 **An empty project** shows *"Drop photos or a folder here"* with the body *"Add 3 or more and GIMPshop
 suggests one look for all of them. Your files stay where they are."* with one solid Add Photos… button and quiet text buttons for a folder or Photos;
 this box is the one place to add (Options has no Add Photos… of its own). With 1 or 2 photos, one line

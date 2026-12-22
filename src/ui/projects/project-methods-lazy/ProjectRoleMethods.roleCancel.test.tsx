@@ -82,14 +82,14 @@ describe('Check Other Photos: Cancel and partial rows', () => {
     expect(state.sawSignal).toBe(true);
     // Photo a is listed while b is still being checked.
     expect(screen.getByText('a.png')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeCancel }));
+    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeStop }));
     await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 20)); });
     await screen.findByText(RUN_COPY.recipeStopped(1, 3));
     expect(RUN_COPY.recipeStopped(1, 3)).toBe('Stopped after 1 of 3 photos.');
     expect(state.visited).toEqual(['a']);
     expect(screen.getByText('a.png')).toBeTruthy();
     expect(screen.queryByText('b.png')).toBeNull();
-    expect(screen.queryByRole('button', { name: RUN_COPY.recipeCancel })).toBeNull();
+    expect(screen.queryByRole('button', { name: RUN_COPY.recipeStop })).toBeNull();
     expect((screen.getByRole('button', { name: COPY.continueRun(2) }) as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -107,7 +107,7 @@ describe('Check Other Photos: Cancel and partial rows', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.run }));
     await screen.findByText(COPY.checking(2, 5));
 
-    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeCancel }));
+    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeStop }));
     await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 20)); });
     await screen.findByText(RUN_COPY.recipeStopped(2, 5));
     expect(state.visited).toEqual(['a', 'b']);
@@ -119,16 +119,16 @@ describe('Check Other Photos: Cancel and partial rows', () => {
     await screen.findByText(COPY.summary(5, 0));
     expect(state.visited).toEqual(['a', 'b', 'c', 'd', 'e']);
     expect(state.calls[1]).toEqual({ ids: ['c', 'd', 'e'], toneSetPhotoIds: ['a', 'b', 'c', 'd', 'e'] });
-    expect(screen.getByRole('button', { name: COPY.run })).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.runAgain })).toBeTruthy();
 
     // Cancel a fresh run at 2 of 5 again, then click Start Over inside More to re-run all 5 from photo 1.
     state.visited = [];
     state.calls = [];
     state.gateOn = 'c';
     state.gate = new Promise<void>(resolve => { release = resolve; });
-    fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.runAgain }));
     await screen.findByText(COPY.checking(2, 5));
-    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeCancel }));
+    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeStop }));
     await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 20)); });
     await screen.findByText(RUN_COPY.recipeStopped(2, 5));
 
@@ -155,7 +155,7 @@ describe('Check Other Photos: Cancel and partial rows', () => {
     expect(dispatchUnload()).toBe(true);
 
     // Cancel disarms beforeunload.
-    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeCancel }));
+    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeStop }));
     await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 20)); });
     await screen.findByText(RUN_COPY.recipeStopped(1, 3));
     expect(dispatchUnload()).toBe(false);

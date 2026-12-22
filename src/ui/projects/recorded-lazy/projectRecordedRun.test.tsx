@@ -88,11 +88,11 @@ describe('Run Automation… on a whole project, real recorded runner', () => {
     render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Brighten" recipeAutomationId="r1" readSource={slow} />);
     fireEvent.click(await screen.findByRole('button', { name: COPY.recipeRun }));
     expect(await screen.findByText(ROLE_COPY.checking(1, 4), {}, { timeout: 10_000 })).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: COPY.recipeCancel }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.recipeStop }));
     await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 50)); });
     expect(await screen.findByText(COPY.recipeStopped(1, 4))).toBeTruthy();
     expect(screen.queryByText('b.png')).toBeNull();
-    expect(screen.queryByRole('button', { name: COPY.recipeCancel })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.recipeStop })).toBeNull();
   }, 30_000);
 
   it('a role-method automation sharing its name with a recipe one opens its own method flow (fable F2)', async () => {
@@ -128,7 +128,7 @@ describe('Run Automation… on a whole project, real recorded runner', () => {
     render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Brighten" recipeAutomationId="r1" readSource={slow} />);
     fireEvent.click(await screen.findByRole('button', { name: COPY.recipeRun }));
     await screen.findByText(ROLE_COPY.checking(1, 4), {}, { timeout: 10_000 });
-    const cancel = screen.getByRole('button', { name: COPY.recipeCancel });
+    const cancel = screen.getByRole('button', { name: COPY.recipeStop });
     cancel.focus();
     fireEvent.click(cancel);
     await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 50)); });
@@ -144,15 +144,67 @@ describe('Run Automation… on a whole project, real recorded runner', () => {
     expect(reads.filter(id => id === 'a')).toHaveLength(1);
     expect(reads.filter(id => id === 'c')).toHaveLength(1);
     expect(screen.queryByRole('button', { name: COPY.recipeStartOver })).toBeNull();
-    expect(screen.getByRole('button', { name: COPY.recipeRun })).toBeTruthy();
+    expect(screen.getByRole('button', { name: COPY.recipeAgain })).toBeTruthy();
   }, 30_000);
 
-  it('Export all ready keeps focus and the summary while it exports (audit F9)', async () => {
+  it('names the automation, its steps and what the run covers before it starts', async () => {
+    store([auto('Brighten', [brighten], 'r1')]);
+    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Brighten" recipeAutomationId="r1" readSource={readSource} />);
+    expect(await screen.findByRole('heading', { name: 'Brighten' })).toBeTruthy();
+    expect(screen.getByText('Brighten the product')).toBeTruthy();
+    const scope = screen.getByText(COPY.recipeScope(4));
+    expect(scope.closest('.sr-only')).toBeNull();
+    expect(COPY.recipeScope(4)).toBe('Runs on 4 photos in this project. Nothing is saved until you export.');
+  });
+
+  it('Try on One Photo runs one photo, shows it before and after, then the primary runs only the others', async () => {
+    store([auto('Brighten', [brighten], 'r1')]);
+    const reads: string[] = [];
+    const counted = ((_project: unknown, id: string) => { reads.push(id); return Promise.resolve(pixels[id]!); }) as never;
+    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Brighten" recipeAutomationId="r1" readSource={counted} />);
+    const tryOne = await screen.findByRole('button', { name: COPY.recipeTryOne });
+    tryOne.focus();
+    fireEvent.click(tryOne);
+    const others = await screen.findByRole('button', { name: COPY.recipeRunOthers(3) }, { timeout: 10_000 });
+    expect(reads).toEqual(['a']);
+    expect(screen.getByRole('img', { name: ROLE_COPY.rowBefore('a.png') })).toBeTruthy();
+    expect(screen.getByRole('img', { name: ROLE_COPY.rowAfter('a.png') })).toBeTruthy();
+    expect(screen.getByText(COPY.afterRun)).toBeTruthy();
+    expect(download).not.toHaveBeenCalled();
+    await waitFor(() => expect(document.activeElement).toBe(others));
+    fireEvent.click(others);
+    await screen.findByText(ROLE_COPY.summary(2, 2), {}, { timeout: 10_000 });
+    expect(reads.filter(id => id === 'a')).toHaveLength(1);
+    // Everything has a result: Export is the one filled button and takes the focus Stop left.
+    const exportReady = screen.getByRole('button', { name: ROLE_COPY.exportReady });
+    await waitFor(() => expect(document.activeElement).toBe(exportReady));
+    expect(exportReady.className).toContain('bg-action');
+    expect(screen.getByRole('button', { name: COPY.recipeAgain }).className).not.toContain('bg-action');
+  }, 30_000);
+
+  it('while it runs there is one button, Stop, and the page says what closing does', async () => {
+    store([auto('Brighten', [brighten], 'r1')]);
+    let release = () => undefined as void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    const slow = (async (_project: unknown, id: string) => { if (id === 'b') await gate; return pixels[id]!; }) as never;
+    const { container } = render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Brighten" recipeAutomationId="r1" readSource={slow} />);
+    const run = await screen.findByRole('button', { name: COPY.recipeRun });
+    run.focus();
+    fireEvent.click(run);
+    await screen.findByText(ROLE_COPY.checking(1, 4), {}, { timeout: 10_000 });
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.recipeStop }));
+    expect(screen.queryByRole('button', { name: COPY.recipeRun })).toBeNull();
+    expect(screen.getByText(COPY.whileRunning)).toBeTruthy();
+    expect(container.querySelector<HTMLElement>('[data-run-progress] > span')!.style.transform).toBe('scaleX(0.25)');
+    await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 50)); });
+  }, 30_000);
+
+  it('Export Ready Photos… keeps focus and the summary while it exports (audit F9)', async () => {
     store([auto('Brighten', [brighten], 'r1')]);
     render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Brighten" recipeAutomationId="r1" readSource={readSource} />);
     fireEvent.click(await screen.findByRole('button', { name: COPY.recipeRun }));
     await screen.findByText(ROLE_COPY.summary(2, 2), {}, { timeout: 10_000 });
-    const button = screen.getByRole('button', { name: 'Export all ready' });
+    const button = screen.getByRole('button', { name: ROLE_COPY.exportReady });
     button.focus();
     fireEvent.click(button);
     await waitFor(() => expect(button.getAttribute('aria-disabled')).toBe('true'));

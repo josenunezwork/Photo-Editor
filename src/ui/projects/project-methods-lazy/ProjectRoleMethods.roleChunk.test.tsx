@@ -249,7 +249,7 @@ describe('Role Methods chunking above 300 photos (lane K)', () => {
     fireEvent.click(screen.getByRole('button', { name: COPY.run }));
 
     await waitFor(() => expect(state.calls).toHaveLength(2));
-    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeCancel }));
+    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeStop }));
     await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 20)); });
     await screen.findByText(RUN_COPY.recipeStopped(320, 350));
 
@@ -277,7 +277,7 @@ describe('Role Methods chunking above 300 photos (lane K)', () => {
         readSource={() => Promise.reject(new Error('unused'))}
       />,
     );
-    fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+    fireEvent.click(screen.getByRole('button', { name: COPY.runAgain }));
     await screen.findByText(COPY.summary(3, 0));
     expect(screen.queryByText(/sample of 300 photos/i)).toBeNull();
   });
@@ -360,7 +360,7 @@ describe('Role Methods chunking above 300 photos (lane K)', () => {
       expect(summary).not.toBeNull();
       const match = /^(\d+) ready · (\d+) held for review$/.exec(summary!.textContent ?? '');
       expect(Number(match?.[1]) + Number(match?.[2])).toBe(301);
-      expect(screen.queryByRole('button', { name: RUN_COPY.recipeCancel })).toBeNull();
+      expect(screen.queryByRole('button', { name: RUN_COPY.recipeStop })).toBeNull();
     }, { timeout: 60_000 });
     expect(state.calls.map(c => c.ids.length)).toEqual([300, 1]);
     expect(state.calls[0]!.toneSetPhotoIds).toHaveLength(300);
