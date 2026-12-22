@@ -3,6 +3,7 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { supportsDirectoryPicker } from '@/lib/platform/fsAccess';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
+import { SECONDARY } from './projectButtonStyles';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 import { COMMAND_LINE_COPY } from './command-line/commandLineCopy';
 import { COMMAND_LINE_RESULTS_COPY } from './command-line-results/commandLineResultsCopy';
@@ -125,16 +126,14 @@ describe('Project header menus: one place to add photos', () => {
     expect(document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent).toBe(PROJECT_DETAIL_COPY.duplicatesNeedsPhotos);
   });
 
-  it('in the empty box Add Photos… is the one solid button and Add Folder… is a borderless text button on the same row', () => {
+  it('in the empty box Add Photos… is the one solid button and Add Folder… is a quiet button on the same row', () => {
     vi.mocked(supportsDirectoryPicker).mockReturnValue(true);
     renderDetail(project('project-1', []));
     const empty = document.querySelector('[data-project-documents-empty]')!;
     const add = empty.querySelector('[data-project-add-photos]') as HTMLElement;
     const folder = empty.querySelector('[data-project-ingest-add-folder]') as HTMLElement;
     expect(add.className).toContain('bg-action');
-    expect(folder.className.split(/\s+/u)).toContain('underline');
-    expect(folder.className).not.toContain('bg-');
-    expect(folder.className).not.toContain('border');
+    expect(folder.className).toBe(SECONDARY);
     expect(folder.querySelector('svg')).toBeNull();
     expect(folder.parentElement).toBe(add.closest('div'));
     expect(folder.parentElement?.className).toContain('gap-3');
