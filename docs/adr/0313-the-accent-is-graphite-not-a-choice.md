@@ -1,4 +1,4 @@
-# The accent is graphite, not a choice
+# ADR 0313 — The accent is graphite, not a choice
 
 Status: accepted. Decided by the accentcolour lane under the owner's delegated theme direction.
 Amends ADR 0112, which let saved accents remain personal choices.
