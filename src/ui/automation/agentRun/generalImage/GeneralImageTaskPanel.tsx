@@ -40,6 +40,8 @@ import { createGeneralImagePreview, decodeGeneralImagePixels, encodeGeneralImage
 import { renderMaskOverlayPixels } from '@/lib/automation/generalImage/regionOverlay';
 import { GeneralImageDeliveryGateStatusError, GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
+import { askEscapeClosesOverlay } from '@/lib/shell/askKeys';
+import { ignoreHeldKeyUntilRelease, sendCardOwnsPageEscape } from './generalImageSendCardKeys';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { GENERAL_IMAGE_WORKER_ORIGIN } from '@/lib/automation/generalImage/client';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -1697,6 +1699,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       return;
     }
     revokeCapture();
+    if (sendCardShown) ignoreHeldKeyUntilRelease();
     onClose();
   }
   function confirmLeave() {
@@ -2046,6 +2049,27 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     return acquireAskAreaEngineOverlay();
   }, [engineAreaOverlayActive]);
   const localUpscaleGoal = createLocalUpscaleController && editorDocument && generalImageUpscaleRequestForSource(goal, editorDocument) !== null;
+  const sendCardShown = settingUp && cardActive && !localUpscaleGoal;
+  /** Escape on the send card is Back to Ask. An active Point or Brush, a list or dialog, and composition keep theirs. */
+  function escapeLeavesSendCard(event: globalThis.KeyboardEvent, panel: Element): boolean {
+    if (!sendCardShown || confirmClose || event.defaultPrevented || activeAskArea.toolMode !== 'idle' || activeAskArea.finding
+      || !askEscapeClosesOverlay(event, panel)) return false;
+    event.preventDefault();
+    if (!event.repeat) requestClose();
+    return true;
+  }
+  // A click on plain text leaves focus on <body> or on something around the panel, where the panel's own handler hears
+  // nothing. Window capture, stopped there, so the same press never also reaches an editor shortcut or a marked area.
+  useEffect(() => {
+    if (!sendCardShown || !panelElement) return undefined;
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (!(event.target instanceof Element) || event.target === panelElement || !event.target.contains(panelElement)
+        || !sendCardOwnsPageEscape(panelElement)) return;
+      if (escapeLeavesSendCard(event, panelElement)) event.stopPropagation();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  });
   async function startLocalUpscale(words: string) {
     if (!createLocalUpscaleController || !editorDocument || captureRequest.current || startingRef.current || pairing || locked) return;
     const operation = generalImageUpscaleRequestForSource(words, editorDocument);
@@ -2486,6 +2510,11 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   return (
     <section ref={setPanelElement} className={inThread ? 'flex min-h-0 min-w-0 flex-col rounded bg-panel' : 'flex h-full min-h-0 flex-col rounded bg-panel'}
       aria-labelledby={`${id}-title`} data-general-image-task="true"
+      onKeyDown={event => {
+        // A portaled list or dialog bubbles here through React without being inside the panel; its Escape is its own.
+        if (event.target instanceof Node && event.currentTarget.contains(event.target)
+          && escapeLeavesSendCard(event.nativeEvent, event.currentTarget)) event.stopPropagation();
+      }}
       data-general-image-phase={view?.phase ?? 'idle'}
       data-general-image-hold={view?.phase === 'held' ? 'held' : view?.holdRequested ? 'requested' : 'none'}
       data-general-image-direction={view?.pendingDirection ? 'queued' : 'none'}
@@ -2522,7 +2551,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             <GeneralImagePendingSteps line={expressActive ? pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting : undefined} />
           </> : null}
           {settingUp && localUpscaleGoal ? <button type="button" className={`${ASK_PRIMARY_CLASS} ${BUSY_CLASS} w-fit`} disabled={!editorDocument} aria-disabled={loadingAsset || pairing || undefined} onClick={() => { if (loadingAsset || pairing) return; void startLocalUpscale(goal); }}>{UPSCALE_COPY.start}</button> : null}
-          {settingUp && cardActive && !localUpscaleGoal ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
+          {sendCardShown ? <GeneralImageSendCard goal={goal} worker={state.worker} photoUrl={cardPhotoUrl} maxModelCostMicros={maxModelCostMicros}
             allowImageServices={allowImageServices}
             onAllowImageServicesChange={changeAllowImageServices}
             maxImageCostMicros={maxCostMicros}

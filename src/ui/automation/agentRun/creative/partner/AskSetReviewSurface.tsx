@@ -2068,6 +2068,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <button
               ref={reviewEngineButton}
               type="button"
+              data-ask-set-open-engine="true"
               className={ASK_CONTROL_CLASS}
               disabled={view.keepingAll || view.preparing}
               onClick={() => engineCost.onOpenEngine(engineWords)}
