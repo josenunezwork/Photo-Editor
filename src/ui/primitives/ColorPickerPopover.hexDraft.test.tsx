@@ -1,13 +1,12 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useState } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ColorPickerPanel, resetRecentPickerColors } from './ColorPickerPopover';
+import { ColorPickerPanel } from './ColorPickerPopover';
 import { ColorSwatch } from './ColorSwatch';
 
 afterEach(cleanup);
-beforeEach(resetRecentPickerColors);
 
 const hexField = () => screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
 

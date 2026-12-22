@@ -2,7 +2,9 @@
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ColorPickerPanel, hexToHsva, hsvaToHex, normalizeHex, recentPickerColors, registerPickerRecentColorBridge, rememberPickerColor, resetRecentPickerColors } from './ColorPickerPopover';
+import { registerRecentColorBridge } from '@/lib/recent/recentColors';
+
+import { ColorPickerPanel, hexToHsva, hsvaToHex, normalizeHex, recentPickerColors, rememberPickerColor } from './ColorPickerPopover';
 
 afterEach(cleanup);
 
@@ -34,41 +36,30 @@ describe('colour maths', () => {
 });
 
 describe('recent colours', () => {
-  it('keeps the newest eight, without duplicates, in memory', () => {
-    resetRecentPickerColors();
-    for (let i = 0; i < 10; i += 1) rememberPickerColor(`#00000${i}`);
-    rememberPickerColor('#000005');
-    rememberPickerColor('#00000AFF');
-    expect(recentPickerColors()).toEqual(['#00000a', '#000005', '#000009', '#000008', '#000007', '#000006', '#000004', '#000003']);
-    rememberPickerColor('nope');
-    expect(recentPickerColors()).toHaveLength(8);
-    resetRecentPickerColors();
+  it('shows one row of the shared list and adds opaque colours to it', () => {
+    let shared = Array.from({ length: 12 }, (_, index) => `#0000${(index + 10).toString()}`);
+    const publish = vi.fn((hex: string) => { shared = [hex, ...shared]; });
+    registerRecentColorBridge({ read: () => shared, publish });
+    try {
+      expect(recentPickerColors()).toEqual(shared.slice(0, 9));
+      rememberPickerColor('nope');
+      expect(publish).not.toHaveBeenCalled();
+      rememberPickerColor('#12AB34');
+      rememberPickerColor('#ff000080');
+      expect(publish.mock.calls).toEqual([['#12ab34'], ['#ff0000']]);
+
+      const onChange = vi.fn();
+      render(<ColorPickerPanel alpha onChange={onChange} value="#00000080" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Use #12ab34' }));
+      expect(onChange).toHaveBeenLastCalledWith('#12ab3480');
+    } finally {
+      registerRecentColorBridge(null);
+    }
   });
 
-  it('delegates opaque picks to a registered bridge while keeping alpha picks alongside them', () => {
-    resetRecentPickerColors();
-    let storeRecent = ['#f4f1ea', '#223344'];
-    const publish = vi.fn((hex: string) => {
-      storeRecent = [hex, ...storeRecent.filter((c) => c !== hex)];
-    });
-    registerPickerRecentColorBridge({ read: () => storeRecent, publish });
-    try {
-      expect(recentPickerColors()).toEqual(['#f4f1ea', '#223344']);
-      rememberPickerColor('#12ab34');
-      expect(publish).toHaveBeenCalledWith('#12ab34');
-      expect(recentPickerColors()).toEqual(['#12ab34', '#f4f1ea', '#223344']);
-
-      rememberPickerColor('#ff000080');
-      expect(publish).toHaveBeenCalledTimes(1);
-      expect(recentPickerColors()).toEqual(['#12ab34', '#f4f1ea', '#223344', '#ff000080']);
-
-      render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
-      expect(screen.getByRole('button', { name: 'Use #12ab34' })).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Use #f4f1ea' })).toBeTruthy();
-    } finally {
-      registerPickerRecentColorBridge(null);
-      resetRecentPickerColors();
-    }
+  it('shows no Recent row before the workspace shares its list', () => {
+    render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
+    expect(screen.queryByText('Recent')).toBeNull();
   });
 });
 

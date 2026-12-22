@@ -280,10 +280,10 @@ black: **Tint 75**, **Tint 50**, **Tint 25**, **Shade 20**, **Shade 45**, **Shad
 70**. Same header actions.
 
 **Recent** — the last **12** colours whose application has settled on either swatch, newest first;
-the section header counts how many of the 12 slots are in use this session. A cancelled spectrum
+the section header counts how many of the 12 slots are in use. A cancelled spectrum
 gesture restores its starting colour and adds no recent entry.
-Recent colours are **session-only**: they start empty every time the app loads
-and are not persisted. The **+** saves them all into the palette;
+Recent colours are kept in this browser's local storage, so they are still there next time, and
+every color picker in the editor shows and adds to the same list. The **+** saves them all into the palette;
 the … menu copies them as HEX or CSS tokens, or clears them.
 
 Menu equivalents live on the **Edit ▸ Color Palette** submenu (Pro menu; Search Commands in Essentials): **Paste Saved

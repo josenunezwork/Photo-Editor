@@ -207,9 +207,7 @@ export function Toolbar() {
   const backgroundColor = useEditorStore(paintBackgroundColor);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
-  const publishRecentColor = useEditorStore((state) => state.publishRecentColor);
-  // Each input tick previews the colour without touching Recent; the one native
-  // change event (picker closed) publishes the final colour once.
+  // Each tick previews the colour without touching Recent; ColorSwatch adds the settled colour when it closes.
   const previewForeground = useCallback((color: string) => setForegroundColor(color, false), [setForegroundColor]);
   const previewBackground = useCallback((color: string) => setBackgroundColor(color, false), [setBackgroundColor]);
   const swapColors = useEditorStore((state) => state.swapColors);
@@ -710,14 +708,12 @@ export function Toolbar() {
             className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={backgroundColor}
             onChange={previewBackground}
-            onCommit={publishRecentColor}
             target="background"
           />
           <ToolbarColorSwatch
             className="focus-ring-within absolute left-0 top-0 h-7 w-7 overflow-hidden rounded border border-primary shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={foregroundColor}
             onChange={previewForeground}
-            onCommit={publishRecentColor}
             target="foreground"
           />
         </div>
@@ -836,13 +832,11 @@ const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
   className,
   color,
   onChange,
-  onCommit,
   target,
 }: {
   className: string;
   color: string;
   onChange: (color: string) => void;
-  onCommit: (color: string) => void;
   target: ToolbarColorTarget;
 }) {
   const label = toolbarColorAriaLabel(target, color);
@@ -852,7 +846,7 @@ const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
   return (
     <Tooltip content={toolbarColorTooltip(target, color)} onOpenChange={(next) => setTipOpen(!pickerOpen && next)} open={!pickerOpen && tipOpen} side="right">
       <span className={className}>
-        <ColorSwatch fill hideLabel label={label} onChange={onChange} onClose={onCommit} onOpenChange={(open) => { setPickerOpen(open); if (open) setTipOpen(false); }} value={color} />
+        <ColorSwatch fill hideLabel label={label} onChange={onChange} onOpenChange={(open) => { setPickerOpen(open); if (open) setTipOpen(false); }} value={color} />
       </span>
     </Tooltip>
   );

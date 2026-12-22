@@ -4,7 +4,7 @@ import { clsx } from 'clsx';
 
 import { isPartialCssColorDraft, parseCssColorInput } from '@/lib/color/color';
 import { eyeDropperSupported, pickScreenColor } from '@/lib/platform/eyeDropper';
-import { publishBridgedRecentColor, readBridgedRecentColors, registerRecentColorBridge, type RecentColorBridge } from '@/lib/recent/recentColors';
+import { publishBridgedRecentColor, readBridgedRecentColors } from '@/lib/recent/recentColors';
 
 import { Tooltip } from './Tooltip';
 
@@ -62,66 +62,18 @@ export function hsvaToHex({ a, h, s, v }: Hsva, alpha = false): string {
   return `#${byte(r + m)}${byte(g + m)}${byte(b + m)}${alpha ? byte(a) : ''}`;
 }
 
-// Recent colours live in memory for this tab only: never written to storage, gone on reload.
-// When the workspace slice registers a bridge, opaque picks share its recentColors list while
-// alpha-bearing #rrggbbaa picks remain in memory beside it.
-const RECENT_LIMIT = 8;
-let recent: string[] = [];
-let alphaRecent: string[] = [];
+/** One row of the panel's swatches. */
+const RECENT_LIMIT = 9;
 
-export function registerPickerRecentColorBridge(bridge: RecentColorBridge | null): void {
-  registerRecentColorBridge(bridge);
-}
-
+/** The newest shared recent colours (the Color panel's Recent list), as many as fit one row. */
 export function recentPickerColors(): readonly string[] {
-  const bridged = readBridgedRecentColors();
-  if (bridged === null) return recent;
-  const merged: string[] = [];
-  const seen = new Set<string>();
-  const add = (hex: string) => {
-    const full = normalizeHex(hex, true);
-    if (!full) return;
-    const norm = full.endsWith('ff') ? full.slice(0, 7) : full;
-    if (seen.has(norm)) return;
-    seen.add(norm);
-    merged.push(norm);
-  };
-  const reservedForAlpha = Math.min(alphaRecent.length, 2);
-  const opaqueCap = Math.max(0, RECENT_LIMIT - reservedForAlpha);
-  for (const hex of bridged) {
-    if (merged.length >= opaqueCap) break;
-    add(hex);
-  }
-  for (const hex of alphaRecent) {
-    if (merged.length >= RECENT_LIMIT) break;
-    add(hex);
-  }
-  for (const hex of bridged) {
-    if (merged.length >= RECENT_LIMIT) break;
-    add(hex);
-  }
-  return merged;
+  return readBridgedRecentColors().slice(0, RECENT_LIMIT);
 }
 
+/** Adds a settled pick to the shared recent colours. The list holds opaque colours, so an opacity is dropped. */
 export function rememberPickerColor(hex: string): void {
   const full = normalizeHex(hex, true);
-  if (!full) return;
-  const norm = full.endsWith('ff') ? full.slice(0, 7) : full;
-  if (readBridgedRecentColors() !== null) {
-    if (norm.length === 9) {
-      alphaRecent = [norm, ...alphaRecent.filter((c) => c !== norm)].slice(0, RECENT_LIMIT);
-    } else {
-      publishBridgedRecentColor(norm);
-    }
-    return;
-  }
-  recent = [norm, ...recent.filter((c) => c !== norm)].slice(0, RECENT_LIMIT);
-}
-
-/** Test seam: empties the in-memory list. */
-export function resetRecentPickerColors(): void {
-  recent = [];
-  alphaRecent = [];
+  if (full) publishBridgedRecentColor(full.slice(0, 7));
 }
 
 export const colorPickerCopy = {
@@ -208,7 +160,7 @@ interface ColorPickerPanelProps {
 
 /**
  * The app's own colour picker (dialog-language.md "Controls" → Colour): a saturation/brightness square, a hue strip,
- * an optional opacity strip, a hex field and this tab's recent colours. ColorSwatch puts it in a popover. Every part
+ * an optional opacity strip, a hex field and the recent colours. ColorSwatch puts it in a popover. Every part
  * is reachable by keyboard: the square and strips are sliders (arrows, Shift for 10x, Page, Home, End).
  */
 export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange, value }: ColorPickerPanelProps) {
@@ -480,15 +432,15 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
             {recentList.map((hex) => (
               <button
                 aria-label={colorPickerCopy.recentSwatch(hex)}
-                className="focus-ring checkerboard relative h-5 w-5 overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)] transition-transform duration-[var(--motion-fast)] hover:scale-110"
+                className="focus-ring relative h-5 w-5 overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)] transition-transform duration-[var(--motion-fast)] hover:scale-110"
                 key={hex}
                 onClick={() => {
                   const next = hexToHsva(hex);
-                  commit(alpha ? next : { ...next, a: 1 });
+                  commit({ ...next, a: hsva.a });
                 }}
                 type="button"
               >
-                <span className="absolute inset-0" style={{ backgroundColor: hex.slice(0, 7), opacity: alpha ? hexToHsva(hex).a : 1 }} />
+                <span className="absolute inset-0" style={{ backgroundColor: hex }} />
               </button>
             ))}
           </div>

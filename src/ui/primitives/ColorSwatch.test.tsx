@@ -4,12 +4,19 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { recentPickerColors, resetRecentPickerColors } from './ColorPickerPopover';
+import { registerRecentColorBridge } from '@/lib/recent/recentColors';
+
 import { ColorSwatch } from './ColorSwatch';
 import { TooltipProvider } from './Tooltip';
 
 afterEach(cleanup);
-beforeEach(resetRecentPickerColors);
+
+let recent: string[] = [];
+beforeEach(() => {
+  recent = [];
+  registerRecentColorBridge({ read: () => recent, publish: (hex) => { recent = [hex, ...recent.filter((entry) => entry !== hex)]; } });
+});
+afterEach(() => { registerRecentColorBridge(null); });
 
 function Controlled({ initial = '#336699', onChange }: { initial?: string; onChange?: (v: string) => void }) {
   const [value, setValue] = useState(initial);
@@ -138,21 +145,18 @@ describe('ColorSwatch (app picker, the default)', () => {
     expect(onDialogOpenChange).not.toHaveBeenCalled();
   });
 
-  it('remembers a changed colour in memory only, and offers it next time', async () => {
-    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+  it('adds a changed colour to the shared recent colours, and offers it next time', async () => {
     render(<Controlled initial="#000000" />);
     const swatch = screen.getByRole('button', { name: 'Shadow colour' });
     fireEvent.click(swatch);
     const hex = screen.getByRole('textbox', { name: 'Hex' });
     fireEvent.change(hex, { target: { value: '#12ab34' } });
     fireEvent.keyDown(hex, { key: 'Enter' });
-    fireEvent.keyDown(hex, { key: 'Escape' });
+    fireEvent.click(swatch);
     await act(async () => {});
-    expect(recentPickerColors()).toEqual(['#12ab34']);
-    expect(setItem).not.toHaveBeenCalled();
+    expect(recent).toEqual(['#12ab34']);
     fireEvent.click(swatch);
     expect(screen.getByRole('button', { name: 'Use #12ab34' })).toBeTruthy();
-    setItem.mockRestore();
   });
 
   it('does not remember a colour when the picker closes unchanged', async () => {
@@ -161,7 +165,7 @@ describe('ColorSwatch (app picker, the default)', () => {
     fireEvent.click(swatch);
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Hue' }), { key: 'Escape' });
     await act(async () => {});
-    expect(recentPickerColors()).toEqual([]);
+    expect(recent).toEqual([]);
   });
 
   it('refuses to open while disabled with a reason, and says why', () => {
@@ -219,7 +223,7 @@ describe('ColorSwatch (app picker, the default)', () => {
       // Closing afterward commits the picked colour to Recent.
       fireEvent.click(swatch);
       expect(screen.queryByRole('dialog', { name: 'Shadow colour picker' })).toBeNull();
-      expect(recentPickerColors()).toEqual(['#22aa66']);
+      expect(recent).toEqual(['#22aa66']);
     } finally {
       delete (window as unknown as { EyeDropper?: unknown }).EyeDropper;
     }

@@ -1023,7 +1023,8 @@ export function ToolOptionsBar() {
           },
           onColorChange: (color) => {
             actions?.updateInlineTextStyle?.({ color });
-            setForegroundColor(color);
+            // Every tick of a drag; the picker adds the settled color to Recent when it closes.
+            setForegroundColor(color, false);
           },
           onLayerColorPick: (color) => {
             // The swatch can settle after its layer was deleted or undone away.
