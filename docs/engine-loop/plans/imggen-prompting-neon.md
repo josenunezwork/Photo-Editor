@@ -307,7 +307,7 @@ Each build card is scoped to a single coherent `< 90`-minute lane with explicit 
   - `scripts/engine-eval/imggenCoreFlowPilot.ts` (remove legacy `buildPilotPrompt` and `geminiPilotEditInstruction` double-wrap; always pass `carrierWidth, carrierHeight` — never `source.width, source.height` — into `paidPatchPrompt`)
   - `src/automationRuntime/generalImage/generalImageProgramWorkerSources.ts` (pass explicit `patchKind: 'composite-relight'` at line 614)
   - `scripts/generalImageWorker/composePaidCarrierResult.ts` (map `'paste-harmonize'` to `relight` / `contour-colour` seam path)
-  - Tests: `scripts/generalImageWorker/paidPatchPrompt.test.ts`, `scripts/generalImageWorker/geminiImageService.focusWindow.test.ts`, `scripts/engine-eval/imggenCoreFlowPilot.test.ts`, plus full `src/automationRuntime/generalImage` & `scripts/generalImageWorker` suites.
+  - Tests: paidPatchPrompt.test.ts (since removed), `scripts/generalImageWorker/geminiImageService.focusWindow.test.ts`, imggenCoreFlowPilot.test.ts (since removed), plus full `src/automationRuntime/generalImage` & `scripts/generalImageWorker` suites.
 - **Done-criteria (`$0`):** All §7.1 static matrix assertions pass (`0` double-wraps, `0` mid-word truncations, `0` contradictory dims, `0` kebab slugs, `0` placeholder subjects), `npm run typecheck` green, and full paid-path policy folders green with reported totals.
 
 ### Build Card 2 — Regional Token Headroom & Task-Aware `thinking_level` (`cx/prompt-thinking`)
@@ -316,7 +316,7 @@ Each build card is scoped to a single coherent `< 90`-minute lane with explicit 
   - `scripts/generalImageWorker/imagePrices.ts` (bump `GEMINI_REGIONAL_LOW_MAX_OUTPUT_TOKENS` `2048 → 3072` — or `4096` with matching `GEMINI_REGIONAL_MIN_SERVICE_CEILING_MICROS` check — and add explicit bounded thought-token allowance for `thinking_level: 'medium'`)
   - `scripts/generalImageWorker/geminiImageService.ts` (select `thinking_level: 'medium'` for `remove`, `clean-plate`, `surgical-repair`, `add-integrate`, `outpaint-frame` and `'minimal'` for `composite-relight` / `paste-harmonize`; expose diagnostic `finishReason` / step summary when `response-envelope` fires so non-image responses are never opaque)
   - `scripts/engine-eval/imggenCoreFlowPilot.ts` (mirror `max_output_tokens` and `thinking_level` policy in `buildGeminiInteractionsRequestBody`)
-  - Tests: `scripts/generalImageWorker/imagePrices.test.ts`, `scripts/generalImageWorker/geminiImageService.test.ts`, `scripts/generalImageWorker/geminiImageService.focusWindow.test.ts`, plus full `src/automationRuntime/generalImage` & `scripts/generalImageWorker` suites.
+  - Tests: `scripts/generalImageWorker/imageReservationLedger.test.ts`, `scripts/generalImageWorker/geminiImageService.test.ts`, `scripts/generalImageWorker/geminiImageService.focusWindow.test.ts`, plus full `src/automationRuntime/generalImage` & `scripts/generalImageWorker` suites.
 - **Done-criteria (`$0`):** Reservation math passes all price-bound monotonicity & ceiling tests; deliberate break-and-restore on `geminiRegionalCostBound` under-reservation fails its guard test; `npm run typecheck` and full paid-path policy folders green.
 
 ### Build Card 3 — G08 Surgical Goldilocks Context Window & Defect-Phrase Mapping (`cx/g08-prompt-crop`)
@@ -325,7 +325,7 @@ Each build card is scoped to a single coherent `< 90`-minute lane with explicit 
   - `scripts/generalImageWorker/geminiFrameMapping.ts` (add optional `targetScaleCap` / surgical regional mode in `planGeminiFocusWindow` starting at `max(256, 3 * max(bw, bh))` up to `512` only when needed to meet `>= 256` textured exterior anchors and `>= 0.22` anchor share)
   - `src/automationRuntime/generalImage/layerProgramFlow.ts` (pass structured `defectKind` mapped to plain English via Build Card 1; keep `surgicalCheckpoint` wiring intact)
   - `scripts/engine-eval/rehearseDamageRepair.ts` (log exact crop size, upscale ratio, mask area fraction, and anchor count in surgical receipts)
-  - Tests: `scripts/generalImageWorker/geminiImageService.focusWindow.test.ts`, `scripts/engine-eval/rehearseDamageRepair.test.ts`, `src/lib/automation/generalImage/surgicalRepair.test.ts`, plus `--surgical-mock` full 84-case offline rehearsal.
+  - Tests: `scripts/generalImageWorker/geminiImageService.focusWindow.test.ts`, rehearseDamageRepair.test.ts (since removed), `src/lib/automation/generalImage/surgicalRepair.test.ts`, plus `--surgical-mock` full 84-case offline rehearsal.
 - **Done-criteria (`$0`):** All 16 `g08fix`-triggered cases achieve upscale `<= 4.0×` and exterior anchors `>= 256` offline; `0` `clean-sham` dispatches; `0` outside-collar or protected-pixel writes; `npm run typecheck` and paid-path folders green.
 
 ### Build Card 4 — `ig-red` Pre-Paste Drift Correction, Wider Context & Label-Safe Clean-Plate Prompt (`cx/ig-red-prompt`)
@@ -341,5 +341,5 @@ Each build card is scoped to a single coherent `< 90`-minute lane with explicit 
   - `scripts/generalImageWorker/geminiImageService.ts` (admit one host-verified `samePhotoReference` `256×256` crop even when `cropOnly: true`, verified by SHA-256 against the task's own already-disclosed source — zero cross-photo upload; include its ~258 input tokens in `geminiRegionalCostBound`)
   - `scripts/generalImageWorker/geminiSelectedReferenceContext.ts` (compact 1-line `Image 3` label replacing the 580-char defensive JSON blob when role is same-photo material/hardware reference, while keeping strict SHA-256 target/task/epoch binding)
   - `scripts/catalogue/generatedCleanPlate.ts` (select nearest undamaged donor bay crop from the same photo for stacked red artwork when available)
-  - Tests: `scripts/generalImageWorker/geminiImageService.outbound.test.ts`, `scripts/generalImageWorker/service.approvedReference.process.test.ts`, `scripts/catalogue/generatedCleanPlate.test.ts`, plus deliberate break-and-restore on the same-photo digest binding guard (must fail closed on any cross-photo or mismatched digest!).
+  - Tests: `scripts/generalImageWorker/geminiImageService.hardMask.test.ts`, `scripts/generalImageWorker/service.approvedReference.process.test.ts`, `scripts/catalogue/generatedCleanPlate.test.ts`, plus deliberate break-and-restore on the same-photo digest binding guard (must fail closed on any cross-photo or mismatched digest!).
 - **Done-criteria (`$0`):** Cross-photo/tampered reference rejected fail-closed with `0` network calls; same-photo reference cleanly attached as `Image 3` inside the regional spend bound; `npm run typecheck` and full paid-path policy folders green.
