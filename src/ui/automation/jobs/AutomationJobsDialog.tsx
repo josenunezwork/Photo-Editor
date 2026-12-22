@@ -58,6 +58,7 @@ import {
   AUTOMATION_JOBS_ARTIFACT_COPY,
   AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY,
   AUTOMATION_JOBS_EMPTY_ACTION_LABEL,
+  AUTOMATION_JOBS_LOADING_COPY,
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
   AUTOMATION_JOBS_REFRESH_LABEL,
   AUTOMATION_JOBS_RESUME_SAVED_COPY,
@@ -74,6 +75,7 @@ import type { ProjectSeriesRestorePortsV1 } from '@/lib/automation/project/jobs/
 import { AutomationJobLiveRegion } from './AutomationJobLiveRegion';
 import { AutomationJobControlOutcome } from './AutomationJobControlOutcome';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY, automationJobAlertAcknowledgementAnnouncement, automationJobMixedControlSuccessAnnouncement, automationJobResumeSavedAnnouncement } from './automationJobControlOutcomeCopy';
 import type { AutomationJobControlCommand, AutomationJobControlKind, AutomationJobControlOutcomeRecord } from './automationJobControlOutcomes';
 import { useAutomationJobControlOutcomes } from './useAutomationJobControlOutcomes';
@@ -3328,9 +3330,13 @@ export function AutomationJobsDialog({
             ) : null}
 
             {loading ? (
-              <div className="flex min-h-44 flex-col items-center justify-center gap-3 text-secondary">
-                <BusyMark size={24} />
-                <p>Loading activity…</p>
+              <div aria-busy="true" className="space-y-3 py-2" data-automation-jobs-loading="true">
+                <p aria-live="polite" className="sr-only">{AUTOMATION_JOBS_LOADING_COPY}</p>
+                {[0, 1, 2].map(index => (
+                  <div aria-hidden="true" className="relative h-14 overflow-hidden rounded-floating bg-control-track" data-automation-jobs-loading-row="true" key={index}>
+                    <SkeletonSheen index={index} />
+                  </div>
+                ))}
               </div>
             ) : null}
             {!loading && !error && jobCount === 0 ? (

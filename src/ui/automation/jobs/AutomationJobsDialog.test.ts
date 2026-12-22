@@ -11,6 +11,7 @@ import {
   ACTIVITY_COPY,
   AUTOMATION_JOBS_EMPTY_ACTION_LABEL,
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
+  AUTOMATION_JOBS_LOADING_COPY,
   automationJobsEmptyPresentation,
 } from './automationJobsCopy';
 
@@ -191,6 +192,19 @@ describe('Review to Jobs exact-row handoff', () => {
     expect(source).toContain('resolvedExactTargetToken.current = exactTarget.requestToken');
     expect(source).toContain("openingRefreshState === 'succeeded'");
     expect(source).toContain('automationJobsExactTargetHandoff(');
+  });
+
+  it('waits as three 56 px sheen rows with a screen-reader sentence, not a spinner over text', () => {
+    const source = readFileSync(join(process.cwd(), 'src/ui/automation/jobs/AutomationJobsDialog.tsx'), 'utf8');
+    const start = source.indexOf('data-automation-jobs-loading="true"');
+    const block = source.slice(start, source.indexOf('{!loading && !error && jobCount === 0', start));
+    expect(AUTOMATION_JOBS_LOADING_COPY).toBe('Loading activity…');
+    expect(block).toContain('space-y-3');
+    expect(block).toContain('[0, 1, 2].map');
+    expect(block).toContain('h-14 overflow-hidden rounded-floating');
+    expect(block).toContain('<SkeletonSheen');
+    expect(block).toContain('className="sr-only">{AUTOMATION_JOBS_LOADING_COPY}');
+    expect(block).not.toContain('BusyMark');
   });
 
   it('pins the footer with Close outside the scrolling body', () => {

@@ -46,6 +46,8 @@ export const ACTIVITY_COPY = {
 
 export const AUTOMATION_JOBS_EMPTY_COPY = 'Looks you run on a project appear here.';
 
+export const AUTOMATION_JOBS_LOADING_COPY = 'Loading activity…';
+
 export const AUTOMATION_JOBS_EMPTY_ACTION_LABEL = 'Open Projects';
 
 export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Activity';
