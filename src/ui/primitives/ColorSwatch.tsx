@@ -111,7 +111,7 @@ export function ColorSwatch({ alpha = false, className, fill = false, descriptio
         <Popover.Content
           align="start"
           aria-label={SWATCH_COPY.picker(label)}
-          className="z-50 origin-[var(--radix-popover-content-transform-origin)] rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
+          className="z-50 max-h-[var(--radix-popover-content-available-height)] origin-[var(--radix-popover-content-transform-origin)] overflow-y-auto overscroll-contain rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in"
           collisionPadding={12}
           // The first Escape reverts a half-typed value; the next one closes the picker and puts the old colour back.
           onEscapeKeyDown={(event) => { if (eyedropping.current || escapeBelongsToActiveDraft(event.target)) event.preventDefault(); else cancelPick(); }}
