@@ -759,7 +759,7 @@ export function ToolOptionsBar() {
             readout printed values this control could not represent and one
             ArrowDown on it halved the brush.
           */}
-          <SliderField {...toolSliderMeta('brush-size')} unit="px" value={activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize} min={BRUSH_SIZE_MIN} max={activeTool === 'heal' ? options.healAutomatic === true ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
+          <SliderField {...toolSliderMeta('brush-size')} eased unit="px" value={activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize} min={BRUSH_SIZE_MIN} max={activeTool === 'heal' ? options.healAutomatic === true ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
           {/* The fixed-edge pills hold the hardness slot, so they leave with it. */}
           {activeTool === 'pencil' && paintFixedBehavior ? group('paint-hardness',
             <FixedBehaviorPill behavior={paintFixedBehavior} />,
@@ -811,6 +811,7 @@ export function ToolOptionsBar() {
           />
           <SliderField
             ariaLabel="Liquify brush size"
+            eased
             unit="px"
             defaultValue={120}
             label="Size"
@@ -2428,6 +2429,7 @@ function SliderField({
   max = 100,
   step = 1,
   defaultValue,
+  eased = false,
   onChange,
   unit,
 }: {
@@ -2439,6 +2441,8 @@ function SliderField({
   max?: number;
   step?: number;
   defaultValue?: number;
+  /** For a brush size: small sizes get most of the short track. */
+  eased?: boolean;
   onChange: (value: number) => void;
   /** Appended to the readout: "px" (spaced), "%" or "°". Omit for a bare count. */
   unit?: 'px' | '%' | '°';
@@ -2449,7 +2453,7 @@ function SliderField({
       <Tooltip content={tooltip} side="bottom">
         <div className="flex shrink-0 items-center gap-2">
           <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary">{label}</span>
-          <div className="w-16 shrink-0"><Slider ariaLabel={ariaLabel} label={label} max={max} min={min} onChange={onChange} step={step} value={value} /></div>
+          <div className="w-16 shrink-0"><Slider ariaLabel={ariaLabel} eased={eased} label={label} max={max} min={min} onChange={onChange} step={step} value={value} /></div>
         </div>
       </Tooltip>
       {/*
