@@ -1,12 +1,14 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 import { FileImage, History, Trash2 } from 'lucide-react';
 import { Checkbox, Dialog } from '@/ui/primitives';
-import { DialogDetails } from '@/ui/primitives/dialogParts';
+import { DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import type { RecoveryReviewInventory, RecoveryReviewRow } from '@/ui/canvas/hooks/useRecoveryReview';
 import type { RecoveryRestoreBatchReview } from '@/ui/canvas/recoveryRestoreBatch';
 import {
   RECOVERY_REVIEW_COPY as copy,
+  recoveryReviewNotes,
+  recoverySummaryParts,
   recoveryDismissalNote,
   RECOVERY_SELECTED_DELETE_COPY as deleteCopy,
   RECOVERY_RESTORE_BATCH_COPY as batchCopy,
@@ -31,6 +33,18 @@ interface RecoveryReviewDialogProps {
   onReviewDeletion: () => void;
   onLeaveDeletion: () => void;
   onConfirmDeletion: () => void;
+}
+
+/** One copy's facts, the same in the list, the restore progress and the Delete step: name, then age and size, then notes. */
+function CopyFacts({ summary, age, mayMissLatestEdits, newerThanSave }: Pick<RecoveryReviewRow, 'summary' | 'age'> & Partial<Pick<RecoveryReviewRow, 'mayMissLatestEdits' | 'newerThanSave'>>) {
+  const { name, size } = recoverySummaryParts(summary);
+  return <>
+    <span className="block break-words text-[13px] font-medium leading-5 text-primary">{name}</span>
+    <span className="mt-0.5 block text-[11px] leading-4 tabular-nums text-muted">{copy.autosave(age)}{size ? ' · ' + size : ''}</span>
+    {recoveryReviewNotes(mayMissLatestEdits, newerThanSave).map((note) => (
+      <span className={'mt-0.5 block text-[11px] leading-4 ' + (note.warn ? 'text-warn' : 'text-secondary')} key={note.text}>{note.text}</span>
+    ))}
+  </>;
 }
 
 export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onClose, onRefresh, onRestore, onRestoreSelected, restoreBatch, onStopRestore, onSelectionChange, onReviewAllDeletion, deletion, onReviewDeletion, onLeaveDeletion, onConfirmDeletion }: RecoveryReviewDialogProps) {
@@ -72,14 +86,15 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
   const status = phase === 'loading' ? copy.loading : phase === 'restoring' ? (restoreBatch?.summary ?? copy.restoring) + (restoreBatch?.stopRequested ? ' ' + batchCopy.stoppingHelp : '') : phase === 'deleting' ? deleteCopy.pending : notice === copy.inventoryRead ? null : notice;
   const footer = deletion ? <>
     <button aria-disabled={busy} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => { if (!busy) onLeaveDeletion(); }} ref={backRef} type="button">{attempted ? deleteCopy.back : deleteCopy.cancel}</button>
-    <button aria-disabled={busy || !canConfirm} className={`btn btn-solid btn-danger focus-ring-danger mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`} onClick={() => { if (!busy && canConfirm) onConfirmDeletion(); }} type="button">{attempted ? deleteCopy.retry : deleteCopy.confirm}</button>
+    <button aria-disabled={busy || !canConfirm} className={`btn btn-solid btn-danger focus-ring-danger mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white transition-colors duration-150 ease-pro hover:bg-danger-action-hover`} onClick={() => { if (!busy && canConfirm) onConfirmDeletion(); }} type="button">{attempted ? deleteCopy.retry : deleteCopy.confirm(deletion.rows.filter(canRetryRecoveryDeletion).length)}</button>
   </> : <>
     {/* No checked row means every offered row, exactly as the former Delete All Offered… and Restore All. */}
     <button aria-disabled={!actionable} className={DIALOG_CANCEL_BUTTON_CLASS + guardedClass + ' mr-auto'} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered) return; if (selectedCount > 0) onReviewDeletion(); else onReviewAllDeletion(); }} ref={deleteTriggerRef} type="button">{deleteCopy.openAll}</button>
     <button aria-describedby={dismissalId} className={DIALOG_CANCEL_BUTTON_CLASS} onClick={onClose} type="button">{copy.notNow}</button>
     <button aria-disabled={!actionable} className={DIALOG_SUBMIT_BUTTON_CLASS + guardedClass} disabled={nothingOffered} onClick={() => { if (!actionable || nothingOffered) return; if (selectedCount > 0) onRestoreSelected(); else onRestore(); }} type="button">{copy.restoreLabel(selectedCount, rows.length)}</button>
   </>;
-  const docTile = <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-accent-surface text-accent"><FileImage className="h-4 w-4" strokeWidth={2} /></span>;
+  // Neutral on purpose: the accent marks the checked rows and Restore, not every document.
+  const docTile = <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded bg-panel text-secondary"><FileImage className="h-4 w-4" strokeWidth={2} /></span>;
   return (
     <Dialog footer={footer} icon={deletion ? Trash2 : History} onOpenChange={(next) => { if (!next) onClose(); }} open={open} subtitle={deletion ? deleteCopy.subtitle : copy.subtitle} title={deletion ? deleteCopy.title : copy.label} tone={deletion ? 'danger' : 'tool'}>
       <div className="space-y-3">
@@ -91,24 +106,13 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
             {deletion.rows.map((row) => <li className="flex items-start gap-3 rounded-floating bg-control-fill px-3 py-2" key={row.key}>
               {docTile}
               <div className="min-w-0">
-                <span className="numeric block break-words text-[13px] text-primary">{row.summary}</span>
-                <span className="mt-0.5 block text-[11px] tabular-nums text-muted">{copy.autosave(row.age)}</span>
+                <CopyFacts age={row.age} summary={row.summary} />
                 <p className="mt-1 text-[12px] leading-5 text-secondary">{phase === 'deleting' && canRetryRecoveryDeletion(row) ? deleteCopy.pending : deleteCopy[row.outcome]}</p>
               </div>
             </li>)}
           </ul>
           <p className="text-[11px] leading-4 text-muted">{recoveryDismissalNote}</p>
         </div> : <>
-        <DialogDetails summary={copy.about}>
-          <div className="space-y-2 text-[12px] leading-5">
-            <p>{copy.intro}</p>
-            <ul className="list-disc space-y-1 pl-4">
-              {copy.aboutFacts.map((fact) => <li key={fact}>{fact}</li>)}
-              <li id={dismissalId}>{recoveryDismissalNote}</li>
-            </ul>
-            {refreshOnListLine ? null : <p>{refreshButton}</p>}
-          </div>
-        </DialogDetails>
         {restoreBatch ? <section aria-label={batchCopy.title} className="space-y-2 rounded-floating bg-control-fill p-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-[13px] font-semibold text-primary">{batchCopy.title}</h3>
@@ -119,13 +123,13 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
               type="button"
             >{restoreBatch.settled ? batchCopy.finished : restoreBatch.stopRequested ? batchCopy.stopping : batchCopy.stop}</button>
           </div>
-          <p className="text-[11px] leading-4 text-secondary">{restoreBatch.settled ? batchCopy.resultsHelp : restoreBatch.stopRequested ? batchCopy.stoppingHelp : batchCopy.stopHelp}</p>
+          {/* While stopping, the status line below says so; this line would repeat it. */}
+          {restoreBatch.stopRequested && !restoreBatch.settled ? null : <p className="text-[11px] leading-4 text-secondary">{restoreBatch.settled ? batchCopy.resultsHelp : batchCopy.stopHelp}</p>}
           <ul aria-label={batchCopy.title} className="space-y-1 pb-1">
             {restoreBatch.rows.map((row) => <li className={'flex items-start gap-3 rounded-floating border-l-2 bg-elevated px-3 py-2 ' + (row.status === 'restoring' ? 'border-accent' : row.status === 'restored' ? 'border-success' : row.status === 'unconfirmed' ? 'border-warn' : 'border-transparent')} key={row.key}>
               {docTile}
               <div className="min-w-0">
-                <span className="numeric block break-words text-[13px] text-primary">{row.summary}</span>
-                <span className="mt-0.5 block text-[11px] tabular-nums text-muted">{copy.autosave(row.age)}</span>
+                <CopyFacts age={row.age} summary={row.summary} />
                 <span className="mt-1 block text-[12px] text-secondary">{batchCopy[row.status]}</span>
               </div>
             </li>)}
@@ -134,7 +138,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
         </section> : null}
         {previousResults ? <p className="rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">{copy.previousResults}</p> : null}
         <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-          <p className="text-[11px] font-semibold uppercase tracking-wide tabular-nums text-muted">{rows.length > 0 ? copy.count(rows.length) + (choosing ? ' · ' + copy.selectedCount(selectedCount) : '') : null}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-wide tabular-nums text-muted">{rows.length > 0 ? copy.count(rows.length) + (choosing && selectedCount > 0 ? ' · ' + copy.selectedCount(selectedCount) : '') : null}</p>
           <span className="flex shrink-0 items-center gap-1">
             {choosing ? <button aria-disabled={!actionable} className="btn btn-ghost focus-ring mo-press min-h-6 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:min-h-11" onClick={() => { if (!actionable) return; onSelectionChange(everyChecked ? [] : rows.map((row) => row.key)); }} type="button">{everyChecked ? copy.clearSelection : copy.selectAll}</button> : null}
             {refreshOnListLine ? refreshButton : null}
@@ -149,8 +153,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                     <>
                       {docTile}
                       <span className="min-w-0">
-                        <span className="numeric block break-words text-[13px] text-primary">{row.summary}</span>
-                        <span className={'mt-0.5 block text-[11px] tabular-nums ' + (row.mayMissLatestEdits || row.newerThanSave ? 'text-warn' : 'text-muted')}>{copy.autosave(row.age, row.mayMissLatestEdits, row.newerThanSave)}</span>
+                        <CopyFacts age={row.age} mayMissLatestEdits={row.mayMissLatestEdits} newerThanSave={row.newerThanSave} summary={row.summary} />
                       </span>
                     </>
                   );
@@ -179,8 +182,18 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
               </ul>
             </>
           ) : phase === 'loading' ? <p className="p-6 text-center text-[12px] text-secondary">{copy.loading}</p>
-            : actionable ? <p className="p-6 text-center text-[12px] text-secondary">{copy.empty}</p> : null}
+            : actionable ? <DialogEmptyState icon={History} message={copy.empty} /> : null}
         </div>
+        <DialogDetails summary={copy.about}>
+          <div className="space-y-2 text-[12px] leading-5">
+            <p>{copy.intro}</p>
+            <ul className="list-disc space-y-1 pl-4">
+              {copy.aboutFacts.map((fact) => <li key={fact}>{fact}</li>)}
+              <li id={dismissalId}>{recoveryDismissalNote}</li>
+            </ul>
+            {refreshOnListLine ? null : <p>{refreshButton}</p>}
+          </div>
+        </DialogDetails>
         </>}
         <p aria-live="polite" className={status ? 'rounded-floating bg-accent-surface px-3 py-2 text-[12px] leading-5 text-primary' : 'sr-only'} role="status">{status}</p>
       </div>

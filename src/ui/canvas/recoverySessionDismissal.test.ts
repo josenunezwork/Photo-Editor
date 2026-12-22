@@ -90,6 +90,8 @@ describe('recovery checkpoint review', () => {
     expect(recoveryRestoreOutcome(1, 2).message).toBe('Restored 1 of 2 documents. Undo history starts empty. 1 recovery copy is still waiting in File → Review Recovery Copies…');
     expect(recoveryRestoreOutcome(2, 2).message).toBe('Restored 2 of 2 documents. Undo history starts empty.');
     expect(recoveryReviewRestoreSummary(1, 3, 2).match(/\d+/g)?.map(Number)).toEqual([1, 3, 2]);
-    expect(recoveryRestoreBatchSummary(['restored', 'unconfirmed', 'unattempted']).match(/\d+/g)?.map(Number)).toEqual([1, 0, 1, 1]);
+    expect(recoveryRestoreBatchSummary(['restored', 'unconfirmed', 'unattempted'])).toBe('1 recovery copy restored, 1 not confirmed, 1 not started.');
+    expect(recoveryRestoreBatchSummary(['restored', 'restored'])).toBe('2 recovery copies restored.');
+    expect(recoveryRestoreBatchSummary(['skipped', 'restoring', 'waiting'])).toBe('1 recovery copy skipped, 1 restoring, 1 waiting.');
   });
 });

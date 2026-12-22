@@ -128,7 +128,7 @@ describe('RecoveryReviewDialog focus while controls stop applying', () => {
     const deletion = { identity: {}, rows: [{ key: 'a', summary: 'a', age: 'just now', witness: null, outcome: 'ready' }] } as unknown as SelectedRecoveryDeletionReview;
     const { handlers, dialog, rerender } = setup([row('a', true), row('b')]);
     rerender({ deletion, phase: 'deleting', rows: [row('a', true), row('b')] });
-    const confirm = within(dialog()).getByRole('button', { name: deleteCopy.confirm });
+    const confirm = within(dialog()).getByRole('button', { name: deleteCopy.confirm(0) });
     const cancel = within(dialog()).getByRole('button', { name: deleteCopy.cancel });
     for (const button of [confirm, cancel]) {
       expect(button.getAttribute('aria-disabled')).toBe('true');

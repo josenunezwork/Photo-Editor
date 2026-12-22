@@ -34,19 +34,19 @@ opens the dialog at any time from the Hub menu bar. A list that could not be rea
 too, with **Review…**. While the notice shows it stands in for the **Review Recovery
 Checkpoints** button; afterwards the button offers the same review. The button appears only when a stored checkpoint belongs to a tab that is
 not open (or the stored checkpoints cannot be read); with nothing to recover it is not shown. It says
-that a restore brings back visible pixels, masks and selection; **About recovery** holds the limits
+that a restore brings back visible pixels, masks and selection; **How it works** holds the limits
 (8-bit pixels, no Undo history or full float precision). **Restore** restores the checked documents,
 or all of them when none is checked, and says which. **Delete…** follows the same rule and opens a
-review before **Delete Reviewed Recovery Copies** confirms deletion. **Not Now** closes the review.
+review before a counted button such as **Delete 3 Recovery Copies** confirms deletion. **Not Now** closes the review.
 Older records without an exact saved identity remain restorable but cannot be deleted here.
 Failed chosen rows stay checked for retry; unchosen rows remain available. Closing the review leaves
 undecided checkpoints stored and does not stop a Restore or confirmed Delete already started.
-During restore, the review identifies the current checkpoint and each result. **Stop After Current**
+During restore, the review identifies the current checkpoint and each result. **Stop After This One**
 lets that restore finish and leaves later checkpoints unattempted. Unconfirmed and unattempted
 choices remain selected for an explicit later attempt; successful results stay visible until close
 or refresh. Closing the review still allows an authorized batch to continue.
-A failed inventory read shows a reading problem and **Retry Reading**. **Refresh Recovery Copies**, a
-small control beside the list heading, rereads while idle; earlier rows remain read-only until a successful fresh inventory is available.
+A failed inventory read shows a reading problem and **Try Again**. **Refresh List**,
+under **How it works**, rereads while idle; earlier rows remain read-only until a successful fresh inventory is available.
 
 **Open Documents** lets you search full tab names, filter to unsaved work, and see each tab's original
 position, current state and retained memory. Choosing a tab enters the editor after that tab becomes

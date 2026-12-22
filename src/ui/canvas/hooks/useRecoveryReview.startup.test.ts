@@ -179,7 +179,7 @@ describe('startup recovery tells, it does not open the review', () => {
     ['an unconfirmed read', () => readRecoveryInventory.mockResolvedValue({ status: 'unconfirmed' }), 'unconfirmed' as const],
     ['a read that throws', () => readRecoveryInventory.mockRejectedValue(new Error('blocked')), 'unconfirmed' as const],
     ['unavailable storage', () => readRecoveryInventory.mockResolvedValue({ status: 'unavailable' }), 'unavailable' as const],
-  ])('states %s in the notice instead of hiding it; Review opens the review with Retry Reading', async (_label, arrange, kind) => {
+  ])('states %s in the notice instead of hiding it; Review opens the review with Try Again', async (_label, arrange, kind) => {
     arrange();
     const { result } = renderHook(() => useRecoveryReview(vi.fn(restored)));
     await waitFor(() => expect(result.current.startupNotice).not.toBeNull());
