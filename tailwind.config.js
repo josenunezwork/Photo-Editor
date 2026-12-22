@@ -2,6 +2,12 @@
 export default {
   content: ['./index.html', './src/**/*.{ts,tsx}'],
   theme: {
+    // Without the `inset` color, `ring-inset` is only Tailwind's inner-ring utility. With it, the same class also
+    // painted the ring in --bg-inset, over the color the element asked for.
+    ringColor: ({ theme }) => {
+      const { inset: _inset, ...colors } = theme('colors');
+      return { DEFAULT: theme('colors.blue.500', '#3b82f6'), ...colors };
+    },
     extend: {
       colors: {
         canvas: 'var(--bg-canvas)',
