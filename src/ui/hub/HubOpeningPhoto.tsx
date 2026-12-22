@@ -76,7 +76,7 @@ export function HubOpeningPhoto({ photo }: Readonly<{ photo: HubOpeningPhotoStat
 
   return (
     <div
-      className="absolute inset-0 z-40 bg-app transition-opacity duration-150 ease-out motion-reduce:transition-none"
+      className="absolute inset-0 z-cover bg-app transition-opacity duration-150 ease-out motion-reduce:transition-none"
       data-hub-opening-photo="true"
       data-hub-opening-shown={shown ? 'true' : 'false'}
       ref={rootRef}

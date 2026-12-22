@@ -41,10 +41,30 @@ export function selectionBoundsFootprintPercent(
 export function selectionHudSummary(
   bounds: SelectionBounds,
   feather: number,
+  hasOutline = true,
 ): string {
   const size = dimensionText(bounds.w, bounds.h);
   const featherLabel = feather > 0 ? ' · feather ' + Math.round(feather).toString() + ' px' : '';
-  return size + featherLabel;
+  return size + featherLabel + (hasOutline ? '' : ' · less than half selected, so no outline');
+}
+
+const outlined = new WeakMap<Selection, boolean>();
+
+/** The outline runs where coverage crosses one half, so a selection that never reaches it is active with nothing drawn. */
+export function selectionHasOutline(selection: Selection | null | undefined): boolean {
+  if (!selection?.bounds) return false;
+  let found = outlined.get(selection);
+  if (found === undefined) {
+    const { bounds, data, width } = selection;
+    found = false;
+    for (let y = bounds.y; y < bounds.y + bounds.h && !found; y += 1) {
+      for (let at = y * width + bounds.x, end = at + bounds.w; at < end; at += 1) {
+        if (data[at]! >= 0.5) { found = true; break; }
+      }
+    }
+    outlined.set(selection, found);
+  }
+  return found;
 }
 
 /** Explains the distinct, edit-blocking all-zero selection state and how to exit it. */

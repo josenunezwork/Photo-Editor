@@ -156,7 +156,7 @@ export const AUTOMATION_JOBS_LAUNCHER_SEAT = {
  * corner with it: AppShell hides the strip's portal while the card is up, and
  * the strip returns here, unmoved, when the card goes.
  */
-export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex min-h-11 items-end justify-center sm:absolute sm:bottom-3 sm:min-h-0 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)] [:has(>[data-instant-effect-pill-seat])>&]:hidden';
+export const CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex min-h-11 items-end justify-center sm:absolute sm:bottom-3 sm:min-h-0 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)] [:has(>[data-instant-effect-pill-seat])>&]:hidden';
 
 /**
  * The action row's own height on a fine pointer: `p-1` around a 28 px control,
@@ -172,7 +172,7 @@ export const CONTEXTUAL_ACTION_BAR_ROW_REM = 2.25;
  * {@link CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS}); when it retires, the strip
  * is back where it was.
  */
-export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-30 flex justify-center sm:absolute sm:bottom-3 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)]';
+export const INSTANT_EFFECT_PILL_SEAT_CLASS = 'pointer-events-none fixed bottom-[calc(var(--statusbar-h)+11.5rem+var(--agent-canvas-reply-peek-inset,0px))] left-3 right-3 z-page flex justify-center sm:absolute sm:bottom-3 sm:left-[calc(var(--toolbar-w)+12px)] sm:right-[calc(var(--editor-right-gutter,0px)+0.75rem+var(--canvas-view-bar-w,0px)+8rem)]';
 
 /**
  * The view bar's own element, as `CanvasViewBar` marks it. Ask's manual card

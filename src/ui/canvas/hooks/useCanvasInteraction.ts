@@ -67,6 +67,7 @@ import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarg
 import { isRenderableQuad } from '@/lib/homography';
 import {
   documentToSourcePoint,
+  layerHasLockedAncestry,
   layerHasVisibleAncestry,
   prepareSourceToDocumentPoint,
   sourceSelectionToDocumentOwned,
@@ -133,7 +134,10 @@ import {
   coverageToTextureBytesRegion,
   extendBrushStroke,
   forkBrushStroke,
+  joinBrushStroke,
+  settleJoinedStroke,
   strokeCoverageSource,
+  strokeCoverageStore,
   strokeDirtyRect,
   selectionClipTexelShift,
   strokeHasCoverage,
@@ -142,6 +146,7 @@ import {
   type BrushOptions,
   type BrushSample,
   type BrushStroke,
+  type StrokeCoverageStore,
 } from '@/tools/paint/brush';
 import { cloneSampleOffset } from '@/tools/paint/clone';
 import { convolveCenterWeight } from '@/tools/paint/convolve';
@@ -196,6 +201,7 @@ import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasAction
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
 import { cropOutputRect, cropTurnAngle, drawnCropRect, horizonAngle, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
+import { draggedCornerRadius, hitCornerGrip, rectCornerGrips, roundedRectOf, withCornerRadius } from '@/lib/vector/rectCorners';
 import { VECTOR_GRAB_RADIUS_SCREEN_PX } from '@/ui/canvas/overlay/hoveredHandle';
 import {
   clampRectToDocument,
@@ -283,6 +289,7 @@ import {
   magneticSegmentEndsClose,
   snapAngleEndpoint,
   strokeAxisPoint,
+  type StrokeAxisLock,
   moveTargetLayer,
   moveHistoryLabel,
   moveSelectionIds,
@@ -292,6 +299,7 @@ import {
   textLayerAtDocumentPoint,
   updateMovedLayerOffsets,
 } from './gestureGeometry';
+import { placementSnapLines, snapPlacementPoint } from './placementSnap';
 import { nextWheelRun, panWithinReach, queueWheelStep, wheelStep, type WheelRun, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
@@ -1285,6 +1293,22 @@ interface LayerSessionIdentity {
   readonly sourceSnapshot?: { dispose(): void } | null;
   smoother?: StrokeSmoother;
   lastRaw?: BrushSample;
+  axisLock?: StrokeAxisLock | null;
+  straightSegment?: boolean;
+}
+
+/**
+ * Shift's level-or-upright lock for the samples of one pointer event, for every stroke tool.
+ * A Shift-click line runs straight to the clicked point, so it is never locked to an axis.
+ */
+function strokeAxisLocker(
+  session: { axisLock?: StrokeAxisLock | null; readonly straightSegment?: boolean },
+  shiftKey: boolean,
+  from: () => LocalPoint,
+) {
+  const { zoom } = useEditorStore.getState().viewport;
+  const held = shiftKey && !session.straightSegment;
+  return (point: LocalPoint): LocalPoint => strokeAxisPoint(session, point, held, zoom, from);
 }
 
 type LayerSessionFinishPlan =
@@ -1473,25 +1497,27 @@ function createLayerSessionMachine<
       || (definition.continueExtent === 'identity-and-size'
         && (target.width !== session.width || target.height !== session.height))) return false;
 
-    const layerPoint = documentToSourcePoint(target.layer, docPoint);
     if (definition.motion.kind === 'direct') {
-      definition.motion.advance(ports, session, target, layerPoint);
+      definition.motion.advance(ports, session, target, documentToSourcePoint(target.layer, docPoint));
       return true;
     }
 
-    if (!session.smoother || !session.lastRaw) throw new Error('Smoothed session state is unavailable.');
+    const { lastRaw } = session;
+    if (!session.smoother || !lastRaw) throw new Error('Smoothed session state is unavailable.');
+    const lockedPoint = strokeAxisLocker(session, event.shiftKey, () => sourceToDocumentPoint(target.layer, lastRaw));
     const coalesced = coalescedDocSamples.get(event);
     if (coalesced && coalesced.length > 1) {
       const smoothing = definition.motion.smoothing(ports);
       for (let i = 0; i < coalesced.length; i += 1) {
         const item = coalesced[i]!;
-        const pt = documentToSourcePoint(target.layer, item.docPoint);
+        const pt = documentToSourcePoint(target.layer, lockedPoint(item.docPoint));
         const itemRaw: BrushSample = { x: pt.x, y: pt.y, pressure: item.pressure };
         session.lastRaw = itemRaw;
         definition.motion.applySample(ports, session, target, smoothSample(session.smoother, itemRaw, smoothing));
       }
       return true;
     }
+    const layerPoint = documentToSourcePoint(target.layer, lockedPoint(docPoint));
     const raw: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
     session.lastRaw = raw;
     const smoothed = smoothSample(session.smoother, raw, definition.motion.smoothing(ports));
@@ -3161,6 +3187,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   // How far the last finished stroke ran past its final dab; a Shift-click line carries on from there.
   const lastStrokeGapRef = useRef(0);
+  // The last see-through stroke's coverage. A Shift-click line in the same paint builds on it, so
+  // the joint comes out as one stroke instead of being painted twice.
+  const lastStrokeJointRef = useRef<{ paint: string; coverage: StrokeCoverageStore | BrushStroke } | null>(null);
+  const jointDocumentId = document?.id;
+  useEffect(() => () => { lastStrokeJointRef.current = null; }, [activeTool, jointDocumentId]);
+  const jointPaint = [
+    activeTool, toolOptions.brushOpacity, toolOptions.paintBlendMode, foregroundColor,
+    toolOptions.dodgeBurnMode, toolOptions.dodgeBurnRange, toolOptions.dodgeBurnExposure, toolOptions.spongeMode, toolOptions.spongeRate,
+  ].join();
 
   const beginPaint = useCallback(
     (event: PointerEvent<HTMLElement>, docPoint: LocalPoint, segmentStart?: LocalPoint) => {
@@ -3188,8 +3223,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         kind: activeTool === 'eraser' ? 'eraser' : activeTool === 'pencil' ? 'pencil' : 'brush',
         ...brushStampOptions(activeTool, toolOptions),
       };
+      const joint = segmentStart && lastStrokeJointRef.current?.paint === jointPaint ? lastStrokeJointRef.current.coverage : null;
+      const joined = joint && 'last' in joint ? strokeCoverageStore(joint) : joint;
       const gpuStrokeKey = (
         !paintOptions.tip
+        && !joined
         && (!document?.selection || selectionClipTexelShift({ ...target.layer, offset: target.offset }, target.width, target.height) !== null)
         && !target.layer.quad
         && Boolean(useEditorStore.getState().resourceBridge?.applyGpuBrushDabs)
@@ -3210,6 +3248,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         document?.selection ?? null,
         target.layer,
       );
+      const joins = joined !== null && joinBrushStroke(stroke, joined);
       const symmetryMode = activeTool === 'dodgeBurn' || activeTool === 'sponge' ? 'off' : toolOptions.symmetryMode;
       const invertMode = event.altKey && (activeTool === 'dodgeBurn' || activeTool === 'sponge');
       const radialSymmetry = {
@@ -3227,6 +3266,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       ).map((mirrorSample, index) => forkBrushStroke(stroke, mirrorSample, mirrorOptions[index] ?? paintOptions, document?.selection ?? null));
       strokeRef.current = {
         straightSegment: segmentStart !== undefined,
+        joined: joins ? joined : undefined,
+        seeThrough: toolOptions.brushOpacity < 100 || toolOptions.brushFlow < 100 || event.pointerType === 'pen'
+          || activeTool === 'dodgeBurn' || activeTool === 'sponge',
         straightPaintPointer: straightPaintGesture !== undefined
           && (event.pointerType === 'mouse' || event.pointerType === 'pen'),
         pointerId: event.pointerId,
@@ -3257,7 +3299,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       );
       return true;
     },
-    [activeTool, applyStrokeCoverage, copyTarget, document, getDrawableTarget, straightPaintGesture, strokeRef, toolOptions],
+    [activeTool, applyStrokeCoverage, copyTarget, document, getDrawableTarget, jointPaint, straightPaintGesture, strokeRef, toolOptions],
   );
 
   const continuePaint = useCallback(
@@ -3307,10 +3349,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           }
         }
       };
-      const lockedPoint = (point: LocalPoint) => strokeAxisPoint(
-        session, point, event.shiftKey && !session.straightSegment, useEditorStore.getState().viewport.zoom,
-        () => sourceToDocumentPoint(target.layer, session.lastRaw),
-      );
+      const lockedPoint = strokeAxisLocker(session, event.shiftKey, () => sourceToDocumentPoint(target.layer, session.lastRaw));
 
       const coalesced = !session.straightSegment ? coalescedDocSamples.get(event) : undefined;
       if (coalesced && coalesced.length > 1) {
@@ -3323,6 +3362,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const layerPoint = documentToSourcePoint(target.layer, lockedPoint(docPoint));
         appendSample({ x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) });
       }
+      // A straight segment is drawn once, on press, so its coverage is complete here.
+      if (session.joined) session.joined = settleJoinedStroke(session.stroke, session.joined, toolOptions.brushOpacity / 100);
 
       const scheduledFlush = paintFrameFlushPortRef.current.schedulePaintFrameFlush;
       if (scheduledFlush && !session.straightSegment) {
@@ -3478,6 +3519,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       lastStrokeGapRef.current = session.stroke.distanceSinceLastDab;
+      lastStrokeJointRef.current = session.straightPaintPointer && !session.invertMode && (session.joined || session.seeThrough)
+        ? { paint: jointPaint, coverage: session.joined ?? session.stroke }
+        : null;
       const backupId = session.backupId;
       const label = activeTool === 'eraser'
         ? 'Erase stroke'
@@ -3610,7 +3654,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       strokeRef.current = null;
       straightPaintGesture?.settle(pointerId, witness, endpoint);
     },
-    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, dirtyRef, document, getDrawableTarget, planTileHistory, restoreTarget, showToast, straightPaintGesture, strokeRef, toolOptions],
+    [activeTool, applyStrokeCoverage, commitCompletedResourceCommand, commitRegionTileCommand, copyTarget, dirtyRef, document, getDrawableTarget, jointPaint, planTileHistory, restoreTarget, showToast, straightPaintGesture, strokeRef, toolOptions],
   );
 
   // GPU dab evaluation is fetched when a tool that uses it is first chosen, so it
@@ -3764,17 +3808,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const paintOptions = quickMaskPaintOptions(session.kind);
+      const lockedPoint = strokeAxisLocker(session, event.shiftKey, () => ({ x: session.lastRaw.x, y: session.lastRaw.y }));
       const coalesced = coalescedDocSamples.get(event);
       if (coalesced && coalesced.length > 1) {
         for (let i = 0; i < coalesced.length; i += 1) {
           const item = coalesced[i]!;
-          const rawSample: BrushSample = { x: item.docPoint.x, y: item.docPoint.y, pressure: item.pressure };
+          const rawSample: BrushSample = { ...lockedPoint(item.docPoint), pressure: item.pressure };
           session.lastRaw = rawSample;
           const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
           extendBrushStroke(session.stroke, smoothed, paintOptions, null);
         }
       } else {
-        const rawSample: BrushSample = { x: docPoint.x, y: docPoint.y, pressure: pointerPressure(event) };
+        const rawSample: BrushSample = { ...lockedPoint(docPoint), pressure: pointerPressure(event) };
         session.lastRaw = rawSample;
         const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
         extendBrushStroke(session.stroke, smoothed, paintOptions, null);
@@ -7538,20 +7583,24 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      setInteraction({ type: 'text-placement', pointerId: event.pointerId, start: docPoint, current: docPoint, rect: normalizedRect(docPoint, docPoint, false, false) });
+      const snapLines = placementSnapLines(document, { showGuides, snapToGuides });
+      const start = snapPlacementPoint(docPoint, snapLines, viewport.zoom);
+      setInteraction({ type: 'text-placement', pointerId: event.pointerId, press: docPoint, start, current: snapPlacementPoint(docPoint, [], viewport.zoom), rect: normalizedRect(start, start, false, false), snapLines });
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
     }
 
     if (activeTool === 'shape') {
-      const rect = shapeDragRect(toolOptions.shapeKind, docPoint, docPoint, event.shiftKey, event.altKey);
+      const snapLines = placementSnapLines(document, { showGuides, snapToGuides });
+      const start = snapPlacementPoint(docPoint, snapLines, viewport.zoom);
       setInteraction({
         type: 'shape',
         pointerId: event.pointerId,
-        start: docPoint,
-        current: docPoint,
-        rect,
+        start,
+        current: snapPlacementPoint(docPoint, [], viewport.zoom),
+        rect: shapeDragRect(toolOptions.shapeKind, start, start, event.shiftKey, event.altKey),
+        snapLines,
       });
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -7581,7 +7630,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const last = placed[placed.length - 1];
       const anchors: PenDraftAnchor[] = last && penDraftRetakesLast(placed, docPoint, viewport.zoom)
         ? [...placed.slice(0, -1), { x: last.x, y: last.y }]
-        : [...placed, { x: docPoint.x, y: docPoint.y }];
+        : [...placed, last ? snapAngleEndpoint(last, docPoint, event.shiftKey) : { x: docPoint.x, y: docPoint.y }];
       setInteraction({
         type: 'pen',
         anchors,
@@ -7596,8 +7645,29 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'directSelect') {
       const layer = activeLayerOf(document);
       const content = layer?.vector ?? null;
+      // A press off this layer's own anchors, on another shape, moves on to that shape.
+      const takeUpShapeHere = () => {
+        const [over] = layersAtDocumentPoint(document, docPoint);
+        if (!over?.vector || over.id === layer?.id || layerHasLockedAncestry(document, over)) return;
+        useEditorStore.getState().setActiveLayer(over.id);
+        event.preventDefault();
+      };
 
       if (!layer || !content) {
+        takeUpShapeHere();
+        return;
+      }
+
+      const grip = hitCornerGrip(rectCornerGrips(layer, content, viewport.zoom), docPoint, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom);
+      if (grip) {
+        event.preventDefault();
+        const pressed = tryDocumentToSourcePoint(layer, docPoint);
+        if (layer.locked || !pressed) return;
+        setInteraction({
+          type: 'vectorEdit', pointerId: event.pointerId, layerId: layer.id, ref: grip.ref, kind: 'radius',
+          startContent: content, grabOffset: { x: -pressed.x, y: -pressed.y }, breakTangent: false, currentDocument: docPoint, previewContent: content,
+        });
+        event.currentTarget.setPointerCapture(event.pointerId);
         return;
       }
 
@@ -7612,6 +7682,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (!hit) {
         store.setVectorSelection(null);
+        takeUpShapeHere();
         return;
       }
 
@@ -8139,6 +8210,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const vectorHoverLayer = activeTool === 'directSelect' && !interaction && event.buttons === 0 ? activeLayerOf(document) : null;
     const overVectorAnchor = vectorHoverLayer?.vector
       ? hitTestProjectedVectorAnchors(projectVectorAnchors(vectorHoverLayer, vectorHoverLayer.vector), docPoint, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom) !== null
+        || hitCornerGrip(rectCornerGrips(vectorHoverLayer, vectorHoverLayer.vector, viewport.zoom), docPoint, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom) !== null
       : false;
     setVectorEditHover((current) => (current === overVectorAnchor ? current : overVectorAnchor));
 
@@ -8191,9 +8263,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const healing = healStrokeRef.current;
     if (healing?.pointerId === event.pointerId) {
       if (!healing.retirePending && !healing.straightSegment) {
-        healing.endpoint = docPoint;
+        const lockedPoint = strokeAxisLocker(healing, event.shiftKey, () => healing.spacing.last);
         for (const item of coalescedDocSamples.get(event) ?? [{ docPoint }]) {
-          healing.spacing.extend(item.docPoint, (point) => healing.dabs.append(point));
+          healing.endpoint = lockedPoint(item.docPoint);
+          healing.spacing.extend(healing.endpoint, (point) => healing.dabs.append(point));
         }
       }
       event.preventDefault();
@@ -8549,7 +8622,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           start: interaction.start,
           current: interaction.current,
           rect: interaction.rect,
-          nextDocPoint: docPoint,
+          nextDocPoint: snapPlacementPoint(docPoint, [], viewport.zoom),
+          sizeTo: snapPlacementPoint(docPoint, interaction.snapLines, viewport.zoom),
           spacePressed: spacePressedRef.current,
           shiftKey: event.shiftKey,
           altKey: event.altKey,
@@ -8574,7 +8648,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const target = sourcePoint && { x: sourcePoint.x + interaction.grabOffset.x, y: sourcePoint.y + interaction.grabOffset.y };
       // Alt latches for the rest of the gesture (the Illustrator convention):
       // once the tangent is broken the handle stays independent.
-      const breakTangent = interaction.breakTangent || (interaction.kind !== 'anchor' && event.altKey);
+      const breakTangent = interaction.breakTangent || ((interaction.kind === 'hIn' || interaction.kind === 'hOut') && event.altKey);
 
       // An un-invertible quad frame is absent. Abandon the FRAME (keep the last
       // good preview); never let a failed projection become geometry.
@@ -8586,7 +8660,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       // previewContent derives from the pristine startContent every frame;
       // frame-to-frame accumulation drifts with pointer sample rate.
-      const previewContent = interaction.kind === 'anchor'
+      const rect = interaction.kind === 'radius' ? roundedRectOf(interaction.startContent.shapes[interaction.ref.shapeIndex]!.path) : null;
+      const previewContent = interaction.kind === 'radius'
+        // A corner's grab offset is the press itself, negated, so `target` is the distance dragged.
+        ? rect ? withCornerRadius(interaction.startContent, interaction.ref.shapeIndex, draggedCornerRadius(rect, interaction.ref.anchorIndex, { x: 0, y: 0 }, target)) : interaction.startContent
+        : interaction.kind === 'anchor'
         ? moveVectorAnchor(interaction.startContent, interaction.ref, target)
         : moveVectorHandle(interaction.startContent, interaction.ref, interaction.kind, target, breakTangent);
 
@@ -8605,14 +8683,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         if (anchor) {
           const anchors = [...interaction.anchors];
-          anchors[index] = penAnchorWithSymmetricHandles(anchor, docPoint);
+          anchors[index] = penAnchorWithSymmetricHandles(anchor, snapAngleEndpoint(anchor, docPoint, event.shiftKey));
           setInteraction({ ...interaction, anchors, cursor: docPoint });
           event.preventDefault();
           return;
         }
       }
 
-      setInteraction({ ...interaction, cursor: docPoint });
+      // Shift keeps the next segment on a multiple of 45°, except onto the first anchor, which closes the path.
+      const last = interaction.anchors.at(-1);
+      const cursor = last && !penDraftCanClose(interaction.anchors, docPoint, viewport.zoom)
+        ? snapAngleEndpoint(last, docPoint, event.shiftKey) : docPoint;
+      setInteraction({ ...interaction, cursor });
       event.preventDefault();
       return;
     }
@@ -8981,7 +9063,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       setInteraction(null);
     } else if (interaction?.type === 'text-placement' && interaction.pointerId === event.pointerId) {
       const bounded = interaction.rect.w * viewport.zoom >= 4 && interaction.rect.h * viewport.zoom >= 4;
-      beginInlineTextPlacement?.(bounded ? interaction.rect : { ...interaction.rect, ...interaction.start }, bounded);
+      beginInlineTextPlacement?.(bounded ? interaction.rect : { ...interaction.rect, ...interaction.press }, bounded);
       setInteraction(null);
     } else if (interaction?.type === 'transform' && interaction.startCorners) {
       commitQuadTransform(interaction);
@@ -9094,7 +9176,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           store.updateVectorContent(
             interaction.layerId,
             interaction.previewContent,
-            interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
+            interaction.kind === 'radius' ? 'Edit corner radius' : interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
           );
         }
 

@@ -13,7 +13,7 @@ import { resolve } from 'node:path';
 
 import { renderHook } from '@testing-library/react';
 import { waitForHook as waitFor } from '@/test/waitForHook';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { createBlankDocument } from '@/model/Document';
@@ -23,6 +23,7 @@ import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
 import { useLibraryStore } from '@/state/libraryStore';
+import { writeSyntheticDng } from '@/lib/image/rawDng.testFixture';
 import { takeDropProjectRequest } from '@/ui/hub/hubDropProject';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice } from '@/ui/projects/folderScanCopy';
 import { INGEST_SKIP_REASONS } from '@/lib/library/bulkIngestSummary';
@@ -33,6 +34,8 @@ import { recentAssetId, saveProject as saveLibraryProject } from '@/lib/library/
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import * as sessionRecovery from '@/lib/platform/sessionRecovery';
+import { registerRecoveryCheckpointWriter } from '@/lib/platform/recoveryCheckpointPort';
+import { recoveryCopyIsHeld, releaseRecoveryCopy } from '@/lib/platform/recoveryHold';
 import { admitRecentCapture, isCurrentRecentCapture, retireRecentCapture } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { clearProjectDocumentLinks, forgetProjectDocumentLink, getProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -41,7 +44,7 @@ import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
-import { EMPTY_FOLDER_MESSAGE, OPEN_IN_TAB_LABEL, placeLayeredRefusalMessage, OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
+import { EMPTY_FOLDER_MESSAGE, OPEN_IN_TAB_LABEL, placeLayeredRefusalMessage, OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
 import { savedRevertFileFor } from './savedRevertSource';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
@@ -61,6 +64,9 @@ vi.mock('@/lib/image/open', async (importOriginal) => ({
   probePlacedImageSourceSize: vi.fn(),
 }));
 
+import { downloadBlob } from '@/lib/export/encode';
+import { detachedProjectPhotos } from '@/ui/projects/projectDocumentLinkState';
+import { useProjectSaveFeedback } from './useProjectSaveFeedback';
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
 import { decodeToDocument, decodeToLayer, probePlacedImageSourceSize } from '@/lib/image/open';
 
@@ -364,7 +370,7 @@ describe('useDocumentIO', () => {
   it('names every failed file of a mixed drop in one application notice that outlives the opened tab', async () => {
     const showToast = vi.fn();
     const good = new File(['png'], 'good.png', { type: 'image/png' });
-    const damaged = new File([], 'damaged.png', { type: 'image/png' });
+    const damaged = new File(['half'], 'damaged.png', { type: 'image/png' });
     const text = new File(['text'], 'notes.txt', { type: 'text/plain' });
     const openImage = vi.fn(async (file: File, _mode?: unknown, options?: { onOpenFailure?: (error: unknown) => void }) => {
       if (file !== damaged) return true;
@@ -386,7 +392,7 @@ describe('useDocumentIO', () => {
     expect(openImage).toHaveBeenCalledTimes(2);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(
-      '2 files were not opened: notes.txt (file type not supported), damaged.png (empty or damaged). Your open work is unchanged.',
+      '2 files were not opened: notes.txt (file type not supported), damaged.png (may be damaged). Your open work is unchanged.',
       'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY,
     );
     expect(OPEN_BATCH_NOTICE_POLICY.subject.kind).toBe('application');
@@ -397,7 +403,7 @@ describe('useDocumentIO', () => {
     const showToast = vi.fn();
     const huge = new File(['png'], 'huge.png', { type: 'image/png' });
     const good = new File(['png'], 'good.png', { type: 'image/png' });
-    const damaged = new File([], 'damaged.png', { type: 'image/png' });
+    const damaged = new File(['half'], 'damaged.png', { type: 'image/png' });
     const openImage = vi.fn(async (file: File, _mode?: unknown, options?: { onOpenFailure?: (error: unknown) => void; onOpenedSmallerCopy?: (name: string) => void }) => {
       if (file === huge) options?.onOpenedSmallerCopy?.(file.name);
       if (file !== damaged) return true;
@@ -417,7 +423,7 @@ describe('useDocumentIO', () => {
     await result.current.handleCanvasDrop([huge, damaged, good], []);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(
-      '1 file was not opened: damaged.png (empty or damaged). 1 opened as a smaller copy: huge.png. Your open work is unchanged.',
+      '1 file was not opened: damaged.png (may be damaged). 1 opened as a smaller copy: huge.png. Your open work is unchanged.',
       'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY,
     );
 
@@ -437,7 +443,7 @@ describe('useDocumentIO', () => {
   it('caps a batch failure notice at three names', () => {
     const failures = ['a.jpg', 'b.jpg', 'c.jpg', 'd.txt', 'e.txt'].map((name) => ({ name, reason: name.endsWith('.txt') ? 'unsupported' as const : 'damaged' as const }));
     expect(openBatchFailureMessage(failures)).toBe(
-      '5 files were not opened: a.jpg (empty or damaged), b.jpg (empty or damaged), c.jpg (empty or damaged) and 2 more. Your open work is unchanged.',
+      '5 files were not opened: a.jpg (may be damaged), b.jpg (may be damaged), c.jpg (may be damaged) and 2 more. Your open work is unchanged.',
     );
     expect(openBatchFailureMessage([{ name: 'huge.png', reason: 'too-large' }])).toBe(
       '1 file was not opened: huge.png (too large for this device). Your open work is unchanged.',
@@ -487,7 +493,7 @@ describe('useDocumentIO', () => {
     expect(Object.isFrozen(outcome)).toBe(true);
     expect(Object.getPrototypeOf(outcome)).toBeNull();
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+    expect(showToast).toHaveBeenCalledWith(unsupportedOpenFileMessage({ name: 'notes.txt', type: 'text/plain' }), 'error');
   });
 
   it('names the GIMP export route when a single .xcf is opened', async () => {
@@ -537,7 +543,7 @@ describe('useDocumentIO', () => {
     await result.current.openPickedFiles([new File(['x'], 'notes.txt', { type: 'text/plain' })], 'open');
 
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+    expect(showToast).toHaveBeenCalledWith(unsupportedOpenFileMessage({ name: 'notes.txt', type: 'text/plain' }), 'error');
     expect(showToast.mock.lastCall?.[0]).toMatch(/\bJPEG\b.*\bPNG\b.*\bWebP\b/u);
   });
 
@@ -623,6 +629,7 @@ describe('useDocumentIO', () => {
     useEditorStore.getState().setDocument(null);
   });
 
+  // FIRST_RUN_COPY.doorDetail says this beside Choose Photos…; change both together.
   it('opens several photos chosen in the native picker into tabs in picked order, each with its own handle', async () => {
     const png = (name: string) => new File(['x'], name, { type: 'image/png' });
     const files = [png('a.png'), new File(['x'], 'notes.txt', { type: 'text/plain' }), png('b.png'), png('c.png')];
@@ -860,7 +867,10 @@ describe('useDocumentIO', () => {
       // Transient automation leases never open Ask panels.
       expect(useAgentWorkspaceStore.getState().pendingPhotoId).toBeNull();
       compositorRef.current = null;
+      const recentBefore = useEditorStore.getState().recentFiles;
       await expect(result.current.openLibrarySnapshotInTab('library/tile-1', 'Hero')).resolves.toMatchObject({ opened: true });
+      // A saved copy is no file to reopen, so the Recents line ("Files you open…") must not promise it.
+      expect(useEditorStore.getState().recentFiles).toBe(recentBefore);
       expect(runAsNewDocumentTab).toHaveBeenCalledTimes(2);
       // Interactive library snapshot opens reserve Ask just like file opens from disk.
       expect(useAgentWorkspaceStore.getState().pendingPhotoId).toBe(document.id);
@@ -1346,6 +1356,22 @@ describe('useDocumentLifecycle close ordering', () => {
     rememberRecentFile.mockRestore();
   });
 
+  it('refuses a DNG named .tif before a decoder can open its thumbnail as the photo', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(source, showToast);
+    ports.compositorRef.current = { caps: { maxTextureSize: 4096 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn() } as never;
+    vi.mocked(decodeToDocument).mockClear();
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    const { bytes } = writeSyntheticDng({ patches: [[200, 100, 50]], columns: 1, patchSize: 4 });
+    const dng = new File([bytes as Uint8Array<ArrayBuffer>], 'scan.tif', { type: 'image/tiff' });
+    // jsdom's Blob has no arrayBuffer().
+    dng.slice = (start, end) => ({ arrayBuffer: () => Promise.resolve(bytes.slice(start, end).buffer) }) as Blob;
+
+    await expect(result.current.openImage(dng, 'open', { confirmDiscard: false })).rejects.toThrow('“scan.tif” is a camera RAW file');
+    expect(decodeToDocument).not.toHaveBeenCalled();
+  });
+
   it('discards actual image-loader Recents and warnings when post-loader tab capture is invalid', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
@@ -1405,7 +1431,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(rememberRecentFile).not.toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(IO_COPY.openTab, 'error');
+    expect(showToast).toHaveBeenCalledWith(IO_COPY.openNamed('opened.png'), 'error');
     rememberRecentFile.mockRestore();
   });
 
@@ -2687,6 +2713,17 @@ describe('hub drop of several photos', () => {
     useLibraryStore.setState({ hubSection: 'start', hubProjectId: 'previous' });
   });
 
+  it('says a 0-byte file is empty without trying to decode it', async () => {
+    const { result, openImage, showToast } = renderDropHook();
+    const empty = new File([], 'empty.jpg', { type: 'image/jpeg' });
+
+    await result.current.openFileByMode(empty, 'open');
+
+    expect(openImage).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.lastCall?.[0]).toContain('“empty.jpg” is empty (0 bytes)');
+  });
+
   it('scans only the first 200 images when opening a folder of 1,200 as tabs', async () => {
     const { result, openImage, showToast, documentTabsRef } = renderDropHook();
     openImage.mockImplementation(async (file: File) => {
@@ -2732,6 +2769,21 @@ describe('hub drop of several photos', () => {
 
     request?.openInTabs();
     await waitFor(() => expect(openImage).toHaveBeenCalledTimes(5));
+  });
+
+  it('still makes a project when a RAW or other unreadable file is among the photos, and lists it there', async () => {
+    useEditorStore.getState().setHubOpen(true);
+    const { result, openImage, showToast } = renderDropHook();
+    const files = photos(2);
+    const raw = new File(['raw'], 'shot.nef', { type: 'image/x-nikon-nef' });
+
+    await result.current.handleCanvasDrop([files[0]!, raw, files[1]!], [Promise.resolve(null), Promise.resolve(null), Promise.resolve(null)]);
+
+    expect(openImage).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    const request = takeDropProjectRequest();
+    expect(request?.files).toEqual(files);
+    expect(request?.preSkipped).toEqual([{ name: 'shot.nef', reason: INGEST_SKIP_REASONS.rawConvert }]);
   });
 
   it('decides from the hub as it was at the drop, not after the handles resolve', async () => {
@@ -3207,5 +3259,449 @@ describe('saving while a photo is still upgrading to full resolution', () => {
       expect(readCompositePixelsSrgb).not.toHaveBeenCalled();
       expect(readLayerPixelsSrgb).not.toHaveBeenCalled();
     } finally { forgetFullResolutionUpgrade(photo.id); }
+  });
+});
+
+describe('saving to a file chosen in the browser Save dialog', () => {
+  const picker = vi.fn();
+  const named = (name: string) => Object.assign(new Error(name), { name });
+
+  function chosenFile(name = 'chosen.gimpshop') {
+    const write = vi.fn().mockResolvedValue(undefined);
+    const close = vi.fn().mockResolvedValue(undefined);
+    const createWritable = vi.fn().mockResolvedValue({ write, close, abort: vi.fn().mockResolvedValue(undefined) });
+    return { write, close, createWritable,
+      handle: { kind: 'file', name, queryPermission: vi.fn().mockResolvedValue('granted'), createWritable } as unknown as FileSystemFileHandle };
+  }
+
+  function mount() {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Poster'), { dirty: true });
+    const document = useEditorStore.getState().document!;
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const ports = { ...lifecyclePorts(document, vi.fn()), pendingHandlesRef: { current: new Map<object, { handle: FileSystemFileHandle }>() } };
+    ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
+    return { document, ports, ...renderHook(() => useDocumentLifecycle(ports)) };
+  }
+
+  beforeEach(() => {
+    resetTabAndEditorStores();
+    picker.mockReset();
+    vi.mocked(createGimpshopArchive).mockReset().mockResolvedValue(new Uint8Array([1, 2, 3]));
+    vi.mocked(downloadBlob).mockClear();
+    Object.assign(window, { showSaveFilePicker: picker });
+  });
+  afterEach(() => {
+    delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+    releaseRecoveryCopy('source');
+    releaseRecoveryCopy('b');
+    detachedProjectPhotos.clear();
+  });
+
+  it('writes the chosen file, clears the unsaved mark and saves in place next time', async () => {
+    const file = chosenFile();
+    picker.mockResolvedValue(file.handle);
+    const { document, ports, result } = mount();
+
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    expect(file.write).toHaveBeenCalledOnce();
+    expect(downloadBlob).not.toHaveBeenCalled();
+    expect(useEditorStore.getState()).toMatchObject({ dirty: false, savedProjectName: 'chosen.gimpshop' });
+    expect(ports.documentFileHandlesRef.current.get('source')).toBe(file.handle);
+    expect([...ports.pendingHandlesRef!.current.values()]).toEqual([{ handle: file.handle }]);
+
+    useEditorStore.getState().commitDocumentChange('Rename', document, { ...document, name: 'Edited' });
+    expect(useEditorStore.getState().dirty).toBe(true);
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    expect(picker).toHaveBeenCalledOnce();
+    expect(file.write).toHaveBeenCalledTimes(2);
+  });
+
+  it('moves Save As from the opened file to the chosen one', async () => {
+    const opened = chosenFile('opened.gimpshop');
+    const file = chosenFile();
+    picker.mockResolvedValue(file.handle);
+    const { document, ports, result } = mount();
+    ports.documentFileHandlesRef.current.set('source', opened.handle);
+    ports.documentFileHandleDocumentsRef.current.set('source', document);
+
+    await expect(result.current.saveProject('copy.gimpshop')).resolves.toBe(true);
+    expect(picker).toHaveBeenCalledWith(expect.objectContaining({ suggestedName: 'copy.gimpshop' }));
+    expect(opened.createWritable).not.toHaveBeenCalled();
+    expect(ports.documentFileHandlesRef.current.get('source')).toBe(file.handle);
+  });
+
+  it('stays quiet and unsaved when the dialog is cancelled, keeping the opened file', async () => {
+    const opened = chosenFile('opened.gimpshop');
+    picker.mockRejectedValue(named('AbortError'));
+    const { document, ports, result } = mount();
+    ports.documentFileHandlesRef.current.set('source', opened.handle);
+    ports.documentFileHandleDocumentsRef.current.set('source', document);
+    const onRefusal = vi.fn();
+    const onOutcome = vi.fn();
+
+    await expect(result.current.saveProject('copy.gimpshop', undefined, onRefusal, onOutcome)).resolves.toBe(false);
+    expect(ports.showToast).not.toHaveBeenCalled();
+    expect(onRefusal).not.toHaveBeenCalled();
+    expect(onOutcome).not.toHaveBeenCalled();
+    expect(downloadBlob).not.toHaveBeenCalled();
+    expect(opened.createWritable).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().dirty).toBe(true);
+    expect(ports.documentFileHandlesRef.current.get('source')).toBe(opened.handle);
+    expect(ports.saveInFlightRef.current.size).toBe(0);
+    expect(ports.tabOperationBusyRef.current).toBe(false);
+  });
+
+  it('never asks for a file when the project cannot be prepared', async () => {
+    vi.mocked(createGimpshopArchive).mockRejectedValue(new Error('out of memory'));
+    const { result } = mount();
+
+    await expect(result.current.saveProject()).resolves.toBe(false);
+    expect(picker).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().dirty).toBe(true);
+  });
+
+  it('stays unsaved and unbound when the chosen file cannot be written', async () => {
+    const file = chosenFile();
+    file.write.mockRejectedValue(new Error('disk full'));
+    picker.mockResolvedValue(file.handle);
+    const { ports, result } = mount();
+
+    await expect(result.current.saveProject()).resolves.toBe(false);
+    expect(file.close).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().dirty).toBe(true);
+    expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
+    expect(ports.showToast).toHaveBeenCalledWith('Could not write “chosen.gimpshop”. The file you chose may now be empty. Your work is still open and unsaved. Check available disk space, then save again or choose another place.', 'error');
+  });
+
+  it('keeps the finished file for a fresh click when the first one expired', async () => {
+    const file = chosenFile();
+    picker.mockRejectedValueOnce(named('SecurityError')).mockResolvedValueOnce(file.handle);
+    const { result } = mount();
+    const onRefusal = vi.fn();
+
+    await expect(result.current.saveProject(undefined, undefined, onRefusal)).resolves.toBe(false);
+    expect(onRefusal).toHaveBeenCalledWith(expect.stringContaining('is ready. Save again to choose where to keep it.'));
+    expect(downloadBlob).not.toHaveBeenCalled();
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    expect(createGimpshopArchive).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().dirty).toBe(false);
+  });
+
+  it('prepares the file again when the document changed after the expired click', async () => {
+    picker.mockRejectedValueOnce(named('SecurityError')).mockResolvedValueOnce(chosenFile().handle);
+    const { document, result } = mount();
+
+    await expect(result.current.saveProject()).resolves.toBe(false);
+    useEditorStore.getState().commitDocumentChange('Rename', document, { ...document, name: 'Edited' });
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    expect(createGimpshopArchive).toHaveBeenCalledTimes(2);
+    expect(useEditorStore.getState().dirty).toBe(false);
+  });
+
+  it('downloads when the browser refuses even a fresh click', async () => {
+    picker.mockRejectedValue(named('SecurityError'));
+    const { result } = mount();
+
+    await expect(result.current.saveProject()).resolves.toBe(false);
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    expect(downloadBlob).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().dirty).toBe(true);
+  });
+
+  it('closes the tab after Save a Copy reaches the chosen file, and asks again after a cancel', async () => {
+    const file = chosenFile();
+    picker.mockRejectedValueOnce(named('AbortError')).mockResolvedValueOnce(file.handle);
+    const { ports, result } = mount();
+    const requests: CloseDocumentRequest[] = [];
+    ports.setCloseDocumentRequest = (request) => {
+      if (!request) return;
+      requests.push(request);
+      request.resolve(requests.length > 2 ? 'cancel' : 'save-copy');
+    };
+    const { result: closing } = renderHook(() => useDocumentLifecycle(ports));
+    void result;
+
+    await closing.current.closeDocumentTab('source');
+    expect(requests).toHaveLength(2);
+    expect(requests[1]!.feedback).toBeUndefined();
+    expect(file.write).toHaveBeenCalledOnce();
+    expect(useDocumentTabsStore.getState().tabs.some((tab) => tab.id === 'source')).toBe(false);
+  });
+
+  it('leaves no save attempt behind after a cancel', async () => {
+    picker.mockRejectedValue(named('AbortError'));
+    const { document, result } = mount();
+    const { result: feedback } = renderHook(() => useProjectSaveFeedback({ activeDocumentTabId: 'source', document,
+      nativeSave: result.current.saveProject, readDestination: result.current.readProjectSaveDestination }));
+
+    const saving = feedback.current.save();
+    expect(feedback.current.readAttempt()?.pending).toBe(true);
+    await expect(saving).resolves.toBe(false);
+    expect(feedback.current.readAttempt()).toBeNull();
+  });
+
+  it('writes a project photo as a separate copy without marking its edits saved', async () => {
+    const file = chosenFile();
+    picker.mockResolvedValue(file.handle);
+    const { document, ports, result } = mount();
+    detachedProjectPhotos.set(document.id, { projectName: 'Shop' } as never);
+
+    await expect(result.current.saveProject('copy.gimpshop')).resolves.toBe(true);
+    expect(file.write).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().dirty).toBe(true);
+    expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
+  });
+
+  describe('when another open document uses the same file', () => {
+    type Same = (other: FileSystemFileHandle) => Promise<boolean>;
+    /** Each pick, open and drop hands out its own handle object, as browsers do. */
+    function handleOn(disk: { bytes: number[] }, isSameEntry: Same = async (other) => (other as unknown as { disk: unknown }).disk === disk, write?: () => Promise<void>) {
+      return { kind: 'file', name: 'shared.gimpshop', disk, isSameEntry, queryPermission: async () => 'granted',
+        getFile: async () => new File([new Uint8Array(disk.bytes)], 'shared.gimpshop'),
+        createWritable: async () => ({ write: write ?? (async (bytes: ArrayBuffer) => { disk.bytes = [...new Uint8Array(bytes)]; }), close: async () => {}, abort: async () => {} }),
+      } as unknown as FileSystemFileHandle;
+    }
+    const tab = (id: string) => useDocumentTabsStore.getState().tabs.find((candidate) => candidate.id === id)!;
+
+    /** Tab `source` (A) is saved to its file; tab `b` is another unsaved document in front. */
+    async function twoTabs(first: FileSystemFileHandle) {
+      const mounted = mount();
+      picker.mockResolvedValueOnce(first);
+      vi.mocked(createGimpshopArchive).mockResolvedValue(new Uint8Array([65]));
+      await expect(mounted.result.current.saveProject()).resolves.toBe(true);
+      // One edit undone, so the saved point also sits behind a Redo step.
+      const saved = useEditorStore.getState().document!;
+      useEditorStore.getState().commitDocumentChange('Rename', saved, { ...saved, name: 'Edited' });
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().dirty).toBe(false);
+      const sessionA = useEditorStore.getState().captureDocumentSession();
+      const tabA = { ...tab('source'), session: sessionA };
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'B'), { dirty: true });
+      useDocumentTabsStore.getState().publish([tabA, sessionTab('b', useEditorStore.getState().captureDocumentSession())], 'b');
+      vi.mocked(createGimpshopArchive).mockResolvedValue(new Uint8Array([66]));
+      expect(tab('source').dirty).toBe(false);
+      return mounted;
+    }
+
+    function expectAReleased(ports: DocumentLifecyclePorts) {
+      // Its saved bytes are gone, so Revert must not offer them.
+      expect(savedRevertFileFor(tab('source').session!.document!.id)).toBeNull();
+      expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
+      expect(ports.documentFileHandleDocumentsRef.current.has('source')).toBe(false);
+      expect(tab('source')).toMatchObject({ dirty: true, session: { dirty: true } });
+      expect(sessionRecovery.recoverySavepointCovers('source', tab('source').session!.document, [])).toBe(false);
+    }
+
+    it.each([['first save', undefined], ['Save As', 'copy.gimpshop']])('unbinds and unsaves it after a %s, and it asks before saving again', async (_name, requested) => {
+      const disk = { bytes: [] as number[] };
+      const { ports, result } = await twoTabs(handleOn(disk));
+      picker.mockResolvedValueOnce(handleOn(disk));
+      await expect(result.current.saveProject(requested)).resolves.toBe(true);
+      expect(disk.bytes).toEqual([66]);
+      expectAReleased(ports);
+      expect(tab('b').dirty).toBe(false);
+      expect(ports.documentFileHandlesRef.current.has('b')).toBe(true);
+      expect(ports.showToast).toHaveBeenCalledWith(expect.stringContaining('is unsaved again'), 'info');
+
+      // Back in A: Redo then Undo must not call it saved, and Save asks instead of writing over B.
+      useEditorStore.getState().restoreDocumentSession(tab('source').session!);
+      useDocumentTabsStore.getState().publish(useDocumentTabsStore.getState().tabs, 'source');
+      useEditorStore.getState().redo();
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().dirty).toBe(true);
+      const asked = picker.mock.calls.length;
+      picker.mockRejectedValueOnce(named('AbortError'));
+      await expect(result.current.saveProject()).resolves.toBe(false);
+      expect(picker).toHaveBeenCalledTimes(asked + 1);
+      expect(disk.bytes).toEqual([66]);
+    });
+
+    it('unbinds and unsaves it after Close > Save a Copy', async () => {
+      const disk = { bytes: [] as number[] };
+      const { ports } = await twoTabs(handleOn(disk));
+      picker.mockResolvedValueOnce(handleOn(disk));
+      ports.setCloseDocumentRequest = (request) => { request?.resolve('save-copy'); };
+      const { result } = renderHook(() => useDocumentLifecycle(ports));
+      await result.current.closeDocumentTab('b');
+      expect(disk.bytes).toEqual([66]);
+      expectAReleased(ports);
+    });
+
+    it('unbinds and unsaves it after a plain Save to a file opened or dropped twice', async () => {
+      const disk = { bytes: [] as number[] };
+      const { ports, result } = await twoTabs(handleOn(disk));
+      ports.documentFileHandlesRef.current.set('b', handleOn(disk));
+      ports.documentFileHandleDocumentsRef.current.set('b', useEditorStore.getState().document!);
+      const asked = picker.mock.calls.length;
+      await expect(result.current.saveProject()).resolves.toBe(true);
+      expect(picker).toHaveBeenCalledTimes(asked);
+      expect(disk.bytes).toEqual([66]);
+      expectAReleased(ports);
+    });
+
+    it.each([['throws', async () => { throw new Error('unavailable'); }], ['is missing', undefined]])('treats the file as shared when the comparison %s', async (_name, isSameEntry) => {
+      const first = handleOn({ bytes: [] }, isSameEntry as Same | undefined);
+      if (!isSameEntry) delete (first as { isSameEntry?: unknown }).isSameEntry;
+      const { ports, result } = await twoTabs(first);
+      picker.mockResolvedValueOnce(handleOn({ bytes: [] }));
+      await expect(result.current.saveProject()).resolves.toBe(true);
+      expectAReleased(ports);
+      expect(ports.showToast).toHaveBeenCalledWith(expect.stringContaining('may be its file'), 'info');
+    });
+
+    it('leaves it alone when the file is a different one, and drops the copy made while the dialog was open', async () => {
+      const first = handleOn({ bytes: [] });
+      const { ports, result } = await twoTabs(first);
+      const cleanup = vi.spyOn(sessionRecovery, 'cleanupRecoveryCheckpoint');
+      picker.mockImplementationOnce(async () => { expect(recoveryCopyIsHeld('source')).toBe(true); return handleOn({ bytes: [] }); });
+      await expect(result.current.saveProject()).resolves.toBe(true);
+      expect(ports.documentFileHandlesRef.current.get('source')).toBe(first);
+      expect(tab('source').dirty).toBe(false);
+      expect(recoveryCopyIsHeld('source')).toBe(false);
+      expect(cleanup).toHaveBeenCalledWith('source', null, expect.any(Function));
+      cleanup.mockRestore();
+    });
+
+    /** What the browser does: the file is empty before the handle arrives. */
+    const emptied = (disk: { bytes: number[] }, write?: () => Promise<void>) => async () => { disk.bytes = []; return handleOn(disk, undefined, write); };
+    const fail = async () => { throw new Error('disk full'); };
+
+    it.each([
+      ['the write fails', fail, 'shared.gimpshop', 'Could not write “shared.gimpshop”. The file you chose may now be empty.'],
+      ['the name is refused', undefined, 'photo.psd', 'does not end in .gimpshop'],
+    ])('unbinds and unsaves it when %s, and closing it asks first', async (_name, write, name, message) => {
+      const disk = { bytes: [] as number[] };
+      const { ports, result } = await twoTabs(handleOn(disk));
+      picker.mockImplementationOnce(async () => Object.assign(await emptied(disk, write)(), { name }));
+      await expect(result.current.saveProject()).resolves.toBe(false);
+      expect(disk.bytes).toEqual([]);
+      expectAReleased(ports);
+      expect(recoveryCopyIsHeld('source')).toBe(true);
+      expect(ports.showToast).toHaveBeenCalledWith(expect.stringContaining(message), 'error');
+      const asked = vi.fn();
+      ports.setCloseDocumentRequest = (request) => { if (request) { asked(); request.resolve('cancel'); } };
+      const { result: closing } = renderHook(() => useDocumentLifecycle(ports));
+      await closing.current.closeDocumentTab('source');
+      expect(asked).toHaveBeenCalledOnce();
+      expect(tab('source')).toBeDefined();
+    });
+
+    it('is already unsaved, and being copied for recovery, before the first byte is written', async () => {
+      const disk = { bytes: [] as number[] };
+      const { ports, result } = await twoTabs(handleOn(disk));
+      const copies: boolean[] = [];
+      const unregister = registerRecoveryCheckpointWriter(async () => { copies.push(tab('source').dirty); return { ok: true, saved: 1, failed: [] }; });
+      const write = vi.fn(async () => { expectAReleased(ports); expect(recoveryCopyIsHeld('source')).toBe(true); });
+      picker.mockImplementationOnce(emptied(disk, write));
+      await expect(result.current.saveProject()).resolves.toBe(true);
+      unregister();
+      expect(write).toHaveBeenCalledOnce();
+      // Once while the dialog was open, once as soon as the file was chosen.
+      expect(copies).toEqual([false, true]);
+      // B's write is not A's: A's copy stays until A itself is saved.
+      expect(recoveryCopyIsHeld('source')).toBe(true);
+    });
+
+    it('marks the saving document unsaved while its own file is rewritten, and saved only when that lands', async () => {
+      const disk = { bytes: [] as number[] };
+      const { ports, result } = mount();
+      picker.mockResolvedValueOnce(handleOn(disk));
+      await expect(result.current.saveProject()).resolves.toBe(true);
+      expect(useEditorStore.getState().dirty).toBe(false);
+
+      picker.mockImplementationOnce(emptied(disk, fail));
+      await expect(result.current.saveProject('shared.gimpshop')).resolves.toBe(false);
+      expect(useEditorStore.getState().dirty).toBe(true);
+      expect(tab('source').dirty).toBe(true);
+      expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
+      expect(recoveryCopyIsHeld('source')).toBe(true);
+
+      picker.mockImplementationOnce(emptied(disk));
+      await expect(result.current.saveProject()).resolves.toBe(true);
+      expect(disk.bytes).toEqual([1, 2, 3]);
+      expect(useEditorStore.getState().dirty).toBe(false);
+      expect(tab('source').dirty).toBe(false);
+      expect(recoveryCopyIsHeld('source')).toBe(false);
+    });
+  });
+
+  it('keeps an opened file bound and its document saved when the dialog is cancelled', async () => {
+    const file = chosenFile();
+    picker.mockResolvedValueOnce(file.handle).mockRejectedValueOnce(named('AbortError'));
+    const { ports, result } = mount();
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    await expect(result.current.saveProject('copy.gimpshop')).resolves.toBe(false);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    expect(ports.documentFileHandlesRef.current.get('source')).toBe(file.handle);
+    expect(recoveryCopyIsHeld('source')).toBe(false);
+  });
+
+  it('does not call an older file’s saved point saved once a new file holds a later version', async () => {
+    const { result } = mount();
+    const different = async () => false;
+    picker.mockResolvedValueOnce(Object.assign(chosenFile('first.gimpshop').handle, { isSameEntry: different }));
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    const first = useEditorStore.getState().document!;
+    useEditorStore.getState().commitDocumentChange('Edit', first, { ...first, name: 'Second' });
+    const second = useEditorStore.getState().document!;
+    picker.mockImplementationOnce(async () => {
+      useEditorStore.getState().commitDocumentChange('Ask result', second, { ...second, name: 'Third' });
+      return chosenFile('second.gimpshop').handle;
+    });
+    await expect(result.current.saveProject('second.gimpshop')).resolves.toBe(false);
+    useEditorStore.getState().undo();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.name).toBe('Poster');
+    expect(useEditorStore.getState().dirty).toBe(true);
+  });
+
+  it('says the file was saved when a tab change outlasts the wait after the write', async () => {
+    const file = chosenFile();
+    picker.mockResolvedValue(file.handle);
+    const { ports, result } = mount();
+    const onOutcome = vi.fn();
+    const realTimeout = globalThis.setTimeout;
+    const quick = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void) => realTimeout(run, 0)) as never);
+    file.close.mockImplementation(async () => { ports.tabOperationBusyRef.current = true; });
+    const token = { current: null as unknown };
+    file.write.mockImplementation(async () => { token.current = useEditorStore.getState().acquireDocumentTransition(); });
+    try { await expect(result.current.saveProject(undefined, undefined, undefined, onOutcome)).resolves.toBe(false); }
+    finally { quick.mockRestore(); useEditorStore.getState().releaseDocumentTransition(token.current as never); ports.tabOperationBusyRef.current = false; }
+    expect(onOutcome).toHaveBeenCalledWith(expect.objectContaining({ delivery: 'on-disk' }));
+    expect(ports.showToast).toHaveBeenCalledWith(expect.stringContaining('Saved on disk “chosen.gimpshop”'), 'info');
+    expect(ports.showToast).not.toHaveBeenCalledWith(expect.anything(), 'error');
+  });
+
+  it('lets a result that finishes behind the dialog land, and keeps the document unsaved', async () => {
+    const file = chosenFile();
+    const { document, ports, result } = mount();
+    picker.mockImplementationOnce(async () => {
+      expect(useDocumentTabsStore.getState().busy).toBe(false);
+      useEditorStore.getState().commitDocumentChange('Ask result', document, { ...document, name: 'Enlarged' });
+      return file.handle;
+    });
+
+    await expect(result.current.saveProject()).resolves.toBe(false);
+    expect(useEditorStore.getState()).toMatchObject({ dirty: true, document: { name: 'Enlarged' } });
+    expect(file.write).toHaveBeenCalledOnce();
+    // The next Save adds the result to the same file without asking.
+    expect(ports.documentFileHandlesRef.current.get('source')).toBe(file.handle);
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    expect(picker).toHaveBeenCalledOnce();
+    expect(useEditorStore.getState().dirty).toBe(false);
+  });
+
+  it('writes nothing to a chosen name that is not a .gimpshop file', async () => {
+    const file = chosenFile('photo.psd');
+    picker.mockResolvedValue(file.handle);
+    const { ports, result } = mount();
+
+    await expect(result.current.saveProject()).resolves.toBe(false);
+    expect(file.createWritable).not.toHaveBeenCalled();
+    expect(downloadBlob).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().dirty).toBe(true);
+    expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
+    expect(ports.showToast).toHaveBeenCalledWith('“photo.psd” does not end in .gimpshop, so the project was not saved there. The file you chose may now be empty. Your work is still open and unsaved. Save again with a name that ends in .gimpshop.', 'error');
   });
 });

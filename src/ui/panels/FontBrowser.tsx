@@ -301,7 +301,7 @@ export function FontBrowser({ align = 'end', disabled = false, mixed = false, on
           align={align}
           aria-label="Font browser"
           collisionPadding={8}
-          className="z-50 w-[320px] max-w-[calc(100vw-16px)] rounded-dialog bg-elevated p-2.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+          className="z-dialog w-[320px] max-w-[calc(100vw-16px)] rounded-dialog bg-elevated p-2.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
           data-gimpshop-focus-layer="true"
           sideOffset={6}
         >

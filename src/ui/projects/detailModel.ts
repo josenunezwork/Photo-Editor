@@ -21,6 +21,7 @@ import {
   documentFlag,
   documentRating,
   isProjectPhoto,
+  linkedPhotoCount,
 } from './browserModel';
 import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoCullTooltip } from './projectPhotoQueryCopy';
@@ -210,7 +211,8 @@ export function projectFooterSummary(project: LibraryProject, sizeBytes: number 
   const updated = relativeAbsoluteTime(project.updatedAt, now);
   return {
     count: FOOTER_COPY.count(count, projectContainsOnlyPhotos(project.documents)),
-    size: sizeBytes === null ? null : FOOTER_COPY.size(formatProjectBytes(sizeBytes)),
+    // The empty record's own bytes are not photos, so "No photos yet · 150 B" said nothing.
+    size: sizeBytes === null || count === 0 ? null : FOOTER_COPY.size(formatProjectBytes(sizeBytes), linkedPhotoCount(project.documents), count),
     edited: updated.absolute ? FOOTER_COPY.edited(updated.relative) : null,
     editedAt: updated.absolute,
   };

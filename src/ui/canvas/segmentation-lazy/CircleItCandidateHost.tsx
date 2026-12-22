@@ -487,7 +487,7 @@ export function CircleItCandidateHost({
     <section
       aria-busy={status === 'matching'}
       aria-label={CIRCLE_IT_CANDIDATE_GROUP_LABEL}
-      className={`pointer-events-auto absolute left-1/2 z-30 w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] ${CIRCLE_IT_HOST_INSET_CLASS}`}
+      className={`pointer-events-auto absolute left-1/2 z-page w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] ${CIRCLE_IT_HOST_INSET_CLASS}`}
       data-testid="circle-it-candidate-host"
       /*
        * The ONE pointer handler on this surface, and it resolves nothing.

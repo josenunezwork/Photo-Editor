@@ -57,6 +57,24 @@ it('says which selected photos stay as they are, and counts only the rest on the
   expect(labels()).toEqual([]);
 });
 
+it('is one button on the selection bar, which already counts the selection', () => {
+  const { props } = line({ variant: 'bar', selected: 36 });
+  expect(labels()).toEqual(['Leave Alone']);
+  expect(names()).toEqual(['Leave Alone (36)']);
+  fireEvent.click(screen.getByRole('button'));
+  expect(props.onLeaveAlone).toHaveBeenCalledTimes(1);
+  cleanup();
+  // It acts on fewer than are selected: then it counts, and its tip says why.
+  line({ variant: 'bar', selected: 36, selectedWithResult: 4 });
+  expect(labels()).toEqual(['Leave Alone (32)']);
+  expect(screen.getByRole('button').title).toBe('36 selected. 4 already have a result and stay as they are.');
+  cleanup();
+  for (const nothing of [{ selected: 3, selectedWithResult: 3 }, { leftAlone: 4 }, { selected: 2, leftAlone: 2, showing: true }]) {
+    expect(line({ variant: 'bar', ...nothing }).view.container.innerHTML).toBe('');
+    cleanup();
+  }
+});
+
 it('counts the photos left alone and offers to show them', () => {
   const { props } = line({ leftAlone: 36 });
   expect(text()).toBe('36 photos are left alone.');
@@ -162,7 +180,7 @@ it('says the same words inside the strip, as text-sized controls and no fixed he
 // Every sentence and label the line can say, over the counts that change its wording.
 function everyLine(): string[] {
   const counts = [0, 1, 2, 4, 32, 36, 164, 200];
-  const said: string[] = [COPY.showAll, COPY.compactShow];
+  const said: string[] = [COPY.showAll, COPY.compactShow, COPY.leaveAloneShort];
   for (const count of counts) {
     said.push(COPY.leaveAlone(count), COPY.show(count), COPY.showing(count), COPY.lookOnThese(count), COPY.compact(count),
       COPY.named(COPY.show(count), count));
@@ -182,7 +200,7 @@ it('never names a group, a share, a time or a word the project screens do not us
     for (const word of banned) expect(words.toLowerCase(), `${word} in "${words}"`).not.toMatch(new RegExp(`\\b${word}`));
   }
   // The copy object holds nothing the sweep above does not call.
-  expect(Object.keys(COPY).sort()).toEqual(['compact', 'compactShow', 'leaveAlone', 'leftAlone', 'lookOnThese', 'named', 'selected', 'show', 'showAll', 'showing']);
+  expect(Object.keys(COPY).sort()).toEqual(['compact', 'compactShow', 'leaveAlone', 'leaveAloneShort', 'leftAlone', 'lookOnThese', 'named', 'selected', 'show', 'showAll', 'showing']);
 });
 
 it('stays out of everything project Ask reads', () => {

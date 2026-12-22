@@ -450,7 +450,8 @@ function groupChildCountSearchText(document: Document, layer: Layer): string {
   const count = getLayerChildren(document, layer.id).length;
   const childLabel = count === 1 ? 'child' : 'children';
 
-  return [String(count), childLabel, count + ' ' + childLabel, 'group children child count'].join(' ');
+  // The row itself reads "2 layers", so both spellings find it.
+  return [String(count), childLabel, count + ' ' + childLabel, count + (count === 1 ? ' layer' : ' layers'), 'group children child count'].join(' ');
 }
 
 function layerSearchText(document: Document, layer: Layer): string {

@@ -124,6 +124,8 @@ export interface NewDocumentRequest {
 export interface InteractiveExportRequest extends ExportRequest {
   /** No dialog showed this size: save the largest one that fits instead of failing, and say it was reduced. */
   reduceToFit?: true;
+  /** The Export Image dialog shows each file's outcome itself, so the finish notice goes to the panel with no card behind it. */
+  outcomeShown?: true;
   squareSize?: number;
   signal?: AbortSignal;
   maxBytes?: number;
