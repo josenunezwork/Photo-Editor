@@ -889,7 +889,7 @@
 }
 
 /* With photos selected, the Activity button is its icon alone, so it does not cover the selection bar's buttons. */
-:root:has([data-project-selection-bar]) [data-automation-jobs-launcher] > span {
+:root:has([data-project-selection-bar]) [data-automation-jobs-launcher='true'] > span {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -910,6 +910,12 @@
   :root:has([data-automation-jobs-launcher]) [data-activity-clearance] {
     --activity-clearance: 4.75rem;
   }
+}
+
+/* The archive and delete notice floats over the foot of the project list, so the last row can scroll clear of it too. */
+:root:has([data-project-lifecycle-float]) [data-activity-clearance] {
+  padding-bottom: 4.25rem;
+  scroll-padding-bottom: 4.25rem;
 }
 
 /*

@@ -123,6 +123,57 @@ async function select(options: AskObjectSelectionOptions, local: AbortController
   return { ok: true, mask: feather(enlargeMask(binary, width, height, docWidth, docHeight), docWidth, docHeight, featherRadiusPx) };
 }
 
+export interface AskObjectRefineOptions extends Pick<AskObjectSelectionOptions, 'sampleKey' | 'readAt' | 'docWidth' | 'docHeight' | 'points' | 'signal'> {
+  /** The mark on the photo now: document-sized, 0..1. */
+  readonly mask: Float32Array;
+  /** For tests. */
+  readonly client?: Pick<PromptSegmentationClient, 'refine'>;
+}
+
+/** Below this overlap with the mark on the photo the refined outline is another thing, and the mark stays. */
+const REFINED_SAME_MARK = 0.85;
+
+/**
+ * The same mark with its outline read again up close (promptSegmentationRuntime.ts refine), document-sized and soft at
+ * the edge, or null to keep the mark as it is. Runs after the mark is on the photo; never downloads anything.
+ */
+export async function refineAskObject(options: AskObjectRefineOptions): Promise<Float32Array | null> {
+  const { mask, docWidth, docHeight, signal, readAt } = options;
+  if (declined || signal.aborted || mask.length !== docWidth * docHeight) return null;
+  const work = askObjectSelectorWorkSize(docWidth, docHeight);
+  const alpha = new Uint8Array(work.width * work.height);
+  for (let y = 0; y < work.height; y += 1) {
+    const row = Math.min(docHeight - 1, Math.floor(((y + 0.5) * docHeight) / work.height)) * docWidth;
+    for (let x = 0; x < work.width; x += 1) {
+      if (mask[row + Math.min(docWidth - 1, Math.floor(((x + 0.5) * docWidth) / work.width))]! >= 0.5) alpha[y * work.width + x] = 255;
+    }
+  }
+  const client = options.client ?? promptSegmentationClient();
+  const result = await client.refine({
+    sampleKey: options.sampleKey,
+    mask: { ...work, alpha },
+    points: options.points.map(p => ({ x: (p.x * work.width) / docWidth, y: (p.y * work.height) / docHeight })),
+    signal,
+    ...(readAt && (work.width < docWidth || work.height < docHeight) ? { source: async (maxEdge: number) => {
+      if (signal.aborted) return null;
+      const pixels = await readAt(maxEdge);
+      if (!pixels || !(pixels.width > 0 && pixels.height > 0) || pixels.data.length < pixels.width * pixels.height * 4) return null;
+      return { width: pixels.width, height: pixels.height, rgba: new Uint8Array(pixels.data.buffer, pixels.data.byteOffset, pixels.width * pixels.height * 4) };
+    } } : {}),
+  });
+  if (!result.ok || signal.aborted) return null;
+  const { value } = result;
+  if (value.alpha.length !== value.width * value.height) return null;
+  const refined = enlargeMask(Float32Array.from(value.alpha, v => v / 255), value.width, value.height, docWidth, docHeight);
+  let both = 0, either = 0;
+  for (let i = 0; i < mask.length; i += 1) {
+    const a = mask[i]! >= 0.5, b = refined[i]! >= 0.5;
+    if (a && b) both += 1;
+    if (a || b) either += 1;
+  }
+  return either > 0 && both / either >= REFINED_SAME_MARK ? refined : null;
+}
+
 /**
  * Encodes the photo ahead of the first mark, only when the model is already on this device: this function never
  * starts a download. Returns whether it encoded.

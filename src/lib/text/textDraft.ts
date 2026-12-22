@@ -1,4 +1,5 @@
 import { formatTextRuns, TEXT_FORMAT_FIELDS, wholeTextStyle, type TextFormatPatch, type TextFormatRange, type TextRunFormatFailure } from './textRunFormatting';
+import { keepTextLinesInPlace } from './textLinePlace';
 import type { TextInputMutation, TextInputSelection } from './textInputSplice';
 import { applyTextSplice, type TextSplice } from './textSplice';
 
@@ -70,7 +71,7 @@ export function applyTextDraftMutation(session: TextDraftSession, mutation: Text
 
   const splices = [...session.splices.slice(0, before.spliceCount), mutation.splice];
   const current: TextDraftFrame = {
-    currentText: applied.text,
+    currentText: keepTextLinesInPlace(before.currentText, applied.text),
     selection: mutation.selectionAfter,
     spliceCount: splices.length,
   };
@@ -157,13 +158,13 @@ export type TextDraftLayout = Partial<Pick<
 function styledDraftText(
   text: TextContent, patch: TextDraftLayout, range: TextFormatRange | null,
 ): { readonly ok: true; readonly text: TextContent } | { readonly ok: false; readonly reason: TextRunFormatFailure } {
-  if (!range) return { ok: true, text: { ...text, ...wholeTextStyle(text, patch) } };
+  if (!range) return { ok: true, text: keepTextLinesInPlace(text, { ...text, ...wholeTextStyle(text, patch) }) };
   const isCharacterStyle = (key: string) => (TEXT_FORMAT_FIELDS as readonly string[]).includes(key);
   const entries = Object.entries(patch);
   const style = Object.fromEntries(entries.filter(([key, value]) => isCharacterStyle(key) && value !== undefined)) as TextFormatPatch;
   const layout = Object.fromEntries(entries.filter(([key]) => !isCharacterStyle(key))) as TextDraftLayout;
   const formatted = Object.keys(style).length ? formatTextRuns(text, range, { kind: 'patch', style }) : { ok: true as const, text };
-  return formatted.ok ? { ok: true, text: { ...formatted.text, ...layout } } : formatted;
+  return formatted.ok ? { ok: true, text: keepTextLinesInPlace(text, { ...formatted.text, ...layout }) } : formatted;
 }
 
 /**

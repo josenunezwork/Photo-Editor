@@ -94,7 +94,7 @@ export function createCompositorMatrixBackend(compositor: Compositor, width: num
     restoreDrawableTiles: (layerId, kind, tiles) => compositor.restoreDrawableTiles(layerId, kind, tiles),
     restoreDrawableTilesChecked: (layerId, kind, desired, expected) =>
       compositor.restoreDrawableTilesChecked(layerId, kind, desired, expected),
-    flipLayer: (id, h, v) => compositor.flipLayerResources(id, h, v),
+    flipLayer: (id, h, v, within) => compositor.flipLayerResources(id, h, v, within),
     rotateLayer: (id, cw) => compositor.rotateLayerResources(id, cw),
     clearLayer: (id) => compositor.clearLayer(id, [0, 0, 0, 0]),
     createMask: (l, fill) => compositor.createMask(l, fill),

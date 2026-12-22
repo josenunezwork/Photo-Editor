@@ -25,7 +25,7 @@ vi.mock('@/ui/automation/shared/EditorCommandRegistry', () => ({
     },
   }),
 }));
-// The registry leaves out rows only a person may run (File > Revert to Saved, Browse Effect Presets); Search Commands lists them.
+// The registry leaves out rows only a person may run (File > Revert to Saved, Browse Looks); Search Commands lists them.
 vi.mock('@/ui/layout/CommandPalette', () => ({
   CommandPalette: ({ commands }: { commands: readonly PaletteCommand[] }) => {
     for (const command of commands) paletteTitles.add(command.title.toLowerCase());

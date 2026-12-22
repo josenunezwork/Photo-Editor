@@ -98,7 +98,7 @@ import type { TextRunFormatFailure } from '@/lib/text/textRunFormatting';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, setTextDraftSelection, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
-import { inlineTextDraftBounds } from './inlineTextDraftBounds';
+import { inlineTextDraftBounds, textSourceInkBounds } from './inlineTextDraftBounds';
 import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textDraftClosedMessage, textInputRefusalMessage, textPlacementCopy, textStyleRefusalMessage } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import {
@@ -196,25 +196,26 @@ import {
   type DocumentTabSession,
 } from '@/lib/document/documentTabs';
 import { admitPredictedDocumentByteGrowth } from '@/lib/document/documentByteAdmission';
-import { cropOutputRect, documentForCropRotation } from '@/tools/cropGeometry';
+import { cropOutputRect, documentForCropRotation, proposeStraightenForDocument } from '@/tools/cropGeometry';
 import { useCropSession } from '@/tools/cropSession';
 import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry';
 import { selectionRetainedBytes } from '@/model/Selection';
 import {
   documentToSourcePoint,
   layerContainsDocumentPoint,
+  layerHasLockedAncestry,
   layerHasVisibleAncestry,
   sourceToDocumentPoint,
   trySourceToDocumentPoint,
 } from '@/lib/layer/layerTransform';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
-import { textToSelection } from '@/lib/text/textSelection';
 import { layoutFrameColumns } from '@/model/LayoutFrame';
 import { penCloseCue, penDraftToVectorPath, penNextSegment } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { shapePathFromRect } from '@/model/VectorContent';
 import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
+import { useLaunchedFiles } from './hooks/useLaunchedFiles';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
@@ -2534,11 +2535,11 @@ export function CanvasView() {
       return;
     }
 
-    if (layer.locked) {
+    if (!inlineTextEdit.newLayer && document && layerHasLockedAncestry(document, layer)) {
       const noticeKey = `${document?.id ?? 'none'}:${layer.id}`;
       if (inlineTextLockNoticeRef.current !== noticeKey) {
         inlineTextLockNoticeRef.current = noticeKey;
-        inlineTextToastRef.current(lockedTextDraftRetainedMessage(layer.name), 'info', 'inline-text-locked-draft');
+        inlineTextToastRef.current(lockedTextDraftRetainedMessage(layer.name, !layer.locked), 'info', 'inline-text-locked-draft');
       }
       return;
     }
@@ -3578,7 +3579,7 @@ export function CanvasView() {
           compositor.beginCaptureDrawableTilePairAsync(layerId, kind, beforeId, afterId, rects, options),
         restoreDrawableTiles: (layerId, kind, tiles) => compositor.restoreDrawableTiles(layerId, kind, tiles),
         restoreDrawableTilesChecked: (layerId, kind, desired, expectedCurrent) => compositor.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent),
-        flipLayer: (layerId, horizontal, vertical) => compositor.flipLayerResources(layerId, horizontal, vertical),
+        flipLayer: (layerId, horizontal, vertical, within) => compositor.flipLayerResources(layerId, horizontal, vertical, within),
         rotateLayer: (layerId, clockwise) => compositor.rotateLayerResources(layerId, clockwise),
         clearLayer: (layerId) => compositor.clearLayer(layerId, [0, 0, 0, 0]),
         createMask: (layer, fill) => compositor.createMask(layer, fill),
@@ -4522,12 +4523,17 @@ export function CanvasView() {
     };
     /** Set by the frame painters each repaint; null when nothing on screen has a handle to keep clear. */
     let handleClaim: HandleClaim | null = null;
+    /** The floating controls' boxes as of the last claim. */
+    let floatingSeats: ReturnType<typeof handleChromeYield.sync> = [];
     /** Clears the floating controls off a frame's handles; returns what its readouts must stay off. */
     const claimHandles = (claim: HandleClaim) => {
       handleClaim = claim;
-      const seats = handleChromeYield.sync(overlay, claim, performance.now());
-      return claim.drag ? [...claim.zones, ...seats, pointerZone(claim.drag)] : [...claim.zones, ...seats];
+      floatingSeats = handleChromeYield.sync(overlay, claim, performance.now());
+      return claim.drag ? [...claim.zones, ...floatingSeats, pointerZone(claim.drag)] : [...claim.zones, ...floatingSeats];
     };
+    /** The angle beside the pointer during a turn, clear of the frame's handles and the floating controls. */
+    const drawAnglePill = (angle: number, pointer: LocalPoint, zones: HandleClaim['zones']) =>
+      drawHudPill(rotationAngleText(angle), pointer, [...zones, ...floatingSeats]);
     /** The size readout of a frame with handles, given its corners on screen. */
     const drawFrameSize = (corners: TransformCorners, size: { w: number; h: number }, avoid: ReturnType<typeof claimHandles>) => {
       drawSizeChip(size, (box) => sizeLabelPlacement(corners, box, canvasBox, avoid));
@@ -5156,9 +5162,9 @@ export function CanvasView() {
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
             drawHorizonLine(context, start, end);
-            avoid.push(drawHudPill(rotationAngleText(interaction.horizon.proposed ?? interaction.angle ?? 0), end, cropHandleZones(box)));
+            avoid.push(drawAnglePill(interaction.horizon.proposed ?? interaction.angle ?? 0, end, cropHandleZones(box)));
           }
-          if (interaction.turn) avoid.push(drawHudPill(rotationAngleText(interaction.angle ?? 0), toScreen(interaction.current), cropHandleZones(box)));
+          if (interaction.turn) avoid.push(drawAnglePill(interaction.angle ?? 0, toScreen(interaction.current), cropHandleZones(box)));
           drawFrameSize(cropFrameCorners(box), cropRect, avoid);
         }
       } else if (interaction?.type === 'transform') {
@@ -5178,7 +5184,7 @@ export function CanvasView() {
         const avoid = claimHandles({ zones, drag: pointer });
 
         if (interaction.mode === 'rotate') {
-          avoid.push(drawHudPill(rotationAngleText(interaction.rotation), pointer, zones));
+          avoid.push(drawAnglePill(interaction.rotation, pointer, zones));
         }
         drawFrameSize(shown, corners ? transformMeasurement(corners) : interaction.rect, avoid);
       } else if (activeTool === 'transform' && document) {
@@ -5787,13 +5793,12 @@ export function CanvasView() {
     const currentDocument = useEditorStore.getState().document;
     // The inline plane and pointer hit mapping share the layer's affine or
     // projective transform; the draft still requires an editable live target.
-    if (!currentDocument || !layer.text || layer.locked) {
+    if (!currentDocument || !layer.text || layerHasLockedAncestry(currentDocument, layer)) {
       return false;
     }
 
     const sourceSize = layerSourceSize(layer);
-    const selection = textToSelection(layer.text, sourceSize.w, sourceSize.h);
-    const bounds = selection.bounds ?? {
+    const bounds = textSourceInkBounds(layer.text, sourceSize) ?? {
       x: Math.max(0, layer.text.x),
       y: Math.max(0, layer.text.y),
       w: Math.min(sourceSize.w, Math.max(160, layer.text.fontSize * 6)),
@@ -5804,7 +5809,7 @@ export function CanvasView() {
     // text draft against the document after selection settles.
     const editDocument = useEditorStore.getState().document;
     const editLayer = findLayerById(editDocument?.layers, layer.id);
-    if (!editDocument || !editLayer?.text || editLayer.locked) return false;
+    if (!editDocument || !editLayer?.text || layerHasLockedAncestry(editDocument, editLayer)) return false;
     setLayerPicker(null);
     borrowTextTool();
     inlineTextVisibilityTargetRef.current = {
@@ -5856,7 +5861,7 @@ export function CanvasView() {
       || renderHaltedRef.current || guideWorkflowEditIsActive()) return false;
 
     const layer = findLayerById(document.layers, layerId);
-    if (!layer?.text || layer.locked || !layerHasVisibleAncestry(document, layer)) return false;
+    if (!layer?.text || layerHasLockedAncestry(document, layer) || !layerHasVisibleAncestry(document, layer)) return false;
     const origin = trySourceToDocumentPoint(layer, layer.text);
     const workspace = containerRef.current;
     if (!origin || !workspace || !beginInlineTextEdit(layer)) return false;
@@ -5895,7 +5900,7 @@ export function CanvasView() {
     }
     const beforeEdit = useEditorStore.getState();
     const layer = findLayerById(beforeEdit.document?.layers, edit.layerId) ?? null;
-    if (!layer?.text || layer.locked) {
+    if (!beforeEdit.document || !layer?.text || layerHasLockedAncestry(beforeEdit.document, layer)) {
       showInlineTextToast(textCommitRefusalMessage('target-unavailable'), 'error');
       return { kind: 'retained', status: 'target-unavailable' };
     }
@@ -10627,6 +10632,7 @@ export function CanvasView() {
     void handleCanvasDrop(files, handles);
   }, [handleCanvasDrop]);
   const fileDrag = useWindowFileDrop(handleWindowDrop);
+  useLaunchedFiles(openFileByMode, openFileList, showToast);
   const documentTabSummaries = documentTabs.map(toDocumentTabSummary);
 
   const readCreativeStudioEnvironment = useCallback(() => {
@@ -11314,9 +11320,11 @@ export function CanvasView() {
           if (!source || original?.type !== 'crop' || !cropPreviewEntry.current()) return null;
           const { proposeStraighten } = await import('@/tools/autoStraighten');
           if (useEditorStore.getState().document !== source || interactionRef.current !== original || !cropPreviewEntry.current()) return null;
-          const sample = compositorRef.current?.captureCompositeSample(source, 384);
-          dirtyRef.current = true;
-          const proposal = sample ? proposeStraighten(sample) : null;
+          const proposal = proposeStraightenForDocument(source, shown => {
+            const sample = compositorRef.current?.captureCompositeSample(shown, 384);
+            dirtyRef.current = true;
+            return sample ? proposeStraighten(sample) : null;
+          });
           if (proposal) setInteraction(current => current === original ? { ...original, angle: proposal.angle } : current);
           return proposal !== null;
         }}

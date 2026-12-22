@@ -83,6 +83,7 @@ import {
 } from '@/lib/shell/toolStatus';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
 import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import type { CropAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
@@ -354,7 +355,7 @@ export function ToolOptionsBar() {
   // A committed text layer selected under the Text tool, with no canvas draft open: every type setting in
   // the bar shows and edits that layer (one History entry each, through the Inspector's own action and draft
   // gate) as well as the default for new text. With no text layer selected they set the default only.
-  const selectedTextLayer = !inlineTextStyle && activeLayer?.text && !activeLayer.locked ? activeLayer : null;
+  const selectedTextLayer = !inlineTextStyle && activeLayer?.text && document && !layerHasLockedAncestry(document, activeLayer) ? activeLayer : null;
   const selectedText = selectedTextLayer?.text ?? null;
   const applyToSelectedTextLayer = (patch: Partial<TextContent>) => {
     if (!selectedTextLayer) return;

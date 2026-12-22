@@ -6,6 +6,8 @@ import { documentSourceBadge, ratingLabel } from './detailModel';
 import { PROJECT_GRID_COPY, type ProjectGridHoldReason } from './projectGridCopy';
 
 export interface ProjectTileSpokenState {
+  /** The photo's place in the grid, given only while another shown photo has the same name. */
+  readonly nameNumber?: number;
   readonly runState?: ProjectRunTileState;
   readonly lookState?: ProjectPhotoResolvedLookState;
   /** The state word the caption shows in place of the plain one. */
@@ -36,6 +38,7 @@ function stateWords({ runState = 'none', lookState = 'none', lookStateWord, fixK
 export function projectTileSpokenName(photo: LibraryDocumentRef, state: ProjectTileSpokenState = {}): string {
   const flag = documentFlag(photo);
   const facts = [
+    state.nameNumber === undefined ? null : `#${state.nameNumber}`,
     stateWords(state),
     flag === 'pick' ? SPOKEN.picked : flag === 'reject' ? SPOKEN.rejected : null,
     documentRating(photo) === null ? null : ratingLabel(photo),

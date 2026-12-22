@@ -455,6 +455,7 @@ export class Compositor {
   private coverageStrokeLayerId: string | null = null;
   /** Reused dirty-rectangle staging texture for {@link applyImageRegionToDrawable}. */
   private imageRegionTexture: Texture | null = null;
+  private imageRegionLayerId: string | null = null;
   /** Single-slot recycled GPU backup texture to avoid per-stroke 48 MP allocation and zero-fill. */
   private recycledBackupTexture: Texture | null = null;
   private recycledBackupSourceId: string | null = null;
@@ -2998,6 +2999,26 @@ export class Compositor {
    * the allocate branch and bind a deleted GL name on the very next paint.
    */
   private releaseStrokeStagingTextures(): void {
+    this.releaseLiquifyStaging();
+    this.coverageStrokeTexture?.destroy();
+    this.coverageStrokeTexture = null;
+    this.coverageStrokeLayerId = null;
+    this.imageRegionTexture?.destroy();
+    this.imageRegionTexture = null;
+    this.imageRegionLayerId = null;
+    this.recycledBackupTexture?.destroy();
+    this.recycledBackupTexture = null;
+    this.recycledBackupSourceId = null;
+    this.recycledMaskBackupTexture?.destroy();
+    this.recycledMaskBackupTexture = null;
+    this.recycledMaskBackupSourceId = null;
+    this.gpuPaint?.releaseStagingTextures();
+    this.readback?.releaseTransientResources?.();
+    releaseCachedTileAtlas(this.gl);
+  }
+
+  /** The grid texture goes with its CPU shadow: a kept texture would replay the old displacement under a zeroed shadow. */
+  private releaseLiquifyStaging(): void {
     this.liquifyTexture?.destroy();
     this.liquifyTexture = null;
     if (this.liquifyTargetFbo) {
@@ -3011,20 +3032,6 @@ export class Compositor {
     this.liquifyStrokeBackupId = null;
     this.liquifyLastLayerRevision = -1;
     this.liquifyLastBackupRevision = -1;
-    this.coverageStrokeTexture?.destroy();
-    this.coverageStrokeTexture = null;
-    this.coverageStrokeLayerId = null;
-    this.imageRegionTexture?.destroy();
-    this.imageRegionTexture = null;
-    this.recycledBackupTexture?.destroy();
-    this.recycledBackupTexture = null;
-    this.recycledBackupSourceId = null;
-    this.recycledMaskBackupTexture?.destroy();
-    this.recycledMaskBackupTexture = null;
-    this.recycledMaskBackupSourceId = null;
-    this.gpuPaint?.releaseStagingTextures();
-    this.readback?.releaseTransientResources?.();
-    releaseCachedTileAtlas(this.gl);
   }
 
   /**
@@ -3120,6 +3127,24 @@ export class Compositor {
         this.placedCopies?.invalidateLayer(id);
       }
     }
+    this.releaseStagingOwnedBy(owned);
+    if (this.prefixCompositeScopeKey?.startsWith(`doc:${documentId}:`)) {
+      this.destroyPrefixComposite();
+    }
+    if (
+      this.askDraftDocument
+      && (
+        this.askDraftSourceDocument?.id === documentId
+        || [...owned].some((id) => this.askDraftLayerCache?.has(id))
+      )
+    ) {
+      this.releaseAskDraftResources();
+    }
+    this.gpuPaint?.releaseCloneMergedSourceFor(documentId);
+  }
+
+  /** Frees the layer-sized stroke staging last used by one of `owned`; staging another layer owns stays warm. */
+  private releaseStagingOwnedBy(owned: ReadonlySet<string>): void {
     if (this.recycledBackupTexture && this.recycledBackupSourceId && owned.has(this.recycledBackupSourceId)) {
       this.recycledBackupTexture.destroy();
       this.recycledBackupTexture = null;
@@ -3135,19 +3160,13 @@ export class Compositor {
       this.coverageStrokeTexture = null;
       this.coverageStrokeLayerId = null;
     }
-    if (this.prefixCompositeScopeKey?.startsWith(`doc:${documentId}:`)) {
-      this.destroyPrefixComposite();
+    if (this.imageRegionTexture && this.imageRegionLayerId && owned.has(this.imageRegionLayerId)) {
+      this.imageRegionTexture.destroy();
+      this.imageRegionTexture = null;
+      this.imageRegionLayerId = null;
     }
-    if (
-      this.askDraftDocument
-      && (
-        this.askDraftSourceDocument?.id === documentId
-        || [...owned].some((id) => this.askDraftLayerCache?.has(id))
-      )
-    ) {
-      this.releaseAskDraftResources();
-    }
-    this.gpuPaint?.releaseCloneMergedSourceFor(documentId);
+    if (this.liquifyStrokeLayerId && owned.has(this.liquifyStrokeLayerId)) this.releaseLiquifyStaging();
+    this.gpuPaint?.releaseCoverageFor(owned);
   }
 
   /**
@@ -3528,13 +3547,16 @@ export class Compositor {
     const cachedMask = this.processedMasks?.get(layerId);
     if (cachedMask) { this.pool.release(cachedMask.result); this.processedMasks.delete(layerId); }
     this.previewTargetSizes?.delete(layerId);
-    if (this.displayPyramid && this.resources) {
+    // A layer of a background tab may be paged to disk: getTexture refuses it, and paging already
+    // destroyed the texture the pyramid was built from. `dispose` below still removes the page.
+    if (this.displayPyramid && this.resources && !this.resources.isLayerResourcePaged?.(layerId)) {
       const layerTex = this.resources.getTexture(layerId);
       if (layerTex) {
         this.displayPyramid.invalidateSource(layerTex);
       }
     }
     this.resources.dispose(layerId);
+    this.releaseStagingOwnedBy(new Set([layerId]));
     this.sourceRevisions.delete(layerId);
     this.residentCheckpoint?.forget(layerId);
     this.recoveryRegionRuns?.delete(layerId);
@@ -5480,6 +5502,7 @@ export class Compositor {
     this.ensureLazyBackupBeforeRegionWrite(sourceId, layerId, kind, { x: rx, y: ry, w: rw, h: rh });
 
     let paintTexture = this.imageRegionTexture;
+    this.imageRegionLayerId = layerId;
     const allocW = Math.min(width, Math.max(rw, Math.ceil(rw / 256) * 256));
     const allocH = Math.min(height, Math.max(rh, Math.ceil(rh / 256) * 256));
 
@@ -7546,9 +7569,13 @@ export class Compositor {
     return true;
   }
 
-  flipLayerResources(layerId: string, horizontal: boolean, vertical: boolean): void {
+  /**
+   * Mirrors a layer's pixels and its mask. `within` (top-left source pixels) mirrors only that part of the pixels about
+   * its own middle, for a layer without a mask; the same call again is always the exact inverse.
+   */
+  flipLayerResources(layerId: string, horizontal: boolean, vertical: boolean, within?: RegionRect): void {
     this.materializeLazyBackupsForSource(layerId);
-    const flip = (texture: Texture | null) => {
+    const flip = (texture: Texture | null, part?: RegionRect) => {
       if (!texture) {
         return;
       }
@@ -7562,6 +7589,11 @@ export class Compositor {
         this.flipProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
         this.flipProgram.setUniform('uFlipH', { kind: 'int', value: horizontal ? 1 : 0 });
         this.flipProgram.setUniform('uFlipV', { kind: 'int', value: vertical ? 1 : 0 });
+        // Texture rows run bottom up.
+        this.flipProgram.setUniform('uWithin', part ? [
+          part.x / texture.width, 1 - (part.y + part.h) / texture.height,
+          (part.x + part.w) / texture.width, 1 - part.y / texture.height,
+        ] : [0, 0, 1, 1]);
         this.quad.drawFullscreen(this.flipProgram);
         this.copyTexture(temp.texture, texture);
       } finally {
@@ -7569,7 +7601,7 @@ export class Compositor {
       }
     };
 
-    flip(this.resources.getTexture(layerId));
+    flip(this.resources.getTexture(layerId), within);
     flip(this.resources.getMask(layerId));
     // A second flip puts the mask back, so undoing one restores the same answer.
     const { moves, h, v } = maskGeometryByLayer.get(layerId) ?? { moves: 0, h: false, v: false };

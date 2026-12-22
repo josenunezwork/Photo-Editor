@@ -642,3 +642,85 @@ describe('Compositor.releaseTransientGpuMemory', () => {
     compositor.dispose();
   });
 });
+
+describe('Compositor.disposeLayerResource', () => {
+  const W = 6000;
+  const H = 4000;
+
+  function zoomedOutRenderer() {
+    const compositor = new Compositor(createMockWebGL2().canvas);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: W, height: H });
+    compositor.resources.ensureLayerTexture(layer.id, W, H);
+    compositor.render(
+      createDocument({ id: 'doc', name: 'Doc', width: W, height: H, layers: [layer] }),
+      { zoom: 0.14, panX: 0, panY: 0 },
+      { width: 1440, height: 900, dpr: 1 },
+    );
+    const pyramid = (compositor as unknown as { displayPyramid: { invalidateSource(texture: unknown): void } | null }).displayPyramid;
+    expect(pyramid).not.toBeNull();
+    return { compositor, invalidateSource: vi.spyOn(pyramid!, 'invalidateSource') };
+  }
+
+  it('removes the disk page of a paged background layer after a zoomed-out render, without reading its pixels', () => {
+    const { compositor } = zoomedOutRenderer();
+    const page = { remove: vi.fn(async () => undefined) };
+    const paged = (compositor.resources as unknown as { pagedResources: Map<string, unknown> }).pagedResources;
+    paged.set('cold', page);
+    compositor.resources.rememberDocumentResourceIds('cold-doc', ['cold']);
+    expect(() => compositor.resources.getTexture('cold')).toThrow('Load the local photo page');
+
+    expect(() => compositor.disposeLayerResource('cold')).not.toThrow();
+
+    expect(page.remove).toHaveBeenCalledTimes(1);
+    expect(compositor.resources.isLayerResourcePaged('cold')).toBe(false);
+    expect(compositor.resources.documentResourceIds('cold-doc')).toBeUndefined();
+    expect(compositor.resources.getTexture('photo')).not.toBeNull();
+    compositor.dispose();
+  });
+
+  it('still drops the zoomed-out copy of a resident layer before destroying its texture', () => {
+    const { compositor, invalidateSource } = zoomedOutRenderer();
+    const texture = compositor.resources.getTexture('photo');
+    compositor.disposeLayerResource('photo');
+    expect(invalidateSource).toHaveBeenCalledWith(texture);
+    compositor.dispose();
+  });
+
+  it("frees the painted layer's recycled backups, coverage, region and Liquify staging, and nobody else's", () => {
+    const { compositor } = zoomedOutRenderer();
+    const w = 512;
+    const h = 512;
+    const rect = { x: 0, y: 0, w: 32, h: 32 };
+    const rgba = new Uint8Array(rect.w * rect.h * 4).fill(255);
+    const internals = compositor as unknown as {
+      recycledBackupTexture: unknown; recycledBackupSourceId: string | null;
+      recycledMaskBackupTexture: unknown; recycledMaskBackupSourceId: string | null;
+      liquifyTexture: unknown; liquifyShadowData: unknown; liquifyDirtyBounds: unknown;
+    };
+    for (const id of ['layer-a', 'layer-b', 'backup']) compositor.resources.ensureLayerTexture(id, w, h);
+    const paintOn = (id: string) => {
+      compositor.applyCoverageRegionToDrawable(id, 'layer', 'backup', w, h, rect, rgba, [1, 0, 0, 1], 1);
+      expect(compositor.applyImageRegionToDrawable(id, 'layer', 'backup', w, h, rect, rgba, 1)).toBe(true);
+      compositor.applyDisplacementWarp(id, 'backup', 4, 4, new Float32Array(32).fill(1));
+      internals.recycledBackupTexture = compositor.resources.takeLayerTexture(
+        (compositor.resources.ensureLayerTexture('spare', w, h), 'spare'));
+      internals.recycledBackupSourceId = id;
+      compositor.resources.createMaskBackupTexture('spare-mask', w, h);
+      internals.recycledMaskBackupTexture = compositor.resources.takeLayerTexture('spare-mask');
+      internals.recycledMaskBackupSourceId = id;
+    };
+    paintOn('layer-a');
+    const painted = compositor.creativeNativeAllocationStats().stagingBytes;
+    expect(painted).toBe(w * h * (4 + 8 + 4) + 256 * 256 * 4);
+
+    compositor.disposeLayerResource('layer-b');
+    expect(compositor.creativeNativeAllocationStats().stagingBytes).toBe(painted);
+    expect(internals.liquifyShadowData).not.toBeNull();
+
+    compositor.disposeLayerResource('layer-a');
+    expect(compositor.creativeNativeAllocationStats().stagingBytes).toBe(0);
+    // The grid texture holds the old displacement, so it may not outlive the shadow that says where it is.
+    expect([internals.liquifyTexture, internals.liquifyShadowData, internals.liquifyDirtyBounds]).toEqual([null, null, null]);
+    compositor.dispose();
+  });
+});

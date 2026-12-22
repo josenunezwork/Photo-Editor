@@ -21,7 +21,7 @@ export interface DocumentGeometryResourceWork {
   readonly beforePlan: readonly AgentDocumentGeometryResourcePlanEntry[];
   readonly afterPlan: readonly AgentDocumentGeometryResourcePlanEntry[];
   readonly operation: DocumentGeometryOperation;
-  /** For the masks that were moved, by layer: the crop that cuts them instead of `operation`. */
+  /** For the moved masks that a crop or a canvas resize cuts, by layer: the crop that cuts them instead of `operation`. */
   readonly movedMaskCrops?: ReadonlyMap<string, CropOperation>;
 }
 

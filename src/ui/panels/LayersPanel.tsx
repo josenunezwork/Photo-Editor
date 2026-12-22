@@ -57,6 +57,7 @@ import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWo
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
+import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import {
@@ -96,6 +97,7 @@ import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
+import { hiddenTextLayerEditRefusalMessage, lockedTextLayerEditRefusalMessage, textPlacementCopy } from '@/ui/canvas/textEditCopy';
 import { ConfirmDialog, Dropdown, IconButton, SearchInput, Select, type SelectOption, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { LayerName } from '@/ui/primitives/LayerName';
@@ -420,7 +422,7 @@ function contextMenuItems(
 
   const allItems: LayerContextMenuItem[] = [
     { label: 'Rename', action: 'rename', shortcut: 'F2' },
-    { label: batchSelection ? 'Duplicate ' + selectedLayerCountLabel : 'Duplicate', action: 'duplicate', shortcut: SHORTCUTS.duplicateLayer },
+    { label: batchSelection ? 'Duplicate ' + selectedLayerCountLabel : 'Duplicate', action: 'duplicate' },
     ...(batchSelection ? [] : [{
       label: 'Copy Pixels',
       action: 'copy-pixels',
@@ -1063,7 +1065,8 @@ export function LayersPanel() {
   const setActiveEditTarget = useEditorStore((state) => state.setActiveEditTarget);
   const addLayer = useEditorStore((state) => state.addLayer);
   const addGroup = useEditorStore((state) => state.addGroup);
-  const duplicateActiveLayer = useCallback(() => requestLayerDuplicate(), []);
+  // Whole layers, as Layer ▸ Duplicate Layer: Cmd+J is Layer via Copy, so neither control shows that key.
+  const duplicateActiveLayer = useCallback(() => requestLayerDuplicate(true, true), []);
   const deleteActiveLayer = useEditorStore((state) => state.deleteActiveLayer);
   const reorderLayer = useEditorStore((state) => state.reorderLayer);
   const setLayerVisibility = useEditorStore((state) => state.setLayerVisibility);
@@ -2085,7 +2088,23 @@ export function LayersPanel() {
   // The name records its press; a second press at the same spot within the
   // double-click window starts rename on that layer instead and swallows the
   // rest of the gesture. Rows that do not reflow still get `onDoubleClick`.
-  const namePressRef = useRef<{ at: number; layerId: string; x: number; y: number } | null>(null);
+  // A live text layer's T thumbnail does the same, and opens the text instead.
+  const namePressRef = useRef<{ at: number; layerId: string; opens: 'rename' | 'text'; x: number; y: number } | null>(null);
+  const editTextLayer = (layerId: string) => {
+    const state = useEditorStore.getState();
+    if (!findLayerById(state.document?.layers, layerId)?.text || !admitEdit()) return;
+    // The first press schedules focus for the row; it must not leave the text editor.
+    retireLayerRowActionFocus();
+    if (state.activeLayerId !== layerId) activateLayerForAction(layerId);
+    const current = useEditorStore.getState().document;
+    const layer = findLayerById(current?.layers, layerId);
+    if (!current || !layer) return;
+    if (layerHasLockedAncestry(current, layer)) actions?.showToast(lockedTextLayerEditRefusalMessage(layer.name, !layer.locked), 'info');
+    else if (!layerHasVisibleAncestry(current, layer)) actions?.showToast(hiddenTextLayerEditRefusalMessage(layer.name), 'info');
+    else if (!actions?.editActiveTextOnCanvas?.(current.id, layerId)) actions?.showToast(textPlacementCopy.finishCurrentEdit, 'info');
+  };
+  const editTextLayerRef = useRef(editTextLayer);
+  editTextLayerRef.current = editTextLayer;
   const startRenameByIdRef = useRef<(layerId: string) => void>(() => undefined);
   startRenameByIdRef.current = (layerId: string) => {
     const layer = findLayerById(useEditorStore.getState().document?.layers, layerId);
@@ -2102,7 +2121,8 @@ export function LayersPanel() {
       event.preventDefault();
       event.stopPropagation();
       swallowUntil = performance.now() + NAME_DOUBLE_PRESS_MS;
-      startRenameByIdRef.current(press.layerId);
+      if (press.opens === 'text') editTextLayerRef.current(press.layerId);
+      else startRenameByIdRef.current(press.layerId);
     };
     const swallow = (event: Event) => {
       if (swallowUntil === 0) return;
@@ -2469,7 +2489,15 @@ export function LayersPanel() {
     onNamePointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
       // Shift/Cmd/Ctrl presses extend the selection; they never start a rename.
       namePressRef.current = event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey ? null
-        : { at: performance.now(), layerId: layer.id, x: event.clientX || 0, y: event.clientY || 0 };
+        : { at: performance.now(), layerId: layer.id, opens: 'rename', x: event.clientX || 0, y: event.clientY || 0 };
+    },
+    onThumbnailPointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
+      // Cmd/Ctrl presses load the layer as a selection; they never open the text.
+      namePressRef.current = !layer.text || event.button !== 0 || event.shiftKey || event.metaKey || event.ctrlKey || event.altKey ? null
+        : { at: performance.now(), layerId: layer.id, opens: 'text', x: event.clientX || 0, y: event.clientY || 0 };
+    },
+    onThumbnailDoubleClick: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => {
+      if (layer.text && !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) editTextLayer(layer.id);
     },
     onRenameValueChange: (value: string) => { renameValueRef.current = value; },
     onSelect: (layer: Layer, event: MouseEvent<HTMLElement>) => { useMaskViewStore.getState().clear(); selectLayerFromPointer(layer.id, event); },
@@ -3209,7 +3237,7 @@ export function LayersPanel() {
             triggerDisabledLabel={addMaskMeta.ariaLabel}
             triggerTooltip={addMaskMeta.tooltip}
           />
-          <PanelButton disabled={!activeLayer} icon={Copy} label={duplicateLayerMeta.ariaLabel} onClick={duplicateActiveLayer} shortcut={tooltipShortcut(SHORTCUTS.duplicateLayer, Boolean(activeLayer))} tooltip={duplicateLayerMeta.tooltip} />
+          <PanelButton disabled={!activeLayer} icon={Copy} label={duplicateLayerMeta.ariaLabel} onClick={duplicateActiveLayer} tooltip={duplicateLayerMeta.tooltip} />
           {showMoveControls ? (
             // The Move Layer dialog's launcher: aria-disabled, not disabled, so its refusal stays a focusable name.
             <Tooltip
@@ -3444,6 +3472,8 @@ interface LayerRowHandlers {
   onDeleteRequest: (layer: Layer) => void;
   onRenameStart: (layer: Layer) => void;
   onNamePointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
+  onThumbnailPointerDown: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
+  onThumbnailDoubleClick: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
   onRenameValueChange: (value: string) => void;
   onSelect: (layer: Layer, event: MouseEvent<HTMLElement>) => void;
   onSelectPixels: (layer: Layer, event: MouseEvent<HTMLButtonElement>) => void;
@@ -3561,7 +3591,7 @@ const LayerRow = memo(function LayerRow({
   const groupHasChildren = (groupChildCount ?? 0) > 0;
   const groupVisuallyExpanded = groupHasChildren && (forceExpanded || !layer.collapsed);
   const FolderIcon = groupVisuallyExpanded ? FolderOpen : Folder;
-  const LayerKindGlyph = layer.text ? Type : layer.type === 'adjustment' ? SlidersHorizontal : layer.vector ? Shapes : ImageIcon;
+  const LayerKindGlyph = layer.type === 'adjustment' ? SlidersHorizontal : layer.vector ? Shapes : ImageIcon;
   const Chevron = groupVisuallyExpanded ? ChevronDown : ChevronRight;
   const colorLabel = layerColorByValue.get(layer.colorLabel);
   // The compositor skips a hidden or zero-opacity group entry whole, so an open
@@ -3696,7 +3726,8 @@ const LayerRow = memo(function LayerRow({
                 aria-label={targetMeta.ariaLabel}
                 data-layer-cell={'pixels' satisfies LayerRowCell}
                 className={clsx(
-                  'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded checkerboard ring-1 ring-inset transition-colors duration-150 ease-pro hover:ring-accent',
+                  'focus-ring grid h-8 w-8 place-items-center overflow-hidden rounded ring-1 ring-inset transition-colors duration-150 ease-pro hover:ring-accent',
+                  layer.text ? 'bg-control-fill' : 'checkerboard',
                   pixelActive && layer.hasMask ? 'ring-accent' : 'ring-border',
                   // Hidden layers read as off: the eye alone was too quiet a signal.
                   !layer.visible && 'opacity-50',
@@ -3705,13 +3736,21 @@ const LayerRow = memo(function LayerRow({
                   event.stopPropagation();
                   handlers.onSelectPixels(layer, event);
                 }}
+                onDoubleClick={(event) => {
+                  event.stopPropagation();
+                  handlers.onThumbnailDoubleClick(layer, event);
+                }}
+                onPointerDown={(event) => handlers.onThumbnailPointerDown(layer, event)}
                 tabIndex={-1}
                 type="button"
               >
                 {layer.type === 'group' ? (
                   <FolderIcon aria-hidden="true" className="h-4 w-4 text-accent-hover" />
+                ) : layer.text ? (
+                  // A caption shrunk to 32px is an invisible speck, so live text says what it is.
+                  <Type aria-hidden="true" className="h-4 w-4 text-primary" />
                 ) : thumbnailLayer ? (
-                  <img alt="" className={layer.text ? 'h-full w-full object-contain' : 'h-full w-full object-cover'} draggable={false} src={thumbnailLayer} />
+                  <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnailLayer} />
                 ) : (
                   // A neutral kind glyph, not ImagePlus: an "add image" glyph on a row read as an action.
                   <LayerKindGlyph aria-hidden="true" className="h-4 w-4 text-muted" />

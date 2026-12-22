@@ -1,6 +1,6 @@
 import { useEditorStore } from '@/state/editorStore';
 import { insertLayer } from '@/state/layerStateHelpers';
-import { buildResizedCanvasDocumentV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
+import { buildResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 import type { ImageEngineFallbackCanvas } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
@@ -79,7 +79,7 @@ export function extendAskCanvas(canvas: ImageEngineFallbackCanvas): AskCanvasExt
   const bridge = state.resourceBridge;
   if (!before || !bridge?.readLayerPixels || !bridge.installLayerPixelsChecked) return 'unavailable';
   // A mask or a free transform is sized to its layer, which the model-only resize does not re-plan.
-  if (before.layers.some(layer => layer.quad || layer.type === 'adjustment' && layer.hasMask)) return 'unavailable';
+  if (hasCanvasSizedMaskV1(before) || before.layers.some(layer => layer.quad)) return 'unavailable';
   const size = askCanvasExtensionSize(before.width, before.height, canvas);
   const photo = photoLayer(before.layers, before.width, before.height);
   if (!size || !photo || photo.sourceSize.w !== before.width || photo.sourceSize.h !== before.height) return 'unavailable';

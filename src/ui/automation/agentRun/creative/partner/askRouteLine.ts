@@ -9,6 +9,8 @@ export interface AskRouteLineInput {
   readonly minutes: number | null;
   /** The engine setup's per-request image cap in micros when paid images are on, else null. */
   readonly imageCapMicros: number | null;
+  /** The approved image service's display name, or null when it has none. */
+  readonly imageService: string | null;
 }
 
 /** One short line saying where a request runs, how long it takes and what it can cost, or null when there is nothing to say. */
@@ -16,7 +18,7 @@ export function askRouteLine(input: AskRouteLineInput): string | null {
   if (!input.hasWords || input.route === null) return null;
   if (input.route === 'device') return ASK_ROUTE_LINE_COPY.onDevice;
   const cap = input.imageCapMicros;
-  return ASK_ROUTE_LINE_COPY.engine(input.minutes) + (cap !== null && Number.isFinite(cap) && cap > 0 ? ASK_ROUTE_LINE_COPY.upTo(cap) : '');
+  return ASK_ROUTE_LINE_COPY.engine(input.minutes) + (cap !== null && Number.isFinite(cap) && cap > 0 ? ASK_ROUTE_LINE_COPY.upTo(cap, input.imageService) : '');
 }
 
 /**
