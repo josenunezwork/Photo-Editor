@@ -94,6 +94,8 @@ and stroke, gradient stops, layer styles, effects and dialogs.
 - The field sets saturation and brightness, the strip sets hue, and the value can be typed as
   **Hex**, **RGB** or **HSL**.
 - The two-part chip shows the color you started with beside the new one. Click the first half to go back.
+- Below the value are your **Recent** colors, your saved **Palette** and the colors of the **Brand kits** on
+  this device.
 - `Enter` applies what you typed; pressed again it closes the picker. Clicking outside also keeps the color.
 - `Esc` reverts a value you are typing, or else closes the picker and puts the old color back.
 - One visit to the picker is one Undo step. A cancelled one is none.

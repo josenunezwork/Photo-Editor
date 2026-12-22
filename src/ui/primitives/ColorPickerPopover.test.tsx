@@ -1,7 +1,9 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { BRAND_KITS_STORAGE_KEY } from '@/lib/library/brandKitColors';
+import { saveBrandKit } from '@/lib/library/brandKitStore';
 import { registerRecentColorBridge } from '@/lib/recent/recentColors';
 
 import { ColorPickerPanel, hexToHsva, hsvaToHex, normalizeHex, recentPickerColors, rememberPickerColor } from './ColorPickerPopover';
@@ -54,6 +56,29 @@ describe('recent colours', () => {
       expect(onChange).toHaveBeenLastCalledWith('#12ab3480');
     } finally {
       registerRecentColorBridge(null);
+    }
+  });
+
+  it('offers the saved palette and brand kit colours, one tab stop per row with arrows inside', async () => {
+    const lookText = JSON.stringify({ schema: 'general-image-method-v6' });
+    expect(saveBrandKit({ name: 'Harbor', swatches: ['#445566'], lookName: 'Look', lookText }).status).toBe('saved');
+    registerRecentColorBridge({ read: () => [], publish: () => {}, readPalette: () => ['#112233', '#223344'] });
+    try {
+      const onChange = vi.fn();
+      render(<ColorPickerPanel onChange={onChange} value="#112233" />);
+      const first = screen.getByRole('button', { name: 'Use #112233' });
+      const second = screen.getByRole('button', { name: 'Use #223344' });
+      expect(first.getAttribute('aria-pressed')).toBe('true');
+      expect([first.tabIndex, second.tabIndex]).toEqual([0, -1]);
+      act(() => first.focus());
+      fireEvent.keyDown(first, { key: 'ArrowRight' });
+      expect(document.activeElement).toBe(second);
+      expect([first.tabIndex, second.tabIndex]).toEqual([-1, 0]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Use #445566 from Harbor' }));
+      expect(onChange).toHaveBeenLastCalledWith('#445566');
+    } finally {
+      registerRecentColorBridge(null);
+      localStorage.removeItem(BRAND_KITS_STORAGE_KEY);
     }
   });
 

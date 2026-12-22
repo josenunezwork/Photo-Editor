@@ -1,0 +1,66 @@
+import { useRef, useState } from 'react';
+
+import { clsx } from 'clsx';
+
+import { nextGridIndex } from '@/lib/shell/gridRoving';
+
+import { Tooltip } from './Tooltip';
+
+/** 20px swatches with 6px gaps fill the picker's 232px. */
+const COLUMNS = 9;
+
+export interface PickerSwatchColor {
+  hex: string;
+  /** Where the color comes from, shown before its hex in the tooltip. */
+  source?: string;
+}
+
+const SWATCHES_COPY = {
+  use: ({ hex, source }: PickerSwatchColor) => (source ? `Use ${hex} from ${source}` : `Use ${hex}`),
+} as const;
+
+/** A named row of colors in the picker: one Tab stop, arrow keys move inside it. */
+export function ColorPickerSwatches({ colors, current, label, name, onPick }: {
+  colors: readonly PickerSwatchColor[];
+  /** The picker's color as `#rrggbb`; its swatch is ringed. */
+  current: string;
+  label: string;
+  name: string;
+  onPick: (hex: string) => void;
+}) {
+  const [stop, setStop] = useState(0);
+  const row = useRef<HTMLDivElement>(null);
+  if (colors.length === 0) return null;
+  const tabStop = Math.min(stop, colors.length - 1);
+  return (
+    <div aria-label={label} className="grid gap-1.5" data-color-picker-swatches={name} role="group">
+      <span aria-hidden="true" className="text-[11px] text-secondary">{label}</span>
+      <div className="flex flex-wrap gap-1.5" ref={row}>
+        {colors.map((color, index) => (
+          <Tooltip content={<>{color.source ? `${color.source} ` : null}<span className="numeric font-mono uppercase">{color.hex}</span></>} key={color.hex} side="top">
+            <button
+              aria-label={SWATCHES_COPY.use(color)}
+              aria-pressed={color.hex === current}
+              className={clsx(
+                'focus-ring h-5 w-5 rounded transition-transform duration-[var(--motion-fast)] hover:scale-110 motion-reduce:transition-none',
+                color.hex === current ? 'shadow-[inset_0_0_0_1px_var(--hairline),0_0_0_2px_var(--accent)]' : 'shadow-[inset_0_0_0_1px_var(--hairline)]',
+              )}
+              onClick={() => onPick(color.hex)}
+              onFocus={() => setStop(index)}
+              onKeyDown={(event) => {
+                if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                const next = nextGridIndex(event.key, index, colors.length, COLUMNS);
+                if (next === null) return;
+                event.preventDefault();
+                row.current?.querySelectorAll<HTMLElement>('button')[next]?.focus();
+              }}
+              style={{ backgroundColor: color.hex }}
+              tabIndex={index === tabStop ? 0 : -1}
+              type="button"
+            />
+          </Tooltip>
+        ))}
+      </div>
+    </div>
+  );
+}

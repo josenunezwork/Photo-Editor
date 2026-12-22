@@ -4,10 +4,12 @@ import { clsx } from 'clsx';
 
 import { isPartialCssColorDraft, parseCssColorInput } from '@/lib/color/color';
 import type { ColorValueFormat } from '@/lib/color/hsl';
+import { loadBrandKitColors, type BrandKitColor } from '@/lib/library/brandKitColors';
 import { eyeDropperSupported, pickScreenColor } from '@/lib/platform/eyeDropper';
-import { publishBridgedRecentColor, readBridgedRecentColors } from '@/lib/recent/recentColors';
+import { publishBridgedRecentColor, readBridgedPalette, readBridgedRecentColors } from '@/lib/recent/recentColors';
 
 import { ColorChannelInputs } from './ColorChannelInputs';
+import { ColorPickerSwatches, type PickerSwatchColor } from './ColorPickerSwatches';
 import { ToggleGroup } from './ToggleGroup';
 import { Tooltip } from './Tooltip';
 
@@ -98,8 +100,9 @@ export const colorPickerCopy = {
   format: 'Color format',
   hex: 'Hex',
   hexInvalid: 'Type a hex color such as #3366cc.',
+  brandKits: 'Brand kits',
+  palette: 'Palette',
   recent: 'Recent',
-  recentSwatch: (hex: string) => `Use ${hex}`,
   eyedropper: 'Pick color from screen',
   goBack: (hex: string) => `Go back to ${hex}`,
   goBackSame: 'The color you started with',
@@ -175,7 +178,8 @@ interface ColorPickerPanelProps {
 
 /**
  * The app's own colour picker (dialog-language.md "Controls" → Colour): a saturation/brightness square, a hue strip,
- * an optional opacity strip, the value as hex, RGB or HSL, and the recent colours. ColorSwatch puts it in a popover. Every part
+ * an optional opacity strip, the value as hex, RGB or HSL, and the recent, saved
+ * and brand kit colours. ColorSwatch puts it in a popover. Every part
  * is reachable by keyboard: the square and strips are sliders (arrows, Shift for 10x, Page, Home, End).
  */
 export function ColorPickerPanel({ alpha = false, onChange, onDone, onEyedroppingChange, value }: ColorPickerPanelProps) {
@@ -187,7 +191,20 @@ export function ColorPickerPanel({ alpha = false, onChange, onDone, onEyedroppin
   const [hexTried, setHexTried] = useState(false);
   const pointerDownOnHex = useRef(false);
   const [format, setFormat] = useState(lastFormat);
-  const [recentList] = useState(() => recentPickerColors());
+  // Read once: a list that reordered under the pointer while picking would move the swatches about.
+  const [shared] = useState(() => ({ palette: readBridgedPalette().map((hex) => ({ hex })), recent: recentPickerColors().map((hex) => ({ hex })) }));
+  const [brandColors, setBrandColors] = useState<readonly BrandKitColor[]>([]);
+  useEffect(() => {
+    let live = true;
+    void loadBrandKitColors().then((colors) => { if (live && colors.length > 0) setBrandColors(colors); });
+    return () => { live = false; };
+  }, []);
+  const rows: ReadonlyArray<{ colors: readonly PickerSwatchColor[]; label: string; name: string }> = [
+    { colors: shared.recent, label: colorPickerCopy.recent, name: 'recent' },
+    { colors: shared.palette, label: colorPickerCopy.palette, name: 'palette' },
+    // Last, because it arrives a moment after the rest and must not push them down.
+    { colors: brandColors.map(({ hex, kit }) => ({ hex, source: kit })), label: colorPickerCopy.brandKits, name: 'brand-kits' },
+  ];
   // The popover mounts the panel on each open, so this is the color the person started from.
   const [startedWith] = useState(() => hsvaToHex(hexToHsva(value), alpha));
 
@@ -453,27 +470,17 @@ export function ColorPickerPanel({ alpha = false, onChange, onDone, onEyedroppin
         />}
         {draftValid ? null : <p className="text-[11px] text-ai-error-raised" role="alert">{colorPickerCopy.hexInvalid}</p>}
       </div>
-      {recentList.length > 0 ? (
-        <div className="flex flex-col gap-1.5" data-color-picker-recent="">
-          <span className="text-[11px] text-secondary">{colorPickerCopy.recent}</span>
-          <div className="flex flex-wrap gap-1.5">
-            {recentList.map((hex) => (
-              <button
-                aria-label={colorPickerCopy.recentSwatch(hex)}
-                className="focus-ring relative h-5 w-5 overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)] transition-transform duration-[var(--motion-fast)] hover:scale-110"
-                key={hex}
-                onClick={() => {
-                  const next = hexToHsva(hex);
-                  commit({ ...next, a: hsva.a });
-                }}
-                type="button"
-              >
-                <span className="absolute inset-0" style={{ backgroundColor: hex }} />
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      {rows.map((row) => (
+        <ColorPickerSwatches
+          {...row}
+          current={opaqueHex}
+          key={row.name}
+          onPick={(hex) => {
+            const next = hexToHsva(hex);
+            commit({ ...next, h: next.s === 0 ? hsva.h : next.h, a: hsva.a });
+          }}
+        />
+      ))}
     </div>
   );
 }

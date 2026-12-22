@@ -29,6 +29,8 @@ export function persistRecentColors(colors: readonly string[]): void {
 export interface RecentColorBridge {
   read: () => readonly string[];
   publish: (hex: string) => void;
+  /** The Color panel's saved Palette, in its own order. */
+  readPalette?: () => readonly string[];
 }
 
 let recentColorBridge: RecentColorBridge | null = null;
@@ -40,6 +42,10 @@ export function registerRecentColorBridge(bridge: RecentColorBridge | null): voi
 
 export function readBridgedRecentColors(): readonly string[] {
   return recentColorBridge?.read() ?? [];
+}
+
+export function readBridgedPalette(): readonly string[] {
+  return recentColorBridge?.readPalette?.() ?? [];
 }
 
 export function publishBridgedRecentColor(hex: string): void {

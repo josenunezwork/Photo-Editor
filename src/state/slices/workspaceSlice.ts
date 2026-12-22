@@ -359,6 +359,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
   };
   registerRecentColorBridge({
     read: () => ports.get().recentColors ?? [],
+    readPalette: () => ports.get().savedColors ?? [],
     publish: (hex) => {
       const state = ports.get();
       if (maskPaintActive(state) || state.recentColors?.[0] === hex) return;
