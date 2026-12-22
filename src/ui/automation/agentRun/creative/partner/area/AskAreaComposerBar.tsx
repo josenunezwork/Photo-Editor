@@ -1,4 +1,5 @@
 import { Suspense, useSyncExternalStore } from 'react';
+import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
@@ -144,6 +145,7 @@ export function AskAreaComposerBar({
 }: AskAreaComposerBarProps) {
   const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(openDocument);
+  const draftShowing = useCanvasDraftPresent();
   const rawDownload = useAskAreaSelectorDownload();
   const surfaceFocused = useAskAreaSurfaceFocused();
   // The chip, the tag on the photo and the outline light together while either name is hovered or focused.
@@ -183,7 +185,8 @@ export function AskAreaComposerBar({
     : pickWarning === 'needs-connection' ? MODEL_START_COPY.message : null;
   // Any Ask mark (Point, Brush or the quick pick) that covers most of the photo says so before Send.
   const coversMost = pickLine === null && liveHint === null && area.source === 'ask' && askAreaMarkCoversMostOfPhoto(area.featheredMask);
-  const warningLine = pickLine ?? (coversMost ? ASK_AREA_COPY.markCoversMostOfPhoto : null);
+  const warningLine = pickLine ?? (!coversMost ? null : draftShowing || area.toolMode === 'point' ? ASK_AREA_COPY.markCoversMostNoTag
+    : area.toolMode === 'brush' ? ASK_AREA_COPY.markCoversMostWhileBrushing : ASK_AREA_COPY.markCoversMostOfPhoto);
   const shownHint = pickLine ?? liveHint ?? warningLine ?? standingHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
   // With nothing to show the bar still mounts the mark menu: it owns the photo's right-click, which marks.

@@ -160,6 +160,11 @@ describe('the composer says before Send when a mark covers most of the photo', (
       setAskAreaToolMode('point');
     });
     render(<AskAreaComposerBar />);
+    expect(document.querySelector('[data-ask-area-hint]')?.textContent).toBe(ASK_AREA_COPY.markCoversMostNoTag);
+    // The line names only what the tag on the photo shows: its brush signs while Brush is on, Mark less at rest.
+    act(() => setAskAreaToolMode('brush'));
+    expect(document.querySelector('[data-ask-area-hint]')?.textContent).toBe(ASK_AREA_COPY.markCoversMostWhileBrushing);
+    act(() => setAskAreaToolMode('idle'));
     expect(document.querySelector('[data-ask-area-hint]')?.textContent).toBe(ASK_AREA_COPY.markCoversMostOfPhoto);
   });
 });

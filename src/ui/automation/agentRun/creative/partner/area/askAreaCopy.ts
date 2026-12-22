@@ -36,7 +36,11 @@ export const ASK_AREA_COPY = Object.freeze({
   /** Said on the composer, before Send, when a Point pick took the table or wall instead of the object. */
   pickBackground: 'That picked up the background. Click the object again or use Brush.',
   /** Said before Send when the marked area (any Ask mark) covers more than half of the photo. */
-  markCoversMostOfPhoto: 'This area covers most of the photo. Click the object again, or use Brush to mark less.',
+  markCoversMostOfPhoto: 'This area covers most of the photo. Choose Mark less on the photo.',
+  /** The same while Brush is on, when the tag on the photo shows its brush signs instead of Mark less. */
+  markCoversMostWhileBrushing: 'This area covers most of the photo. Use − on the photo to take some away.',
+  /** The same with a draft or Point on, when the tag is not on the photo at all. */
+  markCoversMostNoTag: 'This area covers most of the photo.',
   /** Said when the object finder's answer was itself background; nothing is marked. */
   pickUnclear: 'I couldn’t find a clear subject. Click it again or use Brush.',
   /** A one-click subject confirmation that found no clean edge never applies the rough disc. */
@@ -48,7 +52,7 @@ export const ASK_AREA_COPY = Object.freeze({
   menuMore: 'More',
   menuMoreLabel: 'More changes for this area',
   menuMarkLess: 'Mark less',
-  menuMarkLessTooltip: 'This covers most of the photo. Brush away what should stay as it is.',
+  menuMarkLessTooltip: 'Brush away what should stay as it is.',
   menuPickLayer: 'Pick Layer…',
   menuPaid: 'Paid',
   menuPaidTooltip: 'May use paid images',
