@@ -130,3 +130,26 @@ it('resolves busy-scene, uncertain, and storage-full hold reasons from job items
     expect(storageFull.result.current?.short).toBe('No room left');
   });
 });
+
+it('keeps the same maps for 500 photos when a status tick changes no state, and new ones when it does', async () => {
+  const large: LibraryProject = { ...project, id: 'large', documents: Array.from({ length: 500 }, (_, index) => ref(`p${index}`)) };
+  const run = (updatedAt: number) => { const base = job(updatedAt); return { ...base, plan: { ...base.plan,
+    target: { kind: 'project', projectId: large.id }, projectMethod: { ...base.plan.projectMethod, targets: large.documents.map(doc => ({ documentRefId: doc.id })) } } } as unknown as AutomationJobRecord; };
+  let items = large.documents.map((doc, ordinal) => ready(ordinal, doc.id)) as unknown as AutomationJobItem[];
+  const listItems = vi.spyOn(automationJobsDatabase, 'listItems').mockImplementation(async () => ({ items, corruptCount: 0 }));
+  setHold(large, 'job-1', 1, 'p1', true);
+  useAutomationJobsStore.setState({ jobs: [run(30)], hydrationState: 'ready' });
+  const { result } = renderHook(() => useProjectPhotoLookSnapshot(large));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  expect(result.current.resolvedStates.get('p1')).toBe('held');
+  const before = result.current;
+  act(() => useAutomationJobsStore.setState({ jobs: [run(31)] }));
+  await waitFor(() => expect(result.current.status).toBe('ready'));
+  expect(listItems).toHaveBeenCalledTimes(2);
+  expect(result.current.states).toBe(before.states);
+  expect(result.current.resolvedStates).toBe(before.resolvedStates);
+  items = items.map((item, ordinal) => ordinal === 2 ? { ...item, status: 'skipped', methodResult: undefined } as unknown as AutomationJobItem : item);
+  act(() => useAutomationJobsStore.setState({ jobs: [run(32)] }));
+  await waitFor(() => expect(result.current.resolvedStates.get('p2')).toBe('needs-check'));
+  expect(result.current.states).not.toBe(before.states);
+});

@@ -51,9 +51,14 @@ export function useProjectPhotoQuery(projectId: string, documents: readonly Libr
     ...current, query: { ...EMPTY_PROJECT_PHOTO_QUERY }, resetVersion: current.resetVersion + 1,
   }), [projectId]);
   const setExpanded = (value: boolean) => setScope(current => current.projectId !== projectId ? current : { ...current, expanded: value });
+  // Only the set the chosen look filter reads: a run changes the others about once a second, and with no such filter on
+  // that would filter and sort every photo again to the same list. `matchesPhoto` is what decides which filter reads which.
+  const changedRead = query.lookState === 'changed-since-export' ? changedIds : undefined;
+  const leftAloneRead = query.lookState === 'left-alone' || query.lookState === 'usual-choice' ? leftAlone : undefined;
+  const statesRead = query.lookState === 'any' || changedRead || leftAloneRead ? undefined : lookStates;
   const visibleDocuments = useMemo(
-    () => sortDocuments(filterProjectPhotos(documents, query, lookStates, leftAlone, changedIds), sort),
-    [changedIds, documents, leftAlone, lookStates, query, sort],
+    () => sortDocuments(filterProjectPhotos(documents, query, statesRead, leftAloneRead, changedRead), sort),
+    [changedRead, documents, leftAloneRead, statesRead, query, sort],
   );
   const cameraOptions = useMemo(() => projectPhotoCameraOptions(documents, query.camera), [documents, query.camera]);
   const sourceInventory = useMemo(() => projectSourceInventory(documents), [documents]);
