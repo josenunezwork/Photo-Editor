@@ -34,6 +34,7 @@ vi.mock('@/lib/project/projectArchive', () => ({
     await seam.inBuild?.(deps.resolveHandleFile);
     throw new Error('stop after the read');
   },
+  projectRecordFieldsLeftOut: () => false,
 }));
 
 afterEach(() => { cleanup(); seam.calls = []; seam.askRead = null; seam.inBuild = null; });
