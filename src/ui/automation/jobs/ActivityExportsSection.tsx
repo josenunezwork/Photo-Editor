@@ -1,10 +1,10 @@
 import { useMemo, useSyncExternalStore } from 'react';
 import { readProjectExportActivity, subscribeProjectExportActivity } from '@/lib/library/projectExportActivity';
-import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { readRunningProjectExports, subscribeRunningProjectExports } from '@/ui/projects/runningProjectExports';
+import { activityRowTime } from './activityHistory';
 import { activityExportRows, type ActivityExportRow } from './activityExports';
 import { ACTIVITY_COPY } from './automationJobsCopy';
 
@@ -18,7 +18,7 @@ function ExportRow({ row, onOpenProject }: { row: ActivityExportRow; onOpenProje
         <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-primary">
           {project ? project.name : PROJECT_EXPORT_ACTIVITY_COPY.unavailableProject}
         </span>
-        {row.kind === 'finished' ? <span className="numeric shrink-0 text-[11px] text-muted">{formatRecentRelativeTime(row.at)}</span> : null}
+        {row.kind === 'finished' ? <span className="numeric shrink-0 text-[11px] text-muted">{activityRowTime(row.at)}</span> : null}
       </div>
       <p className="mt-0.5 break-words text-[11px] text-secondary numeric">{row.line}</p>
       {(row.kind === 'finished' && project && onOpenProject) || row.kind === 'running' ? (

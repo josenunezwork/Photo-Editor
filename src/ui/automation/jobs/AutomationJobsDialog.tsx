@@ -69,6 +69,7 @@ import {
   automationJobsEmptyPresentation,
   automationJobsArtifactPageSummary,
 } from './automationJobsCopy';
+import { activityRowTime } from './activityHistory';
 import { AutomationJobsHistorySearch } from './AutomationJobsHistorySearch';
 import { filterAutomationJobsHistory } from './automationJobsHistoryFilter';
 import type { ProjectSeriesReviewDecisionRequestV1 } from '@/lib/automation/agent/project/projectSeriesReview';
@@ -97,6 +98,7 @@ import {
   automationJobBatchProgress,
   automationJobBatchProgressLabel,
   automationJobDisplayName,
+  automationJobEndedAt,
   automationJobExportSource,
   automationJobModelActivity,
   automationJobModelActivityHandoffText,
@@ -1398,7 +1400,7 @@ function JobRow({
           {title}
         </h3>
         <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums">
-          {formatTime(job.updatedAt)}
+          {activityRowTime(automationJobEndedAt(job))}
         </span>
       </div>
       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
@@ -1591,7 +1593,7 @@ function JobRowMoreDetails({
   return (
     <>
         <p className="mt-0.5 text-[11px] text-muted">
-          Updated {formatTime(job.updatedAt)}
+          {job.outcome ? 'Finished' : 'Updated'} {formatTime(automationJobEndedAt(job))}
         </p>
         {project ? (
           <p className="mt-1 break-words text-[11px] leading-4 text-secondary">

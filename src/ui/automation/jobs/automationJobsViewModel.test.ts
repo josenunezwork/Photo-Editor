@@ -750,6 +750,18 @@ describe('automation jobs view model', () => {
     ]);
   });
 
+  it('orders History by when each run ended, so pinning an old run does not lift it to the top', () => {
+    const newer = job('succeeded', 200);
+    newer.id = 'newer';
+    newer.outcome = { kind: 'succeeded', completedAt: 200 };
+    const pinnedLater = job('succeeded', 900);
+    pinnedLater.id = 'pinned-later';
+    pinnedLater.pinned = true;
+    pinnedLater.outcome = { kind: 'succeeded', completedAt: 100 };
+    expect(automationJobSections([pinnedLater, newer]).find(section => section.id === 'history')?.jobs.map(entry => entry.id))
+      .toEqual(['newer', 'pinned-later']);
+  });
+
   it('names the sections the way Ask and the Hub do', () => {
     expect(automationJobSections([]).map((section) => section.label))
       .toEqual(['Needs You', 'Running', 'Queued', 'Paused', 'History']);

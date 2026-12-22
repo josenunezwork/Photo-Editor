@@ -871,6 +871,14 @@ export function sortAutomationJobs(
   );
 }
 
+/**
+ * When a run ended, or last changed while it has not. Pinning or acknowledging rewrites `updatedAt`, so reading
+ * that here would make an old finished run look like the newest one.
+ */
+export function automationJobEndedAt(job: Pick<AutomationJobRecord, 'outcome' | 'updatedAt'>): number {
+  return job.outcome?.completedAt ?? job.updatedAt;
+}
+
 /** Queue ordering is execution ordering: oldest submitted job is next. */
 export function automationJobSections(
   jobs: readonly AutomationJobRecord[],
@@ -900,7 +908,7 @@ export function automationJobSections(
         job.status !== 'interrupted' &&
         !automationJobNeedsAttention(job),
     )
-    .sort(newest);
+    .sort((left, right) => automationJobEndedAt(right) - automationJobEndedAt(left) || newest(left, right));
   return [
     { id: 'attention', label: 'Needs You', jobs: attention },
     { id: 'running', label: 'Running', jobs: running },

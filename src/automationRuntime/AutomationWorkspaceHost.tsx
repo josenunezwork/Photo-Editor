@@ -15,7 +15,7 @@ import { useAutomationJobCoordinator } from '@/automationRuntime/AutomationJobCo
 import { AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS, AUTOMATION_JOBS_LAUNCHER_SEAT_CLASS } from '@/ui/canvas/overlay/canvasCornerSeats';
 import { automationJobsHealth, type AutomationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
 import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
-import { automationJobDisplayName, automationJobSections, automationJobStatCounts } from '@/ui/automation/jobs/automationJobsViewModel';
+import { automationJobDisplayName, automationJobEndedAt, automationJobSections, automationJobStatCounts } from '@/ui/automation/jobs/automationJobsViewModel';
 import { ACTIVITY_COPY, activityLookRunSummary } from '@/ui/automation/jobs/automationJobsCopy';
 import { requestProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import { openJobProjectDestination } from '@/ui/automation/shared/automationWorkspaceNavigation';
@@ -131,7 +131,7 @@ export function projectTargetDocumentIds(
   );
 }
 
-/** How long a finished Look stays on the Hub's corner after its last update. */
+/** How long a finished Look stays on the Hub's corner after it ended. */
 export const HUB_FINISHED_RUN_WINDOW_MS = 60 * 60 * 1000;
 
 /**
@@ -148,7 +148,7 @@ export function hubActivityLine(jobs: Parameters<typeof automationJobSections>[0
   const finished = sections.find(section => section.id === 'history')?.jobs
     .find(candidate => candidate.plan.kind === 'project-method-v1');
   // The Hub's clock ticks once a minute, so a Look that finishes between ticks reads as slightly in the future: keep it.
-  if (!finished || Math.abs(now - finished.updatedAt) > HUB_FINISHED_RUN_WINDOW_MS) return null;
+  if (!finished || Math.abs(now - automationJobEndedAt(finished)) > HUB_FINISHED_RUN_WINDOW_MS) return null;
   return ACTIVITY_COPY.finishedLook(
     automationJobDisplayName(finished),
     activityLookRunSummary(finished.status, automationJobStatCounts(finished)),
