@@ -23,6 +23,7 @@ import { AskStopControl } from '@/ui/automation/agentRun/creative/partner/AskSto
 import type { ProgressProps } from './generalImageWorkspaceTypes';
 import type { GeneralImageTaskView } from '@/lib/automation/generalImage/types';
 import { MOTION_EASE, MOTION_MS, MOTION_SCALE } from '@/ui/primitives/motion';
+import { ASK_RING_RADIUS, ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 
 const TERMINAL_PHASES: readonly GeneralImageTaskView['phase'][] = ['published', 'stopped', 'expired', 'failed'];
 
@@ -170,8 +171,8 @@ function RailDoneMark({ still, drawn }: Readonly<{ still: boolean; drawn: boolea
     return () => { for (const run of runs) run?.cancel(); };
   }, [still]);
   return <svg ref={mark} viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false" className="text-success" data-general-image-rail-mark="done">
-    <circle cx="8" cy="8" r="5.75" />
-    <path ref={tick} d="M5.2 8.3l2 2 3.6-4" pathLength={1} strokeDasharray={1} strokeDashoffset={0} />
+    <circle cx="8" cy="8" r={ASK_RING_RADIUS} />
+    <path ref={tick} d={ASK_TICK_PATH} pathLength={1} strokeDasharray={1} strokeDashoffset={0} />
   </svg>;
 }
 
@@ -229,7 +230,7 @@ export function GeneralImageRequestQuote({ goal, planned, area }: Readonly<{ goa
 /** The paused state's still mark, on the family's ring: two bars, in the control grey the live line's paused dot uses. */
 function PausedMark() {
   return <svg aria-hidden="true" focusable="false" data-general-image-paused-mark="true" viewBox="0 0 16 16" width={14} height={14} fill="none" stroke="currentColor"
-    strokeWidth={1.5 * 16 / 14} strokeLinecap="round" strokeLinejoin="round" className="mt-px shrink-0 text-secondary"><circle cx="8" cy="8" r="5.75" /><path d="M6.4 6v4M9.6 6v4" /></svg>;
+    strokeWidth={1.5 * 16 / 14} strokeLinecap="round" strokeLinejoin="round" className="mt-px shrink-0 text-secondary"><circle cx="8" cy="8" r={ASK_RING_RADIUS} /><path d="M6.4 6v4M9.6 6v4" /></svg>;
 }
 
 /** Pause is a quiet text button: Stop is the one bordered control beside the rail. */

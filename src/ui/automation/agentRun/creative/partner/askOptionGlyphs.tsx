@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { ASK_RING_RADIUS } from '@/ui/primitives/askSpark';
 import { MOTION_MS } from '@/ui/primitives/motion';
 
 /**
@@ -38,7 +39,7 @@ export function AskMarkAreaGlyph() {
 /** Stop: the family's stop shape (ring and filled square). */
 export function AskStopGlyph() {
   return <OptionGlyph name="stop">
-    <circle cx="8" cy="8" r="5.75" />
+    <circle cx="8" cy="8" r={ASK_RING_RADIUS} />
     <rect x="5.75" y="5.75" width="4.5" height="4.5" rx="1.25" fill="currentColor" stroke="none" />
   </OptionGlyph>;
 }

@@ -11,6 +11,7 @@ import type { AskMessage } from './askPresentationTypes';
 import { useAskTurnInputsLine } from './askTurnInputs';
 import { ASK_ENGINE_TURN_COPY } from './askEngineTurnCopy';
 import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
+import { AskStepTrack } from './AskStepTrack';
 import { AskStepStack, type AskStepHistory } from './AskStepRow';
 import { AskTurnAgain, AskTurnCopy, canCopyAskTurn } from './AskTurnActions';
 import { AskWaitingRow } from './AskWaitingRow';
@@ -253,18 +254,13 @@ function useAskWorkingClock(): number | null {
 }
 
 /**
- * How far the request is, as four dots at the row's right edge: the engine's live line draws the same ones. They follow the
- * step the sentence names and never a clock, and a sentence that is not one of the four draws none. Hidden from screen
- * readers, which are told the step in words.
+ * How far the request is, at the row's right edge, on the same track as the engine's live line. It follows the step the
+ * sentence names; a sentence that is not one of the four draws none.
  */
 function AskWorkingSteps({ line }: Readonly<{ line: string }>) {
   const current = ASK_WORKING_STEPS.indexOf(line);
   if (current < 0) return null;
-  return <span data-ask-working-steps={current + 1} aria-hidden="true" className="ml-auto inline-flex shrink-0 items-center gap-1 animate-fade-in motion-reduce:animate-none">
-    {ASK_WORKING_STEPS.map((step, index) => <span key={step} data-ask-working-step={index < current ? 'done' : index === current ? 'live' : 'todo'}
-      className={`block h-1.5 rounded-full transition-[width,background-color] duration-[var(--mo-enter)] ease-pro motion-reduce:transition-none ${index < current ? 'w-1.5 bg-[var(--text-secondary)]'
-        : index === current ? 'w-3.5 bg-ask' : 'w-1.5 border border-control bg-transparent'}`} />)}
-  </span>;
+  return <span className="ml-auto inline-flex animate-fade-in motion-reduce:animate-none"><AskStepTrack count={ASK_WORKING_STEPS.length} current={current} /></span>;
 }
 
 /**

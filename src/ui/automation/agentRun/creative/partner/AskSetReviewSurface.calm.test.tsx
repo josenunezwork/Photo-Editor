@@ -89,6 +89,14 @@ it('shows how far Keep has got on the header rule', () => {
   expect(document.querySelector<HTMLElement>('header [data-ask-set-progress] > span')!.style.transform).toBe('translateX(-50%)');
 });
 
+it('draws the kept tick only for a photo kept while its tile is on screen', () => {
+  const badge = (ordinal: number) => card(ordinal).querySelector('[data-ask-set-kept]')?.getAttribute('data-ask-set-kept');
+  const { rerender } = renderStrict(<AskSetReviewSurface {...props(view([tile(1, { status: 'kept' }), tile(2)]))} />);
+  expect([badge(1), badge(2)]).toEqual(['settled', undefined]);
+  rerender(<AskSetReviewSurface {...props(view([tile(1, { status: 'kept' }), tile(2, { status: 'kept' })]))} />);
+  expect([badge(1), badge(2)]).toEqual(['settled', 'drawn']);
+});
+
 it('says skipped when every photo is skipped, and speaks but does not repeat the kept count', () => {
   const { rerender } = renderStrict(<AskSetReviewSurface {...props(view([tile(1, { skipped: true })]))} />);
   expect(document.querySelector('[data-ask-set-status-short] [aria-hidden]')!.textContent).toBe('1 skipped');

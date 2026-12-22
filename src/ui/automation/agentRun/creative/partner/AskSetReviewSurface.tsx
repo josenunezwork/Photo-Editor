@@ -21,6 +21,7 @@ import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { Select } from '@/ui/primitives/Select';
+import { ASK_BARE_TICK_PATH, askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
@@ -195,6 +196,16 @@ const AskSetCompareView = lazy(() => import('./AskSetCompareView').catch(() => (
 const AskSetProjectLookSave = retryableSurface(() => import('./AskSetProjectLookSave'), LOOK_COPY.title, 'dialog', { widthClass: 'w-[min(920px,calc(100vw-32px))]', rows: 6 });
 
 type ReviewMode = 'results' | 'compare';
+
+/** Kept, with a tick that draws itself once when `draw` is set. The word carries the state. */
+function KeptBadge({ draw }: Readonly<{ draw: boolean }>) {
+  return <span data-ask-set-kept={draw ? 'drawn' : 'settled'} className="inline-flex shrink-0 items-center gap-1 rounded bg-ask-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={askGlyphStrokeWidth(12)} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d={ASK_BARE_TICK_PATH} pathLength={1} className={draw ? 'mo-tick' : undefined} />
+    </svg>
+    {COPY.keptBadge}
+  </span>;
+}
 
 /** Maps a click to normalized photo coordinates, honouring object-contain letterboxing; null outside or before decode. */
 function photoPointFromClick(img: HTMLImageElement | null, clientX: number, clientY: number): PhotoPoint | null {
@@ -640,6 +651,8 @@ const SetTileCard = memo(function SetTileCard({
   const articleRef = useRef<HTMLElement>(null);
   const beforeImageRef = useRef<HTMLImageElement>(null);
   const skipLockReasonId = useId();
+  // A photo already kept when its tile appears shows a settled tick; only one kept while on screen draws it.
+  const [openWhenShown] = useState(tile.status !== 'kept');
   const [loadedBeforeUrl, setLoadedBeforeUrl] = useState<string | null>(null);
   useEffect(() => {
     const img = beforeImageRef.current;
@@ -769,9 +782,7 @@ const SetTileCard = memo(function SetTileCard({
           {tile.name}
         </span>
         {tile.status === 'kept' ? (
-          <span className="shrink-0 rounded bg-ask-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
-            {COPY.keptBadge}
-          </span>
+          <KeptBadge draw={openWhenShown} />
         ) : null}
         {ready ? (
           <Checkbox
@@ -851,9 +862,7 @@ const SetTileCard = memo(function SetTileCard({
             {reviewLabel}
           </span>
         ) : tile.status === 'kept' ? (
-          <span className="shrink-0 rounded bg-ask-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
-            {COPY.keptBadge}
-          </span>
+          <KeptBadge draw={openWhenShown} />
         ) : tile.status === 'undone' ? (
           <span className="shrink-0 rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-4 text-secondary">
             {COPY.undoneBadge}
@@ -968,7 +977,7 @@ const SetTileCard = memo(function SetTileCard({
                   onEnginePreviewPresented?.(tile.id, tile.afterUrl, tile.enginePreviewCandidateId);
                 }
               }}
-              className="h-full w-full object-contain"
+              className="mo-reveal h-full w-full object-contain"
             />
           ) : null}
           <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm">

@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import { ASK_HELD_SEND_MS, ASK_OPEN_FOCUS_MS, AskComposer, resetAskComposerOpenFocus, type AskComposerProps } from './AskComposer';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askComposerLabel, askSendTooltip } from './askCopy';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
+import { ASK_TOOL_ON_CLASS } from './askConversationStyle';
 import { ASK_REFERENCE_ATTACHMENT_COPY, ASK_REFERENCE_UNUSED_AFTER_MS, peekAskReference, resetAskReferenceAttachmentState, stageAskReference, takeAskReference } from './askReferenceAttachmentState';
 import { getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
@@ -869,7 +870,7 @@ describe('AskComposer keys', () => {
 describe('AskComposer surface', () => {
   it('Ideas with its list open and Add image with an image added wear Brush’s on-look', () => {
     onTestFinished(() => resetAskReferenceAttachmentState());
-    const lit = 'shadow-[inset_0_0_0_1px_var(--ask)]';
+    const lit = ASK_TOOL_ON_CLASS;
     const seen = () => ['[data-ask-composer-ideas]', '[data-ask-attach-reference]'].map(name => document.querySelector(name)!.className.includes(lit));
     const mounted = render(<AskComposer {...props({ documentId: 'doc-1', onIdeas: vi.fn() })} />);
     expect(seen()).toEqual([false, false]);

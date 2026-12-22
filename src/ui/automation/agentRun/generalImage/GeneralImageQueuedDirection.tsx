@@ -5,6 +5,7 @@ import { MOTION_EASE, MOTION_EXIT_DROP_PX, MOTION_LOOP_DUR, MOTION_MS, MOTION_RI
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_ACTION_COPY as ACTION_COPY } from './generalImageActionCopy';
 import { generalImageRailStep } from './generalImageStageTiming';
+import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 
 /** How long a taken follow-up stays in view, ticked, before it folds away. */
 export const QUEUED_DIRECTION_TAKEN_MS = 900;
@@ -61,7 +62,7 @@ function NextInLineGlyph({ still }: { readonly still: boolean }) {
 /** The shared tick, drawn once over 220 ms unless motion is reduced. */
 function TakenGlyph({ still }: { readonly still: boolean }) {
   return <svg data-general-image-queued-glyph="taken" width={14} height={14} viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-    <path d="M5.2 8.3l2 2 3.6-4" {...(still ? {} : { pathLength: 1, strokeDasharray: 1, strokeDashoffset: 0 })}>
+    <path d={ASK_TICK_PATH} {...(still ? {} : { pathLength: 1, strokeDasharray: 1, strokeDashoffset: 0 })}>
       {still ? null : <animate attributeName="stroke-dashoffset" from="1" to="0" dur={`${MOTION_MS.tick}ms`} fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.2 0 0 1" />}
     </path>
   </svg>;
