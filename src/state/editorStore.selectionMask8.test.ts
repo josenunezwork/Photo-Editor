@@ -13,7 +13,7 @@ import { readProjectCollectionSaveReceipt, recordProjectCollectionSave } from '@
 import { commandPublishedForDocument, documentsSharePublishedLineage, useEditorStore } from './editorStore';
 import { createHistoryState } from './history';
 
-// 8-bit selection history; the 24 MP memory claim is in editorStore.selection8.heavy.test.ts (docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md, phase 1).
+// 8-bit selection history (docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md, phase 1).
 const WIDTH = 600;
 const HEIGHT = 400;
 const MASK_BYTES = WIDTH * HEIGHT * 4;

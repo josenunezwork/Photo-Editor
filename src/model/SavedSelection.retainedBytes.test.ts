@@ -81,7 +81,7 @@ describe('saved selection retained bytes', () => {
 
   it('charges a resizable buffer at its maximum capacity', () => {
     // `Reflect.construct` because the ES2022 lib has no resizable-buffer
-    // constructor signature; the runtime does. Matches `Selection.memory.test.ts`.
+    // constructor signature; the runtime does.
     const growable = Reflect.construct(ArrayBuffer, [16, { maxByteLength: 8192 }]) as ArrayBuffer;
     const record = recordOver('a', new Uint8Array(growable, 0, 16), 4, 4);
 

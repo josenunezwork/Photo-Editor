@@ -17,7 +17,7 @@ import { useEditorStore, type EditorDocumentSession } from './editorStore';
 import { createHistoryState } from './history';
 
 // Inactive tabs hold their selection as the 8-bit history snapshot (docs/adr/0258-draft-8-bit-selection-masks-in-undo-history.md,
-// phase 2). Three small synthetic tabs; the 24 MP memory claim is in editorStore.selection8.heavy.test.ts.
+// phase 2). Three small synthetic tabs.
 const WIDTH = 600;
 const HEIGHT = 400;
 const MASK_BYTES = WIDTH * HEIGHT * 4;

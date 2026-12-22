@@ -41,7 +41,7 @@ function blockSelection(width = 16, height = 16): Selection {
  */
 function heavyRecord(id: string, bytes: number): SavedSelection {
   // `Reflect.construct` because the ES2022 lib has no resizable-buffer
-  // constructor signature; the runtime does. Matches `Selection.memory.test.ts`.
+  // constructor signature; the runtime does.
   const buffer = Reflect.construct(ArrayBuffer, [16, { maxByteLength: bytes }]) as ArrayBuffer;
 
   return {

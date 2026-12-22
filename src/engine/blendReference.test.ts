@@ -24,9 +24,7 @@ import {
 } from './blendReference';
 import type { Rgb, Rgba } from './blendReference';
 
-// Most of these assertions were previously inline arithmetic inside blendModes.test.ts: the test
-// computed each expected value with the same expression it then asserted, so no drift in the
-// shipped code could ever fail them. They now exercise `blendReference.ts` against hand-computed
+// These assertions exercise `blendReference.ts` against hand-computed
 // constants, and that same module is what the GPU parity canary
 // (src/engine/shaders/blend.parity.test.ts) compares the real shader output against.
 

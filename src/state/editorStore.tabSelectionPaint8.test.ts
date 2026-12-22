@@ -20,8 +20,7 @@ import { createHistoryState } from './history';
 
 // Inactive tabs whose last step is a paint or an adjustment after a selection (ADR 0258 draft, "Paint after a
 // selection"). The paint step's documents share the selection command's Selection object; parking must release the
-// Float32 from all of them. Three small synthetic tabs; the 24 MP memory claim is in
-// editorStore.selection8.heavy.test.ts.
+// Float32 from all of them. Three small synthetic tabs.
 const WIDTH = 600;
 const HEIGHT = 400;
 const MASK_BYTES = WIDTH * HEIGHT * 4;

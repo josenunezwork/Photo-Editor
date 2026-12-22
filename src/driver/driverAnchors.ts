@@ -5,8 +5,7 @@
  * A selector prefers an attribute the app already writes and that is not copy (`data-*`, an element id).
  * Where none existed, the owning component carries a `data-testid` named `drive-<area>-<thing>`; the
  * attribute changes nothing the person sees. An entry marked `fragile: true` can only be reached by its
- * accessible name, which is copy: it may break when the words change, and it is exempt from the source
- * check in `driverAnchors.test.ts`.
+ * accessible name, which is copy: it may break when the words change.
  *
  * Several elements can match one anchor (one grid per Review section, one card per photo). `locate`
  * returns the first in document order.
