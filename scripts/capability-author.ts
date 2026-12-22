@@ -82,6 +82,7 @@ import {
   type BrowserColorDecoder,
 } from './marketplaceBatch/decode';
 import { isEntryModule } from './lib/isEntryModule';
+import { readPng } from './marketplaceBatch/sourceGuard';
 
 export interface ScriptedCandidateProgram {
   readonly source: string;
@@ -655,7 +656,7 @@ async function resolveExpectedForPhoto(
     if (spec.referenceMaskPng !== undefined) {
       const maskPath = await resolveAuthorizedReferenceMaskPath(spec.referenceMaskPng, photosRoot);
       const pngBytes = await readFile(maskPath);
-      const png = PNG.sync.read(pngBytes);
+      const png = readPng(pngBytes);
       if (png.width !== photo.width || png.height !== photo.height) {
         throw new Error(`Reference mask '${spec.referenceMaskPng}' dimensions do not match '${photo.id}'.`);
       }
@@ -669,7 +670,7 @@ async function resolveExpectedForPhoto(
     if (spec.protectedMaskPng !== undefined) {
       const protPath = await resolveAuthorizedReferenceMaskPath(spec.protectedMaskPng, photosRoot);
       const pngBytes = await readFile(protPath);
-      const png = PNG.sync.read(pngBytes);
+      const png = readPng(pngBytes);
       if (png.width !== photo.width || png.height !== photo.height) {
         throw new Error(`Protected mask '${spec.protectedMaskPng}' dimensions do not match '${photo.id}'.`);
       }

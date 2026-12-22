@@ -7,7 +7,6 @@ import { readFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PNG } from 'pngjs';
 import { RAW_WASM_SHA256 } from '@/lib/image/rawImageDecode';
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import { methodErrorDiagnostic } from '@/lib/automation/generalImage/methodInvocation';
@@ -34,6 +33,7 @@ import { engineSettingsPath, readEngineSettings } from '../generalImageWorker/en
 import { Sam31Runner } from '../generalImageWorker/sam31Runner';
 import type { LocalObjectModelPorts } from '@/lib/segmentation/localObjectSubject';
 import { openLocalObjectModel } from '../marketplaceBatch/localObjectModel';
+import { readPng } from '../marketplaceBatch/sourceGuard';
 import { openNodeCapabilitySandbox } from './capabilityNodeSandbox';
 import { hasLifestyleSceneEvidence, LIFESTYLE_SOURCE_HOLD } from './lifestyleSource';
 import { decodeSourceSrgbOrRaw } from './rawSource';
@@ -82,7 +82,7 @@ type Source = { width: number; height: number; rgba: Uint8Array; markEvidence?: 
 async function suppliedMatte(directory: string, digest: string, width: number, height: number): Promise<Uint8Array | 'wrong-size' | null> {
   let bytes: Buffer;
   try { bytes = await readFile(join(directory, digest + '.png')); } catch { return null; }
-  const png = PNG.sync.read(bytes);
+  const png = readPng(bytes);
   if (png.width !== width || png.height !== height) return 'wrong-size';
   const out = new Uint8Array(width * height);
   let alphaUsed = false;

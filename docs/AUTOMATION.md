@@ -1855,6 +1855,10 @@ the moment it happens.
 npm run marketplace:batch -- --in /shop/sources --out /shop/candidates --profile shopify --sam none --format png --subject-policy auto --hole-policy background
 ```
 
+A file built to exhaust memory or time (`photo-unsafe:`), and colour that cannot be converted to sRGB
+(`colour-space-unsupported:`, `colour-profile-conflicting:`, `colour-profile-mismatch:`), fail that one photo
+with the reason in its `error`; the run continues.
+
 The supplied `--mask-dir` matte or source alpha takes precedence. For opaque photographs, a near-uniform
 border admits the full-resolution TypeScript flood route on white, grey or coloured studio backgrounds.
 It removes small compact disconnected islands, preserves long thin pieces, and refines the soft edge
