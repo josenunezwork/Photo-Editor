@@ -182,9 +182,13 @@ describe('DocumentTabStrip', () => {
     ] }));
     const saved = screen.getByRole('tab', { name: longName });
     const unsaved = screen.getByRole('tab', { name: 'Second draft, unsaved changes' });
-    expect(saved.querySelector('[data-tab-unsaved-dot]')).toBeNull();
+    expect(saved.parentElement!.querySelector('[data-tab-unsaved-dot]')).toBeNull();
     expect(saved.innerHTML).not.toContain('bg-muted');
-    expect(unsaved.querySelector('[data-tab-unsaved-dot]')?.className).toContain('bg-accent');
+    // The dot rests in the close button's seat, over its X, which returns under the pointer.
+    const close = unsaved.parentElement!.querySelector('button[aria-label^="Close "]')!;
+    expect(close.querySelector('[data-tab-unsaved-dot]')?.getAttribute('class')).toContain('bg-accent');
+    expect(close.querySelector('svg')?.getAttribute('class')).toContain('opacity-0');
+    expect(close.querySelector('svg')?.getAttribute('class')).toContain('group-hover:opacity-100');
     // The name keeps its start and its end; the full name stays in the accessible name and tooltip.
     expect(saved.textContent).toContain('Quarterly');
     expect(saved.textContent).toContain('on-2.png');
