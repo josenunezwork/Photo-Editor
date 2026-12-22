@@ -575,7 +575,7 @@ describe('NavigatorPanel', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Remember View' }));
     fireEvent.click(screen.getByRole('button', { name: 'Return to View' }));
-    expect(screen.queryByText(/Return could not be confirmed/)).toBeNull();
+    expect(screen.queryByText(/Could not confirm the view changed/)).toBeNull();
     expect(screen.getByText('Returned to the remembered view.')).not.toBeNull();
   });
 
@@ -593,7 +593,7 @@ describe('NavigatorPanel', () => {
     useEditorStore.setState({ setViewport: () => { throw new Error('workspace locked'); } });
     try {
       fireEvent.click(screen.getByRole('button', { name: 'Return to View' }));
-      expect(screen.getByText(/Return could not be confirmed/)).not.toBeNull();
+      expect(screen.getByText(/Could not confirm the view changed/)).not.toBeNull();
     } finally {
       useEditorStore.setState({ setViewport });
     }

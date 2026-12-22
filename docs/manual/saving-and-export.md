@@ -444,8 +444,7 @@ selection, so exporting one row from a larger queue preserves the reviewed suffi
   row's suffix.
 - The counter reads `n/8`. At least one size always remains.
 
-Two queue rules are enforced before you can export: *"Each queued export must use a different
-scale."* and *"Two files would have the same name. Give each size a different suffix."* These rules apply to the
+Two queue rules are enforced before you can export: *"Two sizes use the same scale. Give each a different one."* and *"Two files would have the same name. Give each size a different suffix."* These rules apply to the
 complete queue, including excluded sizes. An impossible target size
 reports the underlying limit instead (see "What can go wrong"). Invalid rows remain visible and
 editable, including duplicate scales or names. Removing or editing one row keeps the other rows
@@ -863,8 +862,8 @@ an exported, flattened, copied, or snapshotted image:
 **"Open a document before configuring export dimensions."** — The Export dialog has no document.
 Open or create a document to enable **Export Image**.
 
-**"Two sizes use the same scale. Give each a different one."** / **"Each queued export must resolve to a unique
-file name."** — Two rows collide. Change a scale, or give one row a distinct suffix. The export
+**"Two sizes use the same scale. Give each a different one."** / **"Two files would have the
+same name. Give each size a different suffix."** — Two rows collide. Change a scale, or give one row a distinct suffix. The export
 button stays disabled until the queue is valid.
 
 **"This export size is too large for this device. Choose a smaller size."** — The

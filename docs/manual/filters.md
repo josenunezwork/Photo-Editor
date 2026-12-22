@@ -498,7 +498,7 @@ These are the app's real messages and what they mean.
 - *The document changed while the LUT was importing. Choose the file again.* Import finished after
   the selected document, revision, or layer changed, so the parsed asset was not attached.
 - *Select an unlocked raster layer and make a selection around the eye first.* **Remove Red-eye**
-  needs both. *Red-eye removal needs a small, axis-aligned selection on an affine raster layer.* means
+  needs both. *Red-eye removal needs a small selection around the eye, on a photo layer that isn’t rotated or distorted.* means
   the selected source region is empty or over one million pixels, or the layer is rotated or uses a
   perspective quad. *No red-eye pixels were found in the selection.* means no pixel met the local
   red-dominance test, so nothing changed.
