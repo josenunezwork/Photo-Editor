@@ -168,8 +168,8 @@ and the Pro status bar's `Mem` readout are a separate, lighter *display* estimat
 
 | Cap | Value | What it governs |
 | --- | --- | --- |
-| Undo-history memory | **512 MB** | Retained GPU snapshots in one document's history. |
-| Undo-history depth | **120 states** | Maximum entries before the oldest is trimmed. |
+| Undo-history memory | **256 MB to 4 GB**, by device memory | Retained GPU snapshots in one document's history. |
+| Undo-history depth | **2,000 steps** | Maximum entries before the oldest is trimmed. |
 | History thumbnail cache | **32 MiB** | Composite thumbnails on history rows (112 px max edge). |
 
 | Open document tabs | **24** | Maximum simultaneously live documents. |
@@ -180,7 +180,7 @@ Inactive tabs are kept in this browser's local storage rather than in memory, so
 memory limit per tab or across tabs.
 
 The history thumbnail cache competes only for history's *remaining* headroom: its effective
-ceiling is the lower of 32 MiB and whatever is left under the 512 MB history limit. It never
+ceiling is the lower of 32 MiB and whatever is left under the history memory limit. It never
 changes which commands are admitted.
 
 ### The History panel's memory meter

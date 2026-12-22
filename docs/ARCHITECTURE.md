@@ -210,7 +210,7 @@ marking the document saved. Recovery and Library snapshot formats retain their e
 
 #### What the undo budget can see
 
-`history.ts` trims the undo stack against a 512 MiB budget by summing each command's optional
+`history.ts` trims the undo stack against a device-sized budget (256 MiB to 4 GiB) by summing each command's optional
 `memoryBytes`. A command that omits it is counted as **free**, so anything retained only by its
 closures is invisible to the budget. The trim is no longer silent: `HistoryTrimSignal.evictedForMemory`
 counts what the memory loop dropped — the depth ceiling's drops are deliberately excluded — and the

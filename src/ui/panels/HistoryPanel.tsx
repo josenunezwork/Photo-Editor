@@ -200,6 +200,7 @@ import {
   historyDraftActionMeta,
   historyFooterRedoTitle,
   historyFooterUndoTitle,
+  historyStepLimitNote,
   historySnapshotLimitLabel,
   historySnapshotMatchCount,
   historySnapshotRetentionCount,
@@ -1583,6 +1584,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             </span> : null}
           </span>}
           <HistoryMemoryStat meta={memoryMeta} />
+          {stats.undoCount >= stats.maxDepth ? <p className="basis-full text-secondary">{historyStepLimitNote(stats.maxDepth)}</p> : null}
         </div>
       ) : null}
       {hasDocument && !(entries.length === 1 && snapshotDiscovery.bookmarks.length === 0 && !bookmarkNotice && bookmarkStorageState === 'persistent') ? (

@@ -224,3 +224,10 @@ describe('The panel while something is unfinished on the canvas', () => {
     expect(labels()).toEqual(['Paint 0']);
   });
 });
+
+it('says the oldest steps go once the timeline holds all it keeps, and not before', () => {
+  seed();
+  expect(screen.queryByText(/^History keeps the last/)).toBeNull();
+  act(() => useEditorStore.setState((state) => ({ history: { ...state.history, maxDepth: 2 } })));
+  expect(screen.getByText('History keeps the last 2 steps. Older ones can’t be undone.')).toBeTruthy();
+});

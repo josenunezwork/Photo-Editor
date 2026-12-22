@@ -158,6 +158,11 @@ export function historyFooterRedoTitle(count: number): string {
   return countNoun(count, 'step') + ' to redo';
 }
 
+/** Shown once the timeline holds as many steps as it keeps: from then on each new step drops the oldest. */
+export function historyStepLimitNote(limit: number): string {
+  return 'History keeps the last ' + countNoun(limit, 'step') + '. Older ones can’t be undone.';
+}
+
 /** The Undo and Redo buttons while an unfinished path, lasso or text edit takes them. */
 export function historyDraftActionMeta(action: 'undo' | 'redo', draft: Omit<CanvasDraftHistory, 'step'>) {
   const label = action === 'undo' ? 'Undo' : 'Redo';

@@ -85,7 +85,7 @@ The top of the History panel has a row of **Undo**, **Redo** and **Record**, the
 history actions** menu holding **Copy Summary**, **Clear History…**, **Save These Steps…**, then (on a short timeline) **Find
 in History**. **Record** needs an open photo; with none, it is dimmed and its tooltip reads *Open a photo to record steps*. The Undo and Redo tooltips name the step they would act on (*Undo Brush stroke*). When there is nothing
 to act on, the button becomes a disabled control that still explains itself: *No edits to undo*,
-*No edits to redo*. With no document open, each tooltip says so.
+*No edits to redo*. While a path, lasso or canvas text edit is unfinished, both buttons step that draft, exactly as the keys do. With no document open, each tooltip says so.
 
 ### Automation command ids
 
@@ -430,7 +430,7 @@ One quiet line under the timeline shows the undo and redo counts and memory, suc
 The Memory readout shows how much is kept, and from half of the limit also the percentage. Its
 tooltip gives the limit: *History memory usage: 41 MB of 512 MB (8%)*.
 
-GIMPshop Web keeps about 512 MB of undo history per document. When that fills, the oldest edits are
+GIMPshop Web sizes undo history to the memory of your computer: between 256 MB and 4 GB per document. When that fills, the oldest edits are
 released to make room for new ones, and you are told once: *Undo history is full — the oldest edits
 on this document can no longer be undone.* The Memory readout in the History panel says the same
 thing quietly once the meter is nearly full. Clearing history re-arms the message, so you are told
@@ -440,9 +440,9 @@ again the next time it happens.
 
 | Budget | Default | Notes |
 | --- | --- | --- |
-| Maximum history depth | **120 commands** | Plus the *Starting point* row, so 121 timeline rows |
-| Maximum retained history memory | **512 MiB** | Sum of the `memoryBytes` each retained command declares |
-| Visual thumbnail cache ceiling | **32 MiB**, and never more than the history budget's unused headroom | 6.25% of the undo budget; enough for roughly 250 maximum-size thumbnails |
+| Maximum history depth | **2,000 steps** | Plus the *Starting point* row. Once it is reached, the panel says so under the timeline |
+| Maximum retained history memory | **256 MiB to 4 GiB**, by device memory | Sum of the `memoryBytes` each retained command declares |
+| Visual thumbnail cache ceiling | **32 MiB**, and never more than the history budget's unused headroom | Enough for roughly 250 maximum-size thumbnails |
 
 The Memory readout includes both the command snapshots and the thumbnail cache. The thumbnail cache
 only ever competes for whatever bytes the commands are not using: its live ceiling is
@@ -509,11 +509,16 @@ Essentials/Pro switching, showing or hiding panels and annotations, folding or o
 inspector, and the history scrubber preview itself. Switching workspace never changes pixels or
 clears history.
 
-### While a path or lasso is unfinished
+### While a path, lasso or text edit is unfinished
 
 Until you finish it, a Pen path, a Polygon Lasso or a Magnetic Lasso takes **Undo** and **Redo**: each press removes or
 puts back its last point, and **Edit ▸ Undo** names it (*Undo Pen anchor*, *Undo Lasso point*). The document and this
 panel do not change. When no points are left, the next Undo is the document's again.
+
+Text being edited on the canvas works the same way: Undo and Redo, by key, by **Edit** menu (*Undo Text edit*) or by the
+panel's buttons, step the typing and styling of that edit only, wherever in the editor you last clicked. With nothing of the edit left to undo, Undo is dimmed
+until you apply or cancel the text. Clicking a timeline row or a bookmark meanwhile asks you to finish the text first,
+because the text could not be applied to a different state of the photo. Applying it is one step.
 
 ### Ask and history
 
@@ -561,7 +566,7 @@ exact raw WebGL checkpoint can restore live texture precision and GPU-backed his
 **context loss** — but only while its state signature still matches, and that is a different event
 from a browser restart.
 
-**The oldest rows quietly disappeared while I worked.** The timeline is capped at 120 commands and at its memory budget; the oldest states are trimmed
+**The oldest rows quietly disappeared while I worked.** The timeline is capped at 2,000 steps and at its memory budget; the oldest states are trimmed
 first. Watch the Memory readout — it adds its share of the limit from 50%, and a warning at 90% — and use **File ▸ Save** in a project photo or Save Project before long bookmark-heavy sessions.
 
 **Bookmark names could not be saved to browser storage.**

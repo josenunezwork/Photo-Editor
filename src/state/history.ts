@@ -272,8 +272,8 @@ export interface HistoryTrimSignal {
   keptOversizedEntry: boolean;
   /**
    * Count of commands the MEMORY loop evicted to get back under budget. The depth loop's drops are
-   * excluded: the 120-state ceiling is designed and predictable, and reporting it would fire a
-   * toast on the 121st brush stroke of every long session.
+   * excluded: the step ceiling is designed and predictable, and a toast would fire on every step past
+   * it. The History panel says it under the timeline instead (`historyStepLimitNote`).
    */
   evictedForMemory: number;
 }
