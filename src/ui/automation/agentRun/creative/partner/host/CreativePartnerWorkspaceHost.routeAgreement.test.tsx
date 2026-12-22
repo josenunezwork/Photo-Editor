@@ -1,15 +1,17 @@
 // @vitest-environment jsdom
 import { useContext } from 'react';
-import { act, cleanup, fireEvent, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_TEST_POLICY } from '@/test/generalImageModelFixture';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_OFFER_COPY } from '@/ui/automation/agentRun/creative/partner/askOfferCopy';
 import { ASK_ROUTE_LINE_COPY } from '@/ui/automation/agentRun/creative/partner/askRouteLineCopy';
+import { peekAskReference, resetAskReferenceAttachmentState, stageAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
 import { resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import type { GeneralImageTaskEntry as Entry } from '@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry';
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
@@ -29,6 +31,9 @@ const effects = vi.hoisted(() => ({
   dispatch: vi.fn(() => ({ code: 'accepted' as const })),
   queue: vi.fn((_text: string) => true),
   opened: [] as string[],
+  /** Requests sent through the remembered setup, and the attached image each engine hand-off could take. */
+  express: [] as string[],
+  images: [] as (string | null)[],
   capture: vi.fn(async () => null),
   connection: null as null | { phase: 'checking' | 'absent' | 'found' | 'connected'; worker: GeneralImageWorkerStatus | null; needsReconnect: boolean },
 }));
@@ -51,7 +56,10 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => {
 vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', () => ({
   GeneralImageTaskEntry: (props: Parameters<typeof Entry>[0]) => {
     const seat = useContext(GeneralImageThreadContext);
-    if (props.openRequest && !effects.opened.includes(props.openRequest.goal ?? '')) effects.opened.push(props.openRequest.goal ?? '');
+    // As `GeneralImageTaskPanel` reads it at mount: the image goes with exactly the words that opened the engine.
+    const image = (goal: string) => effects.images.push(peekAskReference(useEditorStore.getState().document?.id ?? null, goal)?.name ?? null);
+    if (props.openRequest && !effects.opened.includes(props.openRequest.goal ?? '')) { effects.opened.push(props.openRequest.goal ?? ''); image(props.openRequest.goal ?? ''); }
+    if (props.expressRequest && !effects.express.includes(props.expressRequest.goal)) { effects.express.push(props.expressRequest.goal); image(props.expressRequest.goal); }
     return <div>
       <button type="button" onClick={() => props.onOpenChange?.(true)}>Open stub engine</button>
       <button type="button" onClick={() => seat?.onLiveTurn({ queue: effects.queue, stop: () => undefined })}>Start stub run</button>
@@ -63,9 +71,9 @@ vi.mock('@/ui/automation/agentRun/generalImage/GeneralImageTaskEntry', () => ({
 }));
 vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPreparePixelsInWorker: () => false }));
 
-function idleSession() {
-  const fixture = creativeAssignmentViewFixtureV1({ brief: null });
-  let view = { ...fixture, actions: { ...fixture.actions, steer: { ...fixture.actions.steer, enabled: false } } } as typeof fixture;
+function idleSession(steer = false, model = false) {
+  const fixture = creativeAssignmentViewFixtureV1(steer ? {} : { brief: null });
+  let view = { ...fixture, actions: { ...fixture.actions, steer: { ...fixture.actions.steer, enabled: steer } } } as typeof fixture;
   const listeners = new Set<() => void>();
   const dispatch = effects.dispatch;
   const client = {
@@ -75,7 +83,7 @@ function idleSession() {
     dispatch,
   };
   const recovery = { retirement: null, busy: false, failure: null, notice: null };
-  const provider = { route: 'local', provider: 'openai', model: 'test', available: false, status: 'idle', failure: null, review: null } as const;
+  const provider = { route: model ? 'model' : 'local', provider: 'openai', model: 'test', available: false, status: 'idle', failure: null, review: null } as const;
   const protection = { held: null, pending: null, canProtect: false, canUpdate: false, unavailable: 'no-area', failure: null, working: false } as const;
   const session: CreativePartnerCanvasSessionV1 = {
     client,
@@ -127,13 +135,13 @@ const press = async () => {
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
 };
 
-async function renderAsk(phase: 'checking' | 'absent' | 'found' | 'connected', paired: boolean) {
-  effects.connection = { phase, worker: phase === 'connected' ? status : null, needsReconnect: false };
-  if (paired) generalImageSessionSetup.set(setup);
-  effects.createSession.mockResolvedValue(idleSession().session);
+async function renderAsk(phase: 'checking' | 'absent' | 'found' | 'connected', paired: boolean, { paid = false, steer = false, needsReconnect = false, model = false } = {}) {
+  effects.connection = { phase, worker: phase === 'connected' ? status : null, needsReconnect };
+  if (paired) generalImageSessionSetup.set(paid ? { ...setup, allowImageServices: true, maxImageCostMicros: 250_000, imageServiceName: 'fixture / image' } : setup);
+  effects.createSession.mockResolvedValue(idleSession(steer, model).session);
   useEditorStore.setState({ document: createBlankDocument(1600, 1200, 'Drawn') });
   renderStrict(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
-  const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
+  const composer = await screen.findByRole('textbox', { name: steer ? ASK_COPY.correctionLabel : ASK_COPY.initialLabel });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
   return composer;
 }
@@ -147,6 +155,10 @@ afterEach(() => {
   cleanup();
   effects.connection = null;
   effects.opened.length = 0;
+  effects.express.length = 0;
+  effects.images.length = 0;
+  resetAskReferenceAttachmentState();
+  useAgentWorkspaceStore.setState({ projectScopeId: null, hubAskProjectId: null });
   generalImageSessionSetup.clear();
   resetAskAreaState();
   useEditorStore.setState({ document: null, experienceMode: initialExperienceMode });
@@ -290,5 +302,165 @@ describe('Ask route for a compound perspective request', () => {
     const composer = await renderAsk('connected', true);
     type(composer, 'Straighten the verticals');
     expect(send()).toBe(ASK_COPY.submit);
+  });
+});
+
+// The attached image's line comes from the decision Send takes, and each case presses Send to see where the words and
+// the image went.
+describe('Ask route for an attached image', () => {
+  const CAN_GO = 'Can go to the image engine after you confirm';
+  const STAYS = 'Stays on this device unless you confirm';
+  const pill = () => document.querySelector('[data-ask-reference-route]')?.textContent ?? null;
+  const attach = async () => {
+    act(() => stageAskReference(useEditorStore.getState().document!.id, { file: new File(['x'], 'badge.png', { type: 'image/png' }), name: 'badge.png', width: 256, height: 128 }));
+    await waitFor(() => expect(document.querySelector('[data-ask-reference-pill]')).toBeTruthy());
+  };
+  const reachedEngine = () => [...effects.express, ...effects.opened];
+
+  it('says nothing until there are words, whatever the engine is', async () => {
+    const composer = await renderAsk('connected', true);
+    await attach();
+    expect(pill()).toBeNull();
+    type(composer, 'Make it brighter');
+    expect(pill()).toBe(STAYS);
+    type(composer, '');
+    expect(pill()).toBeNull();
+    expect(line()).toBeNull();
+  });
+  it.each([
+    ['engine on', 'connected', true], ['engine off', 'found', false], ['paired engine gone', 'absent', true],
+  ] as const)('an on-device request stays here, and the press sends nothing to the engine (%s)', async (_case, phase, paired) => {
+    const composer = await renderAsk(phase, paired);
+    await attach();
+    type(composer, 'Make it brighter');
+    expect([line(), pill()]).toEqual([ASK_ROUTE_LINE_COPY.onDevice, STAYS]);
+    await press();
+    expect(effects.dispatch).toHaveBeenCalled();
+    expect(reachedEngine()).toEqual([]);
+  });
+  it.each([
+    ['paid images on', true, ASK_ROUTE_LINE_COPY.engine(null) + ASK_ROUTE_LINE_COPY.upTo(250_000)],
+    ['paid images off', false, ASK_ROUTE_LINE_COPY.engine(null)],
+  ] as const)('an engine request can take the image, and the press hands both over (%s)', async (_case, paid, said) => {
+    const composer = await renderAsk('connected', true, { paid });
+    await attach();
+    type(composer, 'Put it on a beach');
+    expect([line(), pill()]).toEqual([said, CAN_GO]);
+    await press();
+    expect(effects.express).toEqual(['Put it on a beach']);
+    expect(effects.images).toEqual(['badge.png']);
+    expect(effects.dispatch).not.toHaveBeenCalled();
+  });
+  it('a request that opens the engine review can take the image too', async () => {
+    const composer = await renderAsk('connected', true);
+    await attach();
+    type(composer, 'Use the image engine to make the photo a little warmer.');
+    expect(pill()).toBe(CAN_GO);
+    await press();
+    expect(effects.opened).toHaveLength(1);
+    expect(effects.images).toEqual(['badge.png']);
+  });
+  it.each([
+    ['not paired', 'found', false, false], ['paired engine gone', 'absent', true, false], ['needs reconnecting', 'connected', true, true],
+  ] as const)('names no route for engine words with the engine off (%s)', async (_case, phase, paired, needsReconnect) => {
+    const composer = await renderAsk(phase, paired, { needsReconnect });
+    await attach();
+    type(composer, 'Put it on a beach');
+    expect([line(), pill()]).toEqual([null, null]);
+  });
+  it('says nothing about the image during a live run, whose queue takes the words alone', async () => {
+    const composer = await renderAsk('connected', true);
+    await attach();
+    fireEvent.click(stub('Open stub engine'));
+    fireEvent.click(stub('Start stub run'));
+    type(composer, 'Put it on a beach');
+    expect([line(), pill()]).toEqual([ASK_ROUTE_LINE_COPY.engine(null), null]);
+    await press();
+    expect(effects.queue).toHaveBeenCalledExactlyOnceWith('Put it on a beach');
+    expect(effects.images).toEqual([]);
+    fireEvent.click(stub('End stub run'));
+    type(composer, 'Make it brighter');
+    expect([line(), pill()]).toEqual([null, null]);
+  });
+  // This device answers a removal first; when it declines, the engine's review opens by itself with the image listed.
+  it('does not promise that the image stays for a removal', async () => {
+    const composer = await renderAsk('connected', true);
+    await attach();
+    for (const words of ['Remove the watermark', 'Remove the logo in the corner']) {
+      type(composer, words);
+      expect(pill()).toBeNull();
+    }
+  });
+  // `askInput` takes its perspective step for a submit only, so the same words as a steer never reach the engine.
+  it('names no engine for a steer, which this device answers', async () => {
+    const composer = await renderAsk('connected', true, { steer: true });
+    await attach();
+    type(composer, 'Fix the perspective and brighten the photo.');
+    expect(line()).not.toBe(ASK_ROUTE_LINE_COPY.engine(null));
+    expect(pill()).not.toBe(CAN_GO);
+    await press();
+    expect(effects.dispatch).toHaveBeenCalled();
+    expect(reachedEngine()).toEqual([]);
+  });
+  it('names no engine for "keep it", which Ask answers itself', async () => {
+    const composer = await renderAsk('connected', true);
+    await attach();
+    type(composer, 'keep it');
+    expect([line(), pill()]).toEqual([null, null]);
+    await press();
+    expect(reachedEngine()).toEqual([]);
+  });
+  // Ask's own turn then goes to the person's model provider with the photo, reviewed once and not on every follow-up.
+  it('claims no device route while Ask runs on a model provider', async () => {
+    const composer = await renderAsk('connected', true, { model: true });
+    await attach();
+    type(composer, 'Make it brighter');
+    expect([line(), pill()]).toEqual([null, null]);
+    type(composer, 'Put it on a beach');
+    expect([line(), pill()]).toEqual([ASK_ROUTE_LINE_COPY.engine(null), CAN_GO]);
+  });
+  // An upscale runs on this device; the same words over a photo that is already larger are no upscale. The words stay
+  // in the box while the photo is resized, so the route has to follow the photo and not only the words.
+  it('follows a photo that changed size after the words were typed', async () => {
+    const composer = await renderAsk('connected', true);
+    await attach();
+    const words = 'Resize to 3200x2400';
+    const resize = (width: number, height: number) => act(() => useEditorStore.setState(state => ({
+      document: { ...state.document!, revision: state.document!.revision + 1, width, height } })));
+    type(composer, words);
+    const small = [line(), pill()];
+    expect(small).toEqual([ASK_ROUTE_LINE_COPY.onDevice, STAYS]);
+    resize(8000, 6000);
+    const large = [line(), pill()];
+    expect(large).not.toEqual(small);
+    type(composer, '');
+    type(composer, words);
+    expect([line(), pill()]).toEqual(large);
+    resize(1600, 1200);
+    expect([line(), pill()]).toEqual(small);
+  });
+  // The label mirrors `askInput`'s order rather than sharing it, so every row presses Send and compares.
+  it.each([
+    'Make it brighter', 'Straighten the photo', 'Make it warmer and add contrast', 'Put it on a beach', 'Replace the sky with a sunset',
+    'Use the image engine to make it warmer', 'Fix the perspective and brighten the photo.', 'keep it', 'undo', 'Remove the logo in the corner',
+    'Make it look like brushed glass', 'Match this photo to the others', 'What is the weather today?', 'Match the look of this image.',
+    'Use this image as the background.', 'Put this image in the photo.',
+  ])('what the pill says agrees with where the press goes: %s', async words => {
+    const composer = await renderAsk('connected', true);
+    await attach();
+    type(composer, words);
+    const said = pill();
+    await press();
+    expect(said === CAN_GO).toBe(reachedEngine().length > 0);
+    expect(effects.images).toEqual(said === CAN_GO ? ['badge.png'] : []);
+  });
+  it('says nothing about the image while Ask sits on a project, whose requests are not about the open photo', async () => {
+    useAgentWorkspaceStore.setState({ projectScopeId: 'project-1' });
+    const composer = await renderAsk('connected', true);
+    await attach();
+    for (const words of ['Make it brighter', 'Put it on a beach']) {
+      type(composer, words);
+      expect(pill()).toBeNull();
+    }
   });
 });

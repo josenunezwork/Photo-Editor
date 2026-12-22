@@ -6,8 +6,11 @@ export const ASK_REFERENCE_DROP_COPY = Object.freeze({
   usesLabel: 'What this image is for',
   /** Leads the row of uses under the pill; each label finishes it. */
   usesLead: 'Use it',
-  /** The pill's second line when Send would answer on the device. */
-  stays: 'Stays on this device',
+  /**
+   * The pill's second line when Send would answer on the device. If the device then declines, a paired engine's Send
+   * card opens with the image listed, so "stays" is promised only short of the person's own confirmation there.
+   */
+  stays: 'Stays on this device unless you confirm',
   /**
    * The pill's second line when Send would hand the request to the image engine. Its Send card always stops first for an
    * image, and lists it unticked, so the line says "can".

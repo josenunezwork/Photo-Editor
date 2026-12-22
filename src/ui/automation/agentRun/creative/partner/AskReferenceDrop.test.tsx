@@ -138,12 +138,12 @@ describe('AskReferencePill route line and uses', () => {
     width={1200} height={800} unused={false} disabled={false} onRemove={vi.fn()} {...overrides} />);
   const routeLine = () => document.querySelector('[data-ask-reference-route]');
 
-  it('the pill reads "Stays on this device" when the route is on-device', () => {
+  it('the pill reads "Stays on this device unless you confirm" when the route is on-device', () => {
     pill({ route: 'device' });
-    expect(routeLine()?.textContent).toBe(ASK_REFERENCE_DROP_COPY.stays);
+    expect(routeLine()?.textContent).toBe('Stays on this device unless you confirm');
   });
 
-  it('while the unused line says the image stayed here, "Stays on this device" is not said twice, but a route to the engine still is', () => {
+  it('while the unused line says the image stayed here, the "Stays" line is not said twice, but a route to the engine still is', () => {
     pill({ route: 'device', unused: true });
     expect(routeLine()).toBeNull();
     expect(document.querySelector('[data-ask-reference-unused]')?.textContent).toBe('Stayed on this device. Only the image engine uses images.');

@@ -309,7 +309,7 @@ export type AskExperienceHostProps = AskExperienceProps & Readonly<{
   turnRoute?: Readonly<{ requestId: string; line: string }> | null;
   /** The draft the person just discarded, held in memory until the next request, a photo change or End Ask. */
   discardedDraft?: Readonly<{ onBringBack: () => void }> | null;
-  /** Where Send would take the box's words (the host's route line), so an attached image says whether it leaves. */
+  /** Where Send would take an attached image, from the host's own send decision; null whenever that is not known. */
   sendRoute?: AskReferenceRoute;
   onReviewCompoundEngine?: (words: string) => void;
   onOpenCompoundUpscale?: (words: string) => void;

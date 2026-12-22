@@ -38,7 +38,9 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => {
 vi.mock('@/lib/automation/generalImage/pixelPreparationClient', () => ({ canPreparePixelsInWorker: () => false }));
 
 function idleSession() {
-  let view = creativeAssignmentViewFixtureV1({ brief: null });
+  // As the runtime has it before any request: nothing to steer, so the box sends a submit.
+  const fixture = creativeAssignmentViewFixtureV1({ brief: null });
+  let view = { ...fixture, actions: { ...fixture.actions, steer: { ...fixture.actions.steer, enabled: false } } } as typeof fixture;
   const listeners = new Set<() => void>();
   const dispatch = vi.fn(() => ({ code: 'accepted' as const }));
   const client = {
