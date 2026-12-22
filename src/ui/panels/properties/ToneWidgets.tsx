@@ -83,6 +83,8 @@ function LevelsHistogramMarkers({ channel, createGesture, levels }: LevelsHistog
     handle: EffectGesture<LevelsMap> | null;
     attempted: boolean;
     lastValue: number;
+    /** Pointer px from the marker's centre at the press, so an off-centre grab does not move it. */
+    grabPx: number;
     baseChannel: LevelsMap[LevelsChannel];
     baseLevels: LevelsMap;
     retireEscape?: () => void;
@@ -151,7 +153,7 @@ function LevelsHistogramMarkers({ channel, createGesture, levels }: LevelsHistog
     const active = dragRef.current;
     const rect = trackRef.current?.getBoundingClientRect();
     if (!active || !rect || rect.width <= 0) return;
-    const x = clampFinite((clientX - rect.left) / rect.width, 0, 1);
+    const x = clampFinite((clientX - active.grabPx - rect.left) / rect.width, 0, 1);
     const nextValue = computeMarkerValue(active.field, x, active.baseChannel);
     if (nextValue === active.lastValue) return;
     if (!active.attempted) {
@@ -182,12 +184,14 @@ function LevelsHistogramMarkers({ channel, createGesture, levels }: LevelsHistog
       finishDrag(true);
     };
     window.addEventListener('keydown', onEscape, true);
+    const track = trackRef.current?.getBoundingClientRect();
     dragRef.current = {
       field,
       pointerId: event.pointerId,
       handle: null,
       attempted: false,
       lastValue: current[field],
+      grabPx: track ? event.clientX - track.left - positions[field] * track.width : 0,
       baseChannel: current,
       baseLevels: levels,
       retireEscape: () => window.removeEventListener('keydown', onEscape, true),

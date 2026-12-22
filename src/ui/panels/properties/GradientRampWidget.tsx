@@ -22,6 +22,7 @@ type RampStop = GradientRamp['stops'][number];
 interface StopDrag {
   readonly id: string;
   readonly pointerId: number;
+  readonly grabPx: number;
   readonly startOffset: number;
   offset: number;
   removing: boolean;
@@ -115,7 +116,7 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
   const moveDrag = (event: ReactPointerEvent<HTMLElement>) => {
     const current = drag.current;
     if (!current || current.pointerId !== event.pointerId) return;
-    const offset = offsetAt(event.clientX);
+    const offset = offsetAt(event.clientX - current.grabPx);
     const rect = track.current?.getBoundingClientRect();
     if (offset === null || !rect) return;
     const dy = Math.abs(event.clientY - (rect.top + rect.height / 2));
@@ -244,7 +245,10 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
                 setSelectedId(stop.id);
                 event.currentTarget.focus({ preventScroll: true });
                 event.currentTarget.setPointerCapture?.(event.pointerId);
-                drag.current = { id: stop.id, pointerId: event.pointerId, startOffset: stop.offset, offset: stop.offset, removing: false, gesture: null, began: false };
+                const ramp = track.current?.getBoundingClientRect();
+                // Pointer px from the stop's centre, so an off-centre grab does not move it.
+                const grabPx = ramp ? event.clientX - ramp.left - stop.offset * ramp.width : 0;
+                drag.current = { id: stop.id, pointerId: event.pointerId, grabPx, startOffset: stop.offset, offset: stop.offset, removing: false, gesture: null, began: false };
               }}
               onPointerMove={moveDrag}
               onPointerUp={(event) => endDrag(event, false)}

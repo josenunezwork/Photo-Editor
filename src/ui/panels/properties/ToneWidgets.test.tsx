@@ -757,6 +757,16 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
     return track!;
   }
 
+  it('moves a marker by the pointer’s travel when it is held off-centre', () => {
+    const editor = levelsFixture();
+    mockMarkerTrackWidth(200);
+    const white = screen.getByRole('slider', { name: 'Input white marker' });
+    fireEvent.pointerDown(white, { pointerId: 1, clientX: 195, button: 0 });
+    fireEvent.pointerMove(white, { pointerId: 1, clientX: 185 });
+    expect(editor.levels().value.highInput).toBeCloseTo(0.95, 5);
+    fireEvent.pointerUp(white, { pointerId: 1 });
+  });
+
   it('drags black, gamma, and white markers through one gesture and History entry each, with Escape restoring pre-drag state', () => {
     const editor = levelsFixture();
     mockMarkerTrackWidth(200);

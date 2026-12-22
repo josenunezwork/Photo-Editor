@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import * as SliderPrimitive from '@radix-ui/react-slider';
 
-import { SLIDER_EASED_TRACK, sliderDetent, sliderDisabledLabel, sliderEasedPosition, sliderEasedValue, sliderFillPercent, sliderFineDragValue, sliderOriginFill, sliderValueText } from './sliderMeta';
+import { SLIDER_EASED_TRACK, sliderDetent, sliderDisabledLabel, sliderEasedPosition, sliderEasedValue, sliderFillPercent, sliderFineDragValue, sliderGrabValue, sliderOriginFill, sliderValueText, type SliderGrab } from './sliderMeta';
 import { Tooltip } from './Tooltip';
 
 interface SliderProps {
@@ -134,7 +134,7 @@ export function Slider({
   // Pointer state for the detent and the fine drag. Both act only between a pointer-down and its release, so the
   // keyboard path (and `deferKeyboardCommit`) sees Radix's own values untouched.
   const heldKeys = useRef(new Set<string>());
-  const drag = useRef({ active: false, start: false, shift: false, lastRaw: null as number | null, virtual: 0 });
+  const drag = useRef({ active: false, start: false, shift: false, lastRaw: null as number | null, virtual: 0, grab: null as SliderGrab | null, sent: 0 });
   // Everything named `track*`, `shownValue` and the pointer state is in track units: the value's own, unless eased.
   const trackMin = eased ? 0 : trackSpan ? Math.max(min, Math.min(trackSpan[0], trackSpan[1])) : min;
   const trackMax = eased ? SLIDER_EASED_TRACK : trackSpan ? Math.min(max, Math.max(trackSpan[0], trackSpan[1])) : max;
@@ -169,6 +169,7 @@ export function Slider({
     drag.current.active = false;
     drag.current.start = false;
     drag.current.lastRaw = null;
+    drag.current.grab = null;
     // A keyboard step also commits through here; its bubble hides on its own keyup/blur, not on that commit.
     if (wasPointer) {
       clearLinger();
@@ -219,11 +220,29 @@ export function Slider({
         // then counts the pointer's travel from this point, so a Shift-drag never jumps under the pointer first.
         const rect = event.currentTarget.getBoundingClientRect();
         const down = rect.width > 0 ? trackMin + ((event.clientX - rect.left) / rect.width) * (trackMax - trackMin) : eased ? shownValue : value;
-        drag.current = { active: true, start: true, shift: event.shiftKey, lastRaw: roundToStep(Math.min(trackMax, Math.max(trackMin, down)), trackStep, trackMin), virtual: eased ? shownValue : value };
+        drag.current = { active: true, start: true, shift: event.shiftKey, lastRaw: roundToStep(Math.min(trackMax, Math.max(trackMin, down)), trackStep, trackMin), virtual: eased ? shownValue : value,
+          grab: rect.width > 0 && event.target instanceof Element && event.target.closest('[role="slider"]')
+            ? { pointer: event.clientX, value: shownValue, fine: fineDrag && event.shiftKey } : null,
+          sent: shownValue };
       }}
       onPointerMoveCapture={(event) => {
         drag.current.shift = event.shiftKey;
         drag.current.start = false;
+        const { active, grab } = drag.current;
+        if (!active || !grab || disabled) return;
+        // A held thumb follows the pointer's travel. Radix would map the pointer's own position to a value (and skip a
+        // move that lands on the current one), so its handler is told this move is taken; its release still commits.
+        event.preventDefault();
+        const root = event.currentTarget;
+        const dot = root.querySelector<HTMLElement>('[data-slider-dot]')?.offsetWidth ?? 0;
+        const travel = root.getBoundingClientRect().width - dot;
+        const fine = fineDrag && event.shiftKey;
+        const position = sliderGrabValue(grab, event.clientX, travel, trackMin, trackMax);
+        if (fine !== grab.fine) drag.current.grab = { pointer: event.clientX, value: position, fine };
+        const next = sliderDetent(roundToStep(position, trackStep, trackMin), origin, trackMin, trackMax);
+        if (next === drag.current.sent) return;
+        drag.current.sent = next;
+        onChange?.(fromTrack(next));
       }}
       onPointerUpCapture={endPointer}
       onPointerCancelCapture={endPointer}
@@ -317,7 +336,7 @@ export function Slider({
         className={THUMB_BOX_CLASS + ' focus-ring'}
         onDoubleClick={refused ? undefined : onThumbDoubleClick}
       >
-        <span aria-hidden="true" className={THUMB_DOT_CLASS} style={thumbDotShiftStyle(shownValue, trackMin, trackMax)} />
+        <span aria-hidden="true" className={THUMB_DOT_CLASS} data-slider-dot="" style={thumbDotShiftStyle(shownValue, trackMin, trackMax)} />
         {bubbleOpen && !refused ? (
           <span
             aria-hidden="true"
