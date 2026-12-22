@@ -30,7 +30,7 @@ import { saveTextFile } from '@/lib/export/encode';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ChevronLeft, SwatchBook, Trash2, UserCog } from 'lucide-react';
+import { ChevronLeft, SwatchBook, Trash2, UserCog, X } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
@@ -453,6 +453,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const proofAcceptedCount = useRef<HTMLParagraphElement>(null);
   const [focusedSampleId, setFocusedSampleId] = useState<string | null>(null);
   const [sampleQuery, setSampleQuery] = useState('');
+  const sampleFind = useRef<HTMLInputElement>(null);
   useEffect(() => { setSampleQuery(''); }, [view, replacing]);
   const [reviewFooterHost, setReviewFooterHost] = useState<HTMLDivElement | null>(null);
   const [requestFooterHost, setRequestFooterHost] = useState<HTMLDivElement | null>(null);
@@ -1842,10 +1843,21 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               {sampleQuery.trim() ? <span className="text-[11px] text-secondary" role="status">
                 {shownSampleOptions.length ? FIND_COPY.matches(shownSampleOptions.length, orderedSampleOptions.length) : FIND_COPY.noMatch}
               </span> : null}
-              {sampleQuery ? <button className={BUTTON} onClick={() => setSampleQuery('')} type="button">{FIND_COPY.clear}</button> : null}
-              <input aria-label={FIND_COPY.label} autoComplete="off" className="control-field focus-ring h-8 w-[280px] max-w-full rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover"
+              {/* Clear sits inside the field, so typing never moves the toolbar. */}
+              <div className="relative w-[280px] max-w-full">
+              <input aria-label={FIND_COPY.label} autoComplete="off" className="control-field focus-ring h-8 w-full rounded bg-control-fill pl-2 pr-8 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover"
                 id="project-method-sample-find" onChange={event => setSampleQuery(event.target.value)} placeholder={FIND_COPY.placeholder}
-                type="text" value={sampleQuery} />
+                {...(sampleQuery ? { [DRAFT_ACTIVE_ATTRIBUTE]: 'true' } : {})}
+                onKeyDown={event => {
+                  // The first Esc empties the field; with nothing typed it reaches the dialog.
+                  if (event.key !== 'Escape' || !sampleQuery || event.nativeEvent.isComposing) return;
+                  event.stopPropagation();
+                  setSampleQuery('');
+                }}
+                ref={sampleFind} type="text" value={sampleQuery} />
+              {sampleQuery ? <button aria-label={FIND_COPY.clear} className="focus-ring absolute right-1 top-1 grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+                onClick={() => { setSampleQuery(''); sampleFind.current?.focus(); }} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button> : null}
+              </div>
             </> : null}
             {!reproof && !importedLook && !pendingCandidate && !keptTrials.length && !newPhotoLimit ? <button className={BUTTON} onClick={pickLookFile} type="button">{COPY.openLookFile}</button> : null}
           </div>
