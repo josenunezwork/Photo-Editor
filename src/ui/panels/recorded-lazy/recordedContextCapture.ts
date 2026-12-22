@@ -9,6 +9,7 @@
 import type { PartAtlas } from '@/lib/automation/generalImage/layerProgramTypes';
 import type { RecordedStepContextsV1 } from '@/lib/automation/recorded/recordedGeneralize';
 import { buildRecordedStepContextV1, type RecordedContextDocumentV1, type RecordedStepContextV1 } from '@/lib/automation/recorded/recordedStepContext';
+import { readHistoryRecipeMintTransitionV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { Document } from '@/model/Document';
 import type { Command } from '@/state/history';
 
@@ -78,7 +79,10 @@ export function observeRecordedTransitionV1(
     for (const [index, context] of realigned) capture.contexts.set(index, context);
     const top = next[next.length - 1];
     if (!top || old.includes(top)) return;
-    before = { document: before.document, length: next.length - 1 };
+    // The store publishes a command's document before its History entry, so `before.document` is already the result. That
+    // only loses something when the command cleared the selection (a new adjustment layer takes it as its mask).
+    const minted = before.document?.selection ? null : readHistoryRecipeMintTransitionV1(top.recipeMintWitness, top)?.before;
+    before = { document: minted?.selection ? minted : before.document, length: next.length - 1 };
   } else if (after.length !== before.length + 1) return;
   const document = before.document;
   if (!document || document.id !== capture.documentId || after.document?.id !== capture.documentId) return;

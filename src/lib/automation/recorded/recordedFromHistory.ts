@@ -10,6 +10,8 @@
  * - A selection produces no step of its own; the next adjustment or effect
  *   becomes one `role-layer` step whose area comes from the selection active
  *   in its before-document ("select the product, then brighten it").
+ * - A new adjustment layer turns that selection into its mask and clears it, so when the layer is tuned later the
+ *   step still points at the add: the tuning's own before-document has no selection, only the add's does.
  * - Paint strokes and moves are kept as "can't be repeated" steps (D11).
  * - Commands with no witness at all are listed in `unrecorded`, as the mint
  *   lists them as `missing-exact-step`.
@@ -27,6 +29,7 @@ import type { Command } from '@/state/history';
 import { RECORDED_HOLD_REASON_COPY } from './recordedAutomationCopy';
 import { RECORDED_AUTOMATION_LIMITS, type RecordedStepProducerV1, type RecordedStepV1 } from './recordedAutomationTypes';
 import { generalizeKeptLayerProgramStepsV1, generalizeRecordedV1, sayRoleLayerV1, type RecordedStepContextsV1 } from './recordedGeneralize';
+import type { RecordedStepContextV1 } from './recordedStepContext';
 
 export interface RecordedFromHistoryOptionsV1 {
   /** Local lookup of a kept LayerProgram by the digest its Keep witness retained. */
@@ -100,6 +103,12 @@ function textStep(
   return { type: 'add-text-layer', text };
 }
 
+/** Tells the add from a later tuning of the same node, whose witness is alike: only the add grows the layer stack. */
+function addsLayerOverSelection(before: RecordedStepContextV1 | undefined, after: RecordedStepContextV1 | undefined): boolean {
+  return Boolean(before?.selection && after
+    && after.layers.length + after.moreLayers === before.layers.length + before.moreLayers + 1);
+}
+
 export function recordedFromHistoryV1(
   undoStack: readonly Command[],
   range: HistoryRecipeRangeV1,
@@ -111,12 +120,18 @@ export function recordedFromHistoryV1(
   const unrecorded: { historyIndex: number; label: string }[] = [];
   const seen = new Set<Command>();
   const lastSupersessionOffset = new Map<string, number>();
+  const maskedAddIndex = new Map<string, number>();
   let counter = 0;
   const nextId = (): string => 's' + (++counter).toString();
 
   commands.forEach((command, offset) => {
-    const key = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command)?.lineage.supersedesKey;
-    if (key) lastSupersessionOffset.set(key, offset);
+    const minted = readHistoryRecipeMintWitnessV1(command.recipeMintWitness, command);
+    const key = minted?.lineage.supersedesKey;
+    if (!key) return;
+    const historyIndex = range.startIndex + offset;
+    if (!lastSupersessionOffset.has(key) && minted.lineage.producer === 'operator-add-adjustment'
+      && addsLayerOverSelection(contexts.get(historyIndex), contexts.get(historyIndex + 1))) maskedAddIndex.set(key, historyIndex);
+    lastSupersessionOffset.set(key, offset);
   });
 
   commands.forEach((command, offset) => {
@@ -136,7 +151,7 @@ export function recordedFromHistoryV1(
         const id = nextId();
         const literal = roleLayerFromMinted(id, step);
         const binding = { kind: 'role', where: { role: 'full-frame' } } as const;
-        steps.push({ id, say: sayRoleLayerV1(literal, binding), from: { historyIndex, producer }, kind: 'role-layer', literal, binding, status: 'decided' });
+        steps.push({ id, say: sayRoleLayerV1(literal, binding), from: { historyIndex: (key ? maskedAddIndex.get(key) : undefined) ?? historyIndex, producer }, kind: 'role-layer', literal, binding, status: 'decided' });
         return;
       }
       const id = nextId();

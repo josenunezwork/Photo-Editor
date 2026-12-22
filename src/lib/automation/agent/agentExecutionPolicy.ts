@@ -1597,15 +1597,26 @@ function classifyInspectRectCall(_tool: AgentToolNameV1, call: AutomationToolCal
     : result('rejected', 'malformed_call', call);
 }
 
+/** "The selected layer / photo" names a whole target, unless an area word follows ("the selected photo area"). */
+const SELECTED_WHOLE_TARGET = /\bselected\s+(?:\p{L}+\s+)?(?:layer|group|text|effect|adjustment|photo|photograph|picture|image|document|canvas|file)s?\b(?!\s+(?:area|region|part|portion|section|pixel)s?\b)/gu;
+
+/** Words for a chosen area. A wrong match only asks the person; a miss could edit the whole photo. */
+const NAMES_AN_AREA = /\b(?:selected|selections?|i\s+select|lasso(?:ed)?|marquee|(?:this|that|these|those|highlighted|marked|outlined|circled)\s+(?:area|region|part|portion|section|spot|pixel)s?)\b/u;
+
 /**
- * A goal that names the selected area never authorizes a whole-document edit once no area is selected. Adding an
- * adjustment layer over a selection clears it (for agents as for people), and that clearing also ends the refusal
- * every active selection gives. Read before plan and Autopilot proof, which would otherwise stand in for the goal.
+ * A goal that names the selected area never authorizes a wider edit once no area is selected. Adding an adjustment
+ * layer over a selection clears it (for agents as for people), and that clearing also ends the refusal every active
+ * selection gives. Read before plan and Autopilot proof, which would otherwise stand in for the goal. The
+ * answer is to ask (local review), not to refuse. A masked
+ * adjustment layer is confined to its area, so tuning it stays allowed; another masked layer needs the approved plan
+ * step that put it there.
  */
-function goalNamesMissingSelection(options: AgentExecutionPolicyOptions, target: 'document' | 'layer'): boolean {
-  if (target !== 'document' || options.status.selection?.active || typeof options.goal !== 'string') return false;
-  return /\bselection\b|\bselected\s+(?!(?:\w+\s+)?(?:layer|group|text|effect|adjustment)s?\b)/u
-    .test(options.goal.normalize('NFKC').toLocaleLowerCase('en-US'));
+function goalNamesMissingSelection(options: AgentExecutionPolicyOptions, target: 'document' | 'layer', planProven: boolean): boolean {
+  if (options.status.selection?.active || typeof options.goal !== 'string') return false;
+  const layer = options.status.activeLayer;
+  if (target === 'layer' && layer?.hasMask && (layer.type === 'adjustment' || planProven)) return false;
+  const goal = options.goal.normalize('NFKC').toLocaleLowerCase('en-US').replace(/[-_\u2010\u2011]/gu, ' ');
+  return NAMES_AN_AREA.test(goal.replace(SELECTED_WHOLE_TARGET, ' '));
 }
 
 function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCall, options: AgentExecutionPolicyOptions): AgentExecutionPolicyResult {
@@ -1628,7 +1639,7 @@ function classifyManageEffectCall(tool: AgentToolNameV1, call: AutomationToolCal
   if (!planProvesEffect && visualTreatmentRequiresLocalRegionReview(options)) return result('local-region-review-required', 'local_region_review_required', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
-  if (goalNamesMissingSelection(options, effect.target)) return result('rejected', 'effect_goal_unproven', call);
+  if (goalNamesMissingSelection(options, effect.target, planProvesEffect)) return result('local-region-review-required', 'local_region_review_required', call);
   if (effect.target === 'layer' && (!options.status.activeLayer || options.status.activeLayer.locked || effect.layer !== options.activeLayerHandle)) {
     return result('capability-gap', 'effect_target_unavailable', call);
   }
@@ -1769,7 +1780,6 @@ function classifyAddAdjustmentCall(tool: AgentToolNameV1, call: AutomationToolCa
   if (autopilotProvesGoalTerm(options, call) && (options.status.selection?.active || adjustment.target === 'layer' && adjustment.layer !== options.activeLayerHandle)) return result('rejected', 'adjustment_goal_unproven', call);
   const fence = checkDocumentFence(options, call);
   if (fence) return fence;
-  if (!reviewedRegion && goalNamesMissingSelection(options, adjustment.target)) return result('rejected', 'adjustment_goal_unproven', call);
   if (!reviewedRegion && adjustment.target === 'layer' && goalRequestsVisualTreatmentReview(options.goal, adjustment.op.replace(/-/gu, ' '), ['add', 'apply', 'use'])) return result('local-region-review-required', 'local_region_review_required', call);
   const planProvesAdjustment = approvedPlanStepMatches(
     options,
@@ -1777,6 +1787,7 @@ function classifyAddAdjustmentCall(tool: AgentToolNameV1, call: AutomationToolCa
     adjustment.op,
     adjustment.target === 'layer' ? 'active-layer' : 'document',
   );
+  if (!reviewedRegion && goalNamesMissingSelection(options, adjustment.target, planProvesAdjustment)) return result('local-region-review-required', 'local_region_review_required', call);
   if (!planProvesAdjustment && !goalExplicitlyAllowsAdjustment(
     options.goal,
     adjustment,
