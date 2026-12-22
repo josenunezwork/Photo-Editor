@@ -217,7 +217,7 @@ export function SubjectPartsReview({ mode, choice, actionLabel, choose, keep, ca
       <div className="mt-3 flex flex-wrap gap-1.5">
         {(['all', 'largest'] as const).map(part => (
           <button key={part} type="button" aria-pressed={part === choice}
-            className="focus-ring min-h-7 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11"
+            className="btn btn-ghost focus-ring mo-press min-h-7 rounded px-2.5 text-[12px] font-medium text-secondary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11 transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
             onClick={() => choose(part)}>
             {part === 'all' ? COPY.allParts : COPY.largestPart}
           </button>

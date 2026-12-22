@@ -276,7 +276,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
           </div>
           <Tooltip content={straightened ? cropActionStripCopy.resetAngle : cropActionStripCopy.resetAngleIdle} side="top">
             {/* One button in both states, so resetting with the keyboard keeps focus here. */}
-            <button aria-disabled={!straightened || undefined} aria-label={cropActionStripCopy.resetAngleLabel(angleText)} className="focus-ring h-7 w-12 shrink-0 rounded px-1 text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-button-fill aria-disabled:cursor-default aria-disabled:text-secondary aria-disabled:hover:bg-transparent" onClick={resetAngle} type="button">{angleText}</button>
+            <button aria-disabled={!straightened || undefined} aria-label={cropActionStripCopy.resetAngleLabel(angleText)} className="btn btn-ghost focus-ring mo-press h-7 w-12 shrink-0 rounded px-1 text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-button-fill" onClick={resetAngle} type="button">{angleText}</button>
           </Tooltip>
         </div>
         <Tooltip content={cropActionStripCopy.autoHint} side="top">

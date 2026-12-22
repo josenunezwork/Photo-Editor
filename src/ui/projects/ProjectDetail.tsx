@@ -293,6 +293,7 @@ import { PROJECT_IMPORT_RESULT_COPY } from './projectImportResultCopy';
 import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute, type ProjectImportSettlement } from './projectImportResultModel';
 
@@ -3463,7 +3464,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <button
                   aria-label={refusedProjectControlName(`Rate ${ref.title} ${star === 1 ? '1 star' : `${star.toString()} stars`}`, working ? PROJECT_BUSY_REFUSAL : null)}
                   aria-pressed={filled}
-                  className="btn btn-ghost focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                  className="btn btn-hit btn-ghost focus-ring mo-press inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:text-warn [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                   data-project-doc-rating-star={star.toString()}
                   aria-disabled={working || undefined}
                   onClick={event => { if (!working) tileCull.rate(ref.id, star, event); }}
@@ -3481,7 +3482,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               <button
                 aria-label={refusedProjectControlName(`Flag ${ref.title}: ${flag ?? 'none'}`, working ? PROJECT_BUSY_REFUSAL : null)}
                 className={
-                  'btn btn-ghost focus-ring ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 ' +
+                  'btn btn-hit btn-ghost focus-ring mo-press ml-auto inline-flex h-5 w-5 shrink-0 items-center justify-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 ' +
                   (flag === 'pick'
                     ? 'text-accent hover:text-accent-hover'
                     : flag === 'reject'
@@ -3526,7 +3527,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <button
                   aria-label={refusedProjectControlName(`Export ${ref.title}`, working ? PROJECT_BUSY_REFUSAL : null)}
                   aria-disabled={working || undefined}
-                  className="btn btn-ghost focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+                  className="btn btn-ghost focus-ring mo-press inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                   data-project-doc-export={ref.id}
                   onClick={() => { if (!working) void handleExportDocument(ref); }}
                   type="button"
@@ -3583,7 +3584,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       Versions
                     </div>
                     {reviewSourceCount > 0 ? <button
-                      className="btn btn-quiet focus-ring mb-2 min-h-8 [@media(pointer:coarse)]:min-h-11 w-full rounded bg-control-fill px-2 text-left text-[12px] text-primary hover:bg-control-fill-hover"
+                      className="btn btn-quiet focus-ring mo-press mb-2 min-h-8 [@media(pointer:coarse)]:min-h-11 w-full rounded bg-control-fill px-2 text-left text-[12px] text-primary hover:bg-control-fill-hover"
                       data-doc-versions-review={ref.id} aria-disabled={working || versionInspectionBlocked || restoreTarget !== null || undefined}
                       onClick={() => {
                         if (working || versionInspectionBlocked || restoreTarget !== null || !selection.isCurrentView()) return;
@@ -3638,7 +3639,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                     working ? PROJECT_BUSY_REFUSAL : null,
                                   )}
                                   aria-pressed={Boolean(version.pinned)}
-                                  className={`btn btn-ghost focus-ring inline-flex h-6 w-6 items-center justify-center rounded transition-colors duration-150 ease-pro ${
+                                  className={`btn btn-ghost focus-ring mo-press inline-flex h-6 w-6 items-center justify-center rounded transition-colors duration-150 ease-pro ${
                                     version.pinned
                                       ? 'bg-accent-surface text-primary hover:bg-accent-surface-strong'
                                       : 'text-secondary hover:bg-control-fill-hover hover:text-primary'
@@ -3660,7 +3661,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                                 <button
                                   aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.openVersionCopy(description), working ? PROJECT_BUSY_REFUSAL : null)}
                                   aria-disabled={working || undefined}
-                                  className="btn btn-ghost focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+                                  className="btn btn-ghost focus-ring mo-press inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                                   data-doc-version-open={version.id}
                                   onClick={() => { if (!working) void handleOpenVersionCopy(ref, version, description); }}
                                   type="button"
@@ -3671,7 +3672,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                               <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Restore this version'} side="top">
                                 <button
                                   aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.restoreVersion(description), working ? PROJECT_BUSY_REFUSAL : null)}
-                                  className="btn btn-ghost focus-ring inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+                                  className="btn btn-ghost focus-ring mo-press inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
                                   data-doc-version-restore={version.id}
                                   aria-disabled={working || undefined}
                                   onClick={() => { if (!working) beginRestoreVersion(ref, version, description); }}
@@ -3695,7 +3696,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <Tooltip content={working ? PROJECT_BUSY_REFUSAL : 'Remove from project'} side="top">
               <button
                 aria-label={refusedProjectControlName(`Remove ${ref.title} from project`, working ? PROJECT_BUSY_REFUSAL : null)}
-                className="btn btn-ghost focus-ring ml-auto inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
+                className="btn btn-ghost focus-ring mo-press ml-auto inline-flex h-6 w-6 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
                 data-project-doc-remove={ref.id}
                 aria-disabled={working || undefined}
                 onClick={() => { if (!working) beginRemoveOne(ref); }}
@@ -4803,7 +4804,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 }}
                 type="button"
               >
-                {rejectRemovalProgress.stopping ? 'Stopping…' : 'Stop'}
+                <SteadyLabel busy={rejectRemovalProgress.stopping} rest="Stop" working="Stopping…" />
               </button>
             ) : (
               <button
@@ -4824,7 +4825,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               onClick={() => void confirmRemoveRejects()}
               type="button"
             >
-              {rejectRemovalProgress !== null ? 'Removing…' : PROJECT_PHOTO_QUERY_COPY.removeRejects}
+              <SteadyLabel busy={rejectRemovalProgress !== null} rest={PROJECT_PHOTO_QUERY_COPY.removeRejects} working="Removing…" />
             </button>
           </div>
         }

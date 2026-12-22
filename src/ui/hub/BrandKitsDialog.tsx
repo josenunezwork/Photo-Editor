@@ -21,6 +21,7 @@ import {
 import { saveTextFile } from '@/lib/export/encode';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ColorSwatch, ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
@@ -452,7 +453,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const footer = form ? <>
     {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
     <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
-    <button aria-describedby={noLooksToPick ? noLooksId : undefined} aria-disabled={busy || noLooksToPick || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
+    <button aria-describedby={noLooksToPick ? noLooksId : undefined} aria-disabled={busy || noLooksToPick || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit"><SteadyLabel busy={busy} rest={COPY.save} working={COPY.saving} /></button>
   </> : <>
     {/* In the footer, so an outcome never pushes the rows down under the pointer. */}
     {message ? <p className="mr-auto min-w-0 truncate text-[12px] text-secondary" role="status" title={message}>{message}</p> : null}

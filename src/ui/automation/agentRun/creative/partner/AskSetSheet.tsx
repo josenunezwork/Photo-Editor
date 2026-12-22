@@ -21,6 +21,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { commandPublishedForDocument, hasPendingRasterCommit, liveRasterGestureSettled, useEditorStore } from '@/state/editorStore';
 import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { FIELD_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
 import { ASK_SET_COPY as COPY } from './askSetCopy';
 import { applyAskSet, reconcileAskSetSelection, type AskSetMode, type AskSetOutcome, type AskSetTarget, type KeptAskLook } from './askSetLook';
@@ -276,7 +277,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
       {/* One footer slot without keys: Keep N, Stop and Done reuse one button element, so focus stays put as it swaps.
           The rest of the press that swapped it (the second click of a double click, a held Enter) must not act on the new label. */}
       {running ? <button className={ASK_CONTROL_CLASS} aria-disabled={stopping ? true : undefined}
-          onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) stop(); }}>{stopping ? COPY.stopping : COPY.stop}</button>
+          onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) stop(); }}><SteadyLabel busy={stopping !== null} rest={COPY.stop} working={COPY.stopping} /></button>
         : outcomes ? <button className={ASK_CONTROL_CLASS} onKeyDown={ignoreHeldEnter} onClick={event => { if (event.detail !== 2) onClose(); }}>{COPY.close}</button>
         : <button className={ASK_PRIMARY_CLASS} disabled={!ready || !previewCount} aria-disabled={adding || undefined}
           onKeyDown={ignoreHeldEnter} onClick={() => { if (!adding) previewTabs.trackRun(apply()); }}>{COPY.keepCount(previewCount)}</button>}

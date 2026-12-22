@@ -378,7 +378,7 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
           <Tooltip content={colorPickerCopy.eyedropper} side="top">
             <button
               aria-label={colorPickerCopy.eyedropper}
-              className="btn btn-ghost focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-secondary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-[var(--motion-fast)] hover:text-primary"
+              className="btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-secondary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-[var(--motion-fast)] hover:text-primary"
               data-color-picker-eyedropper=""
               aria-disabled={eyedropping ? 'true' : undefined}
               onClick={() => void runEyedropper()}

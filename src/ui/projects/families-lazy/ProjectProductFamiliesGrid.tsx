@@ -972,7 +972,7 @@ export function ProjectProductFamiliesGrid({
                 <button
                   aria-disabled={(saving && !working) || undefined}
                   aria-label={PROJECT_GRID_COPY.details(photo.title)}
-                  className="btn btn-ghost focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
+                  className="btn btn-hit btn-ghost focus-ring mo-press inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
                   data-product-family-menu={photo.id}
                   disabled={working}
                   tabIndex={accessoryTabIndex}

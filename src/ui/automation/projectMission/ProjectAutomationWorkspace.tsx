@@ -29,6 +29,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { automationExecutionGate } from '@/lib/automation/recipe/executionGate';
 import { AUTOMATION_EXECUTION_UNAVAILABLE_MESSAGE } from '@/lib/automation/recipe/status';
 import { AutomationCurrentRun } from '@/ui/automation/jobs/AutomationCurrentRun';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import {
   projectAutomationDefaultVariables,
   projectAutomationInvocationId,
@@ -61,7 +62,7 @@ export interface ProjectAutomationWorkspaceProps {
   ) => Promise<ProjectAutomationJobReceipt>;
 }
 
-const QUIET_ACTION_CLASS = 'focus-ring inline-flex h-8 items-center rounded px-2 text-[12px] text-secondary transition-colors hover:bg-control-fill-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-45';
+const QUIET_ACTION_CLASS = 'btn btn-ghost focus-ring mo-press inline-flex h-8 items-center rounded px-2 text-[12px] text-secondary font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
 interface ProjectAutomationQueuedReceiptPresentation {
   readonly body: string;
@@ -678,7 +679,7 @@ export function ProjectAutomationWorkspace({
                   ) : (
                     <Play aria-hidden="true" className="h-4 w-4" />
                   )}
-                  {running ? PROJECT_AUTOMATION_LOCAL_COPY.queueing : PROJECT_AUTOMATION_APPLY_COPY.action(chosen.size)}
+                  <SteadyLabel busy={running} rest={PROJECT_AUTOMATION_APPLY_COPY.action(chosen.size)} working={PROJECT_AUTOMATION_LOCAL_COPY.queueing} />
                 </button>
               ) : (
                 <>

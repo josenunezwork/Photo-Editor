@@ -152,7 +152,6 @@ const EXCEPTIONS: readonly Exception[] = [
     files: {
       'automation/agentRun/creative/partner/AskDraftBarGlyphs.tsx': ['bg-white'],
       'automation/agentRun/creative/partner/AskStrength.tsx': ['#fff'],
-      'dialogs/SizeOnlyDialog.tsx': ['rgba(255,255,255,0.22)'],
       'dialogs/saved-selection-management-lazy/SavedSelectionManagementReview.tsx': ['rgba(255,255,255,0.18)'],
       'projects/duplicates-lazy/ProjectDuplicatesDialog.tsx': ['text-white'],
     },

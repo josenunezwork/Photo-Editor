@@ -417,8 +417,8 @@ function VectorStyleToggle({
         aria-label={vectorStyleToggleLabel(label, checked, disabled ? disabledReason : null)}
         aria-pressed={checked}
         className={clsx(
-          'focus-ring flex h-7 items-center justify-between rounded px-2 text-[12px] transition-colors duration-150 ease-pro',
-          checked ? 'bg-accent-surface font-medium text-primary' : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
+          'btn btn-ghost focus-ring mo-press flex h-7 items-center justify-between rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro',
+          checked ? 'bg-accent-surface-strong text-primary' : 'bg-button-fill text-secondary hover:bg-button-fill-hover hover:text-primary',
           disabled && 'cursor-default text-muted hover:bg-control-fill hover:text-muted',
         )}
         aria-disabled={disabled || undefined}

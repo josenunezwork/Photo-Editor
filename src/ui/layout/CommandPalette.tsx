@@ -60,6 +60,7 @@ import { Tooltip } from '@/ui/primitives';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import type { CommandPaletteSearchSnapshot } from '@/lib/command/commandPaletteSearchSnapshot';
+import { BUTTON_CHIP, BUTTON_ICON, BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { initialCommandPaletteNavigation, inspectedCommandPaletteNavigation, reconcileCommandPaletteNavigation } from './commandPaletteNavigation';
 
 interface CommandPaletteProps {
@@ -162,12 +163,7 @@ function CommandChip({ ariaLabel, command, onRun, ...buttonProps }: CommandChipP
         {...buttonProps}
         aria-disabled={!command.enabled}
         aria-label={ariaLabel}
-        className={clsx(
-          'focus-ring inline-flex h-6 max-w-full items-center gap-1.5 rounded-full px-2.5 text-[12px] transition-colors duration-150 ease-pro',
-          command.enabled
-            ? 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary'
-            : 'cursor-default bg-[var(--button-disabled-fill)] text-[var(--button-disabled-text)]',
-        )}
+        className={`${BUTTON_CHIP} max-w-full gap-1.5`}
         onClick={() => onRun(command)}
         type="button"
       >
@@ -703,7 +699,7 @@ export function CommandPalette({
                 aria-hidden={hasQuery ? undefined : true}
                 aria-label={hasQuery ? clearMeta.ariaLabel : undefined}
                 className={clsx(
-                  'focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
+                  BUTTON_ICON,
                   !hasQuery && 'invisible pointer-events-none',
                 )}
                 onClick={() => {
@@ -781,7 +777,7 @@ export function CommandPalette({
               <Tooltip content={COMMAND_PALETTE_CONTINUITY_COPY.forget} side="bottom">
                 <button
                   aria-label={COMMAND_PALETTE_CONTINUITY_COPY.forgetLabel}
-                  className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                  className={BUTTON_ICON_SMALL}
                   onClick={() => {
                     inputRef.current?.focus();
                     setPreviousSearch(null);
@@ -911,7 +907,7 @@ export function CommandPalette({
               {suggestedQueries.map((item) => (
                 <button
                   aria-label={item.ariaLabel}
-                  className="focus-ring inline-flex h-6 items-center gap-1.5 rounded-full bg-control-fill px-2.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+                  className={`${BUTTON_CHIP} gap-1.5`}
                   data-command-palette-suggested-query={item.query}
                   key={item.query}
                   onClick={() => {
@@ -941,10 +937,10 @@ export function CommandPalette({
                     aria-pressed={item.active}
                     className={clsx(
                       // Without a sideways scroll, six long chips (All, four groups, the active one) shrink to fit 616 px.
-                      'focus-ring inline-flex h-6 min-w-0 max-w-[150px] items-center gap-1 truncate rounded-full px-2.5 text-[12px] leading-none transition-colors duration-150 ease-pro',
+                      'btn btn-ghost focus-ring mo-press inline-flex h-6 min-w-0 max-w-[150px] items-center gap-1 truncate rounded-full px-2.5 text-[12px] leading-none font-medium transition-colors duration-150 ease-pro',
                       item.active
-                        ? 'bg-accent-surface text-primary'
-                        : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
+                        ? 'bg-accent-surface-strong text-primary'
+                        : 'bg-button-fill text-secondary hover:bg-button-fill-hover hover:text-primary',
                     )}
                     data-command-palette-filter-chip={item.group ?? 'all'}
                     key={item.group ?? 'all'}
@@ -1167,7 +1163,7 @@ export function CommandPalette({
                       aria-label={(favorite ? 'Unpin ' : 'Pin ') + commandPaletteDisplayTitle(match.command)}
                       aria-pressed={favorite}
                       className={clsx(
-                        'focus-ring grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary hover:opacity-100 focus-visible:opacity-100',
+                        'btn btn-ghost focus-ring mo-press grid h-9 w-8 place-items-center rounded transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary hover:opacity-100 focus-visible:opacity-100',
                         // One visible star per unpinned row at most: the active row's (the footer Pin acts on it too). A Tabbed-to star shows itself.
                         favorite ? 'text-accent-hover' : index === activeIndex ? 'text-muted opacity-70' : 'text-muted opacity-0',
                       )}
@@ -1253,7 +1249,7 @@ export function CommandPalette({
                 aria-label={(activeMatchFavorite ? 'Unpin ' : 'Pin ') + commandPaletteDisplayTitle(activeMatch.command)}
                 aria-pressed={activeMatchFavorite}
                 className={clsx(
-                  'focus-ring inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary',
+                  'btn btn-ghost focus-ring mo-press inline-flex h-6 shrink-0 items-center gap-1 rounded px-1.5 text-[11px] font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary',
                   activeMatchFavorite ? 'text-accent-hover' : 'text-muted',
                 )}
                 data-command-palette-active-favorite-toggle={activeMatch.command.id}

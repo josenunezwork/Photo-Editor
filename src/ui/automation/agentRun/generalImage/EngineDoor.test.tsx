@@ -153,7 +153,7 @@ describe('engine door on state: one quiet set of controls', () => {
     bus.current = connected();
     render(<EngineDoorBody onDone={vi.fn()} />, { wrapper: TooltipProvider });
     const done = document.querySelector('[data-engine-door-action="done"]')!;
-    expect(done.className).toBe(`${ASK_CONTROL_CLASS} w-fit`);
+    expect(done.className).toBe(`${ASK_CONTROL_CLASS} relative w-fit`);
   });
 
   it('opens the spending limits from a quiet link, not a boxed panel', () => {

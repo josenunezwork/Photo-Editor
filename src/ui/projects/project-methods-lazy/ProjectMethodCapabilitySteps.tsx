@@ -15,6 +15,7 @@ import {
 } from '@/lib/automation/generalImage/methodRecipeTypes';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ASK_RING_RADIUS, ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { SwitchFace } from '@/ui/primitives/Switch';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
@@ -242,7 +243,7 @@ export function ProjectMethodCapabilitySteps({
                             onClick={() => onRemoveCapability(binding.capabilityId)}
                             type="button"
                           >
-                            {isRemoving ? COPY.updatingStep : COPY.removeStep}
+                            <SteadyLabel busy={isRemoving} rest={COPY.removeStep} working={COPY.updatingStep} />
                           </button>
                         ) : null}
                       </div>
@@ -293,7 +294,7 @@ export function ProjectMethodCapabilitySteps({
                       onClick={() => onRemoveMarginMark(mark.sha256)}
                       type="button"
                     >
-                      {isRemoving ? COPY.removingApprovedMarginMark : COPY.removeApprovedMarginMark}
+                      <SteadyLabel busy={isRemoving} rest={COPY.removeApprovedMarginMark} working={COPY.removingApprovedMarginMark} />
                     </button>
                   ) : null}
                 </li>

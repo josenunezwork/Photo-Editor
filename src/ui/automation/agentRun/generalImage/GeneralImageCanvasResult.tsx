@@ -40,6 +40,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ENERGY_REST } from '@/ui/primitives/energy';
 import { EnergyEdge, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
 import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askSpark';
+import { BUTTON_ICON_MINI } from '@/ui/primitives/buttonStyles';
 import { MOTION_EASE, MOTION_MS, playLoop, usePresence } from '@/ui/primitives/motion';
 
 const draftPresenters = new Set<object>();
@@ -974,7 +975,7 @@ function GeneralImageCanvasLoupe({
         <button
           type="button"
           aria-label={COPY.loupeClose}
-          className="focus-ring inline-flex h-5 w-5 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+          className={BUTTON_ICON_MINI}
           onClick={() => { setOpen(false); toggleRef.current?.focus(); }}
         >
           <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width={12} height={12} fill="none" stroke="currentColor" strokeWidth={1.25 * 16 / 12} strokeLinecap="round"><path d={ASK_BARE_CROSS_PATH} /></svg>

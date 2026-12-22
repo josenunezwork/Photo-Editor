@@ -11,6 +11,7 @@ import type {
 } from 'react';
 
 import { AGENT_DIFF_COMPARISON_DETAIL_COPY } from '@/ui/automation/agentRun/workspace/copy';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import {
   agentProposalParameterLabel,
   agentProposalScalarValue,
@@ -208,16 +209,13 @@ export function AgentDiffViewer({
         {AGENT_DIFF_COMPARISON_DETAIL_COPY}
       </p>
       {/*
-        One segmented control instead of four loose buttons. The hairlines are
-        the container's own background showing through a 1 px gap rather than
-        per-button borders, so the seams stay correct when the row wraps in a
-        narrow column — which is also why this may wrap at all: a four-mode
-        control that scrolls sideways, or truncates "Side-by-side", is worse
-        than a two-row control.
+        One segmented control instead of four loose buttons. It may wrap in a
+        narrow column: a four-mode control that scrolls sideways, or truncates
+        "Side-by-side", is worse than a two-row control.
       */}
       <div
         aria-label="Comparison mode"
-        className="mt-3 inline-flex flex-wrap gap-px overflow-hidden rounded border border-border bg-border"
+        className={`${SEGMENT_TRACK} mt-3 flex-wrap`}
         role="group"
       >
         {MODE_OPTIONS.map((option) => {
@@ -225,7 +223,7 @@ export function AgentDiffViewer({
           return (
             <button
               aria-pressed={mode === option.value}
-              className="focus-ring min-h-7 bg-panel px-3 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:bg-active aria-pressed:font-medium aria-pressed:text-primary disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-panel [@media(pointer:coarse)]:min-h-11"
+              className={BUTTON_SEGMENT}
               disabled={unavailable}
               key={option.value}
               onClick={() => setMode(option.value)}

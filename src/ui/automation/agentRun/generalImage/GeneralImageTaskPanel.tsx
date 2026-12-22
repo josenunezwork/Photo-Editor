@@ -120,6 +120,8 @@ import { GeneralImagePaidHoldDisclosure, pendingPaidActionSummary, type GeneralI
 import { generalImageAllowanceInsufficientReason, generalImageAssignmentCostDisclosure, generalImageCostDisclosure, generalImageMeasurementCopy, generalImageMoney, generalImageProgramFindingCopy, generalImageQuestionTimeLeft, generalImageServiceHoldCopy, generalImageStopNotice, generalImageTerminalHeldCopy, generalImageTerminalSpentCopy, GENERAL_IMAGE_STATUS_COPY, GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/feasibilityCopy';
 import { FIELD_CLASS, FIELD_FIGURE_CLASS, TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { GeneralImageThreadContext, type GeneralImageLiveTurn } from './generalImageThreadSeat';
 import { createGeneralImageThreadLiveLineSource, GeneralImageThreadLiveLine } from './GeneralImageThreadLiveLine';
 import { generalImageRequestSentence } from './generalImageLiveLine';
@@ -2755,7 +2757,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                       role="group"
                       aria-label={RESULT_COPY.draftVersionGroup}
                       data-general-image-draft-toggle="true"
-                      className="inline-flex items-center gap-0.5 rounded-full bg-control-fill p-0.5"
+                      className={SEGMENT_TRACK}
                     >
                       <button
                         type="button"
@@ -2763,7 +2765,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         aria-pressed={draftComparison.active === 'local'}
                         disabled={!!view.transitionPending}
                         aria-disabled={loadingAsset || pairing || starting || undefined}
-                        className={`${BUSY_CLASS} focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${draftComparison.active === 'local' ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
+                        className={BUTTON_SEGMENT}
                         onClick={() => { if (!loadingAsset && !pairing && !starting) draftComparison.onSelect('local'); }}
                       >
                         {draftComparison.localLabel}
@@ -2774,7 +2776,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                         aria-pressed={draftComparison.active === 'enhanced'}
                         disabled={!!view.transitionPending}
                         aria-disabled={loadingAsset || pairing || starting || undefined}
-                        className={`${BUSY_CLASS} focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-full px-2.5 text-[12px] leading-4 transition-colors duration-150 ease-pro ${draftComparison.active === 'enhanced' ? 'bg-accent-surface font-medium text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`}
+                        className={BUTTON_SEGMENT}
                         onClick={() => { if (!loadingAsset && !pairing && !starting) draftComparison.onSelect('enhanced'); }}
                       >
                         {draftComparison.enhancedLabel}
@@ -2952,7 +2954,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           ) : null}
         </div>
       </div>
-      {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={!hasRevisionReplacement} aria-disabled={addingReplacement || undefined} onClick={() => void addReplacement()}>{addingReplacement ? REVISION_COPY.adding : REVISION_COPY.add}</button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
+      {revisionHandoff && view?.steps.length ? <section className="grid gap-2 rounded bg-panel-raised p-3"><p className="text-[12px] text-secondary">{REVISION_COPY.reviewMeaning}</p><button type="button" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={!hasRevisionReplacement} aria-disabled={addingReplacement || undefined} onClick={() => void addReplacement()}><SteadyLabel busy={addingReplacement} rest={REVISION_COPY.add} working={REVISION_COPY.adding} /></button>{replacementNotice ? <p role="status" className="text-[12px] text-secondary">{replacementNotice}</p> : null}</section> : null}
       {/* On the photo the versions strip above the bar holds these drafts; the panel strip is for when it is not. */}
       {view?.humanCandidates && selected && !resultOnPhoto ? <div className="lg:hidden"><GeneralImageCandidateFilmstrip candidates={view.candidates} selectedId={selected.id} busy={loadingAsset || pairing || view.transitionPending} onSelect={id => state.controller?.selectCandidate(id)} /></div> : null}
       {quickVersionShown ? <GeneralImageCanvasQuickVersion url={quickVersion.url} documentId={quickVersion.documentId} revision={quickVersion.revision} label={IMAGE_ENGINE_QUICK_PREVIEW_LABEL} /> : null}

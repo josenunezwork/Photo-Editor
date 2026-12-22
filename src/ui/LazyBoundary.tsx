@@ -2,6 +2,7 @@ import { Component, type ErrorInfo, type ReactNode } from 'react';
 
 import { isModulePreloadError, recordDiagnostic } from '@/lib/platform/errorLog';
 import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 
 /*
@@ -177,7 +178,7 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
               onClick={this.handleReload}
               type="button"
             >
-              {reloading ? 'Saving…' : 'Reload'}
+              <SteadyLabel busy={reloading} rest="Reload" working="Saving…" />
             </button>
           </div>
         </div>

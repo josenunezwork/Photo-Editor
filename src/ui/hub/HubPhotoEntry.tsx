@@ -198,7 +198,7 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
       </section>
 
       <div className="mx-auto max-w-[480px]" data-start-more-seat="true"><button aria-controls={HUB_ENTRY_MORE_ID} aria-expanded={more}
-        className="focus-ring mt-5 inline-flex min-h-7 items-center gap-1.5 rounded px-1 py-1.5 text-[12px] text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
+        className="btn btn-ghost focus-ring mo-press mt-5 inline-flex min-h-7 items-center gap-1.5 rounded px-1 py-1.5 text-[12px] text-secondary [@media(pointer:coarse)]:min-h-11 font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
         data-start-more="true" onClick={toggleMore} type="button">
         <span>{FIRST_RUN_COPY.more}</span>
         <ChevronDown aria-hidden="true" className={`h-4 w-4 transition-transform duration-150 ease-pro motion-reduce:transition-none ${more ? 'rotate-180' : ''}`} />

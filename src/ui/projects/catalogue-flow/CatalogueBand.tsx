@@ -25,6 +25,7 @@ import { Tooltip } from '@/ui/primitives';
 import { BEFORE_COPY, BEFORE_HOLD_MS } from '@/ui/primitives/beforeCompare';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { useThrottledLiveAnnouncement, type ThrottledLiveAnnouncementOptions } from '@/ui/hooks/useThrottledLiveAnnouncement';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
@@ -672,7 +673,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       disabled={primary.disabled || primary.pausing === true}
       onClick={event => handlers.onPauseRun?.(primary.jobId, event.currentTarget)}
     >
-      {primary.pausing ? COPY.pausingRun : COPY.pauseRun}
+      <SteadyLabel busy={primary.pausing} rest={COPY.pauseRun} working={COPY.pausingRun} />
     </button>
   ) : null;
   // After a changed spot check Keep is still one press away, beside Look Through the Rest and quieter than it.

@@ -61,6 +61,8 @@ import {
 } from './projectsSectionCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { inferGridColumnsFromContainer, nextGridIndex } from '@/lib/shell/gridRoving';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import type { ProjectShowPhotosRequest } from '@/ui/projects/useProjectNewPhotos';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
@@ -1442,7 +1444,7 @@ export function ProjectsSection() {
             type="button"
           >
             <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
+            <SteadyLabel busy={creation.pending} rest={PROJECTS_SECTION_COPY.newProject} working={PROJECT_CREATE_COPY.creating} />
           </button>
           {importFolderButton}
           <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" data-project-header-divider="true" />
@@ -1454,7 +1456,7 @@ export function ProjectsSection() {
             <Tooltip content={LIBRARY_STORAGE_COPY.keepTooltip} side="bottom">
               <button
                 aria-label={LIBRARY_STORAGE_COPY.keepLabel}
-                className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                className={BUTTON_ICON}
                 data-project-keep-on-device="true"
                 onClick={keepOnDevice}
                 type="button"
@@ -1641,10 +1643,10 @@ export function ProjectsSection() {
                       <button
                         aria-pressed={active}
                         className={
-                          'focus-ring inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 ' +
+                          'btn btn-ghost focus-ring mo-press inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium [@media(pointer:coarse)]:h-10 transition-colors duration-150 ease-pro ' +
                           (active
-                            ? 'bg-accent-surface text-primary'
-                            : 'bg-transparent text-secondary hover:bg-hover hover:text-primary')
+                            ? 'bg-accent-surface-strong text-primary'
+                            : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary')
                         }
                         data-project-status-chip={kind}
                         key={kind}

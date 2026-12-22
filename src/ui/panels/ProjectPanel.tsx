@@ -63,6 +63,7 @@ import { ProjectSnapshotFallbackDialog } from '@/ui/projects/ProjectSnapshotFall
 import { ProjectVersionEvictionDialog } from '@/ui/projects/ProjectVersionEvictionDialog';
 import { editableSnapshotDecision } from '@/ui/projects/projectSnapshotModel';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { useProjectVersionSaveWorkflow } from '@/ui/projects/useProjectVersionSaveWorkflow';
 import { ProjectVersionSaveNotice } from '@/ui/projects/ProjectVersionSaveNotice';
 import { claimProjectVersionWorkLease, getProjectVersionWorkLease, releaseProjectVersionWorkLease, subscribeProjectVersionWorkLease } from '@/ui/projects/projectVersionWorkLease';
@@ -513,7 +514,7 @@ export function ProjectPanel() {
             type="button"
           >
             <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECT_CREATE_COPY.title}
+            <SteadyLabel busy={creation.pending} rest={PROJECT_CREATE_COPY.title} working={PROJECT_CREATE_COPY.creating} />
           </button>
         </Tooltip>
       </div>

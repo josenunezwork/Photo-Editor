@@ -7,6 +7,7 @@ import { channelRows, channelTargetSummary, type ChannelRow } from '@/lib/shell/
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives';
+import { BUTTON_ICON_MINI } from '@/ui/primitives/buttonStyles';
 
 import { CHANNEL_RESTRICTION_INFO } from './channelRestrictionCopy';
 import { DockPanelEmpty } from './DockPanelEmpty';
@@ -97,7 +98,7 @@ function ChannelsPanelBody() {
         >
           <button
             aria-label="Which tools follow these channels"
-            className="focus-ring grid h-5 w-5 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover"
+            className={BUTTON_ICON_MINI}
             type="button"
           >
             <Info aria-hidden="true" className="h-3.5 w-3.5" />
@@ -142,7 +143,7 @@ function ChannelRowItem({
           aria-label={row.visibilityLabel}
           aria-pressed={row.visible}
           className={clsx(
-            'focus-ring grid h-8 w-8 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro motion-reduce:transition-none hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',
+            'btn btn-ghost focus-ring mo-press grid h-8 w-8 shrink-0 place-items-center rounded [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary',
             row.visible ? 'text-secondary' : 'text-muted',
           )}
           data-channel-eye={row.id}

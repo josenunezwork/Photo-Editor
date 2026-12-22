@@ -805,10 +805,9 @@ describe('DocumentTabStrip', () => {
       expect(newTab.getAttribute('aria-disabled')).toBeNull();
       expect(await tooltipText(newTab)).toContain(DOCUMENT_TAB_STRIP_COPY.newTab);
       // Both end icons share one quiet tone.
-      expect(newTab.className).toContain('text-muted');
+      expect(newTab.classList).toContain('text-secondary');
       expect(newTab.className).toContain('hover:text-primary');
-      expect(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }).className).toContain('text-muted');
-      expect(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }).className).not.toContain('text-secondary');
+      expect(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }).classList).toContain('text-secondary');
     });
 
     it('uses the File menu wording on the Close tooltip, with plain words for unsaved changes', async () => {

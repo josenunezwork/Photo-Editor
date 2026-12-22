@@ -9,6 +9,7 @@ import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Select } from '@/ui/primitives/Select';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ProjectMethodComparison, prepareMethodComparison } from '@/ui/projects/project-methods-lazy/ProjectMethodComparison';
 import { learnProjectBrandMarks } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
 import { browserProjectMethodSubjectEvidence } from '@/ui/projects/project-methods-lazy/projectMethodBrowserSubject';
@@ -170,7 +171,7 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
       <button type="button" className={ASK_CONTROL_CLASS} aria-disabled={saving || undefined} onClick={close}>{COPY.cancel}</button>
       <button ref={saveButtonRef} type="button" className={ASK_PRIMARY_CLASS} aria-disabled={saveOff}
         aria-describedby={nameBlank && !saving ? nameRequiredId : undefined} onClick={() => void save()}>
-        {saving ? COPY.saving : COPY.acceptAndSave}
+        <SteadyLabel busy={saving} rest={COPY.acceptAndSave} working={COPY.saving} />
       </button>
     </>}>
     <div className="grid gap-3">

@@ -5,6 +5,7 @@ import { checkpointThenReload, isStaleChunkError, retryableLazy } from '@/lib/pl
 import { flushRecoveryCheckpoint, type RecoveryCheckpointResult } from '@/lib/platform/recoveryCheckpointPort';
 import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { DialogWait, type DialogWaitShape } from '@/ui/primitives/Waiting';
 import { LAZY_SURFACE_COPY as COPY } from './lazySurfaceCopy';
 
@@ -216,7 +217,7 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
               setResult(next);
               return next.ok || unprotected;
             }, reload).then(() => setSaving(false));
-          }}>{saving ? COPY.saving : unprotected ? COPY.unsafeReload : broken ? COPY.reload : COPY.reloadToUpdate}</button>
+          }}><SteadyLabel busy={saving} rest={unprotected ? COPY.unsafeReload : broken ? COPY.reload : COPY.reloadToUpdate} working={COPY.saving} /></button>
           {secondary ? <button type="button" className={BUTTON_GHOST_LARGE} aria-disabled={saving && secondary.run === onRetry || undefined}
             onClick={() => { if (!(saving && secondary.run === onRetry)) secondary.run(); }}>{secondary.label}</button> : null}
         </div>

@@ -13,6 +13,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { selectionAdjustSummary, type SelectionAdjustKind } from '@/lib/selection/selectionAdjust';
 import { SELECTION_REFINEMENT_COPY as COPY, refinementSelectionText } from '@/ui/canvas/selectionRefinementCopy';
 import { SelectionRefinementNumberInput } from '@/ui/canvas/SelectionRefinementNumberInput';
+import { BUTTON_SEGMENT } from '@/ui/primitives/buttonStyles';
 
 const selectionAdjustIcons = { feather: Feather, grow: Maximize2, shrink: Minimize2, border: BoxSelect } as const;
 
@@ -23,8 +24,6 @@ const selectionAdjustLabels: Record<SelectionAdjustKind, string> = {
   border: 'Border Selection',
 };
 
-const COMPACT_SEGMENT_BUTTON =
-  'focus-ring inline-flex min-h-7 items-center justify-center rounded-[6px] border border-transparent px-1.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary aria-pressed:bg-elevated aria-pressed:font-semibold aria-pressed:text-primary aria-pressed:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)] [@media(pointer:coarse)]:min-h-11';
 const PRIMARY_ARIA_DISABLED =
   'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 const QUIET_ARIA_DISABLED =
@@ -110,13 +109,13 @@ export function SelectionAdjustDialog({
         <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-3 pt-1">
           <div className="space-y-1.5">
             <div className={DIALOG_SECTION_LABEL_CLASS}>{COPY.operation}</div>
-            <div className="grid grid-cols-4 gap-0.5 rounded-floating bg-control-fill p-0.5" role="group" aria-label={COPY.operation}>
+            <div className="grid grid-cols-4 gap-0.5 rounded bg-control-fill p-0.5" role="group" aria-label={COPY.operation}>
               {(Object.keys(selectionAdjustLabels) as SelectionAdjustKind[]).map((operation) => (
                 <button
                   key={operation}
                   type="button"
                   aria-pressed={operation === kind}
-                  className={COMPACT_SEGMENT_BUTTON}
+                  className={BUTTON_SEGMENT}
                   onClick={() => refinement.onKindChange(operation)}
                 >{COPY.operations[operation]}</button>
               ))}

@@ -60,7 +60,7 @@ export function JobHistoryReview({ owner, liveUpdatedAt, onRestoreFocus }: JobHi
     </div>
     <nav aria-label={copy.title} className="flex flex-wrap gap-2">
       {(['attempts', 'phases', 'events'] as const).map((value) => <button
-        aria-pressed={section === value} className={`${CONTROL_CLASS} ${section === value ? 'border-accent bg-accent-surface' : ''}`}
+        aria-pressed={section === value} className={`${CONTROL_CLASS} aria-pressed:bg-accent-surface-strong`}
         key={value} onClick={() => setPosition({ section: value, page: 0 })} type="button"
       >{copy[value]}</button>)}
     </nav>

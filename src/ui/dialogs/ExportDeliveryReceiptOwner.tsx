@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, type ComponentType } from 'react';
 import { ChevronRight, CircleHelp, Download } from 'lucide-react';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { TooltipIconButton } from '@/ui/primitives';
+import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogIconTile, DialogStatRow, type DialogTone } from '@/ui/primitives/dialogParts';
 import type { ExportDeliveryReceipt, ExportDeliveryReceiptCounts } from './exportDeliveryReceiptModel';
@@ -62,9 +63,7 @@ function receiptStats(counts: ExportDeliveryReceiptCounts): readonly { label: st
 }
 
 const DISCLOSURE_BUTTON_CLASS =
-  'focus-ring inline-flex min-h-11 md:min-h-8 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2 text-[12px] font-medium text-secondary '
-  + 'transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98] '
-  + 'aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--button-disabled-text)] aria-disabled:active:scale-100';
+  BUTTON_GHOST.replace('px-3', 'px-2');
 
 /** Details load on a gesture; visit, replacement and closing retire every pending request. */
 export function ExportDeliveryReceiptOwner({ receipt, open, visit, busy, onClear }: ReceiptContext & {

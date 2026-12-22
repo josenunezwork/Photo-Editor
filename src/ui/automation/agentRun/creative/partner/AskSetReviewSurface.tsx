@@ -24,11 +24,12 @@ import { Select } from '@/ui/primitives/Select';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { askSetProgress, askSetTileRuns, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice, type AskSetTileRun } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
-import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
+import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_GHOST_WRAPPING, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
@@ -245,9 +246,9 @@ function isCompactSetRow(tile: AskSetTileView): boolean {
 /** The 100% view's 28 px icon controls; a refused browse step goes flat and muted via `.btn` while keeping focus. */
 const INSPECT_ICON_CLASS = `${ASK_HEADER_ICON_CLASS}`;
 /** Segments of the Top/Center/Bottom jump strip: 24 px buttons in a 2 px track match the header's 28 px height. */
-const INSPECT_SEGMENT_CLASS = 'control-segment focus-ring inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+const INSPECT_SEGMENT_CLASS = `${BUTTON_SEGMENT} w-6 !px-0`;
 /** Matches the draft bar's Before toggle: ghost at rest, tinted while pressed. */
-const INSPECT_BEFORE_CLASS = `${BUTTON_GHOST_WRAPPING} aria-pressed:bg-accent-surface aria-pressed:text-primary aria-pressed:hover:bg-accent-surface`;
+const INSPECT_BEFORE_CLASS = `${BUTTON_GHOST_WRAPPING} aria-pressed:bg-accent-surface-strong aria-pressed:text-primary aria-pressed:hover:bg-accent-surface-strong`;
 
 /** The photo after `index` (wrapping, never `index` itself) that the 100% view can open and still offers Keep. */
 function nextToKeep(tiles: readonly AskSetTileView[], index: number): AskSetTileView | undefined {
@@ -444,7 +445,7 @@ function InspectionOverlay({
         <div
           role="group"
           aria-label={COPY.inspectRegions}
-          className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5"
+          className={SEGMENT_TRACK}
         >
           <AskTip content={COPY.inspectTop}><button type="button" className={INSPECT_SEGMENT_CLASS} aria-label={COPY.inspectTop}
             onClick={() => jumpToRegion('top')}><ArrowUpToLine size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
@@ -479,7 +480,7 @@ function InspectionOverlay({
               className={`${ASK_PRIMARY_CLASS} ${BUSY_REFUSED_CLASS}`}
               {...busyRefusal(keepRefused, () => keepFromView(tile.id))}
             >
-              {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
+              <SteadyLabel busy={tile.busyAction === 'keeping'} rest={keepLabel} working={COPY.keepingOne} />
             </button></AskTip>
           ) : tile && !inspection.loading && (tile.status === 'kept' || tile.skipped) ? (
             <span data-ask-set-inspection-state="true"
@@ -789,7 +790,7 @@ const SetTileCard = memo(function SetTileCard({
             onClick={() => onUndo(tile.id)}
             className={`${BUTTON_GHOST_WRAPPING} shrink-0`}
           >
-            {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
+            <SteadyLabel busy={tile.busyAction === 'undoing'} rest={COPY.undoOne} working={COPY.undoingOne} />
           </button>
         )}
         {/* No visible Keep on a row (the header keeps ticked ones), but K on a focused row still keeps it: the
@@ -1035,7 +1036,7 @@ const SetTileCard = memo(function SetTileCard({
             onClick={() => onUndo(tile.id)}
             className={BUTTON_GHOST_WRAPPING}
           >
-            {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
+            <SteadyLabel busy={tile.busyAction === 'undoing'} rest={COPY.undoOne} working={COPY.undoingOne} />
           </button>
         ) : tile.status === 'undone' ? null : !tile.isReferenceSource ? (
           <>
@@ -1061,7 +1062,7 @@ const SetTileCard = memo(function SetTileCard({
               onClick={() => onKeep(tile.id)}
               className={tile.engineDraft ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS}
             >
-              {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
+              <SteadyLabel busy={tile.busyAction === 'keeping'} rest={keepLabel} working={COPY.keepingOne} />
             </button></span> : null}
             {sendableToEngine && canSendToEngine && onSendToEngine ? <button
               type="button"
@@ -1868,7 +1869,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             queueMicrotask(() => { if (left.isConnected && !left.matches(':disabled')) toolbarFocused.current = false; });
           }}
           className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
-          {!inline && view.tiles.length > 0 && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5">
+          {!inline && view.tiles.length > 0 && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className={SEGMENT_TRACK}>
             {(['results', 'compare'] as const).map(option => (
               <button
                 key={option}
@@ -1880,7 +1881,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   }
                   setMode(option);
                 }}
-                className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${mode === option ? 'bg-elevated text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]' : 'text-secondary hover:bg-control-fill-hover hover:text-primary'}`}
+                className={BUTTON_SEGMENT}
               >
                 {ASK_SET_COMPARE_COPY[option]}
               </button>
