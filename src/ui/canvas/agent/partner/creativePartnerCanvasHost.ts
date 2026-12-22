@@ -334,17 +334,19 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const productRegionIds = new Set<string>();
   const comparedAreas = new WeakSet<object>();
   /** After a reload only the mask says whether a kept look was held to the product by itself or to an area the person marked. */
-  const recognizeSavedProductLooks = (looks: readonly CreativePartnerKeptLookV1[], sample: Parameters<typeof analyseLightBackground>[0]) => {
+  const recognizeSavedProductLooks = (looks: readonly CreativePartnerKeptLookV1[], sample: PhotoSnapshot) => {
     const live = read(), unknown = looks.flatMap(look => look.area && !look.area.maskDigests.length && !comparedAreas.has(look.area) ? [look.area] : []);
-    const reference = live && unknown.length ? analyseLightBackground(sample) : null;
+    const reference = live && unknown.length ? analyseLightBackground(sample.sample) : null;
     if (!live || !reference) return;
-    const product = lightBackgroundLookMaskV1(sample, reference, subjectBackground?.peekWorking());
-    for (const area of unknown) {
-      comparedAreas.add(area);
-      const layer = live.document.layers.find(value => value.id === area.regionId);
+    // The size the mask was made at: on a small product, a smaller sample moves every edge.
+    const pixels = sample.source.renderer.captureCompositeSample(creativePartnerDocumentWithoutSelectionV1(sample.source.document), 1500);
+    const product = lightBackgroundLookMaskV1(pixels, reference, peekCutout());
+    for (const area of unknown) comparedAreas.add(area);
+    for (const layerId of new Set(unknown.map(area => area.regionId))) {
+      const layer = live.document.layers.find(value => value.id === layerId);
       const saved = layer && live.bridge.readMaskPixels?.(layer);
-      if (saved && savedMaskIsProductV1(saved, product)) productRegionIds.add(area.regionId);
-      else productRegionIds.delete(area.regionId);
+      if (saved && savedMaskIsProductV1(saved, product)) productRegionIds.add(layerId);
+      else productRegionIds.delete(layerId);
     }
   };
   /** New looks that answer a kept whole-photo look, so they cover the whole photo as well. */
@@ -1544,7 +1546,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             straightenProposal, stepOffset });
         // A look kept along with a crop, less noise or a shadow is in the photo itself. Asked for again, it changes there.
         const keptLooks = request.attempt.origin === 'local' ? adapter?.readKeptLooks?.() ?? [] : [];
-        if (sample && !markedAreaRegion) recognizeSavedProductLooks(keptLooks, sample.sample);
+        if (sample && !markedAreaRegion) recognizeSavedProductLooks(keptLooks, sample);
         const withKept = graphWithKeptLooksV1(interpretGraph, keptLooks, productRegionIds, markedAreaRegion);
         interpreted = interpretIn(withKept);
         if (withKept !== interpretGraph) {

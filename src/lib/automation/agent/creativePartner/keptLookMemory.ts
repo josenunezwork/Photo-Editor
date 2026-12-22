@@ -71,6 +71,9 @@ function readEffect(effect: AdjustmentNode, longEdge: number): CreativeAssignmen
   } catch { return null; }
 }
 
+/** Fields in the order a graph lists them: a look the request left alone is told by comparing the two as text. */
+const inGraphOrder = (operation: object) => Object.fromEntries(Object.entries(operation).sort(([a], [b]) => a < b ? -1 : 1)) as unknown as CreativeAssignmentOperationV1;
+
 const plain = (layer: Layer) => layer.visible && !layer.locked && layer.opacity === 1 && layer.blendMode === 'normal'
   && layer.parentId === null && !layer.clipToBelow && layer.styles.length === 0 && isDefaultBlendIf(layer.blendIf);
 
@@ -93,8 +96,8 @@ export function readSavedLooksV1(document: Document): readonly CreativeAssignmen
       const amounts = value as unknown as Readonly<Record<string, number>>;
       // Switched off or at nothing, it changes no pixel and there is nothing to adjust.
       if (!effect.enabled || !CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[value.kind].some(field => amounts[field])) continue;
-      looks.push(Object.freeze({ effectId: effect.id, maskedLayerId, operation: { ...value, instanceId: effect.id,
-        scope: maskedLayerId === null ? { kind: 'whole-photo' } : { kind: 'region', regionId: maskedLayerId } } as CreativeAssignmentOperationV1 }));
+      looks.push(Object.freeze({ effectId: effect.id, maskedLayerId, operation: inGraphOrder({ ...value, instanceId: effect.id,
+        scope: maskedLayerId === null ? { kind: 'whole-photo' } : { kind: 'region', regionId: maskedLayerId } }) }));
     }
   }
   return Object.freeze(looks.reverse());
