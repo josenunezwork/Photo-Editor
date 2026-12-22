@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { prefersReducedMotionNow, usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
@@ -14,6 +14,26 @@ const SPARK_PATH = askSparkPath(8, 8, 5.75);
  */
 export function generalImageStepRailHidden(count: number, selected: number): boolean {
   return count < 2 && selected === count;
+}
+
+/** Width of the faded edge on a side of the rail that has more steps past it; a step brought into view clears it. */
+export const STEP_RAIL_FADE_PX = 20;
+
+type RailOverflow = Readonly<{ before: boolean; after: boolean }>;
+
+/** Which sides of a scrolling rail have steps hidden past them (1 px of slack absorbs sub-pixel scroll positions). */
+export function stepRailOverflow(scrollLeft: number, scrollWidth: number, clientWidth: number): RailOverflow {
+  return { before: scrollLeft > 1, after: scrollLeft + clientWidth < scrollWidth - 1 };
+}
+
+/**
+ * The rail's edge mask: a 20 px fade on each side that hides steps, none where the rail ends. Without the flags a
+ * fixed fade would dim the newest, selected step at the end of the rail; `undefined` leaves the rail unmasked.
+ */
+export function stepRailMask({ before, after }: RailOverflow): string | undefined {
+  if (!before && !after) return undefined;
+  const fade = `${String(STEP_RAIL_FADE_PX)}px`;
+  return `linear-gradient(to right, ${before ? `transparent 0, #000 ${fade}` : '#000 0'}, ${after ? `#000 calc(100% - ${fade}), transparent 100%` : '#000 100%'})`;
 }
 
 function grow(node: Element | null | undefined): void {
@@ -38,6 +58,7 @@ function StepRail({ count, selected, busy, onSelect }: StepRailProps) {
   const rail = useRef<HTMLDivElement>(null);
   const mark = useRef<HTMLSpanElement>(null);
   const [focusIndex, setFocusIndex] = useState(selected);
+  const [overflow, setOverflow] = useState<RailOverflow>({ before: false, after: false });
   const seenCount = useRef(count);
   const roving = Math.min(Math.max(focusIndex, 0), count);
   useGlidingMark(rail, mark, String(selected), String(count));
@@ -55,15 +76,36 @@ function StepRail({ count, selected, busy, onSelect }: StepRailProps) {
     }
   }, [count, selected]);
 
-  // A rail longer than the panel scrolls; the selected step stays in view. The rail's scroll-smooth makes these
-  // scrollLeft writes glide (instant under reduced motion).
+  // Keeps the edge flags in step with the rail's scroll position; setState bails out when nothing changed.
+  const measure = useCallback(() => {
+    const container = rail.current;
+    if (!container) return;
+    const next = stepRailOverflow(container.scrollLeft, container.scrollWidth, container.clientWidth);
+    setOverflow(previous => previous.before === next.before && previous.after === next.after ? previous : next);
+  }, []);
+
+  // A rail longer than the panel scrolls; the selected step stays in view and clear of the faded edge. The rail's
+  // scroll-smooth makes these scrollLeft writes glide (instant under reduced motion); onScroll updates the flags.
   useLayoutEffect(() => {
     const container = rail.current;
     const target = container?.querySelector<HTMLElement>(`[${GLIDE_TARGET_ATTRIBUTE}="${String(selected)}"]`);
-    if (!container || !target || container.scrollWidth <= container.clientWidth) return;
-    if (target.offsetLeft < container.scrollLeft) container.scrollLeft = target.offsetLeft;
-    else if (target.offsetLeft + target.offsetWidth > container.scrollLeft + container.clientWidth) container.scrollLeft = target.offsetLeft + target.offsetWidth - container.clientWidth;
-  }, [selected, count]);
+    if (container && target && container.scrollWidth > container.clientWidth) {
+      const start = target.offsetLeft - STEP_RAIL_FADE_PX;
+      const end = target.offsetLeft + target.offsetWidth + STEP_RAIL_FADE_PX;
+      if (start < container.scrollLeft) container.scrollLeft = Math.max(0, start);
+      else if (end > container.scrollLeft + container.clientWidth) container.scrollLeft = Math.min(container.scrollWidth - container.clientWidth, end - container.clientWidth);
+    }
+    measure();
+  }, [selected, count, measure]);
+
+  // The Ask panel's width can change under a still rail; the flags follow it.
+  useLayoutEffect(() => {
+    const container = rail.current;
+    if (!container || typeof ResizeObserver !== 'function') return undefined;
+    const observer = new ResizeObserver(measure);
+    observer.observe(container);
+    return () => observer.disconnect();
+  }, [measure]);
 
   const keyDown = (event: KeyboardEvent<HTMLDivElement>) => {
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
@@ -78,8 +120,13 @@ function StepRail({ count, selected, busy, onSelect }: StepRailProps) {
   };
 
   const segment = (on: boolean) => `absolute top-[13.5px] h-px ${on ? 'bg-ask-action' : 'bg-control-track'}`;
-  return <div ref={rail} role="group" aria-label={COPY.steps} data-general-image-step-rail="true" onKeyDown={keyDown}
-    className="relative flex items-start overflow-x-auto scroll-smooth pb-1 motion-reduce:scroll-auto">
+  const mask = stepRailMask(overflow);
+  // The native scrollbar is hidden: the faded edges are the cue that more steps lie past them. The scroll padding keeps
+  // a step that takes keyboard focus clear of a fade when the browser scrolls it into view.
+  return <div ref={rail} role="group" aria-label={COPY.steps} data-general-image-step-rail="true" onKeyDown={keyDown} onScroll={measure}
+    data-step-rail-more-before={overflow.before ? 'true' : undefined} data-step-rail-more-after={overflow.after ? 'true' : undefined}
+    style={mask ? { maskImage: mask, WebkitMaskImage: mask } : undefined}
+    className="relative flex items-start overflow-x-auto scroll-smooth scroll-px-5 pb-1 [scrollbar-width:none] motion-reduce:scroll-auto [&::-webkit-scrollbar]:hidden">
     {Array.from({ length: count + 1 }, (_, index) => {
       const chosen = selected === index;
       return <button key={index} type="button" aria-pressed={chosen} disabled={busy} tabIndex={index === roving ? 0 : -1}

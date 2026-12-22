@@ -18,6 +18,8 @@ import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { Select } from '@/ui/primitives/Select';
+import { energyView } from '@/ui/primitives/energy';
+import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
@@ -171,6 +173,9 @@ function stoppedGroupStatus(
  * Matches `GENERAL_IMAGE_LAYER_PROGRAM_COPY.stoppedDraftRetained` (`src/lib/automation/generalImage/layerProgramCopy.ts`)
  * by value so `agent-ask-set` does not add a cross-chunk runtime import into `agent-pixel-math`.
  */
+/** The project grid's working light, scaled to the gap between tiles; the run reports no per-photo fraction, so it travels. */
+const SET_TILE_WORKING_ENERGY = energyView('working');
+
 const STOPPED_DRAFT_RETAINED_NOTE = 'The task stopped. The previous draft is ready to keep.';
 
 type PhotoPoint = { readonly x: number; readonly y: number };
@@ -638,6 +643,8 @@ const SetTileCard = memo(function SetTileCard({
   const engineQuestionDetail = engineQuestion?.detail?.trim() || null;
   const engineQuestionOptions = engineQuestion?.options?.filter(option => option.trim().length > 0) ?? [];
   const needsEngine = tile.status === 'needs-engine' && !tile.afterUrl;
+  // The engine is making this photo now: its Before box carries the moving light until a result arrives.
+  const engineWorking = needsEngine && Boolean(tile.engineTaskOpen) && !tile.skipped;
   // Pointing cannot pick a product here; the engine can try the whole request on this photo.
   const sendableToEngine = isSendableToEngine(tile) && !tile.skipped && tile.busyAction === null;
   const isWaitingTurn = Boolean(waitingTurn) && needsEngine && !tile.engineTaskOpen && !tile.skipped;
@@ -878,7 +885,12 @@ const SetTileCard = memo(function SetTileCard({
           {inspectButton}
         </div>
       ) : (
-      <div className={needsEngine || originalOnly ? 'grid grid-cols-1' : 'grid grid-cols-2 gap-1.5'}>
+      <div className={engineWorking ? 'relative grid grid-cols-1' : needsEngine || originalOnly ? 'grid grid-cols-1' : 'grid grid-cols-2 gap-1.5'}>
+        {/* The light sits outside the picture box (which clips) and is out of grid flow, so the box neither moves nor
+            loses a pixel; the grid holds only this one box while the engine works, so the two outlines match. */}
+        {engineWorking ? <span aria-hidden="true" data-ask-set-working-edge={tile.ordinal} className="pointer-events-none absolute inset-0 rounded">
+          <EnergyEdge view={SET_TILE_WORKING_ENERGY} size="small" ask={false} />
+        </span> : null}
         <div className={`relative ${originalOnly ? 'aspect-[8/3]' : 'aspect-[4/3]'} overflow-hidden rounded bg-panel-raised`}>
           {tile.beforeUrl ? (
             <img
@@ -890,7 +902,7 @@ const SetTileCard = memo(function SetTileCard({
               onError={() => setLoadedBeforeUrl(null)}
               className="h-full w-full object-contain"
             />
-          ) : null}
+          ) : engineWorking ? <SkeletonSheen /> : null}
           <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm">
             {originalOnly ? COPY.originalTag : COPY.beforeTag}
           </span>

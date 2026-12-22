@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from '@/automationRuntime/generalImage/generalImageFollowupCopy';
 import { askSparkPath } from '@/ui/primitives/askSpark';
-import { GeneralImageStepRail, generalImageStepRailHidden } from './GeneralImageStepRail';
+import { GeneralImageStepRail, generalImageStepRailHidden, STEP_RAIL_FADE_PX, stepRailMask, stepRailOverflow } from './GeneralImageStepRail';
 
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
@@ -113,5 +113,52 @@ it('grows a step added while the rail is on screen', () => {
     expect(animate.mock.contexts[0]).toBe(rendered.container.querySelector('[data-step-rail-dot="3"]'));
   } finally {
     HTMLElement.prototype.animate = original;
+  }
+});
+
+it('fades only the rail edges that have steps past them', () => {
+  expect(stepRailOverflow(0, 300, 300)).toEqual({ before: false, after: false });
+  expect(stepRailOverflow(0, 432, 300)).toEqual({ before: false, after: true });
+  expect(stepRailOverflow(60, 432, 300)).toEqual({ before: true, after: true });
+  expect(stepRailOverflow(132, 432, 300)).toEqual({ before: true, after: false });
+  expect(stepRailMask({ before: false, after: false })).toBeUndefined();
+  expect(stepRailMask({ before: false, after: true })).toBe('linear-gradient(to right, #000 0, #000 calc(100% - 20px), transparent 100%)');
+  expect(stepRailMask({ before: true, after: false })).toBe('linear-gradient(to right, transparent 0, #000 20px, #000 100%)');
+});
+
+it('flags the scrolling edges from the rail\u2019s own scroll position and hides the native scrollbar', () => {
+  const sizes = { scrollWidth: 432, clientWidth: 300 };
+  const spies = (['scrollWidth', 'clientWidth'] as const).map(key => vi.spyOn(HTMLElement.prototype, key, 'get').mockImplementation(function (this: HTMLElement) {
+    return this.hasAttribute('data-general-image-step-rail') ? sizes[key] : 0;
+  }));
+  try {
+    const { container } = render(<GeneralImageStepRail count={8} selected={0} busy={false} onSelect={vi.fn()} />);
+    const rail = container.querySelector<HTMLElement>('[data-general-image-step-rail]')!;
+    expect(rail.className).toContain('[scrollbar-width:none]');
+    expect(rail.getAttribute('data-step-rail-more-before')).toBeNull();
+    expect(rail.getAttribute('data-step-rail-more-after')).toBe('true');
+    rail.scrollLeft = 132;
+    fireEvent.scroll(rail);
+    expect(rail.getAttribute('data-step-rail-more-before')).toBe('true');
+    expect(rail.getAttribute('data-step-rail-more-after')).toBeNull();
+  } finally {
+    for (const spy of spies) spy.mockRestore();
+  }
+});
+
+it('brings the selected step into view clear of the faded edge', () => {
+  const spies = [
+    vi.spyOn(HTMLElement.prototype, 'scrollWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.hasAttribute('data-general-image-step-rail') ? 432 : 0; }),
+    vi.spyOn(HTMLElement.prototype, 'clientWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.hasAttribute('data-general-image-step-rail') ? 300 : 0; }),
+    vi.spyOn(HTMLElement.prototype, 'offsetLeft', 'get').mockImplementation(function (this: HTMLElement) { return Number(this.getAttribute('data-glide-target') ?? 0) * 48; }),
+    vi.spyOn(HTMLElement.prototype, 'offsetWidth', 'get').mockImplementation(function (this: HTMLElement) { return this.hasAttribute('data-glide-target') ? 48 : 0; }),
+  ];
+  try {
+    const { container } = render(<GeneralImageStepRail count={8} selected={6} busy={false} onSelect={vi.fn()} />);
+    const rail = container.querySelector<HTMLElement>('[data-general-image-step-rail]')!;
+    // Step 6 ends at 336 px; the rail shows 300, so it scrolls past the step by the fade's width.
+    expect(rail.scrollLeft).toBe(336 + STEP_RAIL_FADE_PX - 300);
+  } finally {
+    for (const spy of spies) spy.mockRestore();
   }
 });

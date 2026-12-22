@@ -128,6 +128,30 @@ describe('AskSetReviewSurface', () => {
     expect(tile(3).querySelector('[data-skeleton-sheen]')).toBeNull();
   });
 
+  it('lights the Before box of a photo the engine is making, beside the box so no pixel moves', () => {
+    const rendered = render(<AskSetReviewSurface {...surfaceProps(makeView({ tiles: [
+      makeTile({ id: 't-1', ordinal: 1, name: 'shoe-01.jpg', status: 'needs-engine', afterUrl: null, engineTaskOpen: true }),
+      makeTile({ id: 't-2', ordinal: 2, name: 'bag-02.jpg', status: 'needs-engine', afterUrl: null }),
+      makeTile({ id: 't-3', ordinal: 3, name: 'bag-03.jpg', status: 'needs-engine', afterUrl: null, engineTaskOpen: true, skipped: true }),
+      makeTile({ id: 't-4', ordinal: 4, name: 'bag-04.jpg', status: 'needs-engine', afterUrl: null, beforeUrl: null, engineTaskOpen: true }),
+    ] }))} />);
+    const tile = (ordinal: number) => rendered.container.querySelector(`[data-ask-set-ordinal="${String(ordinal)}"]`)!.closest('li, article, [data-ask-set-tile]')!;
+    const edge = tile(1).querySelector('[data-ask-set-working-edge]')!;
+    expect(edge.querySelector('.energy-edge')).not.toBeNull();
+    // Out of grid flow, sized to the grid that holds only the Before box, and outside the box that clips.
+    expect(edge.className).toContain('absolute');
+    expect(edge.className).toContain('inset-0');
+    expect(edge.parentElement!.className).toContain('relative');
+    expect(edge.parentElement!.className).toContain('grid-cols-1');
+    expect(tile(1).contains(edge.closest('.overflow-hidden'))).toBe(false);
+    // A Before photo is not swept; only an empty box is.
+    expect(tile(1).querySelector('[data-skeleton-sheen]')).toBeNull();
+    expect(tile(4).querySelector('[data-skeleton-sheen]')).not.toBeNull();
+    // Queued and skipped photos stay still.
+    expect(tile(2).querySelector('[data-ask-set-working-edge]')).toBeNull();
+    expect(tile(3).querySelector('[data-ask-set-working-edge]')).toBeNull();
+  });
+
   it('numbers visible tiles in order, excludes low-confidence mattes from Keep All until ticked, and routes per-tile actions', () => {
     const workspace = document.createElement('div');
     workspace.id = 'canvas-workspace';
