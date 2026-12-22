@@ -236,7 +236,7 @@ describe('HotFolderPanel', () => {
 
   it('with a saved folder and nothing running, offers Start Watching and Remove Saved Folder', async () => {
     localStorage.clear();
-    saveHotFolder(localStorage, runningConfig);
+    saveHotFolder(localStorage, { ...runningConfig, grantId: 'a'.repeat(32) });
     render(<HotFolderPanel project={project} />);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launch })); });
     await act(async () => { await Promise.resolve(); });
