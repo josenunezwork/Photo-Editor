@@ -1,7 +1,7 @@
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { requestLayerDuplicate } from '@/lib/layer/layerDuplicateRequest';
 import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 
 import { normalizeLayerOperationIds, useEditorStore } from '@/state/editorStore';
 import { blendModeOptionGroupsForLayerType } from './blendModeOptions';
@@ -18,6 +18,7 @@ import { repeatLastFilter } from './repeatLastFilter';
 import { effectComparisonOwnsEscape } from '@/lib/effect/effectComparison';
 import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { openProjectHub } from '@/lib/shell/projectHub';
+import { undoCanvasDraft } from './canvasDraftUndo';
 import { toolDefinition, toolHasFamily, toolIdForKey } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from '@/lib/shell/toolStatus';
@@ -117,6 +118,8 @@ interface KeymapDialogs {
 }
 
 export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: KeymapDialogs): void {
+  const draftTookUndoRef = useRef(false);
+
   // Canvas gateway updates replace the callbacks while a key can still be held.
   // Only leaving the keymap, not refreshing its listeners, ends that hold.
   useEffect(() => () => {
@@ -211,7 +214,11 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       const historyShortcut = documentHistoryShortcut(event);
       if (historyShortcut) {
-        if (admitEdit()) store[historyShortcut]('press');
+        // An unfinished crop, transform, path or lasso takes Undo first. A held key stops at the end of the
+        // draft; only a new press reaches the document's own history.
+        if (!event.repeat) draftTookUndoRef.current = false;
+        if (historyShortcut === 'undo' && undoCanvasDraft()) draftTookUndoRef.current = true;
+        else if (!draftTookUndoRef.current && admitEdit()) store[historyShortcut]('press');
         event.preventDefault();
         return;
       }

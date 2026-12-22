@@ -4,6 +4,7 @@ import { useLayoutEffect, useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Compositor } from '@/engine/Compositor';
+import { useGlobalKeymap } from '@/lib/shell/keymap';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { rasterizePolygon } from '@/model/Selection';
@@ -571,5 +572,110 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     }
     // It did travel: the box is no longer where it started.
     expect(last.y).toBeGreaterThan(first.y);
+  });
+});
+
+describe('Cmd/Ctrl+Z over an unfinished draft', () => {
+  const dialogs = {
+    toggleCommandPalette: vi.fn(), toggleShortcuts: vi.fn(), openNewDocument: vi.fn(),
+    openNewLayer: vi.fn(), openExport: vi.fn(), openMergeDown: vi.fn(), copyEditorHandoffPack: vi.fn(),
+  };
+  // The app mounts the editor keymap and the canvas together: the keymap owns Undo, the canvas its drafts.
+  function Editor({ draft = null }: { readonly draft?: CanvasInteraction | null }) {
+    useGlobalKeymap(null, dialogs);
+    return <><Canvas initialInteraction={draft} /><input aria-label="Width" type="text" /></>;
+  }
+  function openEditor(activeTool: EditorState['activeTool'], draft?: CanvasInteraction) {
+    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Draft undo'));
+    useEditorStore.getState().updateToolOptions({ lassoMode: 'polygon', selectionMode: 'replace', featherRadius: 0 });
+    useEditorStore.setState({ activeTool, hubOpen: false, experienceMode: 'pro', viewport: { zoom: 1, panX: 0, panY: 0 } });
+    // One finished edit underneath, which a draft's Undo must leave alone.
+    useEditorStore.getState().addGuide('horizontal', 5);
+    render(<Editor draft={draft} />);
+    const canvas = screen.getByRole('region', { name: 'Canvas' });
+    canvas.setPointerCapture = vi.fn();
+    canvas.hasPointerCapture = () => true;
+    canvas.releasePointerCapture = vi.fn();
+    return { canvas };
+  }
+  const undo = (init: KeyboardEventInit = { metaKey: true }) => key({ key: 'z', ...init });
+  const guides = () => useEditorStore.getState().document!.guides.length;
+
+  it.each([{ metaKey: true }, { ctrlKey: true }])('takes back polygon points one by one with %j, then undoes the edit underneath', (modifier) => {
+    const { canvas } = openEditor('lasso');
+    corners.slice(0, 2).forEach((point) => click(canvas, point));
+    expect(undo(modifier).defaultPrevented).toBe(true);
+    expect(canvas.dataset.vertices).toBe('1');
+    undo(modifier);
+    expect(canvas.dataset.interaction).toBe('none');
+    expect(guides()).toBe(1);
+    undo(modifier);
+    expect(guides()).toBe(0);
+  });
+
+  const at = (x: number, y: number) => ({ x, y });
+  it.each([
+    ['pen', 'pen', { type: 'pen', anchors: [at(10, 10), at(50, 10)], closed: false, cursor: null }],
+    ['magneticLasso', 'lasso', { type: 'magneticLasso', anchors: [at(10, 10), at(50, 10)], segments: [[at(10, 10), at(50, 10)]], livePath: [], livePathFallback: false, cursor: null }],
+  ] satisfies ReadonlyArray<readonly [string, EditorState['activeTool'], CanvasInteraction]>)('takes back %s points one by one', (type, tool, draft) => {
+    openEditor(tool);
+    cleanup();
+    if (type === 'magneticLasso') useEditorStore.getState().updateToolOptions({ lassoMode: 'magnetic' });
+    // Mounting drops a magnetic trace left from another tool, so the draft arrives after it.
+    const { rerender } = render(<Editor />);
+    rerender(<Editor draft={draft} />);
+    const mounted = screen.getByRole('region', { name: 'Canvas' });
+    expect(mounted.dataset.interaction).toBe(type);
+    undo();
+    expect(mounted.dataset.interaction).toBe(type);
+    undo();
+    expect(mounted.dataset.interaction).toBe('none');
+    expect(guides()).toBe(1);
+  });
+
+  it('closes the crop box and keeps the edit underneath', () => {
+    const { canvas } = openEditor('crop', { type: 'crop', start: at(20, 20), current: at(80, 80), rect: { x: 20, y: 20, w: 60, h: 60 } });
+    expect(canvas.dataset.interaction).toBe('crop');
+    undo();
+    expect(canvas.dataset.interaction).toBe('none');
+    expect(guides()).toBe(1);
+  });
+
+  it('puts a layer back from an unfinished rotate and keeps the edit underneath', () => {
+    openEditor('transform');
+    const before = useEditorStore.getState().document!;
+    const layer = activeLayerOf(before)!;
+    cleanup();
+    render(<Editor draft={{
+      type: 'transform', mode: 'rotate', layerId: layer.id, before, start: at(50, 0), current: at(60, 5),
+      rect: { x: 0, y: 0, w: 100, h: 100 }, startRotation: 0, rotation: 0.2,
+    } as CanvasInteraction} />);
+    act(() => useEditorStore.getState().previewDocument({ ...before, layers: before.layers.map((item) => ({ ...item, rotation: 0.2 })) }));
+    undo();
+    expect(screen.getByRole('region', { name: 'Canvas' }).dataset.interaction).toBe('none');
+    expect(activeLayerOf(useEditorStore.getState().document)?.rotation).toBe(layer.rotation);
+    expect(guides()).toBe(1);
+  });
+
+  it('a held Cmd+Z stops at the end of the draft; a new press undoes the edit', () => {
+    const { canvas } = openEditor('lasso');
+    click(canvas, corners[0]);
+    undo();
+    undo({ metaKey: true, repeat: true });
+    undo({ metaKey: true, repeat: true });
+    expect(canvas.dataset.interaction).toBe('none');
+    expect(guides()).toBe(1);
+    undo();
+    expect(guides()).toBe(0);
+  });
+
+  it('leaves Cmd+Z in a text field to the field', () => {
+    const { canvas } = openEditor('lasso');
+    corners.slice(0, 2).forEach((point) => click(canvas, point));
+    const event = new KeyboardEvent('keydown', { bubbles: true, cancelable: true, key: 'z', metaKey: true });
+    act(() => { screen.getByLabelText('Width').dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(false);
+    expect(canvas.dataset.vertices).toBe('2');
+    expect(guides()).toBe(1);
   });
 });

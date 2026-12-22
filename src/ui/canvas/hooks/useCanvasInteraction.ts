@@ -53,6 +53,7 @@ import {
   guidePositionInBounds,
   snapRectToGuides,
 } from '@/lib/shell/guides';
+import { registerCanvasDraftUndo } from '@/lib/shell/canvasDraftUndo';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
 import { isRenderableQuad } from '@/lib/homography';
 import {
@@ -8650,6 +8651,91 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
   };
 
+  // Take back the newest piece of an unfinished draft. Backspace, Escape and Cmd/Ctrl+Z share these.
+  const popMagneticAnchor = useCallback((live: MagneticLassoInteraction) => {
+    if (live.anchors.length <= 1) {
+      finishLassoTrace();
+      releaseMagneticSession();
+    } else {
+      magneticSchedulerRef.current?.clear();
+      if (magneticSessionRef.current) {
+        magneticSessionRef.current.solveToken += 1;
+      }
+      const nextAnchors = live.anchors.slice(0, -1);
+      const nextSegments = live.segments.slice(0, -1);
+      const priorClick = lassoTraceClickRef.current;
+      const next = {
+        ...live,
+        anchors: nextAnchors,
+        livePath: [],
+        livePathFallback: false,
+        segments: nextSegments,
+      };
+      interactionRef.current = next;
+      setInteraction(next);
+      if (priorClick) {
+        lassoTraceClickRef.current = { ...priorClick, vertices: nextAnchors };
+      }
+      if (live.cursor) {
+        requestMagneticPath(nextAnchors[nextAnchors.length - 1]!, live.cursor);
+      }
+    }
+  }, [finishLassoTrace, interactionRef, releaseMagneticSession, requestMagneticPath, setInteraction]);
+
+  // The click ref follows the new array so a double-click on the new last point still finishes the trace.
+  const popPolygonPoint = useCallback((live: Extract<CanvasInteraction, { type: 'lasso' }>) => {
+    const points = live.points.slice(0, -1);
+    const priorClick = lassoTraceClickRef.current;
+    if (points.length === 0) {
+      finishLassoTrace();
+      return;
+    }
+    const next = { ...live, points };
+    interactionRef.current = next;
+    setInteraction(next);
+    if (priorClick) lassoTraceClickRef.current = { ...priorClick, vertices: points };
+  }, [finishLassoTrace, interactionRef, setInteraction]);
+
+  const popPenAnchor = useCallback((live: PenInteraction) => {
+    const next = live.anchors.length <= 1 ? null : { ...live, anchors: live.anchors.slice(0, -1), drag: undefined };
+    interactionRef.current = next;
+    setInteraction(next);
+  }, [interactionRef, setInteraction]);
+
+  // A crop drag in flight is undone alone and the box it started from stays. Draw Horizon mid-line drops
+  // the line and its angle; armed, it leaves the mode. With neither, the box is discarded.
+  const cancelCropStep = useCallback((live: Extract<CanvasInteraction, { type: 'marquee' | 'crop' }>) => {
+    const pointerId = live.drag?.pointerId ?? live.horizon?.pointerId;
+    if (pointerId !== undefined && containerRef.current?.hasPointerCapture(pointerId)) {
+      containerRef.current.releasePointerCapture(pointerId);
+    }
+    let next = null as CanvasInteraction;
+    if (live.drag) {
+      const restored = cancelledCropDragRect(live.drag);
+      next = restored ? { ...live, current: rectCenter(restored), rect: restored, drag: undefined } : null;
+    } else if (live.horizon) {
+      next = { ...live, angle: live.horizon.baseAngle, horizon: undefined };
+    } else if (live.drawHorizon) {
+      next = { ...live, drawHorizon: false };
+    }
+    interactionRef.current = next;
+    setInteraction(next);
+  }, [containerRef, interactionRef, setInteraction]);
+
+  /** Undo pressed over an unfinished draft: true when the draft took it, so the document stays as it is. */
+  const undoDraftStep = useCallback((): boolean => {
+    const live = interactionRef.current;
+    if (live?.type === 'pen') popPenAnchor(live);
+    else if (live?.type === 'magneticLasso') popMagneticAnchor(live);
+    else if (live?.type === 'lasso' && live.mode === 'polygon') popPolygonPoint(live);
+    else if (live?.type === 'crop') cancelCropStep(live);
+    else if (live?.type === 'transform') cancelActiveTransform(live);
+    else return false;
+    return true;
+  }, [cancelActiveTransform, cancelCropStep, interactionRef, popMagneticAnchor, popPenAnchor, popPolygonPoint]);
+
+  useEffect(() => registerCanvasDraftUndo(undoDraftStep), [undoDraftStep]);
+
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       // Keys on Hub tiles and panes reach this listener outside editable controls.
@@ -8781,34 +8867,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
 
         if (event.key === 'Backspace' || event.key === 'Delete') {
-          if (liveInteraction.anchors.length <= 1) {
-            finishLassoTrace();
-            releaseMagneticSession();
-          } else {
-            magneticSchedulerRef.current?.clear();
-            if (magneticSessionRef.current) {
-              magneticSessionRef.current.solveToken += 1;
-            }
-            const nextAnchors = liveInteraction.anchors.slice(0, -1);
-            const nextSegments = liveInteraction.segments.slice(0, -1);
-            const priorClick = lassoTraceClickRef.current;
-            const next = {
-              ...liveInteraction,
-              anchors: nextAnchors,
-              livePath: [],
-              livePathFallback: false,
-              segments: nextSegments,
-            };
-            interactionRef.current = next;
-            setInteraction(next);
-            if (priorClick) {
-              lassoTraceClickRef.current = { ...priorClick, vertices: nextAnchors };
-            }
-            if (liveInteraction.cursor) {
-              requestMagneticPath(nextAnchors[nextAnchors.length - 1]!, liveInteraction.cursor);
-            }
-          }
-
+          popMagneticAnchor(liveInteraction);
           event.preventDefault();
           return;
         }
@@ -8819,16 +8878,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // on the new last point still finishes the trace.
       if ((event.key === 'Backspace' || event.key === 'Delete')
         && liveInteraction?.type === 'lasso' && liveInteraction.mode === 'polygon') {
-        const points = liveInteraction.points.slice(0, -1);
-        const priorClick = lassoTraceClickRef.current;
-        if (points.length === 0) {
-          finishLassoTrace();
-        } else {
-          const next = { ...liveInteraction, points };
-          interactionRef.current = next;
-          setInteraction(next);
-          if (priorClick) lassoTraceClickRef.current = { ...priorClick, vertices: points };
-        }
+        popPolygonPoint(liveInteraction);
         event.preventDefault();
         return;
       }
@@ -8849,12 +8899,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         }
 
         if (event.key === 'Backspace' || event.key === 'Delete') {
-          if (interaction.anchors.length <= 1) {
-            setInteraction(null);
-          } else {
-            setInteraction({ ...interaction, anchors: interaction.anchors.slice(0, -1), drag: undefined });
-          }
-
+          popPenAnchor(interaction);
           event.preventDefault();
           return;
         }
@@ -8926,32 +8971,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      // A crop drag in flight: Escape undoes that drag only and the box it
-      // started from stays. A second Escape (no drag) discards the box below.
-      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229
-        && interaction?.type === 'crop' && interaction.drag) {
-        const cropContainer = containerRef.current;
-        if (cropContainer?.hasPointerCapture(interaction.drag.pointerId)) cropContainer.releasePointerCapture(interaction.drag.pointerId);
-        const restored = cancelledCropDragRect(interaction.drag);
-        const next = restored ? { ...interaction, current: rectCenter(restored), rect: restored, drag: undefined } : null;
-        interactionRef.current = next;
-        setInteraction(next);
-        event.preventDefault();
-        return;
-      }
-
-      // Draw Horizon: Escape mid-line drops the line and its angle; Escape
-      // while armed leaves the mode. The box stays either way.
-      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229
-        && interaction?.type === 'crop' && (interaction.horizon || interaction.drawHorizon)) {
-        const horizon = interaction.horizon;
-        const cropContainer = containerRef.current;
-        if (horizon && cropContainer?.hasPointerCapture(horizon.pointerId)) cropContainer.releasePointerCapture(horizon.pointerId);
-        const next = horizon
-          ? { ...interaction, angle: horizon.baseAngle, horizon: undefined }
-          : { ...interaction, drawHorizon: false };
-        interactionRef.current = next;
-        setInteraction(next);
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && interaction?.type === 'crop') {
+        cancelCropStep(interaction);
         event.preventDefault();
         return;
       }
@@ -9230,7 +9251,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, popMagneticAnchor, popPenAnchor, popPolygonPoint, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const setWheelTarget = useNativeWheelRef((event) => {
     const workspace = containerRef.current;
