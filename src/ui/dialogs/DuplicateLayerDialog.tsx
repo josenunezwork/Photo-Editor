@@ -3,6 +3,7 @@ import { Copy, TriangleAlert } from 'lucide-react';
 
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { DialogButtons, Dialog } from '@/ui/primitives';
+import { TextField } from '@/ui/primitives/TextField';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogDetails } from '@/ui/primitives/dialogParts';
 import type { Layer } from '@/model/Layer';
@@ -13,12 +14,6 @@ import {
   layerDuplicateRowText, layerDuplicatePublishedText, layerDuplicateScopeText,
 } from './layerDuplicateCopy';
 import { inspectLayerDuplicateSettlement, projectLayerDuplicateScope } from './layerDuplicateReviewModel';
-
-const TEXT_FIELD_CLASS =
-  'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
-  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover '
-  + 'read-only:cursor-default read-only:opacity-70 read-only:hover:bg-control-fill '
-  + '[@media(pointer:coarse)]:min-h-11';
 
 type DuplicateLayerDialogProps = {
   name: string;
@@ -79,22 +74,19 @@ function OwnedDuplicateLayerReview({ workflow }: { workflow: LayerDuplicateWorkf
     >
       <div className="space-y-4">
         {/* The name first: it is the one thing this dialog asks. */}
-        <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-          <label className="text-[12px] text-secondary" htmlFor={`${focusId}-name`}>{COPY.name}</label>
-          <input
-            className={TEXT_FIELD_CLASS}
-            id={`${focusId}-name`}
-            onChange={(event) => workflow.changeName(admission.visit, event.currentTarget.value)}
-            onCompositionEnd={() => { composingRef.current = false; }}
-            onCompositionStart={() => { composingRef.current = true; }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
-            }}
-            readOnly={!ready}
-            ref={nameInputRef}
-            value={review.name}
-          />
-        </div>
+        <TextField
+          id={`${focusId}-name`}
+          inputRef={nameInputRef}
+          label={COPY.name}
+          onChange={(event) => workflow.changeName(admission.visit, event.currentTarget.value)}
+          onCompositionEnd={() => { composingRef.current = false; }}
+          onCompositionStart={() => { composingRef.current = true; }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
+          }}
+          readOnly={!ready}
+          value={review.name}
+        />
         {/* A consequence, so it stays in view: the copy's position can change clipping. */}
         {hasClipping ? (
           <div className="flex items-start gap-2 rounded-floating bg-warn-surface px-3 py-2 text-[12px] leading-5 text-primary">
@@ -231,21 +223,18 @@ function DuplicateLayerNameDialog({ name, onNameChange, onOpenChange, onSubmit, 
           if (canDuplicate && !composingRef.current) onSubmit();
         }}
       >
-        <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-          <label className="text-[12px] text-secondary" htmlFor="duplicate-layer-name">{COPY.name}</label>
-          <input
-            className={TEXT_FIELD_CLASS}
-            id="duplicate-layer-name"
-            onChange={(event) => onNameChange(event.currentTarget.value)}
-            onCompositionEnd={() => { composingRef.current = false; }}
-            onCompositionStart={() => { composingRef.current = true; }}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter' && (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
-            }}
-            ref={nameInputRef}
-            value={name}
-          />
-        </div>
+        <TextField
+          id="duplicate-layer-name"
+          inputRef={nameInputRef}
+          label={COPY.name}
+          onChange={(event) => onNameChange(event.currentTarget.value)}
+          onCompositionEnd={() => { composingRef.current = false; }}
+          onCompositionStart={() => { composingRef.current = true; }}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter' && (event.repeat || event.nativeEvent.isComposing || event.keyCode === 229)) event.preventDefault();
+          }}
+          value={name}
+        />
         <DialogButtons actionLabel={COPY.duplicate} disabled={!canDuplicate} onCancel={() => onOpenChange(false)} />
       </form>
     </Dialog>

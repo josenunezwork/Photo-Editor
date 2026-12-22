@@ -20,6 +20,8 @@ export type { ToggleGroupItem } from './ToggleGroup';
 export { Tooltip, TooltipProvider } from './Tooltip';
 export { Checkbox } from './Checkbox';
 export type { CheckboxProps } from './Checkbox';
+export { TextField } from './TextField';
+export type { TextFieldProps } from './TextField';
 export { Switch } from './Switch';
 export { RadioGroup } from './RadioGroup';
 export type { RadioGroupOption } from './RadioGroup';

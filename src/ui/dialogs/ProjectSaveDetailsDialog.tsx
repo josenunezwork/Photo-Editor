@@ -7,6 +7,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog } from '@/ui/primitives';
+import { Checkbox } from '@/ui/primitives/Checkbox';
 import { formatBytes } from '@/lib/document/documentStats';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_FOOTER_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogChecklist, DialogDetails, type DialogFact, type DialogFactTone } from '@/ui/primitives/dialogParts';
@@ -218,11 +219,8 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
       {repeatNeedsReview && attempt ? <div id={reviewBoxId} className="space-y-2 rounded-floating bg-warn-surface p-3">
         <p>{attempt.outcome?.delivery === 'on-disk' ? COPY.repeatDisk
           : attempt.outcome ? COPY.repeatDownload : COPY.missingReceipt}</p>
-        <label className="flex items-start gap-2">
-          <input type="checkbox" className="focus-ring mt-1 shrink-0 accent-accent" checked={acknowledged === attempt}
-            onChange={(event) => { if (isCurrentVisit() && !pending) setAcknowledged(event.currentTarget.checked ? attempt : null); }} />
-          <span>{COPY.acknowledge}</span>
-        </label>
+        <Checkbox checked={acknowledged === attempt} label={COPY.acknowledge}
+          onChange={(event) => { if (isCurrentVisit() && !pending) setAcknowledged(event.currentTarget.checked ? attempt : null); }} />
       </div> : null}
       {/* A consequence only where it is one: Save Project As switches Save away
           from an opened file. With a download destination nothing switches. */}

@@ -6,6 +6,7 @@ import type { LayerStyleType } from '@/model/Layer';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import type { LayerStylePresetReview } from './useLayerStylePresetWorkflow';
 import { STYLE_PRESET_COPY, STYLE_PRESET_REASON_COPY, savedStylePresetText, stylePresetPosition } from './stylePresetCopy';
 
@@ -23,9 +24,6 @@ interface WorkspaceProps extends StylePresetWorkspaceActions {
   readonly review: StyleReview | null; readonly title: string; readonly description: string; readonly showLabel: string; readonly settings: ReactNode;
   readonly kind: 'layer' | 'type'; readonly subtitle: string; readonly settingsLabel: string;
 }
-
-const NAME_FIELD_CLASS = 'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
-  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover read-only:hover:bg-control-fill';
 
 export function StylePresetWorkspace({ review, title, description, showLabel, settings, kind, subtitle, settingsLabel, onNameChange, onSave, onRefresh, onClose, onShow }: WorkspaceProps) {
   const nameRef = useRef<HTMLInputElement>(null);
@@ -53,7 +51,7 @@ export function StylePresetWorkspace({ review, title, description, showLabel, se
       onSubmit={event => { event.preventDefault(); if (canSave && !composition.current.active && !composition.current.implicitSubmitBlocked) onSave(); }}>
       <p className="text-[12px] leading-5 text-secondary">{description}</p>
       <label className="grid gap-1.5"><span className={DIALOG_SECTION_LABEL_CLASS}>{STYLE_PRESET_COPY.name}</span>
-        <input ref={nameRef} className={NAME_FIELD_CLASS}
+        <input ref={nameRef} className={TEXT_FIELD_CLASS.dialog}
           onCompositionStart={() => { composition.current.active = true; }} onCompositionEnd={() => { composition.current.active = false; }}
           value={review.name} readOnly={Boolean(review.candidate) || writing} onChange={event => onNameChange(event.currentTarget.value)} />
       </label>

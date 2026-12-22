@@ -7,16 +7,12 @@ import type { TextContent } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { FontBrowser } from '@/ui/panels/FontBrowser';
 import { ColorSwatch, Dialog, DraftNumberInput, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { TextField } from '@/ui/primitives/TextField';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { TEXT_LAYER_DIALOG_COPY } from './TextLayerDialog.copy';
 
 const DIALOG_WIDTH_CLASS = 'w-[min(460px,calc(100vw-24px))]';
-
-const TEXT_FIELD_CLASS =
-  'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
-  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover '
-  + '[@media(pointer:coarse)]:min-h-11';
 
 const TEXT_AREA_CLASS =
   'focus-ring h-20 w-full min-w-0 resize-none rounded border-0 bg-control-fill px-2.5 py-2 text-[13px] leading-5 text-primary '
@@ -267,15 +263,13 @@ export function TextLayerDialog({
         </div>
 
         <div className="space-y-2.5">
-          <div className="grid grid-cols-[84px_1fr] items-center gap-2">
-            <label className="text-[12px] text-secondary" htmlFor="text-layer-name">Name</label>
-            <input
-              className={TEXT_FIELD_CLASS}
-              id="text-layer-name"
-              onChange={(event) => onNameChange(event.currentTarget.value)}
-              value={name}
-            />
-          </div>
+          <TextField
+            id="text-layer-name"
+            label="Name"
+            labelWidth={84}
+            onChange={(event) => onNameChange(event.currentTarget.value)}
+            value={name}
+          />
           <label className="grid grid-cols-[84px_1fr] gap-2">
             <span className="pt-2 text-[12px] text-secondary">Text</span>
             <textarea

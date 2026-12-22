@@ -3,14 +3,10 @@ import { Pencil } from 'lucide-react';
 
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { Dialog, DialogButtons } from '@/ui/primitives';
+import { TextField } from '@/ui/primitives/TextField';
 import type { Layer } from '@/model/Layer';
 
 import { RENAME_LAYER_DIALOG_COPY } from './RenameLayerDialog.copy';
-
-const TEXT_FIELD_CLASS =
-  'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
-  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover '
-  + '[@media(pointer:coarse)]:min-h-11';
 
 export function RenameLayerDialog({
   name,
@@ -53,29 +49,21 @@ export function RenameLayerDialog({
           }
         }}
       >
-        <div className="space-y-1.5">
-          <div className="grid grid-cols-[72px_1fr] items-center gap-2">
-            <label className="text-[12px] text-secondary" htmlFor="rename-layer-name">Name</label>
-            <input
-              className={TEXT_FIELD_CLASS}
-              id="rename-layer-name"
-              onChange={(event) => onNameChange(event.currentTarget.value)}
-              ref={nameInputRef}
-              value={name}
-            />
-          </div>
-          {/*
-            * A blank name shows its reason in the body too, since a person must
-            * read it to recover; a real change shows the name it replaces, which
-            * the field no longer does once edited. Rename itself carries the
-            * reason it is off (tooltip and description) in both cases.
-            */}
-          {sourceLayer && !trimmedName ? (
-            <p className="pl-[80px] text-[11px] leading-4 text-muted">{RENAME_LAYER_DIALOG_COPY.blank}</p>
-          ) : sourceLayer && canRename ? (
-            <p className="break-words pl-[80px] text-[11px] leading-4 text-muted">{RENAME_LAYER_DIALOG_COPY.currentName(sourceLayer.name)}</p>
-          ) : null}
-        </div>
+        {/*
+          * A blank name shows its reason in the body too, since a person must
+          * read it to recover; a real change shows the name it replaces, which
+          * the field no longer does once edited. Rename itself carries the
+          * reason it is off (tooltip and description) in both cases.
+          */}
+        <TextField
+          id="rename-layer-name"
+          inputRef={nameInputRef}
+          label="Name"
+          note={!sourceLayer ? null : !trimmedName ? RENAME_LAYER_DIALOG_COPY.blank
+            : canRename ? RENAME_LAYER_DIALOG_COPY.currentName(sourceLayer.name) : null}
+          onChange={(event) => onNameChange(event.currentTarget.value)}
+          value={name}
+        />
         <DialogButtons
           actionLabel="Rename"
           disabled={!canRename}
