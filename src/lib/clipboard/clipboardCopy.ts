@@ -4,6 +4,7 @@ export const CLIPBOARD_COPY = {
   permission: 'Check your browser’s clipboard permission and try again.',
   readUnavailable: 'This browser cannot read the clipboard. Try pasting in a browser that supports clipboard access.',
   writeUnavailable: 'This browser cannot write to the clipboard. Try copying in a browser that supports clipboard access.',
+  noImage: 'There is no image on the clipboard. Copy an image, then paste again.',
   noColors: 'No color found in the clipboard. Copy a HEX or CSS color such as #ff8000 or rgb(255, 128, 0).',
   translucentColor: 'Colors with transparency cannot be pasted here. Copy an opaque color and try again.',
   invalidColor: 'Color is not a valid HEX value.',

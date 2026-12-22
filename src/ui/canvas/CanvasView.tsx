@@ -299,6 +299,7 @@ import { extractedSwatchesToast } from './paletteExtractCopy';
 import { useCanvasInteraction, useCanvasInteractionState, type InlineTextEditSettlement } from './hooks/useCanvasInteraction';
 import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
+import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
 import { useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
@@ -9222,7 +9223,7 @@ export function CanvasView() {
       const file = await readImageFileFromClipboard();
 
       if (!file) {
-        showToast('Clipboard does not contain an image.', 'info');
+        showToast(CLIPBOARD_COPY.noImage, 'info');
         return;
       }
 
