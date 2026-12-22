@@ -582,10 +582,11 @@ describe('overlay idle fence — pointer moves', () => {
       "} else if (interaction?.type === 'magneticLasso') {",
       "if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {",
       "if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document && !pressBlockedRef.current) {",
+      'if (liveSignature.brushResizeText && brushCursorRef.current) drawHudPill(',
     ]) {
       expect(effect).toContain(gate);
     }
-    // 1 signature + 1 picker + 3 selection drags + 2 clone preview + 2 ring.
-    expect(effect.match(/brushCursorRef\.current/gu)).toHaveLength(9);
+    // 1 signature + 1 picker + 3 selection drags + 2 clone preview + 2 ring + 2 resize readout.
+    expect(effect.match(/brushCursorRef\.current/gu)).toHaveLength(11);
   });
 });

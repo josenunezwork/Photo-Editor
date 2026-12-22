@@ -2479,6 +2479,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   /** What Alt means until a live drag ends, whatever the key does meanwhile; null follows the key. */
   const altHoldRef = useRef<boolean | null>(null);
   const brushResizeRef = useRef<BrushResizeSession | null>(null);
+  const [brushResizing, setBrushResizing] = useState(false);
 
   const syncModifierKeys = useCallback((shiftKey: boolean, heldAltKey: boolean) => {
     const altKey = altHoldRef.current ?? heldAltKey;
@@ -2581,6 +2582,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     brushResizeRef.current = null;
     brushResizeTextRef.current = null;
     altHoldRef.current = null;
+    setBrushResizing(false);
   }, [brushResizeTextRef]);
 
   const getDrawableTarget = useDrawableTarget(useMemo(() => ({
@@ -3823,11 +3825,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const cloneSourceSet = useEditorStore((state) => activeTool === 'clone' && cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
   const moveAutoSelect = toolOptions.moveAutoSelect;
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
-  const pressBlock = useMemo(() => toolPressBlock({
+  // A resize paints nothing, so it is never refused: its ring shows even before a clone source is set.
+  const pressBlock = useMemo(() => brushResizing ? null : toolPressBlock({
     activeTool, document, activeEditTarget, quickMaskActive, settingSource, altKey: modifierKeys.altKey,
     pickerSampleMerged: toolOptions.pickerSampleMerged, spotPointArmed,
     moveAutoSelect, guidesShown: showGuides, cloneSourceSet: activeTool === 'clone' ? cloneSourceSet : undefined, selectedLayerIds,
-  }), [activeEditTarget, activeTool, cloneSourceSet, document, modifierKeys.altKey, moveAutoSelect, selectedLayerIds, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
+  }), [activeEditTarget, activeTool, brushResizing, cloneSourceSet, document, modifierKeys.altKey, moveAutoSelect, selectedLayerIds, showGuides, quickMaskActive, settingSource, spotPointArmed, toolOptions.pickerSampleMerged]);
   const pressBlockRef = useRef(pressBlock);
   pressBlockRef.current = pressBlock;
   const altEyedropperActive = !quickMaskActive && modifierKeys.altKey && ALT_EYEDROPPER_TOOLS.has(activeTool);
@@ -6857,6 +6860,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const origin = getLocalPoint(event.clientX, event.clientY);
       brushResizeRef.current = beginBrushResize(event.pointerId, origin, activeTool, useEditorStore.getState().toolOptions);
       brushResizeTextRef.current = stepBrushResize(brushResizeRef.current, origin, viewport.zoom).text;
+      setBrushResizing(true);
       altHoldRef.current = false;
       syncModifierKeys(event.shiftKey, false);
       updateCursor(origin);
