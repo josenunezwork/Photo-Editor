@@ -13,7 +13,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { documentShowsUnsaved, useProjectCollectionSaveStore } from '@/ui/projects/projectCollectionSaveState';
-import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, useProjectDocumentLinkStore, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
+import { detachedProjectPhotos, getProjectDocumentLink, linkedProjectPhoto, projectDocumentsAtOpen, useProjectDocumentLinkStore, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 import type { ContextReopenSource } from './contextRestoreSource';
 
 export type SavedRevertFile = Extract<ContextReopenSource, { readonly file: File }>;
@@ -34,6 +34,7 @@ export const REVERT_COPY = {
   finishEditing: 'Finish the edit on the canvas before reverting.',
   changedMeanwhile: 'The photo changed before it could be reverted. Try again.',
   failed: 'The saved copy could not be opened. Your edits are still here.',
+  fileChanged: 'The file was changed, moved or deleted outside the editor, so its saved copy is gone. Your edits are still here.',
   tooLarge: 'This photo is too large to revert in place. Close it without saving, then open it again.',
   unconfirmed: 'Could not confirm the revert. Check the photo and History before going on.',
 } as const;
@@ -68,12 +69,19 @@ export function savedRevertSource(document: Document, projects: readonly Library
   return saved && (photo.source.kind === 'handle' || photo.source.kind === 'folder') ? { kind: 'file', saved, link } : 'none';
 }
 
+/** Undone past a save to the project: the photo as opened is clean, but it is no longer the version the project holds. */
+function showsOlderHead(document: Document): boolean {
+  const saved = getProjectDocumentLink(document.id)?.head;
+  const opened = projectDocumentsAtOpen.get(document)?.head;
+  return !!saved && !!opened && (saved.tileDocumentId !== opened.tileDocumentId || saved.revisionAtAdd !== opened.revisionAtAdd);
+}
+
 /** The menu row's reason, or `null` when Revert can run. */
 export function revertToSavedRefusal(document: Document | null, dirty: boolean, savedToFile: boolean, projects: readonly LibraryProject[]): string | null {
   if (!document) return REVERT_COPY.noDocument;
   const source = savedRevertSource(document, projects);
   if (source === 'none') return REVERT_COPY.nothingSaved;
-  if (!documentShowsUnsaved(dirty, document, savedToFile, projects)) return REVERT_COPY.nothingChanged;
+  if (!documentShowsUnsaved(dirty, document, savedToFile, projects) && !showsOlderHead(document)) return REVERT_COPY.nothingChanged;
   return source === 'changed-in-project' ? REVERT_COPY.changedInProject : null;
 }
 

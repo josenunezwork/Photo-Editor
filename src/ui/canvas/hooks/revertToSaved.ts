@@ -42,6 +42,21 @@ interface ReloadedDocument {
 
 class RevertRefusal extends Error {}
 
+function sameSource(read: SavedRevertSource, now: ReturnType<typeof savedRevertSource>): boolean {
+  if (typeof now === 'string' || now.link !== read.link) return false;
+  return read.kind === 'version' ? now.kind === 'version' && now.tileDocumentId === read.tileDocumentId
+    : now.kind === 'file' && now.saved === read.saved;
+}
+
+/** A `File` names the bytes it was picked with: once another app rewrites, moves or deletes the file, reading it fails. */
+async function assertFileUnchanged(file: File): Promise<void> {
+  try {
+    await file.slice(0, 1).arrayBuffer();
+  } catch {
+    throw new RevertRefusal(REVERT_COPY.fileChanged);
+  }
+}
+
 /** Reads one saved source onto the GPU under new layer ids. `onCreated` names each layer, so a failure can free them. */
 async function reload(
   source: SavedRevertSource,
@@ -90,6 +105,7 @@ async function reloadFile(
   admit: (reloaded: Document) => void,
 ): Promise<ReloadedDocument> {
   const { maxTextureSize } = compositor.caps;
+  await assertFileUnchanged(saved.file);
   if (saved.kind === 'image') {
     const { decodeToDocument } = await import('@/lib/image/open');
     const { document } = await decodeToDocument(saved.file, compositor.resources, (layerId, bitmap) => {
@@ -165,13 +181,13 @@ export async function revertToSaved(ports: RevertToSavedPorts): Promise<void> {
           predictedAfterRetainedBytes: estimateDocumentRetainedBytes(document), additionalCommandHistoryBytes: retainedBytes });
         if (!admission.admitted) throw new RevertRefusal(REVERT_COPY.tooLarge);
       });
-      if (!current()) throw new RevertRefusal(REVERT_COPY.changedMeanwhile);
-      const { history } = useEditorStore.getState();
+      // Another window can save the project photo during the reload; what was read is then no longer the saved version.
+      if (!current() || !sameSource(source, savedRevertSource(before, useLibraryStore.getState().projects))) {
+        throw new RevertRefusal(REVERT_COPY.changedMeanwhile);
+      }
       const result = useEditorStore.getState().commitDocumentRevert(before, { ...reloaded.document, id: before.id }, {
         savedSelections: reloaded.savedSelections,
-        // Billed only up to the room left: this step must never push the earlier steps it promises to keep out of History.
-        memoryBytes: Math.max(0, Math.min(retainedBytes, history.maxMemoryBytes - history.estimatedMemoryBytes
-          - 2 * (before.selection?.data.byteLength ?? 0) - (reloaded.document.selection?.data.byteLength ?? 0))),
+        memoryBytes: retainedBytes,
         disposeBeforeLayer: disposeLayer,
         disposeReloaded,
       });

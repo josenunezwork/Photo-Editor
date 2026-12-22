@@ -2345,6 +2345,12 @@ describe('useDocumentLifecycle save identity', () => {
     expect(ports.showToast).toHaveBeenCalledWith('Saved to opened.gimpshop · on disk', 'success');
     // Revert to Saved now goes back to this save, not to the bytes the tab first opened.
     expect(savedRevertFileFor(savedObject.id)).toEqual({ kind: 'project', file: written });
+
+    // Another app replaced the file before it could be read back: those bytes are nobody's save here.
+    vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
+    vi.mocked(handle.getFile).mockResolvedValueOnce(new File([new Uint8Array(9)], 'opened.gimpshop'));
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    expect(savedRevertFileFor(savedObject.id)).toBeNull();
   });
 
   it('keeps an opened handle through multiple authoritative edits and Undo, but never through a same-id clone', async () => {

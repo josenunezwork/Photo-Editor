@@ -17,6 +17,7 @@ import { pruneSavedRevertFiles, readRevertToSavedRefusal, recordSavedRevertFile,
 
 const io = vi.hoisted(() => ({
   whileDecoding: () => {},
+  whileLoadingVersion: () => {},
   fail: false,
   loadedVersion: null as string | null,
   header: null as unknown,
@@ -35,7 +36,7 @@ vi.mock('@/lib/image/open', () => ({
 }));
 vi.mock('@/lib/library/projectDocuments', () => ({
   loadProjectDocumentSnapshotHeader: async (id: string) => { io.loadedVersion = id; return io.header; },
-  loadProjectDocumentSnapshotResource: async () => ({ width: 2, height: 1, data: new Uint8Array(8).fill(7) }),
+  loadProjectDocumentSnapshotResource: async () => { io.whileLoadingVersion(); return { width: 2, height: 1, data: new Uint8Array(8).fill(7) }; },
 }));
 
 const pixels = new Map<string, Uint8Array>();
@@ -76,7 +77,7 @@ function openProjectPhoto() {
 }
 
 beforeEach(() => {
-  io.whileDecoding = () => {}; io.fail = false; io.loadedVersion = null; io.header = null;
+  io.whileDecoding = () => {}; io.whileLoadingVersion = () => {}; io.fail = false; io.loadedVersion = null; io.header = null;
   pixels.clear(); showToast.mockReset();
   useEditorStore.setState({ hubOpen: false });
 });
@@ -159,6 +160,42 @@ describe('reverting', () => {
     expect(projectSessionHasUnsavedEdit(project.documents[0]!, session())).toBe(true);
     store().redo();
     expect(documentShowsUnsaved(store().dirty, store().document, true, [project])).toBe(false);
+  });
+
+  it('goes back to the version just saved to the project from the state the photo was opened in', () => {
+    const { document, project } = openProjectPhoto();
+    edit(); store().undo();
+    expect(readRevertToSavedRefusal()).toBe(REVERT_COPY.nothingChanged);
+    // The edit was saved to the project, then undone: the opened state is clean, but the project holds the edit.
+    const ref = { ...project.documents[0]!, source: { kind: 'snapshot', tileDocumentId: 'head-2', fidelity: 'editable' } } as (typeof project.documents)[number];
+    useLibraryStore.setState({ projects: [{ ...project, documents: [ref] }] });
+    rememberProjectDocumentLink(document.id, projectDocumentLink('project', ref, document.revision + 1, 1), false);
+    expect(store().dirty).toBe(false);
+    expect(readRevertToSavedRefusal()).toBeNull();
+  });
+
+  it('refuses the version it read when another window saved the project photo meanwhile', async () => {
+    const { project } = openProjectPhoto();
+    edit();
+    const { document } = store();
+    io.whileLoadingVersion = () => {
+      const ref = project.documents[0]!;
+      useLibraryStore.setState({ projects: [{ ...project, documents: [{ ...ref, source: { kind: 'snapshot', tileDocumentId: 'head-2' } }] }] });
+    };
+    await run();
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(REVERT_COPY.changedMeanwhile, 'info');
+    expect(store().document).toBe(document);
+  });
+
+  it('says so when the file was rewritten, moved or deleted outside the editor', async () => {
+    const file = photo();
+    // How a browser answers for a File whose bytes on disk are no longer the ones it was picked with.
+    file.slice = () => ({ arrayBuffer: () => Promise.reject(new DOMException('changed', 'NotReadableError')) }) as unknown as Blob;
+    open(file); edit();
+    const { document } = store();
+    await run();
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(REVERT_COPY.fileChanged, 'info');
+    expect(store().document).toBe(document);
   });
 
   it('never pushes the earlier steps out of a full History', async () => {

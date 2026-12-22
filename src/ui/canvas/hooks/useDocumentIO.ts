@@ -3284,7 +3284,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         // The file the tab was opened from no longer holds those bytes: Revert goes back to these, or to nothing.
         let written: File | null = null;
         try { written = await writableHandle.getFile(); } catch { /* The save itself landed; only Revert loses its source. */ }
-        recordSavedRevertFile(currentDocument.id, written && { kind: 'project', file: written });
+        recordSavedRevertFile(currentDocument.id, written?.size === archive.byteLength ? { kind: 'project', file: written } : null);
         deliveredFileName = fileName;
         delivery = 'on-disk';
       } else {

@@ -113,11 +113,13 @@ Choose **File ▸ Revert to Saved**, or type `revert` in **Search Commands**. A 
 version its project holds. Any other document goes back to the file you opened, or to that file as you last
 saved it with **Save Project**. Copies sent to browser downloads do not count.
 
-Reverting is one History step, so nothing is lost: **Undo** (`Cmd/Ctrl+Z`) brings back your edits and every earlier
-step. As with any new edit, steps you had already undone can no longer be redone.
+Reverting is one History step: while the photo stays open, **Undo** (`Cmd/Ctrl+Z`) brings back your edits and every
+earlier step. As with any new edit, steps you had already undone can no longer be redone. A reverted photo counts as
+saved, so closing it asks nothing, and the edits you reverted go with its History.
 
 The command is dimmed when *There is no saved copy to go back to* (a new canvas, a sample or a recovered copy), when
-*Nothing has changed since the last save*, and when *This photo changed in the project since you opened it*.
+*Nothing has changed since the last save*, and when *This photo changed in the project since you opened it*. If the file was changed, moved or deleted outside the
+editor, or the photo is too large to keep both copies in memory, the command says so and changes nothing.
 
 Without a writable opened-project handle, saving the same document twice produces two download
 requests; your browser will normally add `(1)`, `(2)` to the second file name. Use **Save Project
