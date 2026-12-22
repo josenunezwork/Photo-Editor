@@ -19,6 +19,7 @@ import type { CatalogueKeepAllOutcome } from './catalogue-flow/catalogueKeepAllR
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import { proposalRunIds } from './catalogue-flow/useCatalogueLookProposal';
 import { resetLookScopeForTests } from './catalogue-flow/useLookScope';
+import { objectModelNotNow, setObjectModelNotNow } from './away/objectModelNotNow';
 import type { ProjectWaiting } from './projectWaitingModel';
 import { ProjectDetail } from './ProjectDetail';
 
@@ -364,6 +365,16 @@ describe('ProjectDetail: the model question beside the suggested look', () => {
     act(() => useLibraryStore.setState({ projects: [{ ...project, updatedAt: project.updatedAt + 1 }] }));
     await waitFor(() => expect(mocks.rechecks).toBe(before + 1));
     expect(document.querySelector('[data-object-model-ask]')).toBeNull();
+  });
+
+  it('forgets a Not Now to the model when the person leaves the page', async () => {
+    project = projectOf(ids(6));
+    await mount(project);
+    act(() => setObjectModelNotNow(project.id, true));
+    act(() => useLibraryStore.setState({ projects: [{ ...project, updatedAt: project.updatedAt + 1 }] }));
+    expect(objectModelNotNow(project.id)).toBe(true);
+    cleanup();
+    expect(objectModelNotNow(project.id)).toBe(false);
   });
 
   it('says nothing once the model is on the device', async () => {

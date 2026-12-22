@@ -148,7 +148,8 @@ detail that was clipped out of the source.
 The latest request and reply stay prominent. Each earlier request is one line that ends with its
 outcome: **Kept**, **Discarded**, **Undone** or **No change**. Click a line to read the full words and
 reply. **Ask Again**, at the right of a line when you point at it, puts its words back in the box; it
-never sends them.
+never sends them. If you close the image engine's Send card without sending, **Ask Again** stays in view on that
+request and opens the card again, with the words and references you left in it. Sharing and limits start over, as on a new card.
 
 Each photo has its own conversation, and it follows the photo as you switch; with several photos open,
 the heading over the earlier steps names the photo. A project photo's conversation is there when you
@@ -219,13 +220,14 @@ manually marked area the same capabilities.
 
 | Photo or request | Current boundary |
 | --- | --- |
-| Ordinary full-frame drafts, complex layer stacks, finishing effects, shadows/highlights, areas or protected appearances | Up to **3,000,000 pixels (3 MP)** |
-| An untouched, opaque, untransformed single raster photo; whole-photo exposure, brightness/contrast, temperature/tint or vibrance/saturation only | Up to **24,000,000 pixels (24 MP)**, with neither edge over **6,000 px** |
+| On-device drafts without a protected appearance | No fixed megapixel limit |
+| Drafts from a connected model, and any draft with a protected appearance | Up to **3,000,000 pixels (3 MP)** |
+| Model drafts of an untouched, opaque, untransformed single raster photo; whole-photo exposure, brightness/contrast, temperature/tint or vibrance/saturation only | Up to **24,000,000 pixels (24 MP)**, with neither edge over **6,000 px** |
 
-The larger path does not include blur, sharpen, clarity, finishing effects, shadows/highlights,
-areas or protection. Adding existing edits can move a photo back to the 3 MP path. For example,
-2000 × 1500 fits the ordinary limit; 6000 × 4000 fits only the restricted large-photo path.
-Memory and renderer limits can still refuse a photo within these dimensions.
+On a large photo the on-device draft is drawn at preview size, and **Keep** applies the same edit at full size.
+For model drafts, the larger path does not include blur, sharpen, clarity, finishing effects, shadows/highlights,
+areas or protection, and adding existing edits can move a photo back to the 3 MP path.
+Memory, renderer and individual tool limits can still refuse a photo within these dimensions.
 
 Whole-photo edits can sit above a supported opaque layer stack while preserving its text,
 groups, masks and existing effects. Single-layer cutouts are eligible within the ordinary source
@@ -262,8 +264,23 @@ If an image engine is connected, Ask can offer it for changes such as object rem
 or placing a product in a scene. For other unsupported edits, a connection offer can open the
 engine setup before it is connected. Opening that setup does not upload or start work. The first engine send
 card shows your words, the source, the service and the spending limit. Choose **Send with photo** or **Send only words to the planner** deliberately. Later requests can reuse your tab's
-choices. Inspect **More Options** to review setup and sharing. [The engine workflow](general-image-editing.md)
+choices. When Ask opens the engine because it cannot make a change on this device, it always stops at the Send card
+and says so there. With paid images on, the
+line under Ask's box names the image service and the most it may spend, such as *up to $2.00 for paid images from* and
+the service's name. Inspect **More Options** to review setup and sharing. [The engine workflow](general-image-editing.md)
 has separate resource and service limits; the on-device limits above are not engine limits.
+
+## Asking about a set of photos
+
+From a project, or with several photos open, a request can cover up to 300 photos. The line above the box says which
+photos it covers. Each draft has a number, so you can write “make #2 cooler” or “skip #3”.
+
+**Try One First** drafts only the photo it names; then **Do the Other N** drafts the rest. **Keep N Selected** keeps
+the ticked drafts. If the set has drafts you have not kept, **Esc** asks before closing the review, and **Discard and
+Close** drops them. Photos you already kept stay saved.
+
+When the set needs the image engine and this is its first send in the session, **Review and Send…** asks which photo
+to send first and shows that photo's Send card. Nothing is sent until you press Send there.
 
 ## Protecting an area
 
@@ -370,8 +387,8 @@ before reloading the editor.
 ## What leaves your device
 
 On-device interpretation, photo statistics, subject masks, draft checks and saved Ask context
-stay on this device. Downloading the local model is not uploading your photo, and the one behind **Point** and
-**Brush** marks downloads only after you press **Download**. Optional model or
+stay on this device. Downloading a local model is not uploading your photo. The one behind **Point** and
+**Brush** marks, and the one that finds the product for a look, download only after you press **Download**. Optional model or
 image-engine work uses the explicit sharing choices described above. Including saved context
 never authorizes a send on its own. Cloud backup has its own separate per-project opt-in.
 

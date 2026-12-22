@@ -24,6 +24,7 @@ import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun
 import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogue-flow/catalogueBandCopy';
 import { resultBeforeKey, resultGridOrder, resultGridShown } from './catalogue-flow/resultGridOrder';
 import { SECONDARY as RESULT_FULL_REVIEW_BUTTON } from './projectButtonStyles';
+import { sameNameNumbers } from './sameNameNumbers';
 import { BAND_LINE_PACKED, DANGER_GHOST, SECONDARY, SECTION_HEADING, TEXT_LINK } from './projectButtonStyles';
 import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/useProjectRunTileState';
@@ -161,6 +162,7 @@ import { KeptFilesLine } from './away/KeptFilesLine';
 import { keepAndSave } from './away/keptFiles';
 import { KEPT_FILES_COPY } from './away/keptFilesCopy';
 import { useObjectModelAsk } from './away/objectModelAsk';
+import { endObjectModelVisit } from './away/objectModelNotNow';
 import { ReshotQuestion } from './away/ReshotQuestion';
 import { useReshotOutcome, useReshots } from './away/reshot';
 import { RoomLine, useRoom } from './away/RoomLine';
@@ -1031,6 +1033,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const reshots = useReshots(project);
   const reshotOutcome = useReshotOutcome(project.id);
   const modelAsk = useObjectModelAsk();
+  // A Not Now to the look model's download holds for this visit only.
+  useEffect(() => () => endObjectModelVisit(project.id), [project.id]);
   // The folder does not look again by itself, so photos that waited for the look model would sit once it is here.
   const modelWasMissing = useRef(false);
   useEffect(() => {
@@ -1106,6 +1110,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     return ready === order.ready ? order : { ...order, ready, order: [...order.pinned, ...ready, ...order.rest] };
   }, [triageResult, visibleDocuments, photoResolvedStates, resultRunOrdinal, askSet, askResults, remembered.touchedRefIds]);
   const gridDocuments = resultGrid?.order ?? visibleDocuments;
+  const nameNumbers = useMemo(() => sameNameNumbers(gridDocuments), [gridDocuments]);
   const resultPinned = resultGrid?.pinned ?? NO_DOCUMENTS;
   // Once the need-you row has shown for a run it stays mounted for that run: its sentence and Undo for the last
   // decision (Use Originals, Leave Out) must outlive the photos that decision took off the row.
@@ -3126,6 +3131,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Only while something is selected: with Select Photos on and nothing chosen (as right after Leave Alone), the strip
   // shows, so the person sees its count drop at once.
   const lookHiddenForSelection = lookProposalShown && selection.ids.size > 0 && !lookRevealedForSelection;
+  // Only once the look is known to be there, so an unavailable look never flashes the cover.
+  const lookCovered = lookHiddenForSelection && !lookFolded && lookProposalAvailable === true;
   const lookProposalRegionRef = useRef<HTMLDivElement | null>(null);
   const showLookRef = useRef<HTMLButtonElement | null>(null);
   const focusLookOnReveal = useRef(false);
@@ -3492,7 +3499,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const hasSessionAbove = photoSessions.length > 0;
 
     return (
-      <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} projectId={project.id} pane={tileCull.paneRef}
+      <ProjectGridTile key={ref.id} host={gridTileHost} photo={ref} nameNumber={nameNumbers.get(ref.id)} projectId={project.id} pane={tileCull.paneRef}
         selected={askDraft ? askDraft.included : selection.ids.has(ref.id)} searchHit={searchHitRefId === ref.id || newPhotos.ringed.has(ref.id)} tabStop={pinned || grid.tabStopId === ref.id}
         working={working} selectionMode={askDraft !== null || selection.enabled} square={grid.scope.square} thumbnailHeight={size.height}
         triageReason={firstRow.captions.get(ref.id) ?? triageReasons.get(ref.id)} preview={tileThumbnail} edited={lookState === 'kept' ? unsavedEdit : edited}
@@ -4133,6 +4140,23 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   onSizeChange={grid.setSize} onSquareChange={grid.setSquare} onGroupByProductChange={grid.setGroupByProduct} />
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-1">
+                {/* In the toolbar, not on a row of its own: a filter turning on or off never moves the photos. The label
+                    gives way to the icon where the row has no room for it. */}
+                {filterActive && visibleDocuments.length > 0 ? (
+                  <Tooltip content={exportShownRefusal ?? PROJECT_PHOTO_QUERY_COPY.exportShownTooltip(visibleDocuments.length, photosOnly)} side="bottom">
+                    <button
+                      aria-disabled={exportShownRefusal !== null || undefined}
+                      aria-label={refusedProjectControlName(photoQueryBatchExportButtonLabel(photoQuery.query), exportShownRefusal)}
+                      className={TOOLBAR_GHOST}
+                      data-doc-batch-export="true"
+                      onClick={() => { if (exportShownRefusal === null) beginShownExportReview(); }}
+                      type="button"
+                    >
+                      <Download aria-hidden="true" className="h-3.5 w-3.5" />
+                      <span className="hidden [@container_(min-width:1040px)]:inline">{photoQueryBatchExportButtonLabel(photoQuery.query)}</span>
+                    </button>
+                  </Tooltip>
+                ) : null}
                 {visibleDocuments.length > 0 ? (
                   <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length, photosOnly)}
                     open={!culling && cullTooltipOpen} onOpenChange={next => setCullTooltipOpen(!culling && next)} side="bottom">
@@ -4263,20 +4287,18 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         </div>)}
       </section> : null}
 
-      {/* Only once the look is known to be there, so an unavailable look never flashes the line. */}
-      {lookHiddenForSelection && !lookFolded && lookProposalAvailable === true ? <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-secondary" data-project-look-hidden="true">
-        <p>{PROJECT_DETAIL_COPY.lookHiddenWhileSelecting}</p>
-        <button className={SECONDARY}
-          onClick={() => { focusLookOnReveal.current = true; setLookRevealedForSelection(true); }} ref={showLookRef} type="button">{PROJECT_DETAIL_COPY.showLook}</button>
-      </div> : null}
       {/* Once the person asks Ask for something the proposal folds to its title row; it stays mounted, so Show brings it back as it was. */}
       {lookProposalShown && lookFolded ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
         <p className="min-w-0 flex-1">{CATALOGUE_LOOK_PROPOSAL_COPY.title}</p>
         <button className={SECONDARY}
           onClick={() => { setLookFoldedFor(null); if (lookHiddenForSelection) setLookRevealedForSelection(true); }} type="button">{ASK_SET_GRID_COPY.showLook}</button>
       </div> : null}
-      {lookProposalShown && !lookFolded && !lookHiddenForSelection && modelAsking ? <div className="px-3"><Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} /></Suspense></div> : null}
-      {lookProposalShown ? <div hidden={lookHiddenForSelection || lookFolded} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
+      {/* While photos are selected the look is only invisible, never collapsed: it keeps its height, so the photo just
+          clicked stays under the pointer and a double-click still lands on it. */}
+      <div className={lookCovered ? 'relative min-h-16' : undefined}>
+        <div style={lookHiddenForSelection ? { visibility: 'hidden' } : undefined} data-project-look-invisible={lookHiddenForSelection ? 'true' : undefined}>
+          {lookProposalShown && !lookFolded && modelAsking ? <div className="px-3"><Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} /></Suspense></div> : null}
+          {lookProposalShown ? <div hidden={lookFolded} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
         modelReady={modelAsk.ready}
         onAvailability={available => {
           setLookProposalFound({ projectId: project.id, available });
@@ -4295,12 +4317,23 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }}
         onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }}
         leftAloneIds={leftAloneIds} onLookUsed={id => { void lookScope.commitPending(id); }} leftAloneCount={leftAloneCount} /></Suspense></div> : null}
-      {/* Outside the strip's region, which hides while a selection exists: that is when "36 selected." must show. */}
+          {/* The covered look keeps the line it had about photos left alone, for its height only. */}
+          {lookCovered && leftAloneCount > 0 ? <div aria-hidden="true" className="min-h-7" /> : null}
+        </div>
+        {lookCovered ? <div className="absolute inset-0 flex flex-col justify-center rounded-panel bg-panel px-3 text-[12px] text-secondary" data-project-look-hidden="true">
+          <div className="flex min-h-7 flex-wrap items-center justify-between gap-x-3">
+            <p>{PROJECT_DETAIL_COPY.lookHiddenWhileSelecting}</p>
+            <button className={SECONDARY}
+              onClick={() => { focusLookOnReveal.current = true; setLookRevealedForSelection(true); }} ref={showLookRef} type="button">{PROJECT_DETAIL_COPY.showLook}</button>
+          </div>
+          <div className="mt-2"><Suspense fallback={<div className="min-h-7" />}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense></div>
+        </div> : null}
+      </div>
       {/* While the grid shows the left-alone photos, the full line holds the way back (Use the Look on These Too, Show
-          All) whatever the stage: after a run the narrowed grid has no results, so the compact count would vanish. */}
-      {(lookProposalShown && !lookFolded) || (showingLeftAlone && leftAloneCount > 0)
-        // The line carries no side padding of its own: this seat puts its text on the strip's text edge.
-        ? <div className="px-3" data-project-left-alone-seat="under-strip"><Suspense fallback={<div className="min-h-7" />}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense></div>
+          All) whatever the stage: after a run the narrowed grid has no results, so the compact count would vanish. The
+          seat adds no side padding, so the line starts and ends with the photos under it. */}
+      {lookCovered ? null : (lookProposalShown && !lookFolded) || (showingLeftAlone && leftAloneCount > 0)
+        ? <div data-project-left-alone-seat="under-strip"><Suspense fallback={<div className="min-h-7" />}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense></div>
         : leftAloneCount > 0 ? <div className="mt-1 flex flex-col gap-1 pl-3 pr-1" data-project-left-alone-compact="true">
           <div className="flex justify-end"><Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div></div> : null}
 
@@ -4322,51 +4355,23 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         onUndo={change => void selection.undoMarks(change)} onUndoFocusLost={selection.focusPhotos}
         onSelect={photos => { selection.clear(); selection.selectShown(photos); if (!selection.enabled) selection.toggleMode(); }} />
 
-      {/* The batch bar exports the projection; reject removal always names its whole-project scope.
-          Each action shows only when it has something to act on, so the bar waits for a match or a reject. */}
-      {filterActive && (visibleDocuments.length > 0 || offerRemoveRejects) ? (
-        <div
-          // The filled bar frames a group: the actions with the sentence about rejects. One export button alone is not
-          // a group, and inside the fill it read as an empty bar, so it stands on the page by itself.
-          className={`mt-2 flex flex-wrap items-center gap-2${offerRemoveRejects ? ' rounded bg-input px-2.5 py-1.5' : ''}`}
-          data-doc-batch-bar={offerRemoveRejects ? 'true' : 'lone'}
-        >
-          {/* The shown count sits in the filter row directly above; the bar holds only its actions. */}
-          <div className="ml-auto flex flex-wrap items-center gap-1.5">
-            {visibleDocuments.length > 0 ? (
-              <Tooltip content={exportShownRefusal} open={exportShownRefusal === null ? false : undefined} side="bottom">
-                <button
-                  aria-disabled={exportShownRefusal !== null || undefined}
-                  aria-label={refusedProjectControlName(photoQueryBatchExportButtonLabel(photoQuery.query), exportShownRefusal)}
-                  className={SECONDARY}
-                  data-doc-batch-export="true"
-                  onClick={() => { if (exportShownRefusal === null) beginShownExportReview(); }}
-                  type="button"
-                >
-                  <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                  {photoQueryBatchExportButtonLabel(photoQuery.query)}
-                </button>
-              </Tooltip>
-            ) : null}
-            {offerRemoveRejects ? (
-              <Tooltip content={removeRejectsRefusal} open={removeRejectsRefusal === null ? false : undefined} side="bottom">
-                <button
-                  aria-disabled={removeRejectsRefusal !== null || undefined}
-                  aria-label={refusedProjectControlName(PROJECT_PHOTO_QUERY_COPY.removeRejectsScope, removeRejectsRefusal)}
-                  className={DANGER_GHOST}
-                  data-doc-batch-remove-rejects="true"
-                  onClick={() => { if (removeRejectsRefusal === null) setRemoveRejectsOpen(true); }}
-                  type="button"
-                >
-                  <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-                  {PROJECT_PHOTO_QUERY_COPY.removeRejects}
-                </button>
-              </Tooltip>
-            ) : null}
-          </div>
-          {offerRemoveRejects ? <p className="w-full text-[11px] text-secondary">
-            {PROJECT_PHOTO_QUERY_COPY.removeRejectsHelp}
-          </p> : null}
+      {/* Reject removal always names its whole-project scope. Export Shown sits in the toolbar, where it moves no photo. */}
+      {offerRemoveRejects ? (
+        <div className="mt-2 flex flex-wrap items-center gap-2 rounded bg-input px-2.5 py-1.5" data-doc-batch-bar="true">
+          <Tooltip content={removeRejectsRefusal} open={removeRejectsRefusal === null ? false : undefined} side="bottom">
+            <button
+              aria-disabled={removeRejectsRefusal !== null || undefined}
+              aria-label={refusedProjectControlName(PROJECT_PHOTO_QUERY_COPY.removeRejectsScope, removeRejectsRefusal)}
+              className={`${DANGER_GHOST} ml-auto`}
+              data-doc-batch-remove-rejects="true"
+              onClick={() => { if (removeRejectsRefusal === null) setRemoveRejectsOpen(true); }}
+              type="button"
+            >
+              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+              {PROJECT_PHOTO_QUERY_COPY.removeRejects}
+            </button>
+          </Tooltip>
+          <p className="w-full text-[11px] text-secondary">{PROJECT_PHOTO_QUERY_COPY.removeRejectsHelp}</p>
         </div>
       ) : null}
 
@@ -4432,7 +4437,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {productList.dialog}
       {photoRename.notice}
       {photoRename.dialog}
-      {grid.quickLook ? <ProjectQuickLook count={grid.quickLookCount} ofSelection={grid.quickLookSelection} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} status={photoStatusWord(grid.quickLook.id)} /> : null}
+      {grid.quickLook ? <ProjectQuickLook count={grid.quickLookCount} ofSelection={grid.quickLookSelection} index={grid.quickLookIndex} onClose={grid.closeQuickLook} onNavigate={grid.stepQuickLook} photo={grid.quickLook} nameNumber={nameNumbers.get(grid.quickLook.id)} status={photoStatusWord(grid.quickLook.id)} /> : null}
       {grid.info ? <Suspense fallback={null}><PhotoInfoDialog onClose={grid.closeInfo} photo={grid.info} status={photoStatusWord(grid.info.id)} /></Suspense> : null}
       <ProjectDocumentOpenStatus
         busy={working}
@@ -4517,6 +4522,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <ProjectProductFamiliesGrid
             lookStates={photoResolvedStates}
             fixKinds={photoFixKinds}
+            nameNumbers={nameNumbers}
             methodsRefusal={methodsRefusal}
             onActivatePhoto={(ref, event, ordered) => {
               if (working) return;

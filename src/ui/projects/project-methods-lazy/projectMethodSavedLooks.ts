@@ -25,6 +25,15 @@ export interface SavedProjectMethod {
   readonly versions: readonly SavedProjectMethodVersion[];
 }
 
+/**
+ * Whether the look was deleted from the project. Asked again just before a run is submitted: reading its photos can take
+ * minutes, and another tab may have deleted it. A library that cannot be read answers false; Keep checks again.
+ */
+export async function savedLookDeleted(projectId: string, methodId: string): Promise<boolean> {
+  const list = await readProjectMethods(projectId);
+  return list.status === 'ready' && !list.methods.some(version => version.methodId === methodId);
+}
+
 export async function readSavedProjectMethods(projectId: string): Promise<{
   readonly methods: readonly SavedProjectMethod[];
   readonly unavailableCount?: number;

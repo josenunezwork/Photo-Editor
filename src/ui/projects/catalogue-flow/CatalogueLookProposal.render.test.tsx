@@ -436,14 +436,23 @@ it('asks for the model with its own Download when a press was refused for want o
   vi.stubGlobal('caches', { match: async () => undefined });
   setup();
   const dismissModelAsk = vi.fn();
-  Object.assign(mocks.proposal, { asksForModel: true, dismissModelAsk });
+  const applyWithoutModel = vi.fn();
+  Object.assign(mocks.proposal, { asksForModel: true, dismissModelAsk, applyWithoutModel });
   const { unmount } = renderPanel({ modelReady: true });
   expect(await screen.findByRole('button', { name: 'Download' })).toBeTruthy();
   expect(document.body.textContent).toContain('this look needs a one-time 176 MB download. It runs on this device.');
   expect(document.querySelector('[data-catalogue-look-proposal-use]')).toBeNull();
   fireEvent.click(document.querySelector('[data-object-model-ask-control="not-now"]')!);
-  expect(dismissModelAsk).toHaveBeenCalledTimes(1);
+  expect(applyWithoutModel).toHaveBeenCalledTimes(1);
+  expect(dismissModelAsk).not.toHaveBeenCalled();
   unmount();
+  // After it the button is back, with what a press does now.
+  Object.assign(mocks.proposal, { asksForModel: false, appliesWithoutModel: true });
+  const skipped = renderPanel({ modelReady: true });
+  expect(document.querySelector('[data-catalogue-look-proposal-use]')).not.toBeNull();
+  expect(document.body.textContent).toContain('Apply works without the download. Photos that need it will wait for a check.');
+  skipped.unmount();
+  Object.assign(mocks.proposal, { asksForModel: true, appliesWithoutModel: false });
   renderPanel({ modelReady: false });
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
   expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
