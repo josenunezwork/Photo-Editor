@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c3c7cd13114616f1e878efdd9a6d1e6779398e62",
-  "editorRevision": "c3c7cd13114616f1e878efdd9a6d1e6779398e62",
+  "qualifiedBase": "b8d4da8383fd9edac2ed48e54dcc8732e03a9d75",
+  "editorRevision": "b8d4da8383fd9edac2ed48e54dcc8732e03a9d75",
   "files": [
     {
       "path": "index.html",
@@ -3066,8 +3066,8 @@
     },
     {
       "path": "src/engine/Compositor.ts",
-      "sha256": "bf51d3e5fefe5c337c50dabed6967306b3df4823e9d2549a63da0698305adf23",
-      "bytes": 358407
+      "sha256": "75cb626c1f2768cccc27bb1ae0a5105e6f85a729f3d2aa1518fe9e4e355d2789",
+      "bytes": 359638
     },
     {
       "path": "src/engine/CompositorReadback.ts",
@@ -3306,8 +3306,8 @@
     },
     {
       "path": "src/engine/gpuPaint.ts",
-      "sha256": "633dda8a91632adf2d1b6bb9cb4bdcf5afd9c43f5fa792d326bbb727184c3552",
-      "bytes": 49617
+      "sha256": "ab4120b678443695e17b715a4171a9426407937ceaa261f0a2c6ed2bbbcb6214",
+      "bytes": 50117
     },
     {
       "path": "src/engine/groupCompositing.ts",
@@ -15941,8 +15941,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/documentTabPaging.ts",
-      "sha256": "25b46c19a7f91ba650709775d10d7194a9540cb044882f3cc91140c6b7d5dfbf",
-      "bytes": 8614
+      "sha256": "3c0e7305041cc7e9ff30128b49b9b56c69c1a4a30169965bed86f3e04700388d",
+      "bytes": 9378
     },
     {
       "path": "src/ui/canvas/hooks/fileOpenRefusal.ts",
@@ -16101,8 +16101,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "b55988cf9b69ff0194da4df27392691d66ccc898afca654e90087c31bdc7465b",
-      "bytes": 244372
+      "sha256": "c1a6db3861f7d177010a4577d0a779eaa8620adfb36072adb68aa43e471bf161",
+      "bytes": 244833
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
