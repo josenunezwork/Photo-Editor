@@ -2,11 +2,11 @@
 import { TooltipProvider } from '@/ui/primitives';
 import { createRef, useState, type ReactElement } from 'react';
 import { act, cleanup, createEvent, fireEvent, render as renderUnwrapped, screen, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ASK_HELD_SEND_MS, ASK_OPEN_FOCUS_MS, AskComposer, resetAskComposerOpenFocus, type AskComposerProps } from './AskComposer';
 import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askComposerLabel, askSendTooltip } from './askCopy';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
-import { ASK_REFERENCE_ATTACHMENT_COPY, ASK_REFERENCE_UNUSED_AFTER_MS, peekAskReference, resetAskReferenceAttachmentState, takeAskReference } from './askReferenceAttachmentState';
+import { ASK_REFERENCE_ATTACHMENT_COPY, ASK_REFERENCE_UNUSED_AFTER_MS, peekAskReference, resetAskReferenceAttachmentState, stageAskReference, takeAskReference } from './askReferenceAttachmentState';
 import { getAskAreaRawState, resetAskAreaState } from './area/askAreaState';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { dimensionText } from '@/lib/shell/copyFormat';
@@ -865,6 +865,19 @@ describe('AskComposer keys', () => {
 
 /** E1-1: one raised surface; coral only when there is something to send. */
 describe('AskComposer surface', () => {
+  it('Ideas with its list open and Add image with an image added wear Brush’s on-look', () => {
+    onTestFinished(() => resetAskReferenceAttachmentState());
+    const lit = 'shadow-[inset_0_0_0_1px_var(--ask)]';
+    const seen = () => ['[data-ask-composer-ideas]', '[data-ask-attach-reference]'].map(name => document.querySelector(name)!.className.includes(lit));
+    const mounted = render(<AskComposer {...props({ documentId: 'doc-1', onIdeas: vi.fn() })} />);
+    expect(seen()).toEqual([false, false]);
+    mounted.rerender(<AskComposer {...props({ documentId: 'doc-1', onIdeas: vi.fn(), listOpen: true })} />);
+    expect(seen()).toEqual([true, false]);
+    act(() => stageAskReference('doc-1', { file: new File(['x'], 'logo.png', { type: 'image/png' }), name: 'logo.png', width: 4, height: 4 }));
+    mounted.rerender(<AskComposer {...props({ documentId: 'doc-1', onIdeas: vi.fn() })} />);
+    expect(seen()).toEqual([false, true]);
+  });
+
   const sendButton = () => screen.getByRole('button', { name: ASK_COPY.submit }) as HTMLButtonElement;
 
   it('asks its question in the field and keeps the label for assistive technology only', () => {

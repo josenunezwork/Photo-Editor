@@ -469,7 +469,9 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   useEffect(mirrorHeld);
   const describedReason = reasonId ?? (disabledReason ? `${id}-reason` : null);
   const sendReason = compositionActive ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_REFUSAL_COPY.busy : null);
-  const labelledClass = 'btn btn-ghost focus-ring ask-focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded px-1.5 text-[12px] font-medium leading-4 text-secondary mo-press hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11 group-has-[[data-ask-send-face=engine]]/tools:w-7 group-has-[[data-ask-send-face=engine]]/tools:justify-center group-has-[[data-ask-send-face=engine]]/tools:gap-0 group-has-[[data-ask-send-face=engine]]/tools:px-0 group-has-[[data-ask-composer-count]]/tools:w-7 group-has-[[data-ask-composer-count]]/tools:justify-center group-has-[[data-ask-composer-count]]/tools:gap-0 group-has-[[data-ask-composer-count]]/tools:px-0 [@media(pointer:coarse)]:group-has-[[data-ask-send-face=engine]]/tools:w-11';
+  // Ideas with its list open, and Add image with an image added, look on exactly as Brush does (`AskAreaComposerBar`).
+  const labelledClass = (on: boolean) => `btn focus-ring ask-focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded px-1.5 text-[12px] font-medium leading-4 mo-press [@media(pointer:coarse)]:h-11 group-has-[[data-ask-send-face=engine]]/tools:w-7 group-has-[[data-ask-send-face=engine]]/tools:justify-center group-has-[[data-ask-send-face=engine]]/tools:gap-0 group-has-[[data-ask-send-face=engine]]/tools:px-0 group-has-[[data-ask-composer-count]]/tools:w-7 group-has-[[data-ask-composer-count]]/tools:justify-center group-has-[[data-ask-composer-count]]/tools:gap-0 group-has-[[data-ask-composer-count]]/tools:px-0 [@media(pointer:coarse)]:group-has-[[data-ask-send-face=engine]]/tools:w-11 ${on
+    ? 'bg-[color-mix(in_srgb,var(--ask)_14%,transparent)] text-primary shadow-[inset_0_0_0_1px_var(--ask)]' : 'btn-ghost text-secondary hover:bg-button-fill hover:text-primary'}`;
   const ghostClass = 'btn btn-ghost focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro mo-press hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
   return <form ref={formRef} className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); submit(); }} onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={dropImage}>
@@ -577,14 +579,14 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     </div>
     <div className="group/tools flex h-9 w-full min-w-0 max-w-full flex-nowrap items-center gap-1 px-1.5 pb-1.5" data-ask-composer-tools="true">
       {/* Left to right: Ideas, Add image, then the area tools; every tool says its name; Ideas, Add image and the area tools drop to icons while the engine send pill or the character count is shown, so the row stays on one line. */}
-      {onIdeas ? <AskTip content={ideasTooltip}><button type="button" data-ask-composer-ideas="true" className={labelledClass}
+      {onIdeas ? <AskTip content={ideasTooltip}><button type="button" data-ask-composer-ideas="true" className={labelledClass(listOpen)}
         aria-expanded={listOpen} aria-disabled={compositionActive || undefined}
         onClick={() => { if (!composing.current && !compositionActive) onIdeas(); }}><Lightbulb size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /><span className="group-has-[[data-ask-send-face=engine]]/tools:sr-only group-has-[[data-ask-composer-count]]/tools:sr-only">{ASK_COMPOSER_COPY.ideas}</span></button></AskTip> : null}
       {attachDocumentId !== null ? <>
         <input ref={fileInputRef} type="file" accept="image/*" tabIndex={-1} aria-hidden="true" className="sr-only"
           onChange={event => { const file = event.currentTarget.files?.[0] ?? null; event.currentTarget.value = ''; attachImage(file); }} />
         <AskTip content={ASK_REFERENCE_ATTACHMENT_COPY.attachTooltip}><button type="button" data-ask-attach-reference="true"
-          className={labelledClass} aria-disabled={compositionActive || undefined}
+          className={labelledClass(attached !== null)} aria-disabled={compositionActive || undefined}
           onClick={() => { if (!composing.current && !compositionActive) fileInputRef.current?.click(); }}><AskGlyph name={attached ? 'referenceUsed' : 'referenceAdd'} size={14} /><span className="group-has-[[data-ask-send-face=engine]]/tools:sr-only group-has-[[data-ask-composer-count]]/tools:sr-only">{ASK_COMPOSER_COPY.addImage}</span></button></AskTip>
       </> : null}
       {areaTools ?? null}
