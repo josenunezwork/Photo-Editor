@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 
@@ -1670,15 +1671,19 @@ export function ExportDialog({
     : null;
   const configureNewDelivery = (origin: HTMLButtonElement) => {
     if (!open || !visit.active || !mountedRef.current || exportAbortRef.current || !partialBatch) return;
-    const target = fileNameInputRef.current;
     const ownsFocus = document.hasFocus() && document.visibilityState === 'visible'
       && document.activeElement === origin && origin.isConnected;
-    setRunRecord(null);
-    setExportError(null);
-    setExportErrorStorageFull(false);
-    setExportProgress(null);
+    const surface = origin.closest('[role="dialog"]');
+    // Committed now: the settings are not drawn on the finished screen, and a hidden field cannot take focus.
+    flushSync(() => {
+      setRunRecord(null);
+      setExportError(null);
+      setExportErrorStorageFull(false);
+      setExportProgress(null);
+    });
+    const target = fileNameInputRef.current;
     if (ownsFocus && target?.isConnected && !target.disabled
-      && target.closest('[role="dialog"]') === origin.closest('[role="dialog"]')
+      && target.closest('[role="dialog"]') === surface
       && !target.closest('[hidden], [inert], [aria-hidden="true"], [data-state="closed"]')
       && target.getClientRects().length > 0) target.focus();
   };
@@ -1920,11 +1925,12 @@ export function ExportDialog({
               {presetSaveNotice ? <p className="text-[11px] text-secondary" role="status">{presetSaveNotice}</p> : null}
             </section> : null}
             <div id="export-completion-details" style={successfulCompletion && !completionDetailsOpen ? { display: 'none' } : undefined}
-              className="grid min-h-0 flex-1 gap-6 overflow-y-auto px-4 pb-4 pt-3 md:grid-cols-[minmax(0,1fr)_360px]">
+              className={clsx('grid min-h-0 flex-1 gap-6 overflow-y-auto px-4 pb-4 pt-3', !successfulCompletion && 'md:grid-cols-[minmax(0,1fr)_360px]')}>
               <section
                 aria-label="Live export preview"
                 className={clsx('flex min-w-0 flex-col gap-2', '[@media(min-width:768px)_and_(min-height:640px)]:sticky [@media(min-width:768px)_and_(min-height:640px)]:top-0 [@media(min-width:768px)_and_(min-height:640px)]:self-start')}
                 data-export-preview={displayedPreview.status}
+                style={successfulCompletion ? { display: 'none' } : undefined}
               >
                 <header className="flex shrink-0 items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -1995,9 +2001,11 @@ export function ExportDialog({
               </section>
 
               <div className="min-w-0 space-y-5">
-                {successfulCompletion ? <div className="space-y-2 text-[11px] text-secondary">
-                  <p>{EXPORT_COMPLETION_COPY.browserLimit}</p>
-                </div> : null}
+                {runRecord ? <ExportRunManifest run={runRecord} stopRequested={exportProgress?.stopRequested ?? false}
+                  recoveryDisabledReason={recoveryReason} revision={remainingRevision} onDecision={chooseRecovery} /> : null}
+                {successfulCompletion ? <p className="text-[11px] leading-4 text-secondary">{EXPORT_COMPLETION_COPY.browserLimit}</p> : null}
+                {/* A finished export is only reported: the settings stay mounted, so Export Again… brings them back unchanged. */}
+                <div className="space-y-5" data-export-settings="true" style={successfulCompletion ? { display: 'none' } : undefined}>
                 {essentials ? <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <button
                     aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
@@ -2014,8 +2022,6 @@ export function ExportDialog({
                   </button>
                   {hiddenSettings ? <span className="min-w-0 text-[11px] leading-4 text-muted" id="export-hidden-settings">{hiddenSettings}</span> : null}
                 </div> : null}
-                {runRecord ? <ExportRunManifest run={runRecord} stopRequested={exportProgress?.stopRequested ?? false}
-                  recoveryDisabledReason={recoveryReason} revision={remainingRevision} onDecision={chooseRecovery} /> : null}
                 {exporting ? <div className="rounded-floating bg-accent-surface p-3 text-[11px] text-secondary">
                   <h3 className="font-semibold text-primary">{EXPORT_WORKSPACE_COPY.settingsTitle}</h3>
                   <p className="mt-1 leading-4">{EXPORT_WORKSPACE_COPY.settingsHint}</p>
@@ -2372,6 +2378,7 @@ export function ExportDialog({
                   <ExportDeliveryReceiptOwner receipt={deliveryReceipt} open={open} visit={visit}
                     busy={exporting} onClear={clearDeliveryReceipt} />
                 </ExportOptionsDisclosure> : null}
+                </div>
               </div>
             </div>
 

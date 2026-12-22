@@ -2498,7 +2498,24 @@ describe('ExportDialog historical delivery and fresh submission', () => {
       await user.click(screen.getByRole('button', { name: EXPORT_COMPLETION_COPY.details }));
       expect(screen.getByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeTruthy();
       expect(screen.getByText(EXPORT_COMPLETION_COPY.browserLimit)).toBeTruthy();
+      // Details only reports: no preview, no editable setting, no second copy under Last Export.
+      expect(screen.queryByRole('region', { name: 'Live export preview' })).toBeNull();
+      expect(screen.queryByRole('textbox')).toBeNull();
+      expect(screen.queryByRole('radiogroup')).toBeNull();
+      expect(screen.queryByRole('button', { name: RECEIPT_COPY.title })).toBeNull();
       expect(onSubmit).toHaveBeenCalledTimes(1);
+      // Export Again… brings the same settings back and the file name takes focus.
+      const rect = { width: 1, height: 1 } as DOMRect;
+      const fileName = document.querySelector<HTMLInputElement>('[data-export-output] input')!;
+      const typed = fileName.value;
+      vi.spyOn(document, 'hasFocus').mockReturnValue(true);
+      vi.spyOn(fileName, 'getClientRects').mockImplementation(() =>
+        Object.assign(fileName.closest<HTMLElement>('[data-export-settings]')!.style.display === 'none' ? [] : [rect], { item: () => rect }) as unknown as DOMRectList);
+      await user.click(screen.getByRole('button', { name: RECEIPT_COPY.exportAgain }));
+      expect(screen.getByRole('region', { name: 'Live export preview' })).toBeTruthy();
+      expect(screen.getByRole('textbox', { name: 'File name' })).toBe(fileName);
+      expect(fileName.value).toBe(typed);
+      expect(document.activeElement).toBe(fileName);
     } else {
       expect(screen.queryByRole('button', { name: EXPORT_COMPLETION_COPY.details })).toBeNull();
       expect(screen.getByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeTruthy();

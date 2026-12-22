@@ -232,8 +232,8 @@ exporting: 3 sizes · JPEG copies · size limit”*.
 
 When an export finishes cleanly, a completion line leads with where the file went, then the filename and
 encoded size (for example, *Sent to your browser’s downloads: photo.jpg · 412 KB*; the desktop app
-says *Saved to Downloads: photo.jpg · 412 KB*), paired with a **Details** button to expand the full view on demand and **Done** in the
-footer to close the dialog.
+says *Saved to Downloads: photo.jpg · 412 KB*), paired with a **Details** button that lists what was exported. In the footer, **Export Again…**
+brings the settings back unchanged and **Done** closes the dialog.
 
 [![Delivery preview cropped to the selected text layer](../screenshots/export-for-web.jpg)](../screenshots/export-for-web.jpg)
 
