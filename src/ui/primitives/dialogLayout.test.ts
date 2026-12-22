@@ -305,3 +305,13 @@ describe('dialog layout classes', () => {
     }
   });
 });
+
+describe('dialog width steps', () => {
+  it('offers MD, LG and XL on the 12 px edge gap and leaves the 420 default alone', async () => {
+    const { DIALOG_WIDTH_MD, DIALOG_WIDTH_LG, DIALOG_WIDTH_XL, DIALOG_SURFACE_WIDTH_CLASS } = await import('./dialogLayout');
+    expect(DIALOG_SURFACE_WIDTH_CLASS).toBe('w-[min(420px,calc(100vw-24px))]');
+    expect(DIALOG_WIDTH_MD).toBe('w-[min(560px,calc(100vw-24px))]');
+    expect(DIALOG_WIDTH_LG).toBe('w-[min(720px,calc(100vw-24px))]');
+    expect(DIALOG_WIDTH_XL).toBe('w-[min(960px,calc(100vw-24px))]');
+  });
+});

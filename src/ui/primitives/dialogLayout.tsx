@@ -16,6 +16,15 @@ export const DIALOG_OVERLAY_CLASS =
 
 export const DIALOG_SURFACE_WIDTH_CLASS = 'w-[min(420px,calc(100vw-24px))]';
 
+/*
+ * The wider steps, one per size class so sibling dialogs stop differing by 20 px. Round a dialog UP to the
+ * next step (440-560 -> MD, 620-720 -> LG, 760-960 -> XL); 400 px canvas-side dialogs and anything
+ * 1000 px or wider keep their own width. All keep the 12 px edge gap of the 420 default.
+ */
+export const DIALOG_WIDTH_MD = 'w-[min(560px,calc(100vw-24px))]';
+export const DIALOG_WIDTH_LG = 'w-[min(720px,calc(100vw-24px))]';
+export const DIALOG_WIDTH_XL = 'w-[min(960px,calc(100vw-24px))]';
+
 export const DIALOG_SURFACE_CLASS = `${DIALOG_SURFACE_BASE} ${DIALOG_SURFACE_WIDTH_CLASS}`;
 
 /**
