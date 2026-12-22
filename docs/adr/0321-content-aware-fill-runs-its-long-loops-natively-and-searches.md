@@ -1,4 +1,4 @@
-# ADR draft — Content-Aware Fill runs its long loops natively and searches thin selections sparsely
+# ADR 0321 — Content-Aware Fill runs its long loops natively and searches thin selections sparsely
 
 ## Status
 
