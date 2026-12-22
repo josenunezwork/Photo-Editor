@@ -56,6 +56,12 @@ it('resolves every alias and exact phrase key to a command registered by the liv
     }));
     rerender(<MenuBar />);
   }
+  // Merge Layers is called Merge Group while one group is selected.
+  const group = { ...doc.layers[0]!, id: 'group', type: 'group' as const };
+  act(() => useEditorStore.setState({
+    document: { ...doc, layers: [{ ...doc.layers[0]!, parentId: group.id }, group], activeLayerId: group.id }, selectedLayerIds: [group.id],
+  }));
+  rerender(<MenuBar />);
   act(() => useEditorStore.setState(original));
   for (const title of paletteTitles) registered.add(title);
   expect(Object.keys(COMMAND_ALIASES).filter(title => !registered.has(title))).toEqual([]);
