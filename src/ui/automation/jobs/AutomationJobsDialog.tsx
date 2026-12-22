@@ -1103,6 +1103,8 @@ function JobRow({
   const notices = noticeRows.filter((notice): notice is DialogFact => notice !== null);
   const displayedProgress = batchProgress ?? (isLook ? job.batchSummary : undefined) ?? progress;
   const isRunningLook = compactLook && job.status === 'running';
+  // A look still waiting for its first photo has nothing to review: its button opens the project instead.
+  const opensLookReview = isLook && !(job.status === 'queued' && displayedProgress.completed === 0);
   const progressLabel = isRunningLook
     ? `${displayedProgress.completed} of ${displayedProgress.total}`
     : isLook
@@ -1202,7 +1204,7 @@ function JobRow({
     onOpenBatchHistory,
     runJobControl,
     onOpenCheckpointReview,
-    isLook,
+    opensLookReview,
     onOpenProject,
     markReviewed,
     report,
@@ -1322,10 +1324,10 @@ function JobRow({
             className={`btn focus-ring mo-press inline-flex min-h-7 items-center rounded border px-3 text-[12px] font-medium [@media(pointer:coarse)]:min-h-11 ${automationJobNeedsAttention(job)
               ? 'btn-solid border-action-border bg-action text-on-action hover:bg-action-hover'
               : 'btn-quiet border-transparent bg-button-fill text-primary hover:bg-button-fill-hover'}`}
-            onClick={() => isLook ? onOpenProject(project.id, job.id) : onOpenProject(project.id)}
+            onClick={() => opensLookReview ? onOpenProject(project.id, job.id) : onOpenProject(project.id)}
             type="button"
           >
-            {isLook ? JOB_OUTCOME_COPY.reviewMethodResults : ACTIVITY_COPY.openProject}
+            {opensLookReview ? JOB_OUTCOME_COPY.reviewMethodResults : ACTIVITY_COPY.openProject}
           </button>
         ) : null}
         {/* Why this card has no Open Project; a run that needs review already says it in its notice. */}
@@ -1545,7 +1547,7 @@ interface JobRowMoreDetailsProps {
   onOpenBatchHistory: (jobId: string, trigger: HTMLElement) => void;
   runJobControl: (command: AutomationJobControlCommand) => void;
   onOpenCheckpointReview: (jobId: string, trigger: HTMLElement) => void;
-  isLook: boolean;
+  opensLookReview: boolean;
   onOpenProject?: (projectId: string, reviewJobId?: string) => void;
   markReviewed: (trigger: HTMLElement) => Promise<void>;
   report: Extract<AutomationJobArtifact, { kind: 'report' }> | null;
@@ -1677,7 +1679,7 @@ function JobRowMoreDetails({
   onOpenBatchHistory,
   runJobControl,
   onOpenCheckpointReview,
-  isLook,
+  opensLookReview,
   onOpenProject,
   markReviewed,
   report,
@@ -1745,7 +1747,7 @@ function JobRowMoreDetails({
         Acknowledge Alert
       </button>
     ) } : null,
-    isLook && project?.available && onOpenProject ? { key: 'open-project', render: look => (
+    opensLookReview && project?.available && onOpenProject ? { key: 'open-project', render: look => (
       <button
         className={look}
         onClick={() => onOpenProject(project.id)}
