@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CANVAS_INK_FALLBACK, inkAlpha, inkCasing, readCanvasInk } from './canvasInk';
 
 const root = document.documentElement;
@@ -13,6 +13,18 @@ describe('canvas ink', () => {
     expect(readCanvasInk()).toEqual({ ink: '#112233', light: false });
     root.dataset.theme = 'light';
     expect(readCanvasInk()).toEqual({ ink: '#112233', light: true });
+  });
+
+  it('restyles the page once per theme, not once per overlay frame', () => {
+    root.dataset.theme = 'once';
+    root.style.setProperty('--canvas-ink', '#445566');
+    const read = vi.spyOn(window, 'getComputedStyle');
+    for (let frame = 0; frame < 60; frame += 1) expect(readCanvasInk().ink).toBe('#445566');
+    expect(read).toHaveBeenCalledTimes(1);
+    root.dataset.theme = 'light';
+    expect(readCanvasInk().light).toBe(true);
+    expect(read).toHaveBeenCalledTimes(2);
+    read.mockRestore();
   });
 
   it('applies alpha to a hex ink and leaves any other colour valid', () => {
