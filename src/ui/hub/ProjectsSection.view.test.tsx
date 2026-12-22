@@ -81,7 +81,6 @@ import { ProjectsSection } from './ProjectsSection';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { rememberProjectHubBrowseState, resetProjectHubBrowseState } from './projectHubBrowseState';
 import { PROJECTS_SECTION_COPY } from './projectsSectionCopy';
-import { START_SECTION_COPY } from './startSectionCopy';
 import { PRIMARY } from '@/ui/projects/projectButtonStyles';
 
 const persistedMock = vi.mocked(browserStoragePersisted);

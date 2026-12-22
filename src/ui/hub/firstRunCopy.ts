@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 /** What the sample photo is called once open. Start does not count it as one of the person's own recent files. */
 export const SAMPLE_PHOTO_FILE = 'Citrus still life.jpg';
 
@@ -23,6 +25,6 @@ export const FIRST_RUN_COPY = Object.freeze({
   trySamplesFailed: 'Could not make the sample project because this browser could not draw the photos. Try a folder of your own instead.',
   dropTitle: 'Drop photos anywhere',
   /** The held files are known photos, so the drag says its one outcome instead of `dropTitle` and `dropDetail`. */
-  dropCounted: (count: number) => count === 1 ? 'Drop to open this photo' : `Drop to start a project with ${count.toString()} photos`,
+  dropCounted: (count: number) => count === 1 ? 'Drop to open this photo' : `Drop to start a project with ${countNoun(count, 'photo')}`,
   dropDetail: 'One photo opens in the editor. Several, or a folder, become a project.',
 });
