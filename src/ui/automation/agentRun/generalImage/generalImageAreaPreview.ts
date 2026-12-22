@@ -308,8 +308,10 @@ export function generalImageLiveCapture(
   sent: GeneralImageCapture,
 ): GeneralImageCapture {
   const live = followups?.capture() ?? (source ? generalImageInspectionCapture(source) : null);
+  // An area marked in answer to a question is read at the same revision, but its pixels are only that area's.
   return live && live.binding.documentId === sent.binding.documentId
-    && (live.binding.revision !== sent.binding.revision || live.binding.generation !== sent.binding.generation) ? live : sent;
+    && (live.binding.revision !== sent.binding.revision || live.binding.generation !== sent.binding.generation
+      || Boolean(live.areaEdit) !== Boolean(sent.areaEdit)) ? live : sent;
 }
 
 /** What the photo shows for a finished result: the full-size pixels Keep writes, never a reduced copy of them. */

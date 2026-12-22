@@ -12,6 +12,7 @@ import {
   type GeneralImageAreaOrigin,
   type GeneralImageWholePhotoFlag,
 } from '@/lib/automation/generalImage/editScope';
+import { generalImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
 import { countGeneralImageChangedPixels, decodeGeneralImagePixels, deriveGeneralImageOverlay } from '@/lib/automation/generalImage/pixels';
 import { blendGeneralImageResult, classifyGeneralImageFollowup, generalImageFollowupGoal } from './generalImageFollowup';
 import { GENERAL_IMAGE_FOLLOWUP_COPY as COPY } from './generalImageFollowupCopy';
@@ -64,7 +65,7 @@ export interface GeneralImageFollowups {
   snapshot(): GeneralImageFollowupState;
   /** The chosen result at full size: what Keep writes. */
   pixels(): GeneralImagePixels | null;
-  /** The document as this session last read it again after a Keep; null while the capture it was started with holds. */
+  /** The newest capture of the document that this session or its running pass has read; null when none is known. */
   capture(): GeneralImageCapture | null;
   /**
    * `oneCall`: the pass is begun from a place that showed no paid line of its own (Ask's composer after a Keep), so it
@@ -102,6 +103,14 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
   let publicationBase: GeneralImageAsset | null = null;
   let retaken = null as GeneralImageCapture | null;
   let changedCounts = new WeakMap<GeneralImagePixels, number>();
+  /** Continue Request and a marked area are read by the running pass itself. For the screen only: sends and Keep never use it. */
+  const newestCapture = () => {
+    const source = active.getSnapshot().source;
+    const read = source && generalImageInspectionCapture(source);
+    if (!read || !retaken) return read ?? retaken;
+    const order = read.binding.generation - retaken.binding.generation || read.binding.revision - retaken.binding.revision;
+    return order < 0 ? retaken : read;
+  };
   let steps: Step[] = [];
   let selected = 0;
   let pending = false;
@@ -666,7 +675,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         const nextSource = active.getSnapshot().source;
         if (nextSource && original) {
           publicationBase = nextSource;
-          retaken = null;
+          retaken = generalImageInspectionCapture(nextSource);
           changedCounts = new WeakMap();
           original = { ...original, assets: original.assets.map(asset => asset.role === 'source' ? nextSource : asset) };
         }
@@ -683,7 +692,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
     dispose() { if (disposed) return; disposed = true; clear(); active = create(); active.dispose(); listeners.clear(); },
   };
   sessions.set(controller, { snapshot: () => ({ count: steps.length, selected, strength: strengthOf(chosen()), strengthAvailable: !hasCompositeProductPreview(chosen()?.pixels)
-    && ((!kept && canSteerStrength(chosen())) || (!isNative(chosen()) && (kept || !chosen()?.candidate.layerProgram))), busy: pending || publishing || strengthChanging || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - (sharedLedgerBacked ? 0 : spentImage) - active.getSnapshot().imageCostMicros), imageRouteAvailable: !disposed && active.imageRouteAvailable?.() === true, failureCause: notice === COPY.unsupported ? failureCause : notice === COPY.limit ? 'limit' : null }), capture: () => retaken, pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
+    && ((!kept && canSteerStrength(chosen())) || (!isNative(chosen()) && (kept || !chosen()?.candidate.layerProgram))), busy: pending || publishing || strengthChanging || uncertain || invalidReceipt, notice, goal: chosen()?.request ?? original?.goal ?? '', remainingModelCostMicros: Math.max(0, (original?.maxModelCostMicros ?? 0) - spentModel - active.getSnapshot().modelCostMicros), remainingImageCostMicros: Math.max(0, (original?.maxImageCostMicros ?? 0) - (sharedLedgerBacked ? 0 : spentImage) - active.getSnapshot().imageCostMicros), imageRouteAvailable: !disposed && active.imageRouteAvailable?.() === true, failureCause: notice === COPY.unsupported ? failureCause : notice === COPY.limit ? 'limit' : null }), capture: newestCapture, pixels: () => { const step = chosen(); return step ? fullPixels(step) : original?.assets.find(asset => asset.role === 'source') ?? null; }, send, strength: setStrength,
     select(index) { if (uncertain || invalidReceipt || pending || publishing || !Number.isInteger(index) || index < 0 || index > steps.length) return;
       if (kept && isStrengthLocked(steps[index - 1])) { notice = COPY.nativeUnavailable; emit(); return; }
       void prepareKept().then(ready => { if (ready) { selected = index; notice = null; emit(); } });
