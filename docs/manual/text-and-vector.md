@@ -485,9 +485,7 @@ Modifiers during the drag: **Shift** constrains to a square or circle, **Alt** (
 center — the same as the Marquee. **Esc** during the drag abandons it.
 
 Colors are captured once, at creation: **fill takes the foreground swatch, stroke takes the
-background swatch.** The options bar states this rather than hiding it — the guide chip reads
-`Fill-only: foreground` in the default configuration, or e.g. `Fill: foreground · Stroke:
-background 4 px`. After creation the layer owns its colors and you edit them in the
+background swatch.** The options bar shows the two colors in its colors chip beside the **Fill** and **Stroke** buttons. After creation the layer owns its colors and you edit them in the
 Adjust panel, not here.
 
 Defaults are fill-on, stroke-off, width 4, kind Rect. The tool's status hint reads: *Drag to
@@ -534,8 +532,7 @@ Keys while a path is in progress:
 | **Esc** | abandons the whole path |
 
 The tool hint reads: *Click to add corner anchors, drag for smooth ones; Enter commits,
-Backspace removes the last, Esc cancels.* The options-bar guide chip reads `Click corner ·
-drag smooth · Click first anchor closes · <fill/stroke> · Enter commits · Esc cancels`.
+Backspace removes the last, Esc cancels.*
 
 Fill and stroke work exactly as for the Shape tool, with one extra guard: a fill only shows
 on a closed path, so if the committed path would paint nothing the stroke is turned on

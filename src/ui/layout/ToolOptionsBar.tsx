@@ -40,7 +40,6 @@ import {
   LIQUIFY_SIZE_MIN,
   cloneAlignmentToggleItems,
   cloneSampleSourceToggleItems,
-  healToolGuideText,
   compactToolNumberMeta,
   directSelectToolGuideText,
   geometryToolGuideIsSizeOnly,
@@ -66,7 +65,6 @@ import {
   type ToolSwitchOptionMeta,
   vectorFillSwitchMeta,
   vectorStrokeSwitchMeta,
-  vectorToolGuideText,
   wandConnectivityToggleItems,
   wandEdgeSwitchMeta,
   wandPreviewSwitchMeta,
@@ -801,12 +799,6 @@ export function ToolOptionsBar() {
             value={options.brushSmoothing}
             onChange={(brushSmoothing) => updateToolOptions({ brushSmoothing })}
           />) : null}
-          {activeTool === 'heal' && !quickMaskPausesTool ? group('paint-source-guide',
-            <ToolGuidePill
-              content={toolOptionsBarCopy.healRecipeTooltip}
-              text={healToolGuideText(options)}
-            />,
-          ) : null}
         </>
       ) : null}
 
@@ -1201,12 +1193,6 @@ export function ToolOptionsBar() {
             foregroundColor={foregroundColor}
             strokeEnabled={options.vectorStrokeEnabled}
           />) : null}
-          {group('vector-guide', <ToolGuidePill
-            content={activeTool === 'shape'
-              ? 'Drag on the canvas to add a shape layer. New shapes are fill-only by default: fill uses the foreground swatch, and turning stroke on uses the background swatch. Both are captured at creation and editable afterwards in the Adjust panel.'
-              : 'Click to drop corner anchors, drag to pull symmetric handles, and click the first anchor to close. An open path is always stroked so it is visible. Enter commits the path as a new layer, Backspace removes the last anchor, Esc cancels.'}
-            text={vectorToolGuideText(activeTool, options) ?? ''}
-          />)}
         </>
       ) : null}
 

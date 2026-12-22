@@ -463,7 +463,7 @@ the canvas or press “Set source” in Tool Options."**
 - **Fixed / Aligned** — *Each clone stroke starts from the original Alt-click source point*, or *Keep
   the clone source offset aligned as you paint across strokes*. Changing the source point with
   Alt-click always resets the aligned offset.
-- **Layer / Merged** — *Sample clone pixels from the active raster layer only*, or *Sample clone
+- **This layer / All layers** — *Sample clone pixels from the active raster layer only*, or *Sample clone
   pixels from the visible merged composite*.
 - Size, Hardness, Opacity, Flow, Spacing, and Smoothing behave as they do for the Brush. Opacity is
   applied to the clone result. Image brush tips and symmetry are not available.
@@ -498,8 +498,7 @@ its **tone** into the surrounding destination pixels through a harmonic correcti
 The membrane uses signed linear-light corrections while source texture stays at full resolution.
 Use similar surrounding tone; hard edges may need a different source or Clone.
 
-The Size control, guide pill, status chip and cursor all show the actual repair diameter, up to 192 px.
-The guide starts with `Finds its own source` up to 96 px and `Alt-click or Set source` above it.
+The Size control, status chip and cursor all show the actual repair diameter, up to 192 px.
 Opacity applies to every dab. Spot Healing keeps a firm core with a feathered edge so the mark is fully replaced; spacing is fixed for continuous overlap.
 
 One completed stroke commits one **Healing brush** History entry. Undo restores the exact original
