@@ -24,6 +24,7 @@ import { readProjectGridView, writeProjectGridView } from './projectGridViewStat
 import { useCullPreviewCache, useCullPreviewPrefetch, useCullPreviewWorkflow } from './useCullPreviewWorkflow';
 import { CullPreviewPane } from './CullPreviewPane';
 import { CullFilmstrip } from './CullFilmstrip';
+import { applyCullZoomPosition, readCullZoomPosition } from './CullPreviewCanvas';
 import { useCullPaneZoom } from './useCullPaneZoom';
 import { useCullArrivalHighlight } from './useCullArrivalHighlight';
 import { undoProjectGridChange } from './projectGridUndo';
@@ -439,6 +440,27 @@ export function CullMode() {
   const referenceZoom = useCullPaneZoom(reference?.id ?? null);
   const challengerZoom = useCullPaneZoom(challenger?.id ?? null);
   const activeZoom = comparison?.side === 'challenger' ? challengerZoom : referenceZoom;
+  /** In Compare both photos zoom together, so the same detail can be judged side by side. */
+  const comparing = comparison !== null;
+  const { toggle: toggleActiveZoom, zoomed: activeZoomed } = activeZoom;
+  const { setZoomed: setReferenceZoomed } = referenceZoom;
+  const { setZoomed: setChallengerZoomed } = challengerZoom;
+  const toggleZoom = useCallback(() => {
+    if (!comparing) { toggleActiveZoom(); return; }
+    setReferenceZoomed(!activeZoomed);
+    setChallengerZoomed(!activeZoomed);
+  }, [activeZoomed, comparing, setChallengerZoomed, setReferenceZoomed, toggleActiveZoom]);
+  const pointerSideRef = useRef<CullSide | null>(null);
+  /**
+   * The pane under the pointer leads (the outlined one when there is none) and the other follows. A scroll of the
+   * follower only puts the leader's position back, so the two can never drive each other round in a loop.
+   */
+  const followZoom = () => {
+    if (!comparison) return;
+    const leads = (pointerSideRef.current ?? comparison.side) === 'reference';
+    const position = readCullZoomPosition((leads ? referenceZoom : challengerZoom).viewportRef.current);
+    if (position) applyCullZoomPosition((leads ? challengerZoom : referenceZoom).viewportRef.current, position);
+  };
   const cacheRef = useCullPreviewCache();
   const referencePreview = useCullPreviewWorkflow(cacheRef, cullRequest, reference, referenceZoom.zoomed);
   const challengerPreview = useCullPreviewWorkflow(cacheRef, cullRequest, challenger, challengerZoom.zoomed);
@@ -691,7 +713,7 @@ export function CullMode() {
       }));
     }
 
-    const carryZoom = desktop && zoomLockedRef.current;
+    const carryZoom = desktop && (zoomLockedRef.current || destination.comparison !== null);
     if (nextReference !== prevReferenceId) {
       const position = nextReference === prevChallengerId ? challengerZoom.capture(challengerPreview.showingDisplayFallback)
         : carryZoom ? referenceZoom.capture(referencePreview.showingDisplayFallback) : null;
@@ -700,7 +722,10 @@ export function CullMode() {
     }
     if (nextChallenger !== prevChallengerId) {
       const position = nextChallenger === prevReferenceId ? referenceZoom.capture(referencePreview.showingDisplayFallback)
-        : carryZoom ? challengerZoom.capture(challengerPreview.showingDisplayFallback) : null;
+        : !carryZoom ? null
+          // Opening Compare on a zoomed photo zooms the second one to the same place.
+          : prevResolved.comparison ? challengerZoom.capture(challengerPreview.showingDisplayFallback)
+            : referenceZoom.capture(referencePreview.showingDisplayFallback);
       challengerZoom.moveTo(nextChallenger, position);
       retireChallenger();
     }
@@ -1200,7 +1225,7 @@ export function CullMode() {
         undoLastSessionMark();
         break;
       case 'zoom':
-        if (!selectionBlocked()) activeZoom.toggle();
+        if (!selectionBlocked()) toggleZoom();
         break;
       case 'compare':
         toggleCompare();
@@ -1227,7 +1252,7 @@ export function CullMode() {
         applyFlag(null, advance);
         break;
     }
-  }, [activeZoom, applyFlag, applyRating, jump, navigate, selectionBlocked, toggleCompare, toggleZoomLock, undoLastSessionMark]);
+  }, [applyFlag, applyRating, jump, navigate, selectionBlocked, toggleCompare, toggleZoom, toggleZoomLock, undoLastSessionMark]);
 
   const keyHandlersRef = useRef({ executeKeyboardAction, onClose, shortcutsOpen });
   useLayoutEffect(() => { keyHandlersRef.current = { executeKeyboardAction, onClose, shortcutsOpen }; });
@@ -1460,7 +1485,12 @@ export function CullMode() {
         heading={heading}
         note={resumed ? cullResumedNote(safeIndex + 1) : undefined}
         onFocusedControlRemoved={onFocusedPreviewRemoved}
-        onZoom={() => { if (!selectionBlocked()) zoom.toggle(); }}
+        onPan={comparison ? followZoom : undefined}
+        onPointerInside={(inside) => {
+          if (inside) pointerSideRef.current = side;
+          else if (pointerSideRef.current === side) pointerSideRef.current = null;
+        }}
+        onZoom={() => { if (!selectionBlocked()) toggleZoom(); }}
         preview={isReference ? referencePreview : challengerPreview}
         select={focused ? undefined : () => selectSide(side)}
         selectLabel={focused ? undefined : focusLabel}

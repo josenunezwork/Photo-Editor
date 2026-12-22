@@ -35,6 +35,8 @@ export function CullPreviewPane({
   zoom,
   arrivalHighlighted,
   onFocusedControlRemoved,
+  onPan,
+  onPointerInside,
   onZoom,
   side,
   focused,
@@ -48,6 +50,9 @@ export function CullPreviewPane({
   zoom: ReturnType<typeof useCullPaneZoom>;
   arrivalHighlighted: boolean;
   onFocusedControlRemoved: (control: HTMLButtonElement) => void;
+  /** The view moved, by a drag, the wheel or the zoom itself. */
+  onPan?: () => void;
+  onPointerInside?: (inside: boolean) => void;
   onZoom: () => void;
   side?: 'reference' | 'challenger';
   focused?: boolean;
@@ -98,10 +103,13 @@ export function CullPreviewPane({
         onClick={preview.pixels ? undefined : select}
         onPointerLeave={() => {
           zoomPointerRef.current.hover = null;
+          onPointerInside?.(false);
         }}
         onPointerMove={(event) => {
           zoomPointerRef.current.hover = { clientX: event.clientX, clientY: event.clientY };
+          onPointerInside?.(true);
         }}
+        onScroll={onPan}
         ref={previewViewportRef}
       >
         {preview.pixels ? (

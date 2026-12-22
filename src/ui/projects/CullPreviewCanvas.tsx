@@ -33,6 +33,19 @@ export function readCullZoomPosition(viewport: HTMLDivElement | null): CullZoomP
   };
 }
 
+/** Puts `position` at the middle of a zoomed viewport; as near as the photo's edges allow. */
+export function applyCullZoomPosition(viewport: HTMLDivElement | null, position: CullZoomPosition): void {
+  const canvas = viewport?.querySelector<HTMLCanvasElement>('[data-cull-preview-zoom="100"]');
+  if (!viewport || !canvas) return;
+  const { clientWidth, clientHeight } = viewport;
+  const next = computeCullZoomScroll(
+    { ...position, viewOffsetX: clientWidth / 2, viewOffsetY: clientHeight / 2 },
+    Number(canvas.dataset.cullBoxWidth), Number(canvas.dataset.cullBoxHeight), clientWidth, clientHeight,
+  );
+  viewport.scrollLeft = next.scrollLeft;
+  viewport.scrollTop = next.scrollTop;
+}
+
 /**
  * Resolves the normalized image point and viewport offset to keep stationary
  * when entering 100% zoom. A direct click or a hover inside the fitted photo

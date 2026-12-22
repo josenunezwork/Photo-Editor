@@ -383,6 +383,35 @@ describe('automatic linked-photo previews', () => {
     expect(viewport.scrollTop).toBe(220);
   });
 
+  it('zooms and pans both photos together in Compare, and keeps the place for the next candidate', async () => {
+    const size = { width: 1600, height: 1200 };
+    loadComposite.mockImplementation(async () => ({ ...size, data: new Uint8Array(size.width * size.height * 4) }));
+    open(['a', 'b', 'c'].map((id) => ({ ...snapshot(id, `tile-${id}`), ...size })));
+    fireEvent.keyDown(window, { key: 'c' });
+    await waitFor(() => expect(document.querySelectorAll('[data-cull-preview-zoom="fit"]')).toHaveLength(2));
+    const [left, right] = [...document.querySelectorAll<HTMLDivElement>('[data-cull-preview-viewport]')] as [HTMLDivElement, HTMLDivElement];
+    for (const viewport of [left, right]) {
+      Object.defineProperty(viewport, 'clientWidth', { value: 600 });
+      Object.defineProperty(viewport, 'clientHeight', { value: 400 });
+    }
+    fireEvent.keyDown(window, { key: 'z' });
+    await waitFor(() => expect(document.querySelectorAll('[data-cull-preview-zoom="100"]')).toHaveLength(2));
+
+    fireEvent.scroll(left, { target: { scrollLeft: 820, scrollTop: 220 } });
+    expect([right.scrollLeft, right.scrollTop]).toEqual([820, 220]);
+    // The right photo is not outlined, yet it leads while the pointer is over it.
+    fireEvent.pointerMove(right, { clientX: 10, clientY: 10 });
+    fireEvent.scroll(right, { target: { scrollLeft: 100, scrollTop: 50 } });
+    expect([left.scrollLeft, left.scrollTop]).toEqual([100, 50]);
+    fireEvent.pointerLeave(right);
+
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    await waitFor(() => expect(document.querySelectorAll('[data-cull-preview-zoom="100"]')).toHaveLength(2));
+    expect([right.scrollLeft, right.scrollTop]).toEqual([100, 50]);
+    fireEvent.keyDown(window, { key: 'z' });
+    await waitFor(() => expect(document.querySelectorAll('[data-cull-preview-zoom="fit"]')).toHaveLength(2));
+  });
+
   it('loads current, next two and previous on navigation without a click, with display sizing', async () => {
     const decode = vi.fn(async (_file: Blob, _options: ImageBitmapOptions) => ({ width: 1600, height: 1067, close: vi.fn() }));
     vi.stubGlobal('createImageBitmap', decode);
