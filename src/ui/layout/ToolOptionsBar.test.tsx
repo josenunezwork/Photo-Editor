@@ -16,7 +16,7 @@ import { TOOL_SHORTCUTS, clampBrushSize } from '@/lib/shell/keymap';
 import * as brushTipLibrary from '@/lib/shell/brushTipLibrary';
 import { QUICK_MASK_REFUSED_TOOL_IDS } from '@/lib/shell/toolHints';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, compactToolNumberMeta } from '@/lib/shell/toolStatus';
-import { activeLayerOf, type TextContent } from '@/model/Layer';
+import { activeLayerOf, createTextContent, type TextContent } from '@/model/Layer';
 import { TOOL_IDS, TOOL_LABELS, type ToolId } from '@/model/toolRegistry';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { TextDraftLayout } from '@/lib/text/textDraft';
@@ -1906,6 +1906,72 @@ describe('preset and specialist controls', () => {
     await user.click(await screen.findByRole('option', { name: 'Caption' }));
     expect(undoLabels().slice(before)).toEqual(['Edit text', 'Apply Caption text style']);
     expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).toContain('Caption');
+  });
+
+  it('shows a selected layer whose letters differ as mixed, and one choice gives all of them the same style', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Mixed text options test'));
+    act(() => useEditorStore.getState().addTextLayer({ bold: false, color: '#336633', content: 'Big sale', fontSize: 24, italic: false,
+      runs: [{ start: 0, end: 3, style: { bold: true, color: '#cc2200', fontSize: 48, fontWeight: 700 } }] }));
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    renderBar();
+    const layerText = () => activeLayerOf(useEditorStore.getState().document)?.text;
+    const before = useEditorStore.getState().history.undoStack.length;
+    const size = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Text font size' });
+    expect([size.value, size.placeholder, size.getAttribute('aria-valuetext')]).toEqual(['', '—', 'Mixed']);
+    const bold = screen.getByRole('button', { name: 'Turn bold text on' });
+    expect(bold.getAttribute('aria-pressed')).toBe('mixed');
+    expect(screen.getByRole('button', { name: 'Turn italic text on' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByRole('button', { name: 'Text color' }).textContent).toBe('—');
+    expect(screen.getByRole('combobox', { name: 'Type style preset' }).textContent).toContain('None');
+
+    // The text's own size is a real change here: it is not what the first word has.
+    fireEvent.change(size, { target: { value: '24' } });
+    fireEvent.blur(size);
+    expect(layerText()).toMatchObject({ fontSize: 24, runs: [{ start: 0, end: 3, style: { bold: true, color: '#cc2200', fontWeight: 700 } }] });
+    expect(size.value).toBe('24');
+    await user.click(bold);
+    expect(layerText()).toMatchObject({ bold: true, runs: [{ start: 0, end: 3, style: { color: '#cc2200' } }] });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(before + 2);
+  });
+
+  it('offers Weight for text whose font has weights, and none for a font Bold already covers', async () => {
+    const user = userEvent.setup();
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Weight test'));
+    act(() => useEditorStore.getState().addTextLayer({ bold: false, content: 'Sale', fontFamily: 'Inter, system-ui, sans-serif' }));
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    renderBar();
+    const layerText = () => activeLayerOf(useEditorStore.getState().document)?.text;
+    const weight = screen.getByRole('combobox', { name: 'Text weight' });
+    expect(weight.textContent).toContain('Regular');
+    await user.click(weight);
+    await user.click(await screen.findByRole('option', { name: 'Semibold' }));
+    expect(layerText()).toMatchObject({ bold: true, fontWeight: 600 });
+    act(() => useEditorStore.getState().setTextContent(useEditorStore.getState().document!.activeLayerId!, { fontFamily: 'Georgia, "Times New Roman", serif' }));
+    expect(screen.queryByRole('combobox', { name: 'Text weight' })).toBeNull();
+  });
+
+  it('shows the style of the letters selected in the open edit, not of the whole text', () => {
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Selected letters test'));
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    const draft = { ...createTextContent(240, 160), bold: false, content: 'Big sale', fontSize: 24, fontWeight: 400,
+      runs: [{ start: 0, end: 3, style: { bold: true, fontSize: 48, fontWeight: 700 } }] };
+    let publish!: ReturnType<typeof useCanvasActionsRegistry>['publishInlineTextStyle'];
+    function Publisher() { publish = useCanvasActionsRegistry().publishInlineTextStyle; return null; }
+    render(<CanvasActionsProvider><TooltipProvider><Publisher /><ToolOptionsBar /></TooltipProvider></CanvasActionsProvider>);
+    const shown = () => [screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Text font size' }).value,
+      screen.getByRole('button', { name: /^Turn bold text/ }).getAttribute('aria-pressed')];
+    act(() => publish(draft, { layerId: 'text', range: { start: 0, end: 3 } }));
+    expect(shown()).toEqual(['48', 'true']);
+    act(() => publish(draft, { layerId: 'text', range: { start: 4, end: 8 } }));
+    expect(shown()).toEqual(['24', 'false']);
+    act(() => publish(draft, { layerId: 'text', range: { start: 2, end: 5 } }));
+    expect(shown()).toEqual(['', 'mixed']);
+    act(() => publish(draft, { layerId: 'text', range: null }));
+    expect(shown()).toEqual(['', 'mixed']);
   });
 
   function renderTwoTextLayers() {
