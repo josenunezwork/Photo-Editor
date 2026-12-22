@@ -18,6 +18,8 @@ export interface ProjectSaveAttempt {
   readonly rejected: boolean;
   readonly refusal: string | null;
   readonly outcome: Readonly<ProjectSaveOutcome> | null;
+  /** True while the document is as it was when this save began. A revision alone repeats after Undo and a different edit. */
+  readonly documentIsUnchanged?: () => boolean;
 }
 
 // Presentation copies never retain an unbounded observer reason or filename.

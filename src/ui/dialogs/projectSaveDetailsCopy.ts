@@ -27,8 +27,8 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   /** An opened project file already has a saved version, so "not saved yet" would be untrue. */
   noAttemptOpened: 'Not saved since you opened it.',
   /** Header line under the title: the file and where its save stands. */
-  subtitle: (fileName: string, state: 'unsaved' | 'opened' | 'edited' | 'saving' | 'review' | 'saved'): string =>
-    `${fileName} · ${state === 'unsaved' ? 'not saved yet' : state === 'opened' ? 'no unsaved changes' : state === 'edited' ? 'unsaved changes' : state === 'saving' ? 'saving' : state === 'review' ? 'check the file' : 'saved'}`,
+  subtitle: (fileName: string, state: 'unsaved' | 'opened' | 'edited' | 'saving' | 'review' | 'sent' | 'saved'): string =>
+    `${fileName} · ${state === 'unsaved' ? 'not saved yet' : state === 'opened' ? 'no unsaved changes' : state === 'edited' ? 'unsaved changes' : state === 'saving' ? 'saving' : state === 'review' ? 'check the file' : state === 'sent' ? (savesGoStraightToDownloads() ? 'saved to Downloads' : 'sent to your browser downloads') : 'saved'}`,
   statusLabel: 'Save status',
   pending: 'Saving is still in progress. Closing these details does not cancel it.',
   missingReceipt: 'The app couldn’t confirm this save finished. A failed write may still have changed the opened file. Check the file before saving again.',
@@ -38,7 +38,7 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   get browserCaveat(): string {
     return savesGoStraightToDownloads()
       ? 'Saved to Downloads.'
-      : 'Check that the file arrived in your Downloads folder. The editor cannot confirm its arrival.';
+      : 'Check that the file arrived in your browser downloads. The editor cannot confirm its arrival.';
   },
   /** The caveat for a non-disk delivery: desktop claims success only when delivery was confirmed. */
   caveatFor: (delivery: ProjectSaveOutcome['delivery']): string => savesGoStraightToDownloads() && delivery === 'download-unconfirmed'
@@ -47,10 +47,10 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   get repeatDownload(): string {
     return savesGoStraightToDownloads()
       ? 'Another Save may save another copy. Check your Downloads folder before continuing.'
-      : 'Another Save may request another copy. Check your Downloads folder before continuing.';
+      : 'Another Save may request another copy. Check your browser downloads before continuing.';
   },
   repeatDisk: 'Another Save may update the opened file again. Check the file before continuing.',
-  acknowledge: 'I checked the file or my Downloads folder',
+  acknowledge: 'I checked the file or my downloads',
   saveAgainGated: 'Tick the box above first',
   get copyRecovery(): string {
     return savesGoStraightToDownloads()
@@ -66,6 +66,7 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   failedRequest: 'The Save request ended without a confirmed result. Review the editor and file before saving again.',
   abbreviated: 'Long names are shortened here; the file keeps its full name.',
   revision: (revision: number): string => `Edit ${revision.toString()}`,
+  /** A browser may ask where to save, use another folder or block the download, so the web never names the Downloads folder. */
   where: (
     outcome: Readonly<ProjectSaveOutcome> | null,
     destination: Readonly<ProjectSaveDestination>,
@@ -76,15 +77,17 @@ export const PROJECT_SAVE_DETAILS_COPY = {
         : 'Saved to the opened file on this device.';
     }
     if (outcome?.delivery === 'download-requested') {
-      return savesGoStraightToDownloads() ? 'Saved to your Downloads folder.' : 'Sent to your Downloads folder.';
+      return savesGoStraightToDownloads() ? 'Saved to your Downloads folder.' : 'Sent to your browser downloads.';
     }
     if (outcome?.delivery === 'download-unconfirmed') {
-      return 'Sent to your Downloads folder, though arrival could not be confirmed.';
+      return savesGoStraightToDownloads()
+        ? 'Sent to your Downloads folder, though arrival could not be confirmed.'
+        : 'Sent to your browser downloads, though arrival could not be confirmed.';
     }
     return destination.kind === 'opened-file'
       ? 'Targeted the opened file on this device.'
       : destination.kind === 'download'
-        ? 'Targeted your Downloads folder.'
+        ? (savesGoStraightToDownloads() ? 'Targeted your Downloads folder.' : 'Targeted your browser downloads.')
         : 'Open or create a document to save a project.';
   },
   when: (savedAt: number): string =>
@@ -93,7 +96,7 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   destination: (destination: Readonly<ProjectSaveDestination>): string => destination.kind === 'opened-file'
     ? 'Save targets the opened file on this device.'
     : destination.kind === 'download'
-      ? 'Save targets your Downloads folder.'
+      ? (savesGoStraightToDownloads() ? 'Save targets your Downloads folder.' : 'Save targets your browser downloads.')
       : destination.kind === 'correspondence-review'
         ? (savesGoStraightToDownloads()
           ? 'This file can’t be saved in place any more. Use Save Project As to save a copy.'
@@ -104,10 +107,10 @@ export const PROJECT_SAVE_DETAILS_COPY = {
     : outcome.delivery === 'download-requested'
       ? (savesGoStraightToDownloads()
         ? `Saved “${outcome.fileName}” to Downloads.`
-        : `Sent “${outcome.fileName}” to your Downloads folder.`)
+        : `Sent “${outcome.fileName}” to your browser downloads.`)
       : savesGoStraightToDownloads()
         ? `Saving “${outcome.fileName}” to Downloads could not be confirmed. It may already be in your Downloads folder.`
-        : `The download for “${outcome.fileName}” could not be confirmed. It may already have reached your Downloads folder.`,
+        : `The download for “${outcome.fileName}” could not be confirmed. It may already have reached your browser downloads.`,
   result: (attempt: Readonly<ProjectSaveAttempt>): string => attempt.pending
     ? 'Saving is still in progress.'
     : attempt.rejected ? 'Save ended with an error.'

@@ -16,6 +16,14 @@ interface SaveObservation {
   attempt: Readonly<ProjectSaveAttempt>;
 }
 
+/** Weak, so an observed save never keeps an undone command's pixels alive. */
+function unchangedSince(revision: number): () => boolean {
+  const lastCommand = () => useEditorStore.getState().history.undoStack.at(-1);
+  const command = lastCommand();
+  const saved = command && new WeakRef(command);
+  return () => useEditorStore.getState().document?.revision === revision && lastCommand() === saved?.deref();
+}
+
 function observationIsCurrent(observation: SaveObservation, destination: Readonly<ProjectSaveDestination>): boolean {
   const state = useEditorStore.getState();
   const witness = observation.witness.deref();
@@ -70,7 +78,8 @@ export function useProjectSaveFeedback({ activeDocumentTabId, document, nativeSa
     const observation: SaveObservation = {
       witness: new WeakRef(currentDocument),
       attempt: Object.freeze({ destination: readDestination(), documentRevision: currentDocument.revision,
-        pending: true, nativeResult: null, rejected: false, refusal: null, outcome: null }),
+        pending: true, nativeResult: null, rejected: false, refusal: null, outcome: null,
+        documentIsUnchanged: unchangedSince(currentDocument.revision) }),
     };
     ownershipRef.current.latest = observation;
     const ownsAttempt = () => ownershipRef.current.mounted && ownershipRef.current.latest === observation

@@ -17,6 +17,7 @@ import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projec
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { readLinkedProjectSaveTarget } from '@/ui/projects/saveLinkedProjectDocument';
 
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { SaveProjectAsDialog } from './SaveProjectAsDialog';
 import { PROJECT_SAVE_DETAILS_COPY as COPY } from './projectSaveDetailsCopy';
 
@@ -34,6 +35,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
   const [requestError, setRequestError] = useState<string | null>(null);
   const liveDocument = useEditorStore((state) => state.document);
   const dirty = useEditorStore((state) => state.dirty);
+  const savedDestination = useEditorStore((state) => state.savedProjectDestination);
   const projects = useLibraryStore((state) => state.projects);
   useProjectCollectionSaveStore((state) => state.epoch);
   useProjectDocumentLinkStore((state) => state.epoch);
@@ -155,12 +157,17 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
     || (savedProjectName !== null && savedProjectName.length > 1024);
   const fileName = attempt ? attempt.outcome?.fileName ?? attempt.destination.fileName : destination?.fileName ?? null;
   // Edits made after a save, or after opening a project file, outrank the save that came before them.
+  // A download never clears `dirty` (its arrival is unproven), so right after one the document itself says whether edits followed.
+  const sent = attempt?.outcome?.delivery === 'download-requested';
   const saveState = pending ? 'saving' : repeatNeedsReview ? 'review'
-    : !attempt && savedProjectName === null ? 'unsaved' : dirty ? 'edited' : attempt ? 'saved' : 'opened';
-  const stateTone: DialogFactTone = saveState === 'saved' ? 'success' : saveState === 'review' ? 'warn' : 'muted';
+    : !attempt && savedProjectName === null ? 'unsaved'
+      : dirty && !(sent && !attempt.outcome?.reason && attempt.documentIsUnchanged?.()) ? 'edited' : sent ? 'sent' : attempt ? 'saved' : 'opened';
+  const stateTone: DialogFactTone = saveState === 'saved' || (saveState === 'sent' && savesGoStraightToDownloads()) ? 'success' : saveState === 'review' ? 'warn' : 'muted';
   const facts: DialogFact[] = !attempt
     ? [
-      { label: savedProjectName === null ? COPY.noAttempt : COPY.noAttemptOpened, tone: 'muted' },
+      // Save Project As, or a save before a tab switch, leaves no attempt here; the savepoint line below tells that save.
+      ...(savedProjectName === null ? [{ label: COPY.noAttempt, tone: 'muted' as const }]
+        : savedDestination === null ? [{ label: COPY.noAttemptOpened, tone: 'muted' as const }] : []),
       ...(destination?.fileName ? [{ label: COPY.fileName, value: destination.fileName, glyph: FileText }] : []),
       { label: savepointLabel, glyph: History },
     ]

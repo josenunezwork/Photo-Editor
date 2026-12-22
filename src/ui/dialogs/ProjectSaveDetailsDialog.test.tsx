@@ -113,11 +113,11 @@ describe('project save details', () => {
     fireEvent.click(summary);
     expect(disclosure.open).toBe(true);
   });
-  it('names your Downloads folder and asks the person to check it for download fallback', () => {
+  it('names your browser downloads and asks the person to check them for download fallback', () => {
     mocks.attempt.mockReturnValue(attempt('download-requested'));
     mount();
     const status = screen.getByRole('status');
-    expect(status.textContent).toContain('your Downloads folder');
+    expect(status.textContent).toContain('your browser downloads');
     expect(status.textContent).toContain(COPY.browserCaveat);
   });
   it.each(['on-disk', 'download-requested'] as const)('never gates Save Again after a confirmed %s save', (delivery) => {
@@ -181,6 +181,37 @@ describe('project save details', () => {
     expect(screen.queryByText(COPY.noAttempt)).toBeNull();
     expect(screen.getByText('Not saved since you opened it.')).toBeTruthy();
     expect(screen.getByText('Product.gimpshop · no unsaved changes')).toBeTruthy();
+  });
+  it('does not say "not saved since you opened it" after Save Project As, which leaves no attempt here', () => {
+    const previous = useEditorStore.getState().savedProjectDestination;
+    mocks.attempt.mockReturnValue(null);
+    useEditorStore.setState({ savedProjectDestination: 'downloaded' });
+    try {
+      mount();
+      expect(screen.queryByText(COPY.noAttemptOpened)).toBeNull();
+      expect(screen.getByText('Saved revision')).toBeTruthy();
+    } finally {
+      cleanup();
+      useEditorStore.setState({ savedProjectDestination: previous });
+    }
+  });
+  it.each([
+    ['nothing changed', true, undefined, 'sent to your browser downloads', COPY.saveAgain],
+    ['an edit followed', false, undefined, 'unsaved changes', COPY.save],
+    ['a mask was left out', true, 'The mask was lost.', 'unsaved changes', COPY.save],
+  ] as const)('after a download that leaves the photo dirty and %s, says so', (_label, unchanged, reason, state, button) => {
+    const previousDirty = useEditorStore.getState().dirty;
+    const sent = attempt('download-requested');
+    mocks.attempt.mockReturnValue({ ...sent, documentIsUnchanged: () => unchanged, outcome: { ...sent.outcome!, ...(reason ? { reason } : {}) } });
+    useEditorStore.setState({ dirty: true });
+    try {
+      mount();
+      expect(screen.getByText(`Product.gimpshop · ${state}`)).toBeTruthy();
+      expect(screen.getByRole('button', { name: button })).toBeTruthy();
+    } finally {
+      cleanup();
+      useEditorStore.setState({ dirty: previousDirty });
+    }
   });
   it('says unsaved changes, not saved, once edits follow a save', () => {
     const previousDirty = useEditorStore.getState().dirty;
