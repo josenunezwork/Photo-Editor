@@ -13,7 +13,7 @@ const candidate = JSON.stringify({ kind: 'candidate', pixels: { width: 1, height
 /** A daemon with real container state. A create whose CLI is killed lands later, when the test says so. */
 function daemon() {
   const calls: string[][] = [];
-  const containers = new Map<string, { name: string; memory: number }>();
+  const containers = new Map<string, { name: string; memory: number; command: string[] }>();
   const state = { stallCreates: 0, removalWorks: true, down: false, memTotal: 0, holdStart: false, landLate: [] as Array<() => void>, held: [] as Array<() => void> };
   let made = 0;
   const spawn: GeneralImageSpawn = (_command, args) => {
@@ -29,13 +29,19 @@ function daemon() {
       else if (verb === 'image') finish(image);
       else if (verb === 'create') {
         const created = (++made).toString(16).padStart(64, '0');
-        const land = () => { containers.set(created, { name: args[args.indexOf('--name') + 1]!, memory: Number(args[args.indexOf('--memory') + 1]) }); };
+        const land = () => { containers.set(created, { name: args[args.indexOf('--name') + 1]!, memory: Number(args[args.indexOf('--memory') + 1]), command: args.slice(args.indexOf(image) + 1) }); };
         if (state.stallCreates > 0) { state.stallCreates--; state.landLate.push(land); return; }
         land(); finish(created);
       } else if (verb === 'container') {
-        const { memory } = containers.get(id)!;
-        finish(JSON.stringify([{ Image: image, Config: { User: '65534:65534', Entrypoint: ['python'], Cmd: ['/opt/gimpshop/bootstrap.py'] }, NetworkSettings: { Networks: {} }, Mounts: [],
+        const { memory, command } = containers.get(id)!;
+        finish(JSON.stringify([{ Image: image, Config: { User: '65534:65534', Entrypoint: ['python'], Cmd: command }, NetworkSettings: { Networks: {} }, Mounts: [],
           HostConfig: { NetworkMode: 'none', ReadonlyRootfs: true, PidsLimit: 32, Memory: memory, MemorySwap: memory, NanoCpus: 1000000000, Privileged: false, CapDrop: ['ALL'], SecurityOpt: ['no-new-privileges', 'seccomp=builtin'], PidMode: '', IpcMode: 'private', UTSMode: '', Tmpfs: { '/tmp': 'rw,noexec,nosuid,size=67108864' } } }]));
+      } else if (verb === 'start' && containers.get(id)?.command[0] === '-u') {
+        // A framed container greets, then answers its one frame when the test says so.
+        child.stdin.on('end', () => { child.stdout.push(null); child.emit('close', 0); });
+        child.stdin.resume();
+        child.stdout.push('gimpshop-binary-v1\n');
+        state.held.push(() => child.stdout.push(`{"outcome":${candidate},"peakMemoryBytes":42}\n`));
       } else if (verb === 'start') {
         if (state.holdStart) state.held.push(() => finish(candidate)); else finish(candidate);
       } else if (verb === 'rm') { if (state.removalWorks) containers.delete(id); finish('', state.removalWorks ? 0 : 1); }
@@ -137,22 +143,25 @@ describe('sandbox recovery after an uncertain cleanup', () => {
   });
 
   it('waits for a job that is still running and never removes its container from under it', async () => {
-    const fake = daemon(); fake.state.holdStart = true;
+    const fake = daemon();
     const runner = new GeneralImageDockerRunner({ spawn: fake.spawn });
-    // A job that began before the slow create and is still running when the refusal starts.
-    const live = run(runner, 'live');
+    const { signal } = new AbortController();
+    // A layer-source frame may run for 90 s, so it is still going when the check starts 60 s after the slow create.
+    const live = runner.withLayerSourceSession('live', signal, frame => frame(input('live'), signal));
+    // A frame that ends while the sandbox is refused is not used, but its container is left alone until then.
+    const refused = expect(live).rejects.toThrow('unavailable');
     await pass(1);
-    fake.state.stallCreates = 1;
-    const slow = run(runner);
-    await pass(10_001);
-    await slow;
+    expect(fake.state.held).toHaveLength(1);
+    await stallOneCreate(fake, runner);
     const removals = fake.count('rm');
-    await pass(15_000);
+    await pass(70_000);
     expect(fake.containers.size).toBe(1);
     expect(fake.count('rm')).toBe(removals);
+    await expect(runner.available()).resolves.toBe(false);
     fake.state.held[0]!();
-    await expect(live).resolves.toMatchObject({ kind: 'candidate' });
-    await pass(60_000);
+    await pass(1_000);
+    await refused;
+    await pass(11_000);
     await expect(runner.available()).resolves.toBe(true);
   });
 
