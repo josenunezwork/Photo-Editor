@@ -8,6 +8,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { createProjectMethodGroupDecisions } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { noteObjectModelRefusal } from '@/lib/segmentation/objectModelChoice';
+import { endObjectModelVisit, noteRunWithoutObjectModel, setObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
 import type { PageResolveOutcome } from '@/ui/projects/remember/catalogueResolveGroup';
 
 // The need-you row's "Too small" choices, its second line, and the person's choices reaching the project record.
@@ -63,6 +64,7 @@ beforeEach(async () => {
 });
 afterEach(() => {
   cleanup();
+  endObjectModelVisit(project.id);
   useAutomationJobsStore.setState({ jobs: [] });
 });
 
@@ -181,5 +183,27 @@ it('a Smaller Result that needed the look model asks for it under the row, and N
   expect(screen.getByText('1 photo can’t get this look without the download.')).toBeTruthy();
   expect(within(small).getByRole('button', { name: 'Smaller Result (2)' }).getAttribute('aria-disabled')).toBeNull();
   expect(resolve.calls).toHaveLength(1);
+  expect(localStorage.getItem('gimpshop.objectModelAllowed.v1')).toBeNull();
+});
+
+it('after a run started on Not Now, counts the photos that wait for the look model and offers the download', async () => {
+  vi.stubGlobal('caches', { match: async () => undefined });
+  const receipts = [
+    { failures: ['not-separated; local-object-model-unavailable'] },
+    // This route also answers photos that never ask for the model, so its reason alone does not say the download helps.
+    { failures: ['low-contrast'], subject: { route: 'smooth-backdrop' } },
+    // An outline was found; the photo is held for its size.
+    { failures: ['source-enlargement-required'], subject: { route: 'smooth-backdrop' } },
+  ];
+  items.list = (items.list as object[]).map((item, i) => ({ ...item, methodFailureJson: JSON.stringify(receipts[i]) }));
+  mount();
+  await group('would-enlarge');
+  // Any other run says nothing about the download.
+  expect(document.querySelector('[data-object-model-need]')).toBeNull();
+  act(() => { setObjectModelNotNow(project.id, true); noteRunWithoutObjectModel(project.id, JOB); });
+  expect(screen.getByText('1 photo can’t get this look without the download.')).toBeTruthy();
+  await userEvent.click(screen.getByRole('button', { name: 'Download…' }));
+  await userEvent.click(await screen.findByRole('button', { name: 'Not Now' }));
+  expect(screen.getByText('1 photo can’t get this look without the download.')).toBeTruthy();
   expect(localStorage.getItem('gimpshop.objectModelAllowed.v1')).toBeNull();
 });

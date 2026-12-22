@@ -725,19 +725,19 @@ Risograph.
 - **Search.** The **Search looks…** box matches preset names, node counts (`3 nodes`), nested
   operation types, and categories, so `Portra`, `grain`, `Stylize`, or `3 nodes` all narrow the row.
   A counter shows visible-over-total.
-- **Save your own.** **Save Effect Preset…** reads the active layer's effects. Choose the effects to save,
+- **Save your own.** **Save Look…** reads the active layer's effects. Choose the effects to save,
   in their current order; a row says when its effect is off or faded, and excluded effects say
   why. A LUT that needs a file on this device and unavailable effects are not saved. All effects
-  that can be saved start chosen, with the default name `{Layer name} Preset`. Choosing does not
+  that can be saved start chosen, with the default name `{Layer name} Look`. Choosing does not
   change the layer. If the layer changes, choose **Refresh** to see its current effects,
   with all of them chosen again. Leaving the layer ends the dialog.
-- **Save outcome.** If the preset was not saved, your choices are kept for **Retry Save**, which will
-  not make a second copy. If the save could not be confirmed, the preset may already be saved;
+- **Save outcome.** If the look was not saved, your choices are kept for **Retry Save**, which will
+  not make a second copy. If the save could not be confirmed, the look may already be saved;
   Refresh after that starts a new save. Successful saving shows the actual name
   and closes the dialog onto the new look, clearing the Looks search, without previewing or applying anything.
 - **Manage.** A saved look's **⋯** menu can favorite, rename, duplicate or delete it. Deleting shows *Delete Custom
-  Effect Preset* with the body *Delete “{Name}”? Photos you used it on stay as they are.* and the button
-  **Delete Effect Preset**. If the Look was not deleted, the confirmation stays open for retry or
+  Look* with the body *Delete “{Name}”? Photos you used it on stay as they are.* and the button
+  **Delete Look**. If the Look was not deleted, the confirmation stays open for retry or
   Cancel. If the delete could not be confirmed, check the list before trying again. Deleting a saved Look leaves
   already-applied document effects intact.
 
@@ -988,7 +988,7 @@ counts before you agreed. Undo from History; the merge is a single reversible co
 | Isolate one node | **Solo** in the header; **Esc** restores |
 | Compare with all effects off | **Y** (**View ▸ Before and After**), or hold **`\`** to peek; hold **`Shift+\`** to peek without the selected adjustment |
 | One-click looks | Adjust → **Looks**, or Cmd+K → `Apply {Name} Look` |
-| Save the current portable, non-LUT nodes as a look | Adjust → Looks → **Save Effect Preset…** |
+| Save the current portable, non-LUT nodes as a look | Adjust → Looks → **Save Look…** |
 | Histogram-driven corrections | **Image > Auto Levels / Auto Color / Auto Contrast / Auto White Balance** |
 | Explain one pixel | **View > Inspect Pixel Provenance** |
 | Undo / Redo | **Cmd+Z** / **Shift+Cmd+Z** |

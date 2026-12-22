@@ -435,8 +435,8 @@ still real and still useful.
 **"Copying the handoff pack failed."** The browser refused the clipboard write. The
 **Full Editor Report** dialog opens with the full text so you can select it manually, or use
 **Save Text** to download it, **Copy Again** after clicking inside the page, or **Close** to
-dismiss it. If the browser reported the focus case, the error reads *Could not copy editor handoff
-pack. Click inside the editor and try again.*
+dismiss it. If the browser reported the focus case, the error reads *Could not copy the full editor
+report. Click inside the editor and try again.*
 
 **"There is no bell in the corner."** Nothing has been notified yet this session, or you pressed
 **Clear notification history**. The bell only exists while the history is non-empty.
