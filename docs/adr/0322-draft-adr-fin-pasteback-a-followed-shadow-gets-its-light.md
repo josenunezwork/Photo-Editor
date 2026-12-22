@@ -1,4 +1,4 @@
-# Draft ADR (fin-pasteback): a followed shadow gets its light back, and stays off until nothing in it is lost
+# ADR 0322 — Draft ADR (fin-pasteback): a followed shadow gets its light back, and stays off until nothing in it is lost
 
 Status: draft. The integrator numbers it. Extends ADR 0288. The coordinator decided to keep it off after review.
 

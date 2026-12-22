@@ -713,7 +713,7 @@ export function composeGenerativeZone(input: GenerativeZoneComposition): { pixel
   return { pixels: output, write, measurements };
 }
 
-/** Off by default; docs/adr/draft-fin-pasteback.md says what blocks it. */
+/** Off by default; docs/adr/0322-draft-adr-fin-pasteback-a-followed-shadow-gets-its-light.md says what blocks it. */
 const FOLLOW_LIFTED_SHADOWS = false;
 
 /**
