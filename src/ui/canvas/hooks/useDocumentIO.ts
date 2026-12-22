@@ -40,6 +40,8 @@ import {
   type RecoveryCheckpointWitness,
 } from '@/lib/platform/sessionRecovery';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
+import { flushRecoveryCheckpoint } from '@/lib/platform/recoveryCheckpointPort';
+import { holdRecoveryCopy, recoveryCopyIsHeld, releaseRecoveryCopy } from '@/lib/platform/recoveryHold';
 import { operationNotificationPolicy, quietNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
 import {
   ensureReadPermission,
@@ -84,7 +86,7 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
-import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveNameReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
+import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveChosenFileFailedReason, projectSaveNameReason, projectSaveReadyReason, projectSaveReplacedNotice, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
   createEmptyDocumentTab,
@@ -332,10 +334,12 @@ interface LoadedProjectLayer {
 const READY_SAVE_KEEP_MS = 120_000;
 
 /** Waits up to 30 s for a tab change or Ask variant to finish; the caller still checks what it finds. */
-async function waitForDocumentIdle(tabIsBusy: () => boolean): Promise<void> {
-  for (let tries = 0; tries < 600 && (tabIsBusy() || useEditorStore.getState().automationDocumentIsolationActive); tries += 1) {
+async function waitForDocumentIdle(tabIsBusy: () => boolean): Promise<boolean> {
+  const busy = () => tabIsBusy() || useEditorStore.getState().automationDocumentIsolationActive;
+  for (let tries = 0; tries < 600 && busy(); tries += 1) {
     await new Promise<void>((done) => { setTimeout(done, 50); });
   }
+  return !busy();
 }
 
 export interface DocumentIOPorts {
@@ -601,6 +605,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         storesSavedSelections: false,
         stillSaved: () => readProjectCollectionSave(document, useLibraryStore.getState().projects) !== null,
       });
+      releaseRecoveryCopy(tab.id);
       void cleanupRecoveryCheckpoint(tab.id, null, tabStillShowsItsSave(tab.id));
     }
   }), [documentTabsRef, liveTabDocument, tabStillShowsItsSave]);
@@ -3180,43 +3185,73 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     readonly archive: Uint8Array;
   } | null>(null);
 
+  const liveTabIsDirty = useCallback((tabId: string): boolean => (activeDocumentTabIdRef.current === tabId
+    ? useEditorStore.getState().dirty
+    : documentTabsRef.current.find((tab) => tab.id === tabId)?.dirty) ?? false, [activeDocumentTabIdRef, documentTabsRef]);
+
+  /** No state of this tab, now or through Undo and Redo, counts as saved any more. */
+  const forgetTabSave = useCallback((tabId: string): void => {
+    const history = tabId === activeDocumentTabIdRef.current
+      ? useEditorStore.getState().history
+      : documentTabsRef.current.find((tab) => tab.id === tabId)?.session?.history;
+    if (history) useEditorStore.getState().forgetDocumentSave(history);
+    useDocumentTabsStore.getState().markTabUnsaved(tabId);
+  }, [activeDocumentTabIdRef, documentTabsRef]);
+
+  /** Nothing threatens these tabs' files any more, so a saved or closed tab needs no recovery copy. */
+  const dropHeldCopies = useCallback((tabIds: readonly string[]): void => {
+    for (const tabId of tabIds) {
+      releaseRecoveryCopy(tabId);
+      const unneeded = () => !liveTabIsDirty(tabId) || tabStillShowsItsSave(tabId)();
+      if (unneeded()) void cleanupRecoveryCheckpoint(tabId, null, unneeded);
+    }
+  }, [liveTabIsDirty, tabStillShowsItsSave]);
+
   /**
-   * Two tabs may hold the same file: chosen again in the Save dialog, opened
-   * twice, or dropped twice. Compares before a write, and returns what to do
-   * once that write has landed: every other tab of the file loses it and
-   * becomes unsaved, so it can neither overwrite this save nor close in silence.
+   * Several tabs may hold the same file: chosen again in the Save dialog, opened twice, or dropped twice.
+   * Compares the target with every open tab's file, and returns what to do once the target's old contents are
+   * gone: each tab of the file loses it, becomes unsaved and keeps a recovery copy, so it can neither
+   * overwrite this save nor close in silence. The saving tab is included only when asked.
    */
-  const findOtherFileOwners = useCallback(async (savingTabId: string, target: FileSystemFileHandle) => {
+  const findFileOwners = useCallback(async (savingTabId: string, target: FileSystemFileHandle) => {
     const compared = new Map<FileSystemFileHandle, boolean | 'unknown'>();
-    for (const [tabId, handle] of documentFileHandlesRef.current) {
-      if (tabId === savingTabId) continue;
+    await Promise.all([...documentFileHandlesRef.current.values()].map(async (handle) => {
       try { compared.set(handle, handle === target || await handle.isSameEntry(target)); }
       catch { compared.set(handle, 'unknown'); }
-    }
-    return (fileName: string): readonly string[] => {
+    }));
+    return (fileName: string, includeSaving: boolean): readonly string[] => {
       const released: string[] = [];
       for (const [tabId, handle] of [...documentFileHandlesRef.current]) {
         // A file bound since the comparison is unknown too, and unknown counts as the same file.
         const same = compared.get(handle) ?? 'unknown';
-        if (tabId === savingTabId || same === false) continue;
+        if (same === false || (tabId === savingTabId && !includeSaving)) continue;
         const tab = documentTabsRef.current.find((candidate) => candidate.id === tabId);
         const document = liveTabDocument(tabId).document;
         documentFileHandlesRef.current.delete(tabId);
         documentFileHandleDocumentsRef.current.delete(tabId);
+        holdRecoveryCopy(tabId);
         // Its recovery copy was dropped when it was saved; let the next one be written.
         if (document) {
           noteRecoverySavepoint(tabId, document, { stillSaved: () => false });
           recordSavedRevertFile(document.id, null);
         }
-        const history = tabId === activeDocumentTabIdRef.current ? useEditorStore.getState().history : tab?.session?.history;
-        if (history) useEditorStore.getState().forgetDocumentSave(history);
-        useDocumentTabsStore.getState().markTabUnsaved(tabId);
+        forgetTabSave(tabId);
         released.push(tabId);
-        if (tab) showToast(projectSaveReplacedNotice(tab.title, fileName, same === true), 'info');
+        // The saving tab's own outcome is told by the save itself.
+        if (tab && tabId !== savingTabId) showToast(projectSaveReplacedNotice(tab.title, fileName, same === true), 'info');
+      }
+      if (released.length > 0) {
+        const copied = flushRecoveryCheckpoint();
+        void (async () => {
+          // A tab change that was running may have put the older, saved state back.
+          await waitForDocumentIdle(() => tabOperationBusyRef.current);
+          released.filter(recoveryCopyIsHeld).forEach(forgetTabSave);
+          if (!(await copied).ok && released.some(recoveryCopyIsHeld)) await flushRecoveryCheckpoint();
+        })();
       }
       return released;
     };
-  }, [activeDocumentTabIdRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, liveTabDocument, showToast]);
+  }, [documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, forgetTabSave, liveTabDocument, showToast, tabOperationBusyRef]);
 
   const saveProject = useCallback(async (
     requestedFileName?: string,
@@ -3232,6 +3267,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     let archiveByteSize: number | undefined;
     let editorComplete = false;
     let pickedHandle = null as FileSystemFileHandle | null;
+    let releaseOtherOwners = null as Awaited<ReturnType<typeof findFileOwners>> | null;
+    let releasedOnPick: readonly string[] = [];
     let refusalReason: string | undefined;
     /**
      * Ordinary save refusals leave by this door. The toast is for the canvas;
@@ -3373,8 +3410,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         transitionToken = null;
         releaseTabBusy();
         editFenceHeld = false;
+        // Any of these files may be the one chosen, and emptied. Copy their documents while the person decides.
+        const copiedAhead = [...documentFileHandlesRef.current.keys()].filter((tabId) => !recoveryCopyIsHeld(tabId));
+        copiedAhead.forEach(holdRecoveryCopy);
         try {
-          pickedHandle = await pickSaveFile(fileName, SAVE_PROJECT_ACCEPT_TYPES);
+          const picking = pickSaveFile(fileName, SAVE_PROJECT_ACCEPT_TYPES);
+          if (copiedAhead.length > 0) void flushRecoveryCheckpoint();
+          pickedHandle = await picking;
+          if (pickedHandle) {
+            // The browser has emptied the chosen file already: whatever used it is saved nowhere until a write lands.
+            releaseOtherOwners = await findFileOwners(savingTabId, pickedHandle);
+            releasedOnPick = releaseOtherOwners(pickedHandle.name, true);
+          }
           // Dismissing the dialog is a choice, not a failure: no reason, no toast.
           if (!pickedHandle) return false;
           fileName = pickedHandle.name || fileName;
@@ -3388,9 +3435,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             setTimeout(() => { if (readySaveRef.current === kept) readySaveRef.current = null; }, READY_SAVE_KEEP_MS);
             return refuse(projectSaveReadyReason(fileName));
           }
+        } finally {
+          dropHeldCopies(copiedAhead.filter((tabId) => !releasedOnPick.includes(tabId)));
         }
       }
-      if (pickedHandle && !/\.gimpshop$/i.test(pickedHandle.name)) return refuse(projectSaveNameReason(pickedHandle.name), 'error');
+      if (pickedHandle && !/\.gimpshop$/i.test(pickedHandle.name)) return refuse(projectSaveNameReason(pickedHandle.name, liveTabIsDirty(savingTabId)), 'error');
       const targetHandle = writableHandle ?? pickedHandle;
       const destination = targetHandle ? 'on-disk' as const : 'downloaded' as const;
       // A project photo's file is a separate copy: its edits still belong to
@@ -3404,13 +3453,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           || documentFileHandleDocumentsRef.current.get(savingTabId) !== currentDocument)) {
           return refuse('The opened file changed before the save could start, so nothing was written. Save again, or use Save Project As…');
         }
-        const releaseOtherOwners = await findOtherFileOwners(savingTabId, targetHandle);
+        releaseOtherOwners ??= await findFileOwners(savingTabId, targetHandle);
         saveStage = 'create-writable';
         await writeFileHandle(targetHandle, archive);
         deliveredFileName = fileName;
         delivery = 'on-disk';
         saveStage = 'publish';
-        const released = releaseOtherOwners(fileName);
+        // Opened files are only replaced now; for a chosen one this catches a tab that took the file since.
+        if (recoveryCopyIsHeld(savingTabId)) dropHeldCopies([savingTabId]);
+        releaseOtherOwners(fileName, false);
         if (!separateCopy) {
           // The file the tab was opened from no longer holds those bytes: Revert goes back to these, or to nothing.
           let written: File | null = null;
@@ -3419,17 +3470,15 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
         if (pickedHandle) {
           // Nothing was fenced during the dialog, so a tab change or an Ask variant may be running.
-          await waitForDocumentIdle(() => tabOperationBusyRef.current);
-          for (const tabId of released) {
-            // The editor holds the live copy of the active tab's state.
-            if (activeDocumentTabIdRef.current === tabId) useEditorStore.getState().markDocumentDirty();
-            else useDocumentTabsStore.getState().markTabUnsaved(tabId);
-          }
+          // The bytes are in the file whatever happens next, so a wait that runs out is not a failed save.
+          if (!await waitForDocumentIdle(() => tabOperationBusyRef.current)) return refuse(projectSaveTabChangedReason(fileName, destination));
           const live = liveTabDocument(savingTabId).document;
           if (!separateCopy && live && live !== currentDocument && documentsSharePublishedLineage(currentDocument, live)) {
             // The file holds the version from before the change; the tab keeps it and stays unsaved.
             documentFileHandlesRef.current.set(savingTabId, pickedHandle);
             documentFileHandleDocumentsRef.current.set(savingTabId, currentDocument);
+            // Undo may still reach the point saved to an earlier file; this one holds something else.
+            forgetTabSave(savingTabId);
             syncLiveDocumentTab(savingTabId);
           }
         }
@@ -3520,7 +3569,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     } catch (error) {
       cleanupFailureReported = true;
       if (error instanceof FileHandleWriteError) saveStage = error.stage;
-      const name = pickedHandle?.name || (useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument));
+      // The bytes landed before this error, so the save must not read as failed.
+      if (pickedHandle && delivery === 'on-disk') return refuse(projectSaveTabChangedReason(deliveredFileName ?? pickedHandle.name, 'on-disk'));
+      if (pickedHandle) return refuse(projectSaveChosenFileFailedReason(pickedHandle.name, saveStage, liveTabIsDirty(savingTabId)), 'error');
+      const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
       const recovery = saveStage === 'admission' || saveStage === 'prepare'
         ? IO_COPY.prepareSave
         : saveStage === 'permission'
@@ -3590,7 +3642,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // eslint-disable-next-line no-unsafe-finally -- the try's catch turns every save failure into `return false` before this runs, so this can only ever downgrade a result to false (never report a failed save as saved); a stuck transition/edit fence must be reported as an unsuccessful save, and the toasts above explain that the bytes did land.
       if (cleanupFailed) return false;
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, findOtherFileOwners, latestRecentCaptureTokensRef, liveTabDocument, markDocumentSaved, normalizeProjectFileName, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabStillShowsItsSave]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, activeRecentCaptureTokensRef, captureRecentAssetRef, compositorRef, deferHeavyWorkRef, documentFileHandleDocumentsRef, documentFileHandlesRef, documentTabsRef, dropHeldCopies, findFileOwners, forgetTabSave, latestRecentCaptureTokensRef, liveTabDocument, liveTabIsDirty, markDocumentSaved, normalizeProjectFileName, pendingHandlesRef, recentCapturePredecessorsRef, recentCaptureStatesRef, releaseTabBusy, rememberRecentFile, reportRecoveryCleanupFailure, saveInFlightRef, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef, tabStillShowsItsSave]);
 
   const leaveEditorForProjectHub = useCallback(async (options?: OpenProjectHubOptions) => {
     const source = useEditorStore.getState();

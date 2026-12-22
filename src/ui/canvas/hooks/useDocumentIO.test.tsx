@@ -33,6 +33,8 @@ import { recentAssetId, saveProject as saveLibraryProject } from '@/lib/library/
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import * as sessionRecovery from '@/lib/platform/sessionRecovery';
+import { registerRecoveryCheckpointWriter } from '@/lib/platform/recoveryCheckpointPort';
+import { recoveryCopyIsHeld, releaseRecoveryCopy } from '@/lib/platform/recoveryHold';
 import { admitRecentCapture, isCurrentRecentCapture, retireRecentCapture } from '@/ui/canvas/snapshot/recentCaptureTokens';
 import type { CloseDocumentRequest } from '@/ui/dialogs/CloseDocumentDialog';
 import { clearProjectDocumentLinks, forgetProjectDocumentLink, getProjectDocumentLink, rememberProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
@@ -3198,6 +3200,8 @@ describe('saving to a file chosen in the browser Save dialog', () => {
   });
   afterEach(() => {
     delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker;
+    releaseRecoveryCopy('source');
+    releaseRecoveryCopy('b');
     detachedProjectPhotos.clear();
   });
 
@@ -3275,7 +3279,7 @@ describe('saving to a file chosen in the browser Save dialog', () => {
     expect(file.close).not.toHaveBeenCalled();
     expect(useEditorStore.getState().dirty).toBe(true);
     expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
-    expect(ports.showToast).toHaveBeenCalledWith(expect.stringContaining('Could not write chosen.gimpshop'), 'error');
+    expect(ports.showToast).toHaveBeenCalledWith('Could not write “chosen.gimpshop”. The file you chose may now be empty. Your work is still open and unsaved. Check available disk space, then save again or choose another place.', 'error');
   });
 
   it('keeps the finished file for a fresh click when the first one expired', async () => {
@@ -3454,20 +3458,127 @@ describe('saving to a file chosen in the browser Save dialog', () => {
       expect(ports.showToast).toHaveBeenCalledWith(expect.stringContaining('may be its file'), 'info');
     });
 
-    it('leaves it alone when the file is a different one or the write fails', async () => {
-      const disk = { bytes: [] as number[] };
-      const first = handleOn(disk);
+    it('leaves it alone when the file is a different one, and drops the copy made while the dialog was open', async () => {
+      const first = handleOn({ bytes: [] });
       const { ports, result } = await twoTabs(first);
-      picker.mockResolvedValueOnce(handleOn(disk, undefined, async () => { throw new Error('disk full'); }));
-      await expect(result.current.saveProject()).resolves.toBe(false);
-      expect(ports.documentFileHandlesRef.current.get('source')).toBe(first);
-      expect(tab('source').dirty).toBe(false);
-
-      picker.mockResolvedValueOnce(handleOn({ bytes: [] }));
+      const cleanup = vi.spyOn(sessionRecovery, 'cleanupRecoveryCheckpoint');
+      picker.mockImplementationOnce(async () => { expect(recoveryCopyIsHeld('source')).toBe(true); return handleOn({ bytes: [] }); });
       await expect(result.current.saveProject()).resolves.toBe(true);
       expect(ports.documentFileHandlesRef.current.get('source')).toBe(first);
       expect(tab('source').dirty).toBe(false);
+      expect(recoveryCopyIsHeld('source')).toBe(false);
+      expect(cleanup).toHaveBeenCalledWith('source', null, expect.any(Function));
+      cleanup.mockRestore();
     });
+
+    /** What the browser does: the file is empty before the handle arrives. */
+    const emptied = (disk: { bytes: number[] }, write?: () => Promise<void>) => async () => { disk.bytes = []; return handleOn(disk, undefined, write); };
+    const fail = async () => { throw new Error('disk full'); };
+
+    it.each([
+      ['the write fails', fail, 'shared.gimpshop', 'Could not write “shared.gimpshop”. The file you chose may now be empty.'],
+      ['the name is refused', undefined, 'photo.psd', 'does not end in .gimpshop'],
+    ])('unbinds and unsaves it when %s, and closing it asks first', async (_name, write, name, message) => {
+      const disk = { bytes: [] as number[] };
+      const { ports, result } = await twoTabs(handleOn(disk));
+      picker.mockImplementationOnce(async () => Object.assign(await emptied(disk, write)(), { name }));
+      await expect(result.current.saveProject()).resolves.toBe(false);
+      expect(disk.bytes).toEqual([]);
+      expectAReleased(ports);
+      expect(recoveryCopyIsHeld('source')).toBe(true);
+      expect(ports.showToast).toHaveBeenCalledWith(expect.stringContaining(message), 'error');
+      const asked = vi.fn();
+      ports.setCloseDocumentRequest = (request) => { if (request) { asked(); request.resolve('cancel'); } };
+      const { result: closing } = renderHook(() => useDocumentLifecycle(ports));
+      await closing.current.closeDocumentTab('source');
+      expect(asked).toHaveBeenCalledOnce();
+      expect(tab('source')).toBeDefined();
+    });
+
+    it('is already unsaved, and being copied for recovery, before the first byte is written', async () => {
+      const disk = { bytes: [] as number[] };
+      const { ports, result } = await twoTabs(handleOn(disk));
+      const copies: boolean[] = [];
+      const unregister = registerRecoveryCheckpointWriter(async () => { copies.push(tab('source').dirty); return { ok: true, saved: 1, failed: [] }; });
+      const write = vi.fn(async () => { expectAReleased(ports); expect(recoveryCopyIsHeld('source')).toBe(true); });
+      picker.mockImplementationOnce(emptied(disk, write));
+      await expect(result.current.saveProject()).resolves.toBe(true);
+      unregister();
+      expect(write).toHaveBeenCalledOnce();
+      // Once while the dialog was open, once as soon as the file was chosen.
+      expect(copies).toEqual([false, true]);
+      // B's write is not A's: A's copy stays until A itself is saved.
+      expect(recoveryCopyIsHeld('source')).toBe(true);
+    });
+
+    it('marks the saving document unsaved while its own file is rewritten, and saved only when that lands', async () => {
+      const disk = { bytes: [] as number[] };
+      const { ports, result } = mount();
+      picker.mockResolvedValueOnce(handleOn(disk));
+      await expect(result.current.saveProject()).resolves.toBe(true);
+      expect(useEditorStore.getState().dirty).toBe(false);
+
+      picker.mockImplementationOnce(emptied(disk, fail));
+      await expect(result.current.saveProject('shared.gimpshop')).resolves.toBe(false);
+      expect(useEditorStore.getState().dirty).toBe(true);
+      expect(tab('source').dirty).toBe(true);
+      expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
+      expect(recoveryCopyIsHeld('source')).toBe(true);
+
+      picker.mockImplementationOnce(emptied(disk));
+      await expect(result.current.saveProject()).resolves.toBe(true);
+      expect(disk.bytes).toEqual([1, 2, 3]);
+      expect(useEditorStore.getState().dirty).toBe(false);
+      expect(tab('source').dirty).toBe(false);
+      expect(recoveryCopyIsHeld('source')).toBe(false);
+    });
+  });
+
+  it('keeps an opened file bound and its document saved when the dialog is cancelled', async () => {
+    const file = chosenFile();
+    picker.mockResolvedValueOnce(file.handle).mockRejectedValueOnce(named('AbortError'));
+    const { ports, result } = mount();
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    await expect(result.current.saveProject('copy.gimpshop')).resolves.toBe(false);
+    expect(useEditorStore.getState().dirty).toBe(false);
+    expect(ports.documentFileHandlesRef.current.get('source')).toBe(file.handle);
+    expect(recoveryCopyIsHeld('source')).toBe(false);
+  });
+
+  it('does not call an older file’s saved point saved once a new file holds a later version', async () => {
+    const { result } = mount();
+    const different = async () => false;
+    picker.mockResolvedValueOnce(Object.assign(chosenFile('first.gimpshop').handle, { isSameEntry: different }));
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    const first = useEditorStore.getState().document!;
+    useEditorStore.getState().commitDocumentChange('Edit', first, { ...first, name: 'Second' });
+    const second = useEditorStore.getState().document!;
+    picker.mockImplementationOnce(async () => {
+      useEditorStore.getState().commitDocumentChange('Ask result', second, { ...second, name: 'Third' });
+      return chosenFile('second.gimpshop').handle;
+    });
+    await expect(result.current.saveProject('second.gimpshop')).resolves.toBe(false);
+    useEditorStore.getState().undo();
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.name).toBe('Poster');
+    expect(useEditorStore.getState().dirty).toBe(true);
+  });
+
+  it('says the file was saved when a tab change outlasts the wait after the write', async () => {
+    const file = chosenFile();
+    picker.mockResolvedValue(file.handle);
+    const { ports, result } = mount();
+    const onOutcome = vi.fn();
+    const realTimeout = globalThis.setTimeout;
+    const quick = vi.spyOn(globalThis, 'setTimeout').mockImplementation(((run: () => void) => realTimeout(run, 0)) as never);
+    file.close.mockImplementation(async () => { ports.tabOperationBusyRef.current = true; });
+    const token = { current: null as unknown };
+    file.write.mockImplementation(async () => { token.current = useEditorStore.getState().acquireDocumentTransition(); });
+    try { await expect(result.current.saveProject(undefined, undefined, undefined, onOutcome)).resolves.toBe(false); }
+    finally { quick.mockRestore(); useEditorStore.getState().releaseDocumentTransition(token.current as never); ports.tabOperationBusyRef.current = false; }
+    expect(onOutcome).toHaveBeenCalledWith(expect.objectContaining({ delivery: 'on-disk' }));
+    expect(ports.showToast).toHaveBeenCalledWith(expect.stringContaining('Saved on disk “chosen.gimpshop”'), 'info');
+    expect(ports.showToast).not.toHaveBeenCalledWith(expect.anything(), 'error');
   });
 
   it('lets a result that finishes behind the dialog land, and keeps the document unsaved', async () => {
@@ -3499,6 +3610,6 @@ describe('saving to a file chosen in the browser Save dialog', () => {
     expect(downloadBlob).not.toHaveBeenCalled();
     expect(useEditorStore.getState().dirty).toBe(true);
     expect(ports.documentFileHandlesRef.current.has('source')).toBe(false);
-    expect(ports.showToast).toHaveBeenCalledWith(expect.stringContaining('does not end in .gimpshop'), 'error');
+    expect(ports.showToast).toHaveBeenCalledWith('“photo.psd” does not end in .gimpshop, so the project was not saved there. The file you chose may now be empty. Your work is still open and unsaved. Save again with a name that ends in .gimpshop.', 'error');
   });
 });

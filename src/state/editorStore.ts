@@ -5730,7 +5730,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       cleanHistory.invalidate(get().history);
       bumpCurrentDocument();
     },
-    forgetDocumentSave: (history) => { cleanHistory.forget(history); },
+    forgetDocumentSave: (history) => {
+      cleanHistory.forget(history);
+      // The document object stays the same, so a save of it that is still running can finish.
+      if (get().history === history) set({ dirty: true, savedProjectDestination: null });
+    },
     markDocumentSaved: (projectName, destination, expected) => {
       assertDocumentMutationAllowed();
       set((state) => {

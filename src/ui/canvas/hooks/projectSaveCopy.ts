@@ -23,14 +23,28 @@ export function projectSaveReadyReason(fileName: string): string {
 }
 
 /** The person picked a name the editor would not open again, or one that belongs to another kind of file. */
-export function projectSaveNameReason(fileName: string): string {
-  return `“${fileName}” does not end in .gimpshop, so the project was not saved there. Save again with a name that ends in .gimpshop.`;
+export function projectSaveNameReason(fileName: string, unsaved: boolean): string {
+  return `“${fileName}” does not end in .gimpshop, so the project was not saved there. ${chosenFileState(unsaved)} Save again with a name that ends in .gimpshop.`;
 }
 
-/** Another open document used the file this save just wrote. */
+/** The browser empties an existing file as it is chosen, so a save that stops after that has already cost its old contents. */
+function chosenFileState(unsaved: boolean): string {
+  return `The file you chose may now be empty. Your work is still open${unsaved ? ' and unsaved' : ''}.`;
+}
+
+/** The chosen file could not be written. */
+export function projectSaveChosenFileFailedReason(fileName: string, stage: string, unsaved: boolean): string {
+  const lead = stage === 'create-writable' ? `Could not open “${fileName}” for writing.`
+    : stage === 'write' ? `Could not write “${fileName}”.`
+      : `Could not finish saving “${fileName}”.`;
+  const next = stage === 'write' ? 'Check available disk space, then save again or choose another place.' : 'Save again, or choose another place.';
+  return `${lead} ${chosenFileState(unsaved)} ${next}`;
+}
+
+/** Another open document used the file chosen for this save. */
 export function projectSaveReplacedNotice(title: string, fileName: string, certain: boolean): string {
   return certain
-    ? `“${title}” is unsaved again, because “${fileName}” now holds this document.`
+    ? `“${title}” is unsaved again, because its file “${fileName}” was chosen for another save.`
     : `“${title}” is marked unsaved, because “${fileName}” may be its file.`;
 }
 
