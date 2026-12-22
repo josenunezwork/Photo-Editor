@@ -116,7 +116,7 @@ export const SHORTCUTS = {
   brushSizeUp: ']',
   brushHardnessDown: 'Shift+[',
   brushHardnessUp: 'Shift+]',
-  brushFlow: 'Shift+1–9 / Shift+0',
+  brushFlow: 'Shift+0–9',
   swapColors: 'X',
   defaultColors: 'D',
   zenMode: 'F',

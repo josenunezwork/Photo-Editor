@@ -533,7 +533,7 @@ describe('audit shortcut bindings and modifier isolation', () => {
     expect(copyCompositeToClipboard.mock.calls.slice(2)).toEqual([[undefined, 'selection'], [undefined, 'selection']]);
   });
 
-  it('Shift+1–0 sets the brush Flow from the physical digit, and only where nothing else owns the key', () => {
+  it('Shift+0–9 sets the brush Flow from the physical digit, and only where nothing else owns the key', () => {
     useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Flow'));
     useEditorStore.setState({ hubOpen: false });
     const dialogs = makeDialogs();

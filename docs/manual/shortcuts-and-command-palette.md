@@ -615,7 +615,7 @@ Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut
 | Brush size up | ] |
 | Brush hardness down | Shift+[ |
 | Brush hardness up | Shift+] |
-| Set brush flow | Shift+1–9 / Shift+0 |
+| Set brush flow | Shift+0–9 |
 | Swap colors | X |
 | Reset colors | D |
 

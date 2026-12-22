@@ -688,7 +688,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         return;
       }
 
-      // Shift+1–9 and Shift+0 set the paint tool's Flow, as the bare digits set its opacity. Shift changes the
+      // Shift+0–9 sets the paint tool's Flow, as the bare digits set its opacity. Shift changes the
       // character, so this reads the physical digit; keys that print "/", "?", "+" or a bracket were claimed above.
       const flowDigit = event.shiftKey && !event.altKey ? /^Digit([0-9])$/.exec(event.code)?.[1] : undefined;
       if (flowDigit !== undefined && applyFlowKey(store, Number(flowDigit))) {
