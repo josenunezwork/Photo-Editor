@@ -110,7 +110,7 @@ import {
 } from '@/ui/primitives/menuStyles';
 import { useSubmenu } from '@/ui/primitives/useSubmenu';
 import { LayerBlendModeControl } from './LayerBlendModeControl';
-import { focusFirstLayerRowCell, moveFromLayerRowCell, type LayerRowCell } from './layerRowKeys';
+import { focusFirstLayerRowCell, moveFromLayerRowCell, openRowMenu, type LayerRowCell } from './layerRowKeys';
 import { LayerBlendModeExplanation } from './LayerBlendModeExplanation';
 import { LayerOpacityControl } from './LayerOpacityControl';
 import { LayerOpacityRecovery } from './LayerOpacityRecovery';
@@ -1709,6 +1709,14 @@ export function LayersPanel() {
       if (!target || !admitEdit()) return;
       event.preventDefault();
       requestDeleteLayer(target);
+      return;
+    }
+
+    if (event.key === 'F10' && event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey) {
+      // macOS has no menu key and never turns this chord into a contextmenu event. Preventing the default keeps
+      // Windows and Linux, which do, from opening the menu a second time.
+      event.preventDefault();
+      openRowMenu(event.currentTarget);
       return;
     }
 

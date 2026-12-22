@@ -201,6 +201,7 @@ focused row:
 | Add or remove this layer from the multi-selection | Space (or Cmd/Ctrl+Space) |
 | Open a closed group; otherwise enter the row's controls (eye, pixels, mask, lock) | → |
 | Close an open group; otherwise go to the parent group | ← |
+| Open this layer's menu (hide, lock, group, masks and more) | Shift+F10 |
 | Rename this layer | Enter / F2 |
 | Commit a rename | Enter |
 | Cancel a rename | Esc |

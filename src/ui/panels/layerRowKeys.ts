@@ -38,3 +38,11 @@ export function moveFromLayerRowCell(event: KeyboardEvent<HTMLElement>): void {
   event.stopPropagation();
   next?.focus();
 }
+
+/** Opens the row's right-click menu under its name. */
+export function openRowMenu(row: HTMLElement): void {
+  const box = row.getBoundingClientRect();
+  row.dispatchEvent(new MouseEvent('contextmenu', {
+    bubbles: true, cancelable: true, clientX: box.left + Math.min(80, box.width / 2), clientY: box.bottom - 4,
+  }));
+}

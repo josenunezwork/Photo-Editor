@@ -225,6 +225,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Merge down', shortcut: SHORTCUTS.mergeDown },
       { action: 'Move through the layer list without selecting', shortcut: LAYER_FOCUS_ONLY_SHORTCUT },
       { action: 'Add or remove the focused layer from the selection', shortcut: 'Space' },
+      { action: 'Open the focused layer’s menu', shortcut: 'Shift+F10' },
       { action: 'Rename focused layer', shortcut: 'F2 / Enter' },
       { action: 'Delete focused layer', shortcut: 'Delete / Backspace' },
       { action: 'Set layer or active paint tool opacity', shortcut: SHORTCUTS.opacity },

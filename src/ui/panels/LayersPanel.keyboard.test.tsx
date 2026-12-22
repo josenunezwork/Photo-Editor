@@ -124,3 +124,10 @@ describe('choosing several layers', () => {
     expect(store().selectedLayerIds).toEqual(['Hero']);
   });
 });
+
+it('Shift+F10 opens the row’s menu', async () => {
+  openStack([raster('Base'), raster('Hero')], 'Hero');
+  focusRow('Hero');
+  expect(fireEvent.keyDown(row('Hero'), { key: 'F10', shiftKey: true })).toBe(false);
+  expect(await screen.findByRole('menuitem', { name: /^Rename/ })).toBeTruthy();
+});
