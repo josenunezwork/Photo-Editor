@@ -830,7 +830,7 @@ export function ToolOptionsBar() {
             ariaLabel="Liquify strength"
             unit="%"
             defaultValue={50}
-            label="Force"
+            label="Strength"
             max={100}
             min={1}
             onChange={(liquifyStrength) => updateToolOptions({ liquifyStrength })}

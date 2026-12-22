@@ -143,7 +143,7 @@ status bar says how to open, paste or create a document.
 Two control shapes recur, with whole-word labels (and extra controls moving together into **More**
 when space is tight, then returning to the bar when space is available):
 
-- **Sliders** (labelled `Size`, `Hard`, `Opacity`, `Flow`, `Smooth`, `Exposure`, `Rate`, `Force`,
+- **Sliders** (labelled `Size`, `Hard`, `Opacity`, `Flow`, `Smooth`, `Exposure`, `Rate`, `Strength`,
   `Angle`, `Width`, `Sides`) have a drag track plus a numeric readout on the right. The readout is
   also a scrub handle.
 - **Compact numbers** (labelled `Threshold`, `Spacing`, `Feather`, `Seg`, `W`, `H`, `Size`, `Line`, `Track`) pair a
@@ -205,7 +205,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 | Sponge mode, rate | Saturate, 50 | — / 0–100 |
 | Blur / Sharpen mode, rate | Blur, 50 | — / 0–100 |
 | Smudge rate | 50 | 0–100 |
-| Liquify mode, size, force | Push, 120 px, 50 | — / 10–512 / 1–100 |
+| Liquify mode, size, strength | Push, 120 px, 50 | — / 10–512 / 1–100 |
 | Bucket `Thr` (threshold) | 15 | 0–255 |
 | Bucket Fill by | Composite | Composite, R, G, B, A, H, S, V |
 | Bucket scope / connectivity | Touching, Edges | — |
@@ -594,7 +594,7 @@ Shrink, or Twirl and adjust size and strength."*
 - **Shrink** — *Pinch pixels inward toward the brush center.*
 - **Twirl** — *Swirl pixels around the brush center.*
 - **Size** (10–512, default 120) — *Diameter of the liquify brush, in pixels.*
-- **Force** (1–100, default 50) — *How strongly each pass warps the pixels.*
+- **Strength** (1–100, default 50) — *How strongly each pass warps the pixels.*
 
 Liquify accumulates a displacement field on a coarse grid (capped at 512 on the long edge) that the
 GPU samples back at full resolution, so the cost does not grow with document size. It uses its own

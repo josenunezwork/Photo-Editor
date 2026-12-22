@@ -1128,6 +1128,9 @@ describe('paint controls', () => {
     renderReadyBar('liquify');
     expect(readout('Liquify brush size')).toMatch(/^\d+ px$/u);
     expect(readout('Liquify strength')).toMatch(/^\d+%$/u);
+    // The slider's visible word is the one its accessible name and tooltip use.
+    expect(screen.getByText('Strength')).toBeTruthy();
+    expect(screen.queryByText('Force')).toBeNull();
     cleanup();
 
     renderReadyBar('shape');
