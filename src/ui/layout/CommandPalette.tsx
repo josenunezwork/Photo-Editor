@@ -75,6 +75,8 @@ interface CommandPaletteProps {
   onReturnFocus?: () => void;
   previousSearch?: CommandPaletteSearchSnapshot | null;
   onSearchSnapshotChange?: (snapshot: CommandPaletteSearchSnapshot | null) => void;
+  /** What was typed while this surface was still loading. Stable, so it never restarts a search. */
+  typedAhead?: () => string;
 }
 
 const LIST_ID = 'command-palette-list';
@@ -188,6 +190,7 @@ export function CommandPalette({
   onReturnFocus,
   previousSearch: retainedSearch = null,
   onSearchSnapshotChange,
+  typedAhead,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [navigation, setNavigation] = useState(initialCommandPaletteNavigation);
@@ -402,11 +405,12 @@ export function CommandPalette({
     }
   }, []);
 
-  useEffect(() => {
+  // Before the first frame: run later, this cleared the letters already typed into the new field.
+  useLayoutEffect(() => {
     if (open) {
       composingRef.current = false;
       managedFocusOnCloseRef.current = false;
-      setQuery('');
+      setQuery(typedAhead?.() ?? '');
       setGroupFilter(null);
       setNavigation(initialCommandPaletteNavigation());
       setResumedSearch(false);
@@ -417,7 +421,7 @@ export function CommandPalette({
       setRecentCommandIds(loadRecentCommands());
       setFavoriteCommandIds(loadFavoriteCommands());
     }
-  }, [open]);
+  }, [open, typedAhead]);
 
   const mayBeRequest = agentOffer !== null || (hasQuery && (correctedQuery !== null || !scopedMatches.some((match) => match.ranges.length > 0)));
   const wantsRequestProbe = open && agentOpenCommand?.enabled === true && !missingGroup && mayBeRequest;
@@ -1241,7 +1245,7 @@ export function CommandPalette({
                   ? 'Arrow keys to choose, Enter to run'
                   : activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
                     ? agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.servedHint : ASK_ENTRY_COPY.draftKeyboardHint
-                    : footerMeta.runHint}
+                    : scopedMatches.length === 0 ? null : footerMeta.runHint}
               </span>
             </span>
             {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (

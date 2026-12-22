@@ -21,6 +21,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { createBlankDocument } from '@/model/Document';
 import { ALL_CHANNELS_TARGETED, ALL_CHANNELS_VISIBLE, channelWriteMask } from '@/model/EditorValueTypes';
 import { createRasterLayer } from '@/model/Layer';
+import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TAB_SESSION_BYTES, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
@@ -663,6 +664,41 @@ describe('useDocumentIO', () => {
       expect(showToast.mock.lastCall?.[1]).toBe('error');
     } finally {
       Reflect.deleteProperty(window, 'showOpenFilePicker');
+    }
+  });
+
+  it('says the strip is full before any picker opens, unless the active tab is an empty one', async () => {
+    const showOpenFilePicker = vi.fn().mockResolvedValue([]);
+    const showDirectoryPicker = vi.fn().mockResolvedValue(null);
+    Object.assign(window, { showOpenFilePicker, showDirectoryPicker });
+    const showToast = vi.fn();
+    const full = Array.from({ length: 24 }, (_, index) => ({ ...createEmptyDocumentTab('tab-' + String(index)), kind: 'document' as const }));
+    const documentTabsRef = { current: full };
+    const last = createEmptyDocumentTab('tab-0');
+    try {
+      const { result } = renderHook(() => useDocumentIO({
+        activeDocumentTabIdRef: { current: 'tab-0' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef,
+        documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+        isOpenable: () => true, isOpenableName: () => true, isPhotoshop: () => false, isProjectArchive: () => false,
+        librarySnapshotIdentityMatches: () => true, openImage: vi.fn(), openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() },
+        latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+        remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast,
+        snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+      }));
+
+      await result.current.openFilePicker();
+      await result.current.openFolderPicker();
+      expect(showOpenFilePicker).not.toHaveBeenCalled();
+      expect(showDirectoryPicker).not.toHaveBeenCalled();
+      expect(showToast.mock.calls).toEqual([[documentTabLimitMessage(), 'error'], [documentTabLimitMessage(), 'error']]);
+
+      // An empty tab takes the photo itself, so it needs no room.
+      Object.assign(full[0]!, last);
+      await result.current.openFilePicker();
+      expect(showOpenFilePicker).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(window, 'showOpenFilePicker');
+      Reflect.deleteProperty(window, 'showDirectoryPicker');
     }
   });
 

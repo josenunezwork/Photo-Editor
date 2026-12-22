@@ -175,6 +175,7 @@ const ClearHistoryDialog = retryableLazy(async () => ({
 import { closeLayerUngroupReview, requestLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
+import { usePaletteHeadStart } from './menuBar/usePaletteHeadStart';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
 import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { layerSetFixedReason } from '@/lib/shell/transformGeometryCopy';
@@ -946,6 +947,7 @@ export function MenuBar() {
   const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
   const [hasCustomProSplit, setHasCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const paletteTypedAhead = usePaletteHeadStart(commandPaletteOpen);
   const { visit: documentNavigatorVisit, openDocumentNavigator, closeDocumentNavigator,
     loadFailed: documentNavigatorLoadFailed, failDocumentNavigatorLoad, dismissDocumentNavigatorLoadFailure } = useDocumentNavigatorLauncher();
   const commandPaletteSearchRef = useRef<CommandPaletteSearchSnapshot | null>(null);
@@ -1298,6 +1300,7 @@ export function MenuBar() {
   const turnTarget = layerSetTarget(document, activeLayer?.id, selectedLayerIds);
   const turnSet = turnTarget !== null;
   const turnSetReason = turnTarget && layerSetFixedReason(turnTarget);
+  const hasSavedSelection = useEditorStore((state) => (state.document ? (state.savedSelections[state.document.id]?.length ?? 0) > 0 : false));
   const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
   const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && activeLayer.locked !== true;
   const canCropPixelLayer = canFitPixelLayer && !activeLayer.vector;
@@ -1440,9 +1443,14 @@ export function MenuBar() {
   }, [casDialogOpen, documentId, seedCasSize]);
 
   const openNewDialog = useCallback(() => {
+    // Said before the form, not after it is filled in.
+    if (actions?.canAddDocumentTab === false) {
+      actions.showToast(documentTabLimitMessage(), 'error');
+      return;
+    }
     setMenuDialogsMounted(true);
     setNewDialogOpen(true);
-  }, []);
+  }, [actions]);
   const openNewGuideDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
 
@@ -2543,6 +2551,7 @@ export function MenuBar() {
   const menusWithDisabledReasons = useMemo(() => {
     const { runEdit } = inlineTextDraftAdmission(actions);
     const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
+    const noSavedSelectionReason = hasDocument ? MENU_BAR_SELECTION_COPY.noSavedSelection : noDocumentReason;
     // Spread last: a block replaces whatever the row's coarser gate said.
     const blockedRow = (block: LayerCommandBlock | null): Partial<DropdownItem> => block
       ? { disabled: true, disabledReason: block.reason, alreadySatisfied: block.alreadySatisfied }
@@ -2804,10 +2813,8 @@ export function MenuBar() {
         return {
           commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
           commandId: 'editor.window.toggle-' + panel + '-panel',
-          disabled: showPanels && activeEssentialPanel === panel,
-          disabledReason: showPanels && activeEssentialPanel === panel
-            ? label + ' is already open in the Focus Dock'
-            : undefined,
+          // One dock, one panel: a tick marks the one showing, and choosing it again just goes to it.
+          checked: showPanels && activeEssentialPanel === panel,
           commandTitle: 'Open ' + label + ' Panel',
           label,
           onSelect: () => focusDockPanel(panel),
@@ -3902,7 +3909,8 @@ export function MenuBar() {
         label: 'Select',
         items: [
           { label: 'All', shortcut: SHORTCUTS.selectAll, disabled: !hasDocument, onSelect: selectAll },
-          { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !hasDocument, onSelect: selectNone },
+          // Satisfied, not refused: a recipe that deselects with nothing selected still runs.
+          { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !document?.selection, disabledReason: !hasDocument ? noDocumentReason : MENU_BAR_SELECTION_COPY.nothingSelected, alreadySatisfied: hasDocument, onSelect: selectNone },
           { label: 'Reselect', shortcut: SHORTCUTS.reselect, disabled: !canReselect, disabledReason: !hasDocument ? noDocumentReason : MENU_BAR_SELECTION_COPY.nothingToReselect, onSelect: () => useEditorStore.getState().reselect() },
           { label: 'Invert', shortcut: SHORTCUTS.selectInvert, disabled: !document?.selection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: invertSelection },
           {
@@ -4059,8 +4067,8 @@ export function MenuBar() {
             commandId: 'editor.select.load-selection',
             sideEffect: 'reversible-edit',
             opensDialog: true,
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
+            disabled: !hasSavedSelection,
+            disabledReason: noSavedSelectionReason,
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('load'),
           },
           {
@@ -4068,8 +4076,8 @@ export function MenuBar() {
             commandId: 'editor.select.manage-saved-selections',
             sideEffect: 'view',
             opensDialog: true,
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
+            disabled: !hasSavedSelection,
+            disabledReason: noSavedSelectionReason,
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('manage'),
           },
           // Deletion requires explicit review even though History can restore the stored record.
@@ -4079,8 +4087,8 @@ export function MenuBar() {
             sideEffect: 'destructive',
             tone: 'danger',
             opensDialog: true,
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
+            disabled: !hasSavedSelection,
+            disabledReason: noSavedSelectionReason,
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('delete'),
           },
         ],
@@ -4347,7 +4355,7 @@ export function MenuBar() {
     downloadAutomationRecipePack, duplicateActiveLayer, effectComparisonMeta, essentialsFocusDock,
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
-    focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSelection,
+    focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection,
     goToPanel, invertSelection, isolateLayerVisibility, lastFilter, lastPickDisabledReason, lastPickedColor,
     layerBlocks, layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
@@ -4847,6 +4855,7 @@ export function MenuBar() {
               onOpenChange={setCommandPaletteOpen}
               onReturnFocus={focusCommandPaletteLauncher}
               previousSearch={commandPaletteSearchRef.current}
+              typedAhead={paletteTypedAhead}
               onSearchSnapshotChange={rememberCommandPaletteSearch}
               open
             />

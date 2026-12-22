@@ -135,6 +135,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Switch to the previous or next document tab (wraps)', shortcut: '← / →' },
       { action: 'Switch to the first or last document tab', shortcut: 'Home / End' },
+      { action: 'Move the focused document tab left or right', shortcut: 'Shift+← / Shift+→' },
       { action: 'Close the focused document tab', shortcut: 'Delete / Backspace' },
     ],
   },

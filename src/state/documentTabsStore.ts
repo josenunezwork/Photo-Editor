@@ -21,6 +21,8 @@ export interface DocumentTabsState {
   savedDocumentByTabId: ReadonlyMap<string, Document>;
   initialize: (tab: DocumentTabSession) => void;
   publish: (tabs: DocumentTabSession[], activeTabId?: string | null) => void;
+  /** Puts a tab in front of `beforeId`, or last for null. False when nothing moved or the strip is changing documents. */
+  moveBefore: (tabId: string, beforeId: string | null) => boolean;
   setBusy: (busy: boolean) => void;
   setTransitioning: (transitioning: boolean) => void;
   setAutomationLease: (lease: unknown) => void;
@@ -65,6 +67,16 @@ export const useDocumentTabsStore = create<DocumentTabsState>((set, get) => ({
       activeTabId,
       savedDocumentByTabId: retainedSaved,
     });
+  },
+  moveBefore: (tabId, beforeId) => {
+    const { automationIsolation, automationLease, busy, publish, tabs, transitioning } = get();
+    const tab = tabs.find((candidate) => candidate.id === tabId);
+    if (!tab || busy || transitioning || automationLease !== null || automationIsolation !== null) return false;
+    const rest = tabs.filter((candidate) => candidate !== tab);
+    const at = beforeId === null ? rest.length : rest.findIndex((candidate) => candidate.id === beforeId);
+    if (at < 0 || at === tabs.indexOf(tab)) return false;
+    publish([...rest.slice(0, at), tab, ...rest.slice(at)]);
+    return true;
   },
   setBusy: (busy) => set({ busy }),
   setTransitioning: (transitioning) => set({ transitioning }),

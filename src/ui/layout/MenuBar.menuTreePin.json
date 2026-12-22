@@ -2633,23 +2633,22 @@
             "children": [
               {
                 "label": "Layers",
-                "disabled": true,
-                "disabledReason": "Layers is already open in the Focus Dock",
+                "checked": true,
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
                 "label": "Adjust",
-                "disabled": false,
+                "checked": false,
                 "commandId": "editor.window.toggle-properties-panel"
               },
               {
                 "label": "History",
-                "disabled": false,
+                "checked": false,
                 "commandId": "editor.window.toggle-history-panel"
               },
               {
                 "label": "Color",
-                "disabled": false,
+                "checked": false,
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
@@ -2735,12 +2734,12 @@
           {
             "label": "Collapse All Panels",
             "disabled": true,
-            "disabledReason": "Essentials focuses one panel"
+            "disabledReason": "Essentials shows one panel"
           },
           {
             "label": "Expand All Panels",
             "disabled": true,
-            "disabledReason": "Essentials focuses one panel"
+            "disabledReason": "Essentials shows one panel"
           },
           {
             "label": "-"
@@ -7843,7 +7842,8 @@
           {
             "label": "None",
             "shortcut": "Ctrl+D",
-            "disabled": false
+            "disabled": true,
+            "disabledReason": "Nothing is selected"
           },
           {
             "label": "Reselect",
@@ -7959,7 +7959,7 @@
           {
             "label": "Smooth…",
             "disabled": true,
-            "disabledReason": "Not available right now",
+            "disabledReason": "Make a selection first (M)",
             "opensDialog": true
           },
           {
@@ -7993,24 +7993,24 @@
           },
           {
             "label": "Load Selection…",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
+            "disabled": true,
+            "disabledReason": "Save a selection first",
             "commandId": "editor.select.load-selection",
             "sideEffect": "reversible-edit",
             "opensDialog": true
           },
           {
             "label": "Manage Saved Selections…",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
+            "disabled": true,
+            "disabledReason": "Save a selection first",
             "commandId": "editor.select.manage-saved-selections",
             "sideEffect": "view",
             "opensDialog": true
           },
           {
             "label": "Delete Saved Selection…",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
+            "disabled": true,
+            "disabledReason": "Save a selection first",
             "commandId": "editor.select.delete-saved-selection",
             "sideEffect": "destructive",
             "opensDialog": true

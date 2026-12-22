@@ -3965,10 +3965,19 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
   }, [activeDocumentTabIdRef, documentTabsRef, isOpenableFile, isProjectArchiveFileCandidate, openFileByMode, showToast]);
 
+  // Every pick here opens in a tab of its own, so a full strip says so before the person hunts for a file.
+  const refuseAtTabLimit = useCallback((): boolean => {
+    const active = documentTabsRef.current.find((tab) => tab.id === activeDocumentTabIdRef.current);
+    if (active?.kind === 'empty' || hasDocumentTabCapacity(documentTabsRef.current)) return false;
+    showToast(documentTabLimitMessage(), 'error');
+    return true;
+  }, [activeDocumentTabIdRef, documentTabsRef, showToast]);
+
   // Import every supported image in a chosen folder. Uses the File System Access
   // directory picker where available; otherwise falls back to the multi-file
   // picker so Safari/Firefox still get a bulk-open flow.
   const openFolderPicker = useCallback(async (): Promise<void> => {
+    if (refuseAtTabLimit()) return;
     if (!supportsDirectoryPicker()) {
       filePickerModeRef.current = 'open';
       fileInputRef.current?.click();
@@ -4018,7 +4027,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     } catch {
       showToast(IO_COPY.openFolder, 'error');
     }
-  }, [fileInputRef, filePickerModeRef, isOpenableFileName, openFileList, showToast]);
+  }, [fileInputRef, filePickerModeRef, isOpenableFileName, openFileList, refuseAtTabLimit, showToast]);
 
   // Open one or more files. On Chromium the File System Access picker captures a
   // re-grantable handle per file (carried through one opaque open token to its
@@ -4026,6 +4035,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
   // whose change handler routes through openPickedFiles. Several picked files
   // open into tabs exactly as openPickedFiles opens them, keeping each handle.
   const openFilePicker = useCallback(async () => {
+    if (refuseAtTabLimit()) return;
     if (supportsFileSystemAccess()) {
       try {
         const picked = await pickOpenFiles(OPEN_FILE_ACCEPT_TYPES);
@@ -4054,7 +4064,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
     filePickerModeRef.current = 'open';
     fileInputRef.current?.click();
-  }, [fileInputRef, filePickerModeRef, isOpenableFile, openFileByMode, openFileList, showToast]);
+  }, [fileInputRef, filePickerModeRef, isOpenableFile, openFileByMode, openFileList, refuseAtTabLimit, showToast]);
 
   // Reopen a recent entry. When a re-grantable handle was captured (Chromium),
   // re-request read permission and open it losslessly; otherwise fall back to the
