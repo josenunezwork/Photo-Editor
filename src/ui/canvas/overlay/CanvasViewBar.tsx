@@ -1,6 +1,6 @@
 import { memo, useCallback, useLayoutEffect, useRef, type ReactNode } from 'react';
 
-import { Columns2, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
+import { ChevronDown, Columns2, ZoomIn, ZoomOut, type LucideIcon } from 'lucide-react';
 import { clsx } from 'clsx';
 
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
@@ -15,7 +15,9 @@ import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/viewportZoomNavigation';
 import { useEditorStore } from '@/state/editorStore';
 import { useShallow } from 'zustand/react/shallow';
+import { fillViewport, hasMeasuredCanvas } from '@/state/slices/viewportSlice';
 import { useStableHandlers } from '@/ui/hooks/useStableHandlers';
+import { Dropdown, type DropdownItem } from '@/ui/primitives/Dropdown';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
@@ -24,7 +26,7 @@ import { VIEW_BAR_BOTTOM_INSET_STYLE, VIEW_BAR_NOTE_CLASS, VIEW_BAR_NOTE_STYLE, 
 import { CanvasGuideWorkflowLauncher } from './CanvasGuideWorkflowLauncher';
 
 /**
- * The canvas's bottom-right view bar: zoom out, the zoom field, zoom in, Fit,
+ * The canvas's bottom-right view bar: zoom out, the zoom field and its presets, zoom in, Fit,
  * 100 %, Compare and Guides. Rulers and the pixel grid live in the View menu.
  *
  * View values arrive through store selectors. `useViewportZoomDraft` owns
@@ -152,6 +154,37 @@ const ViewBarFitButton = memo(function ViewBarFitButton({ disabled, keyShortcut,
     </Tooltip>
   );
 });
+
+const ZOOM_PRESETS_LABEL = 'Zoom presets';
+
+function fillCanvas() {
+  const { canvasSize, document, setViewport } = useEditorStore.getState();
+  if (document && hasMeasuredCanvas(canvasSize)) setViewport(fillViewport(document, canvasSize));
+}
+
+function glideTo(change: () => unknown) {
+  return () => glideViewportChange(useEditorStore.getState, change);
+}
+
+/** The names and chords are the ones the bar and the View menu already use for the same views. */
+const ZOOM_PRESET_ITEMS: DropdownItem[] = [
+  { label: 'Fit', shortcut: SHORTCUTS.fit, onSelect: glideTo(() => useEditorStore.getState().fitToWindow()) },
+  { label: 'Fill', onSelect: glideTo(fillCanvas) },
+  { label: '-' },
+  ...[25, 50, 100, 200, 400].map((percent): DropdownItem => percent === 100
+    ? { label: '100%', shortcut: SHORTCUTS.actualSize, onSelect: glideTo(() => useEditorStore.getState().actualSize()) }
+    : { label: `${percent.toString()}%`, onSelect: glideTo(() => zoomViewportAtCenter(useEditorStore.getState, percent / 100)) }),
+];
+
+const ZOOM_PRESETS_TRIGGER = (
+  <button
+    aria-label={ZOOM_PRESETS_LABEL}
+    className="focus-ring -ml-1 grid h-7 w-5 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary data-[state=open]:bg-hover data-[state=open]:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+    type="button"
+  >
+    <ChevronDown aria-hidden="true" className="h-3 w-3" />
+  </button>
+);
 
 const COARSE_BUTTON_CLASS = '[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 
@@ -291,6 +324,7 @@ export const CanvasViewBar = memo(function CanvasViewBar({ guideEditIsActive }: 
           </span>
         </div>
       </Tooltip>
+      {hasDocument ? <Dropdown align="end" items={ZOOM_PRESET_ITEMS} side="top" trigger={ZOOM_PRESETS_TRIGGER} triggerTooltip={ZOOM_PRESETS_LABEL} /> : null}
       <ViewBarButton className={COARSE_BUTTON_CLASS} disabled={!hasDocument || atLargestZoom} icon={ZoomIn} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.zoomIn) : undefined} label={zoomInMeta.label} onClick={buttons.zoomIn} tooltip={zoomInMeta.tooltip} />
       <div aria-hidden="true" className="mx-0.5 h-5 w-px bg-border" />
       <ViewBarFitButton disabled={!hasDocument} keyShortcut={hasDocument ? ariaKeyShortcut(SHORTCUTS.fit) : undefined} label={fitMeta.label} onClick={buttons.fit} tooltip={fitMeta.tooltip} />

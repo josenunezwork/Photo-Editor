@@ -55,7 +55,7 @@ or history thumbnail.
 
 | Gesture or control | What it does |
 | --- | --- |
-| Mouse wheel over the canvas | Zooms continuously around the pointer. The document point under the cursor stays under the cursor. |
+| Mouse wheel over the canvas, or a trackpad pinch | Zooms continuously around the pointer. The document point under the cursor stays under the cursor. |
 | Two-finger pinch (touch) | Zooms around the midpoint between the two fingers, panning with them. |
 | **Cmd/Ctrl + +** | One zoom-in step, keeping the document point at the center of the canvas in place |
 | **Cmd/Ctrl + -** | One zoom-out step, same anchoring |
@@ -63,6 +63,7 @@ or history thumbnail.
 | The zoom fields in Tool Options and the canvas zoom bar | Type a percentage, then press **Enter** or leave the field; the current canvas center stays in place |
 | Zoom tool (**Z**), click | One zoom-in step around the click point |
 | Zoom tool (**Z**), Alt-click | One zoom-out step around the click point |
+| Zoom tool (**Z**), **Alt**-drag sideways | Zooms smoothly around the point you pressed |
 | Zoom tool (**Z**), drag | Frames the drawn area where it intersects the document, leaving the selection intact |
 | Navigator zoom slider (Pro) | Log-scaled slider across the whole zoom range, keeping the canvas center in place |
 | Navigator **–** / **+** / **100%** buttons (Pro) | Step out, step in, and jump to actual size |
@@ -72,10 +73,13 @@ and a step out cancel, and 100% is always one of the stops.
 
 With Zoom active, drag with a mouse or pen to frame an area with a small margin.
 Release to change the view or press **Escape** to cancel. Empty or wholly off-document areas keep
-the current view. Alt still takes precedence for zooming out. Changing tools, tabs or the camera,
+the current view. Changing tools, tabs or the camera,
 losing pointer capture, or beginning a pinch retires the rectangle.
 
-This gesture changes the camera only: it creates no selection or Undo entry. Keyboard zoom, pan,
+Hold **Alt** and drag sideways to zoom smoothly about the point you pressed: right for closer, left for
+further out. It stops briefly on 100%, and **Escape** puts the view back.
+
+Framing changes the camera only: it creates no selection or Undo entry. Keyboard zoom, pan,
 Fit and typed-percentage controls remain available; arbitrary rectangular framing currently requires
 a mouse or pen. Touch keeps the existing two-finger pinch behavior.
 
@@ -86,7 +90,7 @@ gesture, and the Navigator slider all share the same floor and ceiling. A typed 
 range is clamped rather than rejected; a non-numeric entry is discarded and the previous zoom stays.
 
 The Navigator's slider is deliberately logarithmic, so each doubling of zoom occupies the same
-amount of slider travel.
+amount of slider travel. It stops on 100% as it passes.
 
 The two zoom fields retain your typing until Enter or blur. Escape cancels it. Tool Options accepts
 fractional percentages; the canvas bar rounds to a whole percentage. If you change zoom elsewhere
@@ -108,9 +112,12 @@ directly above it and the **Activity** launcher above the bell, so the three nev
 step up together when an Ask strip takes the bottom of the canvas. Left to right the zoom bar
 holds:
 
-**Zoom out** · the zoom percentage field · **Zoom in** · **Fit on screen** · **Actual size** ·
+**Zoom out** · the zoom percentage field · **Zoom presets** · **Zoom in** · **Fit on screen** · **Actual size** ·
 the Before/After compare button (once the photo has an effect) · **Guides**. Rulers and the pixel grid
 are in the **View** menu. **Zoom out** and **Zoom in** go unavailable at 2% and 6400%.
+
+**Zoom presets** opens a short list: **Fit**, **Fill** (the photo covers the whole canvas, with no margin),
+and 25, 50, 100, 200 and 400%.
 
 The zoom field's tooltip is *Type a zoom percentage, then press Enter*; its accessible name is
 *Canvas zoom percentage*. **Escape** while editing the field abandons the edit and restores the
@@ -142,7 +149,7 @@ The view bar carries the live zoom permanently; the status bar does not repeat i
 Space-panning is suppressed while a text field has focus and while the Ask surface owns the
 keyboard, so typing a space in a note or a goal never yanks the canvas.
 
-There is no scroll-to-pan: the wheel is always zoom.
+On a trackpad, two fingers slide the photo and a pinch zooms. A mouse wheel zooms.
 
 ---
 
@@ -209,7 +216,7 @@ The panel contains, top to bottom:
 
 1. A minimap of the composite, up to 240 px wide and sized to the dock, with a blue rectangle
    marking the visible region. It is focusable and keyboard-operable (arrows, **Shift+arrow**,
-   **Home**).
+   **Home**). **Escape** during a drag puts the view back.
 2. One line saying how much of the photo is on screen: `812 × 540 px of 1600 × 1000 px`, or
    `Whole photo · 1600 × 1000 px`. It is plain text, not a live region, because it is rewritten on
    every pan and zoom frame; the full sentence, with the visible range and coverage, is the
