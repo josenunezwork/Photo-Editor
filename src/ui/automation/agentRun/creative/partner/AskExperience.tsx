@@ -1181,7 +1181,7 @@ export function AskExperience(props: AskExperienceProps) {
   ) : null;
   const compoundEngineAction = compoundHandoff?.engineWords && props.onReviewCompoundEngine ? <div className="grid gap-1 px-1" data-ask-engine-remainder="true">
     <div id={`${id}-compound-engine-help`} className="grid gap-1 text-secondary">
-      <p>{ASK_COPY.compoundEngineReason}</p>
+      <p>{ASK_COPY.compoundEngineReason(compoundHandoff.engineEdits)}</p>
       {liveDraftActive ? <p>{ASK_COPY.compoundKeepFirst}</p> : null}
     </div>
     <button type="button" className={ASK_CONTROL_CLASS} aria-describedby={`${id}-compound-engine-help`}
