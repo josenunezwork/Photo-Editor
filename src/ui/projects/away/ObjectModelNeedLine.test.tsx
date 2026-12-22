@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { noteObjectModelRefusal, OBJECT_MODEL_ALLOWED_KEY } from '@/lib/segmentation/objectModelChoice';
+import { noteAnsweredWithoutModel, noteObjectModelRefusal, OBJECT_MODEL_ALLOWED_KEY, objectModelChoiceChanged } from '@/lib/segmentation/objectModelChoice';
 import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
 import { withdrawObjectModelDownload } from './objectModelAsk';
 import { ObjectModelNeedLine } from './ObjectModelNeedLine';
@@ -113,4 +113,54 @@ it('keeps the latest try’s answer when an older one ends after it', async () =
   await tryPhotos(refused);
   act(() => need.finish(old));
   await screen.findByRole('button', { name: 'Download' });
+});
+
+it('counts a photo in the try it belongs to, not in a newer one', async () => {
+  render(<Host />);
+  let answer = undefined as (() => void) | undefined;
+  const slow = (async () => { await new Promise<void>(resolve => { answer = resolve; }); return refused!({} as never, {} as never); }) as unknown as Evidence;
+  need.start();
+  const old = need.watch(slow)!({} as never, {} as never);
+  const token = need.start();
+  answer!();
+  await old;
+  act(() => need.finish(token));
+  await settle();
+  expect(need.photos).toBe(0);
+});
+
+it('asks for a photo whose last answer on this device names its own reason, not the model', async () => {
+  render(<Host />);
+  await tryPhotos((async () => {
+    noteObjectModelRefusal();
+    const answer = { refusalReason: 'low-contrast' };
+    noteAnsweredWithoutModel(answer, [{ reason: 'local-object-model-unavailable' }, { reason: 'not-separated' }]);
+    return answer;
+  }) as unknown as Evidence);
+  await screen.findByRole('button', { name: 'Download' });
+  expect(need.photos).toBe(1);
+});
+
+it('does not say the download is finished when another tab only said yes to it', async () => {
+  const onAgain = vi.fn();
+  reportObjectModelDownload(null, 'failed');
+  render(<Host onAgain={onAgain} />);
+  await tryPhotos(refused);
+  await screen.findByRole('button', { name: 'Download' });
+  localStorage.setItem(OBJECT_MODEL_ALLOWED_KEY, '1');
+  act(() => objectModelChoiceChanged());
+  await screen.findByRole('button', { name: 'Try Again' });
+  expect(screen.getByRole('status').textContent).toBe('1 photo can’t get this look without the download.');
+  expect(ports.fetchEarly).not.toHaveBeenCalled();
+  expect(onAgain).not.toHaveBeenCalled();
+});
+
+it.each([true, false])('leaving ends a try only while it waits for the download (download running: %s)', async downloading => {
+  const view = render(<Host />);
+  need.start();
+  const signal = need.signal();
+  void need.watch((() => new Promise(() => undefined)) as unknown as Evidence)!({} as never, {} as never);
+  if (downloading) act(() => reportObjectModelDownload({ loaded: 1, total: 100 }));
+  view.unmount();
+  expect(signal.aborted).toBe(downloading);
 });

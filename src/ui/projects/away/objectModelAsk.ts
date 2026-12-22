@@ -49,6 +49,8 @@ export async function objectModelOnDevice(): Promise<boolean> {
 
 /** Stops the download the person's click started; null once it has ended, or when nobody here clicked. */
 let stopPersonDownload = null as (() => void) | null;
+/** A download the person pressed is running, also before its first byte. */
+export const objectModelDownloadPressed = (): boolean => stopPersonDownload !== null;
 /**
  * After a Cancel, until the download settles: `stopping` while the worker lets it go, then `goes-on` when it has not,
  * because a request of its own (a run's, on the yes just taken back) had started it.

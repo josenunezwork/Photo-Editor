@@ -878,8 +878,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     return result;
   }, [project.id, live]);
   // The line belongs to the try it stopped; back in the list or the samples it is over.
-  const clearTrialNeed = trialNeed.clear;
-  useEffect(() => { if (view === 'list' || view === 'samples') clearTrialNeed(); }, [view, clearTrialNeed]);
+  const { clear: clearTrialNeed, leave: leaveTrialNeed } = trialNeed;
+  useEffect(() => {
+    if (view === 'list' || view === 'samples') clearTrialNeed();
+    return leaveTrialNeed;
+  }, [view, clearTrialNeed, leaveTrialNeed]);
   const [removingMarginMark, setRemovingMarginMark] = useState<{ readonly methodId: string; readonly sha256: string } | null>(null);
   const [removeMarginMarkError, setRemoveMarginMarkError] = useState<{ readonly methodId: string; readonly message: string } | null>(null);
   const [updatingStep, setUpdatingStep] = useState<{ readonly methodId: string; readonly key: string; readonly capabilityId: string } | null>(null);
@@ -897,6 +900,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         markSha256,
         readSource,
         subjectEvidence: trialNeed.watch(browserProjectMethodSubjectEvidence),
+        signal: trialNeed.signal(),
       });
       if (!live.current) return;
       if (outcome.status === 'saved' || outcome.status === 'already-set') {
@@ -932,6 +936,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             enabled: mode.enabled,
             readSource,
             subjectEvidence: trialNeed.watch(browserProjectMethodSubjectEvidence),
+            signal: trialNeed.signal(),
           })
         : await removeCapabilityFromLook({
             project,
@@ -939,6 +944,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             capabilityId,
             readSource,
             subjectEvidence: trialNeed.watch(browserProjectMethodSubjectEvidence),
+            signal: trialNeed.signal(),
           });
       if (!live.current) return;
       if (outcome.status === 'saved') {

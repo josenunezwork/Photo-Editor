@@ -290,8 +290,9 @@ export function warmPageObjectSegmentation(): void {
 /**
  * Starts the object model's load in the page's worker now, downloading it if this browser does not hold it and the
  * person has said yes (the worker refuses otherwise): the load the first request would otherwise start (same file,
- * checks, cache and progress line). For a screen that is about to make that request on its own. The returned stop cancels the download unless a request waits for it; once the person
- * has taken the yes back it cancels it in either case, and a waiting request goes on without the model.
+ * checks, cache and progress line). For a screen that is about to make that request on its own. The returned stop
+ * cancels the download unless a request waits for it; once the person has taken the yes back it cancels it in either
+ * case, and a waiting request goes on without the model.
  */
 export function fetchPageObjectModelEarly(): () => void {
   pageObjectSegmentation();

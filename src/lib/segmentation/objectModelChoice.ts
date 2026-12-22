@@ -22,6 +22,18 @@ export function noteObjectModelRefusal(): void {
   refusals += 1;
 }
 
+const answeredWithoutModel = new WeakSet<object>();
+/**
+ * Remembers that `evidence` was reached after the model could not answer, and says so. The evidence's own reason may not
+ * name the model: a later route on this device replaces it with its own (`low-contrast` on a pale studio backdrop).
+ */
+export function noteAnsweredWithoutModel(evidence: object, attempts: readonly { readonly reason: string | null }[]): boolean {
+  const without = attempts.some(attempt => attempt.reason === 'local-object-model-unavailable');
+  if (without) answeredWithoutModel.add(evidence);
+  return without;
+}
+export const wasAnsweredWithoutModel = (evidence: object): boolean => answeredWithoutModel.has(evidence);
+
 /** The yes when this browser would not store it: it holds until the page closes, so a finished download is not asked for again. */
 let allowedThisVisit = false;
 const listeners = new Set<() => void>();

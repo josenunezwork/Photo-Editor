@@ -507,7 +507,7 @@ export function CatalogueNeedYou({
     modelNeed.clear();
     const needToken = modelNeed.start();
     try {
-      const outcome = await resolveGroupOnPage({ project, jobId, choice, ordinals, watchSubject: modelNeed.watch });
+      const outcome = await resolveGroupOnPage({ project, jobId, choice, ordinals, watchSubject: modelNeed.watch, signal: modelNeed.signal() });
       const rows = new Map(tooSmall.map(row => [row.ordinal, row]));
       // Only photos that now hold a draft made with this choice: a press that made nothing records nothing.
       record(outcome.promoted.flatMap(ordinal => {

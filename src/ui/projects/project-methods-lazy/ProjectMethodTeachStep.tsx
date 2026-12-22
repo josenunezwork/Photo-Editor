@@ -679,6 +679,7 @@ function ProjectMethodTeachStepBody({
         replaceCapabilityId: editingStep?.capabilityId ?? (needsReplaceChoice ? replaceCapabilityId : undefined),
         readSource,
         subjectEvidence: modelNeed ? modelNeed.watch(subjectEvidence) : subjectEvidence,
+        ...(modelNeed ? { signal: modelNeed.signal() } : {}),
         openCapabilitySandbox,
       });
       if (savedRes.status === 'saved') {

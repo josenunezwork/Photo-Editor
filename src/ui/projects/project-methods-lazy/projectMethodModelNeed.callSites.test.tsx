@@ -5,6 +5,7 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import type { LocalMethodSource } from '@/lib/automation/generalImage/methodLocalRunner';
 import { parseStoredGeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodProtocol';
 import { localMethodFixture } from '@/test/localMethodFixture';
+import { wasAnsweredWithoutModel } from '@/lib/segmentation/objectModelChoice';
 import { withdrawObjectModelDownload } from '@/ui/projects/away/objectModelAsk';
 import { closeObjectModelDevice, objectModelDevice, photoThatNeedsTheModel } from '@/ui/projects/away/objectModelDevice.testFixture';
 import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
@@ -60,3 +61,32 @@ it.each([['on this device', browserProjectMethodSubjectEvidence], ['with a paire
     fireEvent.click(screen.getByRole('button', { name: 'Download' }));
     await vi.waitFor(() => expect(device.modelRequests()).toBe(1));
   });
+
+/** A studio photo: a smooth vignette backdrop and a product two levels above the tone it sits on. */
+function faintProductOnVignette() {
+  const width = 320, height = 320, rgba = new Uint8Array(width * height * 4);
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    const fall = 1 - 0.5 * Math.hypot((x - 160) / 160, (y - 160) / 160) ** 2;
+    const lift = x >= 110 && x < 210 && y >= 90 && y < 240 ? 2 : 0;
+    rgba.set([130 * fall + lift, 150 * fall + lift, 200 * fall + lift, 255], (y * width + x) * 4);
+  }
+  return { width, height, rgba } as LocalMethodSource;
+}
+
+it('a faint product on a studio backdrop asks too, and its answer without the model is not kept for the next try', async () => {
+  const device = objectModelDevice();
+  render(<Host />);
+  const source = faintProductOnVignette();
+  const answers: Awaited<ReturnType<typeof browserProjectMethodSubjectEvidence>>[] = [];
+  for (let i = 0; i < 2; i++) await act(async () => {
+    const token = need.start();
+    answers.push(await need.watch(browserProjectMethodSubjectEvidence)(definition, source));
+    need.finish(token);
+  });
+  expect(answers[0]!.refusalReason).toBe('low-contrast');
+  expect(wasAnsweredWithoutModel(answers[0]!)).toBe(true);
+  expect(answers[1]).not.toBe(answers[0]);
+  await screen.findByRole('button', { name: 'Download' });
+  expect(need.photos).toBe(1);
+  expect(device.modelRequests()).toBe(0);
+});

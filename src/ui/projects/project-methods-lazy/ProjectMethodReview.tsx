@@ -1845,6 +1845,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         approvedMarks: groupResolveNotice.override.marginText.marks,
         readSource: (proj, id) => readProjectMethodSource(proj, id, { ensureReadPermission }),
         subjectEvidence: modelNeed.watch(browserProjectMethodSubjectEvidence),
+        signal: modelNeed.signal(),
         markSet: markSet ?? undefined,
       });
       if (outcome.status === 'saved') {

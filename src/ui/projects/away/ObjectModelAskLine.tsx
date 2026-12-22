@@ -48,7 +48,7 @@ function OwnObjectModelAsk(props: Omit<ObjectModelAskProps, 'ask'>) {
 }
 
 /** A double click's second press never answers: these buttons appear where Apply, Cancel or Download just was. */
-const onePress = (answer: () => void) => (event: MouseEvent) => { if (event.detail <= 1) answer(); };
+export const onePress = (answer: () => void) => (event: MouseEvent) => { if (event.detail <= 1) answer(); };
 
 function ObjectModelAskLine({ model, waiting, onNotNow, onReady }: Omit<ObjectModelAskProps, 'ask'> & { readonly model: ObjectModelAskModel }) {
   const view = objectModelAskView(model, waiting);
