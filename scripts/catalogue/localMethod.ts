@@ -339,7 +339,7 @@ let decoderIdentity = null as string | null;
 function colourDecoderIdentity(): string {
   if (decoderIdentity !== null) return decoderIdentity;
   const hash = createHash('sha256').update('decodeSourceSrgb-v1\0').update(process.version);
-  for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts', './rawSource.ts', '../../src/lib/image/rawImageDecode.ts']) {
+  for (const name of ['../marketplaceBatch/decode.ts', '../marketplaceBatch/iccConvert.ts', '../marketplaceBatch/sourceGuard.ts', './rawSource.ts', '../../src/lib/image/rawImageDecode.ts']) {
     hash.update('\0').update(readFileSync(fileURLToPath(new URL(name, import.meta.url))));
   }
   hash.update('\0').update(RAW_WASM_SHA256);

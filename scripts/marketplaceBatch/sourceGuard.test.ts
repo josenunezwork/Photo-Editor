@@ -40,6 +40,10 @@ describe('files that ask the decoders for too much', () => {
     expect(reason(png(new Uint8Array(8 * 25), header(8, 0), profile))).toContain('photo-unsafe');
   });
 
+  it('refuses a PNG that lacks some of its rows instead of filling them from memory', () => {
+    expect(reason(png(new Uint8Array(1500 * 9001), header(3000, 0)))).toContain('photo-unsafe');
+  });
+
   it('still decodes an ordinary interlaced PNG exactly', () => {
     const raw: number[] = [];
     for (const [x0, y0, dx, dy] of [[0, 0, 8, 8], [4, 0, 8, 8], [0, 4, 4, 8], [2, 0, 4, 4], [0, 2, 2, 4], [1, 0, 2, 2], [0, 1, 1, 2]] as const) {

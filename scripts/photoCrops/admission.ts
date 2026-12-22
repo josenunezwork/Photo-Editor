@@ -1,6 +1,6 @@
 import { decodeSource, type Raster } from '../graphicsPack/decode';
 import { decodeSourceSrgb, sniffFormat, sniffHeic } from '../marketplaceBatch/decode';
-import { boundedPng, declaredContainer } from '../marketplaceBatch/sourceGuard';
+import { boundedPng, declaredContainer, oversizedPngProfile } from '../marketplaceBatch/sourceGuard';
 import { extractColorProfileFromBytes } from '@/lib/image/colorProfile';
 import { probeImageMetadataDimensionsFast } from '@/lib/image/fastHeaderProbe';
 import { parseCaptureMetadata } from '@/lib/library/captureMetadata';
@@ -50,7 +50,7 @@ export async function admitPhoto(bytes: Buffer): Promise<Admission> {
   const declared = declaredContainer(bytes, format);
   if (declared.animated) return held('animated: This is an animation, not a single photo. Save the frame you want as PNG or JPEG.', size);
   if (declared.tooManyScans || (format === 'png' && !boundedPng(bytes))) return held(plainReason('', ''), size);
-  if (declared.conflicting || (declared.profile && unreadableProfile(bytes))) {
+  if (declared.conflicting || (declared.profile && ((format === 'png' && oversizedPngProfile(bytes)) || unreadableProfile(bytes)))) {
     return held(`colour-profile-unreadable: The colour profile inside this file is damaged, so its colours are unknown. ${RESAVE}.`, size);
   }
   if (declared.exif && (parseCaptureMetadata(declared.exif)?.orientation ?? 1) !== 1) {

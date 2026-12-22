@@ -15,43 +15,51 @@ const MAX_JPEG_SCANS = 200;
 const view = (bytes: Uint8Array): Buffer => Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
 /**
- * The profile reader (fflate) keeps 16 MiB of a profile but unpacks all of it: 3 MB took 30 s. fflate also takes streams
- * zlib calls invalid, so only a profile too small to matter (64 KB unpacks to 66 MB at most) passes when zlib gives up.
+ * Whether reading this PNG's colour profile would unpack more than a profile may take. The reader (fflate) keeps 16 MiB
+ * but unpacks all of it: 3 MB took 30 s. It takes the first profile with a name and compression method 0, even one after
+ * the end marker, and streams zlib calls invalid, so when zlib gives up only a small one passes (64 KB is 66 MB at most).
  */
-function boundedProfile(compressed: Buffer): boolean {
-  try {
-    inflateRawSync(compressed.subarray(2), { maxOutputLength: MAX_EMBEDDED_ICC_PROFILE_BYTES, finishFlush: constants.Z_SYNC_FLUSH });
-    return true;
-  } catch (error) { return compressed.length <= 64 * 1024 && (error as NodeJS.ErrnoException).code !== 'ERR_BUFFER_TOO_LARGE'; }
+export function oversizedPngProfile(source: Uint8Array): boolean {
+  const bytes = view(source);
+  for (let at = 8; at + 12 <= bytes.length; at += 12 + bytes.readUInt32BE(at)) {
+    if (bytes.toString('latin1', at + 4, at + 8) !== 'iCCP') continue;
+    const body = bytes.subarray(at + 8, at + 8 + bytes.readUInt32BE(at)), end = body.indexOf(0);
+    if (end < 1 || body[end + 1] !== 0) continue;
+    const compressed = body.subarray(end + 2);
+    try {
+      inflateRawSync(compressed.subarray(2), { maxOutputLength: MAX_EMBEDDED_ICC_PROFILE_BYTES, finishFlush: constants.Z_SYNC_FLUSH });
+      return false;
+    } catch (error) { return compressed.length > 64 * 1024 || (error as NodeJS.ErrnoException).code === 'ERR_BUFFER_TOO_LARGE'; }
+  }
+  return false;
 }
 
 /**
- * Whether the decoders can be given this PNG. pngjs obeys the last of several headers, whatever the first one said, and
- * inflates interlaced data without a limit. That data, and the profile that will be read, are therefore inflated once
- * here, no further than allowed.
+ * Whether the decoders can be given this PNG. pngjs obeys the last of several headers, whatever the first one said,
+ * inflates interlaced data without a limit, and fills rows the file does not hold with whatever was in memory. The pixel
+ * data is therefore inflated once here, no further than its size allows.
  */
 export function boundedPng(source: Uint8Array): boolean {
   const bytes = view(source), data: Buffer[] = [];
-  let profile = null as Buffer | null, ended = false;
   for (let at = 8; at + 12 <= bytes.length;) {
     const length = bytes.readUInt32BE(at), type = bytes.toString('latin1', at + 4, at + 8);
-    if (!ended && (type === 'IHDR') !== (at === 8)) return false;
-    if (!ended && type === 'IDAT') data.push(bytes.subarray(at + 8, at + 8 + length));
-    if (type === 'iCCP' && !profile) {
-      // The reader takes the first profile with a name and compression method 0, even one after the end marker.
-      const body = bytes.subarray(at + 8, at + 8 + length), end = body.indexOf(0);
-      if (end > 0 && body[end + 1] === 0) profile = body.subarray(end + 2);
-    }
-    if (type === 'IEND') ended = true;
+    if ((type === 'IHDR') !== (at === 8)) return false;
+    if (type === 'IDAT') data.push(bytes.subarray(at + 8, at + 8 + length));
+    if (type === 'IEND') break;
     at += 12 + length;
   }
-  if (profile && !boundedProfile(profile)) return false;
-  if (bytes.length < 33 || bytes[28] === 0) return true;
+  if (bytes.length < 33) return true;
   const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20), channels = { 0: 1, 2: 3, 3: 1, 4: 2, 6: 4 }[bytes[25]!];
   if (!channels) return false;
+  const bits = channels * bytes[24]!, compressed = Buffer.concat(data);
+  if (bytes[28] === 0) {
+    const whole = height * (Math.ceil(width * bits / 8) + 1);
+    // Data past the last row is ignored by pngjs, and it refuses other invalid data itself.
+    try { return inflateSync(compressed, { maxOutputLength: whole, finishFlush: constants.Z_SYNC_FLUSH }).length === whole; } catch { return true; }
+  }
   // Seven passes, each with whole-byte rows and a filter byte a row, never exceed this.
-  const most = Math.ceil(width * height * channels * bytes[24]! / 8) + 14 * (height + 8);
-  try { inflateSync(Buffer.concat(data), { maxOutputLength: most }); return true; } catch { return false; }
+  const most = Math.ceil(width * height * bits / 8) + 14 * (height + 8);
+  try { inflateSync(compressed, { maxOutputLength: most }); return true; } catch { return false; }
 }
 
 /** `PNG.sync.read` for a file nobody vouches for: refuses, with a plain reason, before anything is allocated for it. */
@@ -124,6 +132,7 @@ const PNG_REFUSED = 'photo-unsafe: This PNG is damaged, has a second header, or 
 export function refusal(bytes: Uint8Array, format: 'jpeg' | 'png', declared: DeclaredContainer): string | null {
   if (declared.tooManyScans) return `photo-unsafe: This JPEG asks for more than ${MAX_JPEG_SCANS} passes over its pixels; a photo has about ten. Export it again.`;
   if (format === 'png' && !boundedPng(bytes)) return PNG_REFUSED;
+  if (format === 'png' && oversizedPngProfile(bytes)) return `photo-unsafe: The colour profile inside this PNG is damaged or far larger than a real one. ${RESAVE}`;
   if (declared.conflicting) return `colour-profile-conflicting: This file carries two different colour profiles, so its colours are unknown. ${RESAVE}`;
   return null;
 }
