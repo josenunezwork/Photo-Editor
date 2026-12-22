@@ -127,7 +127,8 @@ export function AskSetScopeLine({ request, changesDrafts, sample, preparing, rem
   }
 
   if (changesDrafts) {
-    const drafts = project && grid.publication?.projectId === project.id ? grid.publication.tiles.length : 0;
+    // A kept photo is no draft any more: words leave it as kept.
+    const drafts = project && grid.publication?.projectId === project.id ? grid.publication.tiles.filter(tile => tile.status !== 'kept').length : 0;
     return drafts > 0 ? <p data-ask-set-scope="drafts" className="px-3 pt-2 text-[12px] font-medium leading-4 text-primary">{COPY.drafts(drafts)}</p> : null;
   }
 
