@@ -54,6 +54,8 @@ export function AskEngineChip({ onOpenEngineOptions, onOpenDoor }: AskEngineChip
   else if (state !== 'checking') shown.current = null;
   const kind = shown.current;
   // As in the door: an engine with an image service still reads "off" once the person turned paid images off.
+  // A task started before that keeps its own paid choice, so this chip must stay undrawn while the task panel is open
+  // (AskExperience `taskWorkspaceActive`); a set's engine run re-checks the preference before every paid call.
   const paidImagesTurnedOff = usePaidImageGenerationPreference(preference => preference.choice) === false;
   const imagesOn = !paidImagesTurnedOff && (connection.worker?.imageService ?? null) !== null;
   const images = state === 'connected' || state === 'working' ? (paidImagesTurnedOff || engineImageServiceOff(connection) ? 'off' : imagesOn ? 'on' : null) : null;
