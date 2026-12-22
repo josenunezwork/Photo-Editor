@@ -41,6 +41,13 @@ const ALLOWED: readonly Allowance[] = [
       'other layer imports the registry, so an icon map there would drag icon components into cold ' +
       'chunks. It is exhaustive by type and holds no tool fact the registry also holds.',
   },
+  {
+    file: 'src/ui/canvas/cursors/canvasCursors.ts',
+    binding: 'TOOL_GLYPHS',
+    reason:
+      'Maps tool ids to cursor drawings (SVG path data and hotspots), which are UI and only load ' +
+      'with the canvas. A tool it does not list keeps the cursor of its CSS class.',
+  },
 ];
 
 interface Finding {
