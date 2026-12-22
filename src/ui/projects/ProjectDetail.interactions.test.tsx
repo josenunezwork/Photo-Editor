@@ -840,6 +840,10 @@ describe('Project Detail title row and Options', () => {
     await user.click(screen.getByRole('button', { name: 'Project options' }));
     const run = await screen.findByRole('menuitem', { name: PROJECT_DETAIL_COPY.runRecipe });
     expect(run.getAttribute('data-project-automation-open')).toBe('true');
+    // Both rows run saved steps on these photos; each says what it does with the results.
+    const described = (item: HTMLElement) => document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent;
+    expect(described(run)).toBe('Saves a new version of each photo it changes, as it runs');
+    expect(described(screen.getByRole('menuitem', { name: 'Run Automation…' }))).toBe('You review the results; no photo is saved until you export');
     await user.click(run);
     expect(useLibraryStore.getState().projectAutomationProjectId).toBe(shown.id);
     expect(projectPhotoSelection(shown.id)).toEqual(['ref-2']);

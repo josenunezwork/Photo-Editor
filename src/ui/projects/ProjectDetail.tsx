@@ -3118,7 +3118,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     {
       key: 'run-recipe', label: PROJECT_DETAIL_COPY.runRecipe, dataAttribute: 'data-project-automation-open',
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.runRecipe, recipeRefusal),
-      detail: recipeRefusal ?? undefined,
+      detail: recipeRefusal ?? PROJECT_DETAIL_COPY.runRecipeDetail,
       refused: recipeRefusal !== null,
       onSelect: () => {
         if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
@@ -3129,7 +3129,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     {
       key: 'run-automation', label: PROJECT_RUN_AUTOMATION_MENU_COPY.label, dataAttribute: 'data-project-run-automation',
       ariaLabel: refusedProjectControlName(PROJECT_RUN_AUTOMATION_MENU_COPY.label, recipeRefusal),
-      detail: recipeRefusal ?? undefined,
+      detail: recipeRefusal ?? PROJECT_RUN_AUTOMATION_MENU_COPY.detail,
       refused: recipeRefusal !== null,
       onSelect: () => {
         if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;

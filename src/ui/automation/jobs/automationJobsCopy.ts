@@ -61,38 +61,39 @@ export const AUTOMATION_JOBS_EMPTY_ACTION_LABEL = 'Open Projects';
 export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Activity';
 
 export const AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY =
-  'Acknowledged activity may be cleaned up automatically. Pin this entry to keep it in your history.';
+  'Acknowledged runs may be cleaned up automatically. Pin this run to keep it in Activity.';
 
 export const AUTOMATION_JOBS_PIN_HELP_COPY =
-  'Pin this entry to keep it in your history.';
+  'Pin this run to keep it in Activity.';
 
 export const AUTOMATION_JOBS_RESUME_EVIDENCE_UNAVAILABLE_COPY =
-  'Resume cannot be confirmed for this saved batch. Review the project to start a new batch.';
+  'Can’t tell if this run can resume. Review the project, then start a new run.';
 
 export const AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY =
-  'This batch has reached its attempt limit and cannot run again.';
+  'This run has been tried as many times as it can be.';
 
 export const AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY =
   'Resume carries on with the photos that are left.';
 
+/** "From here": a paused Look run lands on this line too, and its own review in the project can still resume it. */
 export const AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY =
-  'Review the project before running again; this recipe cannot resume automatically.';
+  'This run can’t resume from here. Review the project before running again.';
 
 export const AUTOMATION_JOBS_RESUME_SAVED_COPY = 'Resume saved.';
 
 export const AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY =
-  'Could not verify that entry. Here is your current activity.';
+  'Could not find that run. Here is your current activity.';
 
 export const AUTOMATION_JOBS_ARTIFACT_COPY = Object.freeze({
-  next: 'Next Artifacts',
-  previous: 'Previous Artifacts',
+  next: 'Next Files',
+  previous: 'Previous Files',
   retainedMetadata:
-    'Retained artifact metadata only; output file bytes are not retained here.',
+    'Only the list of files is kept here, not the files themselves.',
 });
 
 export const AUTOMATION_JOBS_HISTORY_SEARCH_COPY = Object.freeze({
   label: 'Search Activity',
-  placeholder: 'Search recipe, look, or project name',
+  placeholder: 'Search recorded steps, Look or project name',
   clear: 'Clear Search',
   noResults: 'No activity matches this search.',
 });
@@ -101,7 +102,7 @@ export function automationJobsHistorySearchCount(
   visible: number,
   total: number,
 ): string {
-  return `Showing ${countNoun(visible, 'entry', 'entries')} of ${countNoun(total, 'entry', 'entries')}.`;
+  return `Showing ${countNoun(visible, 'run')} of ${countNoun(total, 'run')}.`;
 }
 
 export function automationJobsEmptyPresentation(
@@ -134,7 +135,7 @@ export function automationJobsArtifactPageSummary(
   page: number,
   pageCount: number,
 ): string {
-  return `Showing ${countNoun(displayedArtifactCount, 'entry', 'entries')} on page ${page.toLocaleString()} of ${pageCount.toLocaleString()}.`;
+  return `Showing ${countNoun(displayedArtifactCount, 'file')} on page ${page.toLocaleString()} of ${pageCount.toLocaleString()}.`;
 }
 
 export function automationJobsBatchOutcomeSummary(

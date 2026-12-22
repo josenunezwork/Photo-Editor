@@ -1,15 +1,12 @@
 import type { ScheduledRunState } from '@/lib/automation/project/schedule/runSchedule';
-import { countNoun } from '@/lib/shell/copyFormat';
 
 // Words for the project page's schedule dialog (desktop app only).
 export const SCHEDULE_RUN_COPY = {
   launch: 'Schedule…',
   launchScheduled: (count: number) => `Scheduled (${count})`,
   title: 'Schedule a run',
-  subtitle: (projectName: string, photoCount: number): string =>
-    photoCount > 0
-      ? `${projectName} · ${countNoun(photoCount, 'photo')}`
-      : 'Runs a saved Look locally while the app is open',
+  /** The name goes last: the line is cut at its end when it does not fit. */
+  subtitle: (projectName: string): string => `Runs on photos that don’t have the Look yet · ${projectName}`,
   onDevice: 'Photos stay on this device. Nothing is uploaded.',
   close: 'Close schedule dialog',
   cancel: 'Close',
@@ -23,14 +20,17 @@ export const SCHEDULE_RUN_COPY = {
   whenHeading: 'When to run',
   when: 'Start at',
   presetTonight: 'Tonight',
+  /** The first card's label close to midnight, when its time falls on the next day. */
+  presetTomorrowNight: 'Tomorrow Night',
+  /** The time under it says morning; "Tomorrow Morning" would be cut off in a card this narrow. */
   presetTomorrow: 'Tomorrow',
-  presetCustom: 'Custom…',
-  presetTomorrowHint: (time: string) => `Morning · ${time}`,
-  presetNextHint: (time: string) => `Next · ${time}`,
-  presetCustomHint: 'Pick date & time',
+  presetCustom: 'Another Time',
+  presetCustomHint: 'Pick a day and time',
   chooseLook: 'Choose a saved Look first.',
   timeInvalid: 'Choose a day and time.',
   timePast: 'Choose a time that has not passed.',
+  closedHeading: 'If the app is closed',
+  mustBeOpen: 'A run starts only while the app is open.',
   catchUp: 'Run when the app next opens if missed',
   openAtLogin: 'Open app when I log in to this Mac',
   openAtLoginFailed: 'The Mac would not change that setting.',
@@ -39,13 +39,10 @@ export const SCHEDULE_RUN_COPY = {
   cancelRun: 'Cancel Run',
   cancelRunLabel: (look: string, when: string) => `Cancel the ${look} run at ${when}`,
   scheduledHeading: 'Scheduled',
+  earlierRuns: (count: number) => `Earlier runs (${count})`,
+  viewInActivity: 'View in Activity',
+  viewInActivityLabel: (look: string, when: string) => `View the ${look} run at ${when} in Activity`,
   savedLookFallback: 'Saved Look',
-  detailsSummary: 'How scheduled runs work',
-  detailLocalLabel: 'Photos stay on this device',
-  detailLocalValue: 'Nothing uploaded',
-  detailOpenLabel: 'App stays open at run time',
-  detailOpenValue: 'Or use catch-up',
-  supportIdsHeading: 'Schedule references',
   row: (look: string, when: string, state: ScheduledRunState): string => `${look} · ${when} · ${SCHEDULE_RUN_COPY.state(state)}`,
   state: (state: ScheduledRunState): string => {
     switch (state) {

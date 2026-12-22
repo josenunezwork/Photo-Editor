@@ -181,10 +181,10 @@ describe('cancelling a live batch', () => {
     render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
 
     openArtifacts();
-    const next = screen.getByRole('button', { name: 'Next Artifacts' });
+    const next = screen.getByRole('button', { name: 'Next Files' });
     fireEvent.click(next);
     expect(screen.getByText('Artifact 99')).toBeTruthy();
-    const focusedPager = screen.getByRole('button', { name: 'Next Artifacts' });
+    const focusedPager = screen.getByRole('button', { name: 'Next Files' });
     focusedPager.focus();
 
     await act(async () => {
@@ -194,7 +194,7 @@ describe('cancelling a live batch', () => {
     });
     await waitFor(() => {
       expect(screen.getByText('Artifact 99')).toBeTruthy();
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next Artifacts' }));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next Files' }));
     });
   });
 
@@ -210,7 +210,7 @@ describe('cancelling a live batch', () => {
     useAutomationJobsStore.setState({ jobs: [running] });
     render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
     openArtifacts();
-    fireEvent.click(screen.getByRole('button', { name: 'Next Artifacts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next Files' }));
     const summary = automationJobsArtifactPageSummary(1, 2, 2);
     expect(screen.getByText(summary, { exact: false })).toBeTruthy();
   });
@@ -233,7 +233,7 @@ describe('cancelling a live batch', () => {
       ),
     );
     openArtifacts();
-    screen.getByRole('button', { name: 'Next Artifacts' }).focus();
+    screen.getByRole('button', { name: 'Next Files' }).focus();
 
     view.rerender(<AutomationJobsDialog open={false} onOpenChange={onOpenChange} />);
     view.rerender(<AutomationJobsDialog open onOpenChange={onOpenChange} />);
@@ -267,7 +267,7 @@ describe('cancelling a live batch', () => {
       ),
     );
     openArtifacts();
-    screen.getByRole('button', { name: 'Next Artifacts' }).focus();
+    screen.getByRole('button', { name: 'Next Files' }).focus();
     const close = screen.getByRole('button', { name: ACTIVITY_COPY.close });
     close.focus();
 

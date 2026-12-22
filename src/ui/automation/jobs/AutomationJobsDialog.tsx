@@ -721,7 +721,7 @@ function ArtifactList({
           aria-hidden="true"
           className="h-3.5 w-3.5 shrink-0 transition-transform duration-150 group-open:rotate-90"
         />
-        Artifacts ({countNoun(artifacts.length, 'artifact')})
+        Files ({artifacts.length.toLocaleString()})
       </summary>
       <p className="mt-1 leading-4 text-secondary">
         {AUTOMATION_JOBS_ARTIFACT_COPY.retainedMetadata}
