@@ -11,7 +11,7 @@ import { MATCH_COLOR_COPY as COPY } from '@/ui/canvas/hooks/matchColorCopy';
 import type { MatchColorReference, MatchColorReview } from '@/ui/canvas/hooks/matchColorReference';
 import { Dialog, DraftNumberInput, Select, Slider } from '@/ui/primitives';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 
 /** The filter dialogs' row label, so both kinds of Image dialog read as one. */
@@ -247,6 +247,7 @@ export function MatchColorDialog({ review, sample, preview, keep, close, turnOff
       onOpenChange={open => { if (!open) close(); }}
       footer={
         <>
+          <button aria-disabled={strength === 100 || undefined} className={DIALOG_RESET_BUTTON_CLASS} onClick={() => changeStrength(100)} type="button">{COPY.reset}</button>
           <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">{COPY.cancel}</button>
           <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!canKeep} aria-describedby={keepReason ? KEEP_REASON_ID : undefined} onClick={keepMatch} type="button">{COPY.keep}</button>
         </>
