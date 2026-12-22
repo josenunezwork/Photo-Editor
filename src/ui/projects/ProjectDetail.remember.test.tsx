@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { useEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -8,6 +8,7 @@ import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/job
 import type { ResultEvidenceV1 } from '@/lib/automation/project/record/resultEvidence';
 import { saveProject } from '@/lib/library/libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import { beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -21,6 +22,7 @@ import { proposalRunIds } from './catalogue-flow/useCatalogueLookProposal';
 import { resetLookScopeForTests } from './catalogue-flow/useLookScope';
 import type { ProjectWaiting } from './projectWaitingModel';
 import { ProjectDetail, REMEMBER_FORGET_WAIT } from './ProjectDetail';
+import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
 import { FORGET_COPY } from './remember/forgetCopy';
 import { REMEMBER_COPY } from './remember/rememberCopy';
 
@@ -55,6 +57,7 @@ const mocks = vi.hoisted(() => ({
   modelReadyProps: [] as (boolean | undefined)[],
   remembered: null as null | { touches: { fixId: string; refId: string }[]; applying?: { total: number; done: number } },
   forgetRuns: [] as boolean[],
+  forgetDrafts: [] as string[],
   refreshes: 0,
 }));
 vi.mock('./useRememberedChoices', async (original) => ({
@@ -72,7 +75,7 @@ vi.mock('./useRememberedChoices', async (original) => ({
   },
 }));
 vi.mock('@/ui/projects/remember/forgetRuntime', () => ({
-  openForget: (_project: unknown, fixId: string) => ({ plan: { fixId, drafts: [], kept: [], exportedRefIds: [] }, exportedNames: [] }),
+  openForget: (_project: unknown, fixId: string) => ({ plan: { fixId, drafts: mocks.forgetDrafts, kept: [], exportedRefIds: [] }, exportedNames: [] }),
   runForget: async (_project: unknown, _actions: unknown, _plan: unknown, putBack: boolean) => {
     mocks.forgetRuns.push(putBack);
     return { forgotten: true, putBack: 0, notPutBack: [] };
@@ -334,6 +337,29 @@ describe('ProjectDetail: a remembered choice under the band', () => {
     await waitFor(() => expect(mocks.forgetRuns).toEqual([false]));
     await waitFor(() => expect(mocks.showToast).toHaveBeenCalledWith(FORGET_COPY.forgottenNow, 'info'));
     expect(mocks.refreshes).toBeGreaterThan(0);
+  });
+
+  it('refuses Forget, and an answer to its open question, while Ask keeps photos behind the page', async () => {
+    mocks.remembered = { touches: [{ fixId: 'fix-1', refId: 'r0' }] };
+    mocks.forgetDrafts = ['draft'];
+    let end: () => void = () => undefined;
+    try {
+      await mountRun(2, null);
+      await waitFor(() => expect(lineButton('forget')).toBeTruthy());
+      act(() => { end = beginHubKeep(); });
+      fireEvent.click(lineButton('forget')!);
+      expect(mocks.showToast).toHaveBeenCalledWith(PROJECT_BUSY_REFUSAL, 'info');
+      act(() => end());
+      expect(screen.queryByText(FORGET_COPY.forgetOnly)).toBeNull();
+      fireEvent.click(lineButton('forget')!);
+      await screen.findByText(FORGET_COPY.forgetOnly);
+      act(() => { end = beginHubKeep(); });
+      mocks.showToast.mockClear();
+      fireEvent.click(screen.getByText(FORGET_COPY.forgetOnly));
+      fireEvent.click(screen.getByRole('button', { name: /^Forget and Put Back/ }));
+      expect(mocks.showToast.mock.calls).toEqual([[PROJECT_BUSY_REFUSAL, 'info'], [PROJECT_BUSY_REFUSAL, 'info']]);
+      expect(mocks.forgetRuns).toEqual([]);
+    } finally { act(() => end()); mocks.forgetDrafts = []; }
   });
 
   it('refuses Forget while remembered drafts are still being made, and says why', async () => {

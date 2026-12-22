@@ -1,9 +1,10 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveProject } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
+import { beginHubKeep } from '@/lib/shell/agentWorkspaceLayout';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
@@ -13,6 +14,8 @@ import { catalogueKeepAllProgress } from './catalogue-flow/catalogueKeepAllState
 import type { CatalogueKeepAllResult } from './catalogue-flow/catalogueKeepAllReady';
 import type { ProjectWaiting } from './projectWaitingModel';
 import { ProjectDetail } from './ProjectDetail';
+import { askProjectStanding } from './askProjectStanding';
+import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
 
 // The band's Keep All Ready shows its pace like an export, and says once how it ended: kept, or stopped at a count.
 
@@ -134,6 +137,22 @@ describe('ProjectDetail band Keep All Ready', () => {
     expect(mocks.showToast).toHaveBeenCalledTimes(1);
     expect(mocks.showToast).toHaveBeenCalledWith('Kept 300 photos. Export when you are ready.', 'info');
     expect(mocks.starts).toBe(1);
+  });
+
+  it('starts nothing while Ask keeps photos behind the page, and says why', async () => {
+    mount();
+    await waitFor(() => expect(button(/^Keep (All Ready|\d+)/)).toBeTruthy());
+    let end: () => void = () => undefined;
+    act(() => { end = beginHubKeep(); });
+    try {
+      fireEvent.click(button(/^Keep (All Ready|\d+)/)!);
+      expect(mocks.starts).toBe(0);
+      // Ask's own Keep All Ready takes the same way in, past the band's disabled button.
+      act(() => askProjectStanding(project.id)!.actions.onKeepReady?.('run', 300));
+      expect(mocks.showToast).toHaveBeenCalledWith(PROJECT_BUSY_REFUSAL, 'info');
+      expect(catalogueKeepAllProgress(project.id)).toBeNull();
+      expect(mocks.starts).toBe(0);
+    } finally { act(() => end()); }
   });
 
   it('says how many a Stop kept, from the last count', async () => {
