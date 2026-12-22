@@ -328,6 +328,54 @@ const RULER_MINOR_TICK = 4;
 const RULER_TICK_ALPHA = 0.55;
 const RULER_FONT = "10px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif";
 
+/**
+ * The Pixel Grid: a dark hairline with a light one beside it at every pixel edge on screen. One colour, even mid-grey,
+ * vanishes on photo pixels of its own tone, and this canvas sits over the WebGL one, so a blend mode cannot see the photo.
+ */
+export function drawPixelGridLines(
+  context: CanvasRenderingContext2D,
+  document: { readonly width: number; readonly height: number },
+  viewport: { readonly panX: number; readonly panY: number; readonly zoom: number },
+  canvasSize: { readonly width: number; readonly height: number; readonly dpr: number },
+): void {
+  const { panX, panY, zoom } = viewport;
+  const minX = Math.max(0, panX);
+  const minY = Math.max(0, panY);
+  const maxX = Math.min(canvasSize.width, panX + document.width * zoom);
+  const maxY = Math.min(canvasSize.height, panY + document.height * zoom);
+  if (minX >= maxX || minY >= maxY) return;
+  const startX = Math.max(0, Math.floor(-panX / zoom));
+  const endX = Math.min(document.width, Math.ceil((canvasSize.width - panX) / zoom));
+  const startY = Math.max(0, Math.floor(-panY / zoom));
+  const endY = Math.min(document.height, Math.ceil((canvasSize.height - panY) / zoom));
+  // One device pixel each, so on a 2x display the pair is as wide as a single line.
+  const dpr = Math.max(1, canvasSize.dpr);
+  const hairline = 1 / dpr;
+  const snap = (position: number) => Math.round(position * dpr) / dpr + hairline / 2;
+  const strokeEdges = (offset: number) => {
+    context.beginPath();
+    for (let x = startX; x <= endX; x += 1) {
+      const screenX = snap(panX + x * zoom) + offset;
+      if (offset > 0 && screenX >= maxX) break;
+      context.moveTo(screenX, minY);
+      context.lineTo(screenX, maxY);
+    }
+    for (let y = startY; y <= endY; y += 1) {
+      const screenY = snap(panY + y * zoom) + offset;
+      if (offset > 0 && screenY >= maxY) break;
+      context.moveTo(minX, screenY);
+      context.lineTo(maxX, screenY);
+    }
+    context.stroke();
+  };
+  context.setLineDash([]);
+  context.lineWidth = hairline;
+  context.strokeStyle = zoom >= 16 ? 'rgba(0,0,0,0.28)' : 'rgba(0,0,0,0.2)';
+  strokeEdges(0);
+  context.strokeStyle = zoom >= 16 ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.2)';
+  strokeEdges(hairline);
+}
+
 /** Strokes the outer brush ring, `grow` pixels outside the edge of the stamp. */
 export function drawBrushCursorRing(context: CanvasRenderingContext2D, cursor: { x: number; y: number }, metrics: BrushCursorMetrics, grow: number): void {
   context.beginPath();
