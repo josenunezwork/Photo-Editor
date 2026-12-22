@@ -22,6 +22,12 @@ export function projectSaveReadyReason(fileName: string): string {
   return `“${fileName}” is ready. Save again to choose where to keep it.`;
 }
 
+/** The same, on a card that stays until the person acts; its button opens the Save dialog. */
+export const PROJECT_SAVE_WAITING_COPY = {
+  message: (fileName: string): string => `“${fileName}” is not saved yet. Save to choose where to keep it.`,
+  save: 'Save',
+} as const;
+
 /** The person picked a name the editor would not open again, or one that belongs to another kind of file. */
 export function projectSaveNameReason(fileName: string, unsaved: boolean): string {
   return `“${fileName}” does not end in .gimpshop, so the project was not saved there. ${chosenFileState(unsaved)} Save again with a name that ends in .gimpshop.`;

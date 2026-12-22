@@ -405,6 +405,14 @@ function savepointHolds(savepoint: RecoverySavepoint | undefined): savepoint is 
   }
 }
 
+/** Whether the save stored exactly this document and these named selections, whatever has happened to it since. */
+function savepointStored(savepoint: RecoverySavepoint, document: Document, savedSelections?: readonly SavedSelection[]): boolean {
+  if (savepoint.document !== document) return false;
+  // The checkpoint is the only copy of named selections the save did not store.
+  if (!savepoint.storesSavedSelections && (!savedSelections || savedSelections.length > 0)) return false;
+  return !savepoint.savedSelections || !savedSelections || savepoint.savedSelections === savedSelections;
+}
+
 /**
  * True only while `document` (and its named selections) is exactly what this tab
  * last saved and that save still stands. Pass it as `cleanupRecoveryCheckpoint`'s
@@ -416,11 +424,8 @@ export function recoverySavepointCovers(
   savedSelections?: readonly SavedSelection[],
 ): boolean {
   const savepoint = savepointByTab.get(tabId);
-  if (!document || savepoint?.document !== document || recoveryCopyIsHeld(tabId)) return false;
-  // The checkpoint is the only copy of named selections the save did not store.
-  if (!savepoint.storesSavedSelections && (!savedSelections || savedSelections.length > 0)) return false;
-  if (savepoint.savedSelections && savedSelections && savepoint.savedSelections !== savedSelections) return false;
-  return savepointHolds(savepoint);
+  if (!document || !savepoint || recoveryCopyIsHeld(tabId)) return false;
+  return savepointStored(savepoint, document, savedSelections) && savepointHolds(savepoint);
 }
 
 /**
@@ -875,7 +880,9 @@ async function runTiledRecoverySave({
       pendingRecoveryCapture = departureCandidate;
       const capturedSavedSelections = captureRecoverySavedSelections(savedSelections);
       const savepoint = savepointByTab.get(tabId);
-      const lastDocumentSaveAt = savepointHolds(savepoint) && savepoint.savedAt <= savedAt ? savepoint.savedAt : undefined;
+      // A copy made while a Save dialog is open can be the saved document itself; it holds no edits newer than the save.
+      const lastDocumentSaveAt = savepointHolds(savepoint) && savepoint.savedAt <= savedAt
+        && !savepointStored(savepoint, document, savedSelections) ? savepoint.savedAt : undefined;
       const initialSession: StoredTiledSession = {
         checkpointId,
         ...(lastDocumentSaveAt !== undefined ? { lastDocumentSaveAt } : {}),

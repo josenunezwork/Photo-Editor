@@ -67,6 +67,8 @@ describe('recovery checkpoints after a save', () => {
     try {
       await expect(writeCheckpoint(tabId, base)).resolves.toMatchObject({ status: 'saved' });
       await expect(settleRecoveryCheckpointAfterSave(tabId, live(base))).resolves.toMatchObject({ outcome: 'superseded' });
+      // The copy is the saved document itself, so it must not claim edits made after the save.
+      expect(recoveryCheckpointNewerThanSave((await loadRecoverySession(tabId))!)).toBe(false);
       // Closing the tab.
       await expect(cleanupRecoveryCheckpoint(tabId)).resolves.toMatchObject({ outcome: 'superseded' });
       await expect(clearRecoverySession(tabId)).resolves.toBe(false);
