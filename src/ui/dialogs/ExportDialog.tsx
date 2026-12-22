@@ -1866,7 +1866,8 @@ export function ExportDialog({
           aria-describedby={undefined}
           className={dialogSurfaceClass({
             className: 'data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out',
-            widthClass: 'w-[min(860px,calc(100vw-24px))]',
+            // The finished state is one line and its details; the settings' two columns are gone.
+            widthClass: successfulCompletion ? 'w-[min(520px,calc(100vw-24px))]' : 'w-[min(860px,calc(100vw-24px))]',
           })}
           data-export-form={simple ? 'simple' : 'full'}
           data-export-workspace="true"
@@ -1948,8 +1949,10 @@ export function ExportDialog({
               <Spot name="exported" size={64} />
               <p className="min-w-0 flex-1 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
               <button aria-expanded={completionDetailsOpen} aria-controls="export-completion-details"
-                className="btn btn-quiet focus-ring mo-press min-h-8 shrink-0 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
-                onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
+                className="btn btn-quiet focus-ring mo-press inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+                onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}
+                <ChevronDown aria-hidden="true" className={clsx('h-3.5 w-3.5 text-muted transition-transform duration-[var(--motion-fast)] ease-pro', completionDetailsOpen && 'rotate-180')} />
+              </button>
             </div> : null}
             {!successfulCompletion ? <section className="shrink-0 space-y-2 px-4 py-2">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[12px] text-secondary">
