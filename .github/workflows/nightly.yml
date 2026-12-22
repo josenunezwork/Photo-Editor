@@ -67,7 +67,8 @@ jobs:
             .artifacts/coverage/coverage-summary.json
 
   # Each artifact has its own job, and each check runs whenever its build succeeded. In one job the first red check hid
-  # the rest: the privacy inspection stopped every nightly, and no agentic build was checked anywhere for weeks.
+  # the rest: from 2026-12-06 to 2026-12-22 the privacy inspection stopped
+  # every nightly, while an import cycle kept Ask from loading in the agentic artifact.
   artifacts:
     if: github.event_name != 'workflow_dispatch' || inputs.suite == 'all' || inputs.suite == 'artifacts'
     runs-on: ubuntu-latest
@@ -123,12 +124,12 @@ jobs:
           GIMPSHOP_BUILD_OUT_DIR: dist-agentic
         run: npm run build
 
-      - name: Check the agentic segmentation boundary
+      - name: Evaluate every agentic chunk in the manifest
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           VITE_AGENTIC_BUILD: 'true'
           GIMPSHOP_BUILD_OUT_DIR: dist-agentic
-        run: npx vite-node scripts/check-segmentation-lazy-boundary.ts dist-agentic
+        run: npx vite-node scripts/check-chunk-evaluation.ts --whole-manifest dist-agentic
 
       - name: Evaluate the agentic entry chunks
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
@@ -137,12 +138,12 @@ jobs:
           GIMPSHOP_BUILD_OUT_DIR: dist-agentic
         run: npx vite-node scripts/check-chunk-evaluation.ts dist-agentic
 
-      - name: Evaluate every agentic chunk in the manifest
+      - name: Check the agentic segmentation boundary
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         env:
           VITE_AGENTIC_BUILD: 'true'
           GIMPSHOP_BUILD_OUT_DIR: dist-agentic
-        run: npx vite-node scripts/check-chunk-evaluation.ts --whole-manifest dist-agentic
+        run: npx vite-node scripts/check-segmentation-lazy-boundary.ts dist-agentic
 
       # `GIMPSHOP_BUILD_OUT_DIR` is set for a second, non-obvious reason, and removing it
       # reintroduces a measured artifact-corruption bug. `vite.config.ts`'s `closeBundle()` hook

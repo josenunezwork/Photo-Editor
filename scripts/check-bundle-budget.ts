@@ -280,6 +280,15 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 32 * KB,
   },
   {
+    // Content-Aware Fill's search, copy and seam loops, loaded by the fill's worker: 56,416 B raw / 22,981 B gzip,
+    // under the precache ceiling, so an offline fill is as fast.
+    feature: 'fill',
+    sourcePath: 'native/fill-wasm/fill.wasm',
+    sha256: '345e0034d9418b36c9fba164a7c5b1b98997de771d62ac6c7b45ba11c30c9391',
+    rawBudgetBytes: 64 * KB,
+    gzipBudgetBytes: 32 * KB,
+  },
+  {
     // PNG export and PNG Size Pack (pf-pngwasm), the same binary the CLI Method save uses: png crate + fdeflate,
     // ~98 KB raw / ~48.5 kB gzip (measured with measureGzipBytes). Under the precache ceiling, so offline export keeps it.
     feature: 'png-export',

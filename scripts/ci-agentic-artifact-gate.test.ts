@@ -12,16 +12,13 @@ const PACKAGE_JSON = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf
 };
 
 const AGENTIC_BUILD_STEP = '- name: Build the agentic artifact';
-const AGENTIC_BOUNDARIES_STEP = '- name: Check the agentic segmentation boundary';
+const AGENTIC_BOUNDARIES_STEP = '- name: Evaluate every agentic chunk in the manifest';
 const AGENTIC_PRIVACY_STEP = 'run: npm run agentic:inspect:dist';
 
 describe('the agentic artifact gate in CI', () => {
-  it('builds the agentic artifact in its own directory and job, where no standalone check can stop it', () => {
+  it('builds the agentic artifact in its own directory', () => {
     const start = CI.indexOf(AGENTIC_BUILD_STEP);
-    const job = CI.indexOf('\n  agentic-artifact:\n');
-    expect(job).toBeGreaterThan(CI.indexOf('run: npm run privacy:inspect:dist'));
-    expect(start).toBeGreaterThan(job);
-    expect(CI.slice(job)).not.toMatch(/^ {4}needs:/mu);
+    expect(start).toBeGreaterThan(0);
     const build = CI.slice(start, CI.indexOf('- name:', start + AGENTIC_BUILD_STEP.length));
     expect(build).toContain('run: npm run build');
     expect(build).toContain('GIMPSHOP_BUILD_OUT_DIR: dist-agentic');
@@ -41,6 +38,15 @@ describe('the agentic artifact gate in CI', () => {
     expect(boundaryChecks).toContain('scripts/check-chunk-evaluation.ts --whole-manifest dist-agentic');
     const privacyStep = CI.slice(CI.lastIndexOf('- name:', privacy), privacy);
     expect(privacyStep).toContain('GIMPSHOP_PRIVACY_DIST: dist-agentic');
+  });
+
+  it('runs in its own job, so a red standalone check cannot skip it', () => {
+    const job = CI.indexOf('\n  agentic-artifact:\n');
+    expect(job).toBeGreaterThan(CI.indexOf('run: npm run privacy:inspect:dist'));
+    expect(CI.indexOf(AGENTIC_BUILD_STEP)).toBeGreaterThan(job);
+    expect(CI.slice(job)).not.toMatch(/^\s+needs:/mu);
+    // The chunk evaluation goes first: a cycle explains the other red checks.
+    expect(CI.indexOf('check-chunk-evaluation.ts --whole-manifest dist-agentic')).toBeLessThan(CI.indexOf('check-segmentation-lazy-boundary.ts dist-agentic'));
   });
 
   it('keeps the agentic CSP stamp off the standalone artifact', () => {
