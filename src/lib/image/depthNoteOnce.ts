@@ -1,5 +1,5 @@
-/** The sentence `imageImportNoteCopy.reducedTo8Bit` writes, found inside a joined warning. */
-const DEPTH_NOTE = /This \d+-bit(?: HDR)? image was reduced to 8 bits per channel for editing\./u;
+/** The sentences `imageImportNoteCopy.reducedTo8Bit` and `keptAt16Bit` write, found inside a joined warning. */
+const DEPTH_NOTE = /This \d+-bit(?: HDR)? image was reduced to 8 bits per channel for editing\.|Opened in 16 bits per channel, .+ use 8 bits\./u;
 const said = new Set<string>();
 
 /**

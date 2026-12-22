@@ -63,6 +63,7 @@ vi.mock('@/lib/image/open', async (importOriginal) => ({
 }));
 
 import { createGimpshopArchive } from '@/lib/project/gimpshop';
+import { DOCUMENT_DEPTH_COPY } from './projectSaveCopy';
 import { decodeToDocument, decodeToLayer, probePlacedImageSourceSize } from '@/lib/image/open';
 
 function sessionTab(id: string, session: EditorDocumentSession): DocumentTabSession {
@@ -2054,6 +2055,25 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(write).toHaveBeenCalledOnce();
     expect(useDocumentTabsStore.getState().activeTabId).toBe('source');
     expect(useDocumentTabsStore.getState().tabs.map((tab) => tab.id)).toEqual(['source']);
+  });
+
+  it('says how many layers of a 16-bit document the file was too large to keep in 16 bits', async () => {
+    const document = { ...createBlankDocument(8, 8, 'Deep'), bitDepth: 16 as const };
+    useEditorStore.getState().setDocument(document, { dirty: true });
+    useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(document, showToast);
+    ports.compositorRef.current = { readLayerPixelsSrgb: vi.fn(), readMaskPixelsSrgb: vi.fn() } as never;
+    ports.documentFileHandlesRef.current.set('source', { kind: 'file', name: 'deep.gimpshop', queryPermission: vi.fn().mockResolvedValue('granted'), createWritable: vi.fn().mockResolvedValue({ write: vi.fn(), close: vi.fn() }) } as unknown as FileSystemFileHandle);
+    ports.documentFileHandleDocumentsRef.current.set('source', document);
+    vi.mocked(createGimpshopArchive).mockImplementationOnce(async (options) => {
+      options.onDeepRasterSkipped?.(['one', 'two']);
+      return new Uint8Array([1, 2, 3]);
+    });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+
+    await expect(result.current.saveProject()).resolves.toBe(true);
+    expect(showToast).toHaveBeenCalledWith(DOCUMENT_DEPTH_COPY.savedReduced('Deep.gimpshop', 2), 'info');
   });
 
   it('keeps a completed save published when recovery cleanup fails and gives the user a storage-only retry', async () => {

@@ -45,6 +45,7 @@ function fakeGpu() {
     uploadImageToLayer: (id) => { calls.push(`upload:${id}`); },
     clearLayer: (id, color) => { calls.push(`clear:${id}:${color.join(',')}`); },
     uploadPixelsToLayer: (id, w, h) => { calls.push(`pixels:${id}:${w}x${h}`); },
+    uploadDeepPixelsToLayer: (id, { width, height }) => { calls.push(`deep:${id}:${width}x${height}`); },
   };
   return { gpu, calls };
 }

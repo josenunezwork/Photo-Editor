@@ -297,6 +297,15 @@ describe('project document snapshots', () => {
     expect(loaded?.maskPixels.has(background.id)).toBe(false);
   });
 
+  it('gives back an 8-bit document, since a project version holds 8-bit pixels', async () => {
+    const { document, composite, sources, masks } = twoLayerDocument();
+    const tileDocumentId = await saveProjectDocumentSnapshot({
+      document: { ...document, bitDepth: 16 }, composite,
+      readLayerPixels: (layer) => sources.get(layer.id) ?? null, readMaskPixels: (layer) => masks.get(layer.id) ?? null,
+    });
+    expect((await loadProjectDocumentSnapshot(tileDocumentId))?.document).not.toHaveProperty('bitDepth');
+  });
+
   it('retains source bytes in editable snapshots and accounts for them once', async () => {
     const { document, background, overlay, composite, sources, masks } = twoLayerDocument();
     background.smartObject = { version: 1, name: 'Preview', originalSourceId: 'embedded-library' };

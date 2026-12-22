@@ -81,7 +81,7 @@ import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
 import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
-import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
+import { DOCUMENT_DEPTH_COPY, SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
   createEmptyDocumentTab,
@@ -713,6 +713,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
                   compositor.uploadScaledImageToLayer(layerId, source, targetWidth, targetHeight);
                 }
               : undefined,
+            uploadDeepToLayer: compositor.caps.colorBufferFloat
+              ? (layerId, pixels) => { compositor.uploadDeepPixelsToLayer(layerId, pixels); }
+              : undefined,
           },
         );
 
@@ -751,7 +754,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
               if (!documentStillPresent) {
                 return;
               }
-              liveCompositor.uploadImageToLayer(full.layerId, full.bitmap);
+              if (full.deepPixels) liveCompositor.uploadDeepPixelsToLayer(full.layerId, full.deepPixels);
+              else liveCompositor.uploadImageToLayer(full.layerId, full.bitmap);
               dirtyRef.current = true;
             } finally {
               full.close();
@@ -928,6 +932,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       const { parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
+      const { readProjectLayerDepth } = await import('./documentDepth');
       const project = await parseGimpshopProject(file);
       assertDocumentFitsTextureLimit(project.document, compositor.caps.maxTextureSize);
       const runtimeProject = remapImportedProjectIds(project.document);
@@ -1031,7 +1036,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           createdResourceIds.add(loadedLayer.layer.id);
           compositor.resources.createLayerSourceTexture(loadedLayer.layer);
 
-          if (loadedLayer.bitmap) {
+          // Decoded one layer at a time, here, so a many-layer file never holds every layer's 16-bit copy at once.
+          const deep = readProjectLayerDepth(project, layerAssets.get(runtimeProject.sourceLayerIdByRuntimeId.get(loadedLayer.layer.id) ?? ''));
+          if (deep) {
+            compositor.uploadDeepPixelsToLayer(loadedLayer.layer.id, deep);
+          } else if (loadedLayer.bitmap) {
             compositor.uploadImageToLayer(loadedLayer.layer.id, loadedLayer.bitmap);
           } else {
             compositor.clearLayer(loadedLayer.layer.id, [0, 0, 0, 0]);
@@ -1068,6 +1077,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             captureRecentAssetRef.current(file.name, 'project', runtimeOptions.recentCaptureToken);
           }
           if (runtimeOptions.announce !== false) noteOpened('Opened ' + file.name);
+          if (project.document.bitDepth === 16 && !compositor.caps.colorBufferFloat) showToast(DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit, 'info');
         });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
@@ -1078,7 +1088,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, tabTransitionRef, noteOpened],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, showToast, tabTransitionRef, noteOpened],
   );
 
   const openOpenRaster = useCallback(
@@ -2491,15 +2501,17 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     const { captureDocumentCopy, duplicateDocumentName } = await import('./duplicateDocument');
     const name = duplicateDocumentName(tab.title, documentTabsRef.current.map((candidate) => candidate.title));
     let copy: File | null = null;
+    let reducedLayers = 0;
     await runAsNewDocumentTab(name, async (transitionToken) => {
       await openProject(copy!, { dirty: true, savedProjectName: null, recordRecent: false, announce: false, transitionToken });
+      if (reducedLayers > 0) showToast(DOCUMENT_DEPTH_COPY.duplicateReduced(reducedLayers), 'info');
     }, {
       allowSessionByteCeiling: true,
       // Read before the new tab exists: opening it pages the source's pixels out of the renderer.
       beforePending: async (_token, source) => {
         if (source.tabId !== tabId) throw new Error('The active tab changed before it could be duplicated.');
         acquireTabBusy();
-        copy = await captureDocumentCopy(compositor, tabId, name);
+        copy = await captureDocumentCopy(compositor, tabId, name, (layers) => { reducedLayers = layers; });
       },
       onFailure: () => showToast(DOCUMENT_TAB_MENU_COPY.duplicateFailed(tab.title), 'error'),
     });
@@ -3308,6 +3320,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       };
       saveStage = 'archive';
       const { createGimpshopArchive } = await import('@/lib/project/gimpshop');
+      const { deepSaveOptions } = await import('./documentDepth');
+      let reducedLayers = 0;
       const stored = await settleMissingMasks({ document: currentDocument, tabId: savingTabId, masks: compositor, isCurrent: exactSaveSource });
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
@@ -3318,6 +3332,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
         savedSelections: savingSavedSelections,
+        ...deepSaveOptions(compositor, stored.document, (layerIds) => { reducedLayers = layerIds.length; }),
       });
       archiveByteSize = archive.byteLength;
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
@@ -3411,6 +3426,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             ? `Saved to ${fileName} · on disk`
             : projectSaveDownloadedCopy(fileName), 'success');
           reportLostMasks(stored, 'saved', showToast);
+          if (reducedLayers > 0) showToast(DOCUMENT_DEPTH_COPY.savedReduced(fileName, reducedLayers), 'info');
           refusalReason = savedWithoutMasksReason(stored);
           editorComplete = true;
           return true;

@@ -203,6 +203,11 @@ export interface RecoveryTileReference {
 
 export interface RecoveryLayerTileReferences {
   layerId: string;
+  /**
+   * A 16-bit document's own layer values, beside the 8-bit `source` that every reader restores from: binary16 RGBA
+   * bytes, little-endian and top down, stored as an RGBA8 grid twice as wide. Absent on 8-bit documents and older checkpoints.
+   */
+  deepSource?: RecoveryTileReference;
   mask: RecoveryTileReference | null;
   source: RecoveryTileReference | null;
 }
@@ -294,6 +299,8 @@ export interface SaveTiledRecoverySessionOptions {
     layer: Layer,
     rect: PixelRect,
   ) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
+  /** A 16-bit document's layer, or one rectangle of it, as `RecoveryLayerTileReferences.deepSource` stores it: `width` is twice the pixels'. */
+  readLayerDeepPixels?: (layer: Layer, rect?: PixelRect) => Promise<RecoveryReadbackPixels | null>;
   readMaskPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
   /** Optional revision tokens letting unchanged GPU resources retain their stored tile manifests without readback. */
   readLayerPixelRevision?: (layer: Layer) => string | null;
@@ -634,6 +641,19 @@ function layerSourceResourceId(layerId: string): string {
   return `source/${layerId}`;
 }
 
+const DEEP_SOURCE_RESOURCE_PREFIX = 'deep/';
+
+function layerDeepSourceResourceId(layerId: string): string {
+  return `${DEEP_SOURCE_RESOURCE_PREFIX}${layerId}`;
+}
+
+/** The stored grid of a deep layer (two RGBA8 texels per pixel), or null when it is over what one resource may be. */
+function deepSourceSize(layer: Layer): { w: number; h: number } | null {
+  if (layer.type !== 'raster') return null;
+  const { w, h } = layerSourceSize(layer);
+  return validRecoveryResourceDimensions(w * 2, h) ? { w: w * 2, h } : null;
+}
+
 function layerMaskResourceId(layerId: string): string {
   return `mask/${layerId}`;
 }
@@ -678,6 +698,20 @@ export async function saveTiledRecoverySession(
   options: SaveTiledRecoverySessionOptions,
 ): Promise<TiledRecoverySaveResult> {
   const clearGeneration = tabClearGeneration(options.tabId);
+  let result = await runCollectedRecoverySave(options, clearGeneration);
+  // The 8-bit pixels are what every restore needs, so a 16-bit copy that does not fit gives way to them.
+  if (options.readLayerDeepPixels && options.document.bitDepth === 16
+    && (result.status === 'quota' || result.status === 'limit' || result.status === 'failed')) {
+    result = await runCollectedRecoverySave({ ...options, readLayerDeepPixels: undefined }, clearGeneration);
+  }
+  // A tab cleared while this write was in flight is already clean or closed; a late failure must not linger.
+  if (tabClearGeneration(options.tabId) === clearGeneration) {
+    reportAutosaveOutcome(options.tabId, result.status, options.document.name, result.requiredBytes);
+  }
+  return result;
+}
+
+async function runCollectedRecoverySave(options: SaveTiledRecoverySessionOptions, clearGeneration: number): Promise<TiledRecoverySaveResult> {
   let result = await runTiledRecoverySave(options);
   // Another window saving at the same moment can clean up pixels stored here before this checkpoint names them. The
   // next autosave comes only with the next edit, so store them again now.
@@ -688,12 +722,7 @@ export async function saveTiledRecoverySession(
     }
     result = await runTiledRecoverySave(options);
   }
-  if (result === 'resources-collected') result = emptySaveResult('failed');
-  // A tab cleared while this write was in flight is already clean or closed; a late failure must not linger.
-  if (tabClearGeneration(options.tabId) === clearGeneration) {
-    reportAutosaveOutcome(options.tabId, result.status, options.document.name, result.requiredBytes);
-  }
-  return result;
+  return result === 'resources-collected' ? emptySaveResult('failed') : result;
 }
 
 function nowMilliseconds(): number {
@@ -814,6 +843,7 @@ async function runTiledRecoverySave({
   isCurrent,
   readLayerPixels,
   readLayerPixelsRegion,
+  readLayerDeepPixels,
   readMaskPixels,
   readLayerPixelRevision,
   readLayerDirtyRect,
@@ -923,6 +953,7 @@ async function runTiledRecoverySave({
         isCurrent,
         readLayerPixels,
         readLayerPixelsRegion,
+        ...(storedDocument.bitDepth === 16 ? { readLayerDeepPixels } : {}),
         readMaskPixels,
         readLayerPixelRevision,
         readLayerDirtyRect,
@@ -975,7 +1006,8 @@ async function runTiledRecoverySave({
       }
 
       const requiredHashes = collectSessionResourceHashes(storedSession);
-      const unpin = tileStore.pinInFlightResources([...requiredHashes, ...unreadMasks.map(({ mask }) => mask.contentHash!)]);
+      const deepHashes = collectDeepResourceHashes(storedSession);
+      const unpin = tileStore.pinInFlightResources([...requiredHashes, ...deepHashes, ...unreadMasks.map(({ mask }) => mask.contentHash!)]);
       let writtenResources = 0;
       let reusedResources = captured.reusedResources;
       let writtenBytes = 0;
@@ -1006,13 +1038,13 @@ async function runTiledRecoverySave({
           documentId: tileDocumentId,
           estimatedBytes,
           payload: storedSession,
-          resourceIds: captured.resourceIds,
+          resourceIds: captured.resourceIds.filter((id) => !id.startsWith(DEEP_SOURCE_RESOURCE_PREFIX)),
           resourceHashes: requiredHashes,
           savedAt,
           sessionKey: tabId,
           version: 1,
         };
-        await tileStore.commitResourceDocument(record, requiredHashes);
+        await tileStore.commitResourceDocument(record, requiredHashes, deepHashes);
         committed = true;
         writtenBytes += metadataRecordBytes;
       } finally {
@@ -1359,7 +1391,7 @@ function hasValidTiledCasGrid(
   return true;
 }
 
-function recoverySnapshotReferences(session: StoredTiledSession): AdmittedSnapshotReferences | null {
+function recoverySnapshotReferences(session: StoredTiledSession, withDepth = false): AdmittedSnapshotReferences | null {
   const layers = session.document.layers;
   if (session.width !== session.document.width || session.height !== session.document.height
     || !Number.isSafeInteger(session.width) || !Number.isSafeInteger(session.height)
@@ -1387,6 +1419,11 @@ function recoverySnapshotReferences(session: StoredTiledSession): AdmittedSnapsh
     const wanted = expected[index]!;
     if (actual.layerId !== wanted.layerId || !sameReference(actual.source, wanted.source)
       || !sameReference(actual.mask, wanted.mask)) return null;
+    if (withDepth && actual.deepSource !== undefined) {
+      const size = deepSourceSize(layers[index] as Layer);
+      if (!size || !isTileReference(actual.deepSource)
+        || !sameReference(actual.deepSource, createTileReference(layerDeepSourceResourceId(actual.layerId), size.w, size.h))) return null;
+    }
   }
   const selection = session.document.selection;
   if (selection && (!validDimension(selection.width) || !validDimension(selection.height)
@@ -1406,6 +1443,7 @@ function recoverySnapshotReferences(session: StoredTiledSession): AdmittedSnapsh
     const specs: RecoveryResourceReadSpec[] = [];
     for (const ref of collected) {
       if (ref.format !== 'rgba8' && ref.format !== 'mask8') return null;
+      const supplement = ref.resourceId.startsWith(DEEP_SOURCE_RESOURCE_PREFIX) ? { supplement: true } : {};
       if (isTiledCasReference(ref)) {
         specs.push({
           resourceId: ref.resourceId,
@@ -1420,6 +1458,7 @@ function recoverySnapshotReferences(session: StoredTiledSession): AdmittedSnapsh
           format: ref.format,
           width: ref.width,
           height: ref.height,
+          ...supplement,
         });
       } else if (ref.contentHash) {
         specs.push({
@@ -1428,6 +1467,7 @@ function recoverySnapshotReferences(session: StoredTiledSession): AdmittedSnapsh
           format: ref.format,
           width: ref.width,
           height: ref.height,
+          ...supplement,
         });
       } else {
         return null;
@@ -1508,10 +1548,16 @@ async function verifyLegacyOfferMatch(
  * older tile-manifest checkpoints on disk.
  */
 export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Promise<TiledRecoverySnapshot | null> {
+  const holdsDepth = Array.isArray(offered?.layerResources) && offered.layerResources.some((refs) => refs?.deepSource !== undefined);
+  // The 8-bit pixels are a complete copy by themselves, so damaged 16-bit ones cost the depth and never the photo.
+  return (holdsDepth ? await captureTiledRecoverySnapshot(offered, true) : null) ?? captureTiledRecoverySnapshot(offered, false);
+}
+
+async function captureTiledRecoverySnapshot(offered: StoredTiledSession, withDepth: boolean): Promise<TiledRecoverySnapshot | null> {
   let capturedTiles: TileDocumentSnapshot | null = null;
   let capturedResources: RecoveryResourceDocumentSnapshot | null = null;
   try {
-    const offeredRefs = isStoredTiledSession(offered) ? recoverySnapshotReferences(offered) : null;
+    const offeredRefs = isStoredTiledSession(offered) ? recoverySnapshotReferences(offered, withDepth) : null;
     if (!idbAvailable() || !offeredRefs
       || offered.tileDocumentId !== recoveryTileDocumentId(offered.tabId)
       || (offered.checkpointId !== undefined && !recoveryCheckpointWitnessFromOffer(offered))
@@ -1578,7 +1624,7 @@ export async function loadTiledRecoverySnapshot(offered: StoredTiledSession): Pr
         || session.tabId !== tabId || session.tileDocumentId !== tileDocumentId
         || (witness ? session.checkpointId !== witness.checkpointId : session.checkpointId !== undefined)) return null;
       if (!Number.isFinite(checkpointMetadataRecordBytes(session))) return null;
-      const admitted = recoverySnapshotReferences(session);
+      const admitted = recoverySnapshotReferences(session, withDepth);
       if (!admitted || admitted.mode === 'legacy-tiles') return null;
       return admitted.mode === 'empty' ? [] : admitted.specs;
     });
@@ -1894,6 +1940,17 @@ export async function loadTiledRecoveryPixels(
   if (snapshot?.[tiledRecoverySnapshotBrand] !== true) return null;
   try { return await snapshot[consumeRecoveryPixelsAsyncBrand](reference); }
   catch { return null; }
+}
+
+/** A layer's stored 16-bit values as the renderer takes them, or null when they cannot be read. */
+export async function loadTiledRecoveryDepth(
+  snapshot: TiledRecoverySnapshot,
+  reference: RecoveryTileReference,
+): Promise<{ readonly format: 'rgba16f-linear'; readonly width: number; readonly height: number; readonly data: Uint16Array } | null> {
+  const stored = await loadTiledRecoveryPixels(snapshot, reference);
+  if (!stored || stored.width % 2 !== 0) return null;
+  const bytes = stored.data.byteOffset % 2 === 0 ? stored.data : stored.data.slice();
+  return { format: 'rgba16f-linear', width: stored.width / 2, height: stored.height, data: new Uint16Array(bytes.buffer, bytes.byteOffset, bytes.byteLength / 2) };
 }
 
 /** Consumes an 8-bit or legacy RGBA8 mask resource directly into Float32 coverage. */
@@ -2379,6 +2436,13 @@ function addReferenceHashes(reference: RecoveryTileReference | null | undefined,
   }
 }
 
+function collectDeepResourceHashes(session: StoredTiledSession): string[] {
+  const hashes = new Set<string>();
+  for (const entry of session.layerResources) addReferenceHashes(entry.deepSource, hashes);
+  return [...hashes];
+}
+
+/** What the record lists, and every reader checks it by. The 16-bit copies are left out: a reader that expects no such list refuses the photo. */
 function collectSessionResourceHashes(session: StoredTiledSession): string[] {
   const hashes = new Set<string>();
   for (const entry of session.layerResources) {
@@ -2395,6 +2459,7 @@ async function captureContentAddressedResources({
   isCurrent,
   readLayerPixels,
   readLayerPixelsRegion,
+  readLayerDeepPixels,
   readMaskPixels,
   readLayerPixelRevision,
   readLayerDirtyRect,
@@ -2411,6 +2476,7 @@ async function captureContentAddressedResources({
     layer: Layer,
     rect: PixelRect,
   ) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
+  readLayerDeepPixels?: SaveTiledRecoverySessionOptions['readLayerDeepPixels'];
   readMaskPixels: (layer: Layer) => RecoveryReadbackPixels | null | Promise<RecoveryReadbackPixels | null>;
   readLayerPixelRevision?: (layer: Layer) => string | null;
   readLayerDirtyRect?: (layer: Layer, previousRevision: string) => PixelRect | null;
@@ -2443,12 +2509,8 @@ async function captureContentAddressedResources({
   const previousTileByteLengths = new Map<string, number>();
   if (committedState) {
     for (const refs of committedState.previousSession.layerResources) {
-      if (refs.source?.tiles) {
-        for (const tile of refs.source.tiles) {
-          if (tile.byteLength !== undefined) {
-            previousTileByteLengths.set(tile.contentHash, tile.byteLength);
-          }
-        }
+      for (const tile of [...refs.source?.tiles ?? [], ...refs.deepSource?.tiles ?? []]) {
+        if (tile.byteLength !== undefined) previousTileByteLengths.set(tile.contentHash, tile.byteLength);
       }
     }
   }
@@ -2631,6 +2693,39 @@ async function captureContentAddressedResources({
     };
   };
 
+  /**
+   * The pixel grids stored for one layer: its 8-bit pixels, and a 16-bit document's own values as a second grid of the
+   * same rows with two RGBA8 texels per pixel. Both go through the same tiles, hashes and dirty-rectangle reuse.
+   */
+  const rasterPlanes = (layer: Layer, entry: RecoveryLayerTileReferences, previousRefs: RecoveryLayerTileReferences | undefined) => {
+    if (layer.type !== 'raster') return [];
+    const planes = [{
+      resourceId: layerSourceResourceId(layer.id),
+      size: layerSourceSize(layer),
+      previous: previousRefs?.source,
+      label: `layer "${layer.name}"`,
+      read: () => readLayerPixels(layer),
+      readRegion: readLayerPixelsRegion && ((rect: PixelRect) => readLayerPixelsRegion(layer, rect)),
+      dirtyRect: (rect: PixelRect | null) => rect,
+      store: (reference: RecoveryTileReference): void => { entry.source = reference; },
+    }];
+    const deepSize = readLayerDeepPixels ? deepSourceSize(layer) : null;
+    if (readLayerDeepPixels && deepSize) {
+      planes.push({
+        resourceId: layerDeepSourceResourceId(layer.id),
+        size: deepSize,
+        previous: previousRefs?.deepSource,
+        label: `16-bit layer "${layer.name}"`,
+        read: () => readLayerDeepPixels(layer),
+        // Tiles are an even number of texels wide, so every tile starts and ends on a whole pixel.
+        readRegion: (rect) => readLayerDeepPixels(layer, { x: rect.x / 2, y: rect.y, w: rect.w / 2, h: rect.h }),
+        dirtyRect: (rect) => rect && { x: rect.x * 2, y: rect.y, w: rect.w * 2, h: rect.h },
+        store: (reference) => { entry.deepSource = reference; },
+      });
+    }
+    return planes;
+  };
+
   let selectionResource: RecoveryTileReference | null = null;
   try {
     for (const layer of document.layers) {
@@ -2643,47 +2738,47 @@ async function captureContentAddressedResources({
       };
       layerResources.push(layerEntry);
 
-      if (layer.type === 'raster') {
-        const resourceId = layerSourceResourceId(layer.id);
-        const sourceRevision = readLayerPixelRevision?.(layer) ?? null;
-        const previousSourceRevision = committedState?.state.layerSourceRevisions.get(layer.id);
-        const previousSource = previousRefs?.source;
+      // Read once, before either grid's pixels, so a later paint can never pass for one both grids already hold.
+      const sourceRevision = layer.type === 'raster' ? readLayerPixelRevision?.(layer) ?? null : null;
+      const previousSourceRevision = committedState?.state.layerSourceRevisions.get(layer.id);
+      for (const plane of rasterPlanes(layer, layerEntry, previousRefs)) {
+        const { resourceId, size: planeSize, previous: previousSource } = plane;
         if (
           sourceRevision !== null
           && previousSourceRevision === sourceRevision
-          && hasRetainableCommittedResource(previousSource, resourceId, sourceSize.w, sourceSize.h, knownHashes)
+          && hasRetainableCommittedResource(previousSource, resourceId, planeSize.w, planeSize.h, knownHashes)
         ) {
           layerSourceRevisions.set(layer.id, sourceRevision);
           const retained = cloneRetainedReference(previousSource);
           pendingSlots.push({
             kind: 'reused',
             resourceId,
-            apply: () => { layerEntry.source = retained; },
+            apply: () => { plane.store(retained); },
           });
-        } else if (sourceSize.w * sourceSize.h >= RECOVERY_TILED_CAS_MIN_PIXELS) {
+        } else if (planeSize.w * planeSize.h >= RECOVERY_TILED_CAS_MIN_PIXELS) {
           const tileSize = RECOVERY_CAS_TILE_SIZE;
-          const allAddresses = tilesForRect(sourceSize.w, sourceSize.h, { x: 0, y: 0, w: sourceSize.w, h: sourceSize.h }, tileSize);
-          const gridColumns = Math.ceil(sourceSize.w / tileSize);
+          const allAddresses = tilesForRect(planeSize.w, planeSize.h, { x: 0, y: 0, w: planeSize.w, h: planeSize.h }, tileSize);
+          const gridColumns = Math.ceil(planeSize.w / tileSize);
           const canReuseTiledGrid = Boolean(
             previousSource
             && isTiledCasReference(previousSource)
             && previousSource.format === 'rgba8'
             && previousSource.tileSize === tileSize
-            && hasRetainableCommittedResource(previousSource, resourceId, sourceSize.w, sourceSize.h, knownHashes),
+            && hasRetainableCommittedResource(previousSource, resourceId, planeSize.w, planeSize.h, knownHashes),
           );
           const dirtyRect = canReuseTiledGrid && previousSourceRevision && readLayerDirtyRect
-            ? readLayerDirtyRect(layer, previousSourceRevision)
+            ? plane.dirtyRect(readLayerDirtyRect(layer, previousSourceRevision))
             : null;
 
           if (canReuseTiledGrid && dirtyRect !== null) {
-            const dirtyAddresses = tilesForRect(sourceSize.w, sourceSize.h, dirtyRect, tileSize);
+            const dirtyAddresses = tilesForRect(planeSize.w, planeSize.h, dirtyRect, tileSize);
             if (dirtyAddresses.length === 0) {
               if (sourceRevision !== null) layerSourceRevisions.set(layer.id, sourceRevision);
               const retained = cloneRetainedReference(previousSource!);
               pendingSlots.push({
                 kind: 'reused',
                 resourceId,
-                apply: () => { layerEntry.source = retained; },
+                apply: () => { plane.store(retained); },
               });
             } else {
               const nextTiles: RecoveryCasTileEntry[] = previousSource!.tiles!.map((tile) => ({ ...tile }));
@@ -2691,7 +2786,7 @@ async function captureContentAddressedResources({
               let transferTileInput = false;
 
               if (
-                readLayerPixelsRegion
+                plane.readRegion
                 && dirtyAddresses.length <= Math.min(MAX_DIRECT_REGION_TILE_READS, Math.floor(allAddresses.length / 2))
               ) {
                 const readTiles: RasterTile[] = [];
@@ -2700,9 +2795,9 @@ async function captureContentAddressedResources({
                   if (isCurrent && !isCurrent()) return abortCapture();
                   const originX = address.column * tileSize;
                   const originY = address.row * tileSize;
-                  const tileWidth = Math.min(tileSize, sourceSize.w - originX);
-                  const tileHeight = Math.min(tileSize, sourceSize.h - originY);
-                  const regionPixels = await readLayerPixelsRegion(layer, {
+                  const tileWidth = Math.min(tileSize, planeSize.w - originX);
+                  const tileHeight = Math.min(tileSize, planeSize.h - originY);
+                  const regionPixels = await plane.readRegion({
                     x: originX,
                     y: originY,
                     w: tileWidth,
@@ -2738,10 +2833,10 @@ async function captureContentAddressedResources({
                   if (isCurrent && !isCurrent()) return abortCapture();
                 }
                 if (isCurrent && !isCurrent()) return abortCapture();
-                const fullPixels = await readLayerPixels(layer);
+                const fullPixels = await plane.read();
                 if (isCurrent && !isCurrent()) return abortCapture();
-                assertReadbackMatches(fullPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}"`);
-                dirtyRasterTiles = extractRgbaTiles(fullPixels.data, sourceSize.w, sourceSize.h, dirtyAddresses, tileSize);
+                assertReadbackMatches(fullPixels, planeSize.w, planeSize.h, plane.label);
+                dirtyRasterTiles = extractRgbaTiles(fullPixels.data, planeSize.w, planeSize.h, dirtyAddresses, tileSize);
                 transferTileInput = true;
               }
 
@@ -2780,7 +2875,7 @@ async function captureContentAddressedResources({
                 resourceId,
                 unchangedTileCount: allAddresses.length - dirtyAddresses.length,
                 apply: () => {
-                  layerEntry.source = buildTiledSourceReference(resourceId, sourceSize.w, sourceSize.h, tileSize, nextTiles);
+                  plane.store(buildTiledSourceReference(resourceId, planeSize.w, planeSize.h, tileSize, nextTiles));
                 },
               });
             }
@@ -2790,13 +2885,13 @@ async function captureContentAddressedResources({
               if (isCurrent && !isCurrent()) return abortCapture();
             }
             if (isCurrent && !isCurrent()) return abortCapture();
-            const fullPixels = await readLayerPixels(layer);
+            const fullPixels = await plane.read();
             if (isCurrent && !isCurrent()) return abortCapture();
-            assertReadbackMatches(fullPixels, sourceSize.w, sourceSize.h, `layer "${layer.name}"`);
+            assertReadbackMatches(fullPixels, planeSize.w, planeSize.h, plane.label);
             if (sourceRevision !== null) {
               layerSourceRevisions.set(layer.id, sourceRevision);
             }
-            const extractedTiles = extractRgbaTiles(fullPixels.data, sourceSize.w, sourceSize.h, allAddresses, tileSize);
+            const extractedTiles = extractRgbaTiles(fullPixels.data, planeSize.w, planeSize.h, allAddresses, tileSize);
             const nextTiles = new Array<RecoveryCasTileEntry>(extractedTiles.length);
             for (let tileIndex = 0; tileIndex < extractedTiles.length; tileIndex += 1) {
               const tile = extractedTiles[tileIndex]!;
@@ -2830,7 +2925,7 @@ async function captureContentAddressedResources({
               resourceId,
               unchangedTileCount: 0,
               apply: () => {
-                layerEntry.source = buildTiledSourceReference(resourceId, sourceSize.w, sourceSize.h, tileSize, nextTiles);
+                plane.store(buildTiledSourceReference(resourceId, planeSize.w, planeSize.h, tileSize, nextTiles));
               },
             });
           }
@@ -2840,16 +2935,16 @@ async function captureContentAddressedResources({
             if (isCurrent && !isCurrent()) return abortCapture();
           }
           if (isCurrent && !isCurrent()) return abortCapture();
-          const pixels = await readLayerPixels(layer);
+          const pixels = await plane.read();
           if (isCurrent && !isCurrent()) return abortCapture();
-          assertReadbackMatches(pixels, sourceSize.w, sourceSize.h, `layer "${layer.name}"`);
+          assertReadbackMatches(pixels, planeSize.w, planeSize.h, plane.label);
           if (sourceRevision !== null) {
             layerSourceRevisions.set(layer.id, sourceRevision);
           }
           const promise = encodeRecoveryPixelResourceAsync({
             kind: 'rgba8',
-            width: sourceSize.w,
-            height: sourceSize.h,
+            width: planeSize.w,
+            height: planeSize.h,
             pixels: pixels.data,
             knownHashes,
             transferInput: transferReadbackBuffers,
@@ -2861,10 +2956,10 @@ async function captureContentAddressedResources({
           pendingSlots.push({
             kind: 'encode',
             resourceId,
-            width: sourceSize.w,
-            height: sourceSize.h,
+            width: planeSize.w,
+            height: planeSize.h,
             promise,
-            apply: (ref) => { layerEntry.source = ref; },
+            apply: (ref) => { plane.store(ref); },
           });
         }
       }
@@ -3041,6 +3136,7 @@ export function estimateTiledSessionBytes(session: StoredTiledSession): number {
     const layer = Array.isArray(session.document.layers) ? session.document.layers[index] : undefined;
     const sparseProcedural = Boolean(layer && (layer.text !== undefined || layer.vector !== undefined));
     pixelBytes += countReference(refs.source, { sparseProcedural });
+    pixelBytes += countReference(refs.deepSource ?? null);
     pixelBytes += countReference(refs.mask, { singleChannel: true });
   }
 

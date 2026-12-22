@@ -300,7 +300,8 @@ Right-click a tab, or press **Shift+F10** on it, for **Close Document**, **Close
 Right**, **Close Saved** and **Duplicate**, plus **Show in “&lt;project&gt;”** for a project photo. The rows that
 close several tabs close them one at a time, each with its own question when it has unsaved changes;
 **Cancel** on any of them leaves that tab and the rest open. **Duplicate** opens an unsaved copy in a new tab,
-with its own History and no link to the original's file or project.
+with its own History and no link to the original's file or project. **File ▸ Duplicate Document** does the same for
+the open document. **Show in “&lt;project&gt;”** opens the project at that photo.
 
 A dirty tab raises the **Close Document** dialog: *“&lt;title&gt;” has unsaved changes. They will be
 lost if you close without saving.* with **Cancel** and **Close Without Saving**. Clean tabs close immediately.
@@ -853,6 +854,7 @@ Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than t
 - `recovery` or `autosave` → Review Recovery Copies…
 - `openraster` or `photoshop` → the Export Layered File formats
 - `close document` → Close Document
+- `duplicate document` → Duplicate Document
 - `revert`, `restore original` → Revert to Saved
 - `document info` → Document Info…
 - `sample` → Try Sample and the three guided tours

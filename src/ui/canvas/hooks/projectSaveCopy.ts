@@ -24,6 +24,18 @@ export function projectSaveDownloadedCopy(fileName: string): string {
     : `Sent ${fileName} to your browser downloads — check that it arrived; the browser owns the copy.`;
 }
 
+const layersWere = (layers: number): string => `${countNoun(layers, 'layer')} ${layers === 1 ? 'was' : 'were'}`;
+
+/** What a person reads when a file cannot keep a 16-bit photo's depth. The open photo still has it at that moment. */
+export const DOCUMENT_DEPTH_COPY = {
+  deviceEditsIn8Bit: 'This file holds 16 bits per channel, but this device edits in 8. Saving it here keeps 8.',
+  recoveredIn8Bit: 'The recovery copy held 8 bits per channel for part of this 16-bit photo, so those layers came back in 8.',
+  duplicateReduced: (layers: number): string =>
+    `The copy was too large to keep 16 bits per channel, so ${layersWere(layers)} copied in 8 bits. The original still has 16.`,
+  savedReduced: (fileName: string, layers: number): string =>
+    `“${fileName}” was too large to keep 16 bits per channel, so ${layersWere(layers)} saved in 8 bits. The open photo still has 16. Export a 16-bit TIFF to keep them.`,
+};
+
 export const SHOW_IN_FINDER_LABEL = 'Show in Finder';
 
 /**

@@ -23,6 +23,7 @@
 import type { ResourceManager } from '@/engine/ResourceManager';
 import { decodeBlobToImageData, imageDataToMask, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit } from '@/lib/platform/gpuTextureLimits';
+import type { DeepDecodedPixels } from '@/lib/image/decodeWorkerClient';
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import type { Document as EditorDocument } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
@@ -76,7 +77,7 @@ export function clearContextReopenSources(): void {
 
 /** A source decoded off the GPU, ready to upload. Nothing is on the context yet. */
 export type PreparedContextReopen =
-  | { readonly kind: 'image'; readonly bitmap: TexImageSource; readonly width: number; readonly height: number; readonly close: () => void }
+  | { readonly kind: 'image'; readonly bitmap: TexImageSource; readonly deepPixels?: DeepDecodedPixels; readonly width: number; readonly height: number; readonly close: () => void }
   | { readonly kind: 'sample'; readonly model: import('@/lib/image/sample').SampleDocumentModel; readonly sample: typeof import('@/lib/image/sample') }
   | { readonly kind: 'blank'; readonly width: number; readonly height: number; readonly fill: readonly [number, number, number, number] }
   | PreparedReopenLayers;
@@ -101,7 +102,8 @@ export interface PreparedReopenLayers {
 export interface PreparedReopenLayer {
   readonly model: Layer;
   readonly pixels:
-    | { readonly kind: 'bitmap'; readonly bitmap: ImageBitmap }
+    /** `readDeep` gives the file's 16-bit values for the same pixels, decoded at upload; null when it holds none. */
+    | { readonly kind: 'bitmap'; readonly bitmap: ImageBitmap; readonly readDeep?: () => DeepDecodedPixels | null }
     | { readonly kind: 'rgba'; readonly width: number; readonly height: number; readonly data: Uint8Array }
     | { readonly kind: 'clear' }
     | null;
@@ -138,6 +140,7 @@ function preparedLayers(document: EditorDocument, layers: PreparedReopenLayer[],
 /** A `.gimpshop` project, decoded the way `openProject` decodes it. */
 async function prepareProject(file: File, maxTextureSize: number): Promise<PreparedContextReopen> {
   const { parseGimpshopProject, projectAssetBlob } = await import('@/lib/project/gimpshop');
+  const { readProjectLayerDepth } = await import('./documentDepth');
   const project = await parseGimpshopProject(file);
   const assets = new Map(project.manifest.layers.map((layer) => [layer.id, layer]));
   const layers: PreparedReopenLayer[] = [];
@@ -152,7 +155,7 @@ async function prepareProject(file: File, maxTextureSize: number): Promise<Prepa
       const bitmap = asset
         ? await createImageBitmap(projectAssetBlob(project, asset), { colorSpaceConversion: 'none', imageOrientation: 'from-image', premultiplyAlpha: 'none' })
         : null;
-      const entry: PreparedReopenLayer = { model, pixels: bitmap ? { kind: 'bitmap', bitmap } : { kind: 'clear' }, mask: null };
+      const entry: PreparedReopenLayer = { model, pixels: bitmap ? { kind: 'bitmap', bitmap, readDeep: () => readProjectLayerDepth(project, manifestLayer) } : { kind: 'clear' }, mask: null };
       layers.push(entry);
       const maskAsset = model.hasMask ? manifestLayer?.maskAsset : undefined;
       if (maskAsset) {
@@ -232,7 +235,7 @@ async function preparePhotoshop(file: File, layeredTiff: boolean, maxTextureSize
  */
 export async function prepareContextReopen(
   source: ContextReopenSource,
-  options: { readonly maxTextureSize: number },
+  options: { readonly maxTextureSize: number; /** The document being restored opened in 16 bits. */ readonly deepSource?: boolean },
 ): Promise<PreparedContextReopen> {
   if (source.kind === 'blank') return { kind: 'blank', width: source.width, height: source.height, fill: source.fill };
   if (source.kind === 'sample') {
@@ -245,12 +248,13 @@ export async function prepareContextReopen(
   const { openImageFile } = await import('@/lib/image/open');
   const opened = await openImageFile(
     source.file,
-    { maxTextureSize: options.maxTextureSize, allowTextureLimitResize: source.allowTextureLimitResize },
+    { maxTextureSize: options.maxTextureSize, allowTextureLimitResize: source.allowTextureLimitResize, deepSource: options.deepSource },
     'open',
   );
   return {
     kind: 'image',
     bitmap: opened.bitmap,
+    ...(opened.deepPixels && options.deepSource ? { deepPixels: opened.deepPixels } : {}),
     width: opened.width,
     height: opened.height,
     close: () => {
@@ -268,6 +272,7 @@ export interface ContextReopenGpu {
   uploadImageToLayer(layerId: string, source: TexImageSource): void;
   clearLayer(layerId: string, color: readonly [number, number, number, number]): void;
   uploadPixelsToLayer(layerId: string, width: number, height: number, pixels: Uint8Array): void;
+  uploadDeepPixelsToLayer(layerId: string, pixels: DeepDecodedPixels): void;
 }
 
 function sameSourceSize(live: Layer, width: number, height: number): boolean {
@@ -292,7 +297,8 @@ export function installPreparedReopen(prepared: PreparedContextReopen, document:
   if (prepared.kind === 'image') {
     const layer = singleRaster(document, prepared.width, prepared.height);
     gpu.resources.createLayerSourceTexture(layer);
-    gpu.uploadImageToLayer(layer.id, prepared.bitmap);
+    if (prepared.deepPixels) gpu.uploadDeepPixelsToLayer(layer.id, prepared.deepPixels);
+    else gpu.uploadImageToLayer(layer.id, prepared.bitmap);
     return;
   }
   if (prepared.kind === 'blank') {
@@ -364,7 +370,9 @@ function installLayers(layers: readonly PreparedReopenLayer[], document: EditorD
       gpu.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
     } else if (pixels) {
       gpu.resources.createLayerSourceTexture(layer);
-      if (pixels.kind === 'bitmap') gpu.uploadImageToLayer(layer.id, pixels.bitmap);
+      const deep = pixels.kind === 'bitmap' ? pixels.readDeep?.() : null;
+      if (deep) gpu.uploadDeepPixelsToLayer(layer.id, deep);
+      else if (pixels.kind === 'bitmap') gpu.uploadImageToLayer(layer.id, pixels.bitmap);
       else gpu.clearLayer(layer.id, [0, 0, 0, 0]);
     }
     if (mask) gpu.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, mask.data);

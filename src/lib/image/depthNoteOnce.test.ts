@@ -14,4 +14,7 @@ it('says each reduced depth once and keeps every other note', () => {
   expect(withoutRepeatedDepthNote(page)).toBe(page);
   expect(withoutRepeatedDepthNote(hdr)).toBe(hdr);
   expect(withoutRepeatedDepthNote(hdr)).toBeNull();
+  const kept = imageImportNoteCopy.keptAt16Bit;
+  expect(withoutRepeatedDepthNote(`${page} ${kept}`)).toBe(`${page} ${kept}`);
+  expect(withoutRepeatedDepthNote(`${page} ${kept}`)).toBe(page);
 });
