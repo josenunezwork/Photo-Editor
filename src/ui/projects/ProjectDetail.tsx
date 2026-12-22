@@ -4524,6 +4524,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onInfoPhoto={grid.openInfo}
             onRatePhoto={rateGridPhoto}
             onRenamePhoto={ref => gridTileHost.current?.renameFromMenu(ref)}
+            photoMenu={gridTileHost}
             onSelectGroup={(groupPhotos, selected) => { if (!working) selection.setGroupSelected(groupPhotos, selected); }}
             onToggleCheckPhoto={(ref, extendRange, ordered) => {
               if (extendRange) selection.selectRange(ref.id, ordered, true);
