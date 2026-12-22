@@ -138,7 +138,7 @@ it('puts the pairs and the 300 px action column in one strip: primary at full wi
   expect(column.style.width).toBe('300px');
   const use = screen.getByRole('button', { name: 'Use This Look on All 14' });
   expect(use.classList.contains('w-full')).toBe(true);
-  expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you Keep.');
+  expect(use.nextElementSibling!.textContent).toBe('Makes drafts first. Your photos change only when you press Keep on the results.');
   const notNow = screen.getByRole('button', { name: COPY.notNow });
   // No fill until hover: the ghost recipe, the same as the two controls before it.
   expect(notNow.className).toBe(`${GHOST} ml-auto`);
@@ -261,7 +261,7 @@ it('counts only the photos the look runs on once some are left alone, and says A
   strip({ runCount: 164 });
   render(panel({ leftAloneCount: 36 }));
   const use = screen.getByRole('button', { name: 'Use This Look on 164' });
-  expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you Keep.');
+  expect(use.nextElementSibling!.textContent).toBe('Makes drafts first. Your photos change only when you press Keep on the results.');
   expect(screen.queryByRole('button', { name: /Use This Look on All/ })).toBeNull();
   // Ask is given the same two numbers, so its button says the same words.
   expect(askProjectStanding('shop')!.look).toMatchObject({ photoCount: 164, photoTotal: 200 });
@@ -304,7 +304,7 @@ it('draws the left-alone line in place of the small line only when the page asks
   render(panel({ inStripLine: { ...line, leftAlone: 0 } }));
   expect(document.querySelector('[data-left-alone-line]')).toBeNull();
   const untilKept = document.querySelector<HTMLElement>('[data-catalogue-look-proposal-until-kept]')!;
-  expect(untilKept.textContent).toBe('Nothing changes until you Keep.');
+  expect(untilKept.textContent).toBe('Makes drafts first. Your photos change only when you press Keep on the results.');
   // Both forms of the small line start at the column's left edge, so it does not jump when a photo is left alone.
   expect(untilKept.className).not.toMatch(/text-(center|right)/);
 });

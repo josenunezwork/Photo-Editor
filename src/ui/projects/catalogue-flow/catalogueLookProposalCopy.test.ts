@@ -8,7 +8,7 @@ it('says All only when the look runs on every photo', () => {
 });
 
 it('promises under the primary only what is true: using a look makes drafts, keeping changes photos', () => {
-  expect(COPY.untilKept).toBe('Nothing changes until you Keep.');
+  expect(COPY.untilKept).toBe('Makes drafts first. Your photos change only when you press Keep on the results.');
   expect(Object.keys(COPY)).not.toContain('untilUsed');
   expect(Object.keys(COPY)).not.toContain('applyToAll');
 });

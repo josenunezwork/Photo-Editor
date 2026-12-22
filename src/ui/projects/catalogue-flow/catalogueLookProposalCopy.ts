@@ -12,7 +12,7 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   /** Opens Ask beside the grid with the look attached: the one place to type a change. */
   changeWithAsk: 'Change with Ask',
   /** Under the primary, in small type: using the look only makes drafts; a photo changes when its draft is kept. */
-  untilKept: 'Nothing changes until you Keep.',
+  untilKept: 'Makes drafts first. Your photos change only when you press Keep on the results.',
   /** Opens the one-click changes and the exact numbers as a second row under the strip. */
   adjust: 'Adjust',
   notNow: 'Not Now',
