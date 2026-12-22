@@ -134,8 +134,9 @@ describe('two money nouns: paid images and spending limit', () => {
     expect(ASK_COPY.starterMayUsePaid).toBe('May use paid images');
     expect(ASK_COPY.starterUsesPaid).toBe('Uses paid images');
     expect(ASK_IMAGE_ROUTE_BLOCKED_COPY['no-headroom']).toBe('The spending limit is too small for Remove. Raise it when you send a request.');
-    // One name for the switch: "paid images", in the engine row, the door headline and these notes.
-    expect(ASK_IMAGE_ROUTE_BLOCKED_COPY['consent-off']).toBe('Remove uses paid images. Turn them on in Preferences.');
+    // One name for the feature: "paid images", in the engine row, the door headline and these notes. The first note also
+    // names the Preferences switch by its label.
+    expect(ASK_IMAGE_ROUTE_BLOCKED_COPY['consent-off']).toBe('Remove uses paid images. Turn on Allow paid images in Preferences.');
     expect(ASK_IMAGE_ROUTE_BLOCKED_COPY['consent-declined']).toBe('Remove uses paid images, which your last request turned off. Type a request to allow them again.');
     expect(ASK_IMAGE_ROUTE_BLOCKED_COPY['service-unavailable']).toBe('Paid images are not set up on this engine, so Remove is not offered.');
     expect(ASK_IMAGE_ROUTE_BLOCKED_COPY['provider-error']).toBe('Paid images are refusing requests, so Remove is not offered.');

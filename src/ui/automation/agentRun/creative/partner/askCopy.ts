@@ -530,7 +530,7 @@ export const ASK_CLEAN_UP_TEXT_STARTER: AskStarter = Object.freeze({ id: 'clean-
  * names what is missing and offers no button: nothing here can be started until the cause changes.
  */
 export const ASK_IMAGE_ROUTE_BLOCKED_COPY = Object.freeze({
-  'consent-off': 'Remove uses paid images. Turn them on in Preferences.',
+  'consent-off': 'Remove uses paid images. Turn on Allow paid images in Preferences.',
   'consent-declined': 'Remove uses paid images, which your last request turned off. Type a request to allow them again.',
   'service-unavailable': 'Paid images are not set up on this engine, so Remove is not offered.',
   'provider-error': 'Paid images are refusing requests, so Remove is not offered.',

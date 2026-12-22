@@ -9,7 +9,7 @@ export type KeyTestResult = (typeof DESKTOP_KEY_TEST_RESULTS)[number];
 
 export const ACCOUNTS_COPY = Object.freeze({
   title: 'Accounts',
-  description: 'API keys and AI tools this app can use. Keys stay in this Mac’s keychain.',
+  description: 'The AI that Ask plans with, AI tools and API keys. Keys stay in this Mac’s keychain.',
   keysHeading: 'API keys',
   keyField: (name: string) => `${name} API key`,
   keyPlaceholder: 'Paste a key',
@@ -21,18 +21,18 @@ export const ACCOUNTS_COPY = Object.freeze({
   test: 'Test',
   testing: 'Testing…',
   forget: 'Forget',
-  forgetConfirm: (name: string) => `Forget the ${name} key on this device?`,
+  forgetConfirm: (name: string) => `Forget the ${name} key on this Mac?`,
   /** Cancels a Forget; not 'Keep', which is the editor's word for applying a draft to the photo. */
   keep: 'Don’t forget',
   forgetFailed: 'Couldn’t forget this key. Try again.',
   keyUse: 'Let the image engine use this key',
   /** The switch's second line, read as its description: the cost is said in the open, not in a bracket. */
-  keyUseSpend: 'It can then spend on image generation with this key.',
+  keyUseSpend: 'It can then spend with this key: on image generation, and on planning and review when Ask plans with it.',
   restartToUse: 'Restart the engine to use it.',
   forgetSwitchKept: 'This key was forgotten, but the image engine setting for this provider could not be turned off. It will apply to the next key you save.',
   keyUseFailed: 'Couldn’t change this setting. Try again.',
   keysUnreadable: 'Couldn’t read the saved keys.',
-  clisHeading: 'AI command-line tools',
+  clisHeading: 'AI tools',
   installed: 'Installed',
   signedIn: 'Signed in',
   notSignedIn: 'Not signed in',
@@ -43,13 +43,15 @@ export const ACCOUNTS_COPY = Object.freeze({
   signInFailed: 'Couldn’t open Terminal to sign in.',
   checkAgain: 'Check again',
   checking: 'Checking…',
-  clisUnreadable: 'Couldn’t check the AI tools on this device.',
+  clisUnreadable: 'Couldn’t check the AI tools on this Mac.',
   engineHeading: 'Image engine',
   plannerLabel: 'Ask plans with',
   plannerNone: 'Choose…',
   plannerFailed: 'Couldn’t change how Ask plans. Try again.',
   startSandbox: 'Start Cut-out Helper',
-  startingSandbox: 'Starting the cut-out helper…',
+  startingSandbox: 'Starting…',
+  /** Names the helper's row, so its state beside it can be a word or two (HELPER_STATE_COPY). */
+  helperLabel: 'Cut-out helper',
   sandboxFailed: 'Couldn’t start the cut-out helper.',
   sandboxHowToSummary: 'How to install',
   sandboxHowTo: 'The cut-out helper runs on Colima. In Terminal, run: brew install colima docker, then choose Check again.',
@@ -63,6 +65,7 @@ export const ACCOUNTS_COPY = Object.freeze({
   } satisfies Record<DesktopEngineSetup['nativeModels'], string | null>,
   switchPlanner: (name: string) => `Use ${name}`,
   openPreferences: 'Preferences…',
+  close: 'Close',
 });
 
 export const PROVIDER_NAMES = Object.freeze({ openai: 'OpenAI', gemini: 'Google Gemini' } satisfies Record<DesktopKeyProvider, string>);
@@ -180,6 +183,15 @@ function plannerBaseLabel(planner: DesktopEnginePlanner): string {
   const name = plannerBaseName(planner);
   return KEY_PLANNERS.has(planner) ? `${name} · costs per request` : name;
 }
+
+/** The helper's state beside its row label. The engine panel has no label, so it says SANDBOX_COPY's whole sentences. */
+export const HELPER_STATE_COPY = Object.freeze({
+  ready: 'Ready',
+  stopped: 'Stopped',
+  // No repair step: neither Start Cut-out Helper nor an app restart installs the missing part (engineSetup.ts only looks for it).
+  'image-missing': 'Incomplete. Ask still works without it.',
+  'not-installed': 'Not installed. Ask can still plan and adjust.',
+} satisfies Record<DesktopEngineSetup['sandbox'], string>);
 
 export { SANDBOX_COPY } from './sandboxCopy';
 

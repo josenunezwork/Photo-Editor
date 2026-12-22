@@ -23,6 +23,9 @@ import {
 } from '@/lib/platform/appearance';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { ENGINE_DOOR_COPY } from '@/ui/automation/agentRun/generalImage/engineDoorCopy';
+import { ENGINE_SPENDING_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+
 import { PreferencesDialog } from './PreferencesDialog';
 import { PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFERENCES_COPY } from './preferencesCopy';
 
@@ -69,7 +72,7 @@ describe('PreferencesDialog groups', () => {
     expect(useAgentWorkspaceStore.getState().showAskOnPhotoOpen).toBe(true);
     expect(useAgentWorkspaceStore.getState().open).toBe(false);
   });
-  it('groups the settings sections in two columns on desktop, Ask and Editor across both', () => {
+  it('groups the settings sections in two columns on desktop, Editor and Ask across both', () => {
     renderPreferences();
     const workspace = screen.getByRole('region', { name: 'Editor' });
     expect(workspace.parentElement!.className).toContain('sm:grid-cols-2');
@@ -77,7 +80,7 @@ describe('PreferencesDialog groups', () => {
     expect(screen.getByRole('region', { name: 'Ask' }).className).toContain('sm:col-span-2');
   });
 
-  it('exposes the four visible groups as named regions in reading order, Ask before Editor', () => {
+  it('exposes the four visible groups as named regions in reading order, Editor before Ask', () => {
     renderPreferences();
 
     const regions = screen.getAllByRole('region');
@@ -85,8 +88,8 @@ describe('PreferencesDialog groups', () => {
     expect(regions).toEqual([
       screen.getByRole('region', { name: 'Workspace' }),
       screen.getByRole('region', { name: 'Appearance' }),
-      screen.getByRole('region', { name: 'Ask' }),
       screen.getByRole('region', { name: 'Editor' }),
+      screen.getByRole('region', { name: 'Ask' }),
     ]);
   });
 
@@ -107,8 +110,10 @@ describe('PreferencesDialog groups', () => {
     const paid = within(ask).getByRole('switch', { name: 'Allow paid images' });
     expect(paid).toHaveProperty('checked', true);
     expect(document.getElementById(paid.getAttribute('aria-describedby')!)?.textContent).toBe(
-      'Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one.',
+      'Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one. With the image engine on, change the limit from Spending limits… in Ask’s Image Engine panel.',
     );
+    // The sentence names the door's title and its link word for word.
+    expect(PAID_IMAGE_GENERATION_PREFERENCE_COPY.description).toContain(`${ENGINE_SPENDING_COPY.limitsLink} in Ask’s ${ENGINE_DOOR_COPY.title} panel`);
     expect(PAID_IMAGE_GENERATION_PREFERENCE_COPY.label).toBe('Allow paid images');
     expect(screen.queryByRole('switch', { name: 'Show rulers' })).toBeNull();
     expect(screen.queryByRole('switch', { name: 'Show panels' })).toBeNull();
@@ -126,6 +131,15 @@ describe('PreferencesDialog groups', () => {
     expect(screen.getByRole('button', { name: /^Close Preferences/u })).toBeTruthy();
     fireEvent.click(done);
     expect(onOpenChange).toHaveBeenCalledWith(false);
+  });
+
+  it('keeps Reset Workspace in the Editor box beside the name of what it resets, and leaves Close alone in the footer', () => {
+    renderPreferences();
+    const editor = screen.getByRole('region', { name: 'Editor' });
+    const reset = within(editor).getByRole('button', { name: 'Reset Workspace' });
+    expect(within(reset.parentElement!).getByText('Panels and view')).toBeTruthy();
+    const close = screen.getByRole('button', { name: 'Close' });
+    expect([...close.parentElement!.querySelectorAll('button')]).toEqual([close]);
   });
 
   it('renders Reset Workspace and Close as accessible buttons and omits Reset Colors', () => {
@@ -170,9 +184,9 @@ describe('PreferencesDialog groups', () => {
     const experience = screen.getByRole('region', { name: 'Workspace' });
     expect(within(experience).getByRole('radio', { name: 'Use Essentials workspace' })).toBeTruthy();
     expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' })).toBeTruthy();
-    // Read with each card (its accessible description), not printed under both.
-    const note = within(experience).getByText(/Both workspaces use the same document/);
-    expect(note.className).toContain('sr-only');
+    // Printed once under the choice, and read with each option as its accessible description.
+    const note = within(experience).getByText('Your photos, history and shortcuts are the same in both.');
+    expect(note.className).not.toContain('sr-only');
     expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' }).getAttribute('aria-describedby')).toBe(note.id);
     // The region replaces the old inner role="group": one name for one thing.
     expect(screen.queryByRole('group', { name: 'Workspace' })).toBeNull();
@@ -222,7 +236,9 @@ describe('PreferencesDialog workspace choice', () => {
     const experience = screen.getByRole('region', { name: 'Workspace' });
     expect(within(experience).getByRole('radio', { name: 'Use Pro workspace' }).getAttribute('aria-checked')).toBe('true');
     expect(within(experience).getByRole('radio', { name: 'Use Essentials workspace' }).getAttribute('aria-checked')).toBe('false');
-    expect(within(experience).getByText(experienceModeOption('pro').description)).toBeTruthy();
+    expect(within(experience).getByText('Shows every tool, panel and automation.')).toBeTruthy();
+    // Both descriptions still end with the fixed line, so it is never printed twice.
+    for (const mode of ['pro', 'essentials'] as const) expect(experienceModeOption(mode).description.endsWith(` ${PREFERENCES_COPY.modeParity}`)).toBe(true);
     fireEvent.click(within(experience).getByRole('radio', { name: 'Use Pro workspace' }));
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.click(within(experience).getByRole('radio', { name: 'Use Essentials workspace' }));
@@ -239,7 +255,7 @@ describe('PreferencesDialog dialogParts language', () => {
     // The three headings below say it; a subtitle repeating them was removed.
     expect(screen.queryByText('Workspace, appearance, and editor defaults')).toBeNull();
 
-    for (const name of ['Workspace', 'Appearance', 'Ask', 'Editor']) {
+    for (const name of ['Workspace', 'Appearance', 'Editor', 'Ask']) {
       const heading = screen.getByText(name, { selector: 'div' });
       expect(heading.className).toContain('text-[11px]');
       expect(heading.className).toContain('font-semibold');
