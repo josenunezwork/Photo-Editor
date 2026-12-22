@@ -122,6 +122,9 @@ describe('emptyCanvasDropOverlayMeta', () => {
     expect(emptyCanvasDropOverlayMeta(true, { count: 3, type: '' }).label).toBe('Drop to open 3 files in tabs');
     expect(emptyCanvasDropOverlayMeta(false, { count: 1, type: 'image/png' }).label).toBe('Drop to open');
     expect(emptyCanvasDropOverlayMeta(false, { count: 1, type: '' }).label).toBe(FILE_DROP_OVERLAY_LABELS.open);
+    // The drop refuses an SVG, so no sentence promises to open or place it.
+    expect(emptyCanvasDropOverlayMeta(false, { count: 1, type: 'image/svg+xml' }).label).toBe(FILE_DROP_OVERLAY_LABELS.open);
+    expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: 'image/svg+xml' }).label).toBe(FILE_DROP_OVERLAY_LABELS.place);
     // A folder or project shows no type, so the notice names both outcomes.
     expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: '' }).label).toBe(FILE_DROP_OVERLAY_LABELS.place);
     expect(emptyCanvasDropOverlayMeta(true, { count: 1, type: 'image/vnd.adobe.photoshop' }).label).toBe('Drop to open in a tab');

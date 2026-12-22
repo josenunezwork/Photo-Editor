@@ -1,4 +1,5 @@
 import { documentSetupSummary, presetSizeLabel, type DocumentSetupFill, type DocumentSizePreset } from '@/lib/document/documentPresets';
+import { isSupportedImageType } from '@/lib/image/imageFileSupport';
 import { countNoun } from './copyFormat';
 
 export type EmptyCanvasActionId = 'new' | 'open' | 'paste' | 'sample';
@@ -179,12 +180,12 @@ export function emptyCanvasDropOverlayMeta(
     const label = `Drop to open ${countNoun(drag.count, 'file')} in tabs`;
     return { ariaLabel: label, label };
   }
-  if (hasDocument && drag && drag.type.startsWith('image/') && !LAYERED_IMAGE_TYPE.test(drag.type)) {
+  if (hasDocument && drag && isSupportedImageType(drag.type)) {
     const label = 'Drop to place as a layer';
     return { ariaLabel: label, label };
   }
-  // With a photo open, a layered file still opens on its own; with none, any picture simply opens.
-  if (drag && (LAYERED_IMAGE_TYPE.test(drag.type) || (!hasDocument && drag.type.startsWith('image/')))) {
+  // With a photo open, a layered file still opens on its own; with none, any supported picture simply opens.
+  if (drag && (LAYERED_IMAGE_TYPE.test(drag.type) || (!hasDocument && isSupportedImageType(drag.type)))) {
     const label = hasDocument ? 'Drop to open in a tab' : 'Drop to open';
     return { ariaLabel: label, label };
   }
