@@ -98,8 +98,7 @@ import { MIN_PRESET_BATCH, presetFolderNames, type PresetExportRun } from './exp
 import { BATCH_EXPORT_REVIEW_COPY as COPY } from './batchExportReviewCopy';
 import { exportGap, type ExportGap } from './export-record/exportGap';
 import { ExportGapLines } from './export-record/ExportGapLines';
-import { EXPORT_RECORD_COPY } from './export-record/exportRecordCopy';
-import { DANGER_GHOST, GHOST, RESERVE_LABEL, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { DANGER_GHOST, GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Classes and Preview Strip       — Shared classes, icons, and the small photo strip.
@@ -672,7 +671,6 @@ export function ProjectBatchExportReviewDialog({
   [gap, lookOnlyMode, lookStatus, usesSavedAppearance]);
   // Like the scope, what the sheet says about the export stays as it was at the click a folder pick will submit.
   const shownGap = folderPick?.gap ?? drawnGap;
-  const exportsUnfinished = shownGap.unfinishedInExport.length > 0;
   const leaveOut = (ids: readonly string[]) => {
     if (folderPending.current) return;
     const gone = new Set(ids);
@@ -1106,7 +1104,7 @@ export function ProjectBatchExportReviewDialog({
     </>
   );
 
-  // The label when nothing unfinished goes out; the button reserves its width so ticking photos does not move the footer.
+  // Always the count and the place, unfinished photos or not: the callout above says those go out as they are.
   const primaryLabel = severalPlan ? COPY.presets.several.confirm(count, severalPlan.runs.length)
     : where === 'folder' ? COPY.saveToFolder(count) : where === 'zip' ? COPY.zip(count) : COPY.confirm(count);
   return (
@@ -1134,7 +1132,7 @@ export function ProjectBatchExportReviewDialog({
               onClick={(event) => { if (sizeGuard.admit(event)) confirmWhere(); }}
               type="button"
             >
-              <span className={RESERVE_LABEL} data-reserve={primaryLabel}>{exportsUnfinished ? EXPORT_RECORD_COPY.exportAnyway : primaryLabel}</span>
+              {primaryLabel}
             </button>
           </div>
         </div>

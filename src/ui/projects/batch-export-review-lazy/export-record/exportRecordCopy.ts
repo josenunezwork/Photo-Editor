@@ -26,8 +26,6 @@ export const EXPORT_RECORD_COPY = Object.freeze({
   unfinished: (count: number) => count === 1
     ? '1 photo in this export is not finished. It goes out as it is now.'
     : `${countNoun(count, 'photo')} in this export are not finished. They go out as they are now.`,
-  /** The sheet's own primary button while the unfinished line is drawn. */
-  exportAnyway: 'Export Anyway',
   leaveOut: (count: number) => count === 1 ? 'Leave It Out' : `Leave Those ${count.toString()} Out`,
 
   /** "17 Dec, 14:05" in the device's own time; the year is added once it is not this year. */
