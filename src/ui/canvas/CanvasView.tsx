@@ -41,6 +41,7 @@ import {
   RECOVERY_REVIEW_COPY,
 } from './recoverySessionCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
+import { clampViewportPan } from '@/lib/shell/viewportZoom';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { canvasPresentationHeld, subscribeCanvasPresentationHold, useCanvasPresentationHeld, whenCanvasPresentationFree } from '@/lib/shell/canvasPresentationHold';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
@@ -10743,9 +10744,15 @@ export function CanvasView() {
     if (!pinch) return;
     const first = gesture.pointers.find(pointer => pointer.pointerId === pinch.pointerIds[0]);
     const second = gesture.pointers.find(pointer => pointer.pointerId === pinch.pointerIds[1]);
-    if (first && second) setViewport(viewportForPinch(pinch,
-      { x: first.clientX - bounds.left, y: first.clientY - bounds.top },
-      { x: second.clientX - bounds.left, y: second.clientY - bounds.top }));
+    if (first && second) {
+      const pinched = viewportForPinch(pinch,
+        { x: first.clientX - bounds.left, y: first.clientY - bounds.top },
+        { x: second.clientX - bounds.left, y: second.clientY - bounds.top });
+      const live = useEditorStore.getState();
+      setViewport(live.document
+        ? { ...pinched, ...clampViewportPan(pinched, live.document, live.canvasSize, pinched.zoom) }
+        : pinched);
+    }
   }, [pinchRef, setViewport, touchGesturePointerIdsRef, touchPointersRef]);
 
   const createCreativeStudioReview: AgentCanvasGatewayCommands['createCreativeStudioReview'] = useCallback(async (input) => {

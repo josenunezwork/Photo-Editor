@@ -80,6 +80,7 @@ import { toolsInFamily } from '@/model/toolRegistry';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
+import { clampViewportPan } from '@/lib/shell/viewportZoom';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
@@ -6460,6 +6461,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [restoreDragStartDocument, setInteraction],
   );
 
+  const panInReach = (pan: { panX: number; panY: number }, zoom = useEditorStore.getState().viewport.zoom) => (
+    document ? clampViewportPan(pan, document, useEditorStore.getState().canvasSize, zoom) : pan
+  );
+
   const startGuideDrag = (
     pointerId: number,
     orientation: GuideOrientation,
@@ -7690,7 +7695,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         const second = touchPointersRef.current.get(pinch.pointerIds[1]);
 
         if (first && second) {
-          setViewport(viewportForPinch(pinch, first, second));
+          const pinched = viewportForPinch(pinch, first, second);
+          setViewport({ ...pinched, ...panInReach(pinched, pinched.zoom) });
         }
 
         event.preventDefault();
@@ -7721,10 +7727,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const pan = panRef.current;
 
     if (pan && pan.pointerId === event.pointerId) {
-      setViewport({
+      setViewport(panInReach({
         panX: pan.panX + point.x - pan.startX,
         panY: pan.panY + point.y - pan.startY,
-      });
+      }));
       event.preventDefault();
       return;
     }
@@ -9245,7 +9251,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (sidewaysPan !== null) {
       // Shift+wheel and a sideways wheel or trackpad swipe slide the view;
       // a plain up/down wheel and a pinch keep zooming at the pointer below.
-      if (sidewaysPan !== 0) setViewport({ panX: useEditorStore.getState().viewport.panX - sidewaysPan });
+      if (sidewaysPan !== 0) {
+        const { panX, panY } = useEditorStore.getState().viewport;
+        setViewport({ panX: panInReach({ panX: panX - sidewaysPan, panY }).panX });
+      }
       return;
     }
     const point = getLocalPoint(event.clientX, event.clientY);

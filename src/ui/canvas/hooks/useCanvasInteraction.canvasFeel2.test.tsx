@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
+import type { Guide } from '@/model/Guide';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
@@ -15,7 +16,7 @@ import { useZoomRegionGesture } from './useZoomRegionGesture';
 
 const viewport = { zoom: 0.5, panX: 100, panY: 100 };
 const showZoomReadout = vi.fn();
-type Tool = 'crop' | 'marquee' | 'lasso' | 'zoom' | 'move';
+type Tool = 'crop' | 'marquee' | 'lasso' | 'zoom' | 'move' | 'hand';
 
 function Canvas() {
   const state = useCanvasInteractionState();
@@ -29,7 +30,7 @@ function Canvas() {
     document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool,
     activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
-    showRulers: false, showGuides: false, snapToGuides: false,
+    showRulers: editor.showRulers, showGuides: editor.showGuides, snapToGuides: editor.snapToGuides,
     openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor,
     beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
     inlineTextEdit: null, showZoomReadout, setViewport: editor.setViewport,
@@ -53,6 +54,7 @@ function Canvas() {
       className={gestures.cursorClass}
       data-crop={crop ? [crop.rect.x, crop.rect.y, crop.rect.w, crop.rect.h].map(Math.round).join(',') : 'none'}
       data-crop-drag={crop?.drag?.kind ?? 'none'}
+      data-guide-draft={state.guideDraft ? state.guideDraft.position.toString() : 'none'}
       data-carried={state.selectionMoveRef.current ? 'yes' : 'no'}
       data-zoom-frame={zoomRegion.preview.rect ? 'yes' : 'no'}
       onPointerDown={gestures.onPointerDown}
@@ -65,10 +67,10 @@ function Canvas() {
   );
 }
 
-function openCanvas(activeTool: Tool) {
-  const before = createBlankDocument(400, 300);
+function openCanvas(activeTool: Tool, guides: Guide[] = []) {
+  const before = { ...createBlankDocument(400, 300), guides };
   useEditorStore.getState().setDocument(before);
-  useEditorStore.setState({ activeTool, viewport, hubOpen: false });
+  useEditorStore.setState({ activeTool, viewport, hubOpen: false, showRulers: false, showGuides: true, snapToGuides: true });
   render(<Canvas />);
   const canvas = screen.getByRole('region', { name: 'Canvas' });
   let captured = false;
@@ -348,5 +350,47 @@ describe('Move drag preview', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('Panning keeps the photo in reach', () => {
+  // The 400x300 photo is 200x150 px on screen at this zoom.
+  function openMeasured(tool: Tool) {
+    const opened = openCanvas(tool);
+    act(() => { useEditorStore.getState().setCanvasSize({ width: 800, height: 600, dpr: 1 }); });
+    act(() => { useEditorStore.getState().setViewport(viewport); });
+    return opened;
+  }
+
+  it('stops a Hand drag with 64 px of the photo still showing', () => {
+    const { canvas } = openMeasured('hand');
+    drag(canvas, { x: 100, y: 100 }, { x: 140, y: 120 });
+    expect(useEditorStore.getState().viewport).toEqual({ zoom: 0.5, panX: 120, panY: 110 });
+    drag(canvas, { x: 100, y: 100 }, { x: 5000, y: -5000 });
+    expect(useEditorStore.getState().viewport).toEqual({ zoom: 0.5, panX: 736, panY: -86 });
+  });
+
+  it('stops a Shift+wheel flick the same way', () => {
+    const { canvas } = openMeasured('move');
+    act(() => {
+      canvas.dispatchEvent(new WheelEvent('wheel', { bubbles: true, cancelable: true, shiftKey: true, deltaY: 50000 }));
+    });
+    expect(useEditorStore.getState().viewport).toEqual({ zoom: 0.5, panX: -136, panY: 100 });
+  });
+
+  it('stops a two-finger pan the same way', () => {
+    const { canvas } = openMeasured('hand');
+    const touch = (type: string, pointerId: number, clientX: number, clientY: number) => act(() => {
+      fireEvent(canvas, Object.assign(new MouseEvent(type, {
+        bubbles: true, cancelable: true, button: 0, buttons: 1, clientX, clientY,
+      }), { pointerId, pointerType: 'touch' }));
+    });
+    touch('pointerdown', 1, 120, 120);
+    touch('pointerdown', 2, 220, 120);
+    touch('pointermove', 1, 5120, 120);
+    touch('pointermove', 2, 5220, 120);
+    const next = useEditorStore.getState().viewport;
+    expect(next.zoom).toBeCloseTo(0.5, 9);
+    expect(next.panX).toBeCloseTo(736, 6);
   });
 });

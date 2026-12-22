@@ -42,6 +42,42 @@ export function clampViewportZoom(zoom: number): number {
   return Math.min(VIEWPORT_ZOOM_MAX, Math.max(VIEWPORT_ZOOM_MIN, zoom));
 }
 
+/** Below this edge a canvas box has not been laid out yet (viewportSlice's `hasMeasuredCanvas`). */
+const MIN_MEASURED_CANVAS_EDGE = 32;
+const MIN_VISIBLE_PHOTO_PX = 64;
+
+function clampAxisPan(pan: number, photoSpan: number, canvasSpan: number, minVisiblePx: number): number {
+  const visible = Math.min(minVisiblePx, photoSpan);
+  return Math.min(canvasSpan - visible, Math.max(visible - photoSpan, pan));
+}
+
+/**
+ * Keeps a strip of the photo on the canvas while a person pans: the editor has no
+ * scrollbars, so a photo slid fully off screen leaves nothing to drag back. For pan
+ * gestures only; the store takes any pan, because zooming about a point outside the
+ * photo must keep that point still.
+ */
+export function clampViewportPan(
+  pan: { panX: number; panY: number },
+  documentSize: { width: number; height: number },
+  canvasSize: { width: number; height: number },
+  zoom: number,
+  minVisiblePx = MIN_VISIBLE_PHOTO_PX,
+): { panX: number; panY: number } {
+  if (
+    !Number.isFinite(zoom) || zoom <= 0
+    || !(documentSize.width > 0) || !(documentSize.height > 0)
+    || !(canvasSize.width >= MIN_MEASURED_CANVAS_EDGE) || !(canvasSize.height >= MIN_MEASURED_CANVAS_EDGE)
+  ) {
+    return { panX: pan.panX, panY: pan.panY };
+  }
+
+  return {
+    panX: clampAxisPan(pan.panX, documentSize.width * zoom, canvasSize.width, minVisiblePx),
+    panY: clampAxisPan(pan.panY, documentSize.height * zoom, canvasSize.height, minVisiblePx),
+  };
+}
+
 export function clampZoomPercent(percent: number): number {
   const safePercent = Number.isFinite(percent) ? percent : 100;
 

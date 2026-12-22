@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  clampViewportPan,
   clampZoomPercent,
   formatZoomPercent,
   isZoomPercentOutOfRange,
@@ -149,5 +150,29 @@ describe('viewport zoom control metadata', () => {
       ariaLabel: 'Open a document to edit canvas zoom',
       tooltip: 'Open a document to edit zoom',
     });
+  });
+});
+
+describe('clampViewportPan', () => {
+  const canvas = { width: 800, height: 600 };
+
+  it('keeps 64 px of a large photo on the canvas at every side', () => {
+    const photo = { width: 6000, height: 4000 };
+    expect(clampViewportPan({ panX: -99999, panY: -99999 }, photo, canvas, 1)).toEqual({ panX: -5936, panY: -3936 });
+    expect(clampViewportPan({ panX: 99999, panY: 99999 }, photo, canvas, 1)).toEqual({ panX: 736, panY: 536 });
+    expect(clampViewportPan({ panX: -1200, panY: 40 }, photo, canvas, 1)).toEqual({ panX: -1200, panY: 40 });
+  });
+
+  it('keeps all of a photo smaller than that, and still lets it cross the canvas', () => {
+    const photo = { width: 1000, height: 500 };
+    expect(clampViewportPan({ panX: -500, panY: 9999 }, photo, canvas, 0.02)).toEqual({ panX: 0, panY: 590 });
+    expect(clampViewportPan({ panX: 780, panY: 0 }, photo, canvas, 0.02)).toEqual({ panX: 780, panY: 0 });
+  });
+
+  it('leaves the pan alone before the canvas is measured or for an unusable zoom', () => {
+    const pan = { panX: 5000, panY: -5000 };
+    expect(clampViewportPan(pan, { width: 100, height: 100 }, { width: 1, height: 1 }, 1)).toEqual(pan);
+    expect(clampViewportPan(pan, { width: 100, height: 100 }, canvas, 0)).toEqual(pan);
+    expect(clampViewportPan(pan, { width: 0, height: 100 }, canvas, 1)).toEqual(pan);
   });
 });
