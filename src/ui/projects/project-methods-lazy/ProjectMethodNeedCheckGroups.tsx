@@ -56,7 +56,7 @@ import {
 } from './projectMethodReviewResolve';
 import { formatMethodResultCardMarks, PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { PROJECT_METHOD_TEACH_STEP_COPY as TEACH_COPY } from './projectMethodTeachStepCopy';
-import { BUTTON, marginMarkPreviewStyle } from './projectMethodsStyles';
+import { BUTTON, PHOTO_EDGE, marginMarkPreviewStyle } from './projectMethodsStyles';
 import { ProjectMethodMaskLegend } from './ProjectMethodMaskLegend';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import {
@@ -116,7 +116,7 @@ export interface ProjectMethodCheckDelivery {
 const CARD = 'grid min-w-0 grid-cols-1 content-start gap-2 rounded';
 // A card with a prepared result shows the pair, so it takes two columns and each side keeps a single card's width.
 const PAIR_CARD = `${CARD} col-span-2`;
-const FRAME = 'relative flex aspect-square w-full items-center justify-center overflow-hidden rounded';
+const FRAME = `relative flex aspect-square w-full items-center justify-center overflow-hidden rounded ${PHOTO_EDGE}`;
 // Cards are about 260 px wide in the 1088 px Review body: four to a row, so a photo can be read without opening it.
 const CARD_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-2 gap-y-4';
 // The frame's own label (Before, After, Original), as Review's pairs wear it: on the photo, not under it.
@@ -125,7 +125,7 @@ const FRAME_LABEL = 'pointer-events-none absolute left-2 top-2 rounded-full bg-[
 const CARD_NAME_MAX = 36;
 const MENU_ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
 /** Review pins its own header above this view; this view's step row pins directly under it. */
-const REVIEW_STICKY_HEADERS = '[data-project-method-run-banner], [data-project-method-review-navigation]';
+const REVIEW_STICKY_HEADERS = '[data-project-method-run-banner], [data-project-method-review-header]';
 const DRAFT_PREVIEW_EDGE = 360;
 /** Bound on cached need-check draft previews so large hold groups never pin gigabytes of RGBA rasters. */
 export const MAX_DRAFT_PREVIEW_CACHE = 120;
@@ -137,6 +137,7 @@ const NEED_CHECK_CARD_GAP_Y = 16;
 const NEED_CHECK_CARD_ESTIMATED_HEIGHT = 340;
 /** A group's action row: two named actions, then More. */
 const GROUP_ACTIONS_SHOWN = 2;
+const ENLARGE_FIXES: ReadonlySet<string> = new Set(['try-smaller-results', 'keep-own-size']);
 
 interface GroupAction {
   readonly key: string;
@@ -172,10 +173,13 @@ export function OriginalThumbnail({ photo, title, label }: {
   const { source: stored, pending } = useLibraryThumbnail(cached ? null : value);
   const source = cached ?? stored;
   const waiting = !source && Boolean(value) && pending;
+  const shape = photo?.width && photo.height ? photo.width / photo.height : null;
   return (
     <span className={FRAME}>
       {source ? (
-        <img alt={title} className="h-full w-full object-contain" src={source} />
+        // Sized to the photo itself where its shape is known, so the checkerboard shows through it and never beside it.
+        <img alt={title} className={!shape ? 'h-full w-full object-contain' : shape >= 1 ? 'w-full checkerboard' : 'h-full checkerboard'}
+          src={source} style={shape ? { aspectRatio: shape } : undefined} />
       ) : (
         <span className="px-2 text-center text-[11px] text-secondary">
           {waiting ? COPY.processing : COPY.samplePreviewUnavailable}
@@ -382,6 +386,29 @@ export function focusProjectMethodResultCard(card: HTMLElement): void {
   if (details) details.open = true;
   card.focus({ preventScroll: true });
   card.scrollIntoView?.({ block: 'nearest' });
+  keepCardInViewWhileItLoads(card);
+}
+
+const CARD_SETTLE_MS = 1000;
+/** A card scrolled to before its preview is read grows once it is, past the bottom edge; follow it until the person acts. */
+function keepCardInViewWhileItLoads(card: HTMLElement): void {
+  if (typeof ResizeObserver === 'undefined') return;
+  const view = card.ownerDocument;
+  let height = card.offsetHeight;
+  const observer = new ResizeObserver(() => {
+    if (card.offsetHeight === height) return;
+    height = card.offsetHeight;
+    if (card.contains(view.activeElement)) card.scrollIntoView?.({ block: 'nearest' });
+  });
+  const events = ['wheel', 'pointerdown', 'keydown'] as const;
+  const stop = () => {
+    clearTimeout(timer);
+    observer.disconnect();
+    for (const name of events) view.removeEventListener(name, stop, true);
+  };
+  const timer = setTimeout(stop, CARD_SETTLE_MS);
+  observer.observe(card);
+  for (const name of events) view.addEventListener(name, stop, { capture: true, passive: true });
 }
 
 function needCheckGridColumns(containerWidth: number, pairCards: boolean): number {
@@ -941,24 +968,25 @@ export function ProjectMethodNeedCheckGroups({
     return result.ok ? null : result.reason;
   };
   const orderedChecks = useMemo(() => groups.flatMap(group => group.rows), [groups]);
-  const hasStepRow = orderedChecks.length > 0;
+  const hasStepRow = orderedChecks.length > 1;
   // The step row pins flush under Review's pinned header, overlapping its hairline by 1 px, so the two read as one
   // opaque block and nothing shows between them. Both offsets are measured, so a taller header never leaves a gap.
   useLayoutEffect(() => {
-    const row = stepRow.current;
-    if (!hasStepRow || !row) return;
-    const header = [...row.closest('[data-project-method-review]')?.querySelectorAll<HTMLElement>(REVIEW_STICKY_HEADERS) ?? []]
+    const row = hasStepRow ? stepRow.current : null;
+    const host = queue.current;
+    if (!host) return;
+    const header = [...host.closest('[data-project-method-review]')?.querySelectorAll<HTMLElement>(REVIEW_STICKY_HEADERS) ?? []]
       .find(element => getComputedStyle(element).position === 'sticky');
     const measure = () => {
       const top = header ? (Number.parseFloat(getComputedStyle(header).top) || 0) + header.offsetHeight - 1 : 0;
       // Scroll targets clear both rows plus the dialog body's top padding and an 8 px breath.
-      const clear = Math.max(0, top) + row.offsetHeight + 24;
+      const clear = Math.max(0, top) + (row?.offsetHeight ?? 0) + 24;
       setSticky(current => current?.top === top && current.clear === clear ? current : { top, clear });
     };
     measure();
     if (typeof ResizeObserver === 'undefined') return;
     const observer = new ResizeObserver(measure);
-    observer.observe(row);
+    if (row) observer.observe(row);
     if (header) observer.observe(header);
     return () => observer.disconnect();
   }, [hasStepRow]);
@@ -1409,7 +1437,7 @@ export function ProjectMethodNeedCheckGroups({
       <li
         aria-posinset={position?.posInSet}
         aria-setsize={position?.setSize}
-        className={`${pair ? PAIR_CARD : CARD} focus-ring scroll-mt-[var(--check-sticky-clear,6rem)]`}
+        className={`${pair ? PAIR_CARD : CARD} focus-ring scroll-mb-2 scroll-mt-[var(--check-sticky-clear,6rem)]`}
         data-project-method-check-ordinal={row.ordinal}
         data-project-method-result={row.documentRefId}
         data-project-method-result-state={row.state}
@@ -1437,7 +1465,7 @@ export function ProjectMethodNeedCheckGroups({
               <OriginalThumbnail label={COPY.before} photo={ref} title={`${title} ${COPY.before}`} />
               {activeView === 'mask' && maskFrame ? maskFrame : (
                 <div className={FRAME}>
-                  <RgbaView className="max-h-full max-w-full object-contain" label={`${title} ${REVIEW_COPY.draft}`} pixels={draft} />
+                  <RgbaView className="max-h-full max-w-full checkerboard object-contain" label={`${title} ${REVIEW_COPY.draft}`} pixels={draft} />
                   {inspectableMask ? null : <span aria-hidden="true" className={FRAME_LABEL}>{COPY.after}</span>}
                 </div>
               )}
@@ -1505,11 +1533,11 @@ export function ProjectMethodNeedCheckGroups({
         >
           {pointCutoutOpen ? REVIEW_COPY.closePointCutout : REVIEW_COPY.pointCutout}
         </button> : null}
-        {scale !== null && target ? <p className="text-[11px] text-secondary">
+        {scale !== null && target ? <p className={`text-[11px] text-secondary${tickable ? ' pl-[1.875rem]' : ''}`}>
           {COPY.checkCanvasEnlargement(target.width, target.height, COPY.enlargementValue(scale))}
         </p> : null}
         {cardNotes ? (
-          <p className="text-[11px] text-secondary" data-project-method-card-notes="true">{cardNotes}</p>
+          <p className={`text-[11px] text-secondary${tickable ? ' pl-[1.875rem]' : ''}`} data-project-method-card-notes="true">{cardNotes}</p>
         ) : null}
         {extraCardDetails.length ? (
           <details className="text-[11px] text-secondary" data-project-method-card-details="true">
@@ -1597,15 +1625,15 @@ export function ProjectMethodNeedCheckGroups({
       {delivery && !delivery.read.ok ? <p role="status" className="text-[12px] text-primary">{DECISION_COPY.unreadable}</p> : null}
       {delivery && delivery.partition.notCurrentCount > 0
         ? <p role="status" className="text-[12px] text-secondary">{DECISION_COPY.notCurrent(delivery.partition.notCurrentCount)}</p> : null}
-      {orderedChecks.length > 0 ? (
-        // One pinned control row: step through the photos, then jump to a group. No hairline under it; the pinned
+      {hasStepRow ? (
+        // One pinned control row (one photo has nowhere to step, and its group's More holds the check list): step through the photos, then jump to a group. No hairline under it; the pinned
         // header above already ends in one.
         <nav aria-label={REVIEW_COPY.stepThroughChecks}
           className="sticky z-10 -mb-4 flex items-center gap-2 overflow-x-auto bg-elevated py-2"
           data-project-method-check-steps="true"
           ref={stepRow}
           style={{ top: sticky?.top ?? 0 }}>
-          {orderedChecks.length > 1 ? <span className="flex shrink-0 items-center">
+          <span className="flex shrink-0 items-center">
             <Tooltip content={REVIEW_COPY.previousCheck} shortcut="K" side="bottom">
               <button aria-keyshortcuts="K" aria-label={REVIEW_COPY.previousCheck} className={ICON_GHOST} disabled={activeIndex === 0}
                 onClick={() => stepCheck(-1)} type="button">
@@ -1618,8 +1646,8 @@ export function ProjectMethodNeedCheckGroups({
                 <ChevronRight aria-hidden="true" size={16} />
               </button>
             </Tooltip>
-          </span> : null}
-          {activeIndex >= 0 && orderedChecks.length > 1 ? <span className="numeric shrink-0 whitespace-nowrap text-[11px] text-secondary">
+          </span>
+          {activeIndex >= 0 ? <span className="numeric shrink-0 whitespace-nowrap text-[11px] text-secondary">
             {REVIEW_COPY.checkPosition(activeIndex + 1, orderedChecks.length)}
           </span> : null}
           {groups.length > 1 ? <div aria-label={REVIEW_COPY.reasons} className="flex min-w-0 items-center gap-1 overflow-x-auto pr-6 [mask-image:linear-gradient(to_right,#000_calc(100%-24px),transparent)]" data-project-method-reason-chips="true" role="group">
@@ -1703,7 +1731,9 @@ export function ProjectMethodNeedCheckGroups({
         const showTooFewNote = terminal && Boolean(onTryGroupAgain) && group.canRetryWithSettings
           && group.kind !== 'capability-held' && !(group.kind === 'source-changed' && onRetryChangedPhoto)
           && retrySameLookIds.length === 0
-          && groupPhotoIds.length > 0 && groupPhotoIds.length < 3;
+          && groupPhotoIds.length > 0 && groupPhotoIds.length < 3
+          // Beside a button that does fix the group, a line about the one that cannot is noise.
+          && smallerResultOrdinals.length === 0 && !canKeepOwnSize;
         const canSelectInProject = terminal && Boolean(onSelectInProject) && groupPhotoIds.length > 0 && group.kind !== 'peer-busy';
         const heldCapability = group.kind === 'capability-held' ? group.capability : undefined;
         const canTurnOffStep = Boolean(
@@ -1777,6 +1807,10 @@ export function ProjectMethodNeedCheckGroups({
             },
           }] : []),
         ];
+        // A photo too small for the look is fixed by a smaller or own-size draft, so those come before leaving it out.
+        if (group.kind === 'would-enlarge') {
+          actions.sort((a, b) => Number(ENLARGE_FIXES.has(b.key)) - Number(ENLARGE_FIXES.has(a.key)));
+        }
         const shownActions = actions.slice(0, GROUP_ACTIONS_SHOWN);
         const moreActions = actions.slice(GROUP_ACTIONS_SHOWN);
         const moreTrigger = () => [...queue.current?.querySelectorAll<HTMLButtonElement>('[data-project-method-group-more]') ?? []]
