@@ -38,7 +38,7 @@ import {
 import type { BlendMode, LayerType, Point, Size } from '@/model/types';
 import type { Viewport } from '@/model/EditorValueTypes';
 import { maskDataToPixels, uint8ArrayToArrayBuffer } from '@/lib/export/encode';
-import { assertArchiveCompressedSize, DEFAULT_ARCHIVE_LIMITS, limitedUnzipSync } from '@/lib/platform/archiveLimits';
+import { ArchiveLimitError, assertArchiveCompressedSize, assertArchiveReadable, assertPlannedArchiveReadable, DEFAULT_ARCHIVE_LIMITS, limitedUnzipSync, plannedEntries, zippableBytes } from '@/lib/platform/archiveLimits';
 import { MAX_PROJECT_DIMENSION, validateProjectDimension } from '@/lib/dimensions';
 import { normalizeGuides } from '@/lib/shell/guides';
 import { normalizeAnnotationPoint } from '@/lib/shell/annotations';
@@ -53,6 +53,8 @@ import { normalizeLayoutFrames, type LayoutFrame } from '@/model/LayoutFrame';
 import { parseDeepLayerFields, validateDeepLayerAsset, zipWithDeepRasterAssets, type DeepProjectRasterFormat, type DeepProjectRasterPixels, type DeepRasterCandidate } from './deepRasterArchive';
 export { DEEP_RASTER_ASSET_VERSION, decodeDeepRasterAsset, encodeDeepRasterAsset, readProjectDeepRasterAsset, type DeepProjectRasterFormat, type DeepProjectRasterPixels } from './deepRasterArchive';
 
+import { DocumentFileRefusal } from './documentFileRefusal';
+import { documentFileRefusalCopy } from './documentFileRefusalCopy';
 import { reissueRepeatedEntryIds } from './projectEntryIds';
 const PROJECT_FORMAT = 'gimpshop-web';
 
@@ -121,6 +123,7 @@ const SUPPORTED_PROJECT_VERSIONS = new Set<number>([
   BLEND_IF_PROJECT_VERSION, ADJUSTMENT_SELECTION_PROJECT_VERSION, EMBEDDED_SOURCE_PROJECT_VERSION, DEEP_RASTER_PROJECT_VERSION,
 ]);
 const MANIFEST_PATH = 'manifest.json';
+const ARCHIVE_LABEL = '.gimpshop ZIP archive';
 const MAX_PROJECT_MANIFEST_BYTES = 16 * 1024 * 1024;
 /** Save-time refusal for a document whose non-pixel description cannot fit a readable project file. */
 export const PROJECT_MANIFEST_TOO_LARGE_MESSAGE = 'This document has too much text, path and note data to save as a project it could open again. Shorten or remove some notes, text or paths, then save again.';
@@ -297,6 +300,9 @@ export async function createGimpshopArchive({
       if (!pixels) throw new Error(`Unable to read pixels for layer "${layer.name}".`);
       pixelAssets.push({ asset: rasterAsset, pixels });
       const deepPixels = readLayerDeepPixels ? readLayerDeepPixels(layer) : null;
+      if (deepPixels && (deepPixels.width !== layer.sourceSize.w || deepPixels.height !== layer.sourceSize.h)) {
+        throw new Error(`Deep pixels for layer "${layer.name}" do not match its size.`);
+      }
       if (deepPixels) deepCandidates.push({ manifestIndex: layerManifests.length, asset: `layers/${layer.id}.deep.bin`, pixels: deepPixels });
     }
     if (maskAsset) {
@@ -471,20 +477,58 @@ export async function createGimpshopArchive({
       manifestBytes = strToU8(JSON.stringify(manifest));
     }
     if (manifestBytes.byteLength > MAX_PROJECT_MANIFEST_BYTES) {
-      throw new Error(PROJECT_MANIFEST_TOO_LARGE_MESSAGE);
+      throw new DocumentFileRefusal('content', PROJECT_MANIFEST_TOO_LARGE_MESSAGE);
     }
     return manifestBytes;
   };
 
   const zip = (entries: Zippable): Uint8Array => zipSync(entries, { level: 6 });
-  // Deep assets must fit the reader's archive limits, or the save would write a file that cannot reopen.
-  if (deepCandidates.length > 0) {
-    return zipWithDeepRasterAssets({ candidates: deepCandidates, layerManifests, files, manifestPath: MANIFEST_PATH, encodeManifest, zip, limits: DEFAULT_ARCHIVE_LIMITS, onSkipped: onDeepRasterSkipped });
+  // The reader's own limits and manifest admission decide what may be saved: a file it would refuse is refused here,
+  // while the document is still open and nothing has been written.
+  const manifestBytes = encodeManifest();
+  assertManifestReopens(manifestBytes, files);
+  const entryLimits = { maxEntryExpandedBytes: projectEntryLimit(embeddedColorProfileAsset, new Map(encodedSources.manifests.map((source) => [source.asset, source.size]))) };
+  try {
+    assertPlannedArchiveReadable(plannedEntries({ ...files, [MANIFEST_PATH]: manifestBytes }), ARCHIVE_LABEL, DEFAULT_ARCHIVE_LIMITS, entryLimits);
+    // Deep assets are extra: `zipWithDeepRasterAssets` drops the ones that would take the file over the same limits.
+    const archive = deepCandidates.length > 0
+      ? zipWithDeepRasterAssets({ candidates: deepCandidates, layerManifests, files, manifestPath: MANIFEST_PATH, encodeManifest, zip, limits: DEFAULT_ARCHIVE_LIMITS, onSkipped: onDeepRasterSkipped })
+      : zip({ ...files, [MANIFEST_PATH]: manifestBytes });
+    assertArchiveReadable(archive, ARCHIVE_LABEL, DEFAULT_ARCHIVE_LIMITS, entryLimits);
+    return archive;
+  } catch (error) {
+    if (error instanceof ArchiveLimitError) throw new DocumentFileRefusal('size', documentFileRefusalCopy.projectTooLarge(error));
+    throw error;
   }
-
-  files[MANIFEST_PATH] = encodeManifest();
-  return zip(files);
 }
+
+/** What each archive entry may unpack to. The writer and the reader both use this, so neither can drift from the other. */
+function projectEntryLimit(profileAsset: string | null, sourceSizes: ReadonlyMap<string, number>): (entryName: string) => number | undefined {
+  return (entryName) => entryName === MANIFEST_PATH
+    ? MAX_PROJECT_MANIFEST_BYTES
+    : entryName === profileAsset
+      ? MAX_EMBEDDED_ICC_PROFILE_BYTES
+      // A stored selection is bounds-cropped 8-bit by construction, so its
+      // entry gets the codec's own ceiling rather than the generic 512 MB
+      // archive-entry limit.
+      : entryName.startsWith(SAVED_SELECTION_ASSET_PREFIX)
+        ? MAX_SAVED_SELECTION_BYTES
+        : entryName.startsWith(EMBEDDED_SOURCE_PREFIX)
+          ? sourceSizes.get(entryName) ?? EMBEDDED_SOURCE_MAX_BYTES
+          : entryName.startsWith(LUT_ASSET_PREFIX)
+            ? MAX_LUT_ARCHIVE_ENTRY_BYTES
+            : undefined;
+}
+
+/** Runs the reader's manifest admission on the manifest about to be written. */
+function assertManifestReopens(manifestBytes: Uint8Array, files: Zippable): void {
+  try {
+    validateManifestAssets(parseManifest(JSON.parse(strFromU8(manifestBytes))), zippableBytes(files));
+  } catch (error) {
+    throw Object.assign(new DocumentFileRefusal('content', documentFileRefusalCopy.projectUnreadable), { cause: error });
+  }
+}
+
 
 /**
  * Project pixels are written with the exact PNG writer, not the canvas encoder.
@@ -502,12 +546,11 @@ async function encodeProjectPixels(pixels: ReadbackPixels): Promise<Uint8Array> 
 
 export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopProject> {
   if (Number.isFinite(file.size) && file.size > 0) {
-    assertArchiveCompressedSize(file.size, '.gimpshop ZIP archive');
+    assertArchiveCompressedSize(file.size, ARCHIVE_LABEL);
   }
 
   const archive = new Uint8Array(await file.arrayBuffer());
-  const archiveLabel = '.gimpshop ZIP archive';
-  const manifestFiles = limitedUnzipSync(archive, archiveLabel, {}, {
+  const manifestFiles = limitedUnzipSync(archive, ARCHIVE_LABEL, {}, {
     include: (entryName) => entryName === MANIFEST_PATH,
     maxEntryExpandedBytes: (entryName) => entryName === MANIFEST_PATH ? MAX_PROJECT_MANIFEST_BYTES : undefined,
   });
@@ -532,7 +575,7 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
   const profileAsset = manifest.document.embeddedColorProfileAsset;
   const sourceSizes = new Map((manifest.document.originalEmbeddedSources ?? []).map(source => [source.asset, source.size]));
   const seenSourceEntries = new Set<string>();
-  const files = limitedUnzipSync(archive, archiveLabel, {}, {
+  const files = limitedUnzipSync(archive, ARCHIVE_LABEL, {}, {
     include: (entryName) => {
       if (entryName.startsWith(EMBEDDED_SOURCE_PREFIX)) {
         if (!sourceSizes.has(entryName) || seenSourceEntries.has(entryName)) throw new Error('This .gimpshop file contains an unexpected embedded source entry.');
@@ -540,20 +583,7 @@ export async function parseGimpshopProject(file: File): Promise<ParsedGimpshopPr
       }
       return true;
     },
-    maxEntryExpandedBytes: (entryName) => entryName === MANIFEST_PATH
-      ? MAX_PROJECT_MANIFEST_BYTES
-      : entryName === profileAsset
-        ? MAX_EMBEDDED_ICC_PROFILE_BYTES
-        // A stored selection is bounds-cropped 8-bit by construction, so its
-        // entry gets the codec's own ceiling rather than the generic 512 MB
-        // archive-entry limit.
-        : entryName.startsWith(SAVED_SELECTION_ASSET_PREFIX)
-          ? MAX_SAVED_SELECTION_BYTES
-          : entryName.startsWith(EMBEDDED_SOURCE_PREFIX)
-            ? sourceSizes.get(entryName) ?? EMBEDDED_SOURCE_MAX_BYTES
-          : entryName.startsWith(LUT_ASSET_PREFIX)
-            ? MAX_LUT_ARCHIVE_ENTRY_BYTES
-          : undefined,
+    maxEntryExpandedBytes: projectEntryLimit(profileAsset, sourceSizes),
   });
   validateManifestAssets(manifest, files);
   const embeddedColorProfile = profileAsset ? files[profileAsset] ?? null : null;
