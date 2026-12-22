@@ -144,11 +144,21 @@
    against the photo's own bright edge, so the travelling head has to carry "Ask is working" on its own. */
 .energy-edge[data-energy-on='photo']:not([data-energy-size]) {
   --energy-width: 3px;
-  --energy-bloom: 12px;
+  --energy-bloom: 16px;
 }
 
 .energy-edge[data-energy-on='photo'] .energy-edge-ring[data-energy-ring='bloom'] {
-  opacity: 0.5;
+  opacity: 0.6;
+}
+
+/* The bloom of a frame fades to nothing at its outer side; a flat band beside the photo reads as a grey slab. The two
+   gradients meet at the corners, so those round off. The first layer still cuts away everything inside the band. */
+.energy-edge[data-energy-on='photo'][data-energy-shape='frame'] .energy-edge-ring[data-energy-ring='bloom'] {
+  --energy-fade: transparent, rgb(0 0 0 / 0.3) calc(var(--energy-ring-width) * 0.5), #000 var(--energy-ring-width), #000 calc(100% - var(--energy-ring-width)), rgb(0 0 0 / 0.3) calc(100% - var(--energy-ring-width) * 0.5), transparent;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(to right, var(--energy-fade)) intersect,
+    linear-gradient(var(--energy-fade));
 }
 
 /* Marked area: the core rides on the hairline. Its bloom is a dark casing instead of colour: it travels with
@@ -252,7 +262,7 @@
     transparent calc(var(--energy-comet) * 0.6),
     rgb(255 255 255 / 0.55) calc(var(--energy-comet) * 0.94),
     #fff var(--energy-comet),
-    transparent calc(var(--energy-comet) + 0.004turn)
+    transparent calc(var(--energy-comet) + 0.018turn)
   );
 }
 
