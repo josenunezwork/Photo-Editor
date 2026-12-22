@@ -11,7 +11,7 @@ export const PROJECT_HUB_SEARCH_COPY = Object.freeze({
   kindDocument: KIND_WORDS.document,
   kindRecent: KIND_WORDS.recent,
   clearLabel: 'Clear search',
-  /** The field is 200 px wide and drops its clear-button padding while empty (placeholder-shown:pr-2), so this fits; the accessible name carries what it searches. */
+  /** The field is 280 px wide and drops its clear-button padding while empty (placeholder-shown:pr-2), so this fits; the accessible name carries what it searches. */
   placeholder: 'Search projects and photos',
   projectsGroup: KIND_WORDS.project,
   documentsGroup: KIND_WORDS.document,
