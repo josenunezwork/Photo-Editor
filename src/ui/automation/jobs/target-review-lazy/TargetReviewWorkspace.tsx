@@ -26,6 +26,8 @@ import {
 
 interface TargetReviewWorkspaceProps {
   readonly initialFilter?: TargetReviewCriteria['filter'];
+  /** The layout the person already chose before opening Find and Filter. */
+  readonly initialViewMode?: 'grid' | 'table';
   readonly snapshot: AutomationJobTargetResultsSnapshot;
   readonly previews?: ReadonlyMap<number, BatchResultPreviewRecord>;
   readonly fallbackBeforeUrls?: ReadonlyMap<number, string>;
@@ -39,12 +41,12 @@ interface TargetReviewWorkspaceProps {
 const CONTROL_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 items-center justify-center gap-2 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 
 /** Investigation retains one snapshot witness and scalar criteria, never a second target collection. */
-export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, previews, fallbackBeforeUrls, targetSources, loading, onCloseReview, onDownloadMatching, onSelectMatchingInProject }: TargetReviewWorkspaceProps) {
+export function TargetReviewWorkspace({ initialFilter = 'all', initialViewMode = 'grid', snapshot, previews, fallbackBeforeUrls, targetSources, loading, onCloseReview, onDownloadMatching, onSelectMatchingInProject }: TargetReviewWorkspaceProps) {
   const copy = TARGET_REVIEW_COPY;
   const basicCopy = TARGET_RESULTS_REVIEW_COPY;
   const id = useId();
   const [criteria, setCriteria] = useState<TargetReviewCriteria>({ query: '', filter: initialFilter });
-  const [viewMode, setViewMode] = useState<'grid' | 'table'>('grid');
+  const [viewMode, setViewMode] = useState(initialViewMode);
   const [position, setPosition] = useState({ witness: new WeakRef(snapshot), page: 0, anchor: snapshot.rows[0]?.ordinal,
     announcement: null as string | null });
   const [ordinalInput, setOrdinalInput] = useState('');
@@ -96,7 +98,7 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
       <p className="sr-only" id={`${id}-outcomes`}>{copy.literalOutcomes}</p>
       <label className="flex min-w-0 flex-col gap-1">
         <span>{copy.ordinal}</span>
-        <input aria-describedby={`${id}-ordinal-help`} className={FIELD_CLASS.dialog + FIELD_FIGURE_CLASS + ' w-28 max-w-full'}
+        <input aria-describedby={`${id}-ordinal-help`} className={FIELD_CLASS.dialog + FIELD_FIGURE_CLASS + ' w-36 max-w-full'}
           inputMode="numeric" maxLength={5} onChange={(event) => { setOrdinalInput(event.currentTarget.value); setNavigationFeedback(null); }}
           onKeyDown={(event) => {
             if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) {
@@ -151,9 +153,9 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
           targetSources={targetSources}
         />
       ) : <TargetResultsTable rows={page.rows} />}
-    <nav aria-label={basicCopy.title} className="flex flex-wrap items-center justify-between gap-2">
+    {page.pageCount > 1 ? <nav aria-label={basicCopy.title} className="flex flex-wrap items-center justify-between gap-2">
       <button className={CONTROL_CLASS} disabled={page.page === 0} onClick={() => goToPage(page.page - 1)} type="button">{basicCopy.previous}</button>
       <button className={CONTROL_CLASS} disabled={page.page >= page.pageCount - 1} onClick={() => goToPage(page.page + 1)} type="button">{basicCopy.next}</button>
-    </nav>
+    </nav> : null}
   </section>;
 }

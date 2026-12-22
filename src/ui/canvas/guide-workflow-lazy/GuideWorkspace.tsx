@@ -103,7 +103,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
             <DialogIconTile icon={Ruler} tone="tool" />
             <div className="flex min-w-0 flex-1 flex-col">
               <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
-              {inventory.valid ? <p className={DIALOG_SUBTITLE_CLASS}>{guideCountText(inventory.total)}</p> : null}
+              {inventory.valid && inventory.total > 0 ? <p className={DIALOG_SUBTITLE_CLASS}>{guideCountText(inventory.total)}</p> : null}
             </div>
           </div>
           <DialogPrimitive.Close asChild>
@@ -111,9 +111,15 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
           </DialogPrimitive.Close>
         </div>
         <div className={DIALOG_BODY_CLASS + ' space-y-3'}>
-          <DialogPrimitive.Description id={descriptionId} className="text-[12px] leading-5 text-secondary">{COPY.description}</DialogPrimitive.Description>
-          {inventory.total > 0 || draft.filter !== 'all' ? <ToggleGroup coarse="floor" items={FILTERS} label={COPY.filter} value={draft.filter}
-            onValueChange={(value) => workflow.setFilter(value as GuideFilter)} /> : null}
+          <DialogPrimitive.Description id={descriptionId} className={inventory.valid && inventory.total === 0 ? 'sr-only' : 'text-[12px] leading-5 text-secondary'}>{COPY.description}</DialogPrimitive.Description>
+          {inventory.total > 0 || draft.filter !== 'all' ? <div className="flex flex-wrap items-center gap-2">
+            <ToggleGroup coarse="floor" items={FILTERS} label={COPY.filter} value={draft.filter}
+              onValueChange={(value) => workflow.setFilter(value as GuideFilter)} />
+            {inventory.total > 0 ? <div className="ml-auto flex gap-2">
+              <button className={BUTTON} disabled={!editable || draft.deleteReview} onClick={() => addGuide('horizontal')} type="button">{COPY.addHorizontal}</button>
+              <button className={BUTTON} disabled={!editable || draft.deleteReview} onClick={() => addGuide('vertical')} type="button">{COPY.addVertical}</button>
+            </div> : null}
+          </div> : null}
           {!inventory.valid ? <p className="rounded border border-warn-border bg-warn-surface p-2 text-[12px] text-primary" role="status">{inventory.reason === 'unavailable' ? COPY.unavailable : COPY.invalid}</p> : null}
           <div className={'max-h-[240px] space-y-0.5 overflow-y-auto rounded-floating p-1' + (inventory.total > 0 ? ' bg-control-fill' : '')} role="group" aria-label={COPY.title} ref={listRef}>
             {inventory.rows.map((row) => <button key={row.id} data-guide-id={row.id} className={ROW + (selected?.id === row.id ? ' bg-accent-surface-strong font-medium' : '')}

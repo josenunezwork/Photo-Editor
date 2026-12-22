@@ -14,7 +14,6 @@ import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { useEditorStore } from '@/state/editorStore';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
-import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { AskResultBar, type AskResultBarStatus } from '@/ui/automation/agentRun/creative/partner/AskResultBar';
 import { AskVersionsStrip, type AskVersion } from '@/ui/automation/agentRun/creative/partner/AskVersionsStrip';
 import { ASK_VERSION_ORIGINAL_ID } from '@/ui/automation/agentRun/creative/partner/askVersionsSelection';
@@ -48,8 +47,8 @@ import { MOTION_EASE, MOTION_MS, playLoop, usePresence } from '@/ui/primitives/m
 const draftPresenters = new Set<object>();
 const REVEAL_WIPE_FALLBACK_MS = 480;
 const KEEP_PROGRESS_DELAY_MS = 300;
-// Read at render, not at module load: Ask's copy module sits in another chunk that may not have initialised yet.
-const compactResultClass = (base: string) => base.replace('min-h-11', 'min-h-8').replace('px-3 py-2', 'px-2 py-1') + ' h-8 whitespace-nowrap';
+// The result bar's own quiet button (AskResultBar's Before and Discard): filled only while the loupe is open.
+const LOUPE_TOGGLE_CLASS = 'btn btn-ghost focus-ring ask-focus-ring mo-press inline-flex h-8 min-w-8 items-center justify-center whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary [@media(pointer:coarse)]:min-w-11';
 
 // Progress and the result overlap while checking; either one keeps ordinary canvas suggestions out of the way.
 function useDraftPresence(presented: boolean): void {
@@ -936,7 +935,7 @@ function GeneralImageCanvasLoupe({
       ref={toggleRef}
       type="button"
       data-general-image-loupe-toggle="true"
-      className={compactResultClass(ASK_CONTROL_CLASS)}
+      className={LOUPE_TOGGLE_CLASS}
       aria-label={COPY.loupeOpen}
       aria-pressed={open}
       aria-controls={id}

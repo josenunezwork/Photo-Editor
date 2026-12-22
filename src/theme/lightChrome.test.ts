@@ -24,6 +24,8 @@ describe('light chrome treatments', () => {
     });
     expect(selectors).toHaveLength(1);
     expect(selectors[0]).toContain(":root:not([data-theme='light']) ");
+    // The kept or discarded answer sits in the same bar; the tools are back while it shows.
+    expect(selectors[0]).toContain("[data-ask-draft-bar]:not([data-ask-result-bar='settled'])");
   });
 
   it('defines the light side of every edge, casing and shadow a component leans on', () => {

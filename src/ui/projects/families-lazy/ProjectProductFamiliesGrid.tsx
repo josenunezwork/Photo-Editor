@@ -13,6 +13,7 @@ import {
   type MouseEvent,
   type ReactElement,
   type Ref,
+  type RefObject,
 } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { AlertTriangle, MoreHorizontal } from 'lucide-react';
@@ -29,7 +30,7 @@ import { ProjectGridTileFooter } from '@/ui/projects/ProjectGridTile';
 import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
 import { MenuReasonTip } from '@/ui/primitives/menuParts';
 import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS } from '@/ui/primitives/menuStyles';
-import { ProjectPhotoContextMenu } from '@/ui/projects/ProjectPhotoContextMenu';
+import { ProjectPhotoHostMenu, type ProjectPhotoMenuHost } from '@/ui/projects/ProjectPhotoContextMenu';
 import { PROJECT_PLACEHOLDER_REFUSAL } from '@/ui/projects/refusedProjectControlCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
@@ -99,6 +100,8 @@ export interface ProjectProductFamiliesGridProps {
   readonly onQuickLookPhoto: (photo: LibraryDocumentRef) => void;
   readonly onInfoPhoto?: (photo: LibraryDocumentRef) => void;
   readonly onRenamePhoto: (photo: LibraryDocumentRef) => void;
+  /** The page's own answers for a photo's right-click menu, so it is the same menu in both views. */
+  readonly photoMenu?: RefObject<ProjectPhotoMenuHost>;
   readonly onRatePhoto?: (photo: LibraryDocumentRef, rating: number | null) => void;
   /** See `useProjectGridInteraction`: true while the page is busy only with presses being saved. */
   readonly savingMarks?: () => boolean;
@@ -209,6 +212,7 @@ export function ProjectProductFamiliesGrid({
   onQuickLookPhoto,
   onInfoPhoto,
   onRenamePhoto,
+  photoMenu,
   onRatePhoto,
   onFlagPhoto,
   savingMarks,
@@ -241,7 +245,12 @@ export function ProjectProductFamiliesGrid({
   const [scanProgress, setScanProgress] = useState<{ done: number; total: number } | null>(null);
   const [dropPinPhotoId, setDropPinPhotoId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
-  const [statusNotice, setStatusNotice] = useState<{ error: boolean; message: string } | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{
+    error: boolean;
+    message: string;
+    /** The change this line says was undone. Once Redo puts it back the line is false and goes; the page says the rest. */
+    undid?: ProjectChange;
+  } | null>(null);
   const [lastChange, setLastChange] = useState<ProjectChange | null>(null);
   const [saving, setSaving] = useState(false);
   const [focusedPhotoId, setFocusedPhotoId] = useState<string | null>(null);
@@ -295,6 +304,7 @@ export function ProjectProductFamiliesGrid({
     dragListenersRef.current?.();
     dragListenersRef.current = null;
   }, [projectId]);
+  const noPhotoMenu = useRef<ProjectPhotoMenuHost>(null);
   const contextOwner = useRef<{ node: HTMLElement; x: number; y: number } | null>(null);
   const focusedNode = useRef<HTMLElement | null>(null);
   /** Photo ids by group as of the last commit, so a photo that leaves still has its neighbours. */
@@ -308,6 +318,7 @@ export function ProjectProductFamiliesGrid({
   const sectionRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
   const newestChange = useProjectChanges(projectId)[0];
+  const shownNotice = statusNotice?.undid && statusNotice.undid === newestChange ? null : statusNotice;
   const undoable = lastChange !== null && newestChange === lastChange ? lastChange : null;
 
   useEffect(() => {
@@ -701,7 +712,7 @@ export function ProjectProductFamiliesGrid({
       if (hadFocusInside && change.changes[0]) {
         pendingFocusPhotoIdRef.current = change.changes[0].id;
       }
-      setStatusNotice({ error: false, message });
+      setStatusNotice({ error: false, message, undid: change });
     } catch {
       setStatusNotice({ error: true, message: COPY.failedCorrection });
     } finally {
@@ -904,11 +915,8 @@ export function ProjectProductFamiliesGrid({
     const accessoryTabIndex = tabStop ? undefined : -1;
 
     return (
-      <ProjectPhotoContextMenu
-        disabled={working}
-        onRename={() => tileHost.current.onRenamePhoto(photo)}
-        onInfo={onInfoPhoto ? () => tileHost.current.onInfoPhoto?.(photo) : undefined}
-      >
+      <ProjectPhotoHostMenu host={photoMenu ?? noPhotoMenu} photo={photo} working={working}
+        opener={() => contextOwner.current?.node.querySelector<HTMLButtonElement>('[data-project-photo-target]') ?? null}>
       <div
         className={
           'group absolute flex shrink-0 flex-col rounded bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
@@ -1181,7 +1189,7 @@ export function ProjectProductFamiliesGrid({
           </DropdownMenu.Root>
         </ProjectGridTileFooter>
       </div>
-      </ProjectPhotoContextMenu>
+      </ProjectPhotoHostMenu>
     );
   };
   const drawTile = useRef(renderVariantTile);
@@ -1291,14 +1299,14 @@ export function ProjectProductFamiliesGrid({
         ) : null}
       </div>
 
-      {statusNotice ? (
+      {shownNotice ? (
         <div
           className="sticky z-10 flex flex-wrap items-center gap-2 rounded bg-panel px-2.5 py-1.5 text-[12px] text-secondary"
           data-product-family-notice="true"
           style={{ top: noticeTop }}
         >
-          <p role={statusNotice.error ? 'alert' : 'status'}>{statusNotice.message}</p>
-          {!statusNotice.error && undoable ? (
+          <p role={shownNotice.error ? 'alert' : 'status'}>{shownNotice.message}</p>
+          {!shownNotice.error && undoable ? (
             <Tooltip content={busyRefusal} side="top">
               <ProjectUndoButton
                 aria-label={refusedProjectControlName(COPY.undo, busyRefusal)}
