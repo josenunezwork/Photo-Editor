@@ -179,3 +179,11 @@ it('says why a cancelled download is still running', () => {
   expect(screen.getByRole('status').textContent).toBe('The download continues because other work needs it.');
   expect(screen.queryByRole('button')).toBeNull();
 });
+
+it('leaves the filled button to the band it sits under', () => {
+  render(<ObjectModelAsk ask={model({})} />);
+  expect(screen.getByRole('button', { name: 'Download' }).className).toContain('bg-action');
+  cleanup();
+  render(<ObjectModelAsk ask={model({})} besidePrimary waiting={4} />);
+  expect(screen.getByRole('button', { name: 'Download' }).className).not.toContain('bg-action');
+});

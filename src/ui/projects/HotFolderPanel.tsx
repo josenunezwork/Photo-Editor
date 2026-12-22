@@ -21,6 +21,7 @@ import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
+import { countText } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { IconButton, Select, Tooltip } from '@/ui/primitives';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -502,13 +503,14 @@ function HotFolderPanelBody({ folders, project, opener }: {
           aria-describedby={subtitleId}
           aria-labelledby={titleId}
           onCloseAutoFocus={event => menuOpener.onCloseAutoFocus(event, headerShown)}
-          className="z-40 flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none origin-[var(--radix-popover-content-transform-origin)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="z-40 flex max-h-[min(680px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none origin-[var(--radix-popover-content-transform-origin)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             focusInitialTarget();
           }}
           ref={popoverContentRef}
           sideOffset={6}
+          collisionPadding={8}
           tabIndex={-1}
         >
           <div className={DIALOG_HEADER_RICH_CLASS}>
@@ -596,16 +598,16 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   ) : <DialogStatRow
                     label={UI.activityHeading}
                     stats={[
-                      { label: UI.statQueued, value: String(status.queued) },
-                      { label: UI.statSaved, value: String(status.done) },
+                      { label: UI.statQueued, value: countText(status.queued) },
+                      { label: UI.statSaved, value: countText(status.done) },
                     ]}
                   />}
                   {/* Their own row: four across would cut the labels off. */}
                   {status.failed + status.notStarted > 0 ? <DialogStatRow
                     label={UI.problemsLabel}
                     stats={[
-                      ...(status.failed > 0 ? [{ label: UI.statFailed, value: String(status.failed) }] : []),
-                      ...(status.notStarted > 0 ? [{ label: UI.statNotStarted, value: String(status.notStarted) }] : []),
+                      ...(status.failed > 0 ? [{ label: UI.statFailed, value: countText(status.failed) }] : []),
+                      ...(status.notStarted > 0 ? [{ label: UI.statNotStarted, value: countText(status.notStarted) }] : []),
                     ]}
                   /> : null}
                   {/* A failure is spoken at once; saved and waiting counts at most every five seconds. */}
