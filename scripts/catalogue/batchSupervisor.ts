@@ -1,5 +1,7 @@
-import { spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
 import { resolve } from 'node:path';
+import { promisify } from 'node:util';
 
 export const PHOTO_TIMEOUT_MS = 60_000;
 /** How long a worker whose IPC channel closed mid-photo may take to exit on its own before it is killed. */
@@ -119,6 +121,24 @@ function drained(child: ChildProcess): Promise<void> {
   });
 }
 
+const WORKER_MARK_ENV = 'GIMPSHOP_WORKER_MARK';
+
+/**
+ * Ends the browsers a dead worker left behind. Playwright gives Chromium its own process group, so neither killing the
+ * worker's group nor a worker crash ends it. Every process a worker starts inherits its random mark in the environment,
+ * so the mark selects only that worker's processes. `ps` output is matched here and never logged.
+ */
+async function endWorkerBrowsers(mark: string): Promise<void> {
+  if (process.platform === 'win32') return;
+  // The user's own processes with their environment: BSD `E` on macOS, `e` elsewhere.
+  const { stdout } = await promisify(execFile)('ps', [process.platform === 'darwin' ? 'xwwE' : 'xwwe', '-o', 'pid=,command='],
+    { maxBuffer: 256 * 1024 ** 2 });
+  for (const line of stdout.split('\n')) {
+    if (!line.includes(WORKER_MARK_ENV + '=' + mark)) continue;
+    try { process.kill(Number.parseInt(line, 10), 'SIGKILL'); } catch { /* already gone */ }
+  }
+}
+
 export class PersistentPhotoWorker<Work, Result> {
   private child: ChildProcess | undefined;
   /** Workers whose death settled the pending photo; one per worker however many of error/exit/close/disconnect fire. */
@@ -126,6 +146,8 @@ export class PersistentPhotoWorker<Work, Result> {
   get deathCount(): number { return this.deaths; }
   private current: { resolve: (value: Result) => void; reject: (error: Error) => void } | undefined;
   private stderr = '';
+  /** Settles when browsers of workers that died are gone, so a fresh worker does not share the memory with them. */
+  private browsersEnded: Promise<unknown> = Promise.resolve();
   private busy = false;
   private closing = false;
   private retried = 0;
@@ -141,8 +163,14 @@ export class PersistentPhotoWorker<Work, Result> {
   ) {}
 
   private start(): ChildProcess {
+    const mark = randomUUID();
     const child = spawn(process.execPath, [resolve('node_modules/vite-node/vite-node.mjs'), this.workerScript], {
       serialization: 'advanced', detached: process.platform !== 'win32', stdio: ['ignore', 'ignore', 'pipe', 'ipc'],
+      env: { ...process.env, [WORKER_MARK_ENV]: mark },
+    });
+    // A worker that ends by itself (exit 0) has closed its browser. Registered first, so kill() finds this already set.
+    child.once('exit', code => {
+      if (code !== 0) this.browsersEnded = Promise.allSettled([this.browsersEnded, endWorkerBrowsers(mark)]);
     });
     this.child = child;
     this.stderr = '';
@@ -230,6 +258,7 @@ export class PersistentPhotoWorker<Work, Result> {
 
   private async attempt(work: Work): Promise<{ result: Result } | { unsent: Error; child: ChildProcess }> {
     if (this.child && !this.child.connected) await this.stop(this.child);
+    if (!this.child) await this.browsersEnded;
     const child = this.child ?? this.start();
     let unsent = null as Error | null;
     let timedOut = false as boolean;
@@ -269,11 +298,13 @@ export class PersistentPhotoWorker<Work, Result> {
   async close(): Promise<void> {
     this.closing = true;
     const child = this.child;
-    if (!child) return;
-    await photoDeadline('Image worker shutdown', () => {
-      const done = exited(child);
-      if (child.connected) child.disconnect();
-      return done;
-    }, () => this.stop(child), 5000).catch(() => undefined);
+    if (child) {
+      await photoDeadline('Image worker shutdown', () => {
+        const done = exited(child);
+        if (child.connected) child.disconnect();
+        return done;
+      }, () => this.stop(child), 5000).catch(() => undefined);
+    }
+    await this.browsersEnded;
   }
 }

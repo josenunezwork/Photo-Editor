@@ -1012,6 +1012,10 @@ export async function runCatalogue(
   }
   if (existing && !options.resume && !options.fresh && !options.only.length) {
     const marker = await checkMarker();
+    if (marker && marker.settingsSha256 === undefined) {
+      throw new CatalogueUsageError('--out was made before runs recorded their settings; add --resume once to keep its finished photos, '
+        + 'or --fresh to prepare every photo again');
+    }
     if (marker && marker.settingsSha256 !== settingsSha256) {
       throw new CatalogueUsageError('--out holds a run with different settings or listings; use --resume to continue it with these, '
         + '--fresh to prepare every photo again, --only for some listings, or a new directory');
@@ -1428,7 +1432,8 @@ export async function runCatalogue(
           // An editor session retries its own worker. The CPU cutout process fails the whole row, so the row runs again, in a new attempt folder.
           const reason = lostCutoutProcess(attempt);
           if (!reason) {
-            if (!editorSession) losses.answered();
+            // An editor session may exist only to plan tone here, so it says nothing about the cutout process.
+            if (spec.stages.separation === 'marketplace-cpu') losses.answered();
             break;
           }
           if (retry >= losses.retries) {

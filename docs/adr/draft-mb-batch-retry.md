@@ -18,9 +18,14 @@ command again. Running it again was refused unless `--resume` was added.
    record a hash of the settings; a different hash is refused without `--resume` or `--fresh`. Whether a photo is
    finished is still decided by its content hash, its render fingerprint and its output hashes, which are stricter than
    path, size and modified time.
+   A `--program` set plan made while a photo was lost is used for that run only; the next run plans again.
 4. `--fresh` prepares every photo again. It deletes nothing.
 5. A failed photo makes the command exit 1, also under `--on-error report-and-continue`, which used to exit 0. Photos
    held for review still exit 0 there.
+
+6. When a worker dies or is killed, its Chromium is ended too: Playwright starts it in its own process group, so it used
+   to outlive the worker, and every retry would have left one more. Each worker's processes inherit a random mark in
+   their environment, and only processes with that mark are signalled.
 
 ## What does not change
 

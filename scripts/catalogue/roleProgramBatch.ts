@@ -22,7 +22,7 @@ import {
   batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, withBatchJournal,
   type BatchRow,
 } from './batchJournal';
-import { PersistentPhotoWorker, WorkerLosses, WorkerLostError } from './batchSupervisor';
+import { firstLine, PersistentPhotoWorker, WorkerLosses, WorkerLostError } from './batchSupervisor';
 import { emptyTally, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import { writeBatchTriage } from './batchTriage';
 import { hash } from './identity';
@@ -252,6 +252,10 @@ export async function runRoleProgramBatch(input: {
     const savedSettings = await batchRead(join(out, ROLE_SETTINGS_FILE)).catch(error => { if (!missing(error)) throw error; });
     if (savedSettings?.toString() !== settings) {
       if (!input.resume && !input.fresh && !journal.rows().next().done) {
+        if (!savedSettings) {
+          throw new CatalogueUsageError('--out was made before runs recorded their program; add --resume once to keep its finished photos, '
+            + 'or --fresh to render every photo again');
+        }
         throw new CatalogueUsageError('--out holds a run of a different program; use --resume to continue it with this one, '
           + '--fresh to render every photo again, or a new directory');
       }
@@ -356,7 +360,11 @@ export async function runRoleProgramBatch(input: {
         const encoded = serialize(preparedContext);
         const path = '.role-set.bin';
         await batchWrite(out, path, encoded);
-        return { result: { context: path }, outputs: [{ path, sha256: hash(encoded) }], status: 'completed', reason: null };
+        const outputs = [{ path, sha256: hash(encoded) }], result = { context: path };
+        // A set planned without some photos (their marks and tone are missing) serves this run only. The next run plans
+        // again; if the plan then differs, every photo is rendered with the new one.
+        if (setAside.size) return { result, outputs, status: 'failed', reason: 'Planned without: ' + [...setAside.keys()].join(', ') };
+        return { result, outputs, status: 'completed', reason: null };
       }, !input.fresh);
       if (!contextReceipt.result || !('context' in contextReceipt.result)) throw new Error(contextReceipt.reason ?? 'Cannot prepare catalogue set');
       const contextBytes = await batchRead(join(out, contextReceipt.result.context));
@@ -432,7 +440,7 @@ export async function runRoleProgramBatch(input: {
           if (receipt.result && 'evidence' in receipt.result) photos.push(receipt.result.evidence);
           else failedInputs.push({ photo: source.name, reason: receipt.reason ?? 'No candidate' });
           if (outcome.kind === 'reused') tally.alreadyDone++;
-          else if (receipt.status === 'failed') tallyFailed(tally, source.name, receipt.reason);
+          else if (receipt.status === 'failed') tallyFailed(tally, source.name, firstLine(receipt.reason ?? ''));
           else tallyFinished(tally, source.name, receipt.retries ?? 0, receipt.status === 'abstained');
         },
       );

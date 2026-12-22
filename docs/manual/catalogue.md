@@ -161,7 +161,8 @@ and white balance across the set when `stages.tone: "match"` is selected, and re
 written JPEG/PNG to verify border purity, matte-to-source coverage sanity (catching label-only
 shrinkage), edge-band halo freedom, framing, dimensions and 8-bit sRGB container headers. Images
 that pass post-encoding qualification are marked `approvedForRelease: true` (`PASS` in
-`summary.json`). Exit 0 means a report was completed, even with held or errored rows.
+`summary.json`). Exit 0 means the report was completed, even with held rows; exit 1 means it was
+completed and at least one photo failed.
 Continue with the held-source handoff after Prepare completes successfully.
 
 ## Run Method on the originals Prepare held
@@ -522,9 +523,10 @@ unchecked. Inspect output photos and the retained proof pages before using them 
 ## Failure, resume and selective correction
 
 **Exit convention:** with `--on-error report-and-continue`, exit **0** means no photo failed (some may
-be held for your review) and exit **1** means the run finished and at least one photo failed. Read the
-manifest and exceptions rather than treating exit 0 as an approved catalog. Corrupt,
-unsupported or missing images, stage failures and QC findings become rows while later images
+be held for your review) and exit **1** means the run finished and at least one photo failed. It counts
+every photo in the manifest, so a photo that failed in an earlier run and was left out by `--only` or
+`--shard` still gives exit 1. Read the manifest and exceptions rather than treating exit 0 as an
+approved catalog. Corrupt, unsupported or missing images, stage failures and QC findings become rows while later images
 continue. Usage, invalid JSON/schema, unavailable environment/backend, output isolation/ownership,
 locked output, disk-full and filesystem-permission errors exit **2**. Fatal filesystem errors stop
 the run; completed image checkpoints remain. `--on-error fail` exits **2** when any photo is not
@@ -534,7 +536,9 @@ the run; completed image checkpoints remain. `--on-error fail` exits **2** when 
 fresh worker up to two more times. If every try loses the worker, that photo is reported as failed with the
 reason and the run goes on. Five different photos in a row that fail this way stop the run (exit 2), because
 the cause is then the machine or the setup; finished photos are saved. The ledger (`rows.ndjson`) records one
-outcome per photo per run, with `retries` when a photo needed them.
+outcome per photo per run, with `retries` when a photo needed them. With `--program`, if a photo is lost while the set's
+shared logo and tone plan is made, the next run makes the plan again, and if it changed, renders every photo
+again.
 
 **When a run is interrupted:** run the same command again. Finished photos are kept; the photos in flight,
 failed photos, and photos whose file changed are prepared. If the listings or settings differ from the run in
