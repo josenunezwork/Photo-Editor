@@ -8,6 +8,7 @@ import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageWorker
 import type { DesktopEngineSetup, DesktopEngineState } from '@/lib/platform/host/desktopBridgeContract';
 import { installPlatformHost, webPlatformHost, type PlatformEngineSection } from '@/lib/platform/host/platformHost';
 import type { SetupProps } from './generalImageWorkspaceTypes';
+import { ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { GeneralImageSetup } from './GeneralImageSetup';
 import { ENGINE_DOOR_COPY as DOOR_COPY } from './engineDoorCopy';
 import { engineDoorDisplayedCommand } from './engineDoorView';
@@ -423,6 +424,17 @@ describe('GeneralImageSetup on desktop', () => {
     const address = connect.querySelector<HTMLDetailsElement>('details[data-general-image-address="true"]')!;
     expect(address.open).toBe(false);
     expect(address.querySelector('summary')?.textContent).toBe('Advanced');
+  });
+
+  it('fills only Reconnect while the connection is lost, and Use Current Photo once it is back', () => {
+    generalImageConnection.paired(serviceWorker);
+    generalImageConnection.transportFailed();
+    const lost = render(<GeneralImageSetup {...props()} />);
+    const filled = () => [...lost.container.querySelectorAll('button')].filter(button => button.classList.contains(ASK_PRIMARY_CLASS.split(' ').find(token => token.startsWith('bg-'))!)).map(button => button.textContent);
+    expect(filled()).toEqual([COPY.engineReconnect]);
+    act(() => generalImageConnection.paired(serviceWorker));
+    lost.rerender(<GeneralImageSetup {...props()} worker={serviceWorker} />);
+    expect(filled()).toEqual([COPY.useCurrentPhoto]);
   });
 
   it('hides npm and Terminal in the reconnect state on desktop', () => {

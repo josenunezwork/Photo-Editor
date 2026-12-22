@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { generalImageConnection, type EngineConnection } from './generalImageConnection';
 import { EngineDoorSeat } from './engineDoorSeat';
 
@@ -31,8 +31,15 @@ export function useGeneralImageReconnect() {
  * A lost pairing, drawn as the engine door: the door picks the one fix for the engine's state (Copy Start Command when
  * it is off, Reconnect once it is back) and Reconnect stays the caller's own press, which rebinds its form.
  */
-export function GeneralImageReconnect({ phase, reconnecting, disabled, onReconnect }: Readonly<{ phase: EngineConnection['phase']; reconnecting: boolean; disabled?: boolean; onReconnect: () => void }>) {
+export function GeneralImageReconnect({ phase, reconnecting, disabled, focusWhenShown = false, onReconnect }: Readonly<{ phase: EngineConnection['phase']; reconnecting: boolean; disabled?: boolean; focusWhenShown?: boolean; onReconnect: () => void }>) {
+  // The door's body loads on its own, after the task it stands in took focus as a whole. Focus on something around the
+  // door moves on to its button when it lands; focus anywhere else, such as a box being typed in, stays.
+  const focusFix = useCallback((status: HTMLElement | null) => {
+    const active = document.activeElement;
+    if (!focusWhenShown || !status || !active || active === document.body || !active.contains(status)) return;
+    status.closest('[data-general-image-reconnect]')?.querySelector<HTMLElement>('button')?.focus();
+  }, [focusWhenShown]);
   return <div className="grid gap-1" data-general-image-reconnect>
-    <EngineDoorSeat phase={phase} reconnect={{ reconnecting, disabled, onReconnect }} />
+    <EngineDoorSeat statusRef={focusFix} phase={phase} reconnect={{ reconnecting, disabled, onReconnect }} />
   </div>;
 }

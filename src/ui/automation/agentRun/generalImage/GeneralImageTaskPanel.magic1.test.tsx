@@ -17,6 +17,8 @@ import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/as
 import { getAskAreaRawState, resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
+import { generalImageConnection } from './generalImageConnection';
+import { ENGINE_DOOR_COPY } from './engineDoorCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import { SCENE_STAGING_COPY } from '@/lib/automation/generalImage/sceneStagingRequest';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
@@ -650,6 +652,19 @@ it('forgets a failed starter connection without capturing or sending', async () 
   await waitFor(() => expect(generalImageSessionSetup.get()).toBeNull());
   expect(capture).not.toHaveBeenCalled();
   expect(screen.queryByRole('region', { name: CARD.region })).toBeNull();
+});
+
+it('says a lost connection once, in the engine door', async () => {
+  generalImageSessionSetup.set({ pairingAddress: 'pair', sharePreviews: false, maxModelCostMicros: 900_000,
+    pace: 'until-accepted', allowImageServices: false, maxImageCostMicros: 0, imageServiceName: null });
+  try {
+    panel({ reviewBeforeSend: true, pairWorker: vi.fn(async () => { generalImageConnection.transportFailed(); return null; }) });
+    const headline = await screen.findByText(ENGINE_DOOR_COPY.headline.lost);
+    expect(headline.closest('[role="status"]')).toBeTruthy();
+    expect(screen.queryByText(COPY.unavailable)).toBeNull();
+  } finally {
+    act(() => { void generalImageConnection.disconnect(); });
+  }
 });
 
 describe('failure that helps: plain sentence, single next action, and zero raw provider text', () => {
