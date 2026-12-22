@@ -48,6 +48,16 @@ export function guidePositionText(orientation: GuideOrientation, position: numbe
   return axis + ' ' + (Object.is(rounded, -0) ? 0 : rounded).toString() + ' px';
 }
 
+/** How far a layer has been dragged: "→ 24 px · ↓ 10 px", with the axis that has not moved left out. */
+export function moveDistanceText({ x, y }: { readonly x: number; readonly y: number }, centered = false): string {
+  const part = (value: number, back: string, forward: string) => {
+    const size = Math.round(Math.abs(value));
+    return size === 0 ? [] : [(value < 0 ? back : forward) + ' ' + size.toString() + ' px'];
+  };
+  const parts = [...part(x, '←', '→'), ...part(y, '↑', '↓')];
+  return [...(parts.length > 0 ? parts : ['0 px']), ...(centered ? ['Centered'] : [])].join(' · ');
+}
+
 /**
  * Width of a HUD panel that fits its widest line plus padding, never narrower
  * than `minWidth` and never wider than the canvas less a 6 px margin each side.

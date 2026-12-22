@@ -11,6 +11,7 @@ import type { Layer, TextContent } from '@/model/Layer';
 import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
+import type { SnapLine } from '@/lib/layer/layerSnapLines';
 import type { PointShape, RectShape, Selection, SelectionBounds } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
@@ -243,6 +244,21 @@ export interface MoveSession {
   start: LocalPoint;
   offset: LocalPoint;
   offsets: Record<string, LocalPoint>;
+  /** What the drag can line up with, read once at its first move. */
+  snapLines?: readonly SnapLine[];
+  /** The moved layers' outlines where the press found them. */
+  outlines?: readonly (readonly LocalPoint[])[];
+  /** Absent until the pointer has really travelled. Replaced, never mutated: the overlay repaints on its identity. */
+  marks?: MoveMarks;
+}
+
+/** What the overlay draws for a Move drag in flight. */
+export interface MoveMarks {
+  readonly delta: LocalPoint;
+  readonly outlines: readonly (readonly LocalPoint[])[];
+  readonly lines: readonly SnapLine[];
+  readonly text: string;
+  readonly pointer: LocalPoint;
 }
 
 export interface LayerPickerState {

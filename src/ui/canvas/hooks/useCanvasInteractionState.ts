@@ -72,6 +72,8 @@ export interface CanvasInteractionState {
   readonly liquifyRef: MutableRefObject<LiquifySession | null>;
   readonly cloneAlignedOffsetRef: MutableRefObject<LocalPoint | null>;
   readonly moveRef: MutableRefObject<MoveSession | null>;
+  /** The layer or group a Move press here would pick up; the overlay outlines it. */
+  readonly moveHoverRef: MutableRefObject<string | null>;
   /**
    * The newest move/transform drag preview the store has not been given yet.
    * The render loop draws `preview` while the store still holds `before`, so
@@ -107,6 +109,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
   const liquifyRef = useRef<LiquifySession | null>(null);
   const cloneAlignedOffsetRef = useRef<LocalPoint | null>(null);
   const moveRef = useRef<MoveSession | null>(null);
+  const moveHoverRef = useRef<string | null>(null);
   const selectionMoveRef = useRef<SelectionMoveSession | null>(null);
   const dragPreviewDocumentRef = useRef<Readonly<{ before: EditorDocument; preview: EditorDocument }> | null>(null);
   const guideDragRef = useRef<GuideDragSession | null>(null);
@@ -144,6 +147,7 @@ export function useCanvasInteractionState(): CanvasInteractionState {
     layerPicker,
     liquifyRef,
     moveRef,
+    moveHoverRef,
     selectionMoveRef,
     dragPreviewDocumentRef,
     panRef,

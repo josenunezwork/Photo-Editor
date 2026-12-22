@@ -257,6 +257,8 @@ import {
   guideCoordinate,
   joinMagneticSegments,
   layersAtDocumentPoint,
+  moveDragStarted,
+  moveOutlines,
   lockedTextLayerAtDocumentPoint,
   lassoStartVertexClose,
   magneticSegmentEndsClose,
@@ -279,6 +281,8 @@ import { CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } from './useStraight
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
+import { moveDistanceText } from '@/ui/canvas/canvasHudText';
+import { alignMoveDrag } from './moveAlignment';
 import { moveRefusedByLock, toolPressBlock, type ToolPressBlock } from './toolPressBlock';
 import { toolPressBlockCopy } from './toolPressBlockCopy';
 import type {
@@ -2410,6 +2414,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     layerPicker,
     liquifyRef,
     moveRef,
+    moveHoverRef,
     selectionMoveRef,
     dragPreviewDocumentRef,
     panRef,
@@ -7731,6 +7736,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     updateCursor(point);
+    moveHoverRef.current = activeTool === 'move' && document && event.buttons === 0 && !spacePressedRef.current
+      && !quickMaskActive && activeEditTarget?.kind !== 'mask' && toolOptions.moveAutoSelect !== 'off'
+      ? moveTargetLayer(document, docPoint, toolOptions.moveAutoSelect)?.id ?? null : null;
     const selectionMove = selectionMoveRef.current;
     if (selectionMove?.pointerId === event.pointerId) {
       // The overlay reads this delta each frame; no document or React state per move.
@@ -7866,6 +7874,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const move = moveRef.current;
 
     if (move && move.pointerId === event.pointerId && document) {
+      if (!move.marks && !moveDragStarted(move.start, docPoint, viewport.zoom)) {
+        event.preventDefault();
+        return;
+      }
       let dx = docPoint.x - move.start.x;
       let dy = docPoint.y - move.start.y;
       let lockHorizontalPosition = false;
@@ -7905,6 +7917,28 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           y: lockVerticalPosition ? rawOffset.y : rawOffset.y + snapped.dy,
         };
       }
+
+      // An unlinked mask moves without its layer, so the layer's box says nothing about it.
+      const maskTarget = useEditorStore.getState().activeEditTarget?.kind === 'mask'
+        && findLayerById(move.before.layers, move.layerId)?.maskLinked === false;
+      const aligned = alignMoveDrag(move, rawOffset, nextOffset, {
+        guides: startBounds ? move.before.guides : [],
+        lockX: lockHorizontalPosition,
+        lockY: lockVerticalPosition,
+        snaps: snapToGuides && !event.altKey && !maskTarget,
+        zoom: viewport.zoom,
+      });
+      nextOffset = aligned.offset;
+      moveHoverRef.current = null;
+      const delta = { x: nextOffset.x - move.offset.x, y: nextOffset.y - move.offset.y };
+      move.marks = {
+        delta,
+        outlines: maskTarget ? [] : move.outlines ??= moveOutlines(move.before, moveSelectionIds(
+          findLayerById(move.before.layers, move.layerId)!, useEditorStore.getState().selectedLayerIds) ?? [move.layerId]),
+        lines: aligned.lines,
+        text: moveDistanceText(delta, aligned.lines.filter((line) => line.canvasCenter).length === 2),
+        pointer: docPoint,
+      };
 
       schedulePreviewDocument(
         move.before,
@@ -9293,6 +9327,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     straightPaintGesture?.leave();
     brushCursorRef.current = null;
     lastCursorRef.current = null;
+    moveHoverRef.current = null;
     setCropHoverTarget(null);
     setTransformHoverCursor(null);
     setSelectionMoveHover(false);
@@ -9301,7 +9336,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     hideWandPreview();
     placePressBlockReadout(null);
     hidePickerLoupe();
-  }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, hidePickerLoupe, lastCursorRef, placePressBlockReadout, setCropHoverTarget, setCursor, setTransformHoverCursor, straightPaintGesture]);
+  }, [brushCursorRef, clearHealEdgeReadout, hideWandPreview, hidePickerLoupe, lastCursorRef, moveHoverRef, placePressBlockReadout, setCropHoverTarget, setCursor, setTransformHoverCursor, straightPaintGesture]);
 
   const updateCropPreviewRect = useCallback((rect: RectShape, changedDimension?: 'width' | 'height') => {
     if (!document) return;

@@ -84,6 +84,13 @@ history command labelled **Move layer** (or **Move group** when the target is a 
   - `Layer` — the topmost visible, unlocked raster layer under the pointer becomes active and moves.
   - `Group` — the same hit test, but the drag moves the hit layer's nearest enclosing group as a unit.
 - **X / Y** numeric fields for the active layer's offset. These are shared with the Free Transform tool.
+- **Align to** — `Canvas` / `Selection` / `Each other`, then six align buttons and two distribute
+  buttons. With several layers selected they line up with each other unless you choose otherwise.
+  Distribute leaves equal gaps: it needs three layers, or two across the canvas or a selection. A
+  selected group moves as one piece, and each press is one Undo step.
+
+A thin outline marks the selected layer, and a dashed one marks the layer a press would pick up. A
+photo that fills the canvas is not outlined.
 
 X, Y and the Free Transform **Angle** field keep a draft while you type. Bare **Enter** or leaving
 the field settles one changed value; **Escape** discards it. Enter and Escape leave focus in the
@@ -96,13 +103,18 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
 
 - **Shift+drag** constrains the move to the dominant axis (whichever of the horizontal or vertical
   travel is larger at that moment).
-- **Alt** during the drag bypasses guide snapping.
+- **Alt** during the drag bypasses all snapping.
 - **Arrow keys** nudge by 1 px; **Shift+Arrow** nudges by 10 px. These are committed as
   **Nudge layer** / **Nudge group**. Arrow-key nudge only works while the Move tool is active, and it
   refuses on a locked layer or an adjustment layer.
 - **Right-click** on the canvas lists the visible raster layers under the cursor, topmost first, so
   you can pick one directly.
 - **Double-click** with Move over a text layer starts inline text editing instead of a move.
+
+**Lining up.** While you drag, the layer's edges and centre snap to the edges and centre of the canvas
+and of the other visible layers within 6 screen pixels, and a line shows what it lines up with. A
+label by the pointer gives the distance moved, and says **Centered** in the middle of the canvas.
+Text and shapes line up by the words or the shape. Turning off **Snap to Guides** turns this off too.
 
 **Guide snapping.** When **View ▸ Guides ▸ Show Guides** (`Cmd/Ctrl+;`) is on and **View ▸ Guides ▸ Snap to
 Guides** is on, a raster layer's displayed edges and centre snap to guides within 6 screen pixels.
