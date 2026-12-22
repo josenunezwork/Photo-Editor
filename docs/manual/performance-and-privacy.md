@@ -352,7 +352,7 @@ suppression keeps the 24 most recent record keys in memory and survives failed i
 eviction can make an older undeleted checkpoint eligible again. No extra pixels are retained by
 this metadata cache. Legacy identities remain best effort.
 
-A failed inventory read is distinct from an empty list. **Retry Reading** and **Refresh Recovery Copies**
+A failed inventory read is distinct from an empty list. **Try Again** and **Refresh List**
 request another read; prior rows remain metadata-only and read-only until it succeeds. Selection is
 retained only for unchanged, unambiguous modern identities. The write limits above do not guarantee
 a hard memory ceiling for reading older or imported recovery records.

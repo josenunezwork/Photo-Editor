@@ -682,7 +682,7 @@ carry metadata keeps your entries for later rather than discarding them.
 
 **Saved presets.** Export settings can be stored and recalled by name.
 The preset panel distinguishes stored setups from session-only ones and offers **Refresh Presets**
-or **Retry Reading** without changing your export settings. Save and Delete use a fresh inventory;
+or **Try Again** without changing your export settings. Save and Delete use a fresh inventory;
 changed targets require a new decision. Simultaneous writes in other windows can still conflict.
 
 Export records the browser download request rather than confirming arrival on disk. Complete
@@ -752,7 +752,7 @@ checkpoint the notice names it ("Unsaved work on “Tote bag” from 23 hr ago."
 and **Not Now**, and **Restore** restores that one
 directly, followed by the usual restore message. **Not Now** (its tooltip says nothing is deleted) hides the notice for this session and
 keeps every checkpoint. If the checkpoint list could not be read, the notice says so and offers
-**Review…**, where **Retry Reading** lives. If the editor is on screen when the list is
+**Review…**, where **Try Again** lives. If the editor is on screen when the list is
 read, the same line arrives as a notification. Open the review at any time from **File ▸ Review
 Recovery Copies…** (in both the editor and Hub, or in Search Commands), **Open Documents**, or
 the Project Hub rail's **Recovery Copies…** button, including while another document is open.
@@ -781,8 +781,8 @@ choose Restore again only when you want another attempt. Scalar results stay vis
 close or refresh. A result marked unconfirmed does not establish rollback or unchanged pixels.
 
 A storage read failure is shown as unavailable or unconfirmed recovery information, rather than an
-empty checkpoint list. Use **Retry Reading** after a failure or **Refresh Recovery Copies** while idle;
-either one is the small control beside the checkpoint count above the list.
+empty checkpoint list. Use **Try Again** after a failure or **Refresh List** while idle;
+**Try Again** sits beside the checkpoint count above the list, **Refresh List** under **How it works**.
 During refresh, previous rows remain visible as previous results and cannot be restored or deleted.
 A failed refresh keeps that read-only context available.
 

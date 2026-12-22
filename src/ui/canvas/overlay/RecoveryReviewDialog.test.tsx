@@ -127,7 +127,7 @@ describe('RecoveryReviewDialog', () => {
     expect(within(dialog).getByRole('list', { name: copy.identities }).querySelectorAll('li')).toHaveLength(2);
   });
 
-  it('keeps a failed read in view with Retry Reading beside the list heading', () => {
+  it('keeps a failed read in view with Try Again beside the list heading', () => {
     const { dialog, handlers } = renderReview([], { inventory: 'unconfirmed', notice: copy.inventoryUnconfirmed });
     expect(within(dialog).getByRole('status').textContent).toBe(copy.inventoryUnconfirmed);
     fireEvent.click(within(dialog).getByRole('button', { name: copy.retryReading }));

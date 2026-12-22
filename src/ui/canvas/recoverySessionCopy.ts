@@ -160,12 +160,12 @@ export const RECOVERY_REVIEW_COPY = {
   clearSelection: 'Clear Selection',
   selectedCount: recoveryReviewSelectedCount,
   selectionLabel: recoveryReviewSelectionLabel,
-  retryReading: 'Retry Reading',
-  refresh: 'Refresh Recovery Copies',
+  retryReading: 'Try Again',
+  refresh: 'Refresh List',
   inventoryRead: 'Recovery copy list loaded.',
-  inventoryUnavailable: 'Recovery storage is unavailable, so the recovery copy list cannot be shown. Your recovery copies may still be there. Use Retry Reading later.',
-  inventoryUnconfirmed: 'Could not read the recovery copy list. Your recovery copies may still be there. Use Retry Reading to try again.',
-  previousResults: 'This list is from the last successful read and may be out of date. Restore and Delete are off until the recovery copy list loads again.',
+  inventoryUnavailable: 'Recovery storage is unavailable, so the recovery copy list cannot be shown. Your recovery copies may still be there. Choose Try Again later.',
+  inventoryUnconfirmed: 'Could not read the recovery copy list. Your recovery copies may still be there. Choose Try Again to read it again.',
+  previousResults: 'This list may be out of date. Restore and Delete are off until it loads again.',
 } as const;
 
 /**
@@ -219,7 +219,7 @@ export const RECOVERY_SELECTED_DELETE_COPY = {
   unsupportedHelp: 'Older recovery copies cannot be deleted here, so they stay on this device and can still be restored. Restoring a recovery copy does not always delete it from this device.',
   ready: 'Ready for deletion after confirmation.',
   cleared: 'This reviewed recovery copy was deleted.',
-  superseded: 'This recovery copy changed or is gone since you reviewed it, so nothing was deleted. Go back to Recovery Copies and use Refresh Recovery Copies to see the current list.',
+  superseded: 'This recovery copy changed or is gone since you reviewed it, so nothing was deleted. Go back to Recovery Copies and choose Refresh List to see the current list.',
   protected: 'Deletion was skipped because this recovery copy belongs to an open tab or another live window. Close that tab before retrying this same recovery copy.',
   failed: 'Could not confirm this recovery copy was deleted. Retry checks this same recovery copy and never deletes a newer one.',
   pending: 'Deleting reviewed recovery copies…',
@@ -227,7 +227,7 @@ export const RECOVERY_SELECTED_DELETE_COPY = {
   back: 'Back to Recovery Copies',
   retry: 'Retry Unconfirmed or Skipped',
   confirm: 'Delete Reviewed Recovery Copies',
-  inventoryNotice: 'Deletion finished. The recovery copies still listed are the ones you reviewed earlier. Use Refresh Recovery Copies to see the current list.',
+  inventoryNotice: 'Deletion finished. The recovery copies still listed are the ones you reviewed earlier. Choose Refresh List to see the current list.',
   /** Before confirming: how many go, and how many older ones stay. */
   scope: (reviewed: number, admitted: number) => {
     const kept = reviewed - admitted;
