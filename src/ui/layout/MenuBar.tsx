@@ -180,6 +180,7 @@ import { BACKGROUND_REPLACEMENT_COPY } from '@/lib/selection/backgroundReplaceme
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
 import { smartObjectPreviewCopy } from '@/ui/canvas/hooks/smartObjectPreviewCopy';
+import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import type { DocumentTabSummary, SmartObjectContentsEdit } from '@/lib/document/documentTabs';
 import type { CanvasAnchor, LayerFill, MaskFill, NewDocumentFill, ToolId } from '@/model/EditorValueTypes';
 import { openProjectHub } from '@/lib/shell/projectHub';
@@ -5098,7 +5099,7 @@ export function MenuBar() {
               }
 
               if (!actions.canAddDocumentTab) {
-                actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
+                actions.showToast(documentTabLimitMessage(), 'error');
                 return createOpenFileResult(false);
               }
 

@@ -1042,8 +1042,8 @@ you can close a tab first), and the 512-document ceiling on portable archives.
 
 ## What can go wrong
 
-**"Document tab limit reached — close a tab before opening another."** Twenty-four documents
-can be live at once. Close a tab and try again. A bulk open reports the remainder separately:
+**"Up to 24 documents can stay open at once. Save and close a tab before opening another."** Close a
+tab and try again. A bulk open reports the remainder separately:
 *"N files skipped — document tab limit."*
 
 **"Permission to read the file was denied."** A File-backed document needs a fresh

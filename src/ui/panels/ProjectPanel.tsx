@@ -28,6 +28,7 @@ import { ProjectRenameDialog } from '@/ui/projects/ProjectRenameDialog';
 import { ConfirmDialog, Dropdown, IconButton, Tooltip, type DropdownItem } from '@/ui/primitives';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState, type DialogFact } from '@/ui/primitives/dialogParts';
+import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import { downloadBlob } from '@/lib/export/encode';
 import { isAnyLinkedSource, linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
 import { assessProjectSnapshotCapacity, projectDocumentToFile } from '@/lib/library/projectDocuments';
@@ -337,7 +338,7 @@ export function ProjectPanel() {
         return;
       }
       if (!actions.canAddDocumentTab) {
-        actions.showToast('Document tab limit reached — close a tab before opening another.', 'error');
+        actions.showToast(documentTabLimitMessage(), 'error');
         return;
       }
       const guarded = await openProjectPhotoWithGuard({

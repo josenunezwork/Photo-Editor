@@ -5,7 +5,7 @@ import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
 import type { EditorDocumentSession } from '@/state/editorStore';
 import { documentLutAssetBytes } from '@/model/LutAsset';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { documentTabLimitMessage, MAX_DOCUMENT_TABS } from '@/lib/document/documentTabLimit';
 import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 import type { Selection } from '@/model/Selection';
 import { decodeSelectionMask8, selectionMask8ExpectedLength, type SelectionMask8Snapshot } from '@/model/selectionMask8';
@@ -112,7 +112,7 @@ function documentSelectionRetainedBuffer(document: Document): { buffer: ArrayBuf
  * `documentTabs.capCoupling.test.ts` pins the relationship. Note that
  * `MAX_SAVED_SELECTIONS_PER_DOCUMENT` is a different cap and must NOT be moved by pattern-match.
  */
-export const MAX_DOCUMENT_TABS = 24;
+export { documentTabLimitMessage, MAX_DOCUMENT_TABS };
 /** Legacy edit-admission calibration; ordinary tab residency is governed by local page writes. */
 export const MAX_DOCUMENT_TAB_SESSION_BYTES = 512 * 1024 * 1024;
 export const MAX_DOCUMENT_TABS_SESSION_BYTES = 1024 * 1024 * 1024;
@@ -314,10 +314,6 @@ export function documentTabSessionCapacityError(
 
 export function canAddDocumentTab(tabs: readonly DocumentTabSession[]): boolean {
   return tabs.length < MAX_DOCUMENT_TABS;
-}
-
-export function documentTabLimitMessage(): string {
-  return `Up to ${countNoun(MAX_DOCUMENT_TABS, 'document')} can stay open at once. Save and close a tab before opening another.`;
 }
 
 export function nextDocumentTabIdAfterClose(tabs: readonly DocumentTabSession[], closingId: string): string | null {
