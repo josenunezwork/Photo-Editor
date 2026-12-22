@@ -307,8 +307,6 @@ export const TAKES = {
       await s.click(s.role('button', 'Run on this project'), 600);
       await s.mark('project');
       await s.pause(2500);
-      await s.click(s.role('button', 'Brighter products'));
-      await s.pause(1200);
       await s.mark('samples');
       for (const name of ['Ceramic mug', 'Water bottle', 'Honey jar']) await s.click(s.role('checkbox', name), 500);
       await s.click(s.role('button', 'Preview Samples'), 700);
