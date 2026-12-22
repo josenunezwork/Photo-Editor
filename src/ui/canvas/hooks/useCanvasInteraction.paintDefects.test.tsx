@@ -1106,12 +1106,13 @@ describe('real defects exposed by behaviour tests', () => {
     } as unknown as WandSelectWorkerHost;
 
     const applyCoverage = vi.fn();
+    const applySelectionCoverage = vi.fn((..._args: unknown[]) => true);
     const bridge: LayerResourceBridge = {
       createLayer: vi.fn(), duplicateLayer: vi.fn(), disposeLayer: vi.fn(), disposeBackup: vi.fn(),
       flipLayer: vi.fn(), rotateLayer: vi.fn(), clearLayer: vi.fn(), createMask: vi.fn(), deleteMask: vi.fn(),
       copyLayer: vi.fn(), restoreLayer: vi.fn(), replaceLayer: vi.fn(), copyMask: vi.fn(), restoreMask: vi.fn(),
       replaceMask: vi.fn(), uploadMask: vi.fn(), applyMask: vi.fn(),
-      applyCoverage, applyCoverageRegion: vi.fn(), applySelectionCoverage: vi.fn(() => true),
+      applyCoverage, applyCoverageRegion: vi.fn(), applySelectionCoverage,
       applyImage: vi.fn(), applyDisplacementWarp: vi.fn(), resampleDrawable: vi.fn(),
       invalidateEffectCache: vi.fn(), invalidateEffectCaches: vi.fn(), captureHistogram: vi.fn(() => null),
       captureCompositeSample: vi.fn(() => null), getPerfStats: vi.fn(() => null), runBenchmark: vi.fn(() => null),
@@ -1138,7 +1139,11 @@ describe('real defects exposed by behaviour tests', () => {
     expect(readLayerPixelsSrgb).not.toHaveBeenCalled();
     expect(readLayerPixelsSrgbAsync).not.toHaveBeenCalled();
     expect(workerRun).toHaveBeenCalledTimes(1);
-    expect(applyCoverage).toHaveBeenCalledTimes(1);
+    // Only the filled square goes to the mask, never a whole-mask upload.
+    expect(applySelectionCoverage).toHaveBeenCalledTimes(1);
+    expect(applySelectionCoverage.mock.calls[0]!.slice(0, 2)).toEqual(['large-mask', 'mask']);
+    expect(applySelectionCoverage.mock.calls[0]![5]).toEqual({ x: 8, y: 8, w: 8, h: 8 });
+    expect(applyCoverage).not.toHaveBeenCalled();
 
     unmount();
   });
