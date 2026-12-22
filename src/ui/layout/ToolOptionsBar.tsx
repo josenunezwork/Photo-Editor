@@ -100,6 +100,7 @@ import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { toolIcons } from './Toolbar';
+import { BrushStrokePreview } from './BrushStrokePreview';
 import { GHOST_OPTION_BUTTON_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { ToolGeometryControls } from './ToolGeometryControls';
@@ -2165,6 +2166,7 @@ function BrushTipPicker({
   const fileInput = useRef<HTMLInputElement>(null);
   const tipSelectionIntentRef = useRef(0);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [listOpen, setListOpen] = useState(false);
   const starters = getStarterBrushTips();
   const activeId = activeTool === 'eraser' ? options.eraserTipId : options.brushTipId;
   const angle = activeTool === 'eraser' ? options.eraserTipAngle : options.brushTipAngle;
@@ -2269,9 +2271,16 @@ function BrushTipPicker({
     actions?.showToast('Deleted the custom brush tip.', 'success');
   };
 
+  // A pick closes the list: it hangs over the photo, and the next press there should paint.
+  const pickTip = (id: string | null) => {
+    setListOpen(false);
+    void selectTip(id);
+  };
+  const strokeLook = { hardness: options.brushHardness, spacing: options.brushSpacing, angle, followsStroke: followsDirection };
+
   return (
     <>
-      <Popover.Root>
+      <Popover.Root onOpenChange={setListOpen} open={listOpen}>
         <Popover.Trigger asChild>
           <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="btn btn-quiet focus-ring mo-press flex h-7 w-[124px] items-center gap-2 rounded bg-button-fill pl-1 pr-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover" type="button">
             <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
@@ -2296,20 +2305,24 @@ function BrushTipPicker({
               {customTips.length > 0 ? <span className="numeric text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</span> : null}
             </div>
             <div className="max-h-72 space-y-1 overflow-y-auto pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
-              <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => void selectTip(null)} ref={roundTipRef} type="button">
-                <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><RoundTipThumbnail hardness={options.brushHardness} size="h-6 w-6" /></span> Round
+              <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => pickTip(null)} ref={roundTipRef} type="button">
+                <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><RoundTipThumbnail hardness={options.brushHardness} size="h-6 w-6" /></span>
+                <span className="flex-1">Round</span>
+                <BrushStrokePreview {...strokeLook} angle={0} followsStroke={false} />
               </button>
               {starters.map((tip) => (
-                <button aria-pressed={activeId === tip.id} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === tip.id ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} key={tip.id} onClick={() => void selectTip(tip.id)} type="button">
+                <button aria-pressed={activeId === tip.id} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === tip.id ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} key={tip.id} onClick={() => pickTip(tip.id)} type="button">
                   <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><BrushTipThumbnail tip={tip} /></span>
-                  {tip.name}
+                  <span className="min-w-0 flex-1 truncate">{tip.name}</span>
+                  <BrushStrokePreview {...strokeLook} tip={tip} />
                 </button>
               ))}
               {customTips.map((stored) => (
                 <div className={clsx('flex items-center rounded pr-1 transition-colors duration-150 ease-pro hover:bg-hover', activeId === stored.id && POPOVER_ACTIVE_ROW_CLASS)} key={stored.id}>
-                  <button aria-pressed={activeId === stored.id} className={clsx('focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-[12px]', activeId === stored.id ? 'text-primary' : 'text-secondary')} onClick={() => void selectTip(stored.id)} type="button">
+                  <button aria-pressed={activeId === stored.id} className={clsx('focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-[12px]', activeId === stored.id ? 'text-primary' : 'text-secondary')} onClick={() => pickTip(stored.id)} type="button">
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
-                    <span className="truncate">{stored.name}</span>
+                    <span className="min-w-0 flex-1 truncate">{stored.name}</span>
+                    {decodedTips[stored.id] ? <BrushStrokePreview {...strokeLook} tip={decodedTips[stored.id]} /> : null}
                   </button>
                   <Tooltip content={'Delete brush tip “' + stored.name + '”'} side="top">
                     <button aria-label={'Delete brush tip “' + stored.name + '”'} className="btn btn-ghost btn-danger-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>

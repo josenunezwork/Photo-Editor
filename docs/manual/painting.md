@@ -283,7 +283,8 @@ Brush and Eraser can stamp an **image tip** instead of the procedural round dab.
 the Tool Options bar — the button is labeled with the current tip's name, and its accessible name carries that
 name too — **Brush tip: Rough Round** — so a voice-control user can activate the control
 by saying what they can read (WCAG 2.5.3 Label in Name). It opens on the tip in use; the arrow keys move
-through the list and Enter picks. The popover is headed **Brush tips** and, once you import one, shows how
+through the list and Enter picks. A pick closes the list, so the next press on the photo paints. Beside each
+name is a stroke drawn with that tip at the current Hardness and Spacing. The popover is headed **Brush tips** and, once you import one, shows how
 many slots are used, for example `3 of 24 imported`.
 
 The list is:

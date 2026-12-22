@@ -1297,6 +1297,11 @@ describe('paint controls', () => {
       expect(useEditorStore.getState().toolOptions.brushTipId).toBe(tips[1]!.id);
       await user.keyboard('{Enter}');
       expect(useEditorStore.getState().toolOptions.brushTipId).toBe(tips[2]!.id);
+      // The pick closes the list over the photo and hands focus back to its button.
+      const trigger = screen.getByRole('button', { name: brushTipTriggerName(tips[2]!.name) });
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: toolOptionsBarCopy.brushTipsHeading })).toBeNull());
+      expect(document.activeElement).toBe(trigger);
+      await user.click(trigger);
       await user.keyboard('{Home}{ArrowUp}');
       expect(document.activeElement).toBe(row('Round'));
     } finally {
@@ -1324,6 +1329,7 @@ describe('paint controls', () => {
       renderReadyBar('brush');
       await clickEnabled(user, brushTipTriggerName());
       await clickEnabled(user, firstStored.name);
+      await clickEnabled(user, brushTipTriggerName());
       await clickEnabled(user, secondStored.name);
       expect(decode.mock.calls.map(([stored]) => stored.id)).toEqual([firstStored.id, secondStored.id]);
 
@@ -2573,7 +2579,7 @@ describe('the brush-tip picker says which tip is chosen', () => {
       expect(useEditorStore.getState().toolOptions.brushTipId).toBe(firstTip?.id);
       // The name follows the selection, so the control can be addressed by what
       // it now shows.
-      expect(screen.getByRole('button', { name: brushTipTriggerName(firstTip?.name ?? '') })).not.toBeNull();
+      await user.click(screen.getByRole('button', { name: brushTipTriggerName(firstTip?.name ?? '') }));
       expect(screen.getByRole('button', { name: 'Round' }).getAttribute('aria-pressed')).toBe('false');
       expect(
         screen.getByRole('button', { name: firstTip?.name ?? '' }).getAttribute('aria-pressed'),
