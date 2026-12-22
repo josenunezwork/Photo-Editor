@@ -2517,6 +2517,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         feedback: feedback ?? (detachedFrom ? PROJECT_LINKED_COPY.photoRemoved(detachedFrom) : undefined),
         copyRequired,
         storagePressure,
+        thumbnail: tab.preview,
         resolve: (action) => {
           setCloseDocumentRequest(null);
           if (storagePressure && action === 'discard' && feedback !== CLOSE_DOCUMENT_DIALOG_COPY.copyRequested) {

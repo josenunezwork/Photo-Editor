@@ -1931,8 +1931,10 @@ describe('useDocumentLifecycle close ordering', () => {
     vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
     const { result } = renderHook(() => useDocumentLifecycle(ports));
 
+    const tabs = useDocumentTabsStore.getState();
+    tabs.publish(tabs.tabs.map((tab) => tab.id === 'inactive' ? { ...tab, preview: 'data:image/png;base64,AA==' } : tab), tabs.activeTabId);
     const closing = result.current.closeDocumentTab('inactive');
-    expect(captured.current).toMatchObject({ canSave: false, canSwitchToSave: true });
+    expect(captured.current).toMatchObject({ canSave: false, canSwitchToSave: true, thumbnail: 'data:image/png;base64,AA==' });
     captured.current?.resolve('switch-to-save');
     await closing;
 
