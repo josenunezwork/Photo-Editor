@@ -108,6 +108,15 @@ jobs:
           fi
           echo "Offline artifact verified: hosted marker absent, PWA manifest present."
 
+      # A tab opened on a build that isolates its page starts only workers whose script carries the embedder header,
+      # and stays open across a rollback. Such a build may only replace one that already sends that header on its
+      # folders, or autosave and Save to Projects fail in open tabs after a rollback (docs/DEPLOYMENT.md).
+      - name: Refuse to isolate the page before the live build sends the header on its workers
+        env:
+          STATIC_APP_URL: ${{ vars.STATIC_APP_URL }}
+          STATIC_PAGES_PROJECT: ${{ vars.STATIC_PAGES_PROJECT }}
+        run: npx vite-node scripts/check-isolation-ready.ts "${STATIC_APP_URL:-https://${STATIC_PAGES_PROJECT}.pages.dev/}"
+
       - name: Deploy the offline build to the static Cloudflare Pages project
         id: deploy
         uses: cloudflare/wrangler-action@v3

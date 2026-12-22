@@ -292,7 +292,7 @@ describe('moving to and from an isolated page', () => {
     expect((await browser.get(script, 'same-origin', 'worker')).embedder).toBe('require-corp');
   });
 
-  it('stores a page with its header set aside and serves it without, so no page it serves is isolated', async () => {
+  it('stores a page with its header set aside, so an earlier worker cannot serve it beside scripts that lack it', async () => {
     const browser = await installed();
     embedder = 'require-corp';
     deployed = makeBuild('B');
@@ -301,10 +301,10 @@ describe('moving to and from an isolated page', () => {
     expect(new Headers(stored.init.headers).get('Cross-Origin-Embedder-Policy')).toBeNull();
     const page = await browser.get('./', 'navigate');
     expect(page.text).toContain('Editor B');
-    expect(page.embedder).toBeNull();
+    expect(page.embedder).toBe('require-corp');
     expect(new Headers(stored.init.headers).get('X-Gimpshop-Embedder-Policy')).toBe('require-corp');
     browser.online = false;
-    expect((await browser.get('account', 'navigate')).embedder).toBeNull();
+    expect((await browser.get('account', 'navigate')).embedder).toBe('require-corp');
   });
 
   it('never isolates a page whose host does not', async () => {

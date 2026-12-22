@@ -237,8 +237,8 @@ licence gate above.
 ### Threads
 
 Until 2026-12-16 `public/_headers` sent no `Cross-Origin-Embedder-Policy`, so `SharedArrayBuffer` was unavailable.
-[The decision on isolation and on-device model threads](0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md) sends it on built files now and on the
-page in a later deploy, never in the hosted build. The modules this ADR covers stay single-threaded and do not use `SharedArrayBuffer`: they must also run where
+[The decision on isolation and on-device model threads](0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md) sends
+it, never in the hosted build. The modules this ADR covers stay single-threaded and do not use `SharedArrayBuffer`: they must also run where
 the header is missing. To use more cores, a feature splits the image into bands across ordinary Workers, each with
 its own instance.
 

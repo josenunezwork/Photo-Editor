@@ -42,18 +42,20 @@ function withHeaders(response, change) {
 /**
  * An isolated page refuses a worker whose script lacks the embedder header, and a file stored before the host sent it
  * still lacks it. A page is therefore stored with its header set aside: a worker from before this rule may serve that
- * page while this one waits, beside worker scripts that have no header. This worker never puts the header back, so
- * the pages it serves are not isolated (docs/adr/0290-adr-draft-the-app-is-cross-origin-isolated-and-on-device.md); the build that turns isolation on does.
+ * page while this one waits, beside worker scripts that have no header. Only code that also mends those scripts
+ * (`forWorker`) puts the page's header back.
  */
 function forStorage(url, response) {
   const policy = url === SCOPE && response.headers.get(EMBEDDER);
   return policy ? withHeaders(response, (headers) => { headers.delete(EMBEDDER); headers.set(STORED_EMBEDDER, policy); }) : response;
 }
 
-/**
- * A tab on a later, isolated build can still be open when this build is published again. Its workers then come from
- * here, and start only with the header. A page that is not isolated accepts them either way.
- */
+function fromStorage(page) {
+  const policy = page?.headers.get(STORED_EMBEDDER);
+  return policy ? withHeaders(page, (headers) => { headers.set(EMBEDDER, policy); }) : page;
+}
+
+/** Changes nothing for a page that is not isolated. */
 function forWorker(response) {
   return !response.ok || response.headers.has(EMBEDDER) ? response
     : withHeaders(response, (headers) => { headers.set(EMBEDDER, 'require-corp'); });
@@ -111,7 +113,7 @@ async function newestComplete(names) {
  */
 async function storedPage() {
   const name = await newestComplete([CACHE_NAME, ...await otherBuildCaches()]);
-  return name && (await caches.open(name)).match(SCOPE, MATCH);
+  return name && fromStorage(await (await caches.open(name)).match(SCOPE, MATCH));
 }
 
 /** A tab on another build, opened before this worker took over or just ahead of the next one, asks for its own chunks. */

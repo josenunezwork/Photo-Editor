@@ -258,9 +258,9 @@ npm run verify:quick   # typecheck, cached lint and the tests for your uncommitt
 npm run gate           # landing check: pins, static checks, build, related tests, bundle checks
 ```
 
-To deploy, serve `dist/` as static files from a host that applies `public/_headers`. Its
-cross-origin isolation header goes live over two releases, published in order, and a rollback must
-never go back past the first. See [Deployment](./docs/DEPLOYMENT.md).
+To deploy, serve `dist/` as static files from a host that applies `public/_headers`. A
+site that already runs a build from before 2026-12-16 takes two releases, in order, and must never
+roll back past the first. See [Deployment](./docs/DEPLOYMENT.md).
 
 ### Install as an app (PWA)
 
