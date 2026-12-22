@@ -85,8 +85,20 @@ palettes — edits whichever target is active. The heading above the HEX row rea
   bad value turns the field red and shows *"Invalid foreground HEX. Use #RGB or
   #RRGGBB."*
 - **RGB inputs** are 0–255. **HSV inputs** are 0–360 (H), 0–100 (S), 0–100 (V).
-- Clicking a swatch directly opens the browser's native colour input, so an OS
-  colour picker is always available as a fallback.
+
+**The color picker**
+
+Every color chip in the editor opens the same picker: the toolbar's two swatches, text, shape fill
+and stroke, gradient stops, layer styles, effects and dialogs.
+
+- The field sets saturation and brightness, the strip sets hue, and the value can be typed as
+  **Hex**, **RGB** or **HSL**.
+- The two-part chip shows the color you started with beside the new one. Click the first half to go back.
+- Below the value are your **Recent** colors, your saved **Palette** and the colors of the **Brand kits** on
+  this device.
+- `Enter` applies what you typed; pressed again it closes the picker. Clicking outside also keeps the color.
+- `Esc` reverts a value you are typing, or else closes the picker and puts the old color back.
+- One visit to the picker is one Undo step. A cancelled one is none.
 
 RGB and HSV fields keep the text you are editing. Blank, incomplete and composing input does not
 preview a new colour. Enter settles a valid value; Escape restores the edit's original colour only
@@ -229,7 +241,8 @@ The Color panel has five swatch sections. Clicking any swatch applies it to the
 current edit target (foreground or background), and every tooltip names both the
 colour and the target it will fill.
 
-**Swatches** — sixteen fixed starter colours. Not editable.
+**Swatches** — sixteen fixed starter colours. Not editable. When this device has **Brand Kits**, their
+colors sit just below.
 
 **Palette** — your persistent palette, capped at **24** colours and stored in this
 browser's local storage. The header badge reads `N/24`; when it is full, the
@@ -251,6 +264,7 @@ Header actions:
   variables in the form `--gimpshop-palette-01`), **Sort by hue** ("by hue, then
   neutrals light to dark"), and **Save active colour**.
 - Hovering a saved swatch reveals a small ✕ to remove that one colour.
+- Drag a saved swatch onto another to put it there, or press `Shift` with an arrow key while it has focus.
 
 **Review before adding.** In the Color panel, Paste, Save Contrast Pair, Save Recent Colors,
 Harmony, Tints & Shades and captured sample saves open **Review Saved Palette**. The dialog shows
@@ -280,10 +294,10 @@ black: **Tint 75**, **Tint 50**, **Tint 25**, **Shade 20**, **Shade 45**, **Shad
 70**. Same header actions.
 
 **Recent** — the last **12** colours whose application has settled on either swatch, newest first;
-the section header counts how many of the 12 slots are in use this session. A cancelled spectrum
+the section header counts how many of the 12 slots are in use. A cancelled spectrum
 gesture restores its starting colour and adds no recent entry.
-Recent colours are **session-only**: they start empty every time the app loads
-and are not persisted. The **+** saves them all into the palette;
+Recent colours are kept in this browser's local storage, so they are still there next time, and
+every color picker in the editor shows and adds to the same list. The **+** saves them all into the palette;
 the … menu copies them as HEX or CSS tokens, or clears them.
 
 Menu equivalents live on the **Edit ▸ Color Palette** submenu (Pro menu; Search Commands in Essentials): **Paste Saved

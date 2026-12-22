@@ -1,5 +1,5 @@
 import { clipboardErrorMessage, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
-import { savedColorsWith, savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
+import { savedColorsMoved, savedColorsWith, savedColorsWithout, sortSavedColorsByHue } from '@/lib/shell/savedColors';
 import { useEditorStore } from '@/state/editorStore';
 import { PALETTE_REVIEW_COPY as COPY } from './paletteReviewCopy';
 import { capturedPaletteBatch, paletteColorsEqual, palettePlanIsCurrent, planPaletteReview, runPaletteMutation,
@@ -55,6 +55,17 @@ export function createPaletteReviewController() {
         : kind === 'clear' ? store.clearSavedColors() : store.undoSavedPaletteChange());
     } finally { mutating = false; }
     if (mounted) publish({ outcome });
+    return outcome;
+  };
+  /** The swatch lands where it was dropped, so only a failure needs words. */
+  const move = (color: string, index: number): PaletteMutationOutcome => {
+    if (mutating || !mounted) return { status: 'unconfirmed', kind: 'move' };
+    const store = useEditorStore.getState();
+    mutating = true;
+    let outcome: PaletteMutationOutcome;
+    try { outcome = runPaletteMutation('move', savedColorsMoved(store.savedColors, color, index), () => store.moveSavedColor(color, index)); }
+    finally { mutating = false; }
+    if (mounted) publish({ outcome: outcome.status === 'unconfirmed' ? outcome : null });
     return outcome;
   };
 
@@ -123,6 +134,7 @@ export function createPaletteReviewController() {
     },
     notificationFailed() { if (mounted) publish({ notificationFailed: true }); },
     mutate,
+    move,
   };
 }
 

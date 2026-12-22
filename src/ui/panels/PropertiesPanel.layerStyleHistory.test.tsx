@@ -159,6 +159,20 @@ function closePicker(swatch: HTMLElement): void {
 }
 
 describe('Inspector layer-style colour history', () => {
+  it('leaves no entry when Escape cancels the pick or it ends on the color it started from', () => {
+    renderInspectorWithDropShadow();
+    pickTicks(colorInput(), ['#110000', '#220000']);
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Hex' }), { key: 'Escape' });
+    expect(colorInput().getAttribute('aria-expanded')).toBe('false');
+    expect(shadowColor()).toBe('#000000');
+    expect(styleHistoryLabels()).toEqual([]);
+
+    pickTicks(colorInput(), ['#110000', '#000000']);
+    closePicker(colorInput());
+    expect(shadowColor()).toBe('#000000');
+    expect(styleHistoryLabels()).toEqual([]);
+  });
+
   it('collapses one colour picker drag into a single undoable entry', () => {
     renderInspectorWithDropShadow();
     expect(shadowColor()).toBe('#000000');

@@ -318,8 +318,8 @@ export function GradientRampWidget({ createGesture, ramp, onSet }: GradientRampW
 /**
  * The in-app picker reports every drag tick through `onChange` and is closed once when the pick
  * settles. Ticks preview one draft gesture; closing the picker (or unmounting) commits it, so a
- * whole pick is one History entry. If no gesture can start, the settled value is written once
- * through `onSet`.
+ * whole pick is one History entry, or none when Escape cancels it or it ends on its starting
+ * color. If no gesture can start, the settled value is written once through `onSet`.
  */
 export function EffectColorInput({ createGesture, label, onSet, value }: {
   createGesture: EffectGestureFactory<string>;
@@ -327,11 +327,11 @@ export function EffectColorInput({ createGesture, label, onSet, value }: {
   onSet: (value: string) => void;
   value: string;
 }) {
-  const gesture = useRef<{ handle: EffectGesture<string> | null; latest: string } | null>(null);
+  const gesture = useRef<{ handle: EffectGesture<string> | null; latest: string; start: string } | null>(null);
   const latest = useRef({ createGesture, onSet });
   latest.current = { createGesture, onSet };
   const tick = (next: string) => {
-    if (!gesture.current) gesture.current = { handle: latest.current.createGesture(), latest: next };
+    if (!gesture.current) gesture.current = { handle: latest.current.createGesture(), latest: next, start: value };
     const current = gesture.current;
     current.latest = next;
     if (current.handle && !current.handle.preview(next)) current.handle = null;
@@ -340,13 +340,19 @@ export function EffectColorInput({ createGesture, label, onSet, value }: {
     const current = gesture.current;
     gesture.current = null;
     if (!current) return;
-    if (current.handle) current.handle.commit();
+    if (current.latest.toLowerCase() === current.start.toLowerCase()) current.handle?.cancel();
+    else if (current.handle) current.handle.commit();
     else latest.current.onSet(current.latest);
+  };
+  const cancel = () => {
+    const current = gesture.current;
+    gesture.current = null;
+    current?.handle?.cancel();
   };
   const settleRef = useRef(settle);
   settleRef.current = settle;
   useEffect(() => () => settleRef.current(), []);
-  return <ColorSwatch hideLabel label={label} onChange={tick} onOpenChange={(open) => { if (!open) settle(); }} value={value} />;
+  return <ColorSwatch hideLabel label={label} onCancel={cancel} onChange={tick} onOpenChange={(open) => { if (!open) settle(); }} value={value} />;
 }
 
 /** The ramp's own colour and opacity at an offset (straight sRGB mix of the neighbours), for a new stop. */

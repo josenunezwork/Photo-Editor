@@ -4,19 +4,26 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { useState } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { recentPickerColors, resetRecentPickerColors } from './ColorPickerPopover';
+import { registerRecentColorBridge } from '@/lib/recent/recentColors';
+
 import { ColorSwatch } from './ColorSwatch';
 import { TooltipProvider } from './Tooltip';
 
 afterEach(cleanup);
-beforeEach(resetRecentPickerColors);
+
+let recent: string[] = [];
+beforeEach(() => {
+  recent = [];
+  registerRecentColorBridge({ read: () => recent, publish: (hex) => { recent = [hex, ...recent.filter((entry) => entry !== hex)]; } });
+});
+afterEach(() => { registerRecentColorBridge(null); });
 
 function Controlled({ initial = '#336699', onChange }: { initial?: string; onChange?: (v: string) => void }) {
   const [value, setValue] = useState(initial);
   return <ColorSwatch label="Shadow colour" onChange={(v) => { setValue(v); onChange?.(v); }} value={value} />;
 }
 
-describe('ColorSwatch (app picker, the default)', () => {
+describe('ColorSwatch', () => {
   it('is a button named by its label that opens the in-app picker, not the OS colour input', () => {
     render(<Controlled />);
     const swatch = screen.getByRole('button', { name: 'Shadow colour' });
@@ -116,6 +123,47 @@ describe('ColorSwatch (app picker, the default)', () => {
     expect(document.activeElement).toBe(swatch);
   });
 
+  it('Esc puts the starting colour back, keeps it out of Recent and is not a commit', () => {
+    const onClose = vi.fn();
+    const onOpenChange = vi.fn();
+    function Picked() {
+      const [value, setValue] = useState('#336699');
+      return <ColorSwatch label={`Fill ${value}`} onChange={setValue} onClose={onClose} onOpenChange={onOpenChange} value={value} />;
+    }
+    render(<Picked />);
+    fireEvent.click(screen.getByRole('button', { name: 'Fill #336699' }));
+    const hue = screen.getByRole('slider', { name: 'Hue' });
+    fireEvent.keyDown(hue, { key: 'End' });
+    expect(screen.queryByRole('button', { name: 'Fill #336699', hidden: true })).toBeNull();
+    fireEvent.keyDown(hue, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: 'Fill #336699' })).toBeTruthy();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(recent).toEqual([]);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+  });
+
+  it('Esc hands the pick to onCancel instead of onChange when a control has its own way back', () => {
+    const onCancel = vi.fn();
+    const onChange = vi.fn();
+    render(<ColorSwatch label="Fill colour" onCancel={onCancel} onChange={onChange} value="#336699" />);
+    fireEvent.click(screen.getByRole('button', { name: 'Fill colour' }));
+    fireEvent.keyDown(screen.getByRole('slider', { name: 'Hue' }), { key: 'Escape' });
+    expect(onCancel).toHaveBeenCalledTimes(1);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it('Enter applies a typed hex, and Enter again closes and keeps it', () => {
+    render(<Controlled />);
+    fireEvent.click(screen.getByRole('button', { name: 'Shadow colour' }));
+    const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
+    fireEvent.change(hex, { target: { value: '#445566' } });
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    expect(screen.getByRole('dialog', { name: 'Shadow colour picker' })).toBeTruthy();
+    fireEvent.keyDown(hex, { key: 'Enter' });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(recent).toEqual(['#445566']);
+  });
+
   it('Esc inside a dialog closes only the picker, not the dialog', async () => {
     const onDialogOpenChange = vi.fn();
     render(
@@ -138,21 +186,18 @@ describe('ColorSwatch (app picker, the default)', () => {
     expect(onDialogOpenChange).not.toHaveBeenCalled();
   });
 
-  it('remembers a changed colour in memory only, and offers it next time', async () => {
-    const setItem = vi.spyOn(Storage.prototype, 'setItem');
+  it('adds a changed colour to the shared recent colours, and offers it next time', async () => {
     render(<Controlled initial="#000000" />);
     const swatch = screen.getByRole('button', { name: 'Shadow colour' });
     fireEvent.click(swatch);
     const hex = screen.getByRole('textbox', { name: 'Hex' });
     fireEvent.change(hex, { target: { value: '#12ab34' } });
     fireEvent.keyDown(hex, { key: 'Enter' });
-    fireEvent.keyDown(hex, { key: 'Escape' });
+    fireEvent.click(swatch);
     await act(async () => {});
-    expect(recentPickerColors()).toEqual(['#12ab34']);
-    expect(setItem).not.toHaveBeenCalled();
+    expect(recent).toEqual(['#12ab34']);
     fireEvent.click(swatch);
     expect(screen.getByRole('button', { name: 'Use #12ab34' })).toBeTruthy();
-    setItem.mockRestore();
   });
 
   it('does not remember a colour when the picker closes unchanged', async () => {
@@ -161,7 +206,7 @@ describe('ColorSwatch (app picker, the default)', () => {
     fireEvent.click(swatch);
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Hue' }), { key: 'Escape' });
     await act(async () => {});
-    expect(recentPickerColors()).toEqual([]);
+    expect(recent).toEqual([]);
   });
 
   it('refuses to open while disabled with a reason, and says why', () => {
@@ -219,41 +264,10 @@ describe('ColorSwatch (app picker, the default)', () => {
       // Closing afterward commits the picked colour to Recent.
       fireEvent.click(swatch);
       expect(screen.queryByRole('dialog', { name: 'Shadow colour picker' })).toBeNull();
-      expect(recentPickerColors()).toEqual(['#22aa66']);
+      expect(recent).toEqual(['#22aa66']);
     } finally {
       delete (window as unknown as { EyeDropper?: unknown }).EyeDropper;
     }
-  });
-});
-
-describe('ColorSwatch picker="native" (fallback)', () => {
-  it('is the native colour input under the swatch, named by its label', () => {
-    const onChange = vi.fn();
-    render(<ColorSwatch label="Shadow colour" onChange={onChange} picker="native" value="#336699" />);
-    const input = screen.getByLabelText<HTMLInputElement>('Shadow colour');
-    expect(input.type).toBe('color');
-    expect(input.value).toBe('#336699');
-    fireEvent.change(input, { target: { value: '#ff0000' } });
-    expect(onChange).toHaveBeenCalledWith('#ff0000');
-  });
-
-  it('takes its name from aria-label when the label is hidden', () => {
-    render(<ColorSwatch hideLabel label="Fill colour" onChange={() => {}} picker="native" value="#000000" />);
-    expect(screen.getByLabelText('Fill colour').getAttribute('type')).toBe('color');
-    expect(screen.queryByText('Fill colour')).toBeNull();
-  });
-
-  it('refuses to open or change while disabled with a reason', () => {
-    const onChange = vi.fn();
-    render(<TooltipProvider><ColorSwatch disabled disabledReason="Turn the stroke on first." label="Stroke colour" onChange={onChange} picker="native" value="#000000" /></TooltipProvider>);
-    const input = screen.getByLabelText<HTMLInputElement>('Stroke colour');
-    expect(input.disabled).toBe(false);
-    const click = new MouseEvent('click', { bubbles: true, cancelable: true });
-    input.dispatchEvent(click);
-    expect(click.defaultPrevented).toBe(true);
-    fireEvent.change(input, { target: { value: '#ff0000' } });
-    expect(onChange).not.toHaveBeenCalled();
-    expect(document.getElementById(input.getAttribute('aria-describedby')!)?.textContent).toBe('Turn the stroke on first.');
   });
 });
 

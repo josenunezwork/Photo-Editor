@@ -1,4 +1,5 @@
 import { maskCompositeGeometry } from '@/lib/layer/maskProperties';
+import { persistRecentColors } from '@/lib/recent/recentColors';
 import type { SelectionSourceChannel } from '@/lib/selection/maskSelection';
 import { prepareMaskSelection } from '@/lib/selection/maskSelectionWorker';
 import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/selectionBlockSummary';
@@ -842,6 +843,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   addSavedColors: (colors: readonly string[]) => SavedPaletteMutationReceipt;
   clearSavedColors: () => SavedPaletteMutationReceipt;
   deleteSavedColor: (color: string) => SavedPaletteMutationReceipt;
+  moveSavedColor: (color: string, index: number) => SavedPaletteMutationReceipt;
   sortSavedColorsByHue: () => SavedPaletteMutationReceipt;
   undoSavedPaletteChange: () => boolean;
   swapColors: () => void;
@@ -8343,6 +8345,11 @@ useEditorStore.subscribe((state) => {
     const selection = ownSelectionValue(state.document);
     if (selection) historySnapshotsBySelection.set(selection, snapshot);
   }
+});
+
+// Here rather than in each writer, so a rolled-back automation run also puts the stored list back.
+useEditorStore.subscribe((state, previous) => {
+  if (state.recentColors !== previous.recentColors) persistRecentColors(state.recentColors);
 });
 
 // ── 8. Publication lineage queries ───────────────────────────────────────────

@@ -511,7 +511,7 @@ describe('Inspector text quick actions', () => {
 
     // Closing the picker commits one Edit text History command and renders once.
     const expectedFinalColor = hexInput.value;
-    fireEvent.keyDown(square, { key: 'Escape' });
+    fireEvent.keyDown(hexInput, { key: 'Enter' });
     const afterColor = useEditorStore.getState().document?.layers.find((entry) => entry.id === layerId)?.text?.color;
     expect(afterColor).toBe(expectedFinalColor);
     expect(afterColor).not.toBe(originalColor);

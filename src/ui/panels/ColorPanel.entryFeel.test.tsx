@@ -4,6 +4,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { BRAND_KITS_STORAGE_KEY } from '@/lib/library/brandKitColors';
+import { saveBrandKit } from '@/lib/library/brandKitStore';
 import { SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedColors';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
@@ -276,5 +278,53 @@ describe('ColorPanel entry feel', () => {
     expect(useEditorStore.getState().foregroundColor).toBe('#c8f1ea');
     expect(hex.value).toBe('#c8f1ea');
     expect(useEditorStore.getState().savedColors).toEqual(['#f4f1ea', '#223344']);
+  });
+});
+
+describe('Saved palette order', () => {
+  const saved = (color: string) => screen.getByRole('button', { name: 'Use saved color ' + color.toUpperCase() + ' for foreground' });
+  const colors = ['#111111', '#222222', '#333333'];
+
+  it('moves a swatch with Shift and an arrow key, keeps focus on it, and Undo Palette Change restores the order', () => {
+    seed();
+    useEditorStore.setState({ savedColors: colors, savedPaletteUndo: null });
+    renderPanel();
+    act(() => saved('#111111').focus());
+    fireEvent.keyDown(saved('#111111'), { key: 'ArrowRight', shiftKey: true });
+    expect(useEditorStore.getState().savedColors).toEqual(['#222222', '#111111', '#333333']);
+    expect(document.activeElement).toBe(saved('#111111'));
+    expect(screen.getByText('#111111 moved to 2 of 3')).toBeTruthy();
+    fireEvent.keyDown(saved('#222222'), { key: 'ArrowLeft', shiftKey: true });
+    expect(useEditorStore.getState().savedColors).toEqual(['#222222', '#111111', '#333333']);
+    fireEvent.click(screen.getByRole('button', { name: SAVED_PALETTE_UNDO_COPY.label }));
+    expect(useEditorStore.getState().savedColors).toEqual(colors);
+  });
+
+  it('puts a dragged swatch where it is dropped', () => {
+    seed();
+    useEditorStore.setState({ savedColors: colors, savedPaletteUndo: null });
+    renderPanel();
+    const cell = (color: string) => document.querySelector('[data-saved-swatch="' + color + '"]')!;
+    const dataTransfer = { dropEffect: 'none', effectAllowed: 'all', setData: vi.fn() };
+    fireEvent.drop(cell('#111111'), { dataTransfer });
+    expect(useEditorStore.getState().savedColors).toEqual(colors);
+    fireEvent.dragStart(cell('#333333'), { dataTransfer });
+    fireEvent.dragOver(cell('#111111'), { dataTransfer });
+    fireEvent.drop(cell('#111111'), { dataTransfer });
+    expect(useEditorStore.getState().savedColors).toEqual(['#333333', '#111111', '#222222']);
+  });
+});
+
+describe('Brand kit colors', () => {
+  it('sit under the swatches when this device has a kit, and set the active color', async () => {
+    const lookText = JSON.stringify({ schema: 'general-image-method-v6' });
+    expect(saveBrandKit({ name: 'Harbor', swatches: ['#445566'], lookName: 'Look', lookText }).status).toBe('saved');
+    try {
+      renderPanel();
+      fireEvent.click(await screen.findByRole('button', { name: 'Use Harbor color #445566 for foreground' }));
+      expect(useEditorStore.getState().foregroundColor).toBe('#445566');
+    } finally {
+      localStorage.removeItem(BRAND_KITS_STORAGE_KEY);
+    }
   });
 });

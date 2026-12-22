@@ -3,10 +3,15 @@ import { useCallback, useEffect, useRef, useState, type ClipboardEvent, type Key
 import { clsx } from 'clsx';
 
 import { isPartialCssColorDraft, parseCssColorInput } from '@/lib/color/color';
+import type { ColorValueFormat } from '@/lib/color/hsl';
 import { eyeDropperSupported, pickScreenColor } from '@/lib/platform/eyeDropper';
-import { publishBridgedRecentColor, readBridgedRecentColors, registerRecentColorBridge, type RecentColorBridge } from '@/lib/recent/recentColors';
+import { publishBridgedRecentColor, readBridgedPalette, readBridgedRecentColors } from '@/lib/recent/recentColors';
 
+import { ColorChannelInputs } from './ColorChannelInputs';
+import { ColorPickerSwatches, type PickerSwatchColor } from './ColorPickerSwatches';
+import { ToggleGroup } from './ToggleGroup';
 import { Tooltip } from './Tooltip';
+import { useBrandKitColors } from './useBrandKitColors';
 
 /** HSV with hue in degrees [0, 360), saturation and value in [0, 1], alpha in [0, 1]. */
 export interface Hsva {
@@ -62,67 +67,28 @@ export function hsvaToHex({ a, h, s, v }: Hsva, alpha = false): string {
   return `#${byte(r + m)}${byte(g + m)}${byte(b + m)}${alpha ? byte(a) : ''}`;
 }
 
-// Recent colours live in memory for this tab only: never written to storage, gone on reload.
-// When the workspace slice registers a bridge, opaque picks share its recentColors list while
-// alpha-bearing #rrggbbaa picks remain in memory beside it.
-const RECENT_LIMIT = 8;
-let recent: string[] = [];
-let alphaRecent: string[] = [];
+/** One row of the panel's swatches. */
+const RECENT_LIMIT = 9;
 
-export function registerPickerRecentColorBridge(bridge: RecentColorBridge | null): void {
-  registerRecentColorBridge(bridge);
-}
-
+/** The newest shared recent colours (the Color panel's Recent list), as many as fit one row. */
 export function recentPickerColors(): readonly string[] {
-  const bridged = readBridgedRecentColors();
-  if (bridged === null) return recent;
-  const merged: string[] = [];
-  const seen = new Set<string>();
-  const add = (hex: string) => {
-    const full = normalizeHex(hex, true);
-    if (!full) return;
-    const norm = full.endsWith('ff') ? full.slice(0, 7) : full;
-    if (seen.has(norm)) return;
-    seen.add(norm);
-    merged.push(norm);
-  };
-  const reservedForAlpha = Math.min(alphaRecent.length, 2);
-  const opaqueCap = Math.max(0, RECENT_LIMIT - reservedForAlpha);
-  for (const hex of bridged) {
-    if (merged.length >= opaqueCap) break;
-    add(hex);
-  }
-  for (const hex of alphaRecent) {
-    if (merged.length >= RECENT_LIMIT) break;
-    add(hex);
-  }
-  for (const hex of bridged) {
-    if (merged.length >= RECENT_LIMIT) break;
-    add(hex);
-  }
-  return merged;
+  return readBridgedRecentColors().slice(0, RECENT_LIMIT);
 }
 
+/** Adds a settled pick to the shared recent colours. The list holds opaque colours, so an opacity is dropped. */
 export function rememberPickerColor(hex: string): void {
   const full = normalizeHex(hex, true);
-  if (!full) return;
-  const norm = full.endsWith('ff') ? full.slice(0, 7) : full;
-  if (readBridgedRecentColors() !== null) {
-    if (norm.length === 9) {
-      alphaRecent = [norm, ...alphaRecent.filter((c) => c !== norm)].slice(0, RECENT_LIMIT);
-    } else {
-      publishBridgedRecentColor(norm);
-    }
-    return;
-  }
-  recent = [norm, ...recent.filter((c) => c !== norm)].slice(0, RECENT_LIMIT);
+  if (full) publishBridgedRecentColor(full.slice(0, 7));
 }
 
-/** Test seam: empties the in-memory list. */
-export function resetRecentPickerColors(): void {
-  recent = [];
-  alphaRecent = [];
-}
+/** Kept while the tab is open, so every picker opens in the format last used. */
+let lastFormat: ColorValueFormat = 'hex';
+
+const FORMAT_ITEMS: ReadonlyArray<{ label: string; value: ColorValueFormat }> = [
+  { label: 'Hex', value: 'hex' },
+  { label: 'RGB', value: 'rgb' },
+  { label: 'HSL', value: 'hsl' },
+];
 
 export const colorPickerCopy = {
   square: 'Saturation and brightness',
@@ -131,10 +97,12 @@ export const colorPickerCopy = {
   hueValue: (h: number) => `${Math.round(h)}°`,
   alpha: 'Opacity',
   alphaValue: (a: number) => `${Math.round(a * 100)}%`,
+  format: 'Color format',
   hex: 'Hex',
   hexInvalid: 'Type a hex color such as #3366cc.',
+  brandKits: 'Brand kits',
+  palette: 'Palette',
   recent: 'Recent',
-  recentSwatch: (hex: string) => `Use ${hex}`,
   eyedropper: 'Pick color from screen',
   goBack: (hex: string) => `Go back to ${hex}`,
   goBackSame: 'The color you started with',
@@ -200,6 +168,8 @@ interface ColorPickerPanelProps {
   /** `#rrggbb`, or `#rrggbbaa` when `alpha`. */
   value: string;
   onChange: (value: string) => void;
+  /** Enter in a value field with nothing left to apply: the host closes. */
+  onDone?: () => void;
   /** Show the opacity strip and emit `#rrggbbaa`. */
   alpha?: boolean;
   /** Notifies a popover host while the screen eyedropper is active so focus loss does not dismiss it. */
@@ -208,10 +178,11 @@ interface ColorPickerPanelProps {
 
 /**
  * The app's own colour picker (dialog-language.md "Controls" → Colour): a saturation/brightness square, a hue strip,
- * an optional opacity strip, a hex field and this tab's recent colours. ColorSwatch puts it in a popover. Every part
+ * an optional opacity strip, the value as hex, RGB or HSL, and the recent, saved
+ * and brand kit colours. ColorSwatch puts it in a popover. Every part
  * is reachable by keyboard: the square and strips are sliders (arrows, Shift for 10x, Page, Home, End).
  */
-export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange, value }: ColorPickerPanelProps) {
+export function ColorPickerPanel({ alpha = false, onChange, onDone, onEyedroppingChange, value }: ColorPickerPanelProps) {
   // The panel keeps its own HSV so hue and saturation survive at black/grey, where hex cannot carry them.
   const [hsva, setHsva] = useState<Hsva>(() => hexToHsva(value));
   const lastEmitted = useRef(normalizeHex(value, alpha));
@@ -219,7 +190,16 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
   // Set by Enter on a draft that is not a colour yet; the next keystroke clears it.
   const [hexTried, setHexTried] = useState(false);
   const pointerDownOnHex = useRef(false);
-  const [recentList] = useState(() => recentPickerColors());
+  const [format, setFormat] = useState(lastFormat);
+  // Read once: a list that reordered under the pointer while picking would move the swatches about.
+  const [shared] = useState(() => ({ palette: readBridgedPalette().map((hex) => ({ hex })), recent: recentPickerColors().map((hex) => ({ hex })) }));
+  const brandColors = useBrandKitColors();
+  const rows: ReadonlyArray<{ colors: readonly PickerSwatchColor[]; label: string; name: string }> = [
+    { colors: shared.recent, label: colorPickerCopy.recent, name: 'recent' },
+    { colors: shared.palette, label: colorPickerCopy.palette, name: 'palette' },
+    // Last, because it arrives a moment after the rest and must not push them down.
+    { colors: brandColors.map(({ hex, kit }) => ({ hex, source: kit })), label: colorPickerCopy.brandKits, name: 'brand-kits' },
+  ];
   // The popover mounts the panel on each open, so this is the color the person started from.
   const [startedWith] = useState(() => hsvaToHex(hexToHsva(value), alpha));
 
@@ -429,13 +409,24 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
           ) : null}
         </div>
       </div>
-      <label className="flex items-center gap-2 text-[11px] text-secondary">
-        <span className="w-8 shrink-0">{colorPickerCopy.hex}</span>
-        <input
+      <div className="grid gap-2">
+        <ToggleGroup
+          items={[...FORMAT_ITEMS]}
+          label={colorPickerCopy.format}
+          onValueChange={(next) => {
+            lastFormat = next as ColorValueFormat;
+            setFormat(lastFormat);
+          }}
+          value={format}
+        />
+        {format !== 'hex' ? (
+          <ColorChannelInputs color={hsva} format={format} key={format} onChange={(next) => commit({ ...next, a: hsva.a })} onDone={onDone} />
+        ) : <input
+          aria-label={colorPickerCopy.hex}
           aria-invalid={draftValid ? undefined : 'true'}
           autoComplete="off"
           className={clsx(
-            'focus-ring-within numeric h-7 min-w-0 flex-1 rounded bg-control-fill px-2 font-mono text-[12px] uppercase text-primary outline-none shadow-[inset_0_0_0_1px_var(--hairline)]',
+            'focus-ring-within numeric h-7 w-full min-w-0 rounded bg-control-fill px-2 font-mono text-[12px] uppercase text-primary outline-none shadow-[inset_0_0_0_1px_var(--hairline)]',
             !draftValid && 'shadow-[inset_0_0_0_1.5px_var(--danger)]',
           )}
           data-color-picker-hex=""
@@ -458,7 +449,8 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
           onKeyDown={(event) => {
             if (event.key === 'Enter') {
               event.preventDefault();
-              commitHexDraft('flag');
+              if (hexDraft === null) onDone?.();
+              else commitHexDraft('flag');
             } else if (event.key === 'Escape' && hexDraft !== null) {
               // The popover leaves this Escape alone (escapeBelongsToActiveDraft); the next one closes it.
               revertHexDraft();
@@ -470,30 +462,20 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
           spellCheck={false}
           type="text"
           value={hexDraft ?? shownHex}
+        />}
+        {draftValid ? null : <p className="text-[11px] text-ai-error-raised" role="alert">{colorPickerCopy.hexInvalid}</p>}
+      </div>
+      {rows.map((row) => (
+        <ColorPickerSwatches
+          {...row}
+          current={opaqueHex}
+          key={row.name}
+          onPick={(hex) => {
+            const next = hexToHsva(hex);
+            commit({ ...next, h: next.s === 0 ? hsva.h : next.h, a: hsva.a });
+          }}
         />
-      </label>
-      {draftValid ? null : <p className="-mt-1.5 text-[11px] text-ai-error-raised" role="alert">{colorPickerCopy.hexInvalid}</p>}
-      {recentList.length > 0 ? (
-        <div className="flex flex-col gap-1.5" data-color-picker-recent="">
-          <span className="text-[11px] text-secondary">{colorPickerCopy.recent}</span>
-          <div className="flex flex-wrap gap-1.5">
-            {recentList.map((hex) => (
-              <button
-                aria-label={colorPickerCopy.recentSwatch(hex)}
-                className="focus-ring checkerboard relative h-5 w-5 overflow-hidden rounded shadow-[inset_0_0_0_1px_var(--hairline)] transition-transform duration-[var(--motion-fast)] hover:scale-110"
-                key={hex}
-                onClick={() => {
-                  const next = hexToHsva(hex);
-                  commit(alpha ? next : { ...next, a: 1 });
-                }}
-                type="button"
-              >
-                <span className="absolute inset-0" style={{ backgroundColor: hex.slice(0, 7), opacity: alpha ? hexToHsva(hex).a : 1 }} />
-              </button>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      ))}
     </div>
   );
 }

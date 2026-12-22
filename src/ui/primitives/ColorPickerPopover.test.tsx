@@ -1,8 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ColorPickerPanel, hexToHsva, hsvaToHex, normalizeHex, recentPickerColors, registerPickerRecentColorBridge, rememberPickerColor, resetRecentPickerColors } from './ColorPickerPopover';
+import { BRAND_KITS_STORAGE_KEY } from '@/lib/library/brandKitColors';
+import { saveBrandKit } from '@/lib/library/brandKitStore';
+import { registerRecentColorBridge } from '@/lib/recent/recentColors';
+
+import { ColorPickerPanel, hexToHsva, hsvaToHex, normalizeHex, recentPickerColors, rememberPickerColor } from './ColorPickerPopover';
 
 afterEach(cleanup);
 
@@ -34,41 +38,53 @@ describe('colour maths', () => {
 });
 
 describe('recent colours', () => {
-  it('keeps the newest eight, without duplicates, in memory', () => {
-    resetRecentPickerColors();
-    for (let i = 0; i < 10; i += 1) rememberPickerColor(`#00000${i}`);
-    rememberPickerColor('#000005');
-    rememberPickerColor('#00000AFF');
-    expect(recentPickerColors()).toEqual(['#00000a', '#000005', '#000009', '#000008', '#000007', '#000006', '#000004', '#000003']);
-    rememberPickerColor('nope');
-    expect(recentPickerColors()).toHaveLength(8);
-    resetRecentPickerColors();
+  it('shows one row of the shared list and adds opaque colours to it', () => {
+    let shared = Array.from({ length: 12 }, (_, index) => `#0000${(index + 10).toString()}`);
+    const publish = vi.fn((hex: string) => { shared = [hex, ...shared]; });
+    registerRecentColorBridge({ read: () => shared, publish });
+    try {
+      expect(recentPickerColors()).toEqual(shared.slice(0, 9));
+      rememberPickerColor('nope');
+      expect(publish).not.toHaveBeenCalled();
+      rememberPickerColor('#12AB34');
+      rememberPickerColor('#ff000080');
+      expect(publish.mock.calls).toEqual([['#12ab34'], ['#ff0000']]);
+
+      const onChange = vi.fn();
+      render(<ColorPickerPanel alpha onChange={onChange} value="#00000080" />);
+      fireEvent.click(screen.getByRole('button', { name: 'Use #12ab34' }));
+      expect(onChange).toHaveBeenLastCalledWith('#12ab3480');
+    } finally {
+      registerRecentColorBridge(null);
+    }
   });
 
-  it('delegates opaque picks to a registered bridge while keeping alpha picks alongside them', () => {
-    resetRecentPickerColors();
-    let storeRecent = ['#f4f1ea', '#223344'];
-    const publish = vi.fn((hex: string) => {
-      storeRecent = [hex, ...storeRecent.filter((c) => c !== hex)];
-    });
-    registerPickerRecentColorBridge({ read: () => storeRecent, publish });
+  it('offers the saved palette and brand kit colours, one tab stop per row with arrows inside', async () => {
+    const lookText = JSON.stringify({ schema: 'general-image-method-v6' });
+    expect(saveBrandKit({ name: 'Harbor', swatches: ['#445566'], lookName: 'Look', lookText }).status).toBe('saved');
+    registerRecentColorBridge({ read: () => [], publish: () => {}, readPalette: () => ['#112233', '#223344'] });
     try {
-      expect(recentPickerColors()).toEqual(['#f4f1ea', '#223344']);
-      rememberPickerColor('#12ab34');
-      expect(publish).toHaveBeenCalledWith('#12ab34');
-      expect(recentPickerColors()).toEqual(['#12ab34', '#f4f1ea', '#223344']);
-
-      rememberPickerColor('#ff000080');
-      expect(publish).toHaveBeenCalledTimes(1);
-      expect(recentPickerColors()).toEqual(['#12ab34', '#f4f1ea', '#223344', '#ff000080']);
-
-      render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
-      expect(screen.getByRole('button', { name: 'Use #12ab34' })).toBeTruthy();
-      expect(screen.getByRole('button', { name: 'Use #f4f1ea' })).toBeTruthy();
+      const onChange = vi.fn();
+      render(<ColorPickerPanel onChange={onChange} value="#112233" />);
+      const first = screen.getByRole('button', { name: 'Use #112233' });
+      const second = screen.getByRole('button', { name: 'Use #223344' });
+      expect(first.getAttribute('aria-pressed')).toBe('true');
+      expect([first.tabIndex, second.tabIndex]).toEqual([0, -1]);
+      act(() => first.focus());
+      fireEvent.keyDown(first, { key: 'ArrowRight' });
+      expect(document.activeElement).toBe(second);
+      expect([first.tabIndex, second.tabIndex]).toEqual([-1, 0]);
+      fireEvent.click(await screen.findByRole('button', { name: 'Use #445566 from Harbor' }));
+      expect(onChange).toHaveBeenLastCalledWith('#445566');
     } finally {
-      registerPickerRecentColorBridge(null);
-      resetRecentPickerColors();
+      registerRecentColorBridge(null);
+      localStorage.removeItem(BRAND_KITS_STORAGE_KEY);
     }
+  });
+
+  it('shows no Recent row before the workspace shares its list', () => {
+    render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
+    expect(screen.queryByText('Recent')).toBeNull();
   });
 });
 
@@ -147,6 +163,76 @@ describe('ColorPickerPanel keyboard', () => {
     const { rerender } = render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
     rerender(<ColorPickerPanel onChange={() => {}} value="#00ff00" />);
     expect(screen.getByRole('slider', { name: 'Hue' }).getAttribute('aria-valuenow')).toBe('120');
+  });
+});
+
+describe('ColorPickerPanel value formats', () => {
+  afterEach(() => {
+    // The format is remembered between pickers; leave the next test on Hex.
+    cleanup();
+    render(<ColorPickerPanel onChange={() => {}} value="#000000" />);
+    fireEvent.click(screen.getByRole('radio', { name: 'Hex' }));
+  });
+  const field = (name: string) => screen.getByRole<HTMLInputElement>('spinbutton', { name });
+
+  it('edits RGB channels: Enter applies, Escape reverts, arrows step, and the next picker opens in RGB', () => {
+    const onChange = vi.fn();
+    const onDone = vi.fn();
+    const { unmount } = render(<ColorPickerPanel onChange={onChange} onDone={onDone} value="#336699" />);
+    fireEvent.click(screen.getByRole('radio', { name: 'RGB' }));
+    expect(screen.queryByRole('textbox', { name: 'Hex' })).toBeNull();
+    expect(['Red', 'Green', 'Blue'].map((name) => field(name).value)).toEqual(['51', '102', '153']);
+
+    fireEvent.change(field('Red'), { target: { value: '300' } });
+    expect(field('Red').getAttribute('data-draft-active')).toBe('true');
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.keyDown(field('Red'), { key: 'Enter' });
+    expect(onChange).toHaveBeenLastCalledWith('#ff6699');
+    expect(onDone).not.toHaveBeenCalled();
+
+    onChange.mockClear();
+    fireEvent.change(field('Green'), { target: { value: '7' } });
+    fireEvent.keyDown(field('Green'), { key: 'Escape' });
+    expect(field('Green').value).toBe('102');
+    fireEvent.change(field('Green'), { target: { value: '' } });
+    fireEvent.blur(field('Green'));
+    expect(field('Green').value).toBe('102');
+    expect(onChange).not.toHaveBeenCalled();
+
+    fireEvent.keyDown(field('Blue'), { key: 'ArrowUp', shiftKey: true });
+    expect(onChange).toHaveBeenLastCalledWith('#ff66a3');
+    fireEvent.keyDown(field('Blue'), { key: 'Enter' });
+    expect(onDone).toHaveBeenCalledTimes(1);
+
+    unmount();
+    render(<ColorPickerPanel onChange={() => {}} value="#336699" />);
+    expect(field('Red').value).toBe('51');
+  });
+
+  it('edits HSL channels and keeps the hue through grey', () => {
+    const onChange = vi.fn();
+    render(<ColorPickerPanel onChange={onChange} value="#336699" />);
+    fireEvent.click(screen.getByRole('radio', { name: 'HSL' }));
+    expect([field('Hue degrees').value, field('Saturation percent').value, field('Lightness percent').value]).toEqual(['210', '50', '40']);
+    const type = (name: string, value: string) => {
+      fireEvent.change(field(name), { target: { value } });
+      fireEvent.blur(field(name));
+    };
+    type('Saturation percent', '0%');
+    expect(onChange).toHaveBeenLastCalledWith('#666666');
+    type('Saturation percent', '50');
+    expect(onChange).toHaveBeenLastCalledWith('#336699');
+  });
+
+  it('leaves a bare number pasted into a channel to that channel', () => {
+    const onChange = vi.fn();
+    render(<ColorPickerPanel onChange={onChange} value="#336699" />);
+    fireEvent.click(screen.getByRole('radio', { name: 'RGB' }));
+    const paste = (text: string) => fireEvent.paste(field('Red'), { clipboardData: { getData: () => text } });
+    paste('123');
+    expect(onChange).not.toHaveBeenCalled();
+    paste('#12ab34');
+    expect(onChange).toHaveBeenLastCalledWith('#12ab34');
   });
 });
 

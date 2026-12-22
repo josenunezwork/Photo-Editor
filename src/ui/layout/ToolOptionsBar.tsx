@@ -1023,7 +1023,8 @@ export function ToolOptionsBar() {
           },
           onColorChange: (color) => {
             actions?.updateInlineTextStyle?.({ color });
-            setForegroundColor(color);
+            // Every tick of a drag; the picker adds the settled color to Recent when it closes.
+            setForegroundColor(color, false);
           },
           onLayerColorPick: (color) => {
             // The swatch can settle after its layer was deleted or undone away.
@@ -1726,7 +1727,7 @@ function LayerColorSwatch({ color, label, onPick }: { color: string; label: stri
     window.addEventListener('pointerdown', onPress, true);
     return () => window.removeEventListener('pointerdown', onPress, true);
   }, [picking, settle]);
-  return <ColorSwatch hideLabel label={label} onChange={hold} onOpenChange={(open) => { if (!open) settle(); }} value={draft ?? color} />;
+  return <ColorSwatch hideLabel label={label} onCancel={() => hold(null)} onChange={hold} onOpenChange={(open) => { if (!open) settle(); }} value={draft ?? color} />;
 }
 
 function textToolControls({

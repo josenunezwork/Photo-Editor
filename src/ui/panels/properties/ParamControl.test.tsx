@@ -359,6 +359,18 @@ describe('effect colour picker history', () => {
     act(() => useEditorStore.getState().undo()); expect(control.value()).toBe(before);
     act(() => useEditorStore.getState().redo()); expect(control.value()).toBe('#330000');
   });
+  it('leaves no entry when Escape cancels the pick or it ends on the color it started from', () => {
+    const control = fixture('photo-filter');
+    const before = control.value() as string;
+    const input = screen.getByLabelText(control.spec.label);
+    pick(input, ['#110000', '#220000']);
+    fireEvent.keyDown(screen.getByRole('textbox', { name: 'Hex' }), { key: 'Escape' });
+    expect(screen.queryByRole('textbox', { name: 'Hex' })).toBeNull();
+    expect(control.value()).toBe(before);
+    pick(input, ['#110000', before]); closePicker(input);
+    expect(control.value()).toBe(before);
+    expect(historySize()).toBe(0); expect(useEditorStore.getState().effectDraft).toBeNull();
+  });
   it('makes a second entry for a second pick', () => {
     const control = fixture('photo-filter');
     const before = control.value();

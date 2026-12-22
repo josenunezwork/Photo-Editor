@@ -3,7 +3,7 @@ import { useEditorStore } from '@/state/editorStore';
 import type { SavedPaletteMutationReceipt } from '@/state/slices/workspaceSlice';
 
 export type PaletteReviewSource = 'paste' | 'contrast' | 'recent' | 'harmony' | 'tones' | 'sample';
-export type PaletteMutationKind = 'intake' | 'sort' | 'remove' | 'clear' | 'undo';
+export type PaletteMutationKind = 'intake' | 'move' | 'sort' | 'remove' | 'clear' | 'undo';
 export type PaletteMutationOutcome = {
   status: 'changed' | 'unchanged' | 'unconfirmed';
   kind: PaletteMutationKind;
