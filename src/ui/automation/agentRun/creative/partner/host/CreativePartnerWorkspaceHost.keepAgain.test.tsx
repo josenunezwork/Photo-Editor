@@ -4,7 +4,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { createBlankDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createGroupLayer, createRasterLayer } from '@/model/Layer';
 import { commandPublishedForWitness, useEditorStore } from '@/state/editorStore';
 import { ASK_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ASK_HOST_WIRE_COPY } from './askHostWireCopy';
@@ -134,9 +134,9 @@ async function liveSession(drafted = true) {
   return { checked, admitSource, dispatch, publish, restores, view: () => view };
 }
 
-async function mount() {
+async function mount(photo = createBlankDocument(20, 10, 'Product')) {
   useEditorStore.getState().clearHistory();
-  act(() => useEditorStore.setState({ document: createBlankDocument(20, 10, 'Product') }));
+  act(() => useEditorStore.setState({ document: photo }));
   render(<EditorCommandRegistryProvider><TooltipProvider>
     <CreativePartnerWorkspaceHost active presentation="column" />
   </TooltipProvider></EditorCommandRegistryProvider>);
@@ -237,6 +237,26 @@ describe('Keep again is Ask\'s own Redo, never an outside change', () => {
     await new Promise(resolve => setTimeout(resolve, 400));
     expect(live.admitSource).toHaveBeenCalledTimes(3);
     await expectPhotoChangedWithContinue();
+  });
+
+  it('Cmd+Z of a Keep after folding a layer group still brings the kept edit back as the draft', async () => {
+    const live = await liveSession();
+    live.restores.on = true;
+    const photo = createBlankDocument(20, 10, 'Product'), size = { width: 20, height: 10 };
+    const group = createGroupLayer({ ...size, id: 'folder', name: 'Folder', collapsed: false });
+    await mount({ ...photo, layers: [...photo.layers, group, createRasterLayer({ ...size, name: 'Inside', parentId: group.id })] });
+    await act(async () => { fireEvent.click(await screen.findByRole('button', { name: ASK_COPY.keep })); });
+    const keep = useEditorStore.getState().history.undoStack.at(-1);
+    act(() => useEditorStore.getState().toggleGroupCollapsed('folder'));
+    expect(useEditorStore.getState().history.undoStack.at(-1)).toBe(keep);
+    await act(async () => { useEditorStore.getState().undo(); });
+    const undone = useEditorStore.getState();
+    expect(undone.history.redoStack).toEqual([keep]);
+    expect(undone.document!.layers.find(layer => layer.id === 'folder')?.collapsed).toBe(true);
+    await waitFor(() => expect(live.admitSource).toHaveBeenCalledTimes(1));
+    await screen.findByRole('button', { name: ASK_COPY.keep });
+    // Reading the photo and restoring the draft leave the one undone Keep in Redo.
+    expect(useEditorStore.getState().history).toBe(undone.history);
   });
 
   /** Keep, then a second request whose draft is on the photo when a step row's Undo or Redo is pressed. */

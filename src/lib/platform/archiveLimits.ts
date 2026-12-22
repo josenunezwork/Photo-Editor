@@ -1,6 +1,7 @@
 import { inflateSync, strFromU8, type Unzipped } from 'fflate';
 
 import { byteSizeAndLimit } from '@/lib/shell/byteFormat';
+import { countNoun } from '@/lib/shell/copyFormat';
 
 export const MAX_ARCHIVE_COMPRESSED_BYTES = 512 * 1024 * 1024;
 export const MAX_ARCHIVE_ENTRIES = 4_096;
@@ -508,7 +509,7 @@ function archiveLimitMessage({
   }
 
   if (code === 'entry-count-limit') {
-    return `${label} contains ${actual.toString()} entries, above the ${limit.toString()}-entry limit.`;
+    return `${label} contains ${countNoun(actual, 'entry', 'entries')}, above the ${limit.toLocaleString('en-US')}-entry limit.`;
   }
 
   const entry = entryName ? ` entry ${quotedEntryName(entryName)}` : '';

@@ -23,6 +23,7 @@ import { clearRecentCommands, loadRecentCommands, RECENT_COMMANDS_STORAGE_KEY } 
 import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { publishHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectChangeOrder';
@@ -363,6 +364,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
+import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from './menuBarCopy';
 
 afterEach(() => {
@@ -421,6 +423,30 @@ describe('history commands', () => {
     }
     return undefined;
   }
+
+  it('names and steps an unfinished canvas draft in Undo and Redo, then goes back to the document', () => {
+    const { undo: nativeUndo, redo: nativeRedo } = useEditorStore.getState();
+    const undo = vi.fn(), redo = vi.fn(), step = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft'), experienceMode: 'pro', hubOpen: false, undo, redo });
+    const row = (id: string) => findRow(capturedMenu('Edit'), (item) => item.commandId === id);
+    const rows = () => ['editor.edit.undo', 'editor.edit.redo'].map((id) => [row(id)?.label, row(id)?.disabled]);
+    try {
+      render(<MenuBar />);
+      const documentRows = rows();
+      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canRedo: false, step } }));
+      expect(rows()).toEqual([['Undo Pen anchor', false], ['Redo', true]]);
+      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canRedo: true, step } }));
+      expect(rows()).toEqual([['Undo Pen anchor', false], ['Redo Pen anchor', false]]);
+      act(() => { row('editor.edit.undo')?.onSelect?.(); row('editor.edit.redo')?.onSelect?.(); });
+      expect(step.mock.calls).toEqual([['undo'], ['redo']]);
+      expect([undo, redo].map((call) => call.mock.calls.length)).toEqual([0, 0]);
+      act(() => useCanvasDraftHistoryStore.setState({ draft: null }));
+      expect(rows()).toEqual(documentRows);
+    } finally {
+      useCanvasDraftHistoryStore.setState({ draft: null });
+      useEditorStore.setState({ undo: nativeUndo, redo: nativeRedo });
+    }
+  });
 
   it('sends Undo, Redo, Step Backward and Step Forward as presses, so ones made while a step loads wait their turn', () => {
     const { undo: nativeUndo, redo: nativeRedo } = useEditorStore.getState();
@@ -2080,11 +2106,13 @@ describe('disabled selection and mask commands name their own blocker', () => {
     expect(ungroup.disabledReason).toBe('Unlock the group first');
   });
 
-  it('names the real blocker on every disabled Layer row, never the generic fallback', () => {
-    // Swept across the layer states the Layer menu changes with; the fallback sentence lives at the
+  it('names the real blocker on every disabled menu row, never the generic fallback', () => {
+    // Swept across the layer states the menus change with; the fallback sentence lives at the
     // end of `paletteDisabledReason` and should only ever answer a row nobody has described.
     const states: Array<[string, () => void]> = [
+      ['no document', () => { useEditorStore.setState({ document: null, hubOpen: false }); render(<MenuBar />); }],
       ['no layer', () => renderWith(null)],
+      ['adjustment layer', () => renderWith(createAdjustmentLayer({ effects: [], height: 12, id: 'adj', name: 'Curves', width: 16 }))],
       ['one raster', () => renderWith(createRasterLayer({ height: 12, id: 'p1', name: 'P1', width: 16 }))],
       ['locked', () => renderWith(createRasterLayer({ height: 12, id: 'p2', locked: true, name: 'P2', width: 16 }))],
       ['two-top', () => { const a = createRasterLayer({ height: 12, id: 'a', name: 'A', width: 16 }); const b = createRasterLayer({ height: 12, id: 'b', name: 'B', width: 16 }); useEditorStore.setState({ activeLayerId: 'b', document: createDocument({ activeLayerId: 'b', height: 12, layers: [a, b], name: 'R', width: 16 }), hubOpen: false }); render(<MenuBar />); }],
@@ -2097,10 +2125,10 @@ describe('disabled selection and mask commands name their own blocker', () => {
       const walk = (items: readonly TestDropdownItem[], path: string): void => {
         for (const item of items) {
           if (item.children) { walk(item.children, path + item.label + ' > '); continue; }
-          if (item.disabled && (!item.disabledReason || item.disabledReason === 'Not available right now')) out.push(name + ' | ' + path + item.label);
+          if (item.label !== '-' && item.disabled && (!item.disabledReason || item.disabledReason === 'Not available right now')) out.push(name + ' | ' + path + item.label);
         }
       };
-      walk(capturedMenu('Layer'), '');
+      for (const menu of ['File', 'Edit', 'Image', 'Layer', 'Select', 'Filter', 'View', 'Window', 'Help']) walk(capturedMenu(menu), menu + ' > ');
     }
     expect(out).toEqual([]);
   });
@@ -2442,7 +2470,9 @@ describe('menu tidy: transform reasons, one theme control, one panel submenu', (
   it('explains unavailable transform rows without the align verb', () => {
     const group = transformRows(createGroupLayer({ id: 'transform-group', name: 'Group', width: 16, height: 12 }));
     for (const label of transformLabels) {
-      expect(group.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason: LAYER_TRANSFORM_COPY.needsLayer });
+      // An empty group has no layer to flip or turn; Reset acts on one layer only.
+      const disabledReason = label === 'Reset Layer Transform' ? LAYER_TRANSFORM_COPY.needsLayer : transformGeometryCopy.set.nothing;
+      expect(group.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason });
     }
     cleanup();
     const locked = transformRows(createRasterLayer({ id: 'transform-locked', name: 'Locked', width: 16, height: 12, locked: true }));

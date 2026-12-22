@@ -14,7 +14,7 @@ describe('clampNoticeText', () => {
   });
 
   it('names the minimum, with and without a unit', () => {
-    expect(clampNoticeText('Spacing', 0, 1, '%')).toBe('Spacing set to the 1 % minimum.');
+    expect(clampNoticeText('Spacing', 0, 1, '%')).toBe('Spacing set to the 1% minimum.');
     expect(clampNoticeText('DPI', -5, 1)).toBe('DPI set to the 1 minimum.');
   });
 

@@ -150,7 +150,7 @@ import {
   automationJobsRunnerUnavailableBody,
   type AutomationJobsHealth,
 } from './automationJobsHealth';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
@@ -1106,7 +1106,7 @@ function JobRow({
   const progressLabel = isRunningLook
     ? `${displayedProgress.completed} of ${displayedProgress.total}`
     : isLook
-      ? `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'photo')}`
+      ? `${countText(displayedProgress.completed)} of ${countNoun(displayedProgress.total, 'photo')}`
       : batchProgress
         ? automationJobBatchProgressLabel(batchProgress)
         : `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'step')} settled`;

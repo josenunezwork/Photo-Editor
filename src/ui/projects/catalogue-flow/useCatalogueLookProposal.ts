@@ -4,6 +4,9 @@ import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodS
 import type { ProjectMethodSubjectFraming } from '@/lib/library/projectPhotoPrepSubject';
 import type { Size } from '@/lib/marketplace/types';
 import type { LibraryProject } from '@/lib/library/types';
+import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { usePlainPhotoCheck } from '@/ui/projects/away/usePlainPhotoCheck';
+import { documentContentVersionKey } from '@/ui/projects/project-methods-lazy/projectMethodBrandMarks';
 import { consumeProjectMethodRunStart, projectMethodRunStart, readSavedProjectMethods, subscribeProjectMethodRunStarts }
   from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { HAND_BUILT_DEFAULTS, HAND_BUILT_ENLARGEMENT_STEPS, HAND_BUILT_SIZES, handBuiltSettingsOf, type HandBuiltMethodSettings }
@@ -58,7 +61,8 @@ export interface CatalogueLookProposalHost {
   readonly leftAloneIds?: ReadonlySet<string>;
   /**
    * The on-device object model is here, coming, or its download is allowed by the person. Until then the suggestion
-   * neither tries itself on the samples nor fetches the model early (the page's line asks). Absent reads as true.
+   * neither fetches the model early nor tries itself on the samples, unless every photo answers without the model; else
+   * the page's line asks. Absent reads as true.
    */
   readonly modelReady?: boolean;
   /** Called once the run is submitted, with the saved look's id, so a choice made before the look existed is recorded. */
@@ -195,9 +199,16 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
       setCommitting(false);
     }
   };
+  const photos = useMemo(() => projectMethodPhotos(project), [project]);
+  const photoIds = useMemo(() => photos.map(ref => ref.id), [photos]);
+  const photosKey = useMemo(() => JSON.stringify([project.id, project.createdAt, project.documents.map(documentContentVersionKey)]),
+    [project.id, project.createdAt, project.documents]);
+  const plainPhotos = usePlainPhotoCheck(project, photoIds, photosKey, availability === 'available' && !modelReady);
+  /** The look may be tried and used: the model is here or allowed, or no photo here can ask for it. */
+  const mayRun = modelReady || plainPhotos === 'plain';
   const projectPhotoIdsRef = useRef<readonly string[]>([]);
   const authoring = useProjectLookAuthoring({
-    project, selectedIds: [], view: availability === 'available' && modelReady ? view : 'idle', setView, setMessage, fetchObjectModelEarly: modelReady,
+    project, selectedIds: [], view: availability === 'available' && mayRun ? view : 'idle', setView, setMessage, fetchObjectModelEarly: modelReady,
     rereadSaved: async () => readSavedProjectMethods(project.id),
     onLookSaved: saved => { lookSaved.current = true; void startRun(saved, projectPhotoIdsRef.current); },
   });
@@ -213,10 +224,11 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   const trying = availability === 'available' && (trialProgress !== null || awaiting !== null || chips.busy);
   // Pause page idle prep only while brand-mark learning or sample subject checks are actually running. A card waiting on
   // the person (choosing a size group) runs neither, and must not hold idle prep off for as long as it is on screen.
-  const setupBusy = availability === 'available' && modelReady
-    && (Boolean(authoring.brandMarksLearning)
+  const setupBusy = availability === 'available' && (mayRun
+    ? Boolean(authoring.brandMarksLearning)
       || (!authoring.choosingSizeGroup && authoring.brandMarksReady && samples.length > 0 && !authoring.allChosenChecked)
-      || Boolean(substituteId && !checkedSubstitute));
+      || Boolean(substituteId && !checkedSubstitute)
+    : plainPhotos === 'checking');
   const prepCompeting = trying || setupBusy;
   useEffect(() => { hostCallbacks.current.onTrying?.(prepCompeting); }, [prepCompeting]);
   const step: ProposalStep = availability !== 'available' ? { kind: 'wait' } : nextProposalStep({
@@ -305,9 +317,9 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
   }, [committing, allAccepted, proof, saving, save]);
 
   // Without the model the authoring view is idle: a press would save nothing and never end.
-  const ready = step.kind === 'ready' && !committing && modelReady;
+  const ready = step.kind === 'ready' && !committing && mayRun;
   // Chips work once the first try has settled (or on a change of their own); never while the look is being saved.
-  const canAdjust = !committing && modelReady && Boolean(version) && samples.length > 0
+  const canAdjust = !committing && mayRun && Boolean(version) && samples.length > 0
     && (step.kind === 'ready' || step.kind === 'stuck' || chips.busy);
   const adjust = (chip: LookChip) => canAdjust && chips.choose(chip);
   const undoChange = () => { if (canAdjust) chips.undo(); };
@@ -391,6 +403,8 @@ export function useCatalogueLookProposal({ project, onStarted, onAvailability, o
     step,
     note,
     message,
+    /** The look cannot run here without the model, and it is not here: the page's question stands in the button's place. */
+    waitsForModel: !modelReady && plainPhotos === 'needs',
     asksForModel,
     dismissModelAsk,
     applyWithoutModel,

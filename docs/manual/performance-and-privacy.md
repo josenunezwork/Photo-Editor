@@ -400,7 +400,7 @@ Those files are read on your device like any other opened file.
 The worker's strategy is **install-time precache plus stale-while-revalidate** for same-origin GET
 requests. On install it stores everything that protects your work and the small tools used every
 day: autosave and crash recovery, saving, opening and export, the selection outline, the Magic Wand,
-the filter worker, the brush and the Text tool. Once the page has been idle for ten seconds, the
+Quick Selection, the filter worker, the brush and the Text tool. Once the page has been idle for ten seconds, the
 worker downloads the larger everyday parts in the background: Ask, opening HEIC and Photoshop files,
 project looks and every optional dialog. It skips this under data saver or on a 2G connection. A
 download that is cut off or does not match the build is not kept, and is asked for again when the

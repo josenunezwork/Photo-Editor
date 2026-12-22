@@ -208,7 +208,7 @@ describe('navigatorViewSummary', () => {
 
   it('explains the no-document state', () => {
     expect(navigatorViewSummary(0, 1000, 800, 500, { zoom: 1, panX: 0, panY: 0 })).toEqual({
-      ariaLabel: 'Open a document to use Navigator view details',
+      ariaLabel: 'Open or create a document to use Navigator view details',
       coverageLabel: 'No coverage',
       coveragePercentLabel: 'None',
       documentLabel: 'No document',
@@ -246,8 +246,8 @@ describe('navigatorViewSummary', () => {
 describe('navigator view copy helpers', () => {
   it('describes disabled and enabled copy states', () => {
     expect(navigatorViewCopyMeta(false)).toEqual({
-      ariaLabel: 'Open a document to copy Navigator view summary',
-      tooltip: 'Open a document to copy Navigator view summary',
+      ariaLabel: 'Open or create a document to copy Navigator view summary',
+      tooltip: 'Open or create a document to copy Navigator view summary',
     });
     expect(navigatorViewCopyMeta(true)).toEqual({
       ariaLabel: 'Copy Navigator view summary',

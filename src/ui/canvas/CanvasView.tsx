@@ -5,13 +5,14 @@ import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { layerTransformSize } from '@/lib/layer/layerQuad';
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
+import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextStylePublication } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { InlineTextInput } from './overlay/InlineTextInput';
-import { MaskViewNotice } from './overlay/MaskViewNotice';
+import { useMaskTintStore } from '@/lib/layer/maskTint';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
-import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryProgressDialog';
+import type { GeometryProgressWork } from './GeometryProgressDialog';
 import type { SelectionFillKind } from './pixelOps/selectionFillWorkerProtocol';
 import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
@@ -480,9 +481,9 @@ import { planWholeLayerFilterUpload } from './pixelOps/wholeLayerFilterUploadPla
 import { stageWholeLayerReadbackForWorker, type StagedWholeLayerReadback } from './pixelOps/wholeLayerReadbackStaging';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { shouldEvaluatePixelProvenance } from './overlay/pixelProvenancePlacement';
+import { NotificationCenterHost } from './overlay/NotificationCenterHost';
 import { shouldMountNotificationCenter } from './overlay/notificationCenterMount';
 import { CanvasViewBar } from './overlay/CanvasViewBar';
-import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
 import { drawMoveOutlines, drawSnapLines } from './overlay/moveMarkPainters';
 import { moveOutlines } from './hooks/gestureGeometry';
@@ -724,10 +725,12 @@ const BackgroundReplacementDialog = retryableSurface(async () => ({ default: (aw
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
 const CullMode = retryableSurface(async () => ({ default: (await import('@/ui/projects/CullMode')).CullMode }), 'Cull', 'page');
 const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
+const MaskViewNotice = retryableSurface(async () => ({ default: (await import('./overlay/MaskViewNotice')).MaskViewNotice }), 'Mask View', 'corner');
+const InstantEffectPill = retryableSurface(async () => ({ default: (await import('./overlay/InstantEffectPill')).InstantEffectPill }), 'Last Change', 'corner');
+const GeometryProgressDialog = retryableSurface(async () => ({ default: (await import('./GeometryProgressDialog')).GeometryProgressDialog }), 'Progress', 'corner');
 const TransformSelection = retryableSurface(async () => ({ default: (await import('./transform-selection-lazy/TransformSelection')).TransformSelection }), 'Transform Selection', 'corner');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'corner');
 const SubjectPartsReview = retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).SubjectPartsReview }), 'Local Selection', 'corner');
-const NotificationCenterLazy = retryableSurface(async () => ({ default: (await import('./overlay/NotificationCenter')).NotificationCenter }), 'Notifications', 'corner');
 /*
  * CR8 Cut B — the editor coach's one lazy seam.
  *
@@ -1170,7 +1173,7 @@ export interface OverlayLiveSignature {
   readonly moveMarks: unknown;
   /** `moveHoverRef.current` with the Move tool, else null: the layer a press would pick up. */
   readonly moveHover: string | null;
-  /** The store's `selectedLayerIds` with the Move tool, else null: whose outlines are drawn. */
+  /** The store's `selectedLayerIds` with Move or Transform, else null: whose outlines or shared frame are drawn. */
   readonly moveSelection: unknown;
   /** `pressBlockedRef.current` — the brush ring hides while a press would be refused. */
   readonly pressBlocked: boolean;
@@ -1956,6 +1959,7 @@ export function CanvasView() {
   // the canvas exactly like the wand's hover preview: it renders as provisional
   // marching ants and never becomes document.selection until the dialog submits.
   const [overlayPreviewSelection, setOverlayPreviewSelection] = useState<Selection | null>(null);
+  const [overlayPreviewAlone, setOverlayPreviewAlone] = useState(false);
   const [subjectSelectionPreview, setSubjectSelectionPreview] = useState<Selection | null>(null);
   const backdropPreviewRef = useRef<{ source: EditorDocument; spec: BackdropReplacementPreviewSpec } | null>(null);
   const displayedOverlayPreview = subjectSelectionPreview ?? overlayPreviewSelection;
@@ -2076,7 +2080,10 @@ export function CanvasView() {
     savedSelections: unknown;
   } | null>(null);
   const contextRestoreNoticeRef = useRef<((message: string) => void) | null>(null);
+  const maskViewOpen = useMaskViewStore((state) => state.mode !== null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
+  useEffect(() => useMaskTintStore.subscribe(() => { dirtyRef.current = true; }), []);
+  useEffect(() => useCropSession.subscribe(() => { dirtyRef.current = true; }), []);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
     effectDraft: useEditorStore.getState().effectDraft,
@@ -2474,9 +2481,9 @@ export function CanvasView() {
   const renderResizingLayerId = interaction?.type === 'transform'
     && interaction.mode !== 'rotate'
     && interaction.mode !== 'quad-move'
-    ? interaction.layerId
+    ? interaction.set?.memberIds ?? interaction.layerId
     : null;
-  const previousRenderInteractionRef = useRef<{ cropAngle: number; resizingLayerId: string | null }>({
+  const previousRenderInteractionRef = useRef<{ cropAngle: number; resizingLayerId: string | readonly string[] | null }>({
     cropAngle: renderCropAngle,
     resizingLayerId: renderResizingLayerId,
   });
@@ -3588,6 +3595,7 @@ export function CanvasView() {
         restoreDrawableTilesChecked: (layerId, kind, desired, expectedCurrent) => compositor.restoreDrawableTilesChecked(layerId, kind, desired, expectedCurrent),
         flipLayer: (layerId, horizontal, vertical, within) => compositor.flipLayerResources(layerId, horizontal, vertical, within),
         rotateLayer: (layerId, clockwise) => compositor.rotateLayerResources(layerId, clockwise),
+        bakeMaskPlacement: (layer) => compositor.bakeMaskPlacement(layer),
         clearLayer: (layerId) => compositor.clearLayer(layerId, [0, 0, 0, 0]),
         createMask: (layer, fill) => compositor.createMask(layer, fill),
         installLayerMaskCheckedAsync: (layer, width, height, alpha8, options) =>
@@ -3991,7 +3999,7 @@ export function CanvasView() {
       );
       const transforming = interactionRef.current;
       const resizingLayerId = transforming?.type === 'transform' && transforming.mode !== 'rotate' && transforming.mode !== 'quad-move'
-        ? transforming.layerId : null;
+        ? transforming.set?.memberIds ?? transforming.layerId : null;
       return dirtyRef.current
         || wantQuickMaskGpu !== presentedQuickMaskGpu
         || compositor !== presentedQuickMaskCompositor
@@ -4025,7 +4033,7 @@ export function CanvasView() {
       // Turning or moving a layer keeps its averaged copy; only a new size would need another one each frame.
       const transforming = interactionRef.current;
       const resizingLayerId = transforming?.type === 'transform' && transforming.mode !== 'rotate' && transforming.mode !== 'quad-move'
-        ? transforming.layerId : null;
+        ? transforming.set?.memberIds ?? transforming.layerId : null;
       if (resizingLayerId === null && resizingLayerDrawn) dirtyRef.current = true;
 
       if (compositor && dirtyRef.current && !renderHaltedRef.current && !compositor.isContextLost() && !canvasPresentationHeld()
@@ -4055,6 +4063,7 @@ export function CanvasView() {
             compositor.setChannelView(latest.channelView);
             compositor.setChannelTarget(latest.channelTarget);
             compositor.setMaskView(useMaskViewStore.getState());
+            compositor.setMaskTint(useMaskTintStore.getState().tint.rgb);
             compositor.setQuickMaskView(quickMaskGpuActive);
             if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames();
 
@@ -4364,7 +4373,7 @@ export function CanvasView() {
     // While quick mask is active the committed selection renders as the red
     // tint instead of marching ants, so the boundary extraction is skipped
     // outright; wand/overlay *preview* boundaries keep drawing.
-    let committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && !transformingSelection && document?.selection?.bounds
+    let committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && !transformingSelection && !overlayPreviewAlone && document?.selection?.bounds
       ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
       : null;
     let wandPreviewBoundary = !subjectSelectionPreview && wandPreviewSelection?.bounds
@@ -4440,6 +4449,7 @@ export function CanvasView() {
             canvasSize,
             undefined,
             cache?.tint ?? null,
+            useMaskTintStore.getState().tint.rgb,
           ),
           strokeSession: session,
           strokeRevision: null,
@@ -4964,7 +4974,7 @@ export function CanvasView() {
       if (document && (hoveredAt?.cursor !== pointer || hoveredAt.viewport !== viewport)) {
         hoveredAt = { cursor: pointer, viewport };
         hovered = pointer && hoveredHandle({
-          activeTool, document, interaction, zoom: viewport.zoom,
+          activeTool, document, interaction, selectedLayerIds: useEditorStore.getState().selectedLayerIds, zoom: viewport.zoom,
           point: { x: (pointer.x - viewport.panX) / viewport.zoom, y: (pointer.y - viewport.panY) / viewport.zoom },
         });
       }
@@ -4987,7 +4997,7 @@ export function CanvasView() {
         snapFadeStep: snapMarks ? guideSnapFadeStep(Math.max(...snapMarks.map(({ since }) => since)), frameNow, prefersReducedMotionRef.current) : -1,
         moveMarks: moveRef.current?.marks ?? null,
         moveHover: activeTool === 'move' ? moveHoverRef.current : null,
-        moveSelection: activeTool === 'move' ? useEditorStore.getState().selectedLayerIds : null,
+        moveSelection: activeTool === 'move' || activeTool === 'transform' ? useEditorStore.getState().selectedLayerIds : null,
         pressBlocked: pressBlockedRef.current,
         brushRingHidden: brushRingHiddenRef.current,
         brushHud: brushHudRef.current,
@@ -5018,7 +5028,7 @@ export function CanvasView() {
         || boundaryViewport.zoom !== viewport.zoom
       ) {
         boundaryViewport = viewport;
-        committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && !transformingSelection && document?.selection?.bounds
+        committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && !transformingSelection && !overlayPreviewAlone && document?.selection?.bounds
           ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
           : null;
         wandPreviewBoundary = !subjectSelectionPreview && wandPreviewSelection?.bounds
@@ -5173,7 +5183,7 @@ export function CanvasView() {
           drawCropShield(cropRect, turning || interaction.drag !== undefined);
           const origin = toScreen({ x: cropRect.x, y: cropRect.y });
           const box = { x: origin.x, y: origin.y, w: cropRect.w * viewport.zoom, h: cropRect.h * viewport.zoom };
-          drawCropGrid(context, box, turning ? 'turning' : interaction.drag ? 'dragging' : 'rest');
+          drawCropGrid(context, box, turning ? 'turning' : interaction.drag ? 'dragging' : 'rest', useCropSession.getState().overlay);
           drawCropFrame(context, box, interaction.drag?.kind ?? null, hovered?.kind === 'crop' ? hovered.grip : null);
           const held = interaction.horizon?.current ?? (interaction.drag || interaction.turn ? interaction.current : null);
           const avoid = claimHandles({ zones: cropHandleZones(box), drag: held && toScreen(held) });
@@ -5206,9 +5216,15 @@ export function CanvasView() {
         }
         drawFrameSize(shown, corners ? transformMeasurement(corners) : interaction.rect, avoid);
       } else if (activeTool === 'transform' && document) {
-        const layer = activeRasterLayer(document);
+        const set = layerSetTarget(document, document.activeLayerId, useEditorStore.getState().selectedLayerIds);
+        const setFrame = set && layerSetFrame(set);
+        const layer = set ? null : activeRasterLayer(document);
 
-        if (layer) {
+        if (setFrame) {
+          drawTransformQuad(setFrame);
+          const shown = cornersOnScreen(setFrame);
+          drawFrameSize(shown, transformMeasurement(setFrame), claimHandles({ zones: transformHandleZones(shown), drag: null }));
+        } else if (layer) {
           const quad = layerContentCorners(layer);
           drawTransformQuad(quad);
           const shown = cornersOnScreen(quad);
@@ -5403,7 +5419,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -10466,8 +10482,9 @@ export function CanvasView() {
     [guideWorkflowEditIsActive, tabTransitionRef],
   );
 
-  const previewSelectionOverlay = useCallback((selection: Selection | null) => {
+  const previewSelectionOverlay = useCallback((selection: Selection | null, alone = false) => {
     setOverlayPreviewSelection(selection);
+    setOverlayPreviewAlone(alone);
     dirtyRef.current = true;
   }, []);
 
@@ -11422,7 +11439,7 @@ export function CanvasView() {
           <span className="min-w-0 truncate">{effectSoloPreviewHudCopy}</span>
         </div>
       ) : null}
-      <MaskViewNotice document={document} />
+      {maskViewOpen ? <Suspense fallback={null}><MaskViewNotice document={document} /></Suspense> : null}
       {pixelProvenanceResult ? (
         pixelProvenanceInspectorUnavailable ? (
           <div className={EDITOR_NOTICE_CLASS + ' border-warn-border bg-warn-surface'} role="status">
@@ -12053,7 +12070,7 @@ export function CanvasView() {
         deletion={recoveryReview.deletion} onReviewDeletion={recoveryReview.reviewDeletion}
         onLeaveDeletion={recoveryReview.leaveDeletion} onConfirmDeletion={recoveryReview.confirmDeletion}
         onReviewAllDeletion={recoveryReview.reviewAllDeletion} /></Suspense> : null}
-      {geometryBusyWork ? <GeometryProgressDialog work={geometryBusyWork} /> : null}
+      {geometryBusyWork ? <Suspense fallback={null}><GeometryProgressDialog work={geometryBusyWork} /></Suspense> : null}
       {/*
         Corner ownership (keep new widgets a deliberate choice). The bottom-right
         is a FOUR-seat stack — the view bar above, this bell, the Jobs launcher,
@@ -12065,14 +12082,14 @@ export function CanvasView() {
         seat from that module. The bottom-LEFT is a separate stack (the selection
         HUD above).
       */}
-      {notificationCenterMounted ? <Suspense fallback={null}><NotificationCenterLazy
+      {notificationCenterMounted ? <NotificationCenterHost
         active={toasts}
         activeDocumentId={document?.id ?? null}
         history={notificationHistory}
         historyVisible={!hubOpen}
         onClearHistory={clearNotificationHistory}
         onDismiss={dismissNotification}
-      /></Suspense> : null}
+      /> : null}
       {/*
         CR8 Cut B — the editor coach.
 
@@ -12185,7 +12202,7 @@ export function CanvasView() {
         </Suspense>
       ) : null}
       <CanvasViewBar guideEditIsActive={guideWorkflowEditIsActive} />
-      <InstantEffectPill />
+      <Suspense fallback={null}><InstantEffectPill /></Suspense>
       {circleItRegion ? (
         <CircleItReviewMount
           announce={setTransientDocumentPreviewAnnouncement}

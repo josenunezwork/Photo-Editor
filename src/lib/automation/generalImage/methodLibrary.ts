@@ -474,6 +474,11 @@ function parseRow(value: unknown, projectId: string): ParsedMethodRow | null {
       record: row, baseBytes: methodLibraryBaseBytes(row), learning: readMethodLibrarySidecar(row, version) } : null;
 }
 
+/** Whether this build can list the stored row. One row it cannot parse makes every saved look of the project unreadable. */
+export function isListableProjectMethodRow(value: unknown, projectId: string): boolean {
+  return readUnavailableMethodRow(value, projectId) !== null || parseRow(value, projectId) !== null;
+}
+
 type ReadProjectMethodsResult = GeneralImageMethodList | Readonly<{ status: 'empty' }>;
 
 interface VerifiedProjectMethodRows {

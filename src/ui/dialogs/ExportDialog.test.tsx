@@ -1309,8 +1309,8 @@ describe('ExportDialog', () => {
 
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
     expect(screen.getByRole('radio', { name: 'Transparent' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('button', { name: /^Selection\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
-    expect(screen.getByRole('button', { name: /^Layer\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('radio', { name: /^Selection\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('radio', { name: /^Layer\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
 
     await selectValue(user, 'Export format', 'jpeg');
 
@@ -1335,7 +1335,7 @@ describe('ExportDialog', () => {
     await selectValue(user, 'Export format', 'tiff');
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
     expect(screen.getByRole('radio', { name: '8-bit' }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByRole('button', { name: /^16-bit\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('radio', { name: /^16-bit\. Unavailable:/u }).getAttribute('aria-disabled')).toBe('true');
 
     await selectValue(user, 'Export format', 'pdf');
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
@@ -3430,7 +3430,7 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
   it('turns Actual pixels off with a plain reason when no 1:1 region of a large 16-bit TIFF can be read', async () => {
     renderExportDialog({ actions: deepActions('refuses'), documentWidth: 6000, documentHeight: 4000 });
     await waitFor(() => expect(screen.getByTestId('export-preview-source').getAttribute('data-export-preview-fallback')).toBe('too-large'));
-    const actual = await screen.findByRole('button', { name: /^Actual pixels \(100%\)\. Unavailable: .+\./u });
+    const actual = await screen.findByRole('radio', { name: /^Actual pixels \(100%\)\. Unavailable: .+\./u });
     expect(actual.getAttribute('aria-disabled')).toBe('true');
     expect(screen.queryByRole('radio', { name: EXPORT_FLOW_COPY.actualPixels })).toBeNull();
   });

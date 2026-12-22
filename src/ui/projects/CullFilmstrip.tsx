@@ -89,7 +89,7 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
               aria-selected={isCurrent}
               aria-setsize={documents.length}
               className={
-                'focus-ring focus-ring-overlay group absolute top-0 h-full overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-60 ' +
+                'focus-ring focus-ring-overlay group absolute top-0 h-full overflow-hidden rounded border bg-input transition-colors duration-150 ease-pro aria-disabled:cursor-wait aria-disabled:opacity-dim ' +
                 (isCurrent ? 'border-accent ring-2 ring-accent' : 'border-border hover:border-secondary')
               }
               data-cull-film-current={isCurrent ? 'true' : undefined}

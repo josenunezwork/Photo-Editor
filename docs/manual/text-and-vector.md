@@ -556,7 +556,13 @@ Keys while a path is in progress:
 | --- | --- |
 | **Enter** | commits the path as it stands |
 | **Backspace** / **Delete** | removes the last anchor; at the last remaining anchor, abandons the path |
+| **Cmd+Z** / **Ctrl+Z** | the same: removes the last anchor |
+| **Shift+Cmd+Z** / **Ctrl+Shift+Z** / **Ctrl+Y** | puts back the anchor just removed, until you place or reshape another |
 | **Esc** | abandons the whole path |
+
+While a path is unfinished, **Edit ▸ Undo** and **Redo** read *Undo Pen anchor* and *Redo Pen anchor* and do
+the same as the keys. They never change the document or its History. Once the last anchor is gone the path is
+over, and the next Undo is the document's.
 
 The tool hint reads: *Click for corners, drag for curves, Shift for 45°; Enter commits,
 Backspace undoes one, Esc cancels.*
@@ -803,7 +809,8 @@ annotation; if you want words in the picture, use a text layer.
 | Commit inline canvas text edit | **Cmd+Enter** / **Ctrl+Enter** |
 | Cancel inline canvas text edit | **Esc** |
 | Commit pen path | **Enter** |
-| Remove last pen anchor | **Backspace** / **Delete** |
+| Remove last pen anchor | **Backspace** / **Delete**, or **Cmd+Z** / **Ctrl+Z** |
+| Put a removed pen anchor back | **Shift+Cmd+Z** / **Ctrl+Shift+Z** |
 | Cancel pen path or shape drag | **Esc** |
 | Constrain shape to square/circle | hold **Shift** while dragging |
 | Draw shape from center | hold **Alt** (**Option** on a Mac) while dragging |

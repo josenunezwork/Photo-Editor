@@ -51,7 +51,7 @@ function reducedSourceCopy(sourcePixels: PixelBuffer, gridWidth: number, gridHei
   return subsampled;
 }
 
-function scaleLayerGeometryForPreview(
+export function scaleLayerGeometryForPreview(
   layer: RasterLayerGeometry,
   docScaleX: number,
   docScaleY: number,

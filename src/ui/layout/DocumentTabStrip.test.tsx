@@ -66,6 +66,18 @@ function makeActions(
   } as unknown as CanvasActions;
 }
 
+/** jsdom ships no PointerEvent; a drag reads pointerId, button and clientX. */
+class TestPointerEvent extends MouseEvent {
+  readonly pointerId: number;
+  constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerId = init.pointerId ?? 0; }
+}
+
+/** What a tab's tooltip says, read the way a keyboard reaches it. */
+function tabTip(tab: HTMLElement): string {
+  act(() => { tab.blur(); tab.focus(); });
+  return window.document.querySelector('[data-gimpshop-tooltip] > span, [data-gimpshop-tooltip]')?.firstChild?.textContent ?? '';
+}
+
 function ActionsBridge({ actions }: { actions: CanvasActions }) {
   const { setActions } = useCanvasActionsRegistry();
 
@@ -153,6 +165,7 @@ function gatewayTab(summary: DocumentTabSummary): DocumentTabSession {
 afterEach(() => {
   cleanup();
   clearProjectDocumentLinks();
+  useDocumentTabsStore.setState({ tabs: [], activeTabId: null });
   useEditorStore.setState({ hubOpen: false, document: null });
   useLibraryStore.setState({ projects: [], hubProjectId: null, hubSection: 'start' });
   vi.clearAllMocks();
@@ -194,7 +207,7 @@ describe('DocumentTabStrip', () => {
     expect(saved.textContent).toContain('Quarterly');
     expect(saved.textContent).toContain('on-2.png');
     expect(saved.textContent).toContain('…');
-    expect(saved.getAttribute('title')).toContain(longName);
+    expect(tabTip(saved)).toContain(longName);
   });
 
   it('shows composite thumbnails, provenance and pixel sizes in the strip and finder', async () => {
@@ -206,7 +219,7 @@ describe('DocumentTabStrip', () => {
     ] }));
     const tab = screen.getByRole('tab', { name: 'photo (3), unsaved changes' });
     expect(tab.querySelector('img')?.getAttribute('src')).toBe(preview);
-    expect(tab.title).toBe('photo (3) · ' + DOCUMENT_TAB_STRIP_COPY.origin(origin));
+    expect(tabTip(tab)).toBe('photo (3) · ' + DOCUMENT_TAB_STRIP_COPY.origin(origin));
     fireEvent.click(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }));
     const row = await screen.findByRole('option');
     expect(row.querySelector('img')?.getAttribute('src')).toBe(preview);
@@ -245,7 +258,7 @@ describe('DocumentTabStrip', () => {
     );
 
     const pendingTab = await screen.findByRole('tab', { name: 'Pending title' });
-    expect((pendingTab as HTMLButtonElement).disabled).toBe(true);
+    expect(pendingTab.getAttribute('aria-disabled')).toBe('true');
     expect(pendingTab.getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('button', { name: 'New Canvas' }).getAttribute('aria-disabled')).toBe('true');
     expect(tabTransitionStatus().textContent).toBe(DOCUMENT_TAB_STRIP_COPY.busyStatus);
@@ -264,10 +277,10 @@ describe('DocumentTabStrip', () => {
     act(() => publisherRef.current?.publish(nextState));
 
     const active = await screen.findByRole('tab', { name: 'Ready second draft, unsaved changes' });
-    expect((active as HTMLButtonElement).disabled).toBe(false);
+    expect(active.getAttribute('aria-disabled')).toBeNull();
     expect(active.getAttribute('aria-selected')).toBe('true');
     expect(active.getAttribute('tabindex')).toBe('0');
-    expect(active.getAttribute('title')).toBe('Ready second draft');
+    expect(tabTip(active)).toBe('Ready second draft');
     expect(screen.getByRole('tab', { name: 'Renamed first draft' }).getAttribute('aria-selected')).toBe('false');
     expect(screen.queryByRole('tab', { name: 'Pending title' })).toBeNull();
     expect(screen.getByRole('button', { name: 'New Canvas' }).getAttribute('aria-disabled')).toBeNull();
@@ -354,8 +367,8 @@ describe('DocumentTabStrip', () => {
       { ...gatewayTab(summaries[1]!), session: { document: parked } as DocumentTabSession['session'] }] });
     try {
       renderStrip(makeActions({ documentTabs: summaries }));
-      expect(screen.getByRole('tab', { name: 'Front' }).title).toBe('Front · In “Catalogue”');
-      expect(screen.getByRole('tab', { name: 'DSC_0012' }).title).toBe('DSC_0012 · “Side view” in “Spring” · Opened file: DSC_0012.jpg');
+      expect(tabTip(screen.getByRole('tab', { name: 'Front' }))).toBe('Front · In “Catalogue”');
+      expect(tabTip(screen.getByRole('tab', { name: 'DSC_0012' }))).toBe('DSC_0012 · “Side view” in “Spring” · Opened file: DSC_0012.jpg');
     } finally {
       useDocumentTabsStore.setState({ tabs: prior });
     }
@@ -439,6 +452,50 @@ describe('DocumentTabStrip', () => {
     first.focus();
     fireEvent.keyDown(first, { key: 'Delete' });
     expect(externallySwitched.closeDocumentTab).toHaveBeenCalledWith('tab-a', undefined);
+  });
+
+  it('carries the focused tab with Shift+arrow, stopping at the ends, and says where it went', async () => {
+    useDocumentTabsStore.getState().publish(['tab-a', 'tab-b'].map(id => gatewayTab({ id, title: id, kind: 'document', dirty: false, memoryBytes: 0 })), 'tab-a');
+    const order = () => useDocumentTabsStore.getState().tabs.map(tab => tab.id);
+    const actions = makeActions();
+    renderStrip(actions);
+    const first = await screen.findByRole('tab', { name: 'First draft' });
+    first.focus();
+    fireEvent.keyDown(first, { key: 'ArrowLeft', shiftKey: true });
+    expect(order()).toEqual(['tab-a', 'tab-b']);
+    fireEvent.keyDown(first, { key: 'ArrowRight', shiftKey: true });
+    expect(order()).toEqual(['tab-b', 'tab-a']);
+    expect(screen.getByText(DOCUMENT_TAB_STRIP_COPY.moved(2, 2))).toBeTruthy();
+    expect(actions.switchDocumentTab).not.toHaveBeenCalled();
+  });
+
+  it('drops a dragged tab where the line shows, opens nothing for it, and lets Escape call it off', async () => {
+    vi.stubGlobal('PointerEvent', TestPointerEvent);
+    useDocumentTabsStore.getState().publish(['tab-a', 'tab-b'].map(id => gatewayTab({ id, title: id, kind: 'document', dirty: false, memoryBytes: 0 })), 'tab-a');
+    const order = () => useDocumentTabsStore.getState().tabs.map(tab => tab.id);
+    const actions = makeActions();
+    renderStrip(actions);
+    const second = await screen.findByRole('tab', { name: 'Second draft, unsaved changes' });
+    document.querySelectorAll<HTMLElement>('[data-document-tab]').forEach((seat, index) => {
+      seat.getBoundingClientRect = () => new DOMRect(index * 100, 0, 100, 30);
+    });
+    const line = () => document.querySelector('[data-tab-drop-line]')?.closest('[data-document-tab]')?.getAttribute('data-document-tab');
+
+    fireEvent.pointerDown(second, { button: 0, clientX: 150, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 20, pointerId: 1 });
+    expect(line()).toBe('tab-a');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(line()).toBeUndefined();
+    fireEvent.pointerUp(window, { clientX: 20, pointerId: 1 });
+    expect(order()).toEqual(['tab-a', 'tab-b']);
+
+    fireEvent.pointerDown(second, { button: 0, clientX: 150, pointerId: 1 });
+    fireEvent.pointerMove(window, { clientX: 20, pointerId: 1 });
+    fireEvent.pointerUp(window, { clientX: 20, pointerId: 1 });
+    fireEvent.click(second, { detail: 1 });
+    expect(order()).toEqual(['tab-b', 'tab-a']);
+    expect(actions.switchDocumentTab).not.toHaveBeenCalled();
+    vi.unstubAllGlobals();
   });
 
   it('keeps focus on the committed active tab when a requested switch is refused', async () => {
@@ -724,7 +781,7 @@ describe('DocumentTabStrip', () => {
     renderStrip(actions);
 
     const active = await screen.findByRole('tab', { name: 'First draft' });
-    expect((active as HTMLButtonElement).disabled).toBe(true);
+    expect(active.getAttribute('aria-disabled')).toBe('true');
     const close = screen.getByRole('button', { name: 'Close First draft' });
     expect(close.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(close);

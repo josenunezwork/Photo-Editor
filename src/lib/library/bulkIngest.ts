@@ -42,8 +42,8 @@ import { recordDiagnostic } from '@/lib/platform/errorLog';
 import { createId } from '@/model/Layer';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { createImageDecodeSession, type ImageWorkerDecoder } from '@/lib/image/decodeWorkerClient';
+import { decodeForeignImageOffThread, hasRawImageExtension, sniffForeignImageFile } from '@/lib/image/foreignImageFormat';
 import { isUnreadableRawTiff } from '@/lib/image/rawTiff';
-import { decodeForeignImageOffThread, FOREIGN_IMAGE_SNIFF_BYTES, hasRawImageExtension, sniffForeignImageFormat } from '@/lib/image/foreignImageFormat';
 import { isTiffSignature } from '@/lib/image/openableImageFile';
 
 import {
@@ -473,7 +473,7 @@ async function ingestOne(
     return unsupportedFileTypeReason(source.file.name);
   }
   if (source.file.size === 0) return INGEST_SKIP_REASONS.emptyFile;
-  // A DNG named .tif: its first image is a thumbnail, never to be added as the photo.
+  // A RAW the decoder does not read: its first image is a thumbnail, never to be added as the photo.
   if (kind === 'raster' && await isUnreadableRawTiff(source.file)) return INGEST_SKIP_REASONS.rawConvert;
 
   assertIngestFileSizeWithinLimit(source.file, kind);
@@ -716,22 +716,22 @@ export async function localProjectFilePreview(file: File): Promise<File | null> 
 
 /**
  * Reads a linked layered file's full-size stored composite. Undefined means the format is not layered
- * and the browser decodes it. A TIFF, which the browser cannot decode, is answered here with its
- * full-size decoded pixels so export and grid previews of a linked TIFF work.
+ * and the browser decodes it. A TIFF, HEIC or camera RAW, which the browser cannot decode, is answered here with its
+ * full-size decoded pixels so export and grid previews of a linked one work.
  */
 export async function readLinkedLayeredFileComposite(file: File): Promise<PixelBuffer | null | undefined> {
   const kind = classifyFileName(file.name);
   if (kind === 'raster') {
-    const head = new Uint8Array(await file.slice(0, FOREIGN_IMAGE_SNIFF_BYTES).arrayBuffer());
-    if (isTiffSignature(head)) {
-      const { decodeTiff } = await import('@/lib/image/tiffDecoder');
-      const { width, height, data } = decodeTiff(new Uint8Array(await file.arrayBuffer()));
-      return { width, height, data };
-    }
-    if (sniffForeignImageFormat(head) === 'heic') {
+    // Before the TIFF check: a camera RAW is a TIFF too, and its first image is only a preview.
+    if (await sniffForeignImageFile(file)) {
       // Converted to sRGB from the file's colour profile, as the editor open path does.
       const { decodeForeignImageToSrgbPixels } = await import('@/lib/image/foreignImageDecode');
       return decodeForeignImageToSrgbPixels(file, decodeForeignImageOffThread);
+    }
+    if (isTiffSignature(new Uint8Array(await file.slice(0, 4).arrayBuffer()))) {
+      const { decodeTiff } = await import('@/lib/image/tiffDecoder');
+      const { width, height, data } = decodeTiff(new Uint8Array(await file.arrayBuffer()));
+      return { width, height, data };
     }
     return undefined;
   }

@@ -134,7 +134,7 @@ function DropdownItemContent({ item, previewing = false, ticks }: { item: Dropdo
         item's aria-label, so the row is the same height whether or not it is
         available. Only the label and the chord dim, so the menu stays readable.
       */}
-      <span className="flex min-w-0 flex-1 items-center gap-2 group-data-[disabled]:opacity-55">
+      <span className="flex min-w-0 flex-1 items-center gap-2 group-data-[disabled]:opacity-dim">
         {ticks ? <MenuCheck on={item.checked === true} /> : null}
         <span className="min-w-0 truncate">{item.label}</span>
       </span>

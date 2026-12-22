@@ -514,6 +514,7 @@ describe('shortcut search helpers', () => {
 
   it('filters by action label, shortcut, and section title', () => {
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'duplicate').flatMap((section) => section.rows)).toEqual([
+      { action: 'Duplicate a layer where you drop it', shortcut: 'Alt+drag layer' },
       { action: 'New layer via copy (duplicates the layer when nothing is selected)', shortcut: SHORTCUTS.duplicateLayer },
     ]);
 
@@ -577,7 +578,7 @@ describe('shortcut search helpers', () => {
   it('counts visible shortcut rows', () => {
     const tools = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'Tools');
 
-    expect(countShortcutRows(tools)).toBe(26);
+    expect(countShortcutRows(tools)).toBe(27);
     expect(countShortcutRows([])).toBe(0);
   });
 
@@ -1167,6 +1168,7 @@ describe('brushKeyPatch', () => {
     healAutomatic: false,
     healHardness: 50,
     liquifySize: 120,
+    quickSelectSize: 60,
   } as const;
   const size = (direction: 1 | -1) => ({ direction, kind: 'size' as const });
   const hardness = (direction: 1 | -1) => ({ direction, kind: 'hardness' as const });
@@ -1174,6 +1176,7 @@ describe('brushKeyPatch', () => {
   it('resizes the Liquify brush, not the Brush size, while Liquify is in hand', () => {
     expect(brushKeyPatch('liquify', options, size(1))).toEqual({ liquifySize: 130 });
     expect(brushKeyPatch('liquify', options, size(-1))).toEqual({ liquifySize: 110 });
+    expect(brushKeyPatch('quickSelect', options, size(1))).toEqual({ quickSelectSize: 65 });
   });
 
   it('clamps Liquify at its own slider range', () => {

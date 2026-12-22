@@ -18,7 +18,7 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
 import { useCallback, useEffect, useRef, type MutableRefObject } from 'react';
 
 import type { LayerPhotographicMergeActions, LayerPhotographicMergeBinding, LayerPhotographicMergeOutcome, LayerPhotographicMergeRequest } from '@/lib/layer/layerPhotographicMergeContract';
-import { layerMergeDownLockReason } from '@/lib/layer/layerMerge';
+import { layerMergeDownLockReason, mergedNameFor } from '@/lib/layer/layerMerge';
 import { planPushCommand, registerCommandBottomEvictionResources, type HistoryState } from '@/state/history';
 import { setDocumentForLayerMutation } from '@/state/layerStateHelpers';
 
@@ -751,7 +751,7 @@ export function useLayerMergeActions(ports: LayerMergeActionsPorts): LayerMergeA
       previewDocument,
       (pixels) => {
         const mergedLayer = createRasterLayer({
-          name: lower.name + ' merged',
+          name: mergedNameFor(lower.name),
           width: currentDocument.width,
           height: currentDocument.height,
           parentId: lower.parentId,

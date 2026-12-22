@@ -24,7 +24,7 @@ export function infoRows(rows: readonly (InfoRow | null | false | undefined)[]):
 
 const TYPE_NAMES: Readonly<Record<string, string>> = {
   jpg: 'JPEG', jpeg: 'JPEG', jpe: 'JPEG', png: 'PNG', webp: 'WebP', gif: 'GIF', bmp: 'BMP', avif: 'AVIF',
-  heic: 'HEIC', heif: 'HEIF', hif: 'HEIF', dng: 'DNG', tif: 'TIFF', tiff: 'TIFF', svg: 'SVG',
+  heic: 'HEIC', heif: 'HEIF', hif: 'HEIF', dng: 'DNG', nef: 'NEF', arw: 'ARW', tif: 'TIFF', tiff: 'TIFF', svg: 'SVG',
   psd: 'Photoshop', psb: 'Photoshop', ora: 'OpenRaster', gimpshop: 'GIMPshop project',
 };
 

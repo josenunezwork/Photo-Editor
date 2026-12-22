@@ -1,12 +1,14 @@
 import { useId, useEffect, useRef, useState } from 'react';
-import { Ruler, SeparatorHorizontal, SeparatorVertical, TriangleAlert } from 'lucide-react';
+import { Grid3x3, Ruler, SeparatorHorizontal, SeparatorVertical, TriangleAlert } from 'lucide-react';
 
 import { dimensionText, percentText } from '@/lib/shell/copyFormat';
+import { GUIDE_LAYOUT_MAX_PARTS, guideLayoutLines, type GuideLayout, type GuideLine } from '@/lib/shell/guideLayout';
+import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { DialogButtons, Dialog, DraftNumberInput, ToggleGroup } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import type { GuideOrientation } from '@/model/Guide';
 
-import { NEW_GUIDE_DIALOG_COPY, axisClampedNoticeText } from './newGuideDialogCopy';
+import { NEW_GUIDE_DIALOG_COPY, NEW_GUIDE_ERROR_COPY, axisClampedNoticeText } from './newGuideDialogCopy';
 
 const PREVIEW_BOX_W = 56;
 const PREVIEW_BOX_H = 40;
@@ -15,13 +17,11 @@ const PREVIEW_PAD = 3;
 function GuidePreviewSchematic({
   documentHeight,
   documentWidth,
-  orientation,
-  position,
+  lines,
 }: {
   documentHeight: number | null;
   documentWidth: number | null;
-  orientation: GuideOrientation;
-  position: number;
+  lines: readonly GuideLine[];
 }) {
   const safeW = documentWidth && documentWidth > 0 ? documentWidth : 4;
   const safeH = documentHeight && documentHeight > 0 ? documentHeight : 3;
@@ -32,10 +32,6 @@ function GuidePreviewSchematic({
   const h = Math.max(12, Math.round(safeH * scale));
   const x = Math.round((PREVIEW_BOX_W - w) / 2);
   const y = Math.round((PREVIEW_BOX_H - h) / 2);
-  const maxAxis = orientation === 'vertical' ? documentWidth : documentHeight;
-  const ratio = maxAxis && maxAxis > 0 ? Math.min(1, Math.max(0, position / maxAxis)) : 0.5;
-  const guideX = x + ratio * w;
-  const guideY = y + ratio * h;
 
   return (
     <svg
@@ -54,26 +50,72 @@ function GuidePreviewSchematic({
         x={x}
         y={y}
       />
-      {orientation === 'vertical' ? (
-        <line
-          stroke="var(--accent)"
-          strokeWidth={1.5}
-          x1={guideX}
-          x2={guideX}
-          y1={y}
-          y2={y + h}
-        />
-      ) : (
-        <line
-          stroke="var(--accent)"
-          strokeWidth={1.5}
-          x1={x}
-          x2={x + w}
-          y1={guideY}
-          y2={guideY}
-        />
-      )}
+      {lines.map((line) => {
+        const vertical = line.orientation === 'vertical';
+        const along = Math.min(1, Math.max(0, line.position / (vertical ? safeW : safeH)));
+        const [x1, y1] = vertical ? [x + along * w, y] : [x, y + along * h];
+        return (
+          <line
+            key={line.orientation + line.position.toString()}
+            stroke="var(--accent)"
+            strokeWidth={lines.length > 1 ? 1 : 1.5}
+            x1={x1}
+            x2={vertical ? x1 : x + w}
+            y1={y1}
+            y2={vertical ? y + h : y1}
+          />
+        );
+      })}
     </svg>
+  );
+}
+
+const STARTING_LAYOUT: GuideLayout = { columns: 3, gutter: 0, margin: 0, rows: 3 };
+const LAYOUT_FIELDS = [
+  { key: 'columns', label: 'Columns', max: GUIDE_LAYOUT_MAX_PARTS, min: 1 },
+  { key: 'rows', label: 'Rows', max: GUIDE_LAYOUT_MAX_PARTS, min: 1 },
+  { key: 'margin', label: 'Margin', max: 16_384, min: 0, unit: 'px' },
+  { key: 'gutter', label: 'Gutter', max: 16_384, min: 0, unit: 'px' },
+] as const;
+
+const guideCountText = (count: number) => count.toLocaleString('en-US') + (count === 1 ? ' guide' : ' guides');
+
+/** "50%" is halfway across; anything else is sums in pixels. */
+function readGuidePosition(text: string, current: number, length: number | null): number | null {
+  const percent = /^(.+)%$/.exec(text.trim())?.[1];
+  if (percent === undefined || length === null) return evaluateNumberExpression(text, current);
+  const share = evaluateNumberExpression(percent, (current / length) * 100);
+  return share === null ? null : (share / 100) * length;
+}
+
+function GuideLayoutFields({ layout, onChange }: { layout: GuideLayout; onChange: (layout: GuideLayout) => void }) {
+  /** The field being typed in keeps its committed figure; the picture already shows the new one. */
+  const [held, setHeld] = useState<{ key: keyof GuideLayout; value: number } | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
+  return (
+    <div className="grid grid-cols-2 gap-x-3 gap-y-2">
+      {LAYOUT_FIELDS.map(({ key, label, max, min, ...rest }) => (
+        <DraftNumberInput
+          aria-label={label}
+          key={key}
+          label={label}
+          math
+          max={max}
+          min={min}
+          onClamp={(typed, kept) => setNotice(clampNoticeText(label, typed, kept, 'unit' in rest ? rest.unit : ''))}
+          onCommit={(value) => { setNotice(null); setHeld(null); onChange({ ...layout, [key]: Math.round(value) }); }}
+          onDraftValue={(value) => {
+            setNotice(null);
+            const start = held?.key === key ? held.value : layout[key];
+            setHeld(value === null ? null : { key, value: start });
+            onChange({ ...layout, [key]: value === null ? start : Math.round(value) });
+          }}
+          value={held?.key === key ? held.value : layout[key]}
+          {...rest}
+        />
+      ))}
+      {notice ? <div className="col-span-2"><ClampNotice text={notice} /></div> : null}
+    </div>
   );
 }
 
@@ -84,6 +126,7 @@ export function NewGuideDialog({
   onOrientationChange,
   onPositionChange,
   onSubmit,
+  onSubmitLayout,
   open,
   orientation,
   position,
@@ -94,6 +137,8 @@ export function NewGuideDialog({
   onOrientationChange: (orientation: GuideOrientation) => void;
   onPositionChange: (position: number) => void;
   onSubmit: (position: number) => string | void;
+  /** Adds a whole grid of guides. Without it the dialog offers one guide only. */
+  onSubmitLayout?: (lines: readonly GuideLine[]) => string | void;
   open: boolean;
   orientation: GuideOrientation;
   position: number;
@@ -105,11 +150,17 @@ export function NewGuideDialog({
   const [error, setError] = useState<string | null>(null);
   const clampedByEnterRef = useRef(false);
   const [notice, setNotice] = useState<string | null>(null);
+  /** The position as typed so far, so the picture and its line move before Enter. */
+  const [typed, setTyped] = useState<number | null>(null);
+  const [layoutOpen, setLayoutOpen] = useState(false);
+  const [layout, setLayout] = useState<GuideLayout>(STARTING_LAYOUT);
 
   useEffect(() => {
     if (!open) {
       setError(null);
       setNotice(null);
+      setTyped(null);
+      setLayoutOpen(false);
     }
   }, [open]);
 
@@ -120,16 +171,21 @@ export function NewGuideDialog({
     }
     onOpenChange(nextOpen);
   };
+  const lines = layoutOpen && documentWidth !== null && documentHeight !== null
+    ? guideLayoutLines({ height: documentHeight, width: documentWidth }, layout)
+    : null;
   const submit = (coordinate: number) => {
-    const result = onSubmit(coordinate);
+    const result = layoutOpen ? (lines && lines.length > 0 ? onSubmitLayout?.(lines) : undefined) : onSubmit(coordinate);
     setError(typeof result === 'string' ? result : null);
   };
 
   const subtitle = documentWidth !== null && documentHeight !== null
     ? dimensionText(documentWidth, documentHeight)
     : undefined;
-  const roundedPosition = Math.round(position);
-  const ratio = maximum !== null && maximum > 0 ? Math.min(1, Math.max(0, position / maximum)) : null;
+  const shown = typed ?? position;
+  const ratio = maximum !== null && maximum > 0 ? Math.min(1, Math.max(0, shown / maximum)) : null;
+  const disabledReason = maximum === null ? NEW_GUIDE_DIALOG_COPY.noDocumentReason
+    : !layoutOpen ? null : lines === null ? NEW_GUIDE_ERROR_COPY.layoutRoom : lines.length === 0 ? NEW_GUIDE_DIALOG_COPY.layoutEmpty : null;
 
   return (
     <Dialog
@@ -145,7 +201,7 @@ export function NewGuideDialog({
         className="space-y-4"
         onSubmit={(event) => {
           event.preventDefault();
-          if (maximum === null) return;
+          if (disabledReason !== null) return;
           submit(position);
         }}
       >
@@ -165,10 +221,21 @@ export function NewGuideDialog({
                   label: 'Horizontal',
                   value: 'horizontal',
                 },
+                ...(onSubmitLayout ? [{
+                  icon: <Grid3x3 aria-hidden="true" className="h-3.5 w-3.5" />,
+                  label: 'Grid',
+                  value: 'layout',
+                }] : []),
               ]}
               label="Guide orientation"
               onValueChange={(value) => {
                 setError(null);
+                setTyped(null);
+                setLayoutOpen(value === 'layout');
+                if (value === 'layout') {
+                  setNotice(null);
+                  return;
+                }
                 const next = value === 'horizontal' ? 'horizontal' : 'vertical';
                 const nextMaximum = next === 'vertical' ? documentWidth : documentHeight;
                 // A tall document switched to the short axis used to strand a
@@ -187,10 +254,11 @@ export function NewGuideDialog({
                 }
                 onOrientationChange(next);
               }}
-              value={orientation}
+              value={layoutOpen ? 'layout' : orientation}
             />
           </div>
         </div>
+        {layoutOpen ? <GuideLayoutFields layout={layout} onChange={(next) => { setError(null); setLayout(next); }} /> : (
         <div className="space-y-1.5">
           <div className="grid grid-cols-[84px_1fr] items-center gap-2" data-new-guide-row="position">
             <label className="text-[12px] text-secondary" htmlFor={positionId}>{axisLabel}</label>
@@ -204,6 +272,8 @@ export function NewGuideDialog({
                   label=""
                   math
                   max={maximum ?? 16384}
+                  onDraftValue={setTyped}
+                  readEntry={(text, current) => readGuidePosition(text, current, maximum)}
                   min={0}
                   onClamp={(typed, committed) => {
                     // Read by onEnterCommit in the same keystroke, then dropped, so a clamp on blur never holds a later Enter.
@@ -214,6 +284,7 @@ export function NewGuideDialog({
                   onCommit={(value) => {
                     setError(null);
                     setNotice(null);
+                    setTyped(null);
                     onPositionChange(value);
                   }}
                   // The first Enter on an out-of-range entry only shows the reason; the next one adds the guide.
@@ -235,19 +306,21 @@ export function NewGuideDialog({
             </div>
           ) : null}
         </div>
+        )}
         <div className="flex items-center gap-3 rounded-floating bg-control-fill px-3 py-2.5">
           <GuidePreviewSchematic
             documentHeight={documentHeight}
             documentWidth={documentWidth}
-            orientation={orientation}
-            position={position}
+            lines={layoutOpen ? lines ?? [] : [{ orientation, position: shown }]}
           />
           <div className="min-w-0 flex-1">
             <div className="numeric text-[12px] font-medium tabular-nums text-primary">
-              {orientation === 'vertical' ? 'Vertical at x = ' : 'Horizontal at y = '}
-              {roundedPosition.toString()} px
+              {layoutOpen ? guideCountText(lines?.length ?? 0)
+                : (orientation === 'vertical' ? 'Vertical at x = ' : 'Horizontal at y = ') + Math.round(shown).toString() + ' px'}
             </div>
-            {ratio !== null && maximum !== null ? (
+            {layoutOpen ? (
+              <div className="text-[11px] leading-4 text-muted">{disabledReason ?? NEW_GUIDE_DIALOG_COPY.layoutStep}</div>
+            ) : ratio !== null && maximum !== null ? (
               <div className="numeric text-[11px] leading-4 tabular-nums text-muted">
                 {percentText(ratio)} of {maximum.toLocaleString('en-US')} px {orientation === 'vertical' ? 'width' : 'height'}
               </div>
@@ -261,9 +334,9 @@ export function NewGuideDialog({
           </div>
         ) : null}
         <DialogButtons
-          actionLabel="Add Guide"
-          disabled={maximum === null}
-          disabledReason={NEW_GUIDE_DIALOG_COPY.noDocumentReason}
+          actionLabel={layoutOpen ? 'Add Guides' : 'Add Guide'}
+          disabled={disabledReason !== null}
+          disabledReason={disabledReason ?? undefined}
           onCancel={() => handleOpenChange(false)}
         />
       </form>

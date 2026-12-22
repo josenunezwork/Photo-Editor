@@ -389,6 +389,7 @@ These bare keys apply while focus is inside the document tab strip:
 | --- | --- |
 | Switch to the previous or next document tab (wraps) | ← / → |
 | Switch to the first or last document tab | Home / End |
+| Move the focused document tab left or right | Shift+← / Shift+→ |
 | Close the focused document tab | Delete / Backspace |
 
 ### Search Commands
@@ -518,6 +519,7 @@ without an image is left alone.
 | Mask to selection (replace / add / subtract / intersect) | Cmd/Ctrl+click / Cmd/Ctrl+Shift+click / Cmd/Ctrl+Alt+click / Cmd/Ctrl+Shift+Alt+click mask |
 | Layer alpha to selection (replace / add / subtract / intersect) | Cmd/Ctrl+click / Cmd/Ctrl+Shift+click / Cmd/Ctrl+Alt+click / Cmd/Ctrl+Shift+Alt+click layer thumbnail |
 | Copy mask to another layer | Alt+drag mask |
+| Duplicate a layer where you drop it | Alt+drag layer |
 
 **Cmd/Ctrl-click** also works on a **pixel layer thumbnail** in the Layers panel to load that layer's
 alpha as a selection (with the same Shift / Alt / Shift+Alt combine modifiers) without switching the
@@ -611,6 +613,7 @@ counts the rows once:
 | Lasso | L |
 | Magnetic lasso | Shift+W |
 | Magic wand | W |
+| Quick selection | Q |
 | Crop | C |
 | Brush | B |
 | Pencil | N |
