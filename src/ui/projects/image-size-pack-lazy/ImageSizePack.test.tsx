@@ -70,7 +70,7 @@ it('works in StrictMode and invalidates reviewed selection and URLs on replaceme
 });
 it('preserves planned stopped rows and disposes a worker at unmount', () => {
   const view = mount(); start(); fireEvent.click(screen.getByRole('button', { name: COPY.stop }));
-  expect(screen.getByText(COPY.progress(1, 1))).toBeTruthy(); expect(worker.terminate).toHaveBeenCalled();
+  expect(screen.getByText(COPY.counts(0, 1))).toBeTruthy(); expect(document.querySelectorAll('[data-size-pack-row=held]')).toHaveLength(1); expect(worker.terminate).toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: COPY.prepare(1) })); view.unmount(); expect(worker.terminate).toHaveBeenCalledTimes(2);
 });
 it('single-flights a pending directory picker and rejects stale delivery after Stop', async () => {
@@ -109,7 +109,7 @@ it('selects settled ready outputs without inspection and preserves selection acr
   expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).disabled).toBe(true);
   act(() => worker.onmessage?.({ data: { generation: request.generation, done: true } } as MessageEvent<WorkerReply>));
   expect(screen.queryByRole('img')).toBeNull();
-  // The footer's secondary buttons share the 32 px, 13 px dialog size with the filled action beside them.
+  // The list's bulk action shares the 32 px, 13 px dialog size with the footer's buttons.
   expect(screen.getByRole('button', { name: COPY.allReady(1) }).className).toBe(BUTTON_SECONDARY_LARGE);
   fireEvent.click(screen.getByRole('button', { name: COPY.allReady(1) }));
   expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(true);
@@ -226,7 +226,6 @@ it('fits the measured remaining viewport on resize while preserving selection an
   act(() => { height = 180; resize(); });
   expect(stage.style.height).toBe('180px');
   expect((screen.getByLabelText(COPY.selectOutput('s01-source.png')) as HTMLInputElement).checked).toBe(true);
-  expect(screen.getByText(COPY.delivery, { selector: 'summary' }).parentElement?.hasAttribute('open')).toBe(true);
   expect(document.activeElement).toBe(focused);
   Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
 });
@@ -236,7 +235,7 @@ it('sizes to setup until files arrive and leaves closing to the dialog chrome', 
   expect(root.hasAttribute('data-image-size-pack-expanded')).toBe(false);
   expect((document.querySelector('section[aria-label="' + COPY.preview + '"]') as HTMLElement).hidden).toBe(true);
   expect(screen.queryByRole('button', { name: 'Close' })).toBeNull();
-  expect(screen.getByText(COPY.empty)).toBeTruthy();
+  expect(screen.getByText(COPY.needFiles)).toBeTruthy();
   fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'same.png')] } });
   expect(root.hasAttribute('data-image-size-pack-expanded')).toBe(true);
   expect(screen.getByRole('region', { name: COPY.preview }).hidden).toBe(false);
@@ -340,4 +339,21 @@ it('groups each photo’s sizes under its name, says why one was not made, and c
   fireEvent.click(preview);
   expect(screen.queryByRole('img')).toBeNull();
   expect(preview.getAttribute('aria-pressed')).toBe('false');
+});
+it('hands focus from Prepare to Stop and on to the results, and shows progress as a bar', async () => {
+  mount();
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'a.png')] } });
+  fireEvent.click(screen.getByLabelText(COPY.srgbLabel));
+  expect(screen.getByText(COPY.plan(1))).toBeTruthy();
+  const prepare = screen.getByRole('button', { name: COPY.prepare(1) });
+  prepare.focus(); fireEvent.click(prepare);
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.stop }));
+  const bar = screen.getByRole('progressbar', { name: COPY.preparing });
+  expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['0', '1']);
+  await act(async () => worker.onmessage?.({ data: { generation: request.generation, outcome: { id: '0:0', sourceIndex: 0, targetIndex: 0, sourceName: 'a.png', target: request.targets[0]!, state: 'held', reason: 'upscale-required' } } } as MessageEvent<WorkerReply>));
+  act(() => worker.onmessage?.({ data: { generation: request.generation, done: true } } as MessageEvent<WorkerReply>));
+  expect(screen.queryByRole('progressbar')).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: COPY.preview }));
+  expect(screen.getByText(COPY.noneReady)).toBeTruthy();
+  expect(screen.queryByRole('button', { name: COPY.allReady(0) })).toBeNull();
 });

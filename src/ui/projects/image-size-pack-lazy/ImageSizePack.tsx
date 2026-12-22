@@ -64,6 +64,8 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   const [previewHeight, setPreviewHeight] = useState(2);
   const resultsViewport = useRef<HTMLDivElement>(null);
   const previewStage = useRef<HTMLDivElement>(null);
+  const stopButton = useRef<HTMLButtonElement>(null);
+  const wasLocked = useRef(false);
   const pressedPreview = useRef<HTMLElement | null>(null);
   const [mode, setMode] = useState<'fit' | 'native'>('fit');
   const [dragging, setDragging] = useState(false);
@@ -140,6 +142,14 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   const ready = readyRows(state);
   const held = state.outcomes.filter(row => row.state === 'held').length;
   const locked = state.running || busy;
+  useLayoutEffect(() => {
+    if (wasLocked.current === locked) return;
+    wasLocked.current = locked;
+    // Stop and Prepare replace each other (Stop is keyed, or React would reuse its element and leave a second Enter on
+    // Prepare), so whichever had focus takes it off the page with it. Focus anywhere else stays put.
+    if (document.activeElement !== document.body) return;
+    if (locked) stopButton.current?.focus(); else results.current?.focus({ preventScroll: true });
+  }, [locked]);
   const settled = state.outcomes.length > 0 && !state.running;
   const directorySupported = typeof window.showDirectoryPicker === 'function';
   const errors = targetErrors(targets);
@@ -259,7 +269,13 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         </fieldset>
       </section>
       <section ref={results} tabIndex={-1} hidden={!expanded} className="min-w-0 space-y-3 outline-none md:overflow-y-auto" aria-label={COPY.preview}>
-        <p className="text-secondary">{busy ? COPY.delivering : settled ? COPY.selectionReadyHint : COPY.selectionHint}</p>
+        <div className="flex min-h-8 flex-wrap items-center gap-2">
+          <p className="mr-auto text-secondary">{!settled ? COPY.selectionHint : ready.length ? COPY.selectionReadyHint : COPY.noneReady}</p>
+          {settled && ready.length ? <>
+            {selectedRows.length ? <button type="button" className={toggleButton} disabled={busy} onClick={() => setSelected(null)}>{COPY.clearSelection}</button> : null}
+            <button type="button" className={secondary} disabled={busy || selectedRows.length === ready.length} onClick={() => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: ready.map(outputKey) }); }}>{COPY.allReady(ready.length)}</button>
+          </> : null}
+        </div>
         {state.outcomes.length ? <ul data-size-pack-results="" aria-label={COPY.results} className={`space-y-2 overflow-y-auto pb-2 ${active ? 'max-h-60' : ''}`}>
           {sources.map(rows => { const first = rows[0]!; const duplicateOf = rows.find(row => row.duplicateOf !== undefined)?.duplicateOf; return <li key={first.sourceIndex} className="rounded-floating bg-control-fill px-3 py-2">
             <p className="flex min-w-0 items-baseline gap-2"><span className="min-w-0 break-words text-[13px] font-medium">{first.sourceName}</span><span className="shrink-0 text-[11px] tabular-nums text-muted">{COPY.photo(first.sourceIndex)}</span></p>
@@ -297,34 +313,31 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         </div> : null}
       </section>
     </div>
-    <footer className="shrink-0 space-y-2 rounded-floating bg-dialog-footer p-3 text-[12px]" aria-label={COPY.delivery}>
-      <div role="status" aria-live="polite" className="space-y-1">
-        <div className="flex flex-wrap items-center justify-between gap-2"><p className="tabular-nums">{state.outcomes.length ? COPY.progress(done, state.outcomes.length) : COPY.empty}</p>
-          {state.outcomes.length && !locked ? <button className={secondary} onClick={() => { results.current?.scrollIntoView({ block: 'start' }); results.current?.focus({ preventScroll: true }); }}>{COPY.viewResults}</button> : null}
+    <footer className="flex shrink-0 flex-wrap items-center gap-3 rounded-floating bg-dialog-footer p-3 text-[12px]" aria-label={COPY.delivery}>
+      <div className="min-w-0 flex-1 basis-60 space-y-1">
+        <div role="status" aria-live="polite" className="space-y-1">
+          {locked || settled ? <p className="tabular-nums">{busy ? (delivery.current?.active ? COPY.delivering : COPY.closedDelivery) : state.running ? COPY.progress(done, state.outcomes.length)
+            : selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes) : COPY.counts(ready.length, held)}</p>
+            : blocked ? null : <p className="tabular-nums">{COPY.plan(files.length * targets.length)}</p>}
+          {notice ? <p className="text-secondary">{notice}</p> : null}
         </div>
-        {state.outcomes.length ? <p className="tabular-nums">{COPY.counts(ready.length, held, selectedRows.length, state.outcomes.length - selectedRows.length)}</p> : null}
-        {notice ? <p className="text-secondary">{notice}</p> : null}
-        {locked ? <p className="text-secondary">{busy ? (delivery.current?.active ? COPY.delivering : COPY.closedDelivery) : COPY.setupLocked}</p> : null}
+        {state.running ? <>
+          <div role="progressbar" aria-label={COPY.preparing} aria-valuemin={0} aria-valuemax={state.outcomes.length} aria-valuenow={done} className="h-1 w-full max-w-80 overflow-hidden rounded-full bg-control-track">
+            <div className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro motion-reduce:transition-none" style={{ width: `${(done / Math.max(1, state.outcomes.length)) * 100}%` }} />
+          </div>
+          <p className="text-[11px] text-muted">{COPY.setupLocked}</p>
+        </> : null}
+        {!locked && blocked ? <p id="size-pack-prepare-why" className="text-secondary">{blocked}</p> : null}
       </div>
-      {state.outcomes.length && !state.running && !busy ? <>
-        <div className="flex flex-wrap gap-2">
-          <button className={secondary} disabled={!ready.length} onClick={() => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: ready.map(outputKey) }); }}>{COPY.allReady(ready.length)}</button>
-          <button className={secondary} disabled={!selectedRows.length} onClick={() => setSelected(null)}>{COPY.clearSelection}</button>
-        </div>
-        <p className="tabular-nums">{selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes) : COPY.none}</p>
-        {selectedRows.length ? <details open><summary className="focus-ring cursor-pointer">{COPY.delivery}</summary><ul className="max-h-16 overflow-y-auto pb-2 tabular-nums text-secondary">{selectedRows.map(row => <li key={row.id} className="break-all">{row.filename} · {COPY.dimensions(row.target.width, row.target.height)} · {COPY.bytes(row.bytes!.length)}</li>)}</ul></details> : null}
-      </> : null}
-      <div className="flex flex-wrap justify-end gap-2">
-        {locked ? <button className={secondary} type="button" onClick={() => { revoke(false); setNotice(busy ? COPY.closedDelivery : COPY.stopped); }}>{COPY.stop}</button> : <>
+      <div className="ml-auto flex flex-wrap justify-end gap-2">
+        {locked ? <button key="stop" ref={stopButton} className={secondary} type="button" onClick={() => { revoke(false); setNotice(busy ? COPY.closedDelivery : COPY.stopped); }}>{COPY.stop}</button> : <>
           <button type="button" className={settled ? secondary : primary} aria-disabled={blocked ? true : undefined} aria-describedby={blocked ? 'size-pack-prepare-why' : undefined} onClick={prepare}>{COPY.prepare(targets.length)}</button>
           {state.outcomes.length ? <>
-            {directorySupported ? <button className={primary} type="button" {...busyRefusal(!selectedRows.length, () => startDelivery('directory'), selectedRows.length ? undefined : COPY.selectFirst)}>{COPY.directory}</button> : null}
             <button className={directorySupported ? secondary : primary} type="button" {...busyRefusal(!selectedRows.length, () => startDelivery('zip'), selectedRows.length ? undefined : COPY.selectFirst)}>{COPY.zip}</button>
+            {directorySupported ? <button className={primary} type="button" {...busyRefusal(!selectedRows.length, () => startDelivery('directory'), selectedRows.length ? undefined : COPY.selectFirst)}>{COPY.directory}</button> : null}
           </> : null}
         </>}
       </div>
-      {!locked && blocked ? <p id="size-pack-prepare-why" className="text-right text-secondary">{blocked}</p> : null}
-      {!locked && state.outcomes.length ? <p className="text-secondary">{COPY.zipFact}</p> : null}
     </footer>
   </div>;
 }
