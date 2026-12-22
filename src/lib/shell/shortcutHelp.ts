@@ -238,6 +238,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Select layer below', shortcut: SHORTCUTS.selectLayerBelow },
       { action: 'Select layer above', shortcut: SHORTCUTS.selectLayerAbove },
       { action: 'Create or release clipping mask', shortcut: SHORTCUTS.toggleClippingMask },
+      { action: 'Clip a layer to the one below it, or release it', shortcut: 'Alt+click between rows' },
+      { action: 'Expand or collapse every group', shortcut: 'Alt+click group arrow' },
       { action: 'Merge down', shortcut: SHORTCUTS.mergeDown },
       { action: 'Move through the layer list without selecting', shortcut: LAYER_FOCUS_ONLY_SHORTCUT },
       { action: 'Add or remove the focused layer from the selection', shortcut: 'Space' },
