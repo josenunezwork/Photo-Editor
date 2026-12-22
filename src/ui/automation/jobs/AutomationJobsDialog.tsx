@@ -130,6 +130,8 @@ import {
   automationJobArtifactMetadataPage,
 } from './automationJobTargetResults';
 import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from './automationJobTargetResultsCopy';
+import { StoredReasonDetails } from './StoredReasonText';
+import { storedRunReason, storedRunReportText } from './storedRunReason';
 import { useAutomationJobTargetResults } from './useAutomationJobTargetResults';
 import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from './interactiveRunCheckpointReviewCopy';
 import { useInteractiveRunCheckpointReview } from './useInteractiveRunCheckpointReview';
@@ -630,7 +632,7 @@ function artifactDescription(
   artifact: AutomationJobArtifact,
 ): string {
   if (artifact.kind === 'report')
-    return automationJobReportSummary(job, artifact.summary);
+    return storedRunReportText(automationJobReportSummary(job, artifact.summary));
   const size =
     artifact.byteLength === null
       ? 'Size unavailable'
@@ -790,6 +792,8 @@ function ArtifactList({
                   ? ` · Source: ${automationJobExportSource(job, artifact)}`
                   : ''}
               </p>
+              {artifact.kind === 'report' && artifactDescription(job, artifact) !== automationJobReportSummary(job, artifact.summary)
+                ? <StoredReasonDetails stored={automationJobReportSummary(job, artifact.summary)} /> : null}
             </div>
           </li>
         ))}
@@ -1027,10 +1031,13 @@ function JobRow({
     : null;
   const currentStep =
     job.steps.find((step) => step.status === 'running') ?? null;
-  const failure =
+  const failureReason =
     job.status === 'failed' && job.outcome.kind === 'failed'
-      ? ACTIVITY_COPY.jobFailed
+      ? storedRunReason(job.outcome.error, 'run')
       : null;
+  const failure = failureReason && (failureReason.known ? failureReason.text : ACTIVITY_COPY.jobFailed);
+  const failureDetails = failureReason && !failureReason.known
+    ? <div className="mt-1"><StoredReasonDetails stored={failureReason.stored} /></div> : null;
   const interrupted =
     job.status === 'interrupted' ? automationJobInterruptedMessage(job) : null;
   const uncertainty = automationJobUncertaintyMessage(job);
@@ -1304,7 +1311,7 @@ function JobRow({
           {outcomeSummary.text}
         </p>
       ) : null}
-      {notices.length > 0 ? <div className="mt-3"><DialogChecklist facts={notices} label="Notices" /></div> : null}
+      {notices.length > 0 ? <div className="mt-3"><DialogChecklist facts={notices} label="Notices" />{failureDetails}</div> : null}
       <div className="mt-3 flex flex-wrap gap-2" aria-label="Activity actions" role="group">
         {project?.available && onOpenProject ? (
           <button
@@ -1492,7 +1499,7 @@ function JobRow({
           />
         </div>
       ) : null}
-      {notices.length > 0 ? <div className="mt-2"><DialogChecklist facts={notices} label="Notices" /></div> : null}
+      {notices.length > 0 ? <div className="mt-2"><DialogChecklist facts={notices} label="Notices" />{failureDetails}</div> : null}
       {job.control.kind !== 'none' ? (
         <p className="mt-1.5 text-[11px] text-secondary">
           {job.control.kind === 'cancel'

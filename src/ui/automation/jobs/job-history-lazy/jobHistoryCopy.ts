@@ -1,4 +1,5 @@
 import type { AutomationJobEventPayload } from '@/lib/automation/project/jobs/types';
+import { storedRunReason } from '@/ui/automation/jobs/storedRunReason';
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 import { exactTimeText } from '@/lib/shell/timeFormat';
 
@@ -6,7 +7,7 @@ export const JOB_HISTORY_COPY = Object.freeze({
   title: 'Run History',
   description: 'Review recorded attempts and events saved on this device. This view does not confirm whether resuming is safe or whether exported files reached disk.',
   attempts: 'Attempts', phases: 'Current Steps', events: 'Recorded Events',
-  attemptsHelp: 'Attempts appear in the order they ran. An interrupted attempt can mean a requested pause; its recorded reason is shown as saved.',
+  attemptsHelp: 'Attempts appear in the order they ran. An interrupted attempt can mean a requested pause; open Details to read its reason as saved.',
   phasesHelp: 'Shows the latest recorded steps for this run, not separate steps per attempt. Resuming can reset step progress.',
   eventsHelp: 'Recorded events are a summary of notable moments and sampled progress. Events are not tied to individual attempts, and run details and events are read separately.',
   loadEvents: 'Load Recorded Events', refresh: 'Refresh', close: 'Close',
@@ -23,7 +24,7 @@ export const JOB_HISTORY_COPY = Object.freeze({
   eventsNotRequested: 'Recorded events have not been loaded yet. Choose Load Recorded Events to read them.',
   shortened: 'Some text in this row is shortened; the omitted text is not displayed.',
   noReason: 'No reason recorded', noStart: 'Not started', noEnd: 'No end recorded',
-  reason: 'Recorded Reason', started: 'Started', ended: 'Ended',
+  reason: 'Reason', started: 'Started', ended: 'Ended',
   previous: 'Previous Page', next: 'Next Page',
 });
 
@@ -47,8 +48,8 @@ export function jobHistoryEventMessage(payload: AutomationJobEventPayload, maxTe
   switch (payload.type) {
     case 'lifecycle': return arrowText(payload.from === null ? 'No prior state recorded' : jobHistoryStatus(payload.from), jobHistoryStatus(payload.to));
     case 'control': return `Recorded ${payload.request} request. Requested by: ${payload.requestedBy.slice(0, maxText)}`;
-    case 'progress': return `${payload.completed.toLocaleString()} / ${payload.total.toLocaleString()} · ${payload.message.slice(0, maxText)}${payload.stepId === null ? '' : ` · Phase ID: ${payload.stepId.slice(0, maxText)}`}`;
-    default: return payload.message.slice(0, maxText);
+    case 'progress': return `${payload.completed.toLocaleString()} / ${payload.total.toLocaleString()} · ${storedRunReason(payload.message, 'note').text.slice(0, maxText)}${payload.stepId === null ? '' : ` · Phase ID: ${payload.stepId.slice(0, maxText)}`}`;
+    default: return storedRunReason(payload.message, payload.type === 'error' ? 'run' : 'note').text.slice(0, maxText);
   }
 }
 

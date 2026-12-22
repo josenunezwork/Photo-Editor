@@ -13,7 +13,7 @@ import {
   type BatchTargetPreviewUrls,
 } from './BatchTargetSplitCompareDialog';
 import {
-  automationJobTargetResultReason,
+  automationJobTargetResultShownReason,
 } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
 import { TARGET_RESULTS_REVIEW_COPY as COPY } from './targetResultsLabels';
 import { automationJobTargetResultNeedsReview } from '@/ui/automation/jobs/automationJobTargetResults';
@@ -131,7 +131,8 @@ export function BatchTargetResultsGrid({
           const isSkipped = row.evidence === 'matched' && row.status === 'skipped';
           const isFailure = needsReview && !isSkipped;
           const urls = urlsByOrdinal.get(row.ordinal) ?? { beforeUrl: null, afterUrl: null };
-          const reason = automationJobTargetResultReason(row);
+          // The card is one button, so the saved text waits in the comparison it opens.
+          const reason = automationJobTargetResultShownReason(row).text;
 
           const cardFrameClass = isFailure
             ? 'border-2 border-danger bg-danger-surface'

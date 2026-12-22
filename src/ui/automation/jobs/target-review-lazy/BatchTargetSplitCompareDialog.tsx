@@ -31,8 +31,9 @@ import {
 import type { VersionReviewMetadata } from '@/ui/projects/version-review-lazy/versionReviewModel';
 
 import {
-  automationJobTargetResultReason,
+  automationJobTargetResultShownReason,
 } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
+import { StoredReasonDetails } from '@/ui/automation/jobs/StoredReasonText';
 import { TARGET_RESULTS_REVIEW_COPY as COPY, automationJobTargetResultStatus } from './targetResultsLabels';
 import { automationJobTargetResultNeedsReview } from '@/ui/automation/jobs/automationJobTargetResults';
 
@@ -251,7 +252,7 @@ export function BatchTargetSplitCompareDialog({
   if (!row) return null;
 
   const needsReview = automationJobTargetResultNeedsReview(row);
-  const reason = automationJobTargetResultReason(row);
+  const { text: reason, stored: storedReason } = automationJobTargetResultShownReason(row);
   const hasAnyPreview = Boolean(urls.beforeUrl || urls.afterUrl);
   const pannable = viewport.zoomMode !== 'fit';
   const pixelated = viewport.effectiveScale > 1.05;
@@ -418,6 +419,7 @@ export function BatchTargetSplitCompareDialog({
               role="status"
             >
               {reason}
+              {storedReason === null ? null : <StoredReasonDetails stored={storedReason} />}
             </div>
           ) : null}
 

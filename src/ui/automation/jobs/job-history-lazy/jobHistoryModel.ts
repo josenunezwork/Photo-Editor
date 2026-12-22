@@ -30,6 +30,8 @@ export interface JobHistoryEvent {
   readonly createdAt: number;
   readonly type: AutomationJobEventRecord['payload']['type'];
   readonly message: string;
+  /** The message as saved, when it is shown in other words. */
+  readonly stored: string | null;
   readonly shortened: boolean;
 }
 export interface JobHistoryEventCapture {
@@ -78,7 +80,8 @@ export function projectJobHistoryEvents(
       || (payload.type === 'progress' && (payload.stepId?.length ?? 0) > JOB_HISTORY_LIMITS.text)
       || (payload.type === 'control' && payload.requestedBy.length > JOB_HISTORY_LIMITS.text);
     rows.push({ sequence: event.sequence, createdAt: event.createdAt, type: event.payload.type,
-      message: boundedText(message), shortened });
+      message: boundedText(message), shortened,
+      stored: 'message' in payload && !message.includes(payload.message.slice(0, JOB_HISTORY_LIMITS.text)) ? boundedText(payload.message) : null });
   }
   return { capturedAt, rows, unreadable, omitted };
 }

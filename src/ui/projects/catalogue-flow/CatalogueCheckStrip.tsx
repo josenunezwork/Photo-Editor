@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, use
 import { ChevronLeft, ChevronRight, X } from 'lucide-react';
 
 import { clearProjectAskFixNote, projectAskFixHeadKey, rememberProjectAskFixNote } from '@/lib/library/projectAskFixNote';
+import { StoredReasonDetails } from '@/ui/automation/jobs/StoredReasonText';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { parseStoredGeneralImageMethodVersion } from '@/lib/automation/generalImage/methodProtocol';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -333,6 +334,7 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
         {photo && photo.width > 0 && photo.height > 0 ? <p className="numeric text-secondary">{COPY.originalLabel} · {COPY.size(photo.width, photo.height)}</p> : null}
         <p className="text-primary">{catalogueCheckAdvice(entry.group.kind, Boolean(onOpenInAsk), clickFixable)}</p>
         {entry.detail ? <p className="text-secondary">{entry.detail}</p> : null}
+        {entry.storedReason ? <StoredReasonDetails stored={entry.storedReason} /> : null}
         {!entry.decidable ? <p className="text-secondary">{COPY.cannotDecide}</p> : null}
         {/* Every open photo held for this reason, one press: one line, so the strip keeps its height at 720 px. */}
         {groupMembers >= 2 ? <div aria-label={COPY.group} className="-mx-1 flex min-w-0 flex-wrap items-center gap-x-2" data-catalogue-check-group={entry.group.groupKey} role="group">

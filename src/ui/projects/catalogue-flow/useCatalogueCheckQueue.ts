@@ -11,7 +11,7 @@ import type { RecordedProjectMethodFixes } from '@/ui/projects/projectMethodFixe
 import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
 import { deriveProjectMethodRowFreshness, projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { captureGroupDecision, decideOnePhoto, groupDecisionRowKey, holdFailureReason, useProjectMethodGroupDecisions, type GroupDecisionRecord } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
-import { groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
+import { groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckStoredReason, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
 import { projectMethodReviewIsLive, projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 
 /** `stopped` is a run a closed tab or crash left `interrupted`, which the page calls stopped, not paused. */
@@ -22,6 +22,8 @@ export interface CatalogueCheckEntry {
   /** The reason in plain words (`title`) and what usually fixes it (`fix`), as Review groups it. */
   readonly group: Pick<ProjectMethodNeedCheckGroup, 'kind' | 'groupKey' | 'title' | 'fix'>;
   readonly detail: string | null;
+  /** The saved reason when it has no plain words, for Details. */
+  readonly storedReason?: string | null;
   /** Use the original and Leave it out can be recorded for this photo here. */
   readonly decidable: boolean;
 }
@@ -131,6 +133,7 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
         row,
         group: { kind: group.kind, groupKey: group.groupKey, title: group.title, fix: group.fix },
         detail: needCheckCardDetail(row, group, terminal),
+        storedReason: needCheckStoredReason(row, group),
         decidable: terminal && deliveryTerminal && partition.eligible.has(row) && Boolean(row.recordedHead) && Boolean(photo && photo.source.kind !== 'placeholder'),
       };
     }));

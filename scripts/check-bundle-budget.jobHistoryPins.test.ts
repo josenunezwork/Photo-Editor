@@ -73,6 +73,10 @@ describe('job history chunk pins', () => {
     // The frame both review folders share; unpinned it would become a precached `assets/` orphan.
     expect(manualChunkForPinnedSource(`/repo/${JOBS_DIR}/RunReviewDialog.tsx`)).toBe('job-history-checkpoint');
     expect(emittedChunkFileName('job-history-checkpoint')).toBe('job-history-lazy/[name]-[hash].js');
+    for (const name of ['storedRunReason.ts', 'StoredReasonText.tsx']) {
+      expect(manualChunkForPinnedSource(`/repo/${JOBS_DIR}/${name}`)).toBe('stored-run-reason');
+    }
+    expect(emittedChunkFileName('stored-run-reason')).toBe('job-history-lazy/[name]-[hash].js');
   });
 });
 

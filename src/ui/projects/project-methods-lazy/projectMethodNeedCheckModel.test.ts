@@ -23,6 +23,7 @@ import {
   needCheckCardDetail,
   needCheckPlainBackground,
   needCheckRowDistance,
+  needCheckStoredReason,
   splitNeedCheckDecisions,
 } from './projectMethodNeedCheckModel';
 import {
@@ -324,6 +325,16 @@ describe('projectMethodNeedCheckModel', () => {
     expect(projectMethodReasonText(['not-separated'], 'busy-scene')).toBe('The background is too busy.');
     // The per-card line repeats the group's reason, so it is not shown twice.
     expect(needCheckCardDetail({ ...studio, reason: projectMethodReasonText(['low-contrast']) }, lowContrast, true)).toBeNull();
+  });
+
+  it('says a stored reason in plain words, and keeps one it cannot name for Details', () => {
+    const group = { kind: 'other-check' as const, title: 'Other', fix: 'Fix' };
+    const slow = checkRow(0, 'slow', { reason: 'A local method worker took too long on one photo.' });
+    expect(needCheckCardDetail(slow, group, true)).toBe('Preparing a photo took too long. This photo was not changed. Run it again.');
+    expect(needCheckStoredReason(slow, group)).toBeNull();
+    const unnamed = checkRow(1, 'unnamed', { reason: 'EPIPE 32' });
+    expect(needCheckCardDetail(unnamed, group, true) ?? '').not.toContain('EPIPE');
+    expect(needCheckStoredReason(unnamed, group)).toBe('EPIPE 32');
   });
 
   it('orders post-render check failures by normalized distance from the look limit, matching the CLI', async () => {

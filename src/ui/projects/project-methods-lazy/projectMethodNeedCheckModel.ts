@@ -34,6 +34,7 @@ import {
   projectMethodCapabilityReasonText,
   projectMethodReasonText,
 } from './projectMethodsCopy';
+import { projectMethodShownReason } from './projectMethodStoredReason';
 import { PROJECT_METHOD_STORAGE_FULL_GROUP } from './projectMethodStorageFullCopy';
 
 export type ProjectMethodNeedCheckGroupKind = keyof typeof PROJECT_METHOD_NEED_CHECK_GROUPS | 'storage-full';
@@ -322,19 +323,25 @@ export function needCheckCardDetail(
   if (group.kind === 'capability-held' && row.state === 'needs-check' && !row.peerBusy && !row.missing) {
     return reason.trim() || null;
   }
-  const normalized = normalizeNeedCheckLine(reason);
-  if (!normalized) return null;
-  if (
-    group.kind !== 'capability-held'
-    && (
-      normalized === normalizeNeedCheckLine(group.title)
-      || normalized === normalizeNeedCheckLine(group.fix)
-      || getRedundantGroupCardReasons()[group.kind].has(reason)
-    )
-  ) {
-    return null;
-  }
-  return reason;
+  if (repeatsGroup(reason, group)) return null;
+  const shown = row.state === 'needs-check' && reason === row.reason ? projectMethodShownReason(row).text : reason;
+  return repeatsGroup(shown, group) ? null : shown;
+}
+
+/** True when a card's line would only say again what its group already says, or nothing. */
+function repeatsGroup(line: string, group: Pick<ProjectMethodNeedCheckGroup, 'kind' | 'title' | 'fix'>): boolean {
+  const normalized = normalizeNeedCheckLine(line);
+  return !normalized || (group.kind !== 'capability-held' && (
+    normalized === normalizeNeedCheckLine(group.title)
+    || normalized === normalizeNeedCheckLine(group.fix)
+    || getRedundantGroupCardReasons()[group.kind].has(line)
+  ));
+}
+
+/** The saved text behind a card's neutral sentence, for its Details; `null` when the card or its group already says it. */
+export function needCheckStoredReason(row: ProjectMethodResultRow, group: Pick<ProjectMethodNeedCheckGroup, 'kind' | 'title' | 'fix'>): string | null {
+  if (row.state !== 'needs-check' || row.peerBusy || row.missing || row.reason === null || repeatsGroup(row.reason, group)) return null;
+  return projectMethodShownReason(row).stored;
 }
 
 const OUTLINE_UNCERTAIN_TOKENS = new Set([

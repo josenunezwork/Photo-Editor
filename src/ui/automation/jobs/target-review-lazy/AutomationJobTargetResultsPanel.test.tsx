@@ -9,6 +9,7 @@ import * as projectDocuments from '@/lib/library/projectDocuments';
 import { AutomationJobTargetResults } from './AutomationJobTargetResultsPanel';
 import { TARGET_RESULTS_REVIEW_COPY as COPY } from './targetResultsLabels';
 import { TARGET_REVIEW_COPY } from './targetReviewCopy';
+import { TargetResultsTable } from './TargetResultsTable';
 
 class TestPointerEvent extends MouseEvent {
   readonly pointerId: number;
@@ -130,7 +131,8 @@ it('renders a before/after results grid, flags failures visually, and opens a la
   expect(document.querySelector('[data-batch-target-attention-banner]')).not.toBeNull();
   const failedCard = document.querySelector('[data-batch-target-card="1"]');
   expect(failedCard?.getAttribute('data-batch-target-flagged')).toBe('true');
-  expect(screen.getByText('Read permission denied during batch step.')).toBeTruthy();
+  // No row names this text: the card says so neutrally, and the comparison it opens keeps it under Details.
+  expect(screen.getByText(/^Something stopped this photo/u)).toBeTruthy();
 
   const user = userEvent.setup();
   await user.click(screen.getByRole('button', { name: COPY.compareCardAction('shoe-front') }));
@@ -282,6 +284,17 @@ it('inspects recipe target results at 100% with synchronized pan and native snap
   expect(fireEvent.wheel(afterStage, { ctrlKey: true, deltaY: -100 * Math.log(2) })).toBe(false);
   expect(compareDialog.querySelector('[data-batch-compare-zoom-readout]')?.textContent).toBe('200%');
   expect(afterLayer.style.width).toBe(beforeLayer.style.width);
+});
+
+it('gives a skipped photo its reason in plain words, and an unnamed one a Details fold', () => {
+  render(<TargetResultsTable rows={[
+    { ordinal: 0, name: 'A', evidence: 'matched', status: 'skipped', downloadRequestCount: 0, reason: 'Project source was unavailable.' },
+    { ordinal: 1, name: 'B', evidence: 'matched', status: 'uncertain', downloadRequestCount: 0, reason: 'EPIPE 32' },
+  ]} />);
+  expect(screen.getByText('This photo could not be opened. This photo was not changed. Open the project to check.')).toBeTruthy();
+  expect(screen.queryByText('Project source was unavailable.')).toBeNull();
+  expect(screen.getByText(/^Something stopped this photo/u)).toBeTruthy();
+  expect(screen.getByText('EPIPE 32').closest('details')?.open).toBe(false);
 });
 
 it('opens skipped photos immediately and retains the selected filter when investigation expands', async () => {

@@ -43,7 +43,7 @@ import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projec
 import { projectMethodCheckListName } from './projectMethodCheckListName';
 import { ProjectContextWhyLine } from './ProjectContextWhyLine';
 import { useProjectContextNotes } from './useProjectContextNotes';
-import { canPointCutoutFix, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, sameLookRetryIds, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canPointCutoutFix, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, needCheckStoredReason, sameLookRetryIds, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
 import {
   eligibleMarginTextOrdinals,
@@ -1385,7 +1385,8 @@ export function ProjectMethodNeedCheckGroups({
         })
       : null;
     const cardNotes = cardMarks && cardMarks.visible.length ? cardMarks.visible.join(' · ') : null;
-    const extraCardDetails = cardMarks ? [...cardMarks.overflow, ...cardMarks.details] : [];
+    const storedReason = needCheckStoredReason(row, group);
+    const extraCardDetails = [...(cardMarks ? [...cardMarks.overflow, ...cardMarks.details] : []), ...(storedReason === null ? [] : [storedReason])];
 
     const maskFrame = inspectableMask ? (
       <div className={FRAME} data-project-method-mask-frame={row.documentRefId}>
