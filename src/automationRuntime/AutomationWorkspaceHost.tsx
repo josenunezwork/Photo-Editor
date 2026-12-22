@@ -459,7 +459,7 @@ export function AutomationWorkspaceHost() {
               {hubLine ? (
                 <>
                   <span aria-hidden="true" className="text-muted">·</span>
-                  <span className="max-w-56 truncate text-secondary" id="hub-activity-progress">{hubLine}</span>
+                  <span className="max-w-64 truncate text-secondary" id="hub-activity-progress">{hubLine}</span>
                 </>
               ) : null}
             </>
