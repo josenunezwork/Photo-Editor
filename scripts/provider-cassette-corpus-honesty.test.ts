@@ -54,7 +54,7 @@ describe('provider cassette corpus honesty', () => {
     const corpus = await readCassetteCorpus(CASSETTE_CORPUS_ROOT);
     const [automationDoc, ciWorkflow, corpusReadme] = await Promise.all([
       readFile(resolve(CASSETTE_CORPUS_ROOT, '../../docs/AUTOMATION.md'), 'utf8'),
-      readFile(resolve(CASSETTE_CORPUS_ROOT, '../../.github/workflows/ci.yml'), 'utf8'),
+      readFile(resolve(CASSETTE_CORPUS_ROOT, '../../.github/workflows/static-checks.yml'), 'utf8'),
       readFile(join(CASSETTE_CORPUS_ROOT, 'README.md'), 'utf8'),
     ]);
     expect(corpusClaimDisagreementsV1({

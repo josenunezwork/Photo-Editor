@@ -1,4 +1,4 @@
-# ADR 0326 — Draft ADR: project templates keep references, and the Projects list keeps its view
+# ADR 0330 — Draft ADR: project templates keep references, and the Projects list keeps its view
 
 Decided by: the project-templates lane (product and design decisions are delegated), 2026-12-22.
 
