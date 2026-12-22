@@ -113,3 +113,15 @@ it('shows finished recorded steps by their outcome alone: no full progress bar a
   open([{ ...steps, status: 'cancelled', outcome: { kind: 'cancelled', completedAt: 1_000, reason: null } } as AutomationJobRecord]);
   expect(within(row('steps')).getByRole('progressbar')).toBeTruthy();
 });
+
+it('names the project on recorded steps too, and keeps the solid button for runs that need you', () => {
+  const steps = run('steps', 1_000, { kind: 'project-batch-v1', name: 'Web Sizes' });
+  const failed = { ...run('failed', 2_000, { kind: 'project-batch-v1', name: 'Square Crop' }), status: 'failed',
+    outcome: { kind: 'failed', completedAt: 2_000, error: 'Stopped.' } } as AutomationJobRecord;
+  open([steps, failed]);
+  expect(within(row('steps')).getByRole('heading', { name: 'Web Sizes in Catalogue' })).toBeTruthy();
+  const button = (id: string) => within(row(id)).getByRole('button', { name: ACTIVITY_COPY.openProject });
+  expect(row('failed').closest('[data-automation-jobs-section]')?.getAttribute('data-automation-jobs-section')).toBe('attention');
+  expect(button('failed').className).toContain('bg-action');
+  expect(button('steps').className).not.toContain('bg-action');
+});

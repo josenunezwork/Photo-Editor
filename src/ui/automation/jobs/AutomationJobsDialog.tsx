@@ -1087,8 +1087,8 @@ function JobRow({
   const progressMaximum = Math.max(displayedProgress.total, 1);
   const liveStatus = automationJobLiveStatus(job);
   const displayName = automationJobDisplayName(job);
-  const title = isLook && project
-    ? job.status === 'running'
+  const title = project
+    ? isLook && job.status === 'running'
       ? ACTIVITY_COPY.applyingLook(displayName, project.name)
       : ACTIVITY_COPY.lookInProject(displayName, project.name)
     : displayName;
@@ -1295,12 +1295,18 @@ function JobRow({
       <div className="mt-3 flex flex-wrap gap-2" aria-label="Activity actions" role="group">
         {project?.available && onOpenProject ? (
           <button
-            className="btn btn-solid focus-ring mo-press inline-flex min-h-7 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
+            className={`btn focus-ring mo-press inline-flex min-h-7 items-center rounded border px-3 text-[12px] font-medium [@media(pointer:coarse)]:min-h-11 ${automationJobNeedsAttention(job)
+              ? 'btn-solid border-action-border bg-action text-on-action hover:bg-action-hover'
+              : 'btn-quiet border-transparent bg-button-fill text-primary hover:bg-button-fill-hover'}`}
             onClick={() => isLook ? onOpenProject(project.id, job.id) : onOpenProject(project.id)}
             type="button"
           >
             {isLook ? JOB_OUTCOME_COPY.reviewMethodResults : ACTIVITY_COPY.openProject}
           </button>
+        ) : null}
+        {/* Why this card has no Open Project; a run that needs review already says it in its notice. */}
+        {project && !project.available && !requiresReview ? (
+          <span className="self-center text-[11px] text-muted">{PROJECT_EXPORT_ACTIVITY_COPY.unavailableProject}</span>
         ) : null}
         {interactiveRun.showGenericRunnerControls && job.status === 'queued' ? (
           <button
@@ -1614,12 +1620,6 @@ function JobRowMoreDetails({
         <p className="mt-0.5 text-[11px] text-muted">
           {job.outcome ? 'Finished' : 'Updated'} {formatTime(automationJobEndedAt(job))}
         </p>
-        {project ? (
-          <p className="mt-1 break-words text-[11px] leading-4 text-secondary">
-            Project: {project.name}
-            {project.available ? '' : ' · Deleted or unavailable'}
-          </p>
-        ) : null}
         {queuePosition ? (
           <p className="mt-1 text-[11px] leading-4 text-secondary">
             Position {queuePosition} in the queue
