@@ -25,6 +25,7 @@ import {
 } from '@/lib/automation/generalImage/methodJsonBudgets';
 import { isRecord } from '@/lib/guards';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
+import { sanitizeCssFontFamily } from '@/model/Layer';
 
 import { BRAND_KITS_STORAGE_KEY, notifyBrandKitsChanged } from './brandKitColors';
 
@@ -137,10 +138,13 @@ function validateLogoRef(value: unknown): BrandKitLogoRef | null {
   return validCount(bytes, BRAND_KIT_LIMITS.maxLogoBytes) ? { id, width, height, bytes } : null;
 }
 
-/** One font stack: a single declaration value, so nothing that could end one. */
+/**
+ * One font stack. A kit file may come from anyone and the stack goes into canvas and CSS text, so only one the text
+ * layer's own check leaves as written is taken: plain or well-quoted names, no functions, escapes out of a string or comments.
+ */
 export function validBrandKitFont(value: unknown): value is string {
   return typeof value === 'string' && value === value.trim() && value.length > 0
-    && value.length <= BRAND_KIT_LIMITS.maxFontChars && !CONTROL_CHARS.test(value) && !/[;{}<>]/.test(value);
+    && value.length <= BRAND_KIT_LIMITS.maxFontChars && !CONTROL_CHARS.test(value) && !/[;{}<>]/.test(value) && sanitizeCssFontFamily(value) === value;
 }
 
 function validateFonts(value: unknown): BrandKitFonts | null {

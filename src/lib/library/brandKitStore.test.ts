@@ -167,7 +167,8 @@ describe('brandKitStore', () => {
       { ...logo, bytes: BRAND_KIT_LIMITS.maxLogoBytes + 1 }, { ...logo, fileName: 'logo.png' },
     ]) expect(validateBrandKit({ ...kit, logo: bad })).toBeNull();
     for (const bad of [
-      null, {}, { heading: '' }, { heading: 'x'.repeat(BRAND_KIT_LIMITS.maxFontChars + 1) }, { body: 'Inter; color: red' }, { body: 'a\nb' }, { caption: 'Inter' },
+      null, {}, { heading: '' }, { heading: 'x'.repeat(BRAND_KIT_LIMITS.maxFontChars + 1) }, { body: 'Inter; color: red' }, { body: 'a\nb' },
+      { body: 'url(https://example.com/f)' }, { body: 'Inter, "Open' }, { body: 'Inter !important' }, { body: 'Inter /* x */' }, { body: 'In\\74 er' }, { caption: 'Inter' },
     ]) expect(validateBrandKit({ ...kit, fonts: bad })).toBeNull();
   });
 
