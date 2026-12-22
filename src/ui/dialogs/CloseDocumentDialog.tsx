@@ -129,6 +129,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
       description={lastDescriptionRef.current}
       descriptionClassName="flex items-start gap-3 text-[13px] leading-5 text-secondary"
       dismissable={CONFIRM_DIALOG_ACCESSIBILITY.dismissable}
+      escapeDismissable
       icon={TriangleAlert}
       initialFocusRef={cancelButtonRef}
       onOpenChange={(open) => {
