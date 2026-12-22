@@ -134,3 +134,22 @@ it('puts a Look’s few actions straight in More, with how long the run took', (
   expect(within(more).queryByText(ACTIVITY_COPY.moreActions)).toBeNull();
   expect(within(more).getByText(/ · took 1 min 30 sec$/u)).toBeTruthy();
 });
+
+it('offers search only once History is long, and Escape clears the search before it closes Activity', () => {
+  const looks = (count: number) => Array.from({ length: count }, (_, index) => run(`run-${index.toString()}`, 1_000 + index, { name: `Look ${index.toString()}` }));
+  open(looks(5));
+  expect(screen.queryByRole('searchbox')).toBeNull();
+  cleanup();
+  const onOpenChange = vi.fn();
+  open(looks(6), { onOpenChange });
+  const search = screen.getByRole<HTMLInputElement>('searchbox', { name: 'Search Activity' });
+  search.focus();
+  fireEvent.change(search, { target: { value: 'look 3' } });
+  expect([...document.querySelectorAll('[data-automation-job]')].map(node => node.getAttribute('data-automation-job'))).toEqual(['run-3']);
+  fireEvent.keyDown(search, { key: 'Escape' });
+  expect(search.value).toBe('');
+  expect(document.activeElement).toBe(search);
+  expect(onOpenChange).not.toHaveBeenCalled();
+  fireEvent.keyDown(search, { key: 'Escape' });
+  expect(onOpenChange).toHaveBeenCalledWith(false);
+});

@@ -1968,6 +1968,9 @@ export function activityJobsForProject(
   );
 }
 
+/** History this short is read at a glance; a search field above it is one more thing to read. */
+const HISTORY_SEARCH_FROM = 5;
+
 export function AutomationJobsDialog({
   exactTarget = null,
   recipeHistoryProjectId = null,
@@ -2010,7 +2013,8 @@ export function AutomationJobsDialog({
   const sections = useMemo(() => automationJobSections(jobs), [jobs]);
   const [historyQuery, setHistoryQuery] = useState('');
   const exactTargetRequestToken = exactTarget?.requestToken ?? null;
-  const historyJobs = sections.find((section) => section.id === 'history')?.jobs ?? [];
+  const historyJobs = useMemo(() => sections.find((section) => section.id === 'history')?.jobs ?? [], [sections]);
+  const historyGroups = useMemo(() => groupActivityHistory(historyJobs), [historyJobs]);
   const visibleHistoryJobs = filterAutomationJobsHistory(
     historyJobs,
     exactTargetRequestToken === null ? historyQuery : '',
@@ -3199,6 +3203,13 @@ export function AutomationJobsDialog({
           }}
           onEscapeKeyDown={(event) => {
             if (event.isComposing || event.keyCode === 229) { event.preventDefault(); return; }
+            // Radix hears Escape before the field does, so the field's own "clear first, close second" is decided here.
+            if (historyQuery && event.target instanceof HTMLInputElement
+              && event.target.getAttribute('aria-controls') === 'automation-jobs-history-results') {
+              event.preventDefault();
+              setHistoryQuery('');
+              return;
+            }
             startReview.closeOnEscape(event);
           }}
           onFocusCapture={(event) => {
@@ -3466,7 +3477,7 @@ export function AutomationJobsDialog({
                               {section.jobs.length}
                             </span>
                           </div>
-                          <AutomationJobsHistorySearch
+                          {historyGroups.length > HISTORY_SEARCH_FROM || historyQuery ? <AutomationJobsHistorySearch
                             disabled={exactTargetRequestToken !== null}
                             onQueryChange={(query) => {
                               retirePresentation();
@@ -3476,7 +3487,7 @@ export function AutomationJobsDialog({
                             query={historyQuery}
                             total={section.jobs.length}
                             visible={visibleHistoryJobs.length}
-                          />
+                          /> : null}
                           <div className="space-y-2" id="automation-jobs-history-results">
                             {visibleHistoryJobs.length === 0 ? (
                               <p className="rounded-floating bg-control-fill p-3 text-center text-[12px] text-secondary">

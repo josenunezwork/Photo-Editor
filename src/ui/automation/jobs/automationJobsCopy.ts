@@ -100,6 +100,7 @@ export const AUTOMATION_JOBS_HISTORY_SEARCH_COPY = Object.freeze({
   placeholder: 'Search recipe, look, or project name',
   clear: 'Clear Search',
   noResults: 'No activity matches this search.',
+  waiting: 'Search is ready once the run you opened is found.',
 });
 
 export function automationJobsHistorySearchCount(
