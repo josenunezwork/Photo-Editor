@@ -9,7 +9,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PHOTO_TRIAGE_COPY } from '@/lib/library/projectPhotoTriage';
 import { captureTriageFlagChange } from '@/lib/library/projectTriageFlags';
 import { useLibraryStore } from '@/state/libraryStore';
-import { newestProjectChange, recordedWrite } from '@/state/projectChangeOrder';
+import { newestProjectChange, newestTakenBackChange, recordedWrite } from '@/state/projectChangeOrder';
 import { useProjectTriageStore } from '@/state/projectTriageStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
@@ -17,6 +17,7 @@ import { TooltipProvider } from '@/ui/primitives';
 import { PRODUCT_FAMILY_COPY } from './families-lazy/productFamilyCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY as SELECTION } from './projectDetailCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
+import { getProjectUndoMenu } from './projectUndoMenu';
 import { writeProjectGridView } from './projectGridViewState';
 import { PROJECT_PHOTO_QUERY_COPY } from './projectPhotoQueryCopy';
 import { installProjectDetailHarness, project, RoutedProjectDetail, versionedDocument } from './ProjectDetail.interactions.harness';
@@ -296,6 +297,52 @@ describe('one undo order in the project grid', () => {
     expect(newestProjectChange(id, createdAt)).toBeNull();
   });
 
+  it('keeps a new saved result out of the order, and undoing an older rating leaves that result in place', async () => {
+    const id = await open();
+    await press('a', '3');
+    await reaches(id, [[3, null], [null, null]]);
+    const createdAt = (await loadProjectStrict(id))!.createdAt;
+    const rated = newestProjectChange(id, createdAt);
+    await act(async () => { await useLibraryStore.getState().pushDocumentVersion(id, 'a', { tileDocumentId: 'kept-result', estimatedBytes: 1, revision: 9 }); });
+    const kept = await stored(id, 'a');
+    expect(kept.source).toMatchObject({ kind: 'snapshot', tileDocumentId: 'kept-result' });
+    expect(newestProjectChange(id, createdAt)).toBe(rated);
+    await undoKey();
+    await reaches(id, [[null, null], [null, null]]);
+    const { rating: _rating, ...withoutRating } = kept;
+    expect(await stored(id, 'a')).toEqual(withoutRating);
+  });
+
+  it('drops the order with a permanently deleted project, and no undo or redo brings it back', async () => {
+    const id = await open();
+    await press('a', '2');
+    await reaches(id, [[2, null], [null, null]]);
+    await press('a', '3');
+    await reaches(id, [[3, null], [null, null]]);
+    await undoKey();
+    await reaches(id, [[2, null], [null, null]]);
+    const createdAt = (await loadProjectStrict(id))!.createdAt;
+    const [step, undone] = [newestProjectChange(id, createdAt)!, newestTakenBackChange(id, createdAt)!];
+    await idle();
+    await act(async () => {
+      await useLibraryStore.getState().deleteProject(id);
+      await useLibraryStore.getState().permanentlyDeleteProject(id);
+    });
+    expect(newestProjectChange(id, createdAt)).toBeNull();
+    expect(newestTakenBackChange(id, createdAt)).toBeNull();
+    for (const change of [step, undone]) expect(await useLibraryStore.getState().undoProjectChange(change)).toMatchObject({ status: 'gone', restored: 0 });
+    expect(await loadProjectStrict(id)).toBeNull();
+  });
+
+  it('holds Edit’s Undo and Redo back whenever something in front of the page holds the keys back', async () => {
+    const id = await open();
+    await press('a', '3');
+    await reaches(id, [[3, null], [null, null]]);
+    await waitFor(() => expect(getProjectUndoMenu()).toMatchObject({ projectId: id, busy: false }));
+    await press('a', 'F2');
+    await waitFor(() => expect(getProjectUndoMenu()).toMatchObject({ projectId: id, busy: true }));
+  });
+
   it('leaves Cmd+Z to a text field, and to the editor while the hub is closed', async () => {
     const user = userEvent.setup();
     const id = await open();
@@ -544,7 +591,10 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
       document.body.append(node);
       return node;
     };
-    const key = (target: Element, init: KeyboardEventInit = {}) => fireEvent.keyDown(target, { key: 'z', metaKey: true, ...init });
+    const key = (target: Element) => {
+      const redo = fireEvent.keyDown(target, { key: 'z', metaKey: true, shiftKey: true });
+      return fireEvent.keyDown(target, { key: 'z', metaKey: true }) && redo;
+    };
     const ask = host({ 'data-automation-workspace-host': '' });
     expect(key(ask.querySelector('button')!)).toBe(true);
     ask.remove();

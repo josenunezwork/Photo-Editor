@@ -12,6 +12,7 @@ import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/pr
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { clearProjectChanges, newestProjectChange, newestTakenBackChange, recordedWrite, takeBackProjectChange } from '@/state/projectChangeOrder';
 import { getProjectSyncBackend, registerProjectSyncBackend, useLibraryStore } from '@/state/libraryStore';
 import { CanvasActionsProvider, type CanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { HostedAccessGate } from '@/ui/hosted/HostedAccessGate';
@@ -600,6 +601,10 @@ describe('Project Detail reviewed selection export', () => {
       useDocumentTabsStore.setState({ tabs: [tab], activeTabId: tab.id });
     });
     const history = useEditorStore.getState().history;
+    const rate = async (after: number) => (await recordedWrite(shown.id, async () => null, () => ({ projectId: shown.id, createdAt: shown.createdAt,
+      field: 'rating' as const, changes: [{ id: 'kept', before: null, after }] }))).change!;
+    const rated = await act(() => rate(2)), undone = await act(() => rate(3));
+    act(() => takeBackProjectChange(undone));
     loadHead.mockClear();
     await openExportReviewed();
     const dialog = within(await screen.findByRole('dialog', { name: copy.lookTitle }));
@@ -624,6 +629,9 @@ describe('Project Detail reviewed selection export', () => {
     expect(readOldOriginal).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history).toBe(history);
     expect(useLibraryStore.getState().projects).toBe(before);
+    expect(newestProjectChange(shown.id, shown.createdAt)).toBe(rated);
+    expect(newestTakenBackChange(shown.id, shown.createdAt)).toBe(undone);
+    act(() => clearProjectChanges(shown.id));
   });
 
   it('delivers a Use the Original fix and drops a newer Leave It Out fix in the reviewed export', async () => {
