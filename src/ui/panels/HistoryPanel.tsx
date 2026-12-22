@@ -15,6 +15,7 @@ import {
   MoreHorizontal,
   Move,
   MousePointerSquareDashed,
+  SquareDashed,
   RotateCcw,
   RotateCw,
   Search,
@@ -23,7 +24,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
-import { Brush, Eraser, PaintBucket, Pencil } from '@/ui/icons/toolIcons';
+import { Brush, PaintBucket, Pencil } from '@/ui/icons/toolIcons';
 import {
   Fragment,
   memo,
@@ -2455,7 +2456,7 @@ function iconComponentForHistoryIcon(icon: HistoryIcon): LucideIcon {
   }
 
   if (icon === 'mask') {
-    return Eraser;
+    return SquareDashed;
   }
 
   if (icon === 'adjustment') {

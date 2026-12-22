@@ -67,6 +67,7 @@ import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarg
 import { isRenderableQuad } from '@/lib/homography';
 import {
   documentToSourcePoint,
+  layerHasLockedAncestry,
   layerHasVisibleAncestry,
   prepareSourceToDocumentPoint,
   sourceSelectionToDocumentOwned,
@@ -196,6 +197,7 @@ import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasAction
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
 import { cropOutputRect, cropTurnAngle, drawnCropRect, horizonAngle, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
+import { draggedCornerRadius, hitCornerGrip, rectCornerGrips, roundedRectOf, withCornerRadius } from '@/lib/vector/rectCorners';
 import { VECTOR_GRAB_RADIUS_SCREEN_PX } from '@/ui/canvas/overlay/hoveredHandle';
 import {
   clampRectToDocument,
@@ -291,6 +293,7 @@ import {
   textLayerAtDocumentPoint,
   updateMovedLayerOffsets,
 } from './gestureGeometry';
+import { placementSnapLines, snapPlacementPoint } from './placementSnap';
 import { nextWheelRun, panWithinReach, queueWheelStep, wheelStep, type WheelRun, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
@@ -307,6 +310,7 @@ import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
 import { DEFAULT_CANVAS_INK, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { useBrushAdjustGesture } from './useBrushAdjustGesture';
 import { useStrokeCatchUp, type SmoothedStroke } from './useStrokeCatchUp';
+import { steppedDraft, useCanvasDraftSteps, type SteppedDraft } from './useCanvasDraftSteps';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
 import { moveDistanceText } from '@/ui/canvas/canvasHudText';
 import { alignMoveDrag } from './moveAlignment';
@@ -5690,10 +5694,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // Switching tools or documents abandons an unfinished boundary rather than
   // leaving stale anchors floating over unrelated pixels.
   useEffect(() => {
-    if (activeTool === 'magneticLasso' && document) {
-      return;
-    }
-
     releaseMagneticSession();
     setInteraction((current) => (current?.type === 'magneticLasso' ? null : current));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
@@ -5716,6 +5716,35 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     interactionRef.current = null;
     setInteraction(null);
   }, [interactionRef, setInteraction]);
+
+  const settleDraftStep = useCallback((draft: SteppedDraft, shiftKey: boolean) => {
+    let next: CanvasInteraction = draft;
+    if (draft.type === 'lasso') {
+      const pointer = polygonPointerRef.current;
+      if (pointer) next = { ...draft, preview: polygonCorner(draft.points, pointer, shiftKey) };
+    }
+    if (draft.type === 'magneticLasso') {
+      magneticSchedulerRef.current?.clear();
+      if (magneticSessionRef.current) magneticSessionRef.current.solveToken += 1;
+    }
+    interactionRef.current = next;
+    setInteraction(next);
+    // The click ref follows the new array, so a double-click on the new last point still finishes the trace.
+    const priorClick = lassoTraceClickRef.current;
+    if (priorClick && draft.type !== 'pen') {
+      lassoTraceClickRef.current = { ...priorClick, vertices: draft.type === 'lasso' ? draft.points : draft.anchors };
+    }
+    if (draft.type === 'magneticLasso' && draft.cursor) requestMagneticPath(draft.anchors[draft.anchors.length - 1]!, draft.cursor);
+  }, [interactionRef, polygonCorner, requestMagneticPath, setInteraction]);
+
+  const endDraftSteps = useCallback((draft: SteppedDraft) => {
+    if (draft.type !== 'pen') finishLassoTrace();
+    if (draft.type === 'magneticLasso') releaseMagneticSession();
+    interactionRef.current = null;
+    setInteraction(null);
+  }, [finishLassoTrace, interactionRef, releaseMagneticSession, setInteraction]);
+
+  const stepCanvasDraft = useCanvasDraftSteps({ interaction, interactionRef, settle: settleDraftStep, end: endDraftSteps });
 
   // A tool, Lasso mode or photo change drops an unfinished polygon draft, so
   // Enter can never close it onto another photo.
@@ -5947,10 +5976,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // Abandons an unfinished path on a tool or document switch, exactly as the
   // magnetic-lasso effect above abandons an unfinished boundary.
   useEffect(() => {
-    if (activeTool === 'pen' && document) {
-      return;
-    }
-
     setInteraction((current) => (current?.type === 'pen' ? null : current));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
   }, [activeTool, document?.id, setInteraction]);
@@ -7537,20 +7562,24 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      setInteraction({ type: 'text-placement', pointerId: event.pointerId, start: docPoint, current: docPoint, rect: normalizedRect(docPoint, docPoint, false, false) });
+      const snapLines = placementSnapLines(document, { showGuides, snapToGuides });
+      const start = snapPlacementPoint(docPoint, snapLines, viewport.zoom);
+      setInteraction({ type: 'text-placement', pointerId: event.pointerId, press: docPoint, start, current: snapPlacementPoint(docPoint, [], viewport.zoom), rect: normalizedRect(start, start, false, false), snapLines });
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
     }
 
     if (activeTool === 'shape') {
-      const rect = shapeDragRect(toolOptions.shapeKind, docPoint, docPoint, event.shiftKey, event.altKey);
+      const snapLines = placementSnapLines(document, { showGuides, snapToGuides });
+      const start = snapPlacementPoint(docPoint, snapLines, viewport.zoom);
       setInteraction({
         type: 'shape',
         pointerId: event.pointerId,
-        start: docPoint,
-        current: docPoint,
-        rect,
+        start,
+        current: snapPlacementPoint(docPoint, [], viewport.zoom),
+        rect: shapeDragRect(toolOptions.shapeKind, start, start, event.shiftKey, event.altKey),
+        snapLines,
       });
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -7580,7 +7609,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const last = placed[placed.length - 1];
       const anchors: PenDraftAnchor[] = last && penDraftRetakesLast(placed, docPoint, viewport.zoom)
         ? [...placed.slice(0, -1), { x: last.x, y: last.y }]
-        : [...placed, { x: docPoint.x, y: docPoint.y }];
+        : [...placed, last ? snapAngleEndpoint(last, docPoint, event.shiftKey) : { x: docPoint.x, y: docPoint.y }];
       setInteraction({
         type: 'pen',
         anchors,
@@ -7595,8 +7624,29 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'directSelect') {
       const layer = activeLayerOf(document);
       const content = layer?.vector ?? null;
+      // A press off this layer's own anchors, on another shape, moves on to that shape.
+      const takeUpShapeHere = () => {
+        const [over] = layersAtDocumentPoint(document, docPoint);
+        if (!over?.vector || over.id === layer?.id || layerHasLockedAncestry(document, over)) return;
+        useEditorStore.getState().setActiveLayer(over.id);
+        event.preventDefault();
+      };
 
       if (!layer || !content) {
+        takeUpShapeHere();
+        return;
+      }
+
+      const grip = hitCornerGrip(rectCornerGrips(layer, content, viewport.zoom), docPoint, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom);
+      if (grip) {
+        event.preventDefault();
+        const pressed = tryDocumentToSourcePoint(layer, docPoint);
+        if (layer.locked || !pressed) return;
+        setInteraction({
+          type: 'vectorEdit', pointerId: event.pointerId, layerId: layer.id, ref: grip.ref, kind: 'radius',
+          startContent: content, grabOffset: { x: -pressed.x, y: -pressed.y }, breakTangent: false, currentDocument: docPoint, previewContent: content,
+        });
+        event.currentTarget.setPointerCapture(event.pointerId);
         return;
       }
 
@@ -7611,6 +7661,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       if (!hit) {
         store.setVectorSelection(null);
+        takeUpShapeHere();
         return;
       }
 
@@ -8138,6 +8189,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const vectorHoverLayer = activeTool === 'directSelect' && !interaction && event.buttons === 0 ? activeLayerOf(document) : null;
     const overVectorAnchor = vectorHoverLayer?.vector
       ? hitTestProjectedVectorAnchors(projectVectorAnchors(vectorHoverLayer, vectorHoverLayer.vector), docPoint, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom) !== null
+        || hitCornerGrip(rectCornerGrips(vectorHoverLayer, vectorHoverLayer.vector, viewport.zoom), docPoint, VECTOR_GRAB_RADIUS_SCREEN_PX / viewport.zoom) !== null
       : false;
     setVectorEditHover((current) => (current === overVectorAnchor ? current : overVectorAnchor));
 
@@ -8548,7 +8600,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           start: interaction.start,
           current: interaction.current,
           rect: interaction.rect,
-          nextDocPoint: docPoint,
+          nextDocPoint: snapPlacementPoint(docPoint, [], viewport.zoom),
+          sizeTo: snapPlacementPoint(docPoint, interaction.snapLines, viewport.zoom),
           spacePressed: spacePressedRef.current,
           shiftKey: event.shiftKey,
           altKey: event.altKey,
@@ -8573,7 +8626,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const target = sourcePoint && { x: sourcePoint.x + interaction.grabOffset.x, y: sourcePoint.y + interaction.grabOffset.y };
       // Alt latches for the rest of the gesture (the Illustrator convention):
       // once the tangent is broken the handle stays independent.
-      const breakTangent = interaction.breakTangent || (interaction.kind !== 'anchor' && event.altKey);
+      const breakTangent = interaction.breakTangent || ((interaction.kind === 'hIn' || interaction.kind === 'hOut') && event.altKey);
 
       // An un-invertible quad frame is absent. Abandon the FRAME (keep the last
       // good preview); never let a failed projection become geometry.
@@ -8585,7 +8638,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       // previewContent derives from the pristine startContent every frame;
       // frame-to-frame accumulation drifts with pointer sample rate.
-      const previewContent = interaction.kind === 'anchor'
+      const rect = interaction.kind === 'radius' ? roundedRectOf(interaction.startContent.shapes[interaction.ref.shapeIndex]!.path) : null;
+      const previewContent = interaction.kind === 'radius'
+        // A corner's grab offset is the press itself, negated, so `target` is the distance dragged.
+        ? rect ? withCornerRadius(interaction.startContent, interaction.ref.shapeIndex, draggedCornerRadius(rect, interaction.ref.anchorIndex, { x: 0, y: 0 }, target)) : interaction.startContent
+        : interaction.kind === 'anchor'
         ? moveVectorAnchor(interaction.startContent, interaction.ref, target)
         : moveVectorHandle(interaction.startContent, interaction.ref, interaction.kind, target, breakTangent);
 
@@ -8604,14 +8661,18 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         if (anchor) {
           const anchors = [...interaction.anchors];
-          anchors[index] = penAnchorWithSymmetricHandles(anchor, docPoint);
+          anchors[index] = penAnchorWithSymmetricHandles(anchor, snapAngleEndpoint(anchor, docPoint, event.shiftKey));
           setInteraction({ ...interaction, anchors, cursor: docPoint });
           event.preventDefault();
           return;
         }
       }
 
-      setInteraction({ ...interaction, cursor: docPoint });
+      // Shift keeps the next segment on a multiple of 45°, except onto the first anchor, which closes the path.
+      const last = interaction.anchors.at(-1);
+      const cursor = last && !penDraftCanClose(interaction.anchors, docPoint, viewport.zoom)
+        ? snapAngleEndpoint(last, docPoint, event.shiftKey) : docPoint;
+      setInteraction({ ...interaction, cursor });
       event.preventDefault();
       return;
     }
@@ -8980,7 +9041,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       setInteraction(null);
     } else if (interaction?.type === 'text-placement' && interaction.pointerId === event.pointerId) {
       const bounded = interaction.rect.w * viewport.zoom >= 4 && interaction.rect.h * viewport.zoom >= 4;
-      beginInlineTextPlacement?.(bounded ? interaction.rect : { ...interaction.rect, ...interaction.start }, bounded);
+      beginInlineTextPlacement?.(bounded ? interaction.rect : { ...interaction.rect, ...interaction.press }, bounded);
       setInteraction(null);
     } else if (interaction?.type === 'transform' && interaction.startCorners) {
       commitQuadTransform(interaction);
@@ -9093,7 +9154,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           store.updateVectorContent(
             interaction.layerId,
             interaction.previewContent,
-            interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
+            interaction.kind === 'radius' ? 'Edit corner radius' : interaction.kind === 'anchor' ? 'Move anchor' : 'Move handle',
           );
         }
 
@@ -9294,64 +9355,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           event.preventDefault();
           return;
         }
-
-        if (event.key === 'Backspace' || event.key === 'Delete') {
-          if (liveInteraction.anchors.length <= 1) {
-            finishLassoTrace();
-            releaseMagneticSession();
-          } else {
-            magneticSchedulerRef.current?.clear();
-            if (magneticSessionRef.current) {
-              magneticSessionRef.current.solveToken += 1;
-            }
-            const nextAnchors = liveInteraction.anchors.slice(0, -1);
-            const nextSegments = liveInteraction.segments.slice(0, -1);
-            const priorClick = lassoTraceClickRef.current;
-            const next = {
-              ...liveInteraction,
-              anchors: nextAnchors,
-              livePath: [],
-              livePathFallback: false,
-              segments: nextSegments,
-            };
-            interactionRef.current = next;
-            setInteraction(next);
-            if (priorClick) {
-              lassoTraceClickRef.current = { ...priorClick, vertices: nextAnchors };
-            }
-            if (liveInteraction.cursor) {
-              requestMagneticPath(nextAnchors[nextAnchors.length - 1]!, liveInteraction.cursor);
-            }
-          }
-
-          event.preventDefault();
-          return;
-        }
       }
 
-      // The polygon draft pops its last point the same way, and abandons at
-      // the last one. The click ref follows the new array so a double-click
-      // on the new last point still finishes the trace.
-      if ((event.key === 'Backspace' || event.key === 'Delete')
-        && liveInteraction?.type === 'lasso' && liveInteraction.mode === 'polygon') {
-        const points = liveInteraction.points.slice(0, -1);
-        const priorClick = lassoTraceClickRef.current;
-        if (points.length === 0) {
-          finishLassoTrace();
-        } else {
-          const pointer = polygonPointerRef.current;
-          const preview = pointer ? polygonCorner(points, pointer, event.shiftKey) : liveInteraction.preview;
-          const next = { ...liveInteraction, points, preview };
-          interactionRef.current = next;
-          setInteraction(next);
-          if (priorClick) lassoTraceClickRef.current = { ...priorClick, vertices: points };
-        }
+      // Backspace takes back the last Pen anchor or lasso point, exactly as Undo does while the draft is
+      // open, and ends the draft at the last one.
+      if ((event.key === 'Backspace' || event.key === 'Delete') && steppedDraft(liveInteraction)) {
+        stepCanvasDraft('undo', event.shiftKey);
         event.preventDefault();
         return;
       }
 
-      // Pen keys mirror the magnetic lasso: Escape abandons, Enter commits what is
-      // there, Backspace pops the last anchor (and abandons at the last one).
+      // Pen keys mirror the magnetic lasso: Escape abandons, Enter commits what is there.
       if (interaction?.type === 'pen') {
         if (event.key === 'Escape') {
           setInteraction(null);
@@ -9361,17 +9375,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         if (event.key === 'Enter') {
           commitPenPath(interaction);
-          event.preventDefault();
-          return;
-        }
-
-        if (event.key === 'Backspace' || event.key === 'Delete') {
-          if (interaction.anchors.length <= 1) {
-            setInteraction(null);
-          } else {
-            setInteraction({ ...interaction, anchors: interaction.anchors.slice(0, -1), drag: undefined });
-          }
-
           event.preventDefault();
           return;
         }
@@ -9748,7 +9751,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, polygonCorner, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, stepCanvasDraft, straightPaintGesture, zoomRegionGesture]);
 
   const applyWheelStep = (step: WheelStep) => {
     if (step.kind === 'zoom') {

@@ -160,11 +160,8 @@ export const QUICK_MASK_LAYER_EDIT_REFUSAL =
   + shortcutGlyphLabel(SHORTCUTS.quickMask)
   + ') first.';
 
-/**
- * Direct Selection's precondition, the same sentence the Inspector's vector
- * gates use. Like every hint it ends with one period.
- */
-export const DIRECT_SELECT_LAYER_REQUIRED_HINT = 'Select a shape or path layer first.';
+/** How to start with Direct Selection while no shape or path layer is active. */
+export const DIRECT_SELECT_LAYER_REQUIRED_HINT = 'Click a shape or path to edit its anchors.';
 
 /** The Gradient target requirement, shared by the persistent hint and refusal toast. */
 export const GRADIENT_TARGET_REQUIRED_HINT = 'Select an unlocked pixel layer or its mask before using Gradient.';
@@ -422,7 +419,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'pen') {
-    return 'Click for corner anchors, drag for curves; Enter commits, Backspace undoes one, Esc cancels.';
+    return 'Click for corners, drag for curves, Shift for 45°; Enter commits, Backspace undoes one, Esc cancels.';
   }
 
   if (activeTool === 'directSelect') {
@@ -433,7 +430,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return DIRECT_SELECT_LAYER_REQUIRED_HINT;
     }
 
-    return 'Drag anchors or handles; ' + alt + '-drag breaks a tangent, Arrows nudge (Shift: 10 px).';
+    return 'Drag anchors, handles or corner grips; ' + alt + '-drag breaks a tangent, Arrows nudge (Shift: 10 px).';
   }
 
   if (activeTool === 'picker') {

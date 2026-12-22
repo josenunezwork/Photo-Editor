@@ -180,7 +180,7 @@ import {
 } from '@/lib/effect/effectComparison';
 import { clampNumber } from '@/lib/mathUtils';
 import {
-  anchorPositionText, guideDragText, hudPanelWidth, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT,
+  anchorPositionText, cornerRadiusText, guideDragText, hudPanelWidth, lineMeasureText, PIXEL_GRID_MIN_ZOOM, PIXEL_GRID_ZOOM_HINT,
   rotationAngleText, RULER_HINT_TEXT,
 } from './canvasHudText';
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
@@ -214,6 +214,9 @@ import { penCloseCue, penDraftToVectorPath, penNextSegment } from '@/lib/shell/p
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { sameAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { shapePathFromRect } from '@/model/VectorContent';
+import { rectCornerGrips, roundedRectOf } from '@/lib/vector/rectCorners';
+import { paintDraftShape } from './overlay/draftShapePainter';
+import { heldPlacementLines } from './hooks/placementSnap';
 import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
@@ -490,6 +493,7 @@ import {
   clampRectToDocument,
   quadCentroid,
   rectHasArea,
+  shapeDragHasExtent,
   transformCorners,
   transformEdgeMidpoints,
   transformRotateHandles,
@@ -5073,6 +5077,7 @@ export function CanvasView() {
         claimHandles({ zones: [], drag: toScreen(interaction.current) });
       } else if (interaction?.type === 'text-placement') {
         drawRect(interaction.rect);
+        if (rectHasArea(interaction.rect)) drawSnapLines(context, toScreen, heldPlacementLines('text', interaction.rect, interaction.snapLines), canvasInk);
         drawRectMeasurement(interaction.rect);
       } else if (interaction?.type === 'lasso') {
         drawLassoDragOverlay(context, {
@@ -5105,7 +5110,17 @@ export function CanvasView() {
           toolOptions.shapeSides,
           { cornerRadius: toolOptions.shapeCornerRadius },
         );
-        strokeDocumentPolylines(context, toScreen, flattenVectorPath(preview), canvasInk);
+        const outline = flattenVectorPath(preview);
+        // A Line is always a stroke, whatever the two switches say.
+        const isLine = toolOptions.shapeKind === 'line';
+        if (document && shapeDragHasExtent(toolOptions.shapeKind, interaction.rect)) {
+          paintDraftShape(context, toScreen, outline, {
+            fill: !isLine && toolOptions.vectorFillEnabled ? foregroundColor : null,
+            stroke: isLine || toolOptions.vectorStrokeEnabled ? { color: backgroundColor, width: toolOptions.vectorStrokeWidth } : null,
+          }, { zoom: viewport.zoom, size: document });
+          drawSnapLines(context, toScreen, heldPlacementLines(toolOptions.shapeKind, interaction.rect, interaction.snapLines), canvasInk);
+        }
+        strokeDocumentPolylines(context, toScreen, outline, canvasInk);
         // A line's box is signed and often has no height, so it reads out its own
         // length and angle at the end being dragged.
         const box = interaction.rect;
@@ -5207,10 +5222,22 @@ export function CanvasView() {
             ? interaction
             : null;
           const content = vectorEdit ? vectorEdit.previewContent : vectorLayer.vector;
-          const selected = activeTool === 'directSelect' ? vectorEdit?.ref ?? vectorSelection : null;
+          const rounding = vectorEdit?.kind === 'radius' ? vectorEdit : null;
+          const selected = activeTool === 'directSelect' && !rounding ? vectorEdit?.ref ?? vectorSelection : null;
           strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content), canvasInk, { alpha: 0.8 });
           const editAnchors = vectorAnchorsInDocumentSpace(vectorLayer, content);
           drawVectorEditAnchors(context, toScreen, editAnchors, selected, canvasInk, hovered?.kind === 'vector' ? hovered : null);
+
+          if (activeTool === 'directSelect' && (!vectorEdit || rounding)) {
+            for (const grip of rectCornerGrips(vectorLayer, content, viewport.zoom)) {
+              const at = toScreen(grip.documentPoint);
+              const held = rounding !== null && sameAnchorRef(grip.ref, rounding.ref);
+              const over = hovered?.kind === 'vector' && hovered.part === 'radius' && sameAnchorRef(grip.ref, hovered.ref);
+              drawHandle(context, 'round', at, canvasInk, held ? 'active' : over ? 'hover' : 'rest');
+              const radius = held ? roundedRectOf(content.shapes[grip.ref.shapeIndex]!.path)?.radius : undefined;
+              if (rounding && radius !== undefined) drawHudPill(cornerRadiusText(radius), toScreen(rounding.currentDocument));
+            }
+          }
 
           const dragged = vectorEdit?.kind === 'anchor' && content !== vectorEdit.startContent
             ? editAnchors.find((anchor) => sameAnchorRef(anchor.ref, vectorEdit.ref))
@@ -5367,7 +5394,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;

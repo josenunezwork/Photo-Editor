@@ -33,11 +33,13 @@ export function stepPlacementDrag(options: {
   current: LocalPoint;
   rect: RectShape;
   nextDocPoint: LocalPoint;
+  /** The snapped point the box sizes to. `current` keeps the raw pointer, which Space measures its slide from. */
+  sizeTo?: LocalPoint;
   spacePressed: boolean;
   shiftKey: boolean;
   altKey: boolean;
 }): { start: LocalPoint; current: LocalPoint; rect: RectShape } {
-  const { kind, start, current, rect, nextDocPoint, spacePressed, shiftKey, altKey } = options;
+  const { kind, start, current, rect, nextDocPoint, sizeTo = nextDocPoint, spacePressed, shiftKey, altKey } = options;
 
   if (spacePressed) {
     const dx = nextDocPoint.x - current.x;
@@ -53,8 +55,8 @@ export function stepPlacementDrag(options: {
     start,
     current: nextDocPoint,
     rect: kind === 'text'
-      ? normalizedRect(start, nextDocPoint, shiftKey, altKey)
-      : shapeDragRect(kind, start, nextDocPoint, shiftKey, altKey),
+      ? normalizedRect(start, sizeTo, shiftKey, altKey)
+      : shapeDragRect(kind, start, sizeTo, shiftKey, altKey),
   };
 }
 

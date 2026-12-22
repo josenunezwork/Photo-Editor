@@ -54,13 +54,15 @@ export interface LayerStackSlice {
   moveActiveLayer: (direction: -1 | 1) => void;
   moveActiveLayerToBoundary: (direction: -1 | 1) => void;
   reorderLayer: (layerId: string, targetId: string, position: LayerDropPosition) => void;
-  setLayerVisibility: (layerId: string, visible: boolean, includeSelection?: boolean) => void;
+  /** `includeSelection` as a list names exactly the layers to change, whatever is selected. */
+  setLayerVisibility: (layerId: string, visible: boolean, includeSelection?: boolean | readonly string[]) => void;
   isolateLayerVisibility: (layerId: string) => void;
   showAllLayers: () => void;
   setLayerLocked: (layerId: string, locked: boolean, includeSelection?: boolean) => void;
   setLayerName: (layerId: string, name: string) => void;
   setLayerNames: (request: LayerBatchNamingRequest) => void;
   setLayerColorLabel: (layerId: string, colorLabel: LayerColorLabel, includeSelection?: boolean) => void;
+  /** Folding is view state: saved with the document, but never a History step, and it leaves Redo alone. */
   toggleGroupCollapsed: (layerId: string) => void;
   setAllGroupsCollapsed: (collapsed: boolean) => void;
 }
@@ -90,6 +92,8 @@ export interface LayerStackSlicePorts<State extends LayerStackSliceState> {
     retainReplayWitness?: boolean,
     editTargetAfter?: { kind: DrawableKind; layerId: string },
   ) => void;
+  /** Folds or opens every group that has layers in it to what the callback answers, outside History. */
+  setGroupsCollapsed: (collapsedAfter: (group: Layer) => boolean) => void;
   /**
    * Commits a prepared before/after pair as one command. `property` names the single-layer
    * change the store may mint a reusable recipe from; null when several layers changed.
@@ -100,7 +104,7 @@ export interface LayerStackSlicePorts<State extends LayerStackSliceState> {
 }
 
 export function createLayerStackSlice<State extends LayerStackSliceState>(ports: LayerStackSlicePorts<State>): LayerStackSlice {
-  const { get, settlePendingStroke, runDocumentCommand, commitLayerPropertyChange, admitDocumentGrowthOrWarn } = ports;
+  const { get, settlePendingStroke, runDocumentCommand, setGroupsCollapsed, commitLayerPropertyChange, admitDocumentGrowthOrWarn } = ports;
   // The visibility every layer had before the last solo, kept in memory only. It is reused only
   // while the stack still shows exactly what that solo produced; otherwise solo-off shows all.
   let soloRestore = null as {
@@ -463,13 +467,13 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       settlePendingStroke();
       const before = get().document;
       if (!before) return;
-      const layerIds = operationLayerIdsForRequestedLayer(
+      const layerIds = typeof includeSelection === 'boolean' ? operationLayerIdsForRequestedLayer(
         before,
         get().selectedLayerIds,
         layerId,
         'property',
         includeSelection,
-      );
+      ) : [...includeSelection];
       const after = updateLayerSet(before, layerIds, (layer) => (
         layer.visible === visible ? layer : { ...layer, visible }
       ));
@@ -612,37 +616,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         ));
       });
     },
-    toggleGroupCollapsed: (layerId) => {
-      const collapsed = findLayerById(get().document?.layers, layerId)?.collapsed;
-      runDocumentCommand(collapsed ? 'Expand group' : 'Collapse group', (document) => {
-        const layer = findLayerById(document.layers, layerId);
-
-        if (layer?.type !== 'group' || !document.layers.some((candidate) => candidate.parentId === layerId)) {
-          return document;
-        }
-
-        return updateLayer(document, layerId, (current) => ({ ...current, collapsed: !current.collapsed }));
-      });
-    },
-    setAllGroupsCollapsed: (collapsed) => {
-      runDocumentCommand(collapsed ? 'Collapse all groups' : 'Expand all groups', (document) => {
-        const parentIds = new Set(
-          document.layers
-            .map((layer) => layer.parentId)
-            .filter((parentId): parentId is string => parentId !== null),
-        );
-        let changed = false;
-        const layers = document.layers.map((layer) => {
-          if (layer.type !== 'group' || !parentIds.has(layer.id) || layer.collapsed === collapsed) {
-            return layer;
-          }
-
-          changed = true;
-          return { ...layer, collapsed };
-        });
-
-        return changed ? replaceLayers(document, layers, document.activeLayerId) : document;
-      });
-    },
+    toggleGroupCollapsed: (layerId) => setGroupsCollapsed((group) => (group.id === layerId ? !group.collapsed : group.collapsed)),
+    setAllGroupsCollapsed: (collapsed) => setGroupsCollapsed(() => collapsed),
   };
 }

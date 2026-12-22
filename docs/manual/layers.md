@@ -69,12 +69,15 @@ rendering; clearing it restores the previous affine transform.
 Each row is a five-cell grid:
 
 1. **Eye** — visibility toggle. Its tooltip reads `Hide <name> (Option-click: show only this layer)`.
+   Press an eye and drag up or down the column to show or hide every row you pass, in one History
+   step; **Escape** before you let go leaves them as they were.
    A group that is hidden, or held at 0% opacity, stops every layer inside it reaching the canvas
    whatever those layers' own eyes say. Such a row is marked **Group off**, its eye is dimmed, and
    the tooltip names the group that is keeping it off screen.
 2. **Thumbnail** — a thumbnail of the layer's own pixels, and the button that makes those pixels the
    edit target. Group rows show a folder icon; adjustment layers, which have no pixels of their own,
-   show a placeholder icon. When it is the active target the border turns accent-colored and the
+   show a placeholder icon. On a masked layer, a ring around the thumbnail or the mask shows which one
+   you are painting on. When the pixels are the active target the
    tooltip reads "Layer pixels selected: <name>". A text layer shows a **T** until it is rasterized;
    double-click the T to edit the text on the canvas. Thumbnails refresh when an edit commits, not
    during a live slider or scrub drag.
@@ -82,9 +85,11 @@ Each row is a five-cell grid:
    A pencil button at the right end of the row starts the same rename; it appears when you hover
    the row, and it is drawn over the row rather than in it, so it
    spends no width on a name that needs it. On a touch device, where there is no hover, it stays
-   visible. Under the name is a metadata line.
+   visible. While renaming, **Tab** keeps the name and renames the next row down; **Shift+Tab** goes
+   up. Under the name is a metadata line.
 4. **Mask thumbnail** — present only when the layer has a mask. Click to edit the mask; **Shift-click**
-   to enable or disable it. A disabled mask draws with a danger-colored border at reduced opacity.
+   to enable or disable it. A disabled mask is faded and crossed out. A small broken-link badge marks
+   a mask that is unlinked from its layer. Right-click it for the mask commands alone.
 5. **Lock indicator** — a padlock glyph, shown only when the layer is locked.
 
 Cells 4 and 5 take no width at all when they are empty, which is the usual case, so a layer with
@@ -95,7 +100,7 @@ truncate differently.
 A color label, if set, paints a vertical bar down the left edge of the row. Indentation shows
 nesting depth; a clipped layer is indented a further 8 px and shows a corner-arrow glyph whose
 tooltip reads "Clipped to <base layer name>". Group rows add a chevron that collapses or expands
-the group.
+the group; **Option/Alt-click** it to do the same to every group.
 
 ### The metadata line
 
@@ -108,7 +113,7 @@ line, only its name. Hover the line for the full detail, which always includes o
 and names each layer style, marking the hidden ones.
 Adjustment layers are prefixed `Adjustment` and, when scoped, `Parent group` or `Clipping base`.
 
-Group rows read `Group · N children`, then opacity if it is not 100%, then either the blend-mode
+Group rows read `Group · N layers`, then opacity if it is not 100%, then either the blend-mode
 label or the word `Isolated`.
 
 A row tooltip opens with the layer’s own kind, so a live text layer reads “Text layer: 100% ·
@@ -261,9 +266,12 @@ shows a dashed overlay reading **Drop image to place as layer, project to open**
 
 - Line at the top or bottom edge — the layer drops above or below that row, as a sibling. Beside a
   nested row the line starts at that row's name.
-- A thicker line across the middle of a **group** row — the layer drops *inside* that group. The
-  drop only registers as "inside" when the pointer is more than 52 px from the row's left edge and
-  within the middle band of the row height.
+- A ring around a **group** row — the layer drops *inside* that group. This is the middle half of
+  the row's height.
+- In the space under the last row — the layer drops at the bottom of the stack.
+
+A drag can also end on three footer buttons, which light up under it and do what a click does:
+**Duplicate**, the folder (**Group**), and the trash, which asks before it deletes.
 
 Dragging a selected row moves the whole normalized selection as one ordered block; dragging an
 unselected row first makes it the only selection. A group can never be dropped into itself or into
@@ -325,7 +333,8 @@ unavailable for a nongroup target, with the explanation “Select a group layer 
 
 **Layer ▸ Groups ▸ Collapse All Groups** and **Expand All Groups** (also under **Groups** in any
 layer row's context menu) fold or reveal every group
-without touching visibility or compositing. They are disabled with an explicit reason when there
+without touching visibility or compositing. Folding is a view of the list: it adds no History step, Undo and
+Redo leave it as you set it, and it is saved with the project the next time you save. They are disabled with an explicit reason when there
 are no groups ("Add a group first") or when nothing would change ("All groups are already
 collapsed").
 
@@ -368,7 +377,8 @@ labeled `Clip`, or `Release` when it is already clipped). Its tooltip is one of:
   eligible below, and the button is disabled.
 
 The same toggle is **Layer ▸ Create Clipping Mask** / **Release Clipping Mask**
-(**Cmd/Ctrl+Alt+G**), also in a row's context menu.
+(**Cmd/Ctrl+Alt+G**), also in a row's context menu. **Option/Alt-click** the line between two rows clips the
+upper layer to the lower one, or releases it; holding the key over the line names what will happen.
 
 Rules worth knowing:
 
@@ -886,7 +896,7 @@ Layers**. At eight or more layers, or while a search or filter is active, they a
 - clipping state (`clipped`, `clipping mask`, `clipping base`, `unclipped`, `independent`);
 - adjustment scope words (`adjustment scope parent group`, `adjustment scope clipping base`);
 - group compositing words (`pass through`, `passthrough`, `isolated`, `backdrop`, `default`);
-- a group's direct child count (`4 children`);
+- a group's direct layer count (`4 layers` or `4 children`);
 - effect and style types and counts (`2 fx`, `effects off`, `3 styles`, `styles off`);
 - the color label name;
 - text-layer content, font family, alignment, and `bold` / `italic`.
@@ -989,12 +999,12 @@ printed beside them in a small chip.
 
 ## Undo, history, and the provenance inspector
 
-Every layer action described here is a single, named history command, and Undo/Redo restore the
+Every layer action described here, except folding a group, is a single, named history command, and Undo/Redo restore the
 document, the active layer, and the layer selection together. Named commands you will see in History
 include *Reorder layer*, *Show layer*, *Lock layer*, *Change layer opacity*, *Change blend mode*,
 *Add white mask*, *Add mask from selection*, *Disable layer mask* / *Enable layer mask*,
 *Feather layer mask*, *Unlink layer mask* / *Link layer mask*, *Apply layer mask*,
-*Delete layer mask*, *Group layer*, *Collapse group* / *Expand group*, and *Ungroup layer*. Layer
+*Delete layer mask*, *Group layer*, and *Ungroup layer*. Layer
 style rows name the style: *Add Drop Shadow*, *Hide Drop Shadow*, *Delete Drop Shadow*.
 
 Two related tools help when a stack does not look the way you expect:
@@ -1087,9 +1097,13 @@ original layers, masks, and effects are not independently editable in it.
 | Move Layer to Bottom / Top | **Shift+Cmd/Ctrl+[** / **Shift+Cmd/Ctrl+]** |
 | Select layer below / above | **Alt+[** / **Alt+]** |
 | Create or release clipping mask | **Cmd/Ctrl+Alt+G** |
+| Clip a layer to the one below it, or release it | **Option/Alt-click** the line between their rows |
+| Expand or collapse every group | **Option/Alt-click** a group's chevron |
+| Show or hide several layers | Drag along their eye icons |
 | Merge Down | **Cmd/Ctrl+E** |
 | Set layer opacity (applies to the current selection; or active paint tool opacity when a paint/fill tool is active) | **1**–**9** (10%–90%), **0** (100%) |
 | Rename, with the layer's name button focused | **F2** |
+| Keep the name and rename the next / previous row | **Tab** / **Shift+Tab** |
 | Move the active-layer highlight up / down the list (not a reorder) | **Arrow Up / Down** |
 | Extend layer selection | **Shift + Arrow Up / Down** |
 | Toggle focused row in the selection | **Cmd/Ctrl + Space** |

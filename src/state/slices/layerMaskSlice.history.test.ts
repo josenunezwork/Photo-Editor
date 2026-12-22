@@ -59,19 +59,6 @@ describe('layer mask History labels', () => {
     expect(icon('Change mask properties')).toBe('mask');
     expect(labels().slice(-3).map(icon)).toEqual(['mask', 'mask', 'mask']);
   });
-
-  it('names a group expand or collapse, with the layer icon', () => {
-    const group = createGroupLayer({ collapsed: false, id: 'group', name: 'Group', width: 2, height: 1 });
-    const child = createRasterLayer({ id: 'child', name: 'Child', parentId: group.id, width: 2, height: 1 });
-    state().setDocument(createDocument({ name: 'Groups', width: 2, height: 1, layers: [group, child] }));
-
-    state().toggleGroupCollapsed('group');
-    state().toggleGroupCollapsed('group');
-
-    expect(labels()).toEqual(['Collapse group', 'Expand group']);
-    expect(icon('Toggle group')).toBe('layer');
-    expect(labels().map(icon)).toEqual(['layer', 'layer']);
-  });
 });
 
 describe('layer mask commands on a locked layer', () => {

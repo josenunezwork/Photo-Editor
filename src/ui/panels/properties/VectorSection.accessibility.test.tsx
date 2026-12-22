@@ -177,7 +177,7 @@ describe('VectorSection accessible tree', () => {
     expect(vectorSection).not.toBeNull();
     expect(accessibleTreeProjection(vectorSection!)).toBe(
       [
-        `text "Shape layer1 shape · 4 anchors${vectorAppearancePosition(0, 1)}FillOnCurrent color #ff0000#FF0000GradientOffStrokeOnCurrent color #00ff00#00FF00WidthStroke widthpxAlignCenterCapRoundJoinRoundDashStroke dashpxTo selectionRasterize${VECTOR_ANCHOR_NAVIGATION_HELP}4 anchors · none selectedAnchor 110, 10Anchor 230, 10Anchor 330, 30Anchor 410, 30Make smoothDelete anchor"`,
+        `text "Shape layer1 shape · 4 anchors${vectorAppearancePosition(0, 1)}FillOnCurrent color #ff0000#FF0000GradientOffStrokeOnCurrent color #00ff00#00FF00WidthStroke widthpxAlignCenterCapRoundJoinRoundDashStroke dashpxCornersCorner radiuspxTo SelectionRasterize${VECTOR_ANCHOR_NAVIGATION_HELP}4 anchors · none selectedAnchor 110, 10Anchor 230, 10Anchor 330, 30Anchor 410, 30Make smoothDelete anchor"`,
         'group "Appearance shape"',
         '  status ""',
         'status ""',
@@ -191,6 +191,7 @@ describe('VectorSection accessible tree', () => {
         'combobox "Stroke cap" [aria-expanded=false]',
         'combobox "Stroke join" [aria-expanded=false]',
         'spinbutton "Stroke dash" [value="0"]',
+        'spinbutton "Corner radius" [value="0"]',
         'button "Vector path to selection"',
         'button "Rasterize vector layer"',
         'group "Anchor navigator"',

@@ -501,7 +501,11 @@ Modifiers during the drag: **Shift** constrains to a square or circle, **Alt** (
 center — the same as the Marquee. Hold **Space** to move the shape while you draw it. **Esc**
 during the drag abandons it.
 
-While you drag, a readout shows the size in pixels, or a line's length and angle.
+While you drag, the shape shows its fill and stroke, and a readout shows the size in pixels, or a
+line's length and angle. Edges land on whole pixels, and snap to guides (when guides are shown and
+snapping is on) and to the edges and middles of other layers, with a line where they meet.
+
+The new layer is named after its kind: **Rectangle 1**, **Ellipse 1**, **Line 1**.
 
 Colors are captured once, at creation: **fill takes the foreground swatch, stroke takes the
 background swatch.** The options bar shows the two colors in its colors chip beside the **Fill** and **Stroke** buttons. After creation the layer owns its colors and you edit them in the
@@ -541,6 +545,7 @@ other kinds normalize a backwards drag.
    anchor and make it smooth — releasing without moving leaves it a corner.
    Press the anchor you just placed to reshape it: a click makes it a corner, a drag gives it
    new handles.
+   Hold **Shift** to keep the next segment, or the handles you are pulling, on a multiple of 45°.
 3. Click the first anchor again, within about 7 screen pixels, to close the subpath and
    commit it. The anchor grows and reads **Click to close** when the pointer is on it.
 
@@ -550,10 +555,16 @@ Keys while a path is in progress:
 | --- | --- |
 | **Enter** | commits the path as it stands |
 | **Backspace** / **Delete** | removes the last anchor; at the last remaining anchor, abandons the path |
+| **Cmd+Z** / **Ctrl+Z** | the same: removes the last anchor |
+| **Shift+Cmd+Z** / **Ctrl+Shift+Z** / **Ctrl+Y** | puts back the anchor just removed, until you place or reshape another |
 | **Esc** | abandons the whole path |
 
-The tool hint reads: *Click for corner anchors, drag for curves; Enter commits, Backspace undoes one,
-Esc cancels.*
+While a path is unfinished, **Edit ▸ Undo** and **Redo** read *Undo Pen anchor* and *Redo Pen anchor* and do
+the same as the keys. They never change the document or its History. Once the last anchor is gone the path is
+over, and the next Undo is the document's.
+
+The tool hint reads: *Click for corners, drag for curves, Shift for 45°; Enter commits,
+Backspace undoes one, Esc cancels.*
 
 Fill and stroke work exactly as for the Shape tool. An open path is filled up to a straight line
 between its two ends. If the path would paint nothing, the stroke is turned on (width at least 1)
@@ -576,14 +587,17 @@ the Pen this overlay is orientation only; to revise the committed anchors, switc
 ## Editing committed anchors — Direct Selection (A)
 
 Press **A** (or pick **Direct Selection** — Pro: on the toolbar next to Pen; Essentials: under
-**More tools**) with a shape or path layer active. The same blue overlay appears, and its
-anchors become live:
+**More tools**). Click a shape or path on the photo to make its layer active. The same blue overlay
+appears, and its anchors become live:
 
 - **Click** an anchor or a handle dot to select it (about a 7-screen-pixel grab radius;
   handles win a near-tie because they are drawn on top). Clicking empty canvas clears the
   selection, and the selected anchor fills blue.
 - **Drag an anchor** to move it. Its handles travel with it, so both adjacent curve segments
   keep their shape, and a readout shows its position on the photo.
+- **Drag a round grip** inside a rectangle's corner to round all four corners; a readout shows the
+  radius. The Adjust panel's **Corners** field sets the same number. Both go away once an anchor has
+  been moved on its own, because the path is then no longer a rectangle.
 - **Drag a handle** to reshape the curve. The opposite handle mirrors the dragged direction
   and keeps its own length — the standard smooth-point behavior.
 - **Alt while dragging a handle breaks the tangent** (**Option** on a Mac): only the grabbed handle moves for the
@@ -596,14 +610,14 @@ anchors become live:
 
 **Tool Options** states the precondition and the live selection, so a refusal is never silent.
 With no shape or path layer active the guide pill reads `Edit anchors · Select a shape or path
-layer first`, and the Status Bar hint says the same thing. With one active it names the layer kind,
+layer first`, and the Status Bar hint reads *Click a shape or path to edit its anchors.* With one active it names the layer kind,
 the layer and the anchor selection — `Edit anchors · Shape layer · Background · 4 anchors · none
 selected` before you click, and `Edit anchors · Shape layer · Background · Anchor 3 of 4 · corner`
 after. A locked layer reads `Edit anchors · Unlock the active vector layer first`. Every fragment is
 worded the way the Adjust panel's vector section words it.
 
-Each committed gesture is one named History step — *Move anchor*, *Move handle*, *Nudge
-anchor* — and the layer re-rasterizes exactly as every other vector edit does. Edits go
+Each committed gesture is one named History step — *Move anchor*, *Move handle*, *Edit
+corner radius*, *Nudge anchor* — and the layer re-rasterizes exactly as every other vector edit does. Edits go
 through the same validated commit door as the fill/stroke controls, so a locked layer
 refuses them all, and Undo restores the exact prior geometry. The selection clears when you
 switch layer, document, or tool.
@@ -664,7 +678,7 @@ With the stroke on:
 
 Always:
 
-- **To selection** and **Rasterize** buttons.
+- **To Selection** and **Rasterize** buttons.
 
 Turning **Gradient** on seeds a two-stop ramp from the fill color fading to black; both ends
 are then editable. The **Fill color** swatch stays meaningful while a gradient is on — it is
@@ -698,10 +712,10 @@ with the chosen shape. Each edit preserves the other shapes; an edit that would 
 authored fields is refused. After an undo or an edit elsewhere, choose a shape again; a layer with
 one shape keeps it chosen.
 
-- **To selection and Rasterize apply to the whole layer**, regardless of the appearance target.
+- **To Selection and Rasterize apply to the whole layer**, regardless of the appearance target.
 - Every fill/stroke control — and **Rasterize** — is disabled on a locked layer,
   with the tooltip *Unlock the vector layer to edit its fill and stroke* (the rasterize button
-  says *Unlock the active vector layer first*). **To selection** stays available,
+  says *Unlock the active vector layer first*). **To Selection** stays available,
   because it only reads.
 
 ### Vector path to selection
@@ -794,7 +808,8 @@ annotation; if you want words in the picture, use a text layer.
 | Commit inline canvas text edit | **Cmd+Enter** / **Ctrl+Enter** |
 | Cancel inline canvas text edit | **Esc** |
 | Commit pen path | **Enter** |
-| Remove last pen anchor | **Backspace** / **Delete** |
+| Remove last pen anchor | **Backspace** / **Delete**, or **Cmd+Z** / **Ctrl+Z** |
+| Put a removed pen anchor back | **Shift+Cmd+Z** / **Ctrl+Shift+Z** |
 | Cancel pen path or shape drag | **Esc** |
 | Constrain shape to square/circle | hold **Shift** while dragging |
 | Draw shape from center | hold **Alt** (**Option** on a Mac) while dragging |

@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "279dd38695d7189605866953a270af4fb101c879",
-  "editorRevision": "279dd38695d7189605866953a270af4fb101c879",
+  "qualifiedBase": "4d41f6938e2247e0144a21fc651189da84139467",
+  "editorRevision": "4d41f6938e2247e0144a21fc651189da84139467",
   "files": [
     {
       "path": "index.html",
@@ -911,8 +911,8 @@
     },
     {
       "path": "scripts/gate.mjs",
-      "sha256": "46f1e48b944a25890ddd269b8e4073c9bd74f5c7aa08457b0585c7e206872a39",
-      "bytes": 75301
+      "sha256": "cfc19724d314ffd7cbae11c55d223ec3a0594ce102f3e0486483d636e1f6d410",
+      "bytes": 77964
     },
     {
       "path": "scripts/gemini-work-judge-cli.ts",

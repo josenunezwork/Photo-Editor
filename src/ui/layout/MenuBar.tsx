@@ -98,6 +98,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { layerName } from '@/state/editorStateHelpers';
 import { rememberedPhotoActionValues } from '@/ui/dialogs/photoActionSessionMemory';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
 import {
   AUTOMATION_PANEL_VISIBILITY_EVENT,
@@ -1320,6 +1321,8 @@ export function MenuBar() {
   // when a menu row's enabled state or label actually changes.
   const canUndo = history.undoStack.length > 0;
   const canRedo = history.redoStack.length > 0;
+  // An unfinished Pen path or lasso takes Undo and Redo, by key and by menu alike; Clear History stays the document's.
+  const draftHistory = useCanvasDraftHistoryStore((state) => state.draft);
   const hasGuides = (document?.guides.length ?? 0) > 0;
   const currentWorkspaceResetSummary = useMemo(
     () => includeAutomationInWorkspaceReset(
@@ -3007,6 +3010,12 @@ export function MenuBar() {
     // `paletteOnly` rows never render in the menu; they register in the palette
     // and automation catalog under their menu's group, keeping older command
     // ids (saved recipes, palette searches) working after a row leaves the menu.
+    const undoRow = draftHistory
+      ? { label: draftHistory.stepLabel, disabled: false, run: () => draftHistory.step('undo') }
+      : { label: undoLabel, disabled: !canUndo, run: () => undo('press') };
+    const redoRow = draftHistory
+      ? { label: draftHistory.canRedo ? draftHistory.stepLabel : null, disabled: !draftHistory.canRedo, run: () => draftHistory.step('redo') }
+      : { label: redoLabel, disabled: !canRedo, run: () => redo('press') };
     const menus: WorkspaceMenu[] = [
       {
         label: 'File',
@@ -3143,8 +3152,8 @@ export function MenuBar() {
           // useDialogFocusRestore, so clear pendingDialogOpener right away.
           { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => { rememberDialogOpener(null); setCommandPaletteOpen(true); } },
           { label: '-' },
-          { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndo, onSelect: () => undo('press') },
-          { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: () => redo('press') },
+          { commandId: 'editor.edit.undo', label: undoRow.label ? 'Undo ' + undoRow.label : 'Undo', shortcut: SHORTCUTS.undo, disabled: undoRow.disabled, onSelect: undoRow.run },
+          { commandId: 'editor.edit.redo', label: redoRow.label ? 'Redo ' + redoRow.label : 'Redo', shortcut: SHORTCUTS.redo, disabled: redoRow.disabled, onSelect: redoRow.run },
           { label: 'Clear History', sideEffect: 'destructive', tone: 'danger', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
           { label: '-' },
           {
@@ -3318,8 +3327,8 @@ export function MenuBar() {
         ],
         // Step Backward and Step Forward run the same handlers as Undo and Redo; Ctrl+Y is bound in keymap.ts.
         paletteOnly: [
-          { label: 'Step Backward', disabled: !canUndo, onSelect: () => undo('press') },
-          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedo, onSelect: () => redo('press') },
+          { label: 'Step Backward', disabled: undoRow.disabled, onSelect: undoRow.run },
+          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: redoRow.disabled, onSelect: redoRow.run },
         ],
       },
       {
@@ -3847,12 +3856,14 @@ export function MenuBar() {
                 ...(activeLayer?.type === 'group' && ungroupLockedReason ? { disabledReason: ungroupLockedReason } : {}), onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
               {
                 label: collapseAllGroupsMeta.label,
+                sideEffect: 'view',
                 disabled: collapseAllGroupsMeta.disabled,
                 disabledReason: collapseAllGroupsMeta.disabledReason,
                 onSelect: () => setAllGroupsCollapsed(true),
               },
               {
                 label: expandAllGroupsMeta.label,
+                sideEffect: 'view',
                 disabled: expandAllGroupsMeta.disabled,
                 disabledReason: expandAllGroupsMeta.disabledReason,
                 onSelect: () => setAllGroupsCollapsed(false),
@@ -4316,7 +4327,7 @@ export function MenuBar() {
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
     canFitViewToSelection, canLayerBoundsToSelection, canMergeDown, canRasterizeText, hasMatchColorReference,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
-    canRedo, canTextToSelection, canUndo, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
+    canRedo, canTextToSelection, canUndo, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode, draftHistory,
     clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, collapsedPanels, compareEffectsEnabled,
     copyActiveLayerHandoff, copyActiveLayerStatus, copyActiveTextLayer, copyAutomationRecipePack,
     copyColorCssTokens, copyContrastSummary, copyDocumentStatus, copyEditorHandoffPack, copyHistorySummary,
