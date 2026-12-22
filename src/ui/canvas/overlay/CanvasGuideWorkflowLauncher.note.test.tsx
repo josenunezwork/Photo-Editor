@@ -17,7 +17,8 @@ afterEach(cleanup);
 describe('canvas bottom row tooltips', () => {
   it('open below the row, so none covers Keep and Discard on the Ask draft bar above it', () => {
     for (const file of ['CanvasViewBar.tsx', 'CanvasGuideWorkflowLauncher.tsx']) {
-      const source = readFileSync(resolve(process.cwd(), 'src/ui/canvas/overlay', file), 'utf8');
+      // The zoom presets are a menu a person opens, not a hint that appears by itself, so it may open upward.
+      const source = readFileSync(resolve(process.cwd(), 'src/ui/canvas/overlay', file), 'utf8').replace(/<Dropdown [^>]*\/>/gu, '');
       expect(source, file).toContain('side="bottom"');
       expect(source, file).not.toContain('side="top"');
     }

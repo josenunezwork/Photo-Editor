@@ -351,6 +351,7 @@ Project Hub's under **Project Hub**.
 | Sample color with Eyedropper while painting or filling | Alt+click |
 | Zoom out with the Zoom tool | Alt+click |
 | Zoom smoothly with the Zoom tool | Alt+drag |
+| Put the view back during a Zoom tool drag | Esc |
 | Zoom and pan the canvas by touch | Pinch or drag with two fingers |
 
 Brush, Pencil, Bucket Fill, and Gradient also support **Alt/Option-click** on the canvas as a

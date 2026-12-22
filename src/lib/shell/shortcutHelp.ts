@@ -95,6 +95,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Sample color with Eyedropper while painting or filling', shortcut: 'Alt+click' },
       { action: 'Zoom out with the Zoom tool', shortcut: 'Alt+click' },
       { action: 'Zoom smoothly with the Zoom tool', shortcut: 'Alt+drag' },
+      { action: 'Put the view back during a Zoom tool drag', shortcut: 'Esc' },
       // The canvas has honoured pinch-zoom and two-finger pan since
       // `viewportForPinch`, and no user-facing string in the product said so:
       // a phone opens the sample at 13% with a 28px zoom stepper as the only

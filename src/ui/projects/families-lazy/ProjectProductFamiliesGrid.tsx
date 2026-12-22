@@ -56,6 +56,16 @@ import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan
 import { buildProductFamilyLayout, selectProductFamilyRows, productFamilyRevealOffset, type ProductFamilyRow, type ProductFamilyViewport } from './productFamilyWindow';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Drag Payload and Tile Boundary — Which photo a drag carries, its count badge, and the memo that keeps an unchanged tile still.
+//   2. Grouping State and Edits       — Layout, selection, saves with Undo, drops, and the refusals the controls share.
+//   3. Product Tile                   — One photo's tile: its spoken name, tick box, move menu, and footer.
+//   4. Rows and Region                — Screen-reader rows for the mounted tiles, then the sections and dialogs.
+// Search for "── N." to jump. Readers that parse this file as text: productFamilyCopy.test.ts.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Drag Payload and Tile Boundary ───────────────────────────────────────
+
 type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => void;
 
 const FAMILY_DRAG_MIME = 'application/x-gimpshop-family-photo';
@@ -167,6 +177,8 @@ const ProductFamilyTile = memo(function ProductFamilyTile({ draw, ...tile }: Fam
 }) {
   return draw.current(tile);
 });
+
+// ── 2. Grouping State and Edits ─────────────────────────────────────────────
 
 export function ProjectProductFamiliesGrid({
   projectId,
@@ -841,6 +853,7 @@ export function ProjectProductFamiliesGrid({
     () => ({ projectId, working, saving, selectionMode, square, reserveProductSlot, width: tileSize.width, height: tileSize.height }),
     [projectId, working, saving, selectionMode, square, reserveProductSlot, tileSize.width, tileSize.height],
   );
+  // ── 3. Product Tile ─────────────────────────────────────────────────────────
   const renderVariantTile = ({ photo, owningFamilyId, cellId, column, top, left, selected, lookState, fixKind, tabStop, moveTargets, menuSelection }: FamilyTile) => {
     const productLabel = projectPhotoProductLabel(photo);
     const isPlaceholder = photo.source.kind === 'placeholder';
@@ -1131,6 +1144,7 @@ export function ProjectProductFamiliesGrid({
   const drawTile = useRef(renderVariantTile);
   drawTile.current = renderVariantTile;
 
+  // ── 4. Rows and Region ──────────────────────────────────────────────────────
   const gridId = useId();
   /**
    * Each open section's place, row count and widest row. A folded section has no rows, and so no grid. The place is
