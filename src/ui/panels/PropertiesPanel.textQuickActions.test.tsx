@@ -325,7 +325,7 @@ describe('Inspector text quick actions', () => {
     expect(screen.getByText(SELECTED_TEXT_FORMAT_COPY.defaultsTitle)).toBeTruthy();
     expect(screen.getByText(TEXT_METRIC_ENTRY_COPY.shortHint).getAttribute('aria-hidden')).toBe('true');
 
-    const boxWidth = screen.getByRole('spinbutton', { name: 'Box W' });
+    const boxWidth = screen.getByRole('spinbutton', { name: 'Box width' });
     const describedBy = (boxWidth.getAttribute('aria-describedby') ?? '').split(' ');
     expect(describedBy).toHaveLength(2);
     for (const id of describedBy) expect(globalThis.document.getElementById(id)).not.toBeNull();
