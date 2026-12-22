@@ -34,8 +34,8 @@ describe('compact photo filters', () => {
       expect(text).not.toContain('document');
     }
     for (const text of [COPY.dateHelp(false), COPY.metadataHelp(false), COPY.invalidDates(false)]) expect(text).toContain('document');
-    expect(projectPhotoCullTooltip(true, 12, true)).toBe('Cull the 12 photos shown with the keyboard');
-    expect(projectPhotoCullTooltip(true, 12)).toBe('Cull the 12 documents shown with the keyboard');
+    expect(projectPhotoCullTooltip(true, 12, true)).toBe('Go through the 12 photos shown one by one: pick, reject or rate');
+    expect(projectPhotoCullTooltip(true, 12)).toBe('Go through the 12 documents shown one by one: pick, reject or rate');
   });
 
   it('explains Remove All Project Rejects in one sentence that names no other button', () => {

@@ -76,10 +76,11 @@ export function cullTallySummary(tally: CullTally): string {
 }
 
 export const CULL_DONE_LABEL = 'Done';
-/** Goes back to the last photo inside Cull (Done is the button that leaves for the grid); the tally sentence above carries the counts, so the filter buttons carry none. */
-export const CULL_REENTER_LABEL = 'Back to Last Photo';
-export const CULL_SHOW_REJECTS_LABEL = 'Show Rejects';
-export const CULL_SHOW_PICKS_LABEL = 'Show Picks';
+/** Shown at the end of Cull: the filmstrip and ← are the way back, so the band carries no button for it. */
+export const CULL_COMPLETE_BACK_HINT = '← goes back to the last photo';
+/** Both leave Cull; the tally sentence beside them carries the counts. */
+export const CULL_SHOW_REJECTS_LABEL = 'Show Rejects in Grid';
+export const CULL_SHOW_PICKS_LABEL = 'Show Picks in Grid';
 export const CULL_SAVING_INLINE_LABEL = 'Saving…';
 
 export function cullUndoStatus(
@@ -97,22 +98,28 @@ export function cullUndoStatus(
   return `Undid clearing the flag on “${title}”.`;
 }
 
+/** Shift+→ found nothing to go to. */
+export const CULL_NONE_UNFLAGGED_STATUS = 'Every photo is flagged.';
+
+/** Shown under the photo when Cull reopens where it was left, until the first key or move. */
+export function cullResumedNote(position: number): string {
+  return `Picked up at photo ${position.toString()} · Home goes to the first`;
+}
+
 export function cullUndoFailed(title: string): string {
   return `Could not undo the last mark on “${title}”. Its mark is unchanged; mark it again to change it.`;
 }
 
-export const CULL_COMPACT_KEY_LEGEND = '← → navigate · Space next · 1–5 rate & next · P pick & next · X reject & next · Z zoom · Esc close';
-export const CULL_KEY_LEGEND = `${CULL_COMPACT_KEY_LEGEND} · C compare · L lock zoom`;
-export const CULL_LOCK_ZOOM = 'Lock zoom';
-export const CULL_LOCK_ZOOM_HINT = 'Stay at 100% while browsing (L)';
+export const CULL_LOCK_ZOOM = 'Keep 100%';
+export const CULL_LOCK_ZOOM_HINT = 'Stay at 100% when you move to another photo (L)';
 export const CULL_COMPARE = 'Compare';
 export const CULL_COMPARE_HINT = 'Compare two photos (C)';
-export const CULL_COMPARE_KEY_LEGEND = '← → browse photos · 1–5 rate · P pick · X reject · Z zoom · C exit compare · L lock zoom · Esc close';
-export const CULL_COMPARE_REFERENCE = 'Reference';
-export const CULL_COMPARE_CHALLENGER = 'Comparison';
-export const CULL_COMPARE_PIN = 'Pin as reference';
-export const CULL_COMPARE_PREVIOUS = 'Previous photo';
-export const CULL_COMPARE_NEXT = 'Next photo';
+/** The left photo stays put; the arrows change the one on the right. */
+export const CULL_COMPARE_REFERENCE = 'Pinned';
+export const CULL_COMPARE_CHALLENGER = 'Comparing';
+export const CULL_COMPARE_PIN = 'Pin This One';
+export const CULL_COMPARE_PREVIOUS = 'Previous photo on the right';
+export const CULL_COMPARE_NEXT = 'Next photo on the right';
 export const CULL_RATE_GROUP = 'Rate this photo';
 export const CULL_FLAG_GROUP = 'Flag this photo';
 export const CULL_NAVIGATE_GROUP = 'Navigate photos';
@@ -120,13 +127,19 @@ export const CULL_PREVIOUS_PHOTO = 'Previous photo';
 export const CULL_NEXT_PHOTO = 'Next photo';
 export const CULL_CLOSE_BLOCKED = 'Retry the save or choose Continue Without Saving first';
 
-export function cullFocusPhoto(sideLabel: string, title: string): string {
-  return `Focus ${sideLabel.toLowerCase()} “${title}”`;
+export function cullFocusPhoto(side: 'reference' | 'challenger', title: string): string {
+  return `Choose the ${side === 'reference' ? 'pinned photo' : 'photo on the right'}, “${title}”`;
 }
 
-/** The header counter: "3 of 12", plus the project's size when Cull was opened on a smaller set (a filter was on). */
-export function cullCounterLabel(position: number, count: number, projectCount: number): string {
+/**
+ * The header counter: "3 of 12 · 2 picks · 1 reject", with the project's size after the position when Cull was opened
+ * on a smaller set (a filter was on). The marks are the running result; unflagged photos are counted at the end only.
+ */
+export function cullCounterLabel(position: number, count: number, projectCount: number, tally?: CullTally): string {
   if (count === 0) return '';
-  const base = `${position.toString()} of ${count.toString()}`;
-  return count < projectCount ? `${base} · ${projectCount.toString()} in project` : base;
+  const parts = [`${position.toString()} of ${count.toString()}`];
+  if (count < projectCount) parts.push(`${projectCount.toString()} in project`);
+  const marked = tally ? cullTallySummary({ ...tally, unflagged: 0 }) : '';
+  if (marked) parts.push(marked);
+  return parts.join(' · ');
 }

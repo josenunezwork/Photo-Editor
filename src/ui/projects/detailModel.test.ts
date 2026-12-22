@@ -234,14 +234,14 @@ describe('searchHitNeedsFilterReset', () => {
 
 describe('cullTooltip', () => {
   it('keeps the whole-project sentence while nothing is filtered out', () => {
-    expect(cullTooltip('all', 12)).toBe('Cull this project with the keyboard');
-    expect(cullTooltip('all', 1)).toBe('Cull this project with the keyboard');
+    expect(cullTooltip('all', 12)).toBe('Go through the photos one by one: pick, reject or rate');
+    expect(cullTooltip('all', 1)).toBe('Go through the photos one by one: pick, reject or rate');
   });
 
   it('counts what the narrowed grid will actually walk', () => {
-    expect(cullTooltip('rejects', 12)).toBe('Cull the 12 documents shown with the keyboard');
-    expect(cullTooltip('picks', 2)).toBe('Cull the 2 documents shown with the keyboard');
-    expect(cullTooltip(3, 1)).toBe('Cull the 1 document shown with the keyboard');
+    expect(cullTooltip('rejects', 12)).toBe('Go through the 12 documents shown one by one: pick, reject or rate');
+    expect(cullTooltip('picks', 2)).toBe('Go through the 2 documents shown one by one: pick, reject or rate');
+    expect(cullTooltip(3, 1)).toBe('Go through the 1 document shown one by one: pick, reject or rate');
   });
 
   it('takes no trailing period, as a single-sentence tooltip', () => {

@@ -131,7 +131,7 @@ it('keeps the focused Cull control when another photo leaves the project', async
   expect(document.activeElement).toBe(next);
 });
 
-it('puts Previous and Next over the preview as 32 px round buttons, not in the header, and Lock zoom wears a zoom icon', async () => {
+it('puts Previous and Next over the preview as 32 px round buttons, not in the header, and Keep 100% is a word, not an icon', async () => {
   loadComposite.mockResolvedValue(pixels());
   open([snapshot('first', 'first'), snapshot('second', 'second')]);
   const preview = document.querySelector<HTMLElement>('[data-cull-preview="true"]')!;
@@ -145,11 +145,13 @@ it('puts Previous and Next over the preview as 32 px round buttons, not in the h
     expect(button.className).toContain('!rounded-full');
     expect(button.className).toContain(edge);
     expect(button.className).toContain('top-1/2');
+    // 56 px side margins hold the 32 px button 12 px in, so it never covers the photo.
+    expect(document.querySelector('[data-cull-preview]')!.className).toContain('px-14');
   }
-  const zoom = screen.getByRole('button', { name: 'Lock zoom' });
-  expect(zoom.querySelector('.lucide-zoom-in')).not.toBeNull();
-  expect(zoom.querySelector('.lucide-lock')).toBeNull();
-  expect(CULL_LOCK_ZOOM_HINT).toBe('Stay at 100% while browsing (L)');
+  const zoom = screen.getByRole('button', { name: 'Keep 100%' });
+  expect(zoom.textContent).toBe('Keep 100%');
+  expect(zoom.querySelector('svg')).toBeNull();
+  expect(CULL_LOCK_ZOOM_HINT).toBe('Stay at 100% when you move to another photo (L)');
 });
 
 describe('CullMode preview cache wiring', () => {
@@ -310,7 +312,7 @@ describe('CullMode walks the documents the grid was showing', () => {
     open(Array.from({ length: 2000 }, (_, i) => snapshot(`photo-${i}`, `tile-${i}`)));
     const film = screen.getByRole('listbox');
     Object.defineProperty(film, 'clientWidth', { value: 1200 });
-    fireEvent.scroll(film, { target: { scrollLeft: 152 * 1000 } });
+    fireEvent.scroll(film, { target: { scrollLeft: 102 * 1000 } });
     expect(filmIds().length).toBeLessThan(20);
     expect(filmIds()).toContain('photo-0');
 
@@ -507,8 +509,8 @@ describe('automatic linked-photo previews', () => {
     const legend = document.querySelector<HTMLElement>('[data-cull-key-legend]');
     expect(legend).not.toBeNull();
     expect(legend?.closest('header')).toBeNull();
-    expect(legend?.textContent).toContain('Compare photos side by side');
-    expect(legend?.textContent).toContain('Lock 100% zoom while browsing');
+    expect(legend?.textContent).toContain('Compare two photos');
+    expect(legend?.textContent).toContain('Keep 100% between photos');
   });
 
   it('decodes fitted and 100% zoom previews for desktop folder-linked photos in Cull', async () => {

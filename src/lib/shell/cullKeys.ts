@@ -9,6 +9,9 @@ import { SHORTCUTS } from './shortcutLabels';
  *
  * The model, straight from the design brief:
  * - `ArrowRight` / `ArrowLeft` navigate to the next / previous document;
+ * - `Home` / `End` go to the first / last document;
+ * - `Shift+ArrowRight` goes to the next unflagged document, starting over from
+ *   the first one after the last;
  * - `Space` advances to the next document (a bare "keep going" key);
  * - `1`–`5` set that star rating, then AUTO-ADVANCE to the next document;
  * - `0` clears the rating and does NOT advance (stay to re-judge);
@@ -32,6 +35,7 @@ import { SHORTCUTS } from './shortcutLabels';
 
 export type CullAction =
   | { type: 'navigate'; delta: 1 | -1 }
+  | { type: 'jump'; to: 'first' | 'last' | 'next-unflagged' }
   | { type: 'rate'; rating: 1 | 2 | 3 | 4 | 5 }
   | { type: 'clear-rating' }
   | { type: 'flag'; flag: 'pick' | 'reject' }
@@ -75,9 +79,13 @@ export function cullKeyAction(key: string, modifiers?: CullKeyModifiers): CullAc
 
   switch (normalized) {
     case 'ArrowRight':
-      return { type: 'navigate', delta: 1 };
+      return modifiers?.shiftKey ? { type: 'jump', to: 'next-unflagged' } : { type: 'navigate', delta: 1 };
     case 'ArrowLeft':
       return { type: 'navigate', delta: -1 };
+    case 'Home':
+      return { type: 'jump', to: 'first' };
+    case 'End':
+      return { type: 'jump', to: 'last' };
     case ' ':
       return { type: 'navigate', delta: 1 };
     case '0':
@@ -123,40 +131,44 @@ export function cullActionAdvances(action: CullAction, comparing = false): boole
 
 /**
  * Human-readable legend for the cull key model above, the single source of truth
- * for the keyboard-shortcuts cheat-sheet's "Cull Mode" section (see
+ * for the keyboard-shortcuts cheat-sheet's "Cull" section (see
  * `KEYBOARD_SHORTCUT_SECTIONS` in `keymap.ts`) and the wave-2 in-overlay legend.
  * Keeping it beside {@link cullKeyAction} means the documented keys and the keys
  * the overlay actually honors can never drift.
  */
 export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: string }> = [
   { action: 'Previous or next photo', shortcut: '← →' },
-  { action: 'Keep going to next photo', shortcut: 'Space' },
-  { action: 'Set star rating and go to next photo in single view', shortcut: '1–5' },
+  { action: 'Next photo', shortcut: 'Space' },
+  { action: 'First or last photo', shortcut: 'Home / End' },
+  { action: 'Next unflagged photo', shortcut: 'Shift+→' },
+  { action: 'Rate, then next photo', shortcut: '1–5' },
   { action: 'Clear rating', shortcut: '0' },
-  { action: 'Flag as pick and go to next photo in single view', shortcut: 'P' },
-  { action: 'Flag as reject and go to next photo in single view', shortcut: 'X' },
+  { action: 'Pick, then next photo', shortcut: 'P' },
+  { action: 'Reject, then next photo', shortcut: 'X' },
   { action: 'Clear flag', shortcut: 'U' },
   { action: 'Undo last mark', shortcut: SHORTCUTS.undo },
-  { action: 'Toggle 100% zoom', shortcut: 'Z' },
-  { action: 'Compare photos side by side', shortcut: 'C' },
-  { action: 'Lock 100% zoom while browsing', shortcut: 'L' },
-  { action: 'Keyboard shortcuts', shortcut: '?' },
-  { action: 'Close cull mode', shortcut: 'Esc' },
+  { action: 'Zoom to 100%', shortcut: 'Z' },
+  { action: 'Keep 100% between photos', shortcut: 'L' },
+  { action: 'Compare two photos', shortcut: 'C' },
+  { action: 'Show these keys', shortcut: '?' },
+  { action: 'Close Cull', shortcut: 'Esc' },
 ];
 
 const COMPARE_ACTION_OVERRIDES: Readonly<Record<string, string>> = {
-  '← →': 'Browse comparison photos',
-  Space: 'Next comparison photo',
-  '1–5': 'Rate focused photo',
-  P: 'Pick focused photo',
-  X: 'Reject focused photo',
-  C: 'Exit compare',
+  '← →': 'Change the photo on the right',
+  Space: 'Next photo on the right',
+  'Home / End': 'First or last on the right',
+  'Shift+→': 'Next unflagged on the right',
+  '1–5': 'Rate the outlined photo',
+  P: 'Pick the outlined photo',
+  X: 'Reject the outlined photo',
+  C: 'Stop comparing',
 };
 
 const DESKTOP_ONLY_SHORTCUTS = new Set(['C', 'L']);
 
 /**
- * Shortcut legend rows for Cull Mode's in-overlay `?` popover, derived from
+ * Shortcut legend rows for Cull's in-overlay `?` popover, derived from
  * {@link CULL_SHORTCUT_HINTS} so both legends stay in sync.
  */
 export function cullShortcutRows(

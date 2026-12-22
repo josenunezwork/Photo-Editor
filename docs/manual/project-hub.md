@@ -665,21 +665,22 @@ Filtering preserves selected documents, including hidden members. To prepare a n
 the results, use **Clear Selection**, then **Select Shown**. **Clear Filters** and **Reveal Hidden**
 reset the source criteria as well. **Recover Sources** continues to review the whole project.
 
-## Cull mode
+## Cull
 
 The **Cull** button opens a full-screen review surface — an opaque, edge-to-edge place, not
 a translucent overlay you can see the editor through. It is laid out in three rows.
 
 Cull walks the documents the grid is showing, in the order it is showing them, and opens on the
 first tile rather than the oldest photo in the project. Narrow to Picks, Rejects or a star rating
-first and Cull reviews only those — the tooltip counts them, reading *Cull the 12 documents
-shown, keyboard-first* instead of *Cull this project keyboard-first*. A document removed
+first and Cull reviews only those — the tooltip counts them, reading *Go through
+the 12 documents shown one by one: pick, reject or rate*. A document removed
 while cull is open simply drops out of the strip.
 
 **Control bar** (top): a project title and an "N of M" position counter, the current
-document's title, a live rating/flag readout, five click-to-set rating stars, **Pick** and
-**Reject** buttons, previous/next arrows, a **Close** button, and — on wider windows — the
-key legend: *"← → navigate · Space next · 1–5 rate & next · P pick & next · X reject & next · Z zoom · Esc close"*.
+document's title, the picks and rejects so far, five click-to-set rating stars, **Pick** and
+**Reject** buttons, **Compare** and **Keep 100%** on wider windows, the full key list (**?**) and a
+**Close** button. The main keys also stand in one line under the photo. When Cull reopens where you
+left it, that line says which photo it picked up at until you press a key.
 
 **Preview** (middle): the document letterboxed against a neutral canvas backdrop. Snapshot
 documents load their stored composite, and the next two are warmed in the background so
@@ -707,24 +708,27 @@ Keys:
 |---|---|
 | **←** / **→** | Previous / next document |
 | **Space** | Next document |
+| **Home** / **End** | First / last document |
+| **Shift+→** | Next unflagged document, starting over after the last |
 | **1**–**5** | Set that star rating, then advance |
 | **0** | Clear the rating (stay here) |
 | **P** | Flag as pick, then advance |
 | **X** | Flag as reject, then advance |
 | **U** | Clear the flag (stay here) |
 | **Cmd/Ctrl+Z** | Undo the last rating or flag mark |
-| **Z** | Toggle 100% zoom |
+| **Z** | Zoom to 100%, or back to fit |
 | **C** | Compare side by side |
-| **L** | Lock 100% zoom across photos |
-| **Esc** | Close cull mode |
+| **L** | Keep 100% between photos |
+| **Esc** | Close Cull |
 
 Rating and flagging from the keyboard **auto-advance** so you can keep judging without
-reaching for the mouse; clearing deliberately stays put so you can re-judge. After a durable
-keyboard rating or pick/reject on the final photo, Cull enters a completion boundary. It keeps that
-photo selected and offers **Review final photo**; choose it before making another Cull change.
-Clicking the
-stars or flag buttons with the mouse never advances, so you can keep adjusting the same
-photo. The digits **6**–**9** are deliberately swallowed while culling so the global
+reaching for the mouse; clearing deliberately stays put so you can re-judge. After a keyboard
+rating or pick/reject on the final photo, Cull shows its result: the picks, rejects and unflagged
+photos, with **Show Rejects in Grid**, **Show Picks in Grid** and **Done**. Press **←** to go back
+to the last photo and change it.
+Clicking **Pick**
+or **Reject** advances in the same way, except in Compare; clicking a flag again clears it and
+stays, and clicking a star never advances, so you can keep adjusting the same photo. The digits **6**–**9** are deliberately swallowed while culling so the global
 opacity shortcuts cannot change a layer underneath you. Keys typed into a text field are
 never intercepted, and Esc yields to any dialog stacked above cull. Native Space/Enter activation
 on a focused control is preserved; the Cull keys remain available on its controls and filmstrip
@@ -1044,7 +1048,7 @@ can be live at once. Close a tab and try again. A bulk open reports the remainde
 
 **"Permission to read the file was denied."** A File-backed document needs a fresh
 read-permission grant from the browser each session. Approve the prompt, or use **Load full
-preview** in cull mode to re-request it. Denying it means that document is skipped from a
+preview** in Cull to re-request it. Denying it means that document is skipped from a
 portable export rather than failing the whole archive.
 
 **"This photo’s saved copy is no longer on this device. Nothing else in the project changed. Add

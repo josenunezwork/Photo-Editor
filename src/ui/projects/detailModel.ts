@@ -23,7 +23,6 @@ import {
   type DocumentCullFilter,
   isProjectPhoto,
 } from './browserModel';
-import { countNoun } from '@/lib/shell/copyFormat';
 import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoCullTooltip } from './projectPhotoQueryCopy';
 import { PROJECT_FOOTER_COPY as FOOTER_COPY } from './projectDetailCopy';
@@ -266,16 +265,13 @@ export function searchHitNeedsFilterReset(
  * The Cull tooltip, which names the set the lightbox will actually walk.
  *
  * Cull opens on the documents the grid is showing, in the grid's order. With no
- * filter on, that is the whole project and the tooltip keeps its shipped
- * sentence; once a filter narrows the grid, "Cull this project" would be a
- * promise the overlay does not keep, so the tooltip counts what it will walk.
+ * filter on, that is the whole project; once a filter narrows the grid, "the
+ * photos" would be a promise the overlay does not keep, so the tooltip counts
+ * what it will walk.
  * Sentence case, no terminal period (a single-sentence tooltip).
  */
 export function cullTooltip(cull: DocumentCullFilter, shownCount: number): string {
-  if (cull === 'all') {
-    return 'Cull this project with the keyboard';
-  }
-  return `Cull the ${countNoun(shownCount, 'document')} shown with the keyboard`;
+  return projectPhotoCullTooltip(cull !== 'all', shownCount);
 }
 
 /**
