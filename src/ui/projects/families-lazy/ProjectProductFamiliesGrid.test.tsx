@@ -782,7 +782,7 @@ it("gives a photo the plain grid's right-click menu, which acts through the page
   vi.mocked(cachedProductShape).mockReturnValue(null);
   vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map());
   const host = {
-    open: vi.fn(), menuTargets: () => 1, menuMarks: () => ({ flag: 'reject' as const, rating: 3 }), flagFromMenu: vi.fn(),
+    open: vi.fn(), quickLook: vi.fn(), menuTargets: () => 1, menuMarks: () => ({ flag: 'reject' as const, rating: 3 }), flagFromMenu: vi.fn(),
     rateFromMenu: vi.fn(), renameFromMenu: vi.fn(), info: vi.fn(), removeFromMenu: vi.fn(),
   };
   render(

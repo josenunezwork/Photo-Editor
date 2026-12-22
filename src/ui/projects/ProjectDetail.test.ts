@@ -162,7 +162,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toMatch(
       /const ordered = grid\.scope\.groupByProduct && groupedOrderRef\.current\?\.length === visibleDocuments\.length\s*\? groupedOrderRef\.current : visibleDocuments;/u,
     );
-    expect(PROJECT_DETAIL_SOURCE).toContain('openCull(project.id, 0, ordered.map(ref => ref.id), true);');
+    expect(PROJECT_DETAIL_SOURCE).toContain('openCull(project.id, 0, ordered.map(ref => ref.id), true, ');
     expect(PROJECT_DETAIL_SOURCE).not.toContain('openCull(project.id, 0)');
     // The button is gated on the visible set too: culling an empty filtered grid
     // would open an overlay that immediately closes itself.

@@ -660,6 +660,7 @@ it, and **Cmd/Ctrl** flips the photos it touches; the page scrolls when the box 
 what was selected. A click on empty space clears the selection, except while **Select** is on. The arrow keys move
 the selection and **Shift** with an arrow extends it; **Cmd/Ctrl+A** selects everything shown, **Shift+Cmd/Ctrl+I**
 inverts, and **Esc** clears. **Space** opens Quick Look; with several photos selected its arrows step through those.
+The rating and flag keys work there too, on the photo you are looking at, and **Z** or a click shows it at actual size.
 
 The count on the selection bar (**20 selected**, named **Selected Photos**) opens a list of the complete current selection in the existing sort order, including
 items hidden by filters. Each row shows its source, dimensions, rating and flag. **Exclude from

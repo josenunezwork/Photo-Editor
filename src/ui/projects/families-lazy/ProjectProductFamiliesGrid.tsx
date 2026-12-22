@@ -25,7 +25,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { useLibraryStore, type DocumentProductFamilyUpdate } from '@/state/libraryStore';
 import { documentFlag, documentRating } from '@/ui/projects/browserModel';
 import { flagBadge, ratingLabel } from '@/ui/projects/detailModel';
-import { ProjectFlagBadge } from '@/ui/projects/ProjectFlagBadge';
+import { ProjectFlagBadge, rejectDimClass } from '@/ui/projects/ProjectFlagBadge';
 import { ProjectGridTileFooter } from '@/ui/projects/ProjectGridTile';
 import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
 import { MenuReasonTip } from '@/ui/primitives/menuParts';
@@ -923,8 +923,8 @@ export function ProjectProductFamiliesGrid({
         opener={() => contextOwner.current?.node.querySelector<HTMLButtonElement>('[data-project-photo-target]') ?? null}>
       <div
         className={
-          'group absolute flex shrink-0 flex-col rounded bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised '
-          + (selected ? 'ring-2 ring-accent' : '') + (inHand ? ' opacity-50' : '')
+          'group absolute flex shrink-0 flex-col rounded bg-panel transition-colors duration-150 ease-pro hover:bg-panel-raised data-[state=open]:bg-panel-raised data-[state=open]:outline data-[state=open]:outline-1 data-[state=open]:outline-secondary '
+          + (selected ? 'bg-accent-surface ring-2 ring-accent hover:bg-accent-surface' : '') + (inHand ? ' opacity-50' : '')
         }
         data-product-family-lifted={inHand ? 'true' : undefined}
         aria-colindex={column + 1}
@@ -988,7 +988,7 @@ export function ProjectProductFamiliesGrid({
         style={{ width: tileSize.width, top, left }}
       >
         <div
-          className={'relative w-full overflow-hidden rounded-t bg-inset ' + (square ? '' : 'p-1')}
+          className={'relative w-full overflow-hidden rounded-t ' + (square ? '' : 'p-1')}
           style={{ height: square ? undefined : tileSize.height, aspectRatio: square ? '1 / 1' : undefined }}
         >
           <button
@@ -1003,7 +1003,7 @@ export function ProjectProductFamiliesGrid({
             tabIndex={tabStop ? 0 : -1}
             type="button"
           >
-            <ProjectGridThumbnail photo={photo} preview={null} projectId={projectId} square={square} />
+            <div className={rejectDimClass(flag, selected)}><ProjectGridThumbnail photo={photo} preview={null} projectId={projectId} square={square} /></div>
           </button>
           {selectionMode ? (
             <Checkbox

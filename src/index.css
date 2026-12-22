@@ -570,6 +570,16 @@
     background-color: rgba(0, 0, 0, 0.45);
   }
 
+  /* On the pale tiles of Light the grey wash reads as a half-ticked box, so an empty box there is white. */
+  :root[data-theme='light'] .on-photo-check input[type='checkbox']:not(:checked, :indeterminate) {
+    background-color: rgba(255, 255, 255, 0.9);
+    box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.55);
+  }
+
+  :root[data-theme='light'] .on-photo-check input[type='checkbox']:not(:checked, :indeterminate):hover {
+    background-color: rgba(222, 222, 222, 0.95);
+  }
+
   .on-photo-check input[type='checkbox']:is(:checked, :indeterminate) {
     box-shadow: 0 0 0 1px var(--canvas-ink-casing);
   }
