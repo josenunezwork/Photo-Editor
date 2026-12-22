@@ -39,7 +39,7 @@ function daemon() {
       } else if (verb === 'start' && containers.get(id)?.command[0] === '-u') {
         // A framed container greets, then answers its one frame when the test says so.
         child.stdin.on('end', () => { child.stdout.push(null); child.emit('close', 0); });
-        child.stdin.resume();
+        child.stdin.on('data', () => { /* The frame's bytes are not read. */ });
         child.stdout.push('gimpshop-binary-v1\n');
         state.held.push(() => child.stdout.push(`{"outcome":${candidate},"peakMemoryBytes":42}\n`));
       } else if (verb === 'start') {

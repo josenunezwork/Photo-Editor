@@ -76,12 +76,12 @@ describe('worker compute admission', () => {
     const pool = new WorkerComputePool({ slots: 3, namespace: 'own' });
     await expect(pool.run('docker', live, () => { throw new WorkerComputeCleanupUncertainError('still running'); })).rejects.toThrow();
     await expect(pool.run('sam', live, () => { throw new SamCleanupUncertainError(); })).rejects.toThrow();
-    const held = Promise.withResolvers<void>();
-    const running = pool.run('docker', live, () => held.promise);
+    const held = gate();
+    const running = pool.run('docker', live, () => held.wait);
     expect(pool.status()).toMatchObject({ inUse: 3, unreconciled: 2 });
     pool.reconcileDocker();
     expect(pool.status()).toMatchObject({ inUse: 2, unreconciled: 1 });
-    held.resolve();
+    held.release();
     await running;
   });
 
