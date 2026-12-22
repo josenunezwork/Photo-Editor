@@ -220,7 +220,7 @@ describe('a shadow that crosses the search box', () => {
     for (let i = 0; i < W * H; i++) if (!shelf[i]) expect(extra![i]).toBe(0);
 
     const painted = await grounded(data, [], find, {
-      resolvePersonSelection: async () => ({ alpha: mask, width: W, height: H, score: 1, scoreKind: 'classical' }) });
+      resolvePersonSelection: async () => ({ alpha: mask, width: W, height: H, score: 1, scoreKind: 'predicted-iou' }) });
     const plane = painted.model.getLocalRemovalExtra!({ part: 's1' });
     // The person's mask may widen by its own 4 px rim allowance only.
     if (plane) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
