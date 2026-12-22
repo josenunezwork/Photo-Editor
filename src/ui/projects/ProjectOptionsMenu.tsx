@@ -42,7 +42,8 @@ interface ProjectOptionsMenuProps {
   triggerRef: RefObject<HTMLButtonElement>;
 }
 
-const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center gap-2 rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
+/** 28 px rows, as on the hub card's menu. */
+const ITEM = 'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
 const DANGER_ITEM = ITEM.replace('text-primary', 'text-ai-error-raised');
 const ICON = 'h-3.5 w-3.5 shrink-0';
 
@@ -92,7 +93,7 @@ export function ProjectOptionsMenu({ actions, archive, colorTag, onColor, onRena
         {...{ [action.dataAttribute]: 'true' }}
       >
         <IconSlot icon={ACTION_ICONS[action.key]} />
-        <span>{action.label}</span>
+        <span className="min-w-0 truncate">{action.label}</span>
         {action.detail ? <span className="sr-only" id={detailIdPrefix + action.key}>{action.detail}</span> : null}
       </DropdownMenu.Item>
     );
@@ -120,7 +121,9 @@ export function ProjectOptionsMenu({ actions, archive, colorTag, onColor, onRena
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align="end"
-          className="z-50 min-w-[240px] max-w-[320px] rounded-floating bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
+          collisionPadding={8}
+          // The longest list (desktop, a photo open, saved context) can outgrow a 720 px window, so it scrolls instead of clipping.
+          className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[240px] max-w-[320px] overflow-y-auto rounded-floating bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
           onCloseAutoFocus={(event) => {
             const afterClose = afterCloseRef.current;
             afterCloseRef.current = null;

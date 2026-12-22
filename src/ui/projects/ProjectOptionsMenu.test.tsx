@@ -108,6 +108,16 @@ describe('ProjectOptionsMenu', () => {
     expect(description?.className).toContain('sr-only');
   });
 
+  it('keeps a long photo name on one line and scrolls inside a short window', async () => {
+    const name = 'Add “a-very-long-photo-file-name-that-would-otherwise-wrap-onto-a-second-line.jpg”';
+    setup({ label: name });
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Project options' }));
+    expect(screen.getByText(name).className).toContain('truncate');
+    const menu = screen.getByRole('menu').className;
+    expect(menu).toContain('overflow-y-auto');
+    expect(menu).toContain('max-h-[var(--radix-dropdown-menu-content-available-height)]');
+  });
+
   it('runs an action, and leaves a refused one doing nothing with the menu still open', async () => {
     const { run, refusedRun } = setup();
     const user = userEvent.setup();
