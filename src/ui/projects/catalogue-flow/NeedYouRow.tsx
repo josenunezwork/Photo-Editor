@@ -334,6 +334,12 @@ export function NeedYouRow<T extends NeedYouPhotoRef = LibraryDocumentRef>({
           {COPY.heading(held.length)}
         </h2>
       ) : null}
+      {held.length > 0 ? (
+        <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-[12px] leading-5" data-need-you-title="true">
+          <span aria-hidden="true" className="font-medium text-primary">{COPY.title}</span>
+          <span className="text-secondary">{COPY.titleHint}</span>
+        </div>
+      ) : null}
 
       <div className={held.length > 0 ? 'mt-1' : undefined}>
         {lines || groups.length === 0 ? null : (

@@ -350,7 +350,7 @@ describe('Project Detail import ownership', () => {
     const unregister = registerExportDepartureGuard(guard);
     try {
       renderDetail(project('project-1', []));
-      fireEvent.click(screen.getByRole('button', { name: 'Back to all projects' }));
+      fireEvent.click(screen.getByRole('button', { name: 'All Projects' }));
       expect(guard).toHaveBeenCalledOnce();
     } finally {
       unregister();
@@ -765,7 +765,7 @@ describe('Project Detail title row and Options', () => {
     // an empty project places Add Photos… as its primary inside the centered drop box.
     const add = screen.getByRole('button', { name: count ? PROJECT_DETAIL_COPY.add : FIRST_RUN_EMPTY_COPY.addPhotos });
     const options = screen.getByRole('button', { name: 'Project options' });
-    const back = screen.getByRole('button', { name: 'Back to all projects' });
+    const back = screen.getByRole('button', { name: 'All Projects' });
     const resume = screen.queryByRole('button', { name: PROJECT_CONTEXT_RETURN_COPY.continue });
     const exportPhotos = container.querySelector<HTMLButtonElement>('[data-project-export-photos]');
     const methods = container.querySelector<HTMLButtonElement>('[data-project-methods-open]');
@@ -930,7 +930,7 @@ describe('Project Detail entry focus ownership', () => {
       workspace.append(view.container);
       workspace.focus();
       frames.flush();
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back to all projects' }));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'All Projects' }));
     } finally {
       view.unmount();
       workspace.remove();
@@ -951,7 +951,7 @@ describe('Project Detail entry focus ownership', () => {
       hub.append(view.container);
       rail.focus();
       frames.flush();
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back to all projects' }));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'All Projects' }));
     } finally {
       view.unmount();
       hub.remove();
@@ -966,7 +966,7 @@ describe('Project Detail entry focus ownership', () => {
     try {
       const title = screen.getByRole('textbox', { name: 'Project title' });
       frames.flush();
-      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Back to all projects' }));
+      expect(document.activeElement).toBe(screen.getByRole('button', { name: 'All Projects' }));
       await user.tab();
       expect(document.activeElement).toBe(title);
       await user.keyboard(' updated');

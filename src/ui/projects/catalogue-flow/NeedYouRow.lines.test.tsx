@@ -90,9 +90,9 @@ describe('NeedYouRow lines', () => {
       .toEqual(['tone-check-0', 'would-enlarge-0', 'overlay-text-0']);
     for (const cell of row.children) {
       expect(within(cell as HTMLElement).getAllByRole('button').map(button => button.textContent))
-        .toEqual(['Fix with Ask', 'Use Originals (1)', 'Leave Out (1)']);
+        .toEqual(['Fix with Ask', 'Use the Original', 'Leave It Out']);
     }
-    fireEvent.click(within(row.children[1] as HTMLElement).getByRole('button', { name: 'Leave Out (1)' }));
+    fireEvent.click(within(row.children[1] as HTMLElement).getByRole('button', { name: 'Leave It Out' }));
     expect(onLeaveOut).toHaveBeenCalledExactlyOnceWith([photo('would-enlarge-0')]);
   });
 
@@ -136,7 +136,7 @@ describe('NeedYouRow lines', () => {
 
     const onLeaveOutSetAside = vi.fn();
     mount({ held: EIGHT, setAside: aside, onPutBack, onFixSetAsideWithAsk, onLeaveOutSetAside });
-    fireEvent.click(within(document.querySelector<HTMLElement>('[data-need-you-set-aside]')!).getByRole('button', { name: 'Leave Out (1)' }));
+    fireEvent.click(within(document.querySelector<HTMLElement>('[data-need-you-set-aside]')!).getByRole('button', { name: 'Leave It Out' }));
     expect(onLeaveOutSetAside).toHaveBeenCalledExactlyOnceWith(aside);
   });
 
@@ -152,13 +152,18 @@ describe('NeedYouRow lines', () => {
     expect(document.querySelector<HTMLElement>('[data-need-you-row] [data-need-you-action]')?.textContent).toBe('Put Back');
   });
 
-  it('does not close with a ready hint (the band\'s Keep already says it), and its count heading is screen-reader only', () => {
+  it('does not close with a ready hint (the band\'s Keep already says it), and its count heading is screen-reader only beside a visible title', () => {
     for (const readyCount of [156, 0, undefined]) {
       const view = mount({ held: EIGHT, readyCount });
       expect(document.querySelector('[data-need-you-waits]')).toBeNull();
       expect(document.body.textContent).not.toContain('You can keep the ready ones now.');
       const heading = document.querySelector<HTMLElement>('[data-need-you-heading]')!;
       expect(heading.className).toContain('sr-only');
+      const title = document.querySelector<HTMLElement>('[data-need-you-title]')!;
+      expect(title.textContent).toBe('Needs youDecide these now or after you keep the ready ones.');
+      expect(title.className).toContain('text-[12px]');
+      expect(title.firstElementChild!.className).toContain('font-medium');
+      expect(title.lastElementChild!.className).toContain('text-secondary');
       expect(document.querySelector('[data-need-you-row]')?.getAttribute('aria-labelledby')).toBe(heading.id);
       view.unmount();
     }
@@ -260,7 +265,7 @@ describe('NeedYouRow lines', () => {
     expect(screen.getAllByTestId('extra-below')).toHaveLength(1);
     // Another surface's buttons come before the reason's own, so a choice that settles the reason sits first.
     expect(within(lineOf('would-enlarge')).getAllByRole('button').map(button => button.textContent).slice(0, 4))
-      .toEqual(['Extra', 'Fix First with Ask', 'Use Originals (3)', 'Leave Out (3)']);
+      .toEqual(['Extra', 'Fix First with Ask', 'Use the Originals (3)', 'Leave Out (3)']);
   });
 
   it('refuses every decision on every line while one is applying, with the busy title, and leaves the chevrons live', () => {

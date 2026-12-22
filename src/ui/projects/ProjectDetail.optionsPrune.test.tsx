@@ -107,7 +107,7 @@ describe('Project header menus: one place to add photos', () => {
     await user.keyboard('{Escape}');
     const empty = document.querySelector('[data-project-documents-empty]')!;
     expect(empty.querySelector('[data-project-add-photos]')).not.toBeNull();
-    expect(empty.textContent).toContain('Add 3 or more and a look is suggested for them. Your original files stay where they are.');
+    expect(empty.textContent).toContain('Add 3 or more photos and GIMPshop suggests a look: one background, size and framing for all of them. Your original files stay where they are.');
   });
 
   it('choosing Add Photos… in Add opens the file picker once', async () => {
@@ -127,7 +127,7 @@ describe('Project header menus: one place to add photos', () => {
     const user = userEvent.setup();
     const doc = (id: string) => ({ ...versionedDocument(), id });
     const one = renderDetail(project('project-1', [doc('a')]));
-    const line = screen.getByText('Add 2 more photos to get a suggested look.').parentElement!;
+    const line = screen.getByText('Add 2 more photos to get a suggested look (one background, size and framing for all).').parentElement!;
     expect(line.tagName).toBe('P');
     const add = within(line).getByRole('button', { name: FIRST_RUN_EMPTY_COPY.addPhotos });
     const input = document.querySelector('input[type="file"]') as HTMLInputElement;
@@ -138,7 +138,7 @@ describe('Project header menus: one place to add photos', () => {
     one.unmount();
 
     const two = renderDetail(project('project-1', [doc('a'), doc('b')]));
-    expect(screen.getByText('Add 1 more photo to get a suggested look.')).toBeTruthy();
+    expect(screen.getByText('Add 1 more photo to get a suggested look (one background, size and framing for all).')).toBeTruthy();
     two.unmount();
 
     renderDetail(project('project-1', [doc('a'), doc('b'), doc('c')]));

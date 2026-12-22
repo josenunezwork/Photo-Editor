@@ -31,7 +31,7 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   title: 'Projects',
   loading: 'Loading projects…',
   emptyTitle: 'No projects yet',
-  emptyDescription: 'Bring in a folder of photos to review and edit together.',
+  emptyDescription: 'Drop a folder or several photos here, or use Import Folder.',
   newProject: 'New Project…',
   createFirst: 'New Project…',
   createFirstEmpty: 'New Project…',

@@ -319,7 +319,7 @@ describe('askProjectRestState: the need-you count is the band\'s (re-look medium
       secondaryWaiting: { label: '40 need a check', destination: { kind: 'review', jobId: 'run', section: 'checks' } },
       run: { ready: 38, held: 2, stopping: false, measured: 38 } };
     const state = askProjectRestState({ band });
-    expect(catalogueStage(band).headline).toBe('38 ready · 2 need you');
+    expect(catalogueStage(band).headline).toBe('38 drafts ready · 2 need you');
     expect(state.sentence).toBe('38 ready · 2 need you');
     expect(state.steps.map(step => step.label)).toContain('Show the 2');
   });

@@ -5,6 +5,7 @@ import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownloa
 import type { ObjectModelAsk as ObjectModelAskModel } from './objectModelAsk';
 import { ObjectModelAsk, objectModelAskView } from './ObjectModelAskLine';
 import { OBJECT_MODEL_ASK_COPY as COPY } from './objectModelAskCopy';
+import { PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 const client = vi.hoisted(() => ({ fetchEarly: vi.fn(), page: vi.fn(), warm: vi.fn() }));
 vi.mock('@/ui/canvas/segmentation-lazy/objectSegmentationClient', () => ({
@@ -115,4 +116,15 @@ it('reads its own state when the page gives none, and mounting it downloads noth
   fireEvent.click(screen.getByRole('button', { name: 'Download' }));
   await waitFor(() => expect(client.fetchEarly).toHaveBeenCalledTimes(1));
   expect(screen.getByRole('status').textContent).toBe('Downloading the look model (176 MB, once)… 0%');
+});
+
+it('fills Download as the one forward action while it asks, and leaves Try Again quiet', () => {
+  render(<ObjectModelAsk ask={model({})} />);
+  const download = screen.getByRole('button', { name: 'Download' }).className;
+  cleanup();
+  render(<ObjectModelAsk ask={model({ state: 'failed' })} />);
+  const retry = screen.getByRole('button', { name: 'Try Again' }).className;
+  expect(download).not.toBe(retry);
+  expect(download).toContain(PRIMARY);
+  expect(retry).toContain(SECONDARY);
 });

@@ -87,7 +87,8 @@ it('hands the look to Ask once per click on Change with Ask, and never opens the
   const onChangeWithAsk = vi.fn();
   const onChange = vi.fn();
   render(panel({ onChange, onChangeWithAsk }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.changeWithAsk }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.adjust }));
+  fireEvent.click(screen.getByRole('button', { name: COPY.describeChangeInAsk }));
   expect(onChangeWithAsk).toHaveBeenCalledTimes(1);
   expect(onChangeWithAsk).toHaveBeenCalledWith(handoff);
   expect(onChange).not.toHaveBeenCalled();
@@ -97,15 +98,28 @@ it('hands the look to Ask once per click on Change with Ask, and never opens the
 it('offers no Change button on a page that has not given it Ask, and holds it while the look is being saved', () => {
   strip();
   render(panel());
-  expect(screen.queryByRole('button', { name: COPY.changeWithAsk })).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: COPY.adjust }));
+  expect(screen.queryByRole('button', { name: COPY.describeChangeInAsk })).toBeNull();
   cleanup();
   strip({ committing: true });
   const onChangeWithAsk = vi.fn();
   render(panel({ onChangeWithAsk }));
-  const button = screen.getByRole('button', { name: COPY.changeWithAsk });
+  fireEvent.click(screen.getByRole('button', { name: COPY.adjust }));
+  const button = screen.getByRole('button', { name: COPY.describeChangeInAsk });
   expect(button.getAttribute('aria-disabled')).toBe('true');
   fireEvent.click(button);
   expect(onChangeWithAsk).not.toHaveBeenCalled();
+});
+
+it('keeps Ask in reach under one name while no Adjust can open: the quiet row holds Describe a Change in Ask', () => {
+  strip({ step: 'try' });
+  const onChangeWithAsk = vi.fn();
+  render(panel({ onChangeWithAsk }));
+  expect(document.querySelector('[data-catalogue-look-adjust]')).toBeNull();
+  const ask = screen.getByRole('button', { name: COPY.describeChangeInAsk });
+  expect(ask.parentElement!.contains(document.querySelector('[data-catalogue-look-proposal-dismiss]'))).toBe(true);
+  fireEvent.click(ask);
+  expect(onChangeWithAsk).toHaveBeenCalledWith(handoff);
 });
 
 it('keeps the Size, Background, Room and Shadow chips closed behind Adjust, and opens them as a second row on click', () => {
@@ -138,18 +152,24 @@ it('puts the pairs and the 300 px action column in one strip: primary at full wi
   expect(column.style.width).toBe('300px');
   const use = screen.getByRole('button', { name: 'Use This Look on All 14' });
   expect(use.classList.contains('w-full')).toBe(true);
-  expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you Keep.');
+  expect(use.nextElementSibling!.textContent).toBe('Makes drafts first. Your photos change only when you press Keep on the results.');
   const notNow = screen.getByRole('button', { name: COPY.notNow });
   // No fill until hover: the ghost recipe, the same as the two controls before it.
   expect(notNow.className).toBe(`${GHOST} ml-auto`);
-  // One quiet row under the primary: Change with Ask, Adjust, then Not Now pushed to the right end.
+  // One quiet row under the primary: Adjust at the left, Not Now pushed to the right end; Ask's button waits in the Adjust row.
   const quietRow = notNow.parentElement!;
   expect(quietRow.contains(use)).toBe(false);
   expect(use.nextElementSibling!.nextElementSibling).toBe(quietRow);
   expect([...quietRow.querySelectorAll('button')].map(button => button.getAttribute('data-catalogue-look-proposal-change-with-ask') !== null ? 'ask'
-    : button.hasAttribute('data-catalogue-look-adjust') ? 'adjust' : button.hasAttribute('data-catalogue-look-proposal-dismiss') ? 'not-now' : 'other')).toEqual(['ask', 'adjust', 'not-now']);
+    : button.hasAttribute('data-catalogue-look-adjust') ? 'adjust' : button.hasAttribute('data-catalogue-look-proposal-dismiss') ? 'not-now' : 'other')).toEqual(['adjust', 'not-now']);
   expect(notNow.classList.contains('ml-auto')).toBe(true);
-  expect(quietRow.querySelector('[data-catalogue-look-proposal-change-with-ask]')!.className).toBe(GHOST);
+  expect(quietRow.querySelector('[data-catalogue-look-proposal-change-with-ask]')).toBeNull();
+  fireEvent.click(quietRow.querySelector('[data-catalogue-look-adjust]')!);
+  const row = document.querySelector('[data-catalogue-look-adjust-row]')!;
+  const ask = row.querySelector<HTMLElement>('[data-catalogue-look-proposal-change-with-ask]')!;
+  expect(ask.className).toBe(GHOST);
+  expect(ask.textContent).toBe('Describe a Change in Ask');
+  expect(row.lastElementChild!.contains(ask)).toBe(true);
   expect(quietRow.querySelector('[data-catalogue-look-adjust]')!.className).toBe(GHOST);
   // The row reaches 12 px past the column on each side, so the ghosts' labels line up with the primary's edges.
   expect(quietRow.classList.contains('-mx-3')).toBe(true);
@@ -261,7 +281,7 @@ it('counts only the photos the look runs on once some are left alone, and says A
   strip({ runCount: 164 });
   render(panel({ leftAloneCount: 36 }));
   const use = screen.getByRole('button', { name: 'Use This Look on 164' });
-  expect(use.nextElementSibling!.textContent).toBe('Nothing changes until you Keep.');
+  expect(use.nextElementSibling!.textContent).toBe('Makes drafts first. Your photos change only when you press Keep on the results.');
   expect(screen.queryByRole('button', { name: /Use This Look on All/ })).toBeNull();
   // Ask is given the same two numbers, so its button says the same words.
   expect(askProjectStanding('shop')!.look).toMatchObject({ photoCount: 164, photoTotal: 200 });
@@ -280,7 +300,8 @@ it('offers no primary and tells Ask of no look when every photo is left alone', 
   expect(screen.queryByRole('button', { name: /Use This Look/ })).toBeNull();
   // The rest of the strip stays: the look in words and the way to change it.
   expect(summary()).toBe('White · Landscape · Roomy framing');
-  expect(screen.getByRole('button', { name: COPY.changeWithAsk })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.adjust }));
+  expect(screen.getByRole('button', { name: COPY.describeChangeInAsk })).toBeTruthy();
   expect(askProjectStanding('shop')).toBeNull();
 });
 
@@ -304,7 +325,7 @@ it('draws the left-alone line in place of the small line only when the page asks
   render(panel({ inStripLine: { ...line, leftAlone: 0 } }));
   expect(document.querySelector('[data-left-alone-line]')).toBeNull();
   const untilKept = document.querySelector<HTMLElement>('[data-catalogue-look-proposal-until-kept]')!;
-  expect(untilKept.textContent).toBe('Nothing changes until you Keep.');
+  expect(untilKept.textContent).toBe('Makes drafts first. Your photos change only when you press Keep on the results.');
   // Both forms of the small line start at the column's left edge, so it does not jump when a photo is left alone.
   expect(untilKept.className).not.toMatch(/text-(center|right)/);
 });

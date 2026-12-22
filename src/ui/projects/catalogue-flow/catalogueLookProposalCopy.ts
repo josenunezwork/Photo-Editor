@@ -9,10 +9,10 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
    * photo it could cover; "All" is said only when nothing is left out, so the button never promises more than it runs.
    */
   applyTo: (count: number, total: number) => count === total ? `Use This Look on All ${count}` : `Use This Look on ${count}`,
-  /** Opens Ask beside the grid with the look attached: the one place to type a change. */
-  changeWithAsk: 'Change with Ask',
+  /** Opens Ask beside the grid with the look attached: the one place to type a change. It ends the Adjust row, or sits in the quiet row when no Adjust can open. */
+  describeChangeInAsk: 'Describe a Change in Ask',
   /** Under the primary, in small type: using the look only makes drafts; a photo changes when its draft is kept. */
-  untilKept: 'Nothing changes until you Keep.',
+  untilKept: 'Makes drafts first. Your photos change only when you press Keep on the results.',
   /** Opens the one-click changes and the exact numbers as a second row under the strip. */
   adjust: 'Adjust',
   notNow: 'Not Now',
@@ -41,7 +41,7 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
     : `${countNoun(count, 'photo')} are a different size. They stay at their own size and wait for your check.`,
   choosingSamples: 'Choosing three sample photos…',
   /** The page's line above asks before the look model is fetched; the suggestion goes on once it is answered. */
-  waitingForModel: 'Waiting for your answer about the download above.',
+  waitingForModel: 'Press Download above to try this look on your photos.',
   /** The first look on this device fetches its model once; the size is the download's own total, in decimal MB. */
   downloadingModel: ({ loaded, total }: { readonly loaded: number; readonly total: number }) =>
     `Downloading the look model (${Math.round(total / 1_000_000)} MB, once)… ${Math.min(100, Math.floor((loaded / total) * 100))}%`,

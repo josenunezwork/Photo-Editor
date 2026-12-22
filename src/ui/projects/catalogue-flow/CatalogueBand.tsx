@@ -633,7 +633,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     data-project-export-changed={primary.kind === 'export-changed' ? 'true' : undefined}
     data-ingest-stop={primary.kind === 'stop-import' ? 'true' : undefined}
     disabled={disabled}
-    title={primary.kind === 'stop-import' ? primary.title : undefined}
+    // The Keep button's quiet hint is a native tooltip: a Radix one over a button the page may hold would never open.
+    title={primary.kind === 'stop-import' ? primary.title : primary.kind === 'keep-ready' ? primary.hint : undefined}
     aria-disabled={refused ? 'true' : undefined}
     onClick={primary.kind === 'waiting' && primary.waiting.reviewBatches ? undefined : event => {
       if (refused) { event.preventDefault(); return; }
@@ -671,7 +672,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   ) : null;
   // After a changed spot check Keep is still one press away, beside Look Through the Rest and quieter than it.
   const keepSecond = primary?.kind === 'look-through' ? <Tooltip content={heldReason} open={heldReason === null ? false : undefined} side="top"><button type="button" className={TINTED}
-    aria-label={refusedProjectControlName(primary.keep.label, heldReason)} data-catalogue-band-keep-second="true"
+    aria-label={refusedProjectControlName(primary.keep.label, heldReason)} data-catalogue-band-keep-second="true" title={primary.keep.hint}
     {...busyRefusal(disabled, event => handlers.onKeepReady?.(primary.jobId, event.currentTarget, primary.keep.count))}>{primary.keep.label}</button></Tooltip> : null;
 
   const row = <>

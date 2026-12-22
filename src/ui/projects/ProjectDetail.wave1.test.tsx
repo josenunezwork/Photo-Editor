@@ -237,7 +237,7 @@ describe('ProjectDetail: the full-size pass on the band', () => {
 
   it('reads "10 ready" once every draft is measured', async () => {
     await mountRun(10, new Set(Array.from({ length: 10 }, (_, index) => index)));
-    await waitFor(() => expect(band()).toContain('10 ready'));
+    await waitFor(() => expect(band()).toContain('10 drafts ready'));
     expect(band()).not.toContain('measured');
     await waitFor(() => expect(bandButton(/^Keep \d+$/)?.textContent).toBe('Keep 10'));
   });
@@ -294,8 +294,8 @@ describe('ProjectDetail: one count for the band, Ask, Details and Keep', () => {
     it(`reads 1 ready and Keep 1, and Keep keeps exactly that one (${passed ? 'measured' : 'not measured'})`, async () => {
       await mountReapplied(passed);
       await waitFor(() => expect(bandButton(/^Keep \d+$/)?.textContent).toBe('Keep 1'));
-      expect(band()).toContain('1 ready');
-      expect(band()).not.toContain('6 ready');
+      expect(band()).toContain('1 draft ready');
+      expect(band()).not.toContain('6 drafts ready');
       const ask = askNow();
       expect(ask.steps.find(step => step.kind === 'keep-ready')).toMatchObject({ count: 1 });
       fireEvent.click(bandButton(/^Keep \d+$/)!);
@@ -338,8 +338,9 @@ describe('ProjectDetail: the full-size pass cannot load', () => {
     mocks.realPass = true;
     await mountRun(4, null);
     await waitFor(() => expect(bandButton(/^Keep \d+$/)?.textContent).toBe('Keep 4'));
-    expect(band()).toContain('4 ready');
-    expect(band()).toContain('Keep measures each one at full size');
+    expect(band()).toContain('4 drafts ready');
+    // The sentence moved off the line onto Keep's tooltip (the band model's `hint`).
+    expect(band()).not.toContain('Keep measures each one at full size');
     expect(card('r2').querySelector('[data-project-run-state]')).toBeNull();
     expect(card('r2').querySelector('[data-project-look-state]')?.textContent).toBe(PROJECT_GRID_COPY.lookStates.ready);
     fireEvent.click(bandButton(/^Keep \d+$/)!);
@@ -523,7 +524,7 @@ describe('ProjectDetail: the record never reaches the person', () => {
     mocks.recordThrows = true;
     const errors = vi.spyOn(console, 'error');
     await mountRun(6, new Set([0, 1, 2, 3, 4, 5]));
-    await waitFor(() => expect(band()).toContain('6 ready'));
+    await waitFor(() => expect(band()).toContain('6 drafts ready'));
     await waitFor(() => expect(mocks.recordCalls).toBeGreaterThan(0));
     mocks.keepResult = { requested: 6, kept: 6, earlierLook: 0, editorUpdated: 0 };
     // A record that throws answers "cannot tell": Keep N comes back once that answer is in, and keeps as before.
@@ -535,7 +536,7 @@ describe('ProjectDetail: the record never reaches the person', () => {
     act(() => { useAutomationJobsStore.setState({ jobs: [{ ...finishedRun(ids(6, 'r')), updatedAt: 7 }] }); });
     await waitFor(() => expect(mocks.recordCalls).toBeGreaterThan(calls));
     // The photo states here never turn kept, so the band holds the Keep's line until its settle cap, then reads them.
-    await waitFor(() => expect(band()).toContain('6 ready'), { timeout: 3000 });
+    await waitFor(() => expect(band()).toContain('6 drafts ready'), { timeout: 3000 });
     expect(mocks.showToast).toHaveBeenCalledTimes(1);
     expect(mocks.showToast).toHaveBeenCalledWith('Kept 6 photos. Export when you are ready.', 'info');
     expect(errors.mock.calls.filter(call => String(call[0]).includes('record unavailable'))).toEqual([]);
