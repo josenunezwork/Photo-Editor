@@ -563,6 +563,13 @@ retain the chosen set; the count tells you how many selected documents are hidde
 clears every filter without changing sort order, and **Clear Selection** removes the selection.
 Later imports are not selected automatically.
 
+Photos select as files do on the desktop. A click selects one, **Shift-click** a range, and **Cmd/Ctrl-click** adds or
+removes one. Drag from empty space to draw a box around photos: a plain box replaces the selection, **Shift** adds to
+it, and **Cmd/Ctrl** flips the photos it touches; the page scrolls when the box reaches an edge, and **Esc** puts back
+what was selected. A click on empty space clears the selection, except while **Select** is on. The arrow keys move
+the selection and **Shift** with an arrow extends it; **Cmd/Ctrl+A** selects everything shown, **Shift+Cmd/Ctrl+I**
+inverts, and **Esc** clears. **Space** opens Quick Look; with several photos selected its arrows step through those.
+
 The count on the selection bar (**20 selected**, named **Selected Photos**) opens a list of the complete current selection in the existing sort order, including
 items hidden by filters. Each row shows its source, dimensions, rating and flag. **Exclude from
 Selection** removes only that member from the working set. Filters stay in place, and pages show

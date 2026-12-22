@@ -319,13 +319,14 @@ describe('project grid windowing with 2,000 photos', () => {
     renderLargeProject();
     fireEvent.click(target('ref-1')!);
     fireEvent.click(target('ref-2')!, { shiftKey: true });
-    act(() => target('ref-2')!.focus());
-    fireEvent.keyDown(target('ref-2')!, { key: ' ' });
-    expect(document.querySelector('[data-quick-look-counter]')?.textContent).toContain('2');
+    // A photo outside the selection: Quick Look then walks every shown photo.
+    act(() => target('ref-3')!.focus());
+    fireEvent.keyDown(target('ref-3')!, { key: ' ' });
+    expect(document.querySelector('[data-quick-look-counter]')?.textContent).toBe(PROJECT_GRID_COPY.quickLookPosition(3, COUNT));
     for (let step = 0; step < 20; step += 1) {
       fireEvent.keyDown(window, { key: 'ArrowDown' });
     }
-    const finalId = `ref-${(2 + 20 * COLUMNS).toString()}`;
+    const finalId = `ref-${(3 + 20 * COLUMNS).toString()}`;
     expect(target(finalId)).not.toBeNull();
     fireEvent.keyDown(window, { key: ' ' });
     expect(document.querySelector('[data-quick-look-counter]')).toBeNull();

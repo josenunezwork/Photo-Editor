@@ -94,7 +94,10 @@ export const PROJECT_GRID_SIZES = [
   { width: 132, height: 108 }, { width: 172, height: 140 }, { width: 236, height: 188 },
 ] as const;
 
+/** Up in the first row and Down in the last stay put; Down onto a short last row takes its last photo. */
 export function gridArrowIndex(index: number, key: string, columns: number, count: number): number {
+  if (key === 'ArrowUp' && index < columns) return index;
+  if (key === 'ArrowDown' && Math.floor(index / columns) === Math.floor((count - 1) / columns)) return index;
   const delta = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : key === 'ArrowDown' ? columns : key === 'ArrowUp' ? -columns : 0;
   return Math.max(0, Math.min(count - 1, index + delta));
 }
@@ -204,4 +207,24 @@ export function projectGridVisibleRange(layout: ProjectGridLayout, top: number, 
   if (fullStart >= 0) return { startRow: fullStart, endRow: fullEnd };
   if (overlapStart >= 0) return { startRow: overlapStart, endRow: overlapEnd };
   return { startRow: first, endRow: first + 1 };
+}
+
+/** The photos whose tile a box touches, in the grid's own coordinates, whether or not their rows are mounted. */
+export function projectGridIndexesInBox(
+  layout: ProjectGridLayout,
+  count: number,
+  width: number,
+  box: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number },
+  gap = PROJECT_GRID_GAP,
+): number[] {
+  const stride = (width + gap) / layout.columns;
+  const found: number[] = [];
+  for (let row = Math.max(0, rowAfter(layout.offsets, layout.rows, box.top) - 1); row < layout.rows && layout.offsets[row] < box.bottom; row += 1) {
+    if (layout.offsets[row + 1] - gap <= box.top) continue;
+    for (let column = 0; column < layout.columns; column += 1) {
+      const index = row * layout.columns + column;
+      if (index < count && column * stride < box.right && (column + 1) * stride - gap > box.left) found.push(index);
+    }
+  }
+  return found;
 }

@@ -35,6 +35,7 @@ export const PROJECT_GRID_COPY = {
   conflict: 'These photos changed. Reopen Rename to review the current names.',
   quickLook: 'Quick Look', previewUnavailable: 'A larger preview is unavailable. Open the saved source to grant file access.',
   quickLookPosition: (position: number, total: number) => `${position.toString()} of ${total.toString()}`,
+  quickLookSelectedPosition: (position: number, total: number) => `${position.toString()} of ${total.toString()} selected`,
   quickLookClose: 'Close',
   quickLookPrevious: 'Previous photo',
   quickLookNext: 'Next photo',
@@ -58,7 +59,7 @@ export const PROJECT_GRID_COPY = {
   metadataSaved: 'Photo review saved.', metadataFailed: 'The photo review could not be saved. Try again.',
   /** The Shortcuts hint's rows: the key, then what it does on the focused photo. */
   keyboard: [
-    ['/', 'Find a photo'], ['Arrows', 'Move between photos'], ['Home, End', 'First or last photo'], ['⇧-click', 'Select a range'], ['⌘A', 'Select all shown'],
+    ['/', 'Find a photo'], ['Arrows', 'Move between photos'], ['Home, End', 'First or last photo'], ['⇧-click', 'Select a range'], ['Drag', 'Select with a box, from empty space'], ['⌘A', 'Select all shown'],
     ['Space', 'Quick Look; ticks while selecting'], ['Enter', 'Open'], ['F2', 'Rename'],
     ['1–5, 0', 'Rate, clear rating'], ['P, X, U', 'Pick, reject, clear flag'],
   ],

@@ -51,6 +51,9 @@ export const PRODUCT_FAMILY_COPY = {
   looseHint: 'Drag a photo onto a product above, or a variant here to set it apart.',
   looseEmptyHint: 'Drag a photo onto another to start a product, or use its menu.',
   dropOnFamilyHint: 'Drop here to include in this product',
+  /** Over the group the dragged photos came from, where a drop changes nothing. */
+  alreadyInFamily: 'Already in this product',
+  alreadyLoose: 'Already not grouped',
   dropOnLooseHint: 'Drop here to leave ungrouped',
   framingSizeAndPosition: 'Product size and position vary',
   framingSize: 'Product size varies',

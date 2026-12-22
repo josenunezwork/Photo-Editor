@@ -67,7 +67,9 @@ describe('project grid view preferences', () => {
   });
   it('moves by actual columns and stops at project boundaries', () => {
     expect(gridArrowIndex(4, 'ArrowDown', 6, 20)).toBe(10);
-    expect(gridArrowIndex(4, 'ArrowUp', 6, 20)).toBe(0);
+    expect(gridArrowIndex(4, 'ArrowUp', 6, 20)).toBe(4);
+    expect(gridArrowIndex(16, 'ArrowDown', 6, 20)).toBe(19);
+    expect(gridArrowIndex(18, 'ArrowDown', 6, 20)).toBe(18);
     expect(gridArrowIndex(19, 'ArrowRight', 6, 20)).toBe(19);
     expect(gridArrowIndex(0, 'ArrowLeft', 6, 20)).toBe(0);
   });
