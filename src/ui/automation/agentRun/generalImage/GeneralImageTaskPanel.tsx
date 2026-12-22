@@ -2922,7 +2922,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         versions={engineVersions}
         resultName={engineResultName}
         resultLineInput={generalImageResultLineInputFromView(view, presentedSelected, { now: clockNow, ...(runLive ? { criticWarning: null } : {}) })}
-        onStop={() => { revisionHandoff?.session.stop(); state.controller?.stop(); }}
+        // One Stop per turn: the column's own while it is on screen, this line's only while it is hidden.
+        onStop={threadSeat?.columnShown === false ? () => liveTurnRef.current?.stop() : undefined}
         enterKeeps={enterKeeps}
         {...(localAlternative && !localAlternative.loading && state.controller?.openLocalAlternatives ? { onNewTry: () => {
           if (!loadingAsset && !pairing) void state.controller?.openLocalAlternatives?.(presentedSelected.id).catch(() => { /* The active draft remains available. */ });

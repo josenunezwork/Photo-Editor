@@ -23,6 +23,11 @@ export interface GeneralImageThreadSeat {
    * the column never has zero Stops or two.
    */
   readonly composerHoldsWords?: boolean;
+  /**
+   * Ask's column is on screen, so its Stop is reachable. While it is hidden the photo's own line draws the turn's Stop
+   * instead; an absent value counts as on screen.
+   */
+  readonly columnShown?: boolean;
 }
 /** Set by Ask's host around the engine entry; absent everywhere else, where the panel is unchanged. */
 export const GeneralImageThreadContext = createContext<GeneralImageThreadSeat | null>(null);
