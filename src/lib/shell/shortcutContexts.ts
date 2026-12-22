@@ -18,6 +18,7 @@ export const PROJECT_GRID_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Quick Look at the photo', shortcut: 'Space' },
   { action: 'Open the photo in the editor', shortcut: 'Enter' },
   { action: 'Rename the photo', shortcut: 'F2' },
+  { action: 'Photo Info', shortcut: 'I' },
   { action: 'Rate the photo', shortcut: '1–5' },
   { action: 'Clear the rating', shortcut: '0' },
   { action: 'Flag the photo as a pick', shortcut: 'P' },

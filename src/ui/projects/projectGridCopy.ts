@@ -1,3 +1,4 @@
+import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { ProjectHoldGlyphFamily } from './projectHoldGlyphs';
 
 export const PROJECT_GRID_COPY = {
@@ -52,6 +53,7 @@ export const PROJECT_GRID_COPY = {
     rating: 'Rating', noRating: 'No Rating', stars: (count: number) => `${count.toString()} Star${count === 1 ? '' : 's'}`,
     current: 'Current', noFlag: 'No flag to clear',
     ratingNow: (count: number) => ` · ${count.toString()} Star${count === 1 ? '' : 's'}`,
+    info: 'Photo Info…',
     /** The bar's More menu and this one share the words; both open the same confirmation. */
     remove: 'Remove from Project…',
   },
@@ -59,10 +61,16 @@ export const PROJECT_GRID_COPY = {
   /** The Shortcuts hint's rows: the key, then what it does on the focused photo. */
   keyboard: [
     ['Arrows', 'Move between photos'], ['Home, End', 'First or last photo'], ['⇧-click', 'Select a range'], ['⌘A', 'Select all shown'],
-    ['Space', 'Quick Look; ticks while selecting'], ['Enter', 'Open'], ['F2', 'Rename'],
+    ['Space', 'Quick Look; ticks while selecting'], ['Enter', 'Open'], ['F2', 'Rename'], ['I', 'Photo Info'],
     ['1–5, 0', 'Rate, clear rating'], ['P, X, U', 'Pick, reject, clear flag'],
   ],
 };
+
+/** The word for a photo's look state: the grid's caption and Photo Info say the same one. */
+export function projectLookStateWord(state: Exclude<ProjectPhotoResolvedLookState, 'none'>, fixKind?: ProjectMethodFixKind): string {
+  return state === 'fixed' && (fixKind === 'original' || fixKind === 'left-out')
+    ? PROJECT_GRID_COPY.settledStates[fixKind] : PROJECT_GRID_COPY.lookStates[state];
+}
 
 /**
  * A held photo's reason: a few words for the card's caption line, the full sentence for its tooltip, and the drawing

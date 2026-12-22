@@ -21,7 +21,7 @@ function Label({ marked, children }: { marked?: boolean; children: ReactNode }) 
  * A photo's right-click menu. Each review action appears only when its handler is given, so a grid that backs
  * only Rename (the product families grid) keeps a one-item menu. Hints name keys the grid already handles.
  */
-export function ProjectPhotoContextMenu({ children, disabled, many = false, canOpen = true, flag, rating, onRename, onOpen, onFlag, onRate, onRemove, onOpenChange }: {
+export function ProjectPhotoContextMenu({ children, disabled, many = false, canOpen = true, flag, rating, onRename, onInfo, onOpen, onFlag, onRate, onRemove, onOpenChange }: {
   children: ReactNode; disabled: boolean;
   /** The menu acts on a multi-photo selection, so Rename and Remove say Photos. */
   many?: boolean;
@@ -31,6 +31,8 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
   flag?: 'pick' | 'reject' | null;
   rating?: number | null;
   onRename: () => void;
+  /** Facts about one photo, so a multi-photo selection has no such row. */
+  onInfo?: () => void;
   onOpen?: () => void;
   onFlag?: (value: 'pick' | 'reject' | null) => void;
   /** Null clears the rating. */
@@ -80,6 +82,7 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
         <ContextMenu.Item disabled={disabled} onSelect={() => onRename()} className={ITEM}>
           {name(many ? COPY.renameMenu : COPY.renameMenuOne)}<MenuKeys keys="F2" />
         </ContextMenu.Item>
+        {onInfo && !many ? <ContextMenu.Item disabled={disabled} onSelect={() => onInfo()} className={ITEM}>{name(COPY.menu.info)}<MenuKeys keys="I" /></ContextMenu.Item> : null}
         {onRemove ? <>
           <ContextMenu.Separator className={MENU_SEPARATOR_CLASS} />
           <ContextMenu.Item disabled={disabled} onSelect={() => onRemove()} className={`${MENU_ROW_DANGER_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`} data-tone="danger">{name(COPY.menu.remove)}</ContextMenu.Item>

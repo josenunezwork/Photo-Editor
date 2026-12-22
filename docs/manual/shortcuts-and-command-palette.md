@@ -559,7 +559,7 @@ the keys that work on that screen. Its subtitle reads *Keys for <screen>*, and t
 counts the rows once:
 
 - **Project photos**: Arrow keys (move), Home / End (first/last), Shift+Arrows (extend selection),
-  Space (Quick Look), Enter (open in editor), F2 (rename), 1–5 (rate), 0 (clear the rating), P (pick),
+  Space (Quick Look), Enter (open in editor), F2 (rename), I (Photo Info), 1–5 (rate), 0 (clear the rating), P (pick),
   X (reject), U (clear the flag), Cmd/Ctrl+A (select all photos shown), B (hold to see originals while
   results show), G (make the selected photos one product, in **By Product** view), Cmd/Ctrl+Z (undo last
   project change).
