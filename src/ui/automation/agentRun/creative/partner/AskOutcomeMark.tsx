@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react';
 import type { CreativeAssignmentRefusalV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { ASK_REFUSAL_COPY } from './askCopy';
+import { ASK_REFUSAL_COPY, ASK_STOPPED_LINE } from './askCopy';
 import { MOTION_EASE, MOTION_MS, MOTION_SCALE, motionStill } from '@/ui/primitives/motion';
 
 const EASE_OUT = MOTION_EASE.out;
@@ -25,10 +25,11 @@ const REFUSAL_BY_LINE: ReadonlyMap<string, CreativeAssignmentRefusalV1> = new Ma
 );
 
 /**
- * The kind of an outcome line, read back from the closed refusal table. A line the table does not hold word for
- * word (a stage line, a line reworded for a marked area) is a plain note: a wrong glyph is worse than a neutral one.
+ * The kind of an outcome line, read back from the stopped sentence and the closed refusal table. A line neither holds
+ * word for word (another stage line, a line reworded for a marked area) is a plain note: a wrong glyph is worse than a neutral one.
  */
 export function askOutcomeKind(line: string | null | undefined): AskOutcomeKind {
+  if (line === ASK_STOPPED_LINE) return 'stopped';
   return askOutcomeKindForRefusal(line ? REFUSAL_BY_LINE.get(line) : null);
 }
 

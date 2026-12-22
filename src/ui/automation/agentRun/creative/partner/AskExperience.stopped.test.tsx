@@ -149,6 +149,9 @@ it('after Stop, Continue sits directly under the stopped sentence, once, and not
   expect(row).not.toBeNull();
   expect(screen.getAllByRole('button', { name: ASK_COPY.resume })).toHaveLength(1);
   expect(row!.contains(button(ASK_COPY.resume))).toBe(true);
+  // The stop glyph, and Continue as a chip, the shape Try Again has in the same seat.
+  expect(row!.querySelector('[data-ask-outcome-mark]')!.getAttribute('data-ask-outcome-mark')).toBe('stopped');
+  expect(button(ASK_COPY.resume)!.className).toContain('rounded-full');
 });
 
 it('after Stop, Continue still runs the stopped request', async () => {
