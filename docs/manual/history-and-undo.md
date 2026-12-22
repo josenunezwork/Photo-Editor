@@ -565,7 +565,7 @@ from a browser restart.
 
 **The oldest rows quietly disappeared while I worked.**
 The timeline is capped at 120 commands and at its memory budget; the oldest states are trimmed
-first. Watch the Memory readout — its bar turns the danger color at 90% — and use **Save version** or
+first. Watch the Memory readout — it adds its share of the limit from 50%, and a warning at 90% — and use **Save version** or
 Save Project before long bookmark-heavy sessions.
 
 **Bookmark names could not be saved to browser storage.**

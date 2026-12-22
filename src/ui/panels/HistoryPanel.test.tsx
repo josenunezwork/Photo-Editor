@@ -32,6 +32,7 @@ import {
   HISTORY_TIMELINE_LABEL,
   HISTORY_FOOTER_REDO_LABEL,
   HISTORY_FOOTER_UNDO_LABEL,
+  HISTORY_MEMORY_SHARE_SHOWN_FROM,
   HISTORY_SNAPSHOT_BOUNDARY,
   HISTORY_SNAPSHOT_CREATE_LABEL,
   HISTORY_SNAPSHOT_EMPTY_BODY,
@@ -1328,22 +1329,26 @@ describe('HistoryPanel accessible names', () => {
     const timeline = screen.getByRole('listbox', { name: 'History timeline' });
 
     expect(group.contains(memory)).toBe(true);
-    // Words name the counters: "1 undo · 0 redo", then the memory figure.
+    // Words name the counters; a side with no steps is not counted out loud as zero.
     const undoCounter = within(group).getByText(HISTORY_FOOTER_UNDO_LABEL, { exact: false, selector: '[title]' });
-    const redoCounter = within(group).getByText(HISTORY_FOOTER_REDO_LABEL, { exact: false, selector: '[title]' });
     expect(undoCounter.textContent).toBe('1 undo');
-    expect(redoCounter.textContent).toBe('0 redo');
-    expect(group.textContent).toContain('1 undo · 0 redo');
+    expect(group.textContent).not.toMatch(/redo|·/);
     expect(undoCounter.getAttribute('title')).toBe('1 step to undo');
-    expect(redoCounter.getAttribute('title')).toBe('0 steps to redo');
     expect(group.textContent).not.toMatch(/Undo|Redo/);
     expect(timeline.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => useEditorStore.getState().commitCompletedResourceCommand('Second', () => undefined, () => undefined));
+    act(() => useEditorStore.getState().undo());
+    expect(group.textContent).toContain('1 undo · 1 redo');
+    expect(within(group).getByText(HISTORY_FOOTER_REDO_LABEL, { exact: false, selector: '[title]' }).getAttribute('title')).toBe('1 step to redo');
+    act(() => useEditorStore.getState().undo());
+    expect(group.textContent).toContain('2 redo');
+    expect(group.textContent).not.toContain('undo');
     expect(memory.className).toContain('whitespace-nowrap');
     expect(memory.className).not.toContain('truncate');
     expect(memory.querySelector('.truncate')).toBeNull();
   });
 
-  it('states the memory figure and share on the line, with no focus stop, and the release warning only once it applies', () => {
+  it('states the memory figure on the line, adds the share and the release warning only once they matter, with no focus stop', () => {
     const document = createBlankDocument(8, 8, 'Memory facts');
     const stroke = (memoryBytes: number) => ({ label: 'Paint stroke', do: () => undefined, undo: () => undefined, memoryBytes });
     act(() => {
@@ -1361,9 +1366,11 @@ describe('HistoryPanel accessible names', () => {
     const group = screen.getByLabelText('History statistics');
     const memory = screen.getByLabelText(/^History memory/);
     const roomy = historyMemoryUsageMeta(useEditorStore.getState().history);
-    // The figure and the share are on the line; the limit is left to the native title, which says
-    // the same words as the accessible name.
-    expect(memory.textContent).toBe('Memory ' + roomy.retainedLabel + ' · ' + roomy.percentLabel);
+    // The figure is on the line; the limit and a small share are left to the native title, which
+    // says the same words as the accessible name.
+    expect(roomy.percent).toBeLessThan(HISTORY_MEMORY_SHARE_SHOWN_FROM);
+    expect(memory.textContent).toBe('Memory ' + roomy.retainedLabel);
+    expect(memory.getAttribute('title')).toContain(roomy.percentLabel);
     expect(memory.textContent).not.toContain(' of ');
     expect(memory.getAttribute('aria-label')).toBe(roomy.ariaLabel);
     expect(memory.getAttribute('title')).toBe(roomy.ariaLabel);
@@ -1379,6 +1386,7 @@ describe('HistoryPanel accessible names', () => {
     const full = historyMemoryUsageMeta(useEditorStore.getState().history);
     expect(full.percent).toBeGreaterThanOrEqual(90);
     expect(within(group).getByText(HISTORY_MEMORY_RELEASE_WARNING)).toBeTruthy();
+    expect(screen.getByLabelText(/^History memory/).textContent).toBe('Memory ' + full.retainedLabel + ' · ' + full.percentLabel);
     expect(screen.getByLabelText(/^History memory/).getAttribute('aria-label')).toBe(full.ariaLabel);
   });
 });

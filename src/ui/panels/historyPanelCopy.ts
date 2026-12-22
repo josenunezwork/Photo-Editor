@@ -140,9 +140,12 @@ export const HISTORY_TIMELINE_RETURN_REPEAT_MARK = '\u200b';
 
 // ── Footer under the timeline ───────────────────────────────────────────────
 
-/** The footer reads "12 undo · 3 redo": the word after each count. */
+/** The footer reads "12 undo · 3 redo", or one side alone: the word after each count. */
 export const HISTORY_FOOTER_UNDO_LABEL = 'undo';
 export const HISTORY_FOOTER_REDO_LABEL = 'redo';
+
+/** The share of the memory limit stays off the line until it is worth watching: from this percent. */
+export const HISTORY_MEMORY_SHARE_SHOWN_FROM = 50;
 
 export function historyFooterUndoTitle(count: number): string {
   return countNoun(count, 'step') + ' to undo';

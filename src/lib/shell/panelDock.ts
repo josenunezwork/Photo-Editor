@@ -307,7 +307,7 @@ export function proPanelDockColorHeight(height: number): number {
   return Math.round(Math.min(264, Math.max(232, 232 + (height - 612) * 32 / 180)));
 }
 
-// The History counters line ("2 undo · 0 redo", Memory) on one line at the dock's width.
+// The History counters line ("2 undo · 1 redo", Memory) on one line at the dock's width.
 export const PRO_PANEL_DOCK_HISTORY_FOOTER_PX = 15;
 
 // History follows its newest step down to its counters line, so its body is the rows, the list's

@@ -191,6 +191,7 @@ import {
   historyCurrentStateReadout,
   HISTORY_FOOTER_REDO_LABEL,
   HISTORY_FOOTER_UNDO_LABEL,
+  HISTORY_MEMORY_SHARE_SHOWN_FROM,
   historyFooterRedoTitle,
   historyFooterUndoTitle,
   historySnapshotLimitLabel,
@@ -1543,15 +1544,15 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       {/* With only the opening step there is nothing to count or bookmark yet, so the footer counts and the Bookmarks card wait for the first edit. */}
       {hasDocument ? (
         <div aria-label="History statistics" className="flex scroll-mb-2 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-[11px] text-muted" ref={historyStatsRef} role="group">
-          {/* Words name the two counters ("12 undo · 3 redo"); the glyphs read like the Undo and Redo buttons above. */}
+          {/* Words name the two counters ("12 undo · 3 redo"); a side with no steps is left out. */}
           {entries.length === 1 ? <span /> : <span className="whitespace-nowrap">
-            <span title={historyFooterUndoTitle(stats.undoCount)}>
+            {stats.undoCount > 0 ? <span title={historyFooterUndoTitle(stats.undoCount)}>
               <span className="numeric text-secondary">{stats.undoCount.toString()}</span> {HISTORY_FOOTER_UNDO_LABEL}
-            </span>
-            {' · '}
-            <span title={historyFooterRedoTitle(stats.redoCount)}>
+            </span> : null}
+            {stats.undoCount > 0 && stats.redoCount > 0 ? ' · ' : null}
+            {stats.redoCount > 0 ? <span title={historyFooterRedoTitle(stats.redoCount)}>
               <span className="numeric text-secondary">{stats.redoCount.toString()}</span> {HISTORY_FOOTER_REDO_LABEL}
-            </span>
+            </span> : null}
           </span>}
           <HistoryMemoryStat meta={memoryMeta} />
         </div>
@@ -2184,15 +2185,15 @@ function HistoryFindToggle({
 }
 
 function HistoryMemoryStat({ meta }: { meta: HistoryMemoryUsageMeta }) {
-  // Not a focus stop: the figure and the share are on the line itself. The limit is the one fact
-  // a short footer leaves to the native title (the same words as the accessible name), so the line
-  // stays "Memory 366 KB · 0%" beside the counters in a 288 px dock. The byte figure never
-  // shrinks: it is what explains why history was trimmed.
+  // Not a focus stop: the figure is on the line itself. The limit, and the share while it is still
+  // small, are left to the native title (the same words as the accessible name), so the line stays
+  // "Memory 366 KB" beside the counters in a 288 px dock. The byte figure never shrinks: it is what
+  // explains why history was trimmed.
   return (
     <>
       <span aria-label={meta.ariaLabel} className="shrink-0 whitespace-nowrap px-0.5" role="group" title={meta.ariaLabel}>
         Memory <span className="numeric text-secondary">{meta.retainedLabel}</span>
-        {' · '}<span className="numeric text-secondary">{meta.percentLabel}</span>
+        {meta.percent >= HISTORY_MEMORY_SHARE_SHOWN_FROM ? <>{' · '}<span className="numeric text-secondary">{meta.percentLabel}</span></> : null}
       </span>
       {meta.releaseWarning ? <p className="basis-full text-secondary">{meta.releaseWarning}</p> : null}
     </>
