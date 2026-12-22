@@ -2056,6 +2056,9 @@ export function LayersPanel() {
       for (const type of ['mousedown', 'mouseup', 'click', 'dblclick'] as const) window.removeEventListener(type, swallow, true);
     };
   }, []);
+  // The row a confirmation was opened from may be gone when it closes; the keyboard then stays in the panel.
+  const layerListSeat = () => layerListRef.current?.querySelector<HTMLElement>('[data-layer-id][tabindex="0"]')
+    ?? panelRef.current?.querySelector<HTMLElement>('[data-layer-empty-action]') ?? null;
   const closeDeleteConfirmation = () => {
     deleteConfirmationOwnerRef.current = null;
     setDeleteLayerId(null);
@@ -2733,6 +2736,7 @@ export function LayersPanel() {
               <div className="mt-3 flex flex-wrap justify-center gap-1.5">
                 <button
                   className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                  data-layer-empty-action="true"
                   onClick={() => addFromEmptyStack(() => addLayer())}
                   type="button"
                 >
@@ -3199,6 +3203,7 @@ export function LayersPanel() {
             }
           }}
           open={true}
+          returnFocusFallback={layerListSeat}
           title={pendingDelete.title}
         />
       ) : null}
@@ -3213,6 +3218,7 @@ export function LayersPanel() {
             }
           }}
           open={true}
+          returnFocusFallback={layerListSeat}
           title={pendingMergeDown.title}
         />
       ) : null}

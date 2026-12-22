@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.stubGlobal('ResizeObserver', class { disconnect() {} observe() {} unobserve() {} });
@@ -130,4 +130,16 @@ it('Shift+F10 opens the row’s menu', async () => {
   focusRow('Hero');
   expect(fireEvent.keyDown(row('Hero'), { key: 'F10', shiftKey: true })).toBe(false);
   expect(await screen.findByRole('menuitem', { name: /^Rename/ })).toBeTruthy();
+});
+
+describe('focus stays in the list', () => {
+  it('lands on the next layer after Delete, and on New Layer when none is left', async () => {
+    openStack([raster('Base'), raster('Hero')], 'Hero');
+    for (const [name, landed] of [['Hero', () => row('Base')], ['Base', () => screen.getByRole('button', { name: 'New Layer' })]] as const) {
+      focusRow(name);
+      fireEvent.keyDown(row(name), { key: 'Delete' });
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete Layer' }));
+      await waitFor(() => expect(document.activeElement).toBe(landed()));
+    }
+  });
 });
