@@ -33,7 +33,7 @@ preset.
 
 | Surface | What it contains |
 | --- | --- |
-| Adjust → **Looks** (collapsed by default) | The look preset chip row, its search box, and **Save Effect Preset…** |
+| Adjust → **Looks** (collapsed by default) | The looks, their search box, **Strength**, and **Save Effect Preset…** |
 | Adjust → **Layer Styles** → the preset row | The FX preset chips, their search box, and **+ Save styles** |
 | Adjust → **Type styles** (text layers only, collapsed by default) | The Type Style chips, their search box, and **+ Save Type** |
 | **Image** menu, top four items | **Auto Levels**, **Auto Color**, **Auto Contrast**, **Auto White Balance** |
@@ -102,22 +102,29 @@ that on any node after applying.
 
 ### Auditioning a look before you commit
 
-The help line under the search box states the interaction exactly:
-
-> Hover or focus to preview · click or press Enter to apply · Esc restores
+Looks sit in a two-column grid, in up to three groups: **Favorites**, **Saved** and **Built-in**.
 
 - **Mouse or pen hover** starts a preview after a short delay (120 ms), so sweeping across the
-  chip row does not thrash the canvas.
-- **Keyboard focus** — `Tab` onto a chip — starts the preview immediately, with no delay.
+  grid does not thrash the canvas.
+- **Keyboard.** The grid is one `Tab` stop. Arrow keys, `Home` and `End` move between looks and
+  preview each at once; `Enter` applies the one showing. From the search box, `↓` or `Enter` goes to
+  the first match, and `↑` on the top row goes back.
 - **Touch does not hover.** On a touchscreen a tap applies the look directly; there is no
   preview stage.
 
-While a preview is live the chip is highlighted and a HUD appears at the top of the canvas
-reading, for example, `Previewing Vivid · 2 editable nodes`. Screen readers get the same
+**Strength**, above the grid, sets how strongly the next look lands, from 5% to 100%. Moving it shows
+the last look you tried at that strength; `Enter` applies that look and `Escape` restores the photo. It
+fades every effect in the look by the same share, and does not change looks already applied.
+
+**Favorites.** The star on a built-in look, or **Add to Favorites** in a saved look's menu, moves it to the
+top group. Favorites are kept on this device.
+
+While a preview is live the look is highlighted and a HUD appears at the top of the canvas
+reading, for example, `Previewing Vivid · 2 effects`. Screen readers get the same
 information plus `Enter or Space applies. Esc restores.`
 
 **Ending a preview.** Move the pointer away, move focus away, or press `Escape`. Pressing
-`Escape` on the chip also announces `Vivid preview canceled. Original appearance restored.`
+`Escape` on the look also announces `Vivid preview canceled. Original appearance restored.`
 A preview is also dropped automatically when the window loses focus, when the tab is hidden,
 when you change layers or documents, when the document revision changes, when the preset
 scrolls out of the current search results, and when you collapse the **Looks** row.
@@ -150,19 +157,17 @@ Because the seed derivation includes the document revision, applying the same gr
 second time later produces a *different* grain pattern. That is intentional variety, not a bug;
 set the node's **Seed** by hand if you need two layers to match.
 
-### Searching the chip row
+### Searching the looks
 
 The search box is labelled **Search look presets** with the placeholder `Search looks…`. A
-counter next to it shows `visible/total` and its tooltip spells it out (`24 of 24 look presets
-visible`). Matching is deliberately broad — a query matches when it is contained in:
+counter next to it shows `visible/total` and its tooltip spells it out (`24 of 24 looks`). Matching is deliberately broad — a query matches when it is contained in:
 
 - the preset label (`portra`, `teal`),
 - the node count phrasing (`3`, `3 nodes`), or the words `look` / `preset`,
 - any contained operation's type id, display label, or **category** (`grain`, `Vignette`,
   `Stylize`, `Noise`).
 
-With no matches you get the inline message `No look presets match “xyz”. Clear Search to show
-every look preset.` and a **Clear Search** button.
+With no matches you get the inline message `No looks match “xyz”.` and a **Clear Search** button.
 
 ### After applying
 
@@ -334,15 +339,14 @@ Edit effect values on the layer before opening the dialog.
 ### Save a look
 
 1. Build the effect stack you want on a layer.
-2. Click **Save Effect Preset…** at the end of the Looks chip row.
+2. Click **Save Effect Preset…** below the looks.
 3. Check the effects, listed in their current order. The name starts as the layer's name plus
-   ` Look` (or `Custom Effect Preset`). Each row shows its strength and on/off state. Effects that can be
+   ` Look` (or `Custom Effect Preset`), selected so you can type over it. A row says so when its effect is off or faded. Effects that can be
    saved start chosen; clear the ones you want to leave out. A LUT that needs a file on this device
    and unavailable effects are excluded, with the reason shown.
-4. Choose **Save**. The result stays in the dialog and names the actual saved Look, including
-   any suffix needed to avoid a duplicate custom name.
-5. Choose **Show Saved Preset** to clear the Looks search, open the row, and reach that saved
-   result without auditioning or applying it. **Done** simply closes the dialog.
+4. Choose **Save**. The dialog closes onto the new look in the list, without previewing or applying
+   it. If the name is taken, the look gets a number. If the save was refused or could not be
+   confirmed, the dialog stays open and says why.
 
 Included effects retain their captured parameters, order, strength, and enabled state. Choosing a
 subset does not edit the layer. A disabled effect is saved as disabled and will arrive disabled.
@@ -350,14 +354,14 @@ Saving requires at least one effect that can be saved and a non-empty name. Unav
 controls say what the layer needs; groups and stacks containing only excluded effects cannot supply
 a Look.
 
-If the layer changes, **Refresh** shows its current effects and chooses all of them again.
+If the layer changes, **Refresh** appears; it shows the current effects and chooses all of them again.
 Leaving the layer ends the dialog. If the Look was not saved, its name and chosen effects are kept
 for **Retry Save**, which will not make a second copy. If a save could not be confirmed, the Look
 may already be saved; Refresh starts a new save and says so. If an adjustment or document task is
 still open, the dialog asks you to finish or cancel it before saving.
 
-Saved looks appear in the same chip row with an accent-coloured border and an `×` delete affordance.
-They audition, apply, search, and appear in Search Commands exactly like the built-ins.
+Saved looks appear in the **Saved** group. They preview, apply, search, and appear in Search Commands
+exactly like the built-ins.
 
 ### Save layer styles
 
@@ -387,19 +391,18 @@ All three dialogs require a non-empty name. Runs of whitespace are collapsed to 
 If the name is already taken, a numeric suffix is
 appended — `Warm Look`, then `Warm Look 2`, `Warm Look 3`.
 
-There is one asymmetry worth knowing: for looks and FX presets the uniqueness check runs against
-**your custom presets only**, so you can save a custom look called `Vivid` and end up with two
-chips reading `Vivid` — one built-in, one yours (yours is the accent-coloured one with the `×`).
-For Type Styles the check includes the built-ins, so a custom `Hero` is renamed to `Hero 2`.
+For looks and Type Styles the check includes the built-ins, so a custom `Vivid` is saved as `Vivid 2`. For FX
+presets it covers **your custom presets only**, so a custom one can share a built-in's name.
 
 ## Managing and deleting custom presets
 
-Every custom preset chip has an `×` button with the accessible name `Delete <name>`. It opens a
-confirmation dialog rather than deleting immediately:
+A saved look has a **⋯** menu: **Add to Favorites**, **Rename…** (type in place; `Enter` saves, `Escape` keeps the
+old name), **Duplicate** (the copy's name opens for editing) and **Delete…**. Custom layer style and type
+presets have an `×` button with the accessible name `Delete <name>`. Deleting always asks first:
 
 | Family | Dialog title | Body |
 | --- | --- | --- |
-| Looks | **Delete Custom Effect Preset** | `Delete “Warm Look”?` |
+| Looks | **Delete Custom Effect Preset** | `Delete “Warm Look”? Photos you used it on stay as they are.` |
 | Layer Styles | **Delete Layer Styles Preset** | `Delete “Card FX”? Applied document settings stay.` |
 | Type Styles | **Delete Type Style** | `Delete “Caption Alt”? Applied document settings stay.` |
 
@@ -412,8 +415,8 @@ A missing target is reported as unavailable; it is not counted as a new deletion
 Deleting a preset does **not** touch any layer you already applied it to. The nodes and styles it
 produced are ordinary document content and stay where they are.
 
-There is no rename, no edit-in-place, and no re-order for custom presets. To change one, apply it,
-adjust the layer, save a new preset, and delete the old one.
+Layer style and type presets cannot be renamed, and no custom preset's effects can be edited in place or
+re-ordered. To change one, apply it, adjust the layer, save a new preset, and delete the old one.
 
 ### Where custom presets are stored
 
@@ -421,7 +424,7 @@ Custom presets live in your browser's local storage under three keys:
 
 | Family | Key |
 | --- | --- |
-| Looks | `gimpshop:customPresets` |
+| Looks | `gimpshop:customPresets` (favorites: `gimpshop:favoriteLooks`) |
 | Layer Styles | `gimpshop:customLayerStylePresets` |
 | Type Styles | `gimpshop:customTextStylePresets` |
 
@@ -555,7 +558,7 @@ the accent border and the `×`. Rename by saving a new one and deleting the old.
 
 **The search box says nothing matches.**
 Each row has its own inline empty state and its own **Clear Search** button:
-`No look presets match “xyz”. Clear Search to show every look preset.` /
+`No looks match “xyz”.` /
 `No style presets match “xyz”. Clear Search to show them all.` /
 `No Type Styles match “xyz”. Clear Search to show every Type Style.`
 
@@ -572,7 +575,7 @@ foreground colour. To restyle an existing layer, use **Adjust → Type styles**.
 ## Boundaries
 
 - **There is no preset editor.** Presets are captured from a layer's current state. You cannot
-  type parameter values into a preset, edit a saved preset, rename one, or re-order the chip row.
+  type parameter values into a preset, edit a saved preset, or re-order the list.
 - **There is no preset import or export.** No `.preset` file, no clipboard format, no
   presets-in-project. Portable look snapshots exist inside automation plans and recipes, not as
   an interactive save/load feature.

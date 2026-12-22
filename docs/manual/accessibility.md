@@ -325,7 +325,7 @@ operable:
 | Close a polygon lasso | Enter | Needs at least three points |
 | Move the Before/After divider | ← → | 1%, or 10% with Shift; Home and End send it to the ends |
 | Set the active layer's opacity | 1–9, 0 | 10%–90%, and 0 for 100% |
-| Preview and apply a look preset | focus, then Enter | Esc restores; the panel states this: *Hover or focus to preview · click or press Enter to apply · Esc restores* |
+| Preview and apply a look | arrow keys, then Enter | The looks are one Tab stop; Home and End go to the ends; Esc restores |
 | Browse history states | Tab or arrows; ArrowDown from History Search enters results | Focus only browses; Enter or Space previews and jumps to the selected state |
 
 The canvas publishes its own guide instructions to screen readers as hidden text: *When rulers and

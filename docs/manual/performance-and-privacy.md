@@ -282,7 +282,7 @@ Representative small preference and preset values, prefixed `gimpshop:` or `gimp
 `gimpshop:panelDockLayout`, `gimpshop:proPanelDockSplit`, `gimpshop:inspectorDisclosure`,
 `gimpshop:automationPanelCollapsed`, `gimpshop:agentWorkspaceWidth`,
 `gimpshop:agentWorkspaceLedgerOpen`, `gimpshop:agentOperationPolicy`, `gimpshop:agentBriefInbox`,
-`gimpshop:customPresets`,
+`gimpshop:customPresets`, `gimpshop:favoriteLooks`,
 `gimpshop:customLayerStylePresets`, `gimpshop:customTextStylePresets`,
 `gimpshop:customAutomationRecipes`, `gimpshop:export-workspace-presets`,
 `gimpshop:pinnedColorSamplers`, `gimpshop.recentFiles.v1`, `gimpshop.recentCommands.v1`,
