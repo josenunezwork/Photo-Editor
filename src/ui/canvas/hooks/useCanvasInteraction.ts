@@ -154,7 +154,7 @@ import { blendHealChannel, blendHealPixelOver, healRegion, preloadHealWasm } fro
 import { useHealWasmPreload } from './useHealWasmPreload';
 import { findSpotHealSource, largestFittingHealDiameter, spotHealAutomaticSearchPlan, spotHealDabRect, spotHealSearchHasRoom, spotHealSearchRect, spotHealSourceRegionIsOpaque } from '@/tools/paint/spotHeal';
 import { applyLiquifyPath as applyLiquifyFieldPath, createLiquifyField, liquifyFieldPixelBounds, liquifyGridSize, type LiquifyDirtyRegion } from '@/tools/paint/liquify';
-import { createSmoother, flushSmoother, smoothSample, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
+import { createSmoother, flushSmoother, smoothPath, type StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import {
   beginSmudgeStroke,
   consumeSmudgePendingRegion,
@@ -1486,15 +1486,16 @@ function createLayerSessionMachine<
         const item = coalesced[i]!;
         const pt = documentToSourcePoint(target.layer, item.docPoint);
         const itemRaw: BrushSample = { x: pt.x, y: pt.y, pressure: item.pressure };
+        const smoothed = smoothPath(session.smoother, session.lastRaw, itemRaw, smoothing);
         session.lastRaw = itemRaw;
-        definition.motion.applySample(ports, session, target, smoothSample(session.smoother, itemRaw, smoothing));
+        for (const sample of smoothed) definition.motion.applySample(ports, session, target, sample);
       }
       return true;
     }
     const raw: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
+    const smoothed = smoothPath(session.smoother, session.lastRaw, raw, definition.motion.smoothing(ports));
     session.lastRaw = raw;
-    const smoothed = smoothSample(session.smoother, raw, definition.motion.smoothing(ports));
-    definition.motion.applySample(ports, session, target, smoothed);
+    for (const sample of smoothed) definition.motion.applySample(ports, session, target, sample);
     return true;
   };
 
@@ -3283,8 +3284,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const mirrorOptions = mirrorBrushOptions(paintOptions, session.symmetryMode, session.radialSymmetry);
       const selection = document?.selection ?? null;
       const appendSample = (rawSample: BrushSample) => {
+        const samples = session.straightSegment ? [rawSample] : smoothPath(session.smoother, session.lastRaw, rawSample, toolOptions.brushSmoothing);
         session.lastRaw = rawSample;
-        const smoothed = session.straightSegment ? rawSample : smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
+        samples.forEach(extendWithMirrors);
+      };
+      const extendWithMirrors = (smoothed: BrushSample) => {
         extendBrushStroke(session.stroke, smoothed, paintOptions, selection, session.straightSegment);
 
         // Mirror the smoothed sample about the document centre and drive each mirror image
@@ -3763,20 +3767,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const paintOptions = quickMaskPaintOptions(session.kind);
+      const extendSmoothed = (rawSample: BrushSample) => {
+        for (const smoothed of smoothPath(session.smoother, session.lastRaw, rawSample, toolOptions.brushSmoothing)) {
+          extendBrushStroke(session.stroke, smoothed, paintOptions, null);
+        }
+        session.lastRaw = rawSample;
+      };
       const coalesced = coalescedDocSamples.get(event);
       if (coalesced && coalesced.length > 1) {
         for (let i = 0; i < coalesced.length; i += 1) {
           const item = coalesced[i]!;
           const rawSample: BrushSample = { x: item.docPoint.x, y: item.docPoint.y, pressure: item.pressure };
-          session.lastRaw = rawSample;
-          const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
-          extendBrushStroke(session.stroke, smoothed, paintOptions, null);
+          extendSmoothed(rawSample);
         }
       } else {
         const rawSample: BrushSample = { x: docPoint.x, y: docPoint.y, pressure: pointerPressure(event) };
-        session.lastRaw = rawSample;
-        const smoothed = smoothSample(session.smoother, rawSample, toolOptions.brushSmoothing);
-        extendBrushStroke(session.stroke, smoothed, paintOptions, null);
+        extendSmoothed(rawSample);
       }
       session.revision += 1;
       return true;

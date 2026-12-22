@@ -251,7 +251,8 @@ one History step — **Brush stroke** or **Pencil stroke**.
   line; high values give a dotted trail.
 - **Smoothing** — a stabilizer. Tooltip: *Steadies a shaky hand; higher values
   trail further behind the pointer.* At 0 the stroke follows your raw pointer path exactly. Above 0
-  a smoothed cursor trails behind the pointer and the dabs follow the smoothed path; at pointer-up the
+  a smoothed cursor trails behind the pointer and the dabs follow the smoothed path, which curves between
+  the pointer's reports so a quick circle stays round; at pointer-up the
   smoothed cursor is snapped to the true release point so the stroke always reaches where you let go.
   Hold the pointer still and the paint catches up with it; a thin line shows how far behind it is.
 - **Mode** — paint blend mode, offered for Brush and Pencil only. The choices are **Normal**,
