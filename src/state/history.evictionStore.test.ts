@@ -108,17 +108,17 @@ describe('History memory eviction through the editor store', () => {
       history: { ...state.history, maxMemoryBytes: oneSelectionBytes + 1 },
     }));
 
-    // 3. Flip Layer Horizontal while selection 1 is active.
+    // 3. Flip layer horizontal while selection 1 is active.
     //    editorStore.ts:6133 commits with memoryBytes=undefined, spill=undefined;
     //    pushCompletedCommand bills retainedSelectionBuffers=[sel1].
     useEditorStore.getState().flipLayer(layerId, 'horizontal');
     expect(photoPixels).toBe('painted:flipped');
 
-    // 4. Replace selection with selection 2 -> exceeds budget -> evicts Select 1 and Flip Layer Horizontal.
+    // 4. Replace selection with selection 2 -> exceeds budget -> evicts Select 1 and Flip layer horizontal.
     useEditorStore.getState().applySelection(sel2, 'replace', 'Select 2');
 
     const labels = useEditorStore.getState().history.undoStack.map((entry) => entry.label);
-    expect(labels).not.toContain('Flip Layer Horizontal');
+    expect(labels).not.toContain('Flip layer horizontal');
 
     expect(() => {
       while (useEditorStore.getState().history.undoStack.length > 0) {

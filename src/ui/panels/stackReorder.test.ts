@@ -73,7 +73,7 @@ describe('stackMoveTarget drives effect-stack keyboard reorder', () => {
     expect(activeLayer().effects.map((effect) => effect.id)).toEqual([first.id, second.id, third.id]);
 
     const undoStack = useEditorStore.getState().history.undoStack;
-    expect(undoStack[undoStack.length - 1]?.label).toBe('Reorder effect');
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Reorder adjustments');
   });
 });
 

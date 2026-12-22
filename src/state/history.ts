@@ -189,6 +189,8 @@ const MASK_LABEL_TERMS = ['mask'] as const;
 // 'blur stroke' / 'sharpen stroke' (Blur/Sharpen tool) and 'delete selected pixels' (a pixel erase) must win
 // over the bare 'blur', 'sharpen' and 'select' terms of the later adjustment and selection families.
 const PAINT_LABEL_TERMS = [
+  'red-eye',
+  'cut pixels',
   'brush',
   'pencil',
   'paint',
@@ -207,9 +209,12 @@ const PAINT_LABEL_TERMS = [
   'delete selected pixels',
 ] as const;
 // Image → Artistic → Painterly is a filter; PAINT's bare 'paint' would otherwise claim it.
-const PAINTERLY_LABEL = /^painterly\b/;
-// Dragging a selection outline: checked before TRANSFORM, whose 'move' would otherwise claim it.
-const MOVE_SELECTION_LABEL = /\bmove selection\b/;
+// Adjustments whose own names hold an earlier family's word ('paint', 'mask', 'select').
+const NAMED_ADJUSTMENT_LABEL = /^painterly\b|\b(?:oil paint|unsharp mask|selective color)\b/;
+// The letters selected inside a text edit, not a photo selection.
+const SELECTED_TEXT_LABEL = /\bselected text\b/;
+// Checked before ADJUSTMENT ('invert') and TRANSFORM ('move'), which would otherwise claim them.
+const SELECTION_EDIT_LABEL = /\b(?:move|invert) selection\b/;
 const SELECTION_LABEL_TERMS = ['selection', 'select', 'feather', 'grow', 'shrink', 'border', 'deselect', 'marquee', 'lasso', 'wand', 'subject', 'sky'] as const;
 const TRANSFORM_LABEL_TERMS = [
   'transform',
@@ -226,7 +231,7 @@ const TRANSFORM_LABEL_TERMS = [
   'center layer',
   'fit layer',
   'fill layer',
-  'nudge layer',
+  'nudge',
   'snap layer',
 ] as const;
 const HISTORY_ICON_SEARCH_TERMS: Record<HistoryIcon, string> = {
@@ -996,19 +1001,23 @@ export function historyIconForCommand(command: Command | null): HistoryIcon {
 
   const label = command.label.toLowerCase();
 
+  if (NAMED_ADJUSTMENT_LABEL.test(label)) {
+    return 'adjustment';
+  }
+
   if (labelHasAny(label, MASK_LABEL_TERMS)) {
     return 'mask';
   }
 
-  if (PAINTERLY_LABEL.test(label)) {
-    return 'adjustment';
+  if (SELECTED_TEXT_LABEL.test(label)) {
+    return 'layer';
   }
 
   if (labelHasAny(label, PAINT_LABEL_TERMS)) {
     return 'brush';
   }
 
-  if (MOVE_SELECTION_LABEL.test(label)) {
+  if (SELECTION_EDIT_LABEL.test(label)) {
     return 'selection';
   }
 

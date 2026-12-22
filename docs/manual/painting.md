@@ -501,7 +501,7 @@ inside its buffer, the brush ring is drawn again at the sample point with the cr
 to your cursor by a dashed leader line. This is where the next dab will read from, and it follows the
 stroke. When the source is out of view, an arrow at the edge of the canvas points towards it.
 
-A stroke commits as **Clone stamp**.
+A stroke commits as **Clone stroke**.
 
 ---
 
@@ -713,7 +713,7 @@ All of these are suppressed while focus is inside a text field.
 
 **History.** Every completed gesture is one row in the History panel with a plain label: *Brush
 stroke*, *Pencil stroke*, *Erase stroke*, *Dodge stroke*, *Burn stroke*, *Sponge stroke*, *Blur
-stroke*, *Sharpen stroke*, *Smudge stroke*, *Clone stamp*, *Healing brush*, *Bucket fill*,
+stroke*, *Sharpen stroke*, *Smudge stroke*, *Clone stroke*, *Healing brush*, *Bucket fill*,
 *Linear gradient*, *Liquify*, *Quick mask paint*, *Content-aware fill*, *Smooth fill*. History rows now
 carry composite thumbnails: **hovering a row, or moving keyboard focus to it, scrubs that past state
 onto the canvas without committing anything**, and moving away restores the current state. Clicking

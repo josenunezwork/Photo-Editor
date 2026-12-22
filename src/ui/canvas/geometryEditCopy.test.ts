@@ -32,7 +32,7 @@ const OPERATIONS: readonly DocumentGeometryOperation[] = [
 describe('geometry edit copy', () => {
   it('names the operation the user asked for in every outcome sentence', () => {
     expect(geometryEditSuccessMessage(SCALE)).toBe('Scale image applied.');
-    expect(geometryEditFailedMessage({ kind: 'flip-vertical' })).toBe('Flip Vertical could not be applied.');
+    expect(geometryEditFailedMessage({ kind: 'flip-vertical' })).toBe('Flip vertical could not be applied.');
     expect(geometryEditRecoveryRequiredMessage(SCALE)).toBe(
       'Scale image could not be undone safely. Editing is blocked until you reload.',
     );

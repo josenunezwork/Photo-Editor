@@ -208,8 +208,8 @@ describe('PropertiesPanel effect stack', () => {
 
     expect(effectIds()).toEqual([fixture.brightnessId, fixture.vibranceId]);
     expect(useEditorStore.getState().history.undoStack.slice(-2).map((entry) => entry.label)).toEqual([
-      'Reorder effect',
-      'Reorder effect',
+      'Reorder adjustments',
+      'Reorder adjustments',
     ]);
   });
 
@@ -229,8 +229,8 @@ describe('PropertiesPanel effect stack', () => {
 
     expect(effectById(fixture.vibranceId).enabled).toBe(true);
     expect(useEditorStore.getState().history.undoStack.slice(-2).map((entry) => entry.label)).toEqual([
-      'Toggle effect',
-      'Toggle effect',
+      'Hide Vibrance',
+      'Show Vibrance',
     ]);
   });
 
@@ -293,7 +293,7 @@ describe('PropertiesPanel effect stack', () => {
     expect(disabled('Move Brightness-Contrast up')).toBe(true);
     expect(disabled('Move Brightness-Contrast down')).toBe(true);
     expect(screen.queryByRole('button', { name: 'Hide Vibrance adjustment' })).toBeNull();
-    expect(lastHistoryLabel()).toBe('Delete effect');
+    expect(lastHistoryLabel()).toBe('Delete Vibrance');
   });
 });
 

@@ -1833,7 +1833,7 @@ const cloneSessionMachine = createLayerSessionMachine<
     if (session.gpuClone ? !tryGpuCloneFrame(session, target, ports.toolOptions.brushOpacity / 100, true) : session.mode === 'clone') applyCloneFrame(ports, session, target, true);
     session.sourceSnapshot?.dispose();
     if (ports.toolOptions.brushOpacity <= 0 || !(session.hasVisiblePaint || hasVisibleAlpha(session.outputPixels))) return { kind: 'discard' };
-    const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stamp';
+    const label = session.mode === 'heal' ? 'Healing brush' : 'Clone stroke';
     if (session.gpuClone && !session.wholeDrawableRewrite && tryScheduleCloneAsyncCommit(ports, session, target, label)) return { kind: 'discard' };
     const dirtyRect = session.wholeDrawableRewrite ? null : strokeDirtyRect(session.stroke);
     const plan = dirtyRect
@@ -4787,7 +4787,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         expectedDocument.height,
       );
       attachCombinedSelectionBlockSummary(expectedDocument.selection, incoming, combined, mode);
-      store.setSelectionDirect(combined, 'Fuzzy select');
+      store.setSelectionDirect(combined, 'Magic wand select');
     },
     [],
   );
@@ -9613,10 +9613,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             const coverage = eraseCoverageForTarget(target, currentDocument.selection);
             if (coverage) {
               const label = isClear
-                ? 'Delete Selected Pixels'
+                ? 'Delete selected pixels'
                 : isForegroundFill
-                  ? 'Fill with Foreground Color'
-                  : 'Fill with Background Color';
+                  ? 'Fill with foreground color'
+                  : 'Fill with background color';
               const fill = hexToRgba(isBackgroundFill ? backgroundColor : foregroundColor);
               const maskValue = isClear ? 0 : lumaSrgb(fill);
               applySelectionEdit({

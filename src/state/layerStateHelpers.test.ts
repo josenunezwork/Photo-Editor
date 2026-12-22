@@ -236,7 +236,7 @@ describe('layer visibility isolation', () => {
 
     useEditorStore.getState().isolateLayerVisibility('subject');
     expect(visibility()).toEqual([['bg', true], ['hidden-ref', false], ['subject', true]]);
-    expect(labels()).toEqual(['Show only layer', 'Restore layer visibility']);
+    expect(labels()).toEqual(['Show only this layer', 'Restore layer visibility']);
 
     useEditorStore.getState().undo();
     expect(visibility()).toEqual([['bg', false], ['hidden-ref', false], ['subject', true]]);
@@ -310,7 +310,7 @@ describe('layer visibility isolation', () => {
       { ...otherClip, visible: false },
       target,
     ]);
-    expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Show only layer']);
+    expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Show only this layer']);
 
     useEditorStore.getState().undo();
 

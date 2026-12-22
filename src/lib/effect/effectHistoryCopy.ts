@@ -31,6 +31,11 @@ function linkedAxisLabel(labels: readonly string[]): string | null {
   return noun.charAt(0).toUpperCase() + noun.slice(1);
 }
 
+/** One adjustment shown, hidden or deleted, in the words its row uses: `Hide Gaussian Blur`. */
+export function effectActionHistoryLabel(verb: 'Show' | 'Hide' | 'Delete', node: AdjustmentNode | null): string {
+  return verb + ' ' + (node && hasOp(node.type) ? getOpDefinition(node.type).label : 'adjustment');
+}
+
 /** History label for an effect strength change: names the effect when every changed node shares one display name. */
 export function effectOpacityHistoryLabel(nodes: readonly (AdjustmentNode | null | undefined)[]): string {
   const present = nodes.filter((node): node is AdjustmentNode => !!node);

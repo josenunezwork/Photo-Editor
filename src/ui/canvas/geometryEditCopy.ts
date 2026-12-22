@@ -40,10 +40,10 @@ export function geometryEditHistoryLabel(operation: DocumentGeometryOperation): 
     case 'crop': return 'Crop';
     case 'scale-image': return 'Scale image';
     case 'resize-canvas': return 'Canvas size';
-    case 'flip-horizontal': return 'Flip Horizontal';
-    case 'flip-vertical': return 'Flip Vertical';
-    case 'rotate-90-cw': return 'Rotate 90° Right';
-    case 'rotate-90-ccw': return 'Rotate 90° Left';
+    case 'flip-horizontal': return 'Flip horizontal';
+    case 'flip-vertical': return 'Flip vertical';
+    case 'rotate-90-cw': return 'Rotate 90° right';
+    case 'rotate-90-ccw': return 'Rotate 90° left';
     case 'rotate-180': return geometryEditRotate180Label;
   }
 }

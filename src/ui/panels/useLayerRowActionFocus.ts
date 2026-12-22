@@ -11,7 +11,7 @@ type LayerRowFocusAction = 'visibility-show' | 'visibility-hide' | 'visibility-s
 const ROW_ACTION_LABELS: Record<Exclude<LayerRowFocusAction, 'mask-toggle'>, string> = {
   'visibility-show': 'Show layer',
   'visibility-hide': 'Hide layer',
-  'visibility-solo': 'Show only layer',
+  'visibility-solo': 'Show only this layer',
   lock: 'Lock layer',
   unlock: 'Unlock layer',
 };

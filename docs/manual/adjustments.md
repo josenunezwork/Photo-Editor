@@ -642,7 +642,7 @@ in the stored stack; exit Solo to judge the full stack.
 | Double-click **Strength** label *(More settings)* | Restores 100% strength while retaining parameters and LUT references. |
 
 Rows are also **draggable**. A thin accent line shows an eligible drop position in the original
-stack. A completed move creates one `Reorder effect` History command; a refused or uncertain move
+stack. A completed move creates one `Reorder adjustments` History command; a refused or uncertain move
 reports its outcome without automatically retrying. Changing the layer, selection, search or
 Adjust panel view ends that drag, even if you return to the same view. Search disables both
 drag and arrow reordering so the visible subset cannot conceal where an effect moves.
@@ -658,7 +658,7 @@ The eye button in the Adjustments header toggles every node on the layer at once
 tooltip counts what will change: *"Hide all 3 adjustments on Background"*, *"Show all 3
 adjustments on Background"*, or, when some are already off, *"Show 1 adjustment on Background"*. With no
 adjustments it is disabled and reads *"No adjustments to hide on Background"*. The commands are labeled
-`Bypass effect stack` and `Enable effect stack`.
+`Hide adjustments` and `Show adjustments`.
 
 ### Solo one node
 
@@ -824,8 +824,8 @@ warp-domain nodes are sampled from the native full-resolution render rather than
 Every action in this chapter is a single, named history command. Recognizable labels:
 
 `Add {Operation}` · `Add {Operation} adjustment layer` · `Import 3D LUT` · `Apply {Look}` · `Auto Levels` ·
-`Auto Color` · `Auto Contrast` · `Auto White Balance` · `Toggle effect` · `Duplicate {Operation}` ·
-`Bypass effect stack` · `Enable effect stack` · `Delete effect` · `Reorder effect` ·
+`Auto Color` · `Auto Contrast` · `Auto White Balance` · `Hide {Operation}` · `Show {Operation}` · `Duplicate {Operation}` ·
+`Hide adjustments` · `Show adjustments` · `Delete {Operation}` · `Reorder adjustments` ·
 `Change effect parameter` · `Change effect opacity` · `Reset {Operation}`
 
 History rows carry composite thumbnails. Hovering a row — or moving keyboard focus to it — scrubs that
