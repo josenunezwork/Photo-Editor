@@ -283,6 +283,6 @@ function ShadowSample({ id }: { id: ShadowPresetId }) {
     {id === 'contact-soft' && <ellipse cx="40" cy="47" rx="13" ry="3" fill="#000" opacity="0.28" filter={`url(#${filter})`} />}
     {id === 'contact-firm' && <ellipse cx="40" cy="47" rx="11" ry="2" fill="#000" opacity="0.5" filter={`url(#${filter})`} />}
     {id === 'drop-soft' && <g filter={`url(#${filter})`} opacity="0.25"><path d="M35 12h10v6l4 5v25H31V23l4-5z" fill="#000" transform="translate(5 3) skewX(-12)" /><ellipse cx="40" cy="47" rx="12" ry="2.5" fill="#000" /></g>}
-    <path d="M35 10h10v6l4 5v26H31V21l4-5z" fill="#5b7fa6" /><rect x="34" y="6" width="12" height="5" rx="1" fill="#3e5b7c" /><rect x="33" y="27" width="14" height="10" rx="1" fill="#e8eef5" />
+    <path d="M35 10h10v6l4 5v26H31V21l4-5z" fill="#8e8e93" /><rect x="34" y="6" width="12" height="5" rx="1" fill="#636366" /><rect x="33" y="27" width="14" height="10" rx="1" fill="#e5e5ea" />
   </svg>;
 }
