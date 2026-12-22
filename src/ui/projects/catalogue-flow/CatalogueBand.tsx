@@ -76,7 +76,8 @@ export function useCatalogueDelivery(
   const exportRecord = useExportRecord(project, documents);
   const changed = useMemo(() => heads ? withoutSameContent(diffProjectDeliveryState(projectDeliveryDiffDocuments(documents, lookStates, heads), heads).changedOrNew, exportRecord.sameContent) : null,
     [documents, heads, lookStates, exportRecord.sameContent]);
-  const record = exportRecord.last;
+  // An interrupted export leaves no record of its files, so the newest record is an earlier export's.
+  const record = receipt?.outcome === 'interrupted' ? null : exportRecord.last;
   const writtenNames = exportRecord.writtenNames;
   return useMemo(() => receipt ? { receipt, status: projectExportReceiptStatus(receipt), changed, record, ...(writtenNames?.size ? { writtenNames } : {}) } : null, [changed, receipt, record, writtenNames]);
 }
