@@ -164,6 +164,15 @@ normalized, a usable subject box still permits a crop (`bounds-and-tone`) while 
 edges and background, or fits the full frame with measured plain-background padding when that crop
 cannot fit inside the source.
 
+`plain-background` mode then looks for backdrop its illumination field missed: a darker side, a gap between
+parts, the opening of a handle. An area is cleared only when it joins the backdrop at the frame without
+crossing an edge, or is an even opening in the backdrop's own tone with a strong step all round it. A darker
+area that stands by the product and fades away from it is kept as its shadow. An area that could be product
+is left as it was. When a patch had been taken for part of the product, the product is centered again
+without it. `operations.mendedBackdrop` records the `patches` cleared and the source `pixels` involved, and
+is absent when nothing was mended. Small detached parts, such as a line of lettering under a label, are kept
+on the canvas, and a cutout that would erase them is withheld in favor of `plain-background`.
+
 Textured/lifestyle backgrounds and preserved frames receive `tone-and-size-only` outputs:
 no background removal or inferred subject crop. Full-frame exposure uses only other full-frame
 measurements in that product set, needs two comparable images and is bounded to ±0.25 EV;

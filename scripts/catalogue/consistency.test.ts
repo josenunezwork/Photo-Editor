@@ -320,6 +320,33 @@ describe('catalogue source consistency and correction', () => {
     expect([...gradFixed.image!.rgba.slice((79 * 100 + 99) * 4, (79 * 100 + 99) * 4 + 4)]).toEqual([255, 255, 255, 255]);
   });
 
+  it('clears an unevenly lit corner of the backdrop and keeps the shadow, a pale label and lettering below the product', () => {
+    const size = 400, rgba = new Uint8Array(size * size * 4);
+    const put = (x: number, y: number, v: number) => rgba.set([v, v, v, 255], (y * size + x) * 4);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const dim = 40 * Math.exp(-(((x - 400) / 70) ** 2) - ((y - 60) / 60) ** 2);
+      const shade = y >= 260 ? Math.max(0, 60 - (y - 260) * 1.5) * Math.max(0, 1 - Math.abs(x - 170) / 110) : 0;
+      let v = 232 - shade - dim;
+      if (x >= 100 && x < 215 && y >= 110 && y < 260) v = x >= 125 && x < 190 && y >= 150 && y < 210 ? 222 : 60;
+      if (y >= 380 && y < 388 && x >= 120 && x < 260 && x % 10 < 3) v = 40;
+      put(x, y, Math.round(v));
+    }
+    const source: DecodedSource = { width: size, height: size, rgba, orientation: 1, format: 'png', alphaInput: false };
+    const matte = cutout(source), m = measure(source, matte);
+    const { image, operations } = correct(source, setTarget([m, m]), { width: size, height: size, margin: 0.17 }, matte, m);
+    const at = (x: number, y: number) => {
+      const { scale, translateX, translateY } = operations.transform;
+      return image!.rgba[(Math.round(y * scale + translateY) * size + Math.round(x * scale + translateX)) * 4]!;
+    };
+    expect(operations.mode).toBe('plain-background');
+    expect(at(370, 60)).toBeGreaterThanOrEqual(253);
+    expect(at(395, 100)).toBeGreaterThanOrEqual(253);
+    expect(at(157, 180)).toBeLessThan(250);
+    expect(at(170, 266)).toBeLessThan(225);
+    expect(388 * operations.transform.scale + operations.transform.translateY).toBeLessThanOrEqual(size);
+    expect(operations).toHaveProperty('mendedBackdrop');
+  });
+
   it('normalizes plain-sweep background while retaining full-frame placement when a subject touches the source border', () => {
     const hanging = photo([232, 230, 236], [40, 35, 35], 44);
     // Extend a chain-like stem to the top frame border so shrinking to margin would sever it in mid-air.
