@@ -93,9 +93,9 @@ photo bytes, or screenshots are committed or sent to an external origin.
 
 Passed `npm run typecheck` and the four focused Vitest files, 15 tests:
 
-- `src/lib/library/projectGridThumbnails.test.ts`
-- `src/lib/library/projectThumbnailRender.test.ts`
-- `src/lib/library/projectThumbnailCache.test.ts`
+- `projectGridThumbnails.test.ts`
+- `projectThumbnailRender.test.ts`
+- `projectThumbnailCache.test.ts`
 - `src/ui/projects/ProjectGridThumbnail.test.tsx`
 
 No existing end-to-end assertion needs updating. Existing `tests/e2e` files were not run; the
