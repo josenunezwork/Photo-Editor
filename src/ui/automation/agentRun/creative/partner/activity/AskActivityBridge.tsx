@@ -16,9 +16,13 @@ const noView = () => null;
  * its displayed card's provenance and rechecks the retained binding before live routing.
  * Saved metadata cannot become a live action; see ADR 0084 for runtime ownership.
  */
-export function AskActivityBridge({ assignment, savedSeries, savedReadState, onOpenAssignment, onStopAssignment,
-  onOpenSavedSeries, onOpenLiveSeries }: {
+export function AskActivityBridge({ assignment, pausedEngine = null, savedSeries, savedReadState, onOpenAssignment, onStopAssignment,
+  onOpenSavedSeries, onOpenLiveSeries, onOpenPausedEngine }: {
   readonly assignment: ActivityCardView | null;
+  /** The paused engine request's card (`projectPausedEngineActivity`), or null when no request is paused. */
+  readonly pausedEngine?: ActivityCardView | null;
+  /** Shows the paused request where it waits; it neither resumes nor sends anything. */
+  readonly onOpenPausedEngine?: () => void;
   readonly savedSeries: readonly SavedSeriesReviewView[];
   readonly savedReadState: ActivitySavedReadState;
   readonly onOpenAssignment: (id: string) => void;
@@ -36,7 +40,7 @@ export function AskActivityBridge({ assignment, savedSeries, savedReadState, onO
     return () => { mounted.current = false; };
   }, []);
   const projection = projectSeriesActivities(view, savedSeries);
-  const cards = assignment ? [assignment, ...projection.cards] : projection.cards;
+  const cards = [...(pausedEngine ? [pausedEngine] : []), ...(assignment ? [assignment] : []), ...projection.cards];
   const bindingIsCurrent = () => mounted.current && runtime !== null && controller !== null
     && peekCreativePartnerSeriesRuntimeV1() === runtime && peekSeriesReviewController(runtime) === controller;
   const openReview = (target: ActivityReviewTarget) => {
@@ -46,6 +50,7 @@ export function AskActivityBridge({ assignment, savedSeries, savedReadState, onO
     if (!card) return;
     setRefusal(null);
     if (target.kind === 'assignment') { onOpenAssignment(target.id); return; }
+    if (target.kind === 'engine') { onOpenPausedEngine?.(); return; }
     if (target.kind !== 'series') return;
     if (card.origin === 'metadata') { onOpenSavedSeries(target.id); return; }
     if (card.origin !== 'live' || !bindingIsCurrent() || !runtime || !controller) {

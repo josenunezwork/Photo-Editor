@@ -231,6 +231,11 @@ export interface AskExperienceProps {
    */
   readonly taskWorkspaceActive?: boolean;
   /**
+   * With the engine's task open, Activity may show in its place while the engine's panel holds a paused request (the
+   * host decides). The panel stays mounted, hidden with the conversation; every other body stays the conversation.
+   */
+  readonly activityBesideTask?: boolean;
+  /**
    * While the engine's run is live, the box's words go to its queue (the follow-up it applies at its next safe point)
    * instead of Ask's own input. Returns whether the engine took them; taken words leave the box.
    */

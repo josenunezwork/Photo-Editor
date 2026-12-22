@@ -4,7 +4,8 @@ import { describe, expect, it } from 'vitest';
 import { creativeAssignmentViewFixtureV1, seriesPreparationStateFixtureV1, seriesPublicationJournalFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { createInteractiveAgentRunJobPlan, type AutomationJobItem, type AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { ACTIVITY_COPY as COPY, activityOutcomeCopy, activityProgressCopy } from './activityCopy';
-import { groupActivityCards, projectAssignmentActivity, projectJobActivity, projectSeriesActivity, projectSavedSeriesReviews } from './activityProjection';
+import { groupActivityCards, projectAssignmentActivity, projectJobActivity, projectPausedEngineActivity, projectSeriesActivity, projectSavedSeriesReviews } from './activityProjection';
+import { GENERAL_IMAGE_COPY } from '@/ui/automation/agentRun/generalImage/generalImageCopy';
 const identity = { title: 'Portraits', project: 'Project', direction: null, updatedAt: 1 };
 function job(): AutomationJobRecord {
   return { schemaVersion: 1, id: 'job', dedupeKey: 'key', createdAt: 0, updatedAt: 1, pinned: false,
@@ -16,6 +17,14 @@ function item(): AutomationJobItem {
   return { jobId: 'job', ordinal: 0, attachmentId: 'attachment', documentRefId: 'photo', status: 'succeeded', startedAt: 0, endedAt: 1, exportCount: 0, skipReason: null };
 }
 describe('Activity evidence projections', () => {
+  it('puts a paused engine request under Needs You with the paused sentence and spend exactly as handed over', () => {
+    const spend = '$0.13 image generation · 1 try used';
+    const card = projectPausedEngineActivity({ goal: 'Replace the sign', status: GENERAL_IMAGE_COPY.held, spend }, 5);
+    expect(card).toMatchObject({ section: 'attention', title: 'Replace the sign', status: 'Paused. The time limit keeps running.', spend,
+      review: { kind: 'engine' }, origin: 'live', canStop: false, partial: false, snapshotsAvailable: true, progress: null, detail: null });
+    expect(projectPausedEngineActivity({ goal: 'Replace the sign', status: GENERAL_IMAGE_COPY.held, spend: null }, 5).spend).toBeNull();
+    expect(groupActivityCards([card]).attention).toEqual([card]);
+  });
   it('keeps a partially served request in attention after native Keep', () => {
     const view = creativeAssignmentViewFixtureV1({ publication: 'committed', announcement: { id: 'partial', code: 'partial' } });
     expect(projectAssignmentActivity(view, identity)).toMatchObject({ section: 'attention', partial: true, status: COPY.kept });

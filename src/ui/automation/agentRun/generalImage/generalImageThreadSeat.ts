@@ -11,12 +11,24 @@ export interface GeneralImageLiveTurn {
   readonly live?: ReactNode;
 }
 /**
+ * A paused engine request, handed to Ask's Activity so it shows as a Needs You card. The words are the panel's own,
+ * passed through and never rebuilt: `status` is the paused sentence its status line reads, and `spend` is the spend
+ * sentence its result shows (null when it shows none), so Activity can never word money differently from the run.
+ */
+export interface GeneralImagePausedTurn {
+  readonly goal: string;
+  readonly status: string;
+  readonly spend: string | null;
+}
+/**
  * The panel drawn as the turn in progress of Ask's thread (one-thread): the person's words are their bubble above it
  * and Ask's box is the only request field, so the panel leaves out its header, its quote of the request and, while
  * the run is live, its own direction field. It hands its live turn to the host, or null when no run is live.
  */
 export interface GeneralImageThreadSeat {
   readonly onLiveTurn: (turn: GeneralImageLiveTurn | null) => void;
+  /** The run is paused (its own status reads the paused sentence), or null once it is not. */
+  readonly onPausedTurn?: (turn: GeneralImagePausedTurn | null) => void;
   /**
    * Ask's box holds words. The turn's one Stop in Ask's column is the send button's seat, which turns back into Send
    * while words wait (AskExperience's `composerStop`); for exactly that time the live row (or the rail) draws a quiet Stop instead, so

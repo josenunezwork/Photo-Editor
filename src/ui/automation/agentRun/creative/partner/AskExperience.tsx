@@ -151,7 +151,7 @@ export function AskExperience(props: AskExperienceProps) {
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine, onOpenEngine, onOpenEngineDoor, onConnectEngine, onCheckEngine, onReply, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
     progressive = null, canAdmitCurrentPhoto = false, checkingPhoto = false, acknowledged = null, canAdmitProjectSet = false, projectSetLabel = null, setReviewOpen = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
-    onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, onEngineFollowUp, photo, keptUndo = null } = props;
+    onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, activityBesideTask = false, onEngineFollowUp, photo, keptUndo = null } = props;
   const id = useId();
   const experienceMode = useEditorStore(state => state.experienceMode);
   const inputRef = useRef<HTMLTextAreaElement | null>(null);
@@ -227,7 +227,9 @@ export function AskExperience(props: AskExperienceProps) {
   const bindComposer = useCallback((node: HTMLTextAreaElement | null) => {
     inputRef.current = watchAskBox(node); assignRef(composerRef, node);
   }, [composerRef]);
-  const displayBody: AskBodyView = taskWorkspaceActive ? 'conversation' : activeBody;
+  // The engine's panel keeps the conversation, except Activity while the host says the panel holds a paused request;
+  // the panel stays mounted (hidden with the conversation) and returns with it.
+  const displayBody: AskBodyView = taskWorkspaceActive && !(activityBesideTask && activeBody === 'activity') ? 'conversation' : activeBody;
   const decisionId = taskWorkspaceActive ? undefined : view.decision?.decisionId;
 
   useLayoutEffect(() => {
@@ -245,6 +247,8 @@ export function AskExperience(props: AskExperienceProps) {
     const returning = (priorPresentation.current === 'sheet-peek' || priorPresentation.current === 'editor-panels')
       && presentation !== 'sheet-peek' && presentation !== 'editor-panels';
     if (taskWorkspaceActive) {
+      // Entering Activity beside the panel focuses its heading; leaving it leaves focus to the panel, which owns it.
+      if (priorBody.current !== displayBody && displayBody === 'activity') bodyHeadingRef.current?.focus({ preventScroll: true });
       priorBody.current = displayBody; priorPresentation.current = presentation;
       return;
     }
@@ -1833,7 +1837,7 @@ export function AskExperience(props: AskExperienceProps) {
         {slots?.context ?? <><p className="text-[12px] leading-5 text-secondary">{ASK_COPY.contextUnavailable}</p>
           <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button></>}
       </div> : null}
-      {!taskWorkspaceActive ? <div id={`${id}-body-activity`} hidden={activeBody !== 'activity'} className={activeBody === 'activity' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
+      {displayBody === 'activity' || !taskWorkspaceActive ? <div id={`${id}-body-activity`} hidden={activeBody !== 'activity'} className={activeBody === 'activity' ? 'min-h-32 flex-1 space-y-3 overflow-y-auto overscroll-contain p-3' : 'hidden'}>
         <h3 ref={activeBody === 'activity' ? bodyHeadingRef : undefined} tabIndex={-1} className="text-[13px] font-medium text-primary outline-none">{headingLabels.activity}</h3>
         {slots?.activity ?? <p className="text-[12px] leading-5 text-secondary">{ASK_COPY.activityUnavailable}</p>}
         <button type="button" className={ASK_CONTROL_CLASS} onClick={() => changeBody('conversation')}>{ASK_COPY.returnToConversation}</button>

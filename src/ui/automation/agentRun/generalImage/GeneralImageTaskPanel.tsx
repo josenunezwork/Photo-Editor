@@ -119,7 +119,7 @@ import { GENERAL_IMAGE_FEASIBILITY_COPY } from '@/lib/automation/generalImage/fe
 import { GeneralImageThreadContext, type GeneralImageLiveTurn } from './generalImageThreadSeat';
 import { createGeneralImageThreadLiveLineSource, GeneralImageThreadLiveLine } from './GeneralImageThreadLiveLine';
 import { generalImageRequestSentence } from './generalImageLiveLine';
-export { GeneralImageThreadContext, type GeneralImageLiveTurn, type GeneralImageThreadSeat } from './generalImageThreadSeat';
+export { GeneralImageThreadContext, type GeneralImageLiveTurn, type GeneralImagePausedTurn, type GeneralImageThreadSeat } from './generalImageThreadSeat';
 
 export interface GeneralImageTaskPanelProps {
   readonly initialGoal: string;
@@ -2177,6 +2177,16 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const outsidePreservedVerified = selectedScopeSentence?.kind === 'locked';
   // The spend at the end of the result's one line over the photo; the panel's own pill keeps the long form.
   const draftLineSpend = view && presentedSelected ? generalImageResultLineSpend(draftSettledMicros, view.imageReceipts?.length ?? 0) : null;
+  // A paused run shows in Ask's Activity as Needs You, with the same paused sentence this panel's status reads and the
+  // spend its result shows (the line over the photo once it is on the photo, the panel's pill otherwise), copied as is.
+  const onPausedTurn = threadSeat?.onPausedTurn;
+  const pausedGoal = view?.taskId && view.phase === 'held' ? view.goal : null;
+  const pausedSpend = resultOnPhoto ? draftLineSpend : draftSettledSpendLabel;
+  useEffect(() => {
+    if (!onPausedTurn || pausedGoal === null) return undefined;
+    onPausedTurn({ goal: pausedGoal, status: COPY.held, spend: pausedSpend });
+    return () => onPausedTurn(null);
+  }, [onPausedTurn, pausedGoal, pausedSpend]);
   const engineResultName = presentedSelected && !presentedSelected.localFallback
     ? generalImagePlainNote(generalImageResultHeadline('', presentedSelected.summary)) : null;
   // Every draft of this task is a tile above the bar. Captions only where they tell two apart: the on-device and paid
