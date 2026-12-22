@@ -150,7 +150,7 @@ describe('rec-fixedplace2: Run Automation… → My automation with a fixed-plac
     expect(screen.queryByText(ROLE_COPY.noMatch)).toBeNull();
     // Never opens Apply Looks:
     expect(screen.queryByRole('heading', { name: PROJECT_METHODS_COPY.title })).toBeNull();
-    expect(screen.queryByRole('button', { name: PROJECT_METHODS_COPY.run })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Apply Look( to|$)/ })).toBeNull();
   });
 
   it('keeps role-method routing after an Ask-a-model "no changes" check and through Run on this project (rec-askone + rec-runfromsave)', async () => {
@@ -219,6 +219,6 @@ describe('rec-fixedplace2: Run Automation… → My automation with a fixed-plac
 
     expect(await screen.findByRole('heading', { name: ROLE_COPY.heading })).toBeTruthy();
     expect(screen.queryByRole('heading', { name: PROJECT_METHODS_COPY.title })).toBeNull();
-    expect(screen.queryByRole('button', { name: PROJECT_METHODS_COPY.run })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Apply Look( to|$)/ })).toBeNull();
   });
 });

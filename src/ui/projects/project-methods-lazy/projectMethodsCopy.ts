@@ -430,7 +430,8 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runProjectIncludingOutside: (count: number, extra: number) => `All ${countNoun(count, 'photo')} in the project, including the ${extra} outside this size choice`,
   runSizeChoice: (count: number) => `The ${countNoun(count, 'photo')} included in the size choice`,
   runWaiting: (count: number) => `${countNoun(count, 'photo')} waiting to try this look`,
-  run: 'Apply Look',
+  /** The count is the photos this press runs on, so nobody starts a batch without seeing its size. */
+  run: (count: number) => count === 0 ? 'Apply Look' : `Apply Look to ${countNoun(count, 'Photo', 'Photos')}`,
   runScopeLabel: 'Apply to',
   runHelp: 'Results are prepared on this device and wait for you. No photo changes until you keep it.',
   starting: 'Starting the run on this device…',

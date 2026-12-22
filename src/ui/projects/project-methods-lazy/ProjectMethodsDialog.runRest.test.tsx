@@ -10,7 +10,6 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { ProjectMethodsDialog } from './ProjectMethodsDialog';
-import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 
 const ports = vi.hoisted(() => ({ saved: vi.fn(), coverage: vi.fn(), submit: vi.fn(), readSource: vi.fn() }));
 // This device already has the object model: Run is not held for the model question (proven in its own test).
@@ -62,9 +61,9 @@ async function setup(stale: boolean, options: { offlineOnly?: true; targetPhotoI
 it('opens Run for the same Look scoped to the unfinished photos and starts nothing until Run is pressed', async () => {
   const ids = await setup(false);
   fireEvent.click(await screen.findByRole('button', { name: 'Run the Left' }));
-  await screen.findByRole('button', { name: COPY.run });
+  await screen.findByRole('button', { name: /^Apply Look( to|$)/ });
   expect(ports.submit).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod?.targets.map(target => target.documentRefId)).toEqual([ids[1], ids[3]]);
@@ -83,9 +82,9 @@ it('opens Run pre-scoped to the retried check group with the same Look and proof
   // Run the Left is withheld on offlineOnly/fixedScope runs, but Retry Same Look stays available.
   expect(screen.queryByRole('button', { name: 'Run the Left' })).toBeNull();
   fireEvent.click(await screen.findByRole('button', { name: 'Retry Same Look' }));
-  await screen.findByRole('button', { name: COPY.run });
+  await screen.findByRole('button', { name: /^Apply Look( to|$)/ });
   expect(ports.submit).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
   const submission: AutomationJobSubmission = ports.submit.mock.calls[0]![0];
   expect(submission.plan.projectMethod?.targets.map(target => target.documentRefId)).toEqual([ids[2], ids[4]]);
