@@ -175,9 +175,9 @@ describe('Free Transform hover cursor', () => {
     expect(canvas.className).toMatch(/^cursor-rotate-\d+$/u);
     hover(canvas, { x: 100, y: 80 });
     expect(canvas.className).toBe('cursor-crop-move');
-    // Empty workspace far from the box: a press there does nothing.
+    // Far from the box a press still turns it, by the nearest corner.
     hover(canvas, { x: 100, y: 190 });
-    expect(canvas.className).toBe('cursor-default');
+    expect(canvas.className).toMatch(/^cursor-rotate-/);
   });
 });
 
