@@ -1281,7 +1281,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       reply?.(onGrid ? ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel)
         : COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
-    [beginSetLifecycleEvent, bindingRef, boundProjectId, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isCurrentPrep, isTileFrozen, judgeSetBlur, judgementOf,
+    [setReplyRef, beginSetLifecycleEvent, bindingRef, boundProjectId, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isCurrentPrep, isTileFrozen, judgeSetBlur, judgementOf,
       makePngUrl, markDraftNotUpdated, markPreparing, prepareSetTile, readWorkingPixelsForTarget, settleAt, settleJudgement, stopEngineWork, tearDownReplacedSet, actionsRef, bindingBeforeNewSetRef, chosenScopeRef, followUpTurnRef, frozenToneSamplesRef, internalMapRef, keptRecordsRef, newSetPendingRef, pendingEngineReplyRef, pendingReferenceRef, prepAbortRef, prepContextRef, prepGenerationRef, referenceProfileRef, scopeRef, setAllPreviewsMs, setFirstPreviewMs, setIntent, setOpen, setPreparedCount, setProjectId, setScope, tilesRef],
   );
   return { prepareSetTile, settleRetryJudgement, runPreparation };
