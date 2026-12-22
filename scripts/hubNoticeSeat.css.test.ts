@@ -57,7 +57,7 @@ describe('hub notice seat', () => {
   });
 
   it('is no scroller while it holds only its spoken line, so Chrome makes it no Tab stop', () => {
-    expect(body(".app-chrome > .editor-notice-seat.editor-notice-seat:not(:has(> :not(.sr-only))) {")).toContain('overflow: visible;');
+    expect(body('.app-chrome > .editor-notice-seat.editor-notice-seat:not(:has(> :not(.sr-only))) {')).toContain('overflow: visible;');
   });
 
   it('leaves the editor seat rule unchanged', () => {

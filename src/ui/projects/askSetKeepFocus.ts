@@ -2,6 +2,7 @@
  * Keeping a set's drafts opens each photo in turn, and the hub comes and goes with every one. The pressed Keep button
  * goes with it, so the page that comes back needs to know that focus is owed to the drafts bar, not to the hub's rail.
  */
+
 /** Longer than the hub is away between two photos. */
 export const ASK_SET_KEEP_SETTLE_MS = 600;
 
