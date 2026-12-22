@@ -10,6 +10,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { createHistoryState } from '@/state/history';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { Toolbar } from '@/ui/layout/Toolbar';
+import { useHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { TooltipProvider } from '@/ui/primitives';
 
 import {
@@ -81,6 +82,10 @@ function CanvasHarness() {
   );
 }
 
+function HeldMode() {
+  return <output aria-label="Held mode">{useHeldCombineMode() ?? 'none'}</output>;
+}
+
 function mountEditor(tool: 'marquee' | 'lasso') {
   const doc = createBlankDocument(200, 150, 'Canvas Test');
   useEditorStore.setState({
@@ -105,6 +110,7 @@ function mountEditor(tool: 'marquee' | 'lasso') {
     <TooltipProvider>
       <Toolbar />
       <CanvasHarness />
+      <HeldMode />
     </TooltipProvider>,
   );
 
@@ -236,6 +242,38 @@ describe('Drawing with nothing selected', () => {
     pointerEvent(canvas, 'pointermove', { x: 50, y: 50 });
     pointerEvent(canvas, 'pointerup', { x: 50, y: 50 });
     expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 10, y: 10, w: 40, h: 40 });
+  });
+});
+
+describe('Combine mode shown in the options bar', () => {
+  const held = () => screen.getByLabelText('Held mode').textContent;
+  const key = (type: 'keyDown' | 'keyUp', modifiers: Pick<KeyboardEventInit, 'shiftKey' | 'altKey'>) => (
+    act(() => { fireEvent[type](window, { key: 'Shift', ...modifiers }); }));
+
+  it('follows Shift and Alt while there is a selection, and keeps the mode a drag began with', () => {
+    const { canvas } = mountEditor('marquee');
+    key('keyDown', { shiftKey: true });
+    expect(held()).toBe('none');
+    key('keyUp', {});
+
+    pointerEvent(canvas, 'pointerdown', { x: 10, y: 10 });
+    pointerEvent(canvas, 'pointermove', { x: 50, y: 50 });
+    pointerEvent(canvas, 'pointerup', { x: 50, y: 50 });
+    expect(held()).toBe('replace');
+    key('keyDown', { shiftKey: true });
+    expect(held()).toBe('add');
+    key('keyDown', { shiftKey: true, altKey: true });
+    expect(held()).toBe('intersect');
+    key('keyUp', { altKey: true });
+    expect(held()).toBe('subtract');
+
+    pointerEvent(canvas, 'pointerdown', { x: 30, y: 30 }, { altKey: true });
+    key('keyUp', {});
+    key('keyDown', { shiftKey: true });
+    expect(held()).toBe('subtract');
+    pointerEvent(canvas, 'pointerup', { x: 30, y: 30 });
+    expect(held()).toBe('replace');
+    expect(useEditorStore.getState().toolOptions.selectionMode).toBe('replace');
   });
 });
 

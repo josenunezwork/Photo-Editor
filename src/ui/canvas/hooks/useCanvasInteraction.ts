@@ -16,6 +16,7 @@ import {
   type PointerEvent,
 } from 'react';
 import { useNativeWheelRef } from '@/ui/hooks/useNativeWheelRef';
+import { publishHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { preloadSelectionOutline } from '@/ui/canvas/overlay/useSelectionOutline';
 import type { SelectionCombineMode } from '@/model/Selection';
 import {
@@ -29,6 +30,7 @@ import {
   resolvePolygonAngleLock,
   snapPointToAngle,
   selectionCursorClass,
+  selectionGestureCombineMode,
   stepMarqueeDrag,
   type LassoGestureState,
   type MarqueeGestureState,
@@ -9423,7 +9425,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const activeHandleCursorClass = activeCropCursorClass ?? activeTransformCursorClass
     ?? (activeTool === 'transform' && !interaction ? transformHoverCursor : null)
     ?? (interaction?.type === 'vectorEdit' ? 'cursor-grabbing' : activeTool === 'directSelect' && !interaction && vectorEditHover ? 'cursor-move' : null);
-  const activeSelectionCursorClass = selectionCursorClass({
+  const selectionGestureView = {
     activeTool,
     defaultMode: toolOptions.selectionMode,
     hasActiveSelection: Boolean(document?.selection?.bounds),
@@ -9435,7 +9437,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     ringArmed: Boolean(circleItRingRef.current?.armed),
     marqueeGesture: marqueeGestureRef.current,
     lassoGesture: lassoGestureRef.current,
-  });
+  };
+  const activeSelectionCursorClass = selectionCursorClass(selectionGestureView);
+  // Only with a selection to combine with; a capital typed in a field is not a held modifier.
+  const heldCombineMode = isSelectionTool(activeTool) && !quickMaskActive && selectionGestureView.hasActiveSelection
+    && !selectionGestureView.ringArmed && !globalThis.document.activeElement?.matches('input, textarea, [contenteditable="true"]')
+    ? selectionGestureCombineMode(selectionGestureView)
+    : null;
+  useEffect(() => publishHeldCombineMode(heldCombineMode), [heldCombineMode]);
+  useEffect(() => () => publishHeldCombineMode(null), []);
   // Inside the selection a plain press with its own tool carries the outline.
   const selectionMoveShowsCursor = selectionMoveHover && !interaction && Boolean(document?.selection?.bounds)
     && (activeTool === 'marquee' || activeTool === 'lasso') && toolOptions.selectionMode === 'replace'

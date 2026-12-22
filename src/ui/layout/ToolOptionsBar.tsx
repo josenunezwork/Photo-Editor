@@ -1,4 +1,5 @@
 import { combineModeWithSelection, resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
+import { useHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
@@ -170,6 +171,7 @@ export function ToolOptionsBar() {
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const vectorSelection = useEditorStore((state) => state.vectorSelection);
+  const heldCombineMode = useHeldCombineMode();
   const activeLayer = activeLayerOf(document);
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
@@ -438,7 +440,7 @@ export function ToolOptionsBar() {
             items={selectionModeToggleItems()}
             label="Selection mode"
             onValueChange={(value) => updateToolOptions({ selectionMode: value as SelectionCombineMode })}
-            value={options.selectionMode}
+            value={heldCombineMode ?? options.selectionMode}
           />
           {activeTool === 'marquee' ? (
             <ToggleGroup

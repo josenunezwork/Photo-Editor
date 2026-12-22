@@ -73,8 +73,9 @@ Modifiers while dragging:
 
 - **Shift** constrains to a square (or circle). It overrides the ratio preset.
 - **Alt/Option** draws from the centre instead of from the corner.
-- Drag inside a finished selection to move its outline; the readout beside the pointer gives its new x and y.
 - **Space** moves the outline while you keep the button down; let go to carry on drawing. Lasso does the same.
+
+Drag inside a finished selection to move its outline; the readout beside the pointer gives its new x and y.
 
 Ratio presets are **Free**, **Square**, **4:3**, **3:2**, and **16:9**. They only apply in
 **Drag** style.
@@ -196,6 +197,7 @@ The same four modes appear, with fuller labels, in three other places:
 The mode stays where you leave it until you change it. With a selection already on the photo, holding
 **Shift** adds, **Alt/Option** subtracts and both together intersect, for that one drag or click. The mode is set
 by the first click of a Polygon or Magnetic Lasso trace; keys pressed later in the trace do not change it.
+The mode buttons and the pointer show the mode in force while the keys are down.
 
 ## Feather and antialiasing
 
