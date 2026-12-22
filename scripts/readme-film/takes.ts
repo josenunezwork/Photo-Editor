@@ -27,7 +27,7 @@ async function quietProject(s: Stage): Promise<void> {
   await s.tidy();
 }
 
-const photoTile = (s: Stage, name: string) => s.role('button', `Select photo: ${name}`);
+const photoTile = (s: Stage, name: string) => s.role('button', name);
 
 async function openPhoto(s: Stage, name: string): Promise<void> {
   await photoTile(s, name).dblclick();
@@ -42,6 +42,27 @@ async function menu(s: Stage, name: string, item: RegExp): Promise<void> {
 }
 
 export const TAKES = {
+  /** File > New Project… on an empty Projects screen, up to the new project's drop area. */
+  create: {
+    scheme: 'dark',
+    models: false,
+    prepare: async (s) => {
+      await s.goto('projects');
+      await s.idle();
+      await s.tidy();
+    },
+    play: async (s) => {
+      await s.pause(600);
+      await menu(s, 'File', /^New Project/);
+      await s.role('textbox', 'Name').waitFor();
+      await s.pause(700);
+      await s.type('Spring catalog', 75);
+      await s.pause(500);
+      await s.click(s.role('button', 'Create Project'), 900);
+      await s.pause(2600);
+    },
+  },
+
   /** An empty Projects screen, the sample project, a look tried on samples, run on all six and reviewed. */
   products: {
     scheme: 'dark',
@@ -190,8 +211,7 @@ export const TAKES = {
       await s.pause(700);
       await s.mark('looks');
       for (const look of ['Warm Sunset', 'B&W Film', 'Teal & Orange']) {
-        // A slow pass over the chips between can leave the last one without its preview; the wait below then fails the take.
-        await s.hover(s.role('button', new RegExp(`^Apply ${look}`)), 500);
+        await s.hover(s.role('button', new RegExp(`^Apply ${look}`)), 800);
         await s.page.locator('[data-look-previewing="true"]', { hasText: look }).waitFor({ timeout: 5000 });
         await s.pause(1000);
       }
@@ -244,11 +264,14 @@ export const TAKES = {
     },
   },
 
-  /** One recorded edit, saved and run on the project, up to the photos that are ready to export. */
+  /** One recorded edit, saved, run on the project and exported. */
   automation: {
     scheme: 'light',
     models: true,
     prepare: async (s) => {
+      // The drive library answers the system folder picker as if it were closed. Without a picker, as in Safari and
+      // Firefox, the app exports a zip, and that is what this take shows.
+      await s.page.evaluate(() => { Reflect.deleteProperty(window, 'showDirectoryPicker'); });
       await quietProject(s);
     },
     play: async (s) => {
@@ -304,11 +327,99 @@ export const TAKES = {
       const exportReady = s.role('button', /^Export Ready Photos/);
       await exportReady.waitFor({ timeout: 60_000 });
       await s.mark('checked');
-      await s.hover(exportReady, 900);
+      await s.pause(900);
+      await s.click(exportReady, 900);
+      await s.page.getByText('Exported 3 photos as a zip.').first().waitFor({ timeout: 60_000 });
+      await s.mark('exported');
       await s.pause(2600);
     },
   },
 } as const satisfies Record<string, Take>;
+
+export interface Still {
+  /** File name under docs/readme. */
+  readonly file: string;
+  readonly models: boolean;
+  readonly prepare: (stage: Stage) => Promise<void>;
+}
+
+const HUB_PROJECTS = [
+  { name: 'Studio props', colorLabel: 'none', photos: ['Hand cream', 'Gift box', 'Sparkling can'] },
+  { name: 'Travel', colorLabel: 'purple', photos: ['Water bottle', 'Hand cream'] },
+  { name: 'Hillside shoot', colorLabel: 'red', photos: ['scene'] },
+  { name: 'Pantry', colorLabel: 'yellow', photos: ['Honey jar', 'Sparkling can', 'Ceramic mug'] },
+  { name: 'Gift guide', colorLabel: 'green', photos: ['Gift box', 'Ceramic mug', 'Hand cream', 'Honey jar'] },
+  { name: 'Kitchen & table', colorLabel: 'orange', photos: ['Ceramic mug', 'Water bottle', 'Honey jar', 'Gift box'] },
+  { name: 'Spring catalog', colorLabel: 'blue', photos: ['Sparkling can', 'Honey jar', 'Water bottle', 'Ceramic mug', 'Gift box', 'Hand cream'] },
+] as const;
+
+async function addText(s: Stage, text: string, size: number, fx: number, fy: number): Promise<void> {
+  await s.key('t');
+  await s.pause(300);
+  await s.click(await s.photo(fx, fy), 0);
+  await s.pause(600);
+  await s.type(text, 10);
+  await s.key('Meta+Enter');
+  await s.pause(700);
+  // The size field changes the text layer that is selected, so it is set after the text is placed.
+  await s.click(s.role('spinbutton', 'Text font size'), 0);
+  await s.pause(200);
+  await s.key('Meta+a');
+  await s.type(size.toString(), 10);
+  await s.key('Enter');
+  await s.pause(500);
+}
+
+export const STILLS = {
+  /** Text layers over the sample scene, with one adjustment open. */
+  editor: {
+    file: 'readme-editor-layers.jpg',
+    models: false,
+    prepare: async (s) => {
+      await s.openSample('samples/scene.png');
+      await s.idle();
+      await addText(s, 'Golden Hour', 150, 0.06, 0.08);
+      await addText(s, 'Evening light over the hills', 58, 0.062, 0.28);
+      await s.click(s.role('button', 'scene'), 0);
+      await s.click(s.role('button', 'Add'), 0);
+      await s.pause(500);
+      await s.type('color temperature', 20);
+      await s.pause(500);
+      await s.key('Enter');
+      const pad = await s.box(s.role('slider', 'Temperature'));
+      const middle = { x: pad.x + pad.width / 2, y: pad.y + pad.height / 2 };
+      await s.drag([middle, { x: middle.x + 34, y: middle.y - 6 }], 300);
+      await s.idle();
+      await s.tidy();
+    },
+  },
+
+  /** Projects made from the built-in sample photos. */
+  hub: {
+    file: 'readme-project-hub.jpg',
+    models: false,
+    prepare: async (s) => {
+      await s.sampleHub(HUB_PROJECTS);
+      await s.goto('projects');
+      await s.idle();
+      await s.tidy();
+    },
+  },
+
+  /** The sample project with its suggested look ready. */
+  project: {
+    file: 'readme-project-photos.jpg',
+    models: true,
+    prepare: async (s) => {
+      await s.sampleProject();
+      await suggestedLookReady(s);
+      await s.click(s.role('button', 'Adjust'), 0);
+      await suggestedLookReady(s);
+      await s.pause(800);
+      await s.tidy();
+    },
+  },
+} as const satisfies Record<string, Still>;
 
 export interface Clip {
   /** File name under docs/readme. */
@@ -329,8 +440,8 @@ export const CLIPS = {
     segments: [{ take: 'recolour', from: 'start', to: 'end' }],
   },
   slider: {
-    file: 'clip-live-slider.gif', width: 720, fps: 10,
-    segments: [{ take: 'slider', from: 'start', to: 'end' }],
+    file: 'clip-live-slider.gif', width: 720, fps: 9,
+    segments: [{ take: 'slider', from: 'start+0.2', to: 'end-0.4' }],
   },
   look: {
     file: 'clip-catalogue-look.gif', width: 800, fps: 8,
@@ -357,7 +468,7 @@ export const CLIPS = {
       { take: 'automation', from: 'save', to: 'samples', caption: 'Save it, run it on the project' },
       { take: 'automation', from: 'samples', to: 'check', caption: 'Preview three samples, approve them' },
       { take: 'automation', from: 'check', to: 'checked', caption: 'Check the other photos' },
-      { take: 'automation', from: 'checked', to: 'end', caption: 'Three more, ready to export' },
+      { take: 'automation', from: 'checked', to: 'end', caption: 'Export the three that are ready' },
     ],
   },
   teaser: {
@@ -372,21 +483,22 @@ export const CLIPS = {
     file: 'showcase.mp4', width: 1920, fps: 60,
     segments: [
       { card: TITLE, seconds: 2.2 },
-      { take: 'products', from: 'start+0.4', to: 'opened', caption: 'Start with the sample project' },
+      { take: 'create', from: 'start+0.3', to: 'end-1', speed: 2, caption: 'Start a project of your own' },
+      { take: 'products', from: 'start+0.4', to: 'opened', caption: 'Or try the sample project' },
       { take: 'products', from: 'opened', to: 'suggested', speed: 4, caption: 'A look is tried on three photos' },
       { take: 'products', from: 'suggested+0.4', to: 'adjusted+1', caption: 'Adjust it before anything runs' },
       { take: 'products', from: 'run-0.6', to: 'ready+1.2', caption: 'Then use it on all six, on this device' },
-      { take: 'products', from: 'review+0.6', to: 'aside+1.5', caption: 'Review puts the odd ones first' },
+      { take: 'products', from: 'review+0.6', to: 'aside+0.9', caption: 'Review puts the odd ones first' },
       { take: 'recolour', from: 'marked-1.6', to: 'marked+1.4', caption: 'One click marks the mug' },
       { take: 'recolour', from: 'marked+1.4', to: 'draft+0.4', caption: 'Say what to change' },
       { take: 'recolour', from: 'draft+0.4', to: 'kept', caption: 'Compare, then Keep' },
       { take: 'editor', from: 'start+0.4', to: 'looks-0.6', caption: 'Tools and Free Transform' },
       { take: 'editor', from: 'looks', to: 'levels', caption: 'Looks preview as you point at them' },
-      { take: 'editor', from: 'levels', to: 'export-0.6', caption: 'Levels, as an editable effect' },
+      { take: 'editor', from: 'levels', to: 'export-0.6', speed: 1.5, caption: 'Levels, as an editable effect' },
       { take: 'automation', from: 'photo', to: 'save', speed: 4, caption: 'Record an edit once' },
       { take: 'automation', from: 'save', to: 'check', speed: 4, caption: 'Save it, approve three samples' },
-      { take: 'automation', from: 'check', to: 'end-1.2', caption: 'Run it on the rest of the project' },
-      { take: 'select', from: 'start', to: 'end-1', speed: 2, caption: 'Export some, or all' },
+      { take: 'automation', from: 'check', to: 'end-0.8', speed: 1.5, caption: 'Run it on the rest, then export' },
+      { take: 'select', from: 'start', to: 'end-1', speed: 3, caption: 'Export some, or all' },
       { card: END, seconds: 2.6 },
     ],
   },

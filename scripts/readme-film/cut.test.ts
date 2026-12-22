@@ -16,6 +16,12 @@ describe('planCut', () => {
     expect(cut.seconds).toBe(5.5);
   });
 
+  it('puts frames that arrived out of order back in time order, so the picture stays with the captions', () => {
+    const late: TakeFrames = { ...take, frames: [{ file: 'a', t: 10 }, { file: 'c', t: 14 }, { file: 'b', t: 11 }] };
+    const cut = planCut({ take: late }, [{ take: 'take', from: 'start', to: 'end' }], card);
+    expect(cut.frames).toEqual([{ path: '/f/a', seconds: 0.5 }, { path: '/f/b', seconds: 3 }, { path: '/f/c', seconds: 2 }]);
+  });
+
   it('says on the caption when a stretch is sped up, and places it after what came before', () => {
     const cut = planCut({ take }, [{ card: 'title', seconds: 2 }, { take: 'take', from: 'run', to: 'end', speed: 4, caption: 'Run it' }], card);
     expect(cut.frames[0]).toEqual({ path: '/cards/title.png', seconds: 2 });

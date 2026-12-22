@@ -9,16 +9,18 @@ import { requireDriveUrl, startDevServer } from '../drive/lib';
 import { concatList, planCut, type Segment, type TakeFrames } from './cut';
 import { renderOverlays } from './overlays';
 import { Stage } from './stage';
-import { CLIPS, TAKES, type Clip, type Take } from './takes';
+import { CLIPS, STILLS, TAKES, type Clip, type Still, type Take } from './takes';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const SIZE = { width: 1440, height: 900 };
 const USAGE = `Usage: npm run readme:film -- (--url URL | --serve dev) take NAME...   records takes
        npm run readme:film -- cut NAME...                             cuts clips from recorded takes
+       npm run readme:film -- (--url URL | --serve dev) still NAME...  takes still pictures
   --out DIR     working folder (default .tmp/readme-film)
-  --media DIR   where finished clips go (default docs/readme)
+  --media DIR   where finished clips and stills go (default docs/readme)
 Takes: ${Object.keys(TAKES).join(', ')}
-Clips: ${Object.keys(CLIPS).join(', ')}`;
+Clips: ${Object.keys(CLIPS).join(', ')}
+Stills: ${Object.keys(STILLS).join(', ')}`;
 
 async function recordTake(name: string, take: Take, url: string, out: string): Promise<boolean> {
   const dir = join(out, name);
@@ -43,6 +45,25 @@ async function recordTake(name: string, take: Take, url: string, out: string): P
 function ffmpeg(args: readonly string[]): void {
   const run = spawnSync(process.env.FFMPEG ?? 'ffmpeg', ['-v', 'error', '-y', ...args], { stdio: 'inherit' });
   if (run.status !== 0) throw new Error(`ffmpeg failed (${String(run.error ?? run.status)}).`);
+}
+
+async function takeStill(name: string, still: Still, url: string, out: string, media: string): Promise<boolean> {
+  const dir = join(out, 'stills');
+  await mkdir(dir, { recursive: true });
+  const stage = await Stage.open({ url, outDir: dir, scheme: 'dark', ...SIZE, models: still.models });
+  const picture = join(dir, `${name}.png`);
+  let failure: string | null = null;
+  try {
+    await still.prepare(stage);
+    await stage.still(picture);
+  } catch (error) {
+    failure = String(error);
+    await stage.shot(`${name}-failed`).catch(() => undefined);
+  }
+  const problems = [...(failure === null ? [] : [failure]), ...(await stage.close())];
+  if (problems.length === 0) ffmpeg(['-i', picture, '-q:v', '3', join(media, still.file)]);
+  console.log(problems.length === 0 ? `${name}: ${join(media, still.file)}` : `${name}: not usable\n  ${problems.join('\n  ')}`);
+  return problems.length === 0;
 }
 
 async function loadTakes(out: string, segments: readonly Segment[]): Promise<Record<string, TakeFrames>> {
@@ -90,13 +111,14 @@ async function main(): Promise<number> {
   });
   const [action, ...names] = positionals;
   const out = resolve(ROOT, values.out);
-  const known: Record<string, unknown> = action === 'take' ? TAKES : CLIPS;
-  if ((action !== 'take' && action !== 'cut') || names.length === 0 || names.some((name) => !(name in known))) {
+  const media = resolve(ROOT, values.media);
+  const known: Record<string, unknown> = action === 'take' ? TAKES : action === 'still' ? STILLS : CLIPS;
+  if ((action !== 'take' && action !== 'cut' && action !== 'still') || names.length === 0 || names.some((name) => !(name in known))) {
     console.error(USAGE);
     return 2;
   }
   if (action === 'cut') {
-    for (const name of names) await cutClip(name, (CLIPS as Record<string, Clip>)[name]!, out, resolve(ROOT, values.media));
+    for (const name of names) await cutClip(name, (CLIPS as Record<string, Clip>)[name]!, out, media);
     return 0;
   }
   if ((values.url === undefined) === (values.serve !== 'dev')) {
@@ -107,7 +129,13 @@ async function main(): Promise<number> {
   const server = values.url === undefined ? await startDevServer(ROOT) : null;
   try {
     let usable = true;
-    for (const name of names) usable = (await recordTake(name, (TAKES as Record<string, Take>)[name]!, values.url ?? server!.url, out)) && usable;
+    const url = values.url ?? server!.url;
+    for (const name of names) {
+      const done = action === 'still'
+        ? await takeStill(name, (STILLS as Record<string, Still>)[name]!, url, out, media)
+        : await recordTake(name, (TAKES as Record<string, Take>)[name]!, url, out);
+      usable = done && usable;
+    }
     return usable ? 0 : 1;
   } finally {
     await server?.stop();

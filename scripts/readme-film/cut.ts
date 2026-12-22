@@ -49,12 +49,14 @@ export function planCut(takes: Readonly<Record<string, TakeFrames>>, segments: r
     const from = markTime(take, segment.take, segment.from);
     const to = markTime(take, segment.take, segment.to);
     if (to <= from) throw new Error(`"${segment.from}" to "${segment.to}" in take "${segment.take}" is empty.`);
+    // Frames can arrive out of order; left that way, their times overlap and the picture falls behind the captions.
+    const shots = [...take.frames].sort((a, b) => a.t - b.t);
     // The page sends a frame only when it changes, so the first frame shown is the last one sent before the cut.
-    const first = Math.max(0, take.frames.filter((frame) => frame.t <= from).length - 1);
-    for (let index = first; index < take.frames.length && take.frames[index]!.t < to; index += 1) {
-      const start = Math.max(from, take.frames[index]!.t);
-      const end = Math.min(to, take.frames[index + 1]?.t ?? to);
-      if (end > start) frames.push({ path: `${take.dir}/${take.frames[index]!.file}`, seconds: (end - start) / speed });
+    const first = Math.max(0, shots.filter((frame) => frame.t <= from).length - 1);
+    for (let index = first; index < shots.length && shots[index]!.t < to; index += 1) {
+      const start = Math.max(from, shots[index]!.t);
+      const end = Math.min(to, shots[index + 1]?.t ?? to);
+      if (end > start) frames.push({ path: `${take.dir}/${shots[index]!.file}`, seconds: (end - start) / speed });
     }
     const length = (to - from) / speed;
     if (segment.caption !== undefined) {

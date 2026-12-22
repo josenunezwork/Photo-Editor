@@ -9,7 +9,7 @@
 [![License: MIT](https://img.shields.io/badge/license-MIT-22c55e)](./LICENSE)
 
 <a href="./docs/readme/readme-editor-layers.jpg">
-  <img src="./docs/readme/readme-editor-layers.jpg" alt="The editor with a candle photo, a Cosy Season headline and a subhead as text layers, the layers panel, and Color Temperature open in the Inspector" width="1100" />
+  <img src="./docs/readme/readme-editor-layers.jpg" alt="The editor with the sunset sample photo, a Golden Hour headline and a smaller line under it as text layers, three layers in the Layers panel, and Color Temperature open in the Adjust panel with its Cool to Warm color pad" width="1100" />
 </a>
 
 </div>
@@ -18,10 +18,10 @@
 
 https://github.com/user-attachments/assets/0d5494b2-9239-41b7-a23e-de38794226a8
 
-**[Open the video file (1:32, MP4)](./docs/readme/showcase.mp4)**: a suggested look is tried on three sample photos,
+**[Open the video file (1:33, MP4)](./docs/readme/showcase.mp4)**: a new project is started; in the sample project a suggested look is tried on three photos,
 adjusted, run on all six and reviewed; one click and one sentence recolor a mug; Free Transform, looks and Levels
-in the layered editor; and a recorded automation that is saved, run on a project and checked. It is a real recording
-of the app: every result is its own output from that take, on this device. Sped-up parts are labelled on
+in the layered editor; and a recorded automation that is saved, run on a project, checked and exported. It is a real recording
+of the app: every result is its own output from that take, on this device. Sped-up parts are labeled on
 screen, and the on-device models were loaded before filming. The photos are the app's built-in samples, so no real products or brands appear. The player above and the
 full-quality file below still show the previous edition, filmed before the current icons and controls.
 
@@ -83,7 +83,7 @@ See [Documents and files](./docs/manual/documents-and-files.md).
 ### Projects
 
 <a href="./docs/readme/readme-project-hub.jpg">
-  <img src="./docs/readme/readme-project-hub.jpg" alt="The Project Hub showing eight color-labeled projects as photo mosaics" width="800" />
+  <img src="./docs/readme/readme-project-hub.jpg" alt="The Projects screen with eight projects as mosaics of sample photos, six of them with color labels" width="800" />
 </a>
 
 The app opens on the Project Hub. A project is a named collection of photos stored on this device.
@@ -101,7 +101,7 @@ walk the whole flow first.
 See [The Project Hub](./docs/manual/project-hub.md).
 
 <a href="./docs/readme/readme-project-photos.jpg">
-  <img src="./docs/readme/readme-project-photos.jpg" alt="A project page with a suggested look, Before and After cards and the photo grid" width="800" />
+  <img src="./docs/readme/readme-project-photos.jpg" alt="The Sample products project: a suggested look with Before and After pictures of a honey jar, a mug and a can, its size, background and room choices, and the six photos below" width="800" />
 </a>
 
 ### Project methods: one edit for a whole catalog
@@ -153,7 +153,7 @@ Originals are never changed. See [Prepare a catalog](./docs/manual/catalogue.md)
 
 ### Recorded automations: record an edit once, repeat it
 
-<img src="./docs/readme/record-automation.gif" alt="Recording an automation: a sample photo of a bottle is opened, Record is pressed, and brightness and contrast are raised. Stop shows the edit as one step on the whole photo. It is named Brighter products, saved and run on the project: three samples are previewed and approved, then the other three photos are checked and shown as ready to export" width="800" />
+<img src="./docs/readme/record-automation.gif" alt="Recording an automation: a sample photo of a bottle is opened, Record is pressed, and brightness and contrast are raised. Stop shows the edit as one step on the whole photo. It is named Brighter products, saved and run on the project: three samples are previewed and approved, then the other three photos are checked and exported, ending on “Exported 3 photos as a zip.”" width="800" />
 
 *Record an edit once, save it, approve it on three photos of a project, then run it on the rest. Everything here ran on this device.*
 

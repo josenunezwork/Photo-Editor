@@ -4,7 +4,7 @@ import { join } from 'node:path';
 
 import type { Locator, Page } from '@playwright/test';
 
-import type {} from '@/driver/driverApi';
+import type { ColorLabelId } from '@/driver/driverApi';
 import { driverAnchorSelector, type DriverAnchorId } from '@/driver/driverAnchors';
 import { emptyRunEvents, launchDriveBrowser, Pointer, readSample, type Box, type DriveBrowser, type RunEvents } from '../drive/lib';
 import { installFilmCursor } from './cursor';
@@ -63,6 +63,33 @@ export class Stage {
     await this.goto('project');
   }
 
+  /** Projects that reuse the built-in sample photos ("scene" is samples/scene.png), in the order given. */
+  async sampleHub(projects: readonly { readonly name: string; readonly colorLabel: ColorLabelId; readonly photos: readonly string[] }[]): Promise<void> {
+    await this.sampleProject();
+    await this.role('button', 'Honey jar').waitFor();
+    await this.idle();
+    const scene = await readSample('samples/scene.png');
+    await this.page.evaluate(async (arg) => {
+      const files = new Map([['scene', { ...arg.scene, name: 'Hills at dusk.png' }]]);
+      for (const image of document.querySelectorAll<HTMLImageElement>('[role="gridcell"] img')) {
+        const name = image.closest('[role="gridcell"]')!.querySelector('button[aria-label^="Rename "]')?.getAttribute('aria-label')?.slice(7);
+        if (!name) continue;
+        await image.decode();
+        const canvas = new OffscreenCanvas(image.naturalWidth, image.naturalHeight);
+        canvas.getContext('2d')!.drawImage(image, 0, 0);
+        const bytes = new Uint8Array(await (await canvas.convertToBlob({ type: 'image/png' })).arrayBuffer());
+        files.set(name, { name: `${name}.png`, type: 'image/png', bytes: btoa(Array.from(bytes, (byte) => String.fromCharCode(byte)).join('')) });
+      }
+      for (const project of arg.projects) {
+        await window.__gimpshopDriver!.seed!.project({ name: project.name, colorLabel: project.colorLabel, files: project.photos.map((photo) => {
+          const file = files.get(photo);
+          if (!file) throw new Error(`No sample photo "${photo}".`);
+          return file;
+        }) });
+      }
+    }, { projects, scene });
+  }
+
   async openSample(file: string, o: { ask?: 'open' | 'closed'; workspace?: 'simple' | 'pro' } = {}): Promise<void> {
     await this.page.evaluate((image) => window.__gimpshopDriver!.seed!.openImage({ ...image }, { as: 'document' }), await readSample(file));
     await this.goto('editor', { ask: 'closed', workspace: 'pro', ...o });
@@ -99,6 +126,14 @@ export class Stage {
 
   async mark(label: string): Promise<void> {
     this.marks.push({ label, t: Date.now() / 1000 });
+  }
+
+  /** One finished 2x picture without the pointer. */
+  async still(path: string): Promise<void> {
+    await this.pointer.to(this.options.width - 1, this.options.height - 1, 0);
+    await this.page.evaluate(() => { document.getElementById('__film-cursor')?.remove(); });
+    await sleep(800);
+    await this.browser.drivePage.screenshot(path, null);
   }
 
   /** A rehearsal still. */
