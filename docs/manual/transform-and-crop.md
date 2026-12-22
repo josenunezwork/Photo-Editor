@@ -136,7 +136,8 @@ expected. Only *resizing* is superseded by the quad.
 
 **Tool:** Free Transform (`Cmd/Ctrl+T`, or Edit ▸ Free Transform).
 
-Free Transform targets the **active raster layer** and requires it to be unlocked. Text layers count
+Free Transform targets the **active raster layer** and requires it to be unlocked, or a group or
+several selected layers as one (see [A group or several layers](#a-group-or-several-layers)). Text layers count
 as raster layers here. With no eligible layer, the tool hint reads *"Select an unlocked pixel layer
 to transform."*
 
@@ -184,6 +185,27 @@ plain box, a rotated layer, and a perspective-warped layer all present the same 
 Every one of these edits is non-destructive: the stored pixels are never resampled, and the preview
 you see while dragging is the real compositor output, not an approximation.
 
+### A group or several layers
+
+Select a group, or two or more layers, and press `Cmd/Ctrl+T`. One frame surrounds everything that can
+move, measured by the artwork and not by the empty layer around it.
+
+- Corners, sides, the rotate handles and a drag inside the frame work as they do for one layer, with
+  the same **Shift** and **Alt**. Every layer moves, scales or turns about the shared frame, so the
+  spaces between layers scale too, and each layer keeps its own angle.
+- Text and shapes stay editable. Text that is scaled evenly is set again at its new size when you let
+  go, so it stays sharp. Text with a mask, a clipped layer or a perspective is stretched instead.
+- A layer that is tilted inside the set and stretched in one direction leans, as it would on paper. It
+  is stored as a perspective until the stretch is undone.
+- Linked masks and layer styles follow. A group's own linked mask goes along; turning, scaling or
+  flipping it rewrites the mask at its new place, and Undo restores the earlier mask exactly.
+- Locked and hidden layers stay where they are. The options bar says how many, for example
+  `1 locked layer stays put`.
+- One release is one Undo step, and **Esc** during a drag puts every layer back.
+- A frame you turned stays turned while you keep working on the same layers, so a side still stretches
+  along its own direction and **Angle** shows the turn. Changing one of the layers makes it upright again.
+- **Distort** and the plain box drag away from the frame work on one layer only.
+
 ### Perspective specifics
 
 Once a layer carries a perspective quad:
@@ -222,12 +244,18 @@ ladder as the Layers panel and the status bar: `No active layer`, `Locked Raster
 With Free Transform the bar also has four buttons: rotate the layer 90° left or right, and flip it
 horizontally or vertically. Each press is one undoable step.
 
+For a group or several selected layers, Free Transform shows **X**, **Y**, **Angle**, **W** and **H** of
+the shared frame with the same four buttons. The group pill above is what Move shows.
+**Layer ▸ Transform** and the Layers-panel row menu turn and flip the whole set as well, about the middle
+of its frame, so a flipped group keeps its place while its layers swap sides.
+
 **Adjust ▸ Position & transform** (Focus Dock in Essentials, right dock in Pro). Its collapsed
 summary shows `x, y · w×h`. Expanded, it offers:
 
 - **X**, **Y**, **W**, **H**, **Angle** and **Scale** fields for the active layer. Drag a name to change
   its figure, or double-click it to reset; a name reads brighter while its figure is off the default.
-  Group and adjustment layers show one sentence here instead.
+  A group shows **X**, **Y**, **W**, **H** and **Angle** for the frame around its layers, with buttons to
+  turn and flip it. An adjustment layer shows one sentence here instead.
 - A **nudge step** toggle (`1` / `10`) with four arrow buttons.
 - Buttons to rotate 90° left or right, reset the transform, and flip horizontally or vertically.
 - **Relative to** — **Canvas** or **Selection**. It sets what **Fit**, **Fill**, **Crop**,
@@ -619,7 +647,9 @@ These are stated so you do not go looking:
 - **No destructive "bake perspective into pixels" command.** A quad stays editable metadata forever,
   or you Reset it.
 
-- **No perspective, skew, or quad on group or adjustment layers.** A quad found on such a layer in a
+- **No Distort for a group or several layers.** Move, scale, turn and flip them together; distort them
+  one at a time.
+- **No perspective, skew, or quad stored on group or adjustment layers.** A quad found on such a layer in a
   file is dropped and the layer renders by its retained offset/size/rotation.
 - **No arbitrary-angle document rotation** outside the Crop tool's **Straighten**.
 - **No protect/remove masking for Content-Aware Scale.**
