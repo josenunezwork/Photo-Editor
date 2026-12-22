@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "385a4a8d5dfd3699dbb9640a45f1e544a80047bf",
-  "editorRevision": "385a4a8d5dfd3699dbb9640a45f1e544a80047bf",
+  "qualifiedBase": "6e6e988bf6c36e878b611af51f4eeec4294f1144",
+  "editorRevision": "6e6e988bf6c36e878b611af51f4eeec4294f1144",
   "files": [
     {
       "path": "index.html",
@@ -3151,8 +3151,8 @@
     },
     {
       "path": "src/engine/documentGeometryResources.ts",
-      "sha256": "f4822e0d2c54c69ecf056f54896ddc6fecdfa20ac2eb674639dd2a749d6212b9",
-      "bytes": 27827
+      "sha256": "065546ecf3005975de82fca26484ee8b1b88663967f1ca9c8fc91e0c0b64a87d",
+      "bytes": 27853
     },
     {
       "path": "src/engine/documentResourcePage.ts",
@@ -4666,8 +4666,8 @@
     },
     {
       "path": "src/lib/automation/agent/recipe/agentRecipeActionExecution.ts",
-      "sha256": "325aa753a0db507d064fd0dd8ba3a78c63148700588eadf4938c61aa577ecb38",
-      "bytes": 27769
+      "sha256": "da6343436bcdc21db0eec6694762ce1e76d423e219e60f5d371ef7b30787274a",
+      "bytes": 27883
     },
     {
       "path": "src/lib/automation/agent/recipe/agentRecipeActionLimits.ts",
@@ -4681,8 +4681,8 @@
     },
     {
       "path": "src/lib/automation/agent/recipe/agentRecipeDocumentBuilders.ts",
-      "sha256": "aeea17fb0bf8dd37343afc8dffc78034ae52524f740cad02f1960ad6ce98608b",
-      "bytes": 9254
+      "sha256": "df2cb95c2cafccaafa4286e64336b180ea092f9de15597144d3ca68c97443e92",
+      "bytes": 9634
     },
     {
       "path": "src/lib/automation/agent/recipe/agentTextContentUpdate.ts",
@@ -8901,8 +8901,8 @@
     },
     {
       "path": "src/lib/document/documentGeometry.ts",
-      "sha256": "9497ae5c1c8ca045917306693cd87c525de82a7f34d29aebc3f083d4197b33b8",
-      "bytes": 28686
+      "sha256": "e98ad64fb3c8ada0756cdd54057fb19f17d6d92b2bb0ac4c773f4dcf82fac877",
+      "bytes": 29232
     },
     {
       "path": "src/lib/document/documentPresets.ts",
@@ -12036,8 +12036,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "ac5bd18911a419bcbe522e9ba02a2f5f196440bb62e73df16b51610147cc4f8c",
-      "bytes": 415982
+      "sha256": "1fdac392dce0690fcf331b2e70b1c89053ee4582f90d782fed07468337ff70db",
+      "bytes": 416292
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -12241,8 +12241,8 @@
     },
     {
       "path": "src/tools/cropGeometry.ts",
-      "sha256": "c8033d6bceacacd0457f8066970e070c6d16e20686b606ffcee493332d9f1962",
-      "bytes": 11659
+      "sha256": "43e9f30e3197f1679b7665e2ac756699a0dc26f41909899fb6b815e4ec085718",
+      "bytes": 12655
     },
     {
       "path": "src/tools/cropPresets.ts",
@@ -12956,8 +12956,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askCanvasExtension.ts",
-      "sha256": "3fdb84b612720b13403bdbfe7514b4c14ab1092c26bbe515129c74a8c9a2a01e",
-      "bytes": 7075
+      "sha256": "ffa07a26eb7d455fb9a1ac75aa4a96e017cb5b25950878be5e9880f86601f2a0",
+      "bytes": 7081
     },
     {
       "path": "src/ui/automation/agentRun/creative/partner/askChangeListCopy.ts",
@@ -15431,8 +15431,8 @@
     },
     {
       "path": "src/ui/canvas/CanvasView.tsx",
-      "sha256": "753aeadecc844ee2e97346d3f70b2ce6694585596c48bc7bc72f62943513e9f3",
-      "bytes": 625564
+      "sha256": "5ab06471abcce4155cd28c2ff5ad1d0b200419454d6d2a5e2b3b42866a00f677",
+      "bytes": 625678
     },
     {
       "path": "src/ui/canvas/GeometryProgressDialog.tsx",
@@ -15681,8 +15681,8 @@
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasHost.ts",
-      "sha256": "48b582083c69a30145f0fe9a7f296560fcba6a6684ee270069d6dd2dcf6a6015",
-      "bytes": 199734
+      "sha256": "3b327c351808caa207a25a1961f763b88781a8417873e2dfe6db651b656f1e1b",
+      "bytes": 199897
     },
     {
       "path": "src/ui/canvas/agent/partner/creativePartnerCanvasTypes.ts",
