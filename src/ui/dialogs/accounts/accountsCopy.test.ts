@@ -44,7 +44,7 @@ describe('where things are kept', () => {
 
 describe('one name for the AI tools', () => {
   it('heads the section "AI tools" and lists the contents in the dialog\'s own order, in Preferences too', async () => {
-    const { ACCOUNTS_PREFERENCE_COPY } = await import('../preferencesCopy');
+    const { ACCOUNTS_PREFERENCE_COPY } = await import('@/ui/dialogs/preferencesCopy');
     expect(ACCOUNTS_COPY.clisHeading).toBe('AI tools');
     expect(ACCOUNTS_COPY.description).toBe('The AI that Ask plans with, AI tools and API keys. Keys stay in this Mac’s keychain.');
     expect(ACCOUNTS_COPY.description.startsWith(ACCOUNTS_PREFERENCE_COPY.description)).toBe(true);

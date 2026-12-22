@@ -11,11 +11,10 @@ import {
   type KeyboardEvent,
   type MouseEvent,
   type ReactElement,
-  type ReactNode,
   type Ref,
 } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { AlertTriangle, ChevronRight, MoreHorizontal } from 'lucide-react';
+import { AlertTriangle, MoreHorizontal } from 'lucide-react';
 import { isRecord } from '@/lib/guards';
 import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import { isProductFamilyOverride } from '@/lib/library/libraryDb';
@@ -28,8 +27,7 @@ import { ProjectFlagBadge } from '@/ui/projects/ProjectFlagBadge';
 import { ProjectGridTileFooter } from '@/ui/projects/ProjectGridTile';
 import { ProjectGridThumbnail } from '@/ui/projects/ProjectGridThumbnail';
 import { MenuReasonTip } from '@/ui/primitives/menuParts';
-import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS, SUBMENU_PLACEMENT } from '@/ui/primitives/menuStyles';
-import { useSubmenu } from '@/ui/primitives/useSubmenu';
+import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS } from '@/ui/primitives/menuStyles';
 import { ProjectPhotoContextMenu } from '@/ui/projects/ProjectPhotoContextMenu';
 import { PROJECT_PLACEHOLDER_REFUSAL } from '@/ui/projects/refusedProjectControlCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
@@ -47,7 +45,7 @@ import { Checkbox, Tooltip } from '@/ui/primitives';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import { customFamilyForPair, groupProductFamilies, newProductForPhotos, type ProductFamiliesProjection, type ProductFamilyGroup } from './productFamilies';
-import { ProductGroupMenu, ProductGroupName, ProductGroupToggle, productGroupStates } from './ProductGroupHeader';
+import { MoveSubmenu, ProductGroupMenu, ProductGroupName, ProductGroupToggle, productGroupStates } from './ProductGroupHeader';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
 import type { ScannedProductShape } from './productFamilyShapes';
 import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan';
@@ -164,24 +162,6 @@ const ProductFamilyTile = memo(function ProductFamilyTile({ draw, ...tile }: Fam
 }) {
   return draw.current(tile);
 });
-
-/** Owns its open state, so opening it draws this submenu and no tile. */
-function MoveSubmenu({ photoId, label, children }: { photoId: string; label: string; children: ReactNode }) {
-  const submenu = useSubmenu();
-  return (
-    <DropdownMenu.Sub {...submenu.rootProps}>
-      <DropdownMenu.SubTrigger className={MENU_ROW_CLASS} data-product-family-move={photoId}>
-        <span>{label}</span>
-        <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-      </DropdownMenu.SubTrigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.SubContent {...SUBMENU_PLACEMENT} {...submenu.contentProps} className={'min-w-[200px] ' + MENU_SURFACE_CLASS}>
-          {children}
-        </DropdownMenu.SubContent>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Sub>
-  );
-}
 
 export function ProjectProductFamiliesGrid({
   projectId,

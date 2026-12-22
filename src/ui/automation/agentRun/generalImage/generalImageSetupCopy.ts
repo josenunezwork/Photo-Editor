@@ -4,7 +4,7 @@ export { generalImageMoney as generalImageModelMoney } from './generalImageMoney
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { durationText, runningClockText } from '@/lib/shell/timeFormat';
-import type { GeneralImageActiveRequest, GeneralImageAttempt, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAttempt, GeneralImageModelReceipt, GeneralImagePace, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import type { GeneralImageLiveStage } from './generalImageStageTiming';
 
 export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({

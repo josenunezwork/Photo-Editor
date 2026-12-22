@@ -120,6 +120,24 @@ export function ProductGroupName({ label, editing, refusal, onEdit, onRename, on
   );
 }
 
+/** Owns its open state, so opening it draws this submenu and no memoised tile. `photoId` marks a tile's own. */
+export function MoveSubmenu({ photoId, label, children }: { photoId?: string; label: string; children: ReactNode }) {
+  const submenu = useSubmenu();
+  return (
+    <DropdownMenu.Sub {...submenu.rootProps}>
+      <DropdownMenu.SubTrigger className={MENU_ROW_CLASS} data-product-family-move={photoId}>
+        <span>{label}</span>
+        <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+      </DropdownMenu.SubTrigger>
+      <DropdownMenu.Portal>
+        <DropdownMenu.SubContent {...SUBMENU_PLACEMENT} {...submenu.contentProps} className={'min-w-[200px] ' + MENU_SURFACE_CLASS}>
+          {children}
+        </DropdownMenu.SubContent>
+      </DropdownMenu.Portal>
+    </DropdownMenu.Sub>
+  );
+}
+
 export function ProductGroupMenu({ family, others, refusal, offerAutomatic, onRename, onMerge, onUngroup, onAutomatic }: {
   family: ProductFamilyGroup;
   others: readonly ProductFamilyGroup[];
@@ -132,7 +150,6 @@ export function ProductGroupMenu({ family, others, refusal, offerAutomatic, onRe
   onAutomatic: () => void;
 }) {
   const renaming = useRef(false);
-  const mergeSubmenu = useSubmenu();
   const item = (text: string, onSelect: () => void): ReactNode => (
     <DropdownMenu.Item className={MENU_ROW_CLASS} onSelect={onSelect}>{text}</DropdownMenu.Item>
   );
@@ -165,21 +182,13 @@ export function ProductGroupMenu({ family, others, refusal, offerAutomatic, onRe
           }}>
           {item(COPY.rename, () => { renaming.current = true; })}
           {others.length > 0 ? (
-            <DropdownMenu.Sub {...mergeSubmenu.rootProps}>
-              <DropdownMenu.SubTrigger className={MENU_ROW_CLASS}>
-                <span>{COPY.mergeInto}</span>
-                <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
-              </DropdownMenu.SubTrigger>
-              <DropdownMenu.Portal>
-                <DropdownMenu.SubContent {...SUBMENU_PLACEMENT} {...mergeSubmenu.contentProps} className={'min-w-[200px] ' + MENU_SURFACE_CLASS}>
-                  {others.map(target => (
-                    <DropdownMenu.Item className={MENU_ROW_CLASS} key={target.id} onSelect={() => onMerge(target)}>
-                      <span className="min-w-0 truncate">{target.label}</span>
-                    </DropdownMenu.Item>
-                  ))}
-                </DropdownMenu.SubContent>
-              </DropdownMenu.Portal>
-            </DropdownMenu.Sub>
+            <MoveSubmenu label={COPY.mergeInto}>
+              {others.map(target => (
+                <DropdownMenu.Item className={MENU_ROW_CLASS} key={target.id} onSelect={() => onMerge(target)}>
+                  <span className="min-w-0 truncate">{target.label}</span>
+                </DropdownMenu.Item>
+              ))}
+            </MoveSubmenu>
           ) : null}
           <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
           {offerAutomatic ? item(COPY.groupAutomatically, onAutomatic) : null}
