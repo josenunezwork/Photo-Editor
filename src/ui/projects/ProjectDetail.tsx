@@ -250,7 +250,7 @@ import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsM
 import { useProjectTitleRow } from './useProjectTitleRow';
 import { hotFolderAvailable, scheduleRunAvailable } from './desktopRunsAvailable';
 import { HOT_FOLDER_COPY } from './hotFolderCopy';
-import type { ProjectMenuOpener } from './projectMenuOpener';
+import { pressProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
 import { SCHEDULE_RUN_COPY } from './scheduleRunCopy';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
 import { useProjectCollectionAppendWorkflow } from './useProjectCollectionAppendWorkflow';
@@ -963,8 +963,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const archiveExportTriggerRef = useRef<HTMLButtonElement>(null);
   const hotFolderOpenRef = useRef<(() => void) | null>(null);
   const scheduleOpenRef = useRef<(() => void) | null>(null);
-  const hotFolderOpener = useMemo<ProjectMenuOpener>(() => ({ openRef: hotFolderOpenRef, menuTriggerRef: archiveExportTriggerRef }), []);
-  const scheduleOpener = useMemo<ProjectMenuOpener>(() => ({ openRef: scheduleOpenRef, menuTriggerRef: archiveExportTriggerRef }), []);
+  const hotFolderOpener = useMemo<ProjectMenuOpener>(() => ({ openRef: hotFolderOpenRef, menuTriggerRef: archiveExportTriggerRef, pressedRef: { current: false } }), []);
+  const scheduleOpener = useMemo<ProjectMenuOpener>(() => ({ openRef: scheduleOpenRef, menuTriggerRef: archiveExportTriggerRef, pressedRef: { current: false } }), []);
   // Hidden multi-file <input> — the Safari/Firefox fallback for "Add files…"
   // (no File System Access picker), routing plain File objects to the snapshot path.
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -3329,11 +3329,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     // These two start unattended work; their header buttons show only while on.
     ...(hotFolderAvailable() ? [{
       key: 'watch-folder', label: HOT_FOLDER_COPY.launch, dataAttribute: 'data-project-watch-folder', runsAfterClose: true,
-      onSelect: () => hotFolderOpenRef.current?.(),
+      onSelect: () => pressProjectMenuOpener(hotFolderOpener),
     }] : []),
     ...(scheduleRunAvailable() ? [{
       key: 'schedule-run', label: SCHEDULE_RUN_COPY.launch, dataAttribute: 'data-project-schedule-run', runsAfterClose: true,
-      onSelect: () => scheduleOpenRef.current?.(),
+      onSelect: () => pressProjectMenuOpener(scheduleOpener),
     }] : []),
     {
       key: 'recipe-history', label: PROJECT_DETAIL_COPY.recipeHistory, dataAttribute: 'data-project-recipe-history',
