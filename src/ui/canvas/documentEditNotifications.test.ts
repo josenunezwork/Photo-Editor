@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { NotificationAction, NotificationPolicy, ShowNotification } from '@/lib/platform/notifications';

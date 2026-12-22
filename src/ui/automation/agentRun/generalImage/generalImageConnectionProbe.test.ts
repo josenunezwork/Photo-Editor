@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { afterEach, expect, it, vi } from 'vitest';
 import { probeEngineConnection } from './generalImageConnectionProbe';
 import { runEngineProbe } from './runEngineProbe';

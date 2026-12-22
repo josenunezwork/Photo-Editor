@@ -1,4 +1,3 @@
-// @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { applySpotHealPatches, copySpotHealRegion, type SpotHealPatch } from '@/lib/automation/generalImage/markedSpotHeal';
 import { addLayer, createDocument, type Document } from '@/model/Document';
