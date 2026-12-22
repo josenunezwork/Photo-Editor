@@ -63,7 +63,7 @@ import {
 } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Pin, Search, Star, Trash2, Upload, X } from 'lucide-react';
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Pin, Star, SwatchBook, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -266,6 +266,7 @@ import {
   retryProjectNotesDraft,
   subscribeProjectNotesDraft,
 } from './projectNotesDraftSession';
+import { readProjectBriefDraftStatus, subscribeProjectBriefDrafts } from './projectBriefDrafts';
 import { editableSnapshotDecision, pendingSnapshotMatches } from './projectSnapshotModel';
 import {
   photoQueryBatchExportLabel,
@@ -277,6 +278,7 @@ import {
   documentSourceBadge,
   firstTextLine,
   notesDefaultOpen,
+  projectBriefMoreCount,
   projectBriefPreview,
   projectContainsOnlyPhotos,
   projectFooterSummary,
@@ -727,6 +729,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     useCallback((listener) => subscribeProjectNotesDraft(project.id, listener), [project.id]),
     useCallback(() => getProjectNotesDraft(project.id), [project.id]),
   );
+  const briefDraftStatus = useSyncExternalStore(subscribeProjectBriefDrafts, () => readProjectBriefDraftStatus(project.id));
   const notesDraft = notesSession?.notes ?? project.notes ?? '';
   const notesInputRef = useRef<HTMLTextAreaElement>(null);
   // The optional Agent graph is on-demand and intentionally absent from the
@@ -2728,6 +2731,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const projectDetailsId = `project-footer-details-${project.id}`;
   const notesLength = notesDraft.length;
   const notesPreview = firstTextLine(notesDraft);
+  const usableLooks = (waitingInputs?.looks ?? []).filter(look => !look.stale).map(look => look.name).sort((a, b) => a.localeCompare(b));
   const BriefChevron = briefOpen ? ChevronDown : ChevronRight;
   const NotesChevron = notesOpen ? ChevronDown : ChevronRight;
   const filterActive = photoQuery.active;
@@ -4602,7 +4606,30 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* Cloud backup — hosted + signed-in only; renders null otherwise. */}
       <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
 
-      <div className="mt-5 overflow-hidden rounded bg-input" data-project-brief-section="true">
+      {usableLooks.length > 0 ? (
+        <div className="mt-5 overflow-hidden rounded bg-input" data-project-saved-looks="true">
+          <Tooltip content={methodsRefusal ?? usableLooks.join(', ')} side="top">
+            <button
+              aria-disabled={methodsRefusal !== null || undefined}
+              aria-haspopup="dialog"
+              aria-label={refusedProjectControlName(`${PROJECT_DETAIL_COPY.savedLooks(usableLooks.length)}: ${usableLooks.join(', ')}`, methodsRefusal)}
+              className="focus-ring flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:opacity-60"
+              onClick={(event) => {
+                if (methodsRefusal !== null) return;
+                rememberDialogOpener(event.currentTarget);
+                openLooksDialog();
+              }}
+              type="button"
+            >
+              <SwatchBook aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+              <span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>{PROJECT_DETAIL_COPY.savedLooks(usableLooks.length)}</span>
+              <span className="max-w-[60%] truncate text-[11px] text-muted">{usableLooks.join(', ')}</span>
+            </button>
+          </Tooltip>
+        </div>
+      ) : null}
+
+      <div className={`${usableLooks.length > 0 ? 'mt-2' : 'mt-5'} overflow-hidden rounded bg-input`} data-project-brief-section="true">
         <h2>
         <button
           aria-controls="project-brief-editor"
@@ -4619,6 +4646,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <span className="max-w-[60%] truncate text-[11px] text-muted" data-project-brief-preview="true">
             {briefOpen ? null : project.brief ? projectBriefPreview(project.brief) ?? PROJECT_DETAIL_COPY.instructionsStatus.set : project.decisions?.length ? PROJECT_DETAIL_COPY.instructionsStatus.decisionsOnly : PROJECT_DETAIL_COPY.instructionsStatus.none}
           </span>
+          {!briefOpen && project.brief && projectBriefMoreCount(project.brief) > 0 ? (
+            <span className="shrink-0 text-[11px] text-muted" data-project-brief-more="true">{PROJECT_DETAIL_COPY.instructionsMore(projectBriefMoreCount(project.brief))}</span>
+          ) : null}
+          {!briefOpen && (briefDraftStatus === 'blocked' || briefDraftStatus === 'failed') ? (
+            <span className="shrink-0 rounded bg-danger-surface px-1.5 py-0.5 text-[11px] text-secondary" data-project-brief-unsaved="true">
+              {PROJECT_DETAIL_COPY.instructionsUnsaved}
+            </span>
+          ) : null}
         </button>
         </h2>
         {briefOpen ? (

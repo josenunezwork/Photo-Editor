@@ -79,6 +79,8 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
       ? `The image service (${name}) does not accept reference photos.`
       : 'This image service does not accept reference photos.',
   useForThisProject: 'Use for this project',
+  /** `generalImageProjectReferences` lives in memory only, and its image-service ticks are never remembered (ADR 0164). */
+  useForThisProjectNote: 'Attached to new requests in this project until you reload. You choose each time whether the image service sees it.',
   removeReference: (name: string) => `Remove reference photo ${name}`,
   sharedApprovedReferences: (serviceLabel: string | null, names: readonly string[]) => {
     const target = serviceLabel ? `the image service (${serviceLabel})` : 'the image service';

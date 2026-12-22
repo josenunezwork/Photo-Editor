@@ -287,17 +287,27 @@ yet present here appear in a separate **In cloud** group of dimmed cards with
 Click a card to open the detail view. **Esc**, or the **All Projects** button, returns to
 the grid — and returns keyboard focus to the card you came from. The detail view is laid
 out top to bottom as: header, documents, the on-device summary line, Cloud backup
-(hosted and signed-in only), **Instructions for Ask**, and **Notes**. Documents lead, so the photos
+(hosted and signed-in only), **Saved Look** (when there is one), **Instructions for Ask**, and **Notes**. Documents lead, so the photos
 are the subject.
 
-**Instructions for Ask.** Ask follows these for every photo in this project. While closed, the section
-shows a short preview of them, **Decisions only**, or **None yet**. Open it to write a **Goal** and
-one-item-per-line lists for **Keep**, **Avoid**, and **Final Checks**. Valid content saves by itself to
-the project on this device. Text that is too long, or that contains links, file paths, identifiers or
-credentials, stays visible with an error but is not saved or handed off. **Clear Instructions**
-empties the section, with **Undo Clear**.
+**Saved Look.** When the project has saved looks that can still be used, a row names them; click it to
+open **Looks…**.
 
-**Saved Decisions** keeps your own notes of what you kept or undid; **Record Decision** adds one. This section saves valid project context on this device; it does not itself start work or grant sharing authority.
+**Instructions for Ask.** The closed row shows the first instruction and how many more there are, or
+**Decisions only** or **None yet**. Open it to write a **Goal** and one-item-per-line lists for **Keep**,
+**Avoid** and **Final Checks**. Two kinds of line are protected: label or text colours that must not change
+(for example *Keep label colours unchanged*), and a white background (*Keep the background white*). **What
+Ask Does with These** lists the lines it protects as you type. Ask refuses a draft it makes on this device
+when it would break a protected line; it shows every other line as a note and does not check it. Looks and
+engine results are not held to these lines.
+
+Valid instructions save on this device as you type, with **Saving…** and then **Saved** beside **Clear
+Instructions**. Text that is too long or looks like a link, a file path or a credential stays visible with
+the reason and is not saved; the closed row then says **Unsaved changes**, and the browser asks before the
+tab closes. If a save fails, choose **Save Again**. **Clear Instructions** becomes **Undo Clear** until the
+next edit. Editing instructions does not send a model request or change a photo.
+
+**Saved Decisions** keeps your own notes, on this device, of what you kept or undid; **Record Decision** adds one. Ask does not act on them. This section does not itself start work or grant sharing authority.
 
 **Title row.** The **All Projects** back button, the project **title** as an editable field
 (type and press Enter or click away to rename; Esc cancels an unsubmitted edit), **Add** (holding

@@ -31,6 +31,7 @@ import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY, PROJECT_FOOTER_CO
 import { PROJECT_INGEST_PREPARING, PROJECT_INGEST_STOPPING, projectIngestScanning } from './folderScanCopy';
 import { ProjectDetail } from './ProjectDetail';
 import { PROJECT_LOOKS_LAUNCH } from './projectMethodsRequest';
+import { discardProjectBriefDraft, retainProjectBriefDraft } from './projectBriefDrafts';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import { HOT_FOLDER_COPY } from './hotFolderCopy';
 import { SCHEDULE_RUN_COPY } from './scheduleRunCopy';
@@ -471,6 +472,38 @@ describe('Project Detail notes recovery', () => {
     expect(instructions.textContent).toBe('Instructions for AskWhite background');
     fireEvent.click(instructions);
     expect(instructions.textContent).toBe('Instructions for Ask');
+  });
+
+  it('says on the closed Instructions row how many more there are, and that some words are not stored', () => {
+    renderDetail({ ...project('project-1', []), brief: { objective: 'White background', keep: ['Labels'], avoid: ['Cropping'], successChecks: [], updatedAt: 1 } });
+    const row = document.querySelector('[data-project-brief-toggle]')!;
+    expect(row.textContent).toBe('Instructions for AskWhite background+2 more');
+    const draft = { objective: 'x', keep: '', avoid: '', successChecks: '' };
+    act(() => retainProjectBriefDraft('project-1', draft, 'saving'));
+    expect(row.textContent).not.toContain(PROJECT_DETAIL_COPY.instructionsUnsaved);
+    act(() => retainProjectBriefDraft('project-1', draft, 'blocked'));
+    expect(row.textContent).toContain(PROJECT_DETAIL_COPY.instructionsUnsaved);
+    act(() => discardProjectBriefDraft('project-1'));
+    expect(row.textContent).not.toContain(PROJECT_DETAIL_COPY.instructionsUnsaved);
+  });
+
+  it('names the saved looks that can still be used in a row that opens Looks, and has no row without one', () => {
+    const look = (name: string, stale = false) => ({ methodId: name, name, stale });
+    const withLooks = (count: number, looks: readonly ReturnType<typeof look>[]) => (
+      <CanvasActionsProvider><HostedAccessGate><TooltipProvider><ProjectDetail onBack={() => undefined} onDialogOpenChange={() => undefined}
+        project={project('project-1', Array.from({ length: count }, (_, index) => ({ ...versionedDocument(), id: `photo-${index}` })))} waitingInputs={{ looks }} /></TooltipProvider></HostedAccessGate></CanvasActionsProvider>
+    );
+    const view = render(withLooks(1, [look('White Studio'), look('Grey Card'), look('Old One', true)]));
+    const row = () => document.querySelector<HTMLButtonElement>('[data-project-saved-looks] button');
+    expect(row()?.textContent).toBe('Saved LooksGrey Card, White Studio');
+    // Looks needs three photos; the row says so rather than opening nothing.
+    expect(row()?.getAttribute('aria-disabled')).toBe('true');
+    expect(row()?.getAttribute('aria-label')).toContain(PROJECT_DETAIL_COPY.methodsNeedsPhotos);
+    view.rerender(withLooks(3, [look('White Studio')]));
+    expect(row()?.textContent).toBe('Saved LookWhite Studio');
+    expect(row()?.getAttribute('aria-disabled')).toBeNull();
+    view.rerender(withLooks(3, [look('Old One', true)]));
+    expect(row()).toBeNull();
   });
 
   it('retains a failed edit in the textarea and retries the same bounded draft', async () => {
