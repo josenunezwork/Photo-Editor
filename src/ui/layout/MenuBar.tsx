@@ -1,4 +1,5 @@
 import { DialogWait } from '@/ui/primitives/Waiting';
+import { DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { appHeaderName, displayMenuItems, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -295,6 +296,9 @@ const PreferencesDialog = retryableSurface(async () => ({ default: (await import
 const ShortcutsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }), 'Shortcuts', 'dialog', { widthClass: 'w-[min(720px,calc(100vw-24px))]', rows: 10, title: 'Keyboard Shortcuts' });
 const AboutDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/AboutDialog')).AboutDialog }), 'About', 'dialog', { title: null });
 const DocumentInfoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/info/DocumentInfoDialog')).DocumentInfoDialog }), 'Document Info', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 8 });
+/** A logo lands as a mark on the photo, not over it: this share of its width or height, whichever fills first. */
+const BRAND_LOGO_SHARE = 0.4;
+const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('@/ui/hub/BrandKitsDialog')).BrandKitsDialog }), 'Brand Kits', 'dialog', { widthClass: DIALOG_WIDTH_MD, rows: 4 });
 const LayerUngroupDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }), 'Layer Ungroup', 'dialog', { title: null });
 // First-use (`mask-reuse-lazy/`), not part of the idle-warmed dialog group.
 const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayerMaskReviewDialogHost')).LayerMaskReviewDialogHost }), 'Layer Mask Review', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 2, title: null });
@@ -444,14 +448,14 @@ function mapDropdownItems(
   });
 }
 
-function forEachDropdownLeaf(items: DropdownItem[], visit: (item: DropdownItem) => void): void {
+function forEachDropdownLeaf(items: DropdownItem[], visit: (item: DropdownItem, path: string) => void, path = ''): void {
   for (const item of items) {
     if (item.children?.length) {
-      forEachDropdownLeaf(item.children, visit);
+      forEachDropdownLeaf(item.children, visit, path + ' › ' + item.label);
       continue;
     }
 
-    visit(item);
+    visit(item, path);
   }
 }
 
@@ -994,6 +998,8 @@ export function MenuBar() {
   const [newGuidePosition, setNewGuidePosition] = useState(0);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [documentInfoOpen, setDocumentInfoOpen] = useState(false);
+  const [brandKitsOpen, setBrandKitsOpen] = useState(false);
+  const [brandKitsMounted, setBrandKitsMounted] = useState(false);
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
   const [preferencesDialogOpen, setPreferencesDialogOpen] = useState(false);
   // Each Settings… (Cmd+,) bumps the request so Accounts opens again even when nothing else changed. A pending
@@ -1002,6 +1008,8 @@ export function MenuBar() {
   const [accountsRequest, setAccountsRequest] = useState(0);
   const settingsSeq = useRef(0);
   useOpenSettingsEvent(() => { settingsSeq.current += 1; setAccountsRequest(settingsSeq.current); }, isDesktopAccountsHost(getPlatformHost()));
+  const placeBrandLogo = useCallback(async (file: File) =>
+    await actions?.openImageFile(file, 'place', { recordRecent: false, placeWithin: BRAND_LOGO_SHARE }) === true, [actions]);
   const handleAccountsRequest = useCallback((request: number) => {
     setAccountsRequest(current => (current === request ? 0 : current));
   }, []);
@@ -2633,6 +2641,7 @@ export function MenuBar() {
           commandAliasTitle: 'Toggle Automation Panel',
           commandId: 'editor.window.toggle-automation-panel',
           commandTitle: 'Open Automation Panel in Pro Workspace',
+          actionKey: 'panel:automation',
           label: 'Automation in Pro',
           onSelect: () => openAutomationPanel(false),
         };
@@ -2641,6 +2650,7 @@ export function MenuBar() {
       return {
         commandAliasTitle: 'Toggle Automation Panel',
         commandId: 'editor.window.toggle-automation-panel',
+        ...(automationPanelCollapsed ? { actionKey: 'panel:automation' } : {}),
         label: 'Automation',
         checked: !automationPanelCollapsed,
         standaloneToggle: true,
@@ -2650,6 +2660,7 @@ export function MenuBar() {
 
     const focusAutomationPanelItem = (): DropdownItem => ({
       commandAliasTitle: 'Focus Automation Panel',
+      actionKey: 'panel:automation',
       commandId: 'editor.window.focus-automation-panel',
       managesFocusOnClose: __AGENT_RUNS__,
       disabled: automationPanelFocused,
@@ -2695,6 +2706,7 @@ export function MenuBar() {
           commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
           commandId: 'editor.window.toggle-' + panel + '-panel',
           commandTitle: 'Open ' + panelLabels[panel] + ' Panel in Pro Workspace',
+          actionKey: 'panel:' + panel,
           label: panelLabels[panel] + ' in Pro',
           onSelect: () => openProPanel(panel, false),
         };
@@ -2709,6 +2721,7 @@ export function MenuBar() {
           // One dock, one panel: a tick marks the one showing, and choosing it again just goes to it.
           checked: showPanels && activeEssentialPanel === panel,
           commandTitle: 'Open ' + label + ' Panel',
+          actionKey: 'panel:' + panel,
           label,
           onSelect: () => focusDockPanel(panel),
         };
@@ -2721,6 +2734,8 @@ export function MenuBar() {
       return {
         commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
         commandId: 'editor.window.toggle-' + panel + '-panel',
+        // Showing a hidden panel and going to it are one act; hiding it is another.
+        ...(visible ? {} : { actionKey: 'panel:' + panel }),
         label: panelLabels[panel],
         checked: visible,
         standaloneToggle: true,
@@ -2751,6 +2766,7 @@ export function MenuBar() {
 
       return {
         commandAliasTitle: 'Focus ' + panelLabels[panel] + ' Panel',
+        actionKey: 'panel:' + panel,
         commandId: 'editor.window.focus-' + panel + '-panel',
         label: 'Focus ' + label,
         managesFocusOnClose: true,
@@ -2759,6 +2775,7 @@ export function MenuBar() {
     };
 
     const goToPanelItem = (panel: PanelId): DropdownItem => ({
+      actionKey: 'panel:' + panel,
       commandId: 'editor.window.go-to-' + panel + '-panel',
       label: panelNavigationLabel(panel, experienceMode),
       sideEffect: 'view',
@@ -2952,6 +2969,7 @@ export function MenuBar() {
           { label: '-' },
           { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Copies…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
           { commandId: 'editor.file.document-info', humanOnly: true, label: 'Document Info…', opensDialog: true, sideEffect: 'view', disabled: !hasDocument, onSelect: () => setDocumentInfoOpen(true) },
+          { commandId: 'editor.file.brand-kits', humanOnly: true, label: 'Brand Kits…', opensDialog: true, sideEffect: 'view', onSelect: () => { setBrandKitsMounted(true); setBrandKitsOpen(true); } },
           // Discards the open document with its layers and undo history. It was
           // gated only as a side effect of living in the File menu, whose group
           // rule classifies everything as external; the loss is the point here.
@@ -4089,6 +4107,7 @@ export function MenuBar() {
           {
             label: APPEARANCE_COPY.menu,
             children: APPEARANCE_CHOICES.map(({ value, label }) => ({
+              actionKey: 'appearance:' + value,
               humanOnly: true,
               label,
               checked: appearance.theme === value,
@@ -4117,6 +4136,7 @@ export function MenuBar() {
           // Appearance above is the one theme control in the menu; this quick
           // flip stays for the palette and recipes.
           {
+            actionKey: 'appearance:' + (resolveThemeMode(appearance.theme) === 'light' ? 'dark' : 'light'),
             commandId: 'editor.view.toggle-theme',
             label: resolveThemeMode(appearance.theme) === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme',
             onSelect: () => useEditorStore.getState().toggleAppearanceTheme(),
@@ -4263,7 +4283,7 @@ export function MenuBar() {
     rotateDocument, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
     sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setDocumentInfoOpen, setActiveTool, setAdjustmentScope,
-    setAllGroupsCollapsed, setAllPanelsCollapsed, setCanvasDialogOpen, setTrimDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
+    setAllGroupsCollapsed, setAllPanelsCollapsed, setBrandKitsMounted, setBrandKitsOpen, setCanvasDialogOpen, setTrimDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     openClearHistoryReview, setCommandPaletteOpen, setLayerBlendMode, setLayerClipToBelow,
     setLayerColorLabel, setLayerLocked, setLayerVisibility, setPreferencesDialogOpen, setReadableBackground,
     setReadableForeground, setRecentDialogOpen, setScaleDialogOpen, setShortcutsDialogOpen, showAllLayers,
@@ -4369,6 +4389,15 @@ export function MenuBar() {
     const { runEdit } = inlineTextDraftAdmission(actions);
 
     for (const menu of menusWithDisabledReasons) {
+      // A plain-label row is `menuOnly` and its command sits in `paletteOnly`, so the place comes from the row and is read by title.
+      const places = new Map<string, string>();
+      forEachDropdownLeaf(menu.items, (item, path) => {
+        if (item.label === '-') return;
+        const place = menu.label + path;
+        places.set(menuCommandTitle(item), place);
+        const original = item.menuOnly ? plainRowOriginalLabel(item.label) : undefined;
+        if (original) places.set(menuCommandTitle({ ...item, label: original }), place);
+      });
       forEachDropdownLeaf([...menu.items, ...(menu.paletteOnly ?? [])], (item) => {
         const onSelect = item.onSelect;
 
@@ -4386,24 +4415,29 @@ export function MenuBar() {
           ...(item.sideEffect ? { sideEffect: item.sideEffect } : {}),
         });
 
+        const menuPath = places.get(title);
+        const appearanceInUse = item.actionKey?.startsWith('appearance:') === true && item.checked === true;
+
         paletteCommands.push({
           ...(automation ? { automation } : {}),
           ...(item.humanOnly ? { humanOnly: true } : {}),
           ...(item.managesFocusOnClose ? { managesFocusOnClose: true } : {}),
           id: menuLeafPaletteId(menu.label, item, automation?.id),
           title,
-          ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : {}),
+          ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : item.actionKey ? { actionKey: item.actionKey } : {}),
           group: menu.label,
+          ...(menuPath ? { menuPath } : {}),
           shortcut: item.shortcut,
           keywords: joinCommandKeywords(
             item.commandId === 'editor.window.agent-run' ? 'agent run local automation ai assistant prompt engine'
               : item.commandId === 'editor.view.toggle-theme' ? 'dark mode light mode theme appearance'
+              : item.actionKey?.startsWith('appearance:') ? 'theme appearance mode color scheme'
               : item.commandId === 'editor.file.review-recovery-checkpoints' ? 'recovery autosave crash restore checkpoints'
               : item.commandAliasTitle ? commandAliasKeywords?.(item.commandAliasTitle) : undefined,
             commandAliasKeywords?.(title),
           ),
-          enabled: !item.disabled,
-          ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}),
+          enabled: !item.disabled && !appearanceInUse,
+          ...(appearanceInUse ? { disabledReason: APPEARANCE_COPY.alreadyOn } : item.disabledReason ? { disabledReason: item.disabledReason } : {}),
           ...(item.alreadySatisfied ? { alreadySatisfied: true } : {}),
           run: onSelect,
         });
@@ -5067,6 +5101,11 @@ export function MenuBar() {
           <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />
           <DocumentInfoDialog open={documentInfoOpen} onOpenChange={setDocumentInfoOpen} />
         </SeparateSuspense>
+      ) : null}
+      {brandKitsMounted ? (
+        <Suspense fallback={null}>
+          <BrandKitsDialog open={brandKitsOpen} onOpenChange={setBrandKitsOpen} onPlaceLogo={hasDocument && !hubOpen && actions ? placeBrandLogo : undefined} />
+        </Suspense>
       ) : null}
       {clearHistoryWorkflow.review ? (
         <HistoryClearLoadBoundary onFailure={(visit) => {

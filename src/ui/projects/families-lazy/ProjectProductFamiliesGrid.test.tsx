@@ -503,7 +503,7 @@ it('shows a toast line with Undo after family overrides and takes back exactly t
   await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details(doorSilver.title) }));
   await user.click(await screen.findByRole('menuitem', { name: COPY.notThisProduct }));
   expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'd1', { kind: 'loose' });
-  expect(screen.getByText(COPY.savedCorrection)).toBeTruthy();
+  expect(screen.getByText(COPY.ungrouped(1), { exact: false })).toBeTruthy();
   await user.click(screen.getByRole('button', { name: COPY.undo }));
   expect(undoProjectChangeMock).toHaveBeenLastCalledWith(expect.objectContaining({ changes: [{ id: 'd1', before: null, after: { kind: 'loose' } }] }));
   expect(await screen.findByText(PROJECT_DOCUMENT_SELECTION_COPY.groupingUndone)).toBeTruthy();
@@ -570,9 +570,9 @@ it('shows Group Automatically only for overridden photos and custom families, cl
   const autoRow = screen.getByRole('region', { name: 'Door Engraving' });
   const customRow = screen.getByRole('region', { name: 'Custom Pair' });
 
-  // Automatic family row has no row-level Group Automatically button; custom family row does.
-  expect(within(autoRow).queryByRole('button', { name: COPY.groupFamilyAutomaticallyLabel('Door Engraving') })).toBeNull();
-  const customRowButton = within(customRow).getByRole('button', { name: COPY.groupFamilyAutomaticallyLabel('Custom Pair') });
+  // Neither row shows it in the header, where one stray press would undo a person's arrangement.
+  expect(within(autoRow).queryByRole('button', { name: name => name.startsWith(COPY.groupAutomatically) })).toBeNull();
+  expect(within(customRow).queryByRole('button', { name: name => name.startsWith(COPY.groupAutomatically) })).toBeNull();
 
   // Automatic member `d1` does NOT offer Group Automatically in its tile menu, while Not This Product and Move to… are present.
   await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details(autoA.title) }));
@@ -592,8 +592,9 @@ it('shows Group Automatically only for overridden photos and custom families, cl
   await user.click(await screen.findByRole('menuitem', { name: COPY.groupAutomatically }));
   expect(setDocumentProductFamilyMock).toHaveBeenLastCalledWith('proj', 'd3', null);
 
-  // Row-level Group Automatically on the custom family clears every overridden member in one batch write.
-  await user.click(customRowButton);
+  // The product's own menu clears every member placed by hand in one batch write.
+  await user.click(within(customRow).getByRole('button', { name: COPY.groupActions('Custom Pair') }));
+  await user.click(await screen.findByRole('menuitem', { name: COPY.groupAutomatically }));
   expect(setDocumentsProductFamilyMock).toHaveBeenCalledTimes(1);
   expect(setDocumentsProductFamilyMock).toHaveBeenCalledWith('proj', [
     { refId: 'c1', productFamily: null },
@@ -670,7 +671,7 @@ it("gives a photo the plain grid's right-click menu, which acts through the page
   vi.mocked(cachedProductShape).mockReturnValue(null);
   vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map());
   const host = {
-    open: vi.fn(), menuTargets: () => 1, menuMarks: () => ({ flag: 'reject' as const, rating: 3 }), flagFromMenu: vi.fn(),
+    open: vi.fn(), quickLook: vi.fn(), menuTargets: () => 1, menuMarks: () => ({ flag: 'reject' as const, rating: 3 }), flagFromMenu: vi.fn(),
     rateFromMenu: vi.fn(), renameFromMenu: vi.fn(), info: vi.fn(), removeFromMenu: vi.fn(),
   };
   render(
@@ -1113,30 +1114,5 @@ describe('refusal reasons', () => {
     expect((await screen.findByRole('tooltip')).textContent).toContain(reason);
     await user.click(make);
     expect(onMake).not.toHaveBeenCalled();
-  });
-
-  it('keeps Group Automatically focusable but refused while another action finishes', async () => {
-    const customA: LibraryDocumentRef = {
-      ...makePhoto('c1', '67-band-room-installation.jpg', 1800, 1200),
-      productFamily: { kind: 'family', id: 'manual:c1', label: 'Custom Pair' },
-    };
-    const customB: LibraryDocumentRef = {
-      ...makePhoto('c2', '70-club-house-corridor.jpg', 1800, 1200),
-      productFamily: { kind: 'family', id: 'manual:c1', label: 'Custom Pair' },
-    };
-    vi.mocked(cachedProductShape).mockReturnValue(null);
-    vi.mocked(scanProjectFamilyShapes).mockResolvedValue(new Map());
-    const user = userEvent.setup();
-    renderGrid([customA, customB], { working: true });
-    const group = within(screen.getByRole('region', { name: 'Custom Pair' }))
-      .getByRole('button', { name: name => name.startsWith(COPY.groupFamilyAutomaticallyLabel('Custom Pair')) && name.endsWith(' — Unavailable while another action finishes') });
-    expect((group as HTMLButtonElement).disabled).toBe(false);
-    expect(group.getAttribute('aria-disabled')).toBe('true');
-    act(() => group.focus());
-    expect(document.activeElement).toBe(group);
-    expect((await screen.findByRole('tooltip')).textContent).toContain('Unavailable while another action finishes');
-    await user.click(group);
-    expect(setDocumentsProductFamilyMock).not.toHaveBeenCalled();
-    expect(setDocumentProductFamilyMock).not.toHaveBeenCalled();
   });
 });

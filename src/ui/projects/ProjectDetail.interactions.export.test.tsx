@@ -27,7 +27,7 @@ import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_BUSY_REFUSAL } from './refusedProjectControlCopy';
-import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodReturn, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
+import { PROJECT_LOOKS_LAUNCH, PROJECT_METHODS_LAUNCH, PROJECT_METHODS_LAUNCH_HINT, rememberProjectMethodReturn, requestProjectInstructions, requestProjectMethodReview, requestProjectMethods, rememberProjectMethodsFlow, takeProjectMethodReturn } from './projectMethodsRequest';
 import { PROJECT_CONTEXT_RETURN_COPY } from './projectContextReturnCopy';
 import type { ProjectMethodsDialogProps } from './project-methods-lazy/ProjectMethodsDialog';
 import { PROJECT_METHOD_GROUP_DECISION_COPY as GROUP_COPY } from './project-methods-lazy/projectMethodGroupDecisionCopy';
@@ -466,6 +466,16 @@ it('opens the header\u2019s Looks dialog, not Make These Consistent, for a queue
   act(() => requestProjectMethods(shown.id, { looks: true }));
   expect(await screen.findByRole('dialog', { name: PROJECT_METHODS_COPY.title })).toBeTruthy();
   expect(screen.queryByRole('dialog', { name: PROJECT_METHODS_LAUNCH })).toBeNull();
+});
+
+it('unfolds Instructions for Ask, with focus on its row, when Ask asks for them', async () => {
+  const shown = project('ask-edit-instructions', [versionedDocument()]);
+  useLibraryStore.setState({ projects: [shown] });
+  requestProjectInstructions(shown.id);
+  renderDetail(shown);
+  const row = () => document.querySelector<HTMLElement>('[data-project-brief-toggle]')!;
+  await waitFor(() => expect(row().getAttribute('aria-expanded')).toBe('true'));
+  await waitFor(() => expect(document.activeElement).toBe(row()));
 });
 
 it('opens ProjectMethodsDialog scoped to one photo on targetPhotoIds even if a Review return was queued', async () => {

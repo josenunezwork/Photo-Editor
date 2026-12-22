@@ -3204,13 +3204,20 @@ describe('gimpshop.selectionIgnore', () => {
       expect(parsed.document.layers[0]!.effects.map(effect => [effect.id, effect.selection])).toEqual([['warm', 'ignore'], ['own', undefined]]);
     });
 
-    it('refuses a malformed node marker', async () => {
-      const layer = { ...createRasterLayer({ id: 'photo', name: 'Photo', width: 4, height: 4 }),
-        effects: [{ id: 'warm', type: 'color-temperature', enabled: true, params: { temperature: 0.3 }, selection: 'sometimes' as unknown as 'ignore' }] as AdjustmentNode[] };
-      const pixels = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4).fill(200) };
-      const archive = await createGimpshopArchive({ document: createDocument({ name: 'Bad marker', width: 4, height: 4, layers: [layer] }),
-        readLayerPixels: () => pixels, readMaskPixels: () => null, viewport: { zoom: 1, panX: 0, panY: 0 } });
-      await expect(parseGimpshopProject(projectFile(archive))).rejects.toThrow();
+    it('refuses a malformed node marker, on open and on save', async () => {
+      const node = { id: 'warm', type: 'color-temperature', enabled: true, params: { temperature: 0.3, tint: 0 }, selection: 'ignore' } as AdjustmentNode;
+      const save = (effect: AdjustmentNode) => {
+        const pixels = { width: 4, height: 4, data: new Uint8Array(4 * 4 * 4).fill(200) };
+        const layer = { ...createRasterLayer({ id: 'photo', name: 'Photo', width: 4, height: 4 }), effects: [effect] };
+        return createGimpshopArchive({ document: createDocument({ name: 'Bad marker', width: 4, height: 4, layers: [layer] }),
+          readLayerPixels: () => pixels, readMaskPixels: () => null, viewport: { zoom: 1, panX: 0, panY: 0 } });
+      };
+      const files = unzipSync(await save(node));
+      await expect(parseGimpshopProject(projectFile(zipSync(files)))).resolves.toBeDefined();
+      files['manifest.json'] = strToU8(strFromU8(files['manifest.json']!).replace('"selection": "ignore"', '"selection": "sometimes"'));
+      await expect(parseGimpshopProject(projectFile(zipSync(files)))).rejects.toThrow();
+
+      await expect(save({ ...node, selection: 'sometimes' as unknown as 'ignore' })).rejects.toThrow(/nothing was saved/);
     });
   });
 });

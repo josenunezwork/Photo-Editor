@@ -37,7 +37,7 @@ export const START_SECTION_COPY = Object.freeze({
     const lead = count === 1 ? `This file could not be read${why}.` : `None of these ${countNoun(count, 'file')} could be read${why}.`;
     return [lead, 'Your files are unchanged.', 'Try photos in JPEG, PNG, WebP, HEIC or TIFF.'].join(' ');
   },
-  openInTabs: 'Open in tabs instead',
+  openInTabs: 'Open in Tabs Instead',
   sampleFailure: SAMPLE_OPEN_FAILED,
   sampleLoading: 'Opening sample…',
   projectsDescription: 'Projects keep your work organized on this device.',

@@ -1,7 +1,7 @@
 import { isIssuedMethodSampleProof, parseStoredMethodSampleProof, verifyMethodSampleProof, type MethodProofContext, type MethodSampleProof } from './methodSampleProof';
-import { readUnavailableMethodRow, verifyUnavailableMethodRow, type GeneralImageUnavailableMethod, type GeneralImageUnavailableMethodRow } from './methodUnavailable';
+import { OPTIONAL_METHOD_ROW_KEYS, readUnavailableMethodRow, verifyUnavailableMethodRow, type GeneralImageUnavailableMethod, type GeneralImageUnavailableMethodRow } from './methodUnavailable';
 import { isRecord } from '@/lib/guards';
-import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
+import { AutomationCoreValidationError, canonicalStableJson } from '@/lib/automation/core/canonicalJson';
 import { GENERAL_IMAGE_METHOD_PROOF_JSON_BUDGET } from './methodJsonBudgets';
 import { sha256Text } from '@/lib/automation/core/digest';
 import { readDenseDataArray, readExactDataRecord, type ExactDataRecord } from '@/lib/automation/core/exactData';
@@ -97,7 +97,11 @@ export interface GeneralImageRecipeSaveOptions {
   /** Operational pruning guard (not persisted): version content digests still needed by a staged job or kept photo's Undo. */
   readonly protectedContentDigests?: readonly string[];
 }
-export type GeneralImageMethodList = Readonly<{ status: 'ready'; unavailableMethods?: readonly GeneralImageUnavailableMethod[]; readOnlyHistory?: readonly GeneralImageReadOnlyMethodHistory[]; learning: readonly GeneralImageProjectMethodLearning[]; selectedLearning: readonly GeneralImageSelectedMethodLearning[]; methods: readonly GeneralImageMethodVersion[]; evidence: readonly Readonly<{ methodId: string; contentDigest: string; summary: GeneralImageMethodEvidence }>[]; recipeMeta?: readonly GeneralImageRecipeMethodMeta[]; selectedEvidence: readonly GeneralImageSelectedMethodEvidence[]; fence: GeneralImageMethodFence }> | Readonly<{ status: 'unavailable' | 'project-missing' | 'corrupt' }>;
+/**
+ * `unreadableMethodIds`: looks with a stored row that failed its checks. The row is left out of every list here and
+ * stays in storage as it was. A library whose every row failed is still `corrupt`.
+ */
+export type GeneralImageMethodList = Readonly<{ status: 'ready'; unreadableMethodIds?: readonly string[]; unavailableMethods?: readonly GeneralImageUnavailableMethod[]; readOnlyHistory?: readonly GeneralImageReadOnlyMethodHistory[]; learning: readonly GeneralImageProjectMethodLearning[]; selectedLearning: readonly GeneralImageSelectedMethodLearning[]; methods: readonly GeneralImageMethodVersion[]; evidence: readonly Readonly<{ methodId: string; contentDigest: string; summary: GeneralImageMethodEvidence }>[]; recipeMeta?: readonly GeneralImageRecipeMethodMeta[]; selectedEvidence: readonly GeneralImageSelectedMethodEvidence[]; fence: GeneralImageMethodFence }> | Readonly<{ status: 'unavailable' | 'project-missing' | 'corrupt' }>;
 export type GeneralImageMethodSave = Readonly<{ status: 'saved' | 'existing' | LibraryFailure }>;
 export type GeneralImageMethodDelete = Readonly<{ status: 'deleted' | 'missing' | 'invalid' | 'stale' | 'project-missing' | 'unavailable' }>;
 declare const learningRecordBrand: unique symbol;
@@ -122,7 +126,6 @@ interface ParsedMethodRow {
   readonly capabilityUpdatedAt?: Readonly<Record<string, number>>;
   readonly record: ExactDataRecord; readonly baseBytes: string; readonly learning: GeneralImageMethodLearningSidecar;
 }
-const OPTIONAL_METHOD_ROW_KEYS = ['evidenceDigest', 'learningObservations', 'sourceProjectName', 'samplePreviewDataUrl', 'markLearningDocumentIds', 'provedWithLearnedMarks', 'capabilityVerificationBundles', 'savedAt', 'capabilityUpdatedAt'] as const;
 const MAX_MARK_LEARNING_IDS = 256;
 const MAX_PROTECTED_CONTENT_DIGESTS = 64;
 const CAPABILITY_ID_PATTERN = /^[a-z0-9](?:[a-z0-9-]{1,62}[a-z0-9])$/;
@@ -474,9 +477,50 @@ function parseRow(value: unknown, projectId: string): ParsedMethodRow | null {
       record: row, baseBytes: methodLibraryBaseBytes(row), learning: readMethodLibrarySidecar(row, version) } : null;
 }
 
-/** Whether this build can list the stored row. One row it cannot parse makes every saved look of the project unreadable. */
+/** Whether this build can list the stored row. A row it cannot parse stays in storage and blocks saving a new version of a look. */
 export function isListableProjectMethodRow(value: unknown, projectId: string): boolean {
-  return readUnavailableMethodRow(value, projectId) !== null || parseRow(value, projectId) !== null;
+  return readUnavailableMethodRow(value, projectId) !== null || readMethodRow(value, projectId) !== null;
+}
+
+/** `parseRow`, for a value that may hold a cycle or a BigInt, which serializing throws on. */
+function readMethodRow(value: unknown, projectId: string): ParsedMethodRow | null {
+  try { return parseRow(value, projectId); } catch { return null; }
+}
+
+async function verifyMethodRow({ version, evidence, evidenceDigest: storedDigest, capabilityVerificationBundles }: ParsedMethodRow): Promise<boolean> {
+  if (await digestGeneralImageMethodDefinition(version.definition) !== version.contentDigest) return false;
+  if (evidence.sampleProof && !await verifyMethodSampleProof(version, evidence.sampleProof)) return false;
+  if (!await verifyVersionCapabilityProofs(version, evidence.capabilityProofs, capabilityVerificationBundles)) return false;
+  if (storedDigest !== null && await evidenceDigest(version, evidence) !== storedDigest) return false;
+  for (const preparation of [evidence.preparation, evidence.qualification?.preparation]) {
+    if (preparation?.proofRevision === 'sam-source-reference-v1'
+      && await digestGeneralImageMethodReferenceWitness(preparation.referenceWitness) !== preparation.referenceWitnessDigest) return false;
+  }
+  return true;
+}
+
+async function verifyUnavailableRow(row: GeneralImageUnavailableMethodRow): Promise<boolean> {
+  const evidence = parseEvidence(row.record.evidence, true);
+  return evidence !== null && (!evidence.qualification || evidence.qualification.methodContentDigest === row.summary.contentDigest)
+    && (!evidence.preparation || evidence.preparation.methodContentDigest === row.summary.contentDigest)
+    && (row.record.evidenceDigest === undefined ? !evidence.sourceDigest : digest(row.record.evidenceDigest) && await evidenceDigest(row.summary, evidence) === row.record.evidenceDigest)
+    && await verifyUnavailableMethodRow(row);
+}
+
+/** False for a row over a JSON budget too. Any other throw is this device failing (a chunk, WebCrypto), not the row. */
+async function rowPasses(check: Promise<boolean>): Promise<boolean> {
+  try { return await check; } catch (error) {
+    if (error instanceof AutomationCoreValidationError) return false;
+    throw error;
+  }
+}
+
+/** The look a stored row belongs to, from its key: a row that failed its checks says nothing else that can be used. */
+function storedRowMethodId(row: unknown): string {
+  try {
+    const parts: unknown = isRecord(row) && typeof row.id === 'string' ? JSON.parse(row.id) : null;
+    return Array.isArray(parts) && typeof parts[2] === 'string' ? parts[2] : '';
+  } catch { return ''; }
 }
 
 type ReadProjectMethodsResult = GeneralImageMethodList | Readonly<{ status: 'empty' }>;
@@ -491,7 +535,7 @@ function storedMethodRowsSignature(rows: readonly unknown[], projectId: string):
   return rows.map(value => {
     const unavailable = readUnavailableMethodRow(value, projectId);
     if (unavailable) return unavailable.bytes;
-    const row = parseRow(value, projectId);
+    const row = readMethodRow(value, projectId);
     return row ? `${row.baseBytes}\n${row.learning.signature ?? 'invalid-unreadable'}` : 'corrupt';
   }).sort().join('\n');
 }
@@ -539,39 +583,39 @@ async function loadProjectMethods(projectId: string, initializeFence: boolean, p
       && verified.list.fence.epoch === result.fence.epoch && storedMethodRowsSignature(result.rows, projectId) === verified.signature) {
       return verified.list;
     }
-    const unavailable = result.rows.map(row => readUnavailableMethodRow(row, projectId)).filter((row): row is GeneralImageUnavailableMethodRow => row !== null);
-    if ((await Promise.all(unavailable.map(async row => {
-      const evidence = parseEvidence(row.record.evidence, true);
-      return evidence !== null && (!evidence.qualification || evidence.qualification.methodContentDigest === row.summary.contentDigest)
-        && (!evidence.preparation || evidence.preparation.methodContentDigest === row.summary.contentDigest) && (row.record.evidenceDigest === undefined ? !evidence.sourceDigest : digest(row.record.evidenceDigest) && await evidenceDigest(row.summary, evidence) === row.record.evidenceDigest)
-        && await verifyUnavailableMethodRow(row);
-    }))).some(valid => !valid)) return { status: 'corrupt' };
-    const parsed = result.rows.filter(row => !unavailable.some(item => item.record.id === (row as { id?: unknown }).id)).map(row => parseRow(row, projectId));
-    if (parsed.some(item => item === null)) return { status: 'corrupt' };
-    const checked = parsed as readonly ParsedMethodRow[];
-    const storedMethods = checked.map(row => row.version);
-    const readable = checked.filter(row => row.version.definition.schema === 'general-image-method-v5'
+    const unavailable: GeneralImageUnavailableMethodRow[] = [];
+    const checked: ParsedMethodRow[] = [];
+    const unreadable = new Set<string>();
+    // Each row is checked alone: one that fails is left out and named, and never decides whether the others load.
+    const read = await Promise.all(result.rows.map(async raw => {
+      const unknown = readUnavailableMethodRow(raw, projectId);
+      if (unknown) return await rowPasses(verifyUnavailableRow(unknown)) ? { unknown } : null;
+      const row = readMethodRow(raw, projectId);
+      return row && await rowPasses(verifyMethodRow(row)) ? { row } : null;
+    }));
+    read.forEach((item, index) => {
+      if (!item) unreadable.add(storedRowMethodId(result.rows[index]));
+      else if (item.unknown) unavailable.push(item.unknown);
+      else checked.push(item.row);
+    });
+    const usable = checked.filter(row => row.version.definition.schema === 'general-image-method-v5'
       ? matchesGeneralImageMethodSupportSetCapability(row.version.definition, supportSet)
       : row.version.definition.schema !== 'general-image-method-v4' || matchesGeneralImageMethodPreparedReferenceCapability(row.version.definition, preparedReference));
-    const methods = readable.map(row => row.version);
-    if ((await Promise.all(storedMethods.map(async item => await digestGeneralImageMethodDefinition(item.definition) === item.contentDigest))).some(valid => !valid)) return { status: 'corrupt' };
-    if ((await Promise.all(checked.map(async row => !row.evidence.sampleProof || await verifyMethodSampleProof(row.version, row.evidence.sampleProof)))).some(valid => !valid)) return { status: 'corrupt' };
-    if ((await Promise.all(checked.map(async row => verifyVersionCapabilityProofs(row.version, row.evidence.capabilityProofs, row.capabilityVerificationBundles)))).some(valid => !valid)) return { status: 'corrupt' };
-    if ((await Promise.all(checked.map(async row => row.evidenceDigest === null || await evidenceDigest(row.version, row.evidence) === row.evidenceDigest))).some(valid => !valid)) return { status: 'corrupt' };
-    if ((await Promise.all(checked.flatMap(row => [row.evidence.preparation, row.evidence.qualification?.preparation]).map(async preparation => preparation?.proofRevision !== 'sam-source-reference-v1' || await digestGeneralImageMethodReferenceWitness(preparation.referenceWitness) === preparation.referenceWitnessDigest))).some(valid => !valid)) return { status: 'corrupt' };
-    const snapshotRows = [...checked.map(row => `${row.baseBytes}\n${row.learning.signature ?? 'invalid-unreadable'}`), ...unavailable.map(row => row.bytes)].sort().join('\n');
+    const snapshotRows = storedMethodRowsSignature(result.rows, projectId);
     const stillCurrent = await runImageMethodTransaction(projectId, 'readonly', (incarnation, rows) => incarnation === result.fence.incarnation
       && epochOf(rows, projectId) === result.fence.epoch && storedMethodRowsSignature(methodRows(rows, projectId), projectId) === snapshotRows);
     if (!stillCurrent) return { status: 'corrupt' };
-    // Versions without an exact ready capability stay outside live lists and qualification issuance.
-    const readOnlyHistory = checked.filter(row => !readable.includes(row)).map(row => Object.freeze({ version: row.version, evidence: row.evidence, reason: row.version.definition.schema === 'general-image-method-v5' ? 'requires-support-set-support' as const : 'requires-prepared-reference-support' as const }));
-    const hydrated = readable.map(row => {
+    const hydrated = usable.flatMap(row => {
       const qualification = row.evidence.qualification ? issueGeneralImageMethodQualification(row.evidence.qualification, preparedReference, supportSet) : undefined;
       // A checked storage snapshot proves prior evidence, never a current preparation execution.
       const preparation = row.evidence.preparation ? parseGeneralImageMethodRegionPreparationSummary(row.evidence.preparation, preparedReference, supportSet) : undefined;
-      if (qualification === null || preparation === null) throw new Error('Invalid stored method qualification.');
-      return { ...row, evidence: Object.freeze({ ...row.evidence, ...(qualification ? { qualification } : {}), ...(preparation ? { preparation } : {}) }) };
+      if (qualification === null || preparation === null) { unreadable.add(row.version.methodId); return []; }
+      return [{ ...row, evidence: Object.freeze({ ...row.evidence, ...(qualification ? { qualification } : {}), ...(preparation ? { preparation } : {}) }) }];
     });
+    // Versions without an exact ready capability stay outside live lists and qualification issuance.
+    const readOnlyHistory = checked.filter(row => !usable.includes(row)).map(row => Object.freeze({ version: row.version, evidence: row.evidence, reason: row.version.definition.schema === 'general-image-method-v5' ? 'requires-support-set-support' as const : 'requires-prepared-reference-support' as const }));
+    if (unreadable.size && !hydrated.length && !readOnlyHistory.length && !unavailable.length) return { status: 'corrupt' };
+    const methods = hydrated.map(row => row.version);
     const selectedEvidence = hydrated.flatMap(row => {
       if (!row.evidence.sourceDigest) return [];
       const item = Object.freeze({ methodId: row.version.methodId, contentDigest: row.version.contentDigest, sourceDigest: row.evidence.sourceDigest,
@@ -580,7 +624,7 @@ async function loadProjectMethods(projectId: string, initializeFence: boolean, p
         ...(row.evidence.preparation ? { preparation: row.evidence.preparation } : {}) });
       issuedEvidence.set(item, evidenceIdentity(item)); return [item];
     });
-    const learning = readable.map(row => {
+    const learning = hydrated.map(row => {
       const item = Object.freeze({ methodId: row.version.methodId, contentDigest: row.version.contentDigest,
         observations: row.learning.observations, warning: row.learning.warning, qualified: row.evidence.qualification !== undefined }) as GeneralImageProjectMethodLearning;
       issuedLearning.set(item, { projectId, fence: Object.freeze({ ...result.fence }), baseBytes: row.baseBytes, signature: row.learning.signature });
@@ -599,7 +643,7 @@ async function loadProjectMethods(projectId: string, initializeFence: boolean, p
       ...(row.savedAt !== undefined ? { savedAt: row.savedAt } : {}),
       ...(row.capabilityUpdatedAt ? { capabilityUpdatedAt: row.capabilityUpdatedAt } : {}),
     })] : []);
-    const list: GeneralImageMethodList = { status: 'ready', ...(unavailable.length ? { unavailableMethods: Object.freeze(unavailable.map(row => row.summary)) } : {}), readOnlyHistory: Object.freeze(readOnlyHistory), learning: Object.freeze(learning), selectedLearning: Object.freeze(selectedLearning), methods: Object.freeze(methods), evidence: Object.freeze(hydrated.map(row => ({ methodId: row.version.methodId,
+    const list: GeneralImageMethodList = { status: 'ready', ...(unreadable.size ? { unreadableMethodIds: Object.freeze([...unreadable].sort()) } : {}), ...(unavailable.length ? { unavailableMethods: Object.freeze(unavailable.map(row => row.summary)) } : {}), readOnlyHistory: Object.freeze(readOnlyHistory), learning: Object.freeze(learning), selectedLearning: Object.freeze(selectedLearning), methods: Object.freeze(methods), evidence: Object.freeze(hydrated.map(row => ({ methodId: row.version.methodId,
       contentDigest: row.version.contentDigest, summary: row.evidence }))), ...(recipeMeta.length ? { recipeMeta: Object.freeze(recipeMeta) } : {}), selectedEvidence: Object.freeze(selectedEvidence), fence: result.fence };
     unavailableSnapshots.set(list, unavailable);
     if (reuse) reuse.verified = { projectId, signature: snapshotRows, list };
@@ -679,6 +723,8 @@ export async function saveProjectMethod(projectId: string, fenceInput: GeneralIm
     // Check digests before the transaction and compare the exact snapshot inside it.
     const snapshot = await listProjectMethods(projectId, preparedReference, supportSet);
     if (snapshot.status !== 'ready') return { status: snapshot.status };
+    // The new version's number, its parent and the look limits cannot be checked against a row that cannot be read.
+    if (snapshot.unreadableMethodIds) return { status: 'corrupt' };
     if (snapshot.fence.incarnation !== fence.incarnation || snapshot.fence.epoch !== fence.epoch) return { status: 'stale' };
     const evidenceHash = await evidenceDigest(version, evidence);
     const snapshotVersions = [...snapshot.methods, ...(snapshot.readOnlyHistory ?? []).map(item => item.version)];

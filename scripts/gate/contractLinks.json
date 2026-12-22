@@ -1,6 +1,13 @@
 {
   "links": [
     {
+      "test": "scripts/drive/page/storedRuns.test.ts",
+      "reason": "Scans src/ so the app never imports the drive's stored-run seed.",
+      "include": ["^src/.*\\.tsx?$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/ui/automation/jobs/storedRunReason.contract.test.ts",
       "reason": "Reads the files that write a run's failure, pause and skip reasons so a new one cannot ship without plain words.",
       "include": ["^src/lib/automation/(?:project/jobs|recipe)/[^/]+\\.ts$", "^src/lib/automation/project/projectBatchActionPolicy\\.ts$", "^src/automationRuntime/agentProjectLookRolloutController\\.ts$", "^src/ui/projects/retainProjectBatchResult\\.ts$"],

@@ -9,12 +9,16 @@ import { OPEN_RASTER_MIME_TYPE } from './projectFileKinds';
 export { OPEN_RASTER_MIME_TYPE, isOpenRasterFile, openRasterDownloadName } from './projectFileKinds';
 
 import type { ReadbackPixels } from '@/engine/Compositor';
-import { ArchiveLimitError, assertArchiveCompressedSize, limitedUnzipSync } from '@/lib/platform/archiveLimits';
+import {
+  ArchiveLimitError, assertArchiveCompressedSize, assertArchiveReadable, assertPlannedArchiveReadable, limitedUnzipSync, plannedEntries, zippableBytes,
+} from '@/lib/platform/archiveLimits';
 import { checkedRgba8BufferByteLength, validateProjectDimension } from '@/lib/dimensions';
 import { clamp01 } from '@/lib/mathUtils';
 import { createDocument, type Document } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, isDefaultBlendIf, layerSourceSize, type Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
+import { DocumentFileRefusal } from './documentFileRefusal';
+import { assertGroupNestingReadable, documentFileRefusalCopy, MAX_FILE_GROUP_NESTING } from './documentFileRefusalCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Format constants and public types — Format paths, limits, warning and node types, export/parse options, composite-op maps.
@@ -38,13 +42,15 @@ import type { BlendMode } from '@/model/types';
 export const OPEN_RASTER_VERSION = '0.0.6';
 export const OPEN_RASTER_THUMBNAIL_MAX_SIZE = 256;
 
+export { MIMETYPE_PATH as OPEN_RASTER_MIMETYPE_PATH, STACK_PATH as OPEN_RASTER_STACK_PATH, ARCHIVE_LABEL as OPEN_RASTER_ARCHIVE_LABEL };
 const MIMETYPE_PATH = 'mimetype';
 const STACK_PATH = 'stack.xml';
 const MERGED_IMAGE_PATH = 'mergedimage.png';
 const THUMBNAIL_PATH = 'Thumbnails/thumbnail.png';
 const ZIP_EPOCH = new Date('2000-01-01T00:00:00.000Z');
 const PNG_SIGNATURE = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
-const MAX_ORA_STACK_DEPTH = 64;
+const MAX_ORA_STACK_DEPTH = MAX_FILE_GROUP_NESTING;
+const ARCHIVE_LABEL = 'OpenRaster ZIP archive';
 const MAX_ORA_XML_ELEMENTS = 16_384;
 
 export type OpenRasterFidelity = 'full' | 'lossy';
@@ -250,6 +256,11 @@ export async function createOpenRasterArchive({
   const height = validateProjectDimension(document.height, 'OpenRaster document height');
   const warnings: OpenRasterWarning[] = [];
   const childrenByParent = buildExportHierarchy(document.layers, warnings);
+  assertGroupNestingReadable(childrenByParent, 'OpenRaster');
+  // The reader counts one XML element per layer or group, plus the image and its root stack.
+  if (document.layers.filter((layer) => layer.type !== 'adjustment').length > MAX_ORA_XML_ELEMENTS - 2) {
+    throw new DocumentFileRefusal('content', documentFileRefusalCopy.openRasterTooManyLayers(MAX_ORA_XML_ELEMENTS - 2));
+  }
   const context: ExportContext = {
     childrenByParent,
     nextAsset: 1,
@@ -340,7 +351,7 @@ export async function createOpenRasterArchive({
   files[THUMBNAIL_PATH] = [thumbnailPng, { level: 0 }];
 
   return {
-    archive: zipSync(files, { level: 6, mtime: ZIP_EPOCH }),
+    archive: packReadableOpenRaster(files, documentFileRefusalCopy.openRasterTooLarge),
     baselineCompatible: true,
     fidelity: fidelityFromWarnings(warnings),
     stackXml,
@@ -438,7 +449,7 @@ export async function createFlattenedOpenRasterArchive(
   };
 
   return {
-    archive: zipSync(files, { level: 6, mtime: ZIP_EPOCH }),
+    archive: packReadableOpenRaster(files, documentFileRefusalCopy.flattenedOpenRasterTooLarge),
     baselineCompatible: true,
     capabilities: FLATTENED_OPEN_RASTER_CAPABILITY_REPORT,
     fidelity: 'lossy',
@@ -450,25 +461,35 @@ export async function createFlattenedOpenRasterArchive(
   };
 }
 
+/**
+ * Packs the entries after running the reader on them and its size limits on their sizes, so a file that could not be
+ * opened again is refused before anything is offered for download.
+ */
+function packReadableOpenRaster(files: Zippable, tooLarge: (error: ArchiveLimitError) => string): Uint8Array {
+  try {
+    assertPlannedArchiveReadable(plannedEntries(files), ARCHIVE_LABEL);
+    readOpenRasterFiles(zippableBytes(files), {}, []);
+    const archive = zipSync(files, { level: 6, mtime: ZIP_EPOCH });
+    assertArchiveReadable(archive, ARCHIVE_LABEL);
+    return archive;
+  } catch (error) {
+    if (error instanceof ArchiveLimitError) throw new DocumentFileRefusal('size', tooLarge(error));
+    throw error;
+  }
+}
+
 // ── 3. Archive readers and public helpers ────────────────────────────────
 export function parseOpenRasterArchive(
   archiveInput: Uint8Array | ArrayBuffer,
   options: ParseOpenRasterOptions = {},
 ): ParsedOpenRaster {
   const archive = archiveInput instanceof Uint8Array ? archiveInput : new Uint8Array(archiveInput);
-  const warnings: OpenRasterWarning[] = [];
-  const firstEntry = readFirstZipEntry(archive);
-
-  if (firstEntry.name !== MIMETYPE_PATH) {
-    addWarning(warnings, 'mimetype-not-first', 'The mimetype entry is not the first ZIP entry, which violates the OpenRaster baseline.', 'compatibility', firstEntry.name);
-  } else if (firstEntry.compressionMethod !== 0) {
-    addWarning(warnings, 'mimetype-compressed', 'The mimetype entry is compressed; OpenRaster requires it to be stored without compression.', 'compatibility', MIMETYPE_PATH);
-  }
+  const warnings = firstEntryWarnings(archive);
 
   let files: Record<string, Uint8Array>;
 
   try {
-    files = limitedUnzipSync(archive, 'OpenRaster ZIP archive');
+    files = limitedUnzipSync(archive, ARCHIVE_LABEL);
   } catch (error) {
     if (error instanceof ArchiveLimitError) {
       throw error;
@@ -478,6 +499,41 @@ export function parseOpenRasterArchive(
     throw new Error(`Unable to read OpenRaster ZIP archive.${detail}`);
   }
 
+  return readOpenRasterFiles(files, options, warnings);
+}
+
+/**
+ * The reader for an archive that is never held whole. `head` is the start of the file. `files` holds the whole mimetype
+ * and stack.xml, and at least the first 64 bytes of every other entry (a PNG is checked by its header alone).
+ */
+export function readOpenRasterStructure(
+  head: Uint8Array,
+  files: Record<string, Uint8Array>,
+  options: ParseOpenRasterOptions = {},
+): ParsedOpenRaster {
+  return readOpenRasterFiles(files, options, firstEntryWarnings(head));
+}
+
+/** Checks the archive's first entry, which OpenRaster requires to be an uncompressed mimetype. */
+function firstEntryWarnings(head: Uint8Array): OpenRasterWarning[] {
+  const warnings: OpenRasterWarning[] = [];
+  const firstEntry = readFirstZipEntry(head);
+
+  if (firstEntry.name !== MIMETYPE_PATH) {
+    addWarning(warnings, 'mimetype-not-first', 'The mimetype entry is not the first ZIP entry, which violates the OpenRaster baseline.', 'compatibility', firstEntry.name);
+  } else if (firstEntry.compressionMethod !== 0) {
+    addWarning(warnings, 'mimetype-compressed', 'The mimetype entry is compressed; OpenRaster requires it to be stored without compression.', 'compatibility', MIMETYPE_PATH);
+  }
+
+  return warnings;
+}
+
+/** The reader after unzipping. The writers run it on the entries they are about to pack. */
+function readOpenRasterFiles(
+  files: Record<string, Uint8Array>,
+  options: ParseOpenRasterOptions,
+  warnings: OpenRasterWarning[],
+): ParsedOpenRaster {
   const mimetype = requireFile(files, MIMETYPE_PATH);
 
   if (strFromU8(mimetype) !== OPEN_RASTER_MIME_TYPE) {
@@ -567,7 +623,7 @@ export function parseOpenRasterArchive(
 
 export async function parseOpenRasterFile(file: File): Promise<ParsedOpenRaster> {
   if (Number.isFinite(file.size) && file.size > 0) {
-    assertArchiveCompressedSize(file.size, 'OpenRaster ZIP archive');
+    assertArchiveCompressedSize(file.size, ARCHIVE_LABEL);
   }
 
   return parseOpenRasterArchive(await file.arrayBuffer(), {
