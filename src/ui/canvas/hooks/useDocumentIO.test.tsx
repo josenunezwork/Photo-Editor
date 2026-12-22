@@ -623,6 +623,7 @@ describe('useDocumentIO', () => {
     useEditorStore.getState().setDocument(null);
   });
 
+  // FIRST_RUN_COPY.doorDetail says this beside Choose Photos…; change both together.
   it('opens several photos chosen in the native picker into tabs in picked order, each with its own handle', async () => {
     const png = (name: string) => new File(['x'], name, { type: 'image/png' });
     const files = [png('a.png'), new File(['x'], 'notes.txt', { type: 'text/plain' }), png('b.png'), png('c.png')];
@@ -860,7 +861,10 @@ describe('useDocumentIO', () => {
       // Transient automation leases never open Ask panels.
       expect(useAgentWorkspaceStore.getState().pendingPhotoId).toBeNull();
       compositorRef.current = null;
+      const recentBefore = useEditorStore.getState().recentFiles;
       await expect(result.current.openLibrarySnapshotInTab('library/tile-1', 'Hero')).resolves.toMatchObject({ opened: true });
+      // A saved copy is no file to reopen, so the Recents line ("Files you open…") must not promise it.
+      expect(useEditorStore.getState().recentFiles).toBe(recentBefore);
       expect(runAsNewDocumentTab).toHaveBeenCalledTimes(2);
       // Interactive library snapshot opens reserve Ask just like file opens from disk.
       expect(useAgentWorkspaceStore.getState().pendingPhotoId).toBe(document.id);

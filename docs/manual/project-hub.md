@@ -107,7 +107,8 @@ on browsers with a directory picker. Import Folder adds up to 5,000 supported fi
 levels to one project, without opening each photo in a tab.
 
 Drop a photo or a `.gimpshop`, `.ora` or `.psd` document anywhere on Start to open it; drop several
-photos to start a project. Dropping or pasting a photo on the Start screen always opens it as a
+photos, or a folder of them, to start a project. Photos picked with **Choose Photos…** each open in their
+own tab instead. Dropping or pasting a photo on the Start screen always opens it as a
 visible document tab, even if other documents are already open.
 
 **Try a sample** has two tiles. **Sample photo** opens a still life in the editor. **Sample project**
@@ -146,10 +147,11 @@ a prepared look to a photo.
 
 The **Recents** section shows your twelve most-recent files as thumbnail cards. Each card
 shows a thumbnail when one was captured, the file name, its kind when it is not a photo (**Project**
-or **Export**), and when you last used it: how long ago, or the date once it is four weeks old. A
+or **Export**), and when you last used it: how long ago, or the date once it is four weeks old. It lists
+files: opening a project, or a photo from its saved copy, adds nothing here. A
 card that reopens a project's photo also names the project (*"From Spring Shelf"*). To open another
 file use **File > Open…**.
-With nothing to show, the empty state reads *"No recent files yet"* and offers
+With nothing to show, the empty state reads *"No recent files yet"* with *"Files you open, save or export appear here."*, and offers
 **Choose Photos…**, which opens the file picker, and **Go to Projects** when you have some. A card whose file must be picked again shows
 *"Choose again to open"* under its time.
 
@@ -844,7 +846,8 @@ Ask can offer **Do the rest like this** for an eligible kept edit. Review the ex
 ## On this device: the project summary
 
 Below the documents grid, a line sums up the photo count, the project's size here and when it was
-last edited. Open **Project Info** for **Layers**, **Megapixels**, **Created**, **Last opened**, and
+last edited. The size counts only what is stored in the project, so linked photos are named beside it: *"5 photos ·
+linked, 2.3 KB stored"*, or *"2 linked, …"* when only some are. Open **Project Info** for **Layers**, **Megapixels**, **Created**, **Last opened**, and
 **Times opened**. The three timestamps show a relative label; hover or focus one to see
 the absolute date. **Times opened** reads *"Never"* until the project has been opened.
 Where the browser exposes a storage estimate, a **GIMPshop storage** meter follows (**GIMPshop on this Mac** in the desktop app), showing

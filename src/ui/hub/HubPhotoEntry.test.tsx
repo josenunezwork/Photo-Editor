@@ -85,7 +85,7 @@ describe('Start has one door', () => {
   it('has no "or" inside the drop target, and holds exactly two door buttons', () => {
     const { container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
-    expect(target.textContent).toBe(`${FIRST_RUN_COPY.dropHere}${FIRST_RUN_COPY.dropDetail}${FIRST_RUN_COPY.choose}${START_SECTION_COPY.importFolderAsProject}`);
+    expect(target.textContent).toBe(`${FIRST_RUN_COPY.dropHere}${FIRST_RUN_COPY.doorDetail}${FIRST_RUN_COPY.choose}${START_SECTION_COPY.importFolderAsProject}`);
     expect(FIRST_RUN_COPY.choose).toBe('Choose Photos…');
     expect(START_SECTION_COPY.importFolderAsProject).toBe('Import Folder…');
     expect(within(target).getAllByRole('button')).toHaveLength(2);
@@ -95,7 +95,7 @@ describe('Start has one door', () => {
     const { input, container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
     expect(within(target).getByRole('heading', { name: FIRST_RUN_COPY.dropHere })).toBeTruthy();
-    expect(target.textContent).toContain('Drop photos hereOne photo opens in the editor. Several, or a folder, become a project.Choose Photos…');
+    expect(target.textContent).toContain('Drop photos hereDrop one photo to open it in the editor. Drop several, or a folder of them, to start a project. Chosen photos each open in a tab.Choose Photos…');
     const choose = within(target).getByRole('button', { name: FIRST_RUN_COPY.choose });
     expect([...container.querySelectorAll('.bg-action')]).toEqual([choose]);
     expect([...container.querySelectorAll('[data-start-primary]')]).toEqual([choose]);
