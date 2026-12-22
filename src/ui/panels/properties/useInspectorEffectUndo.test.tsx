@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { subscribeAppliedEffects, type AppliedEffectOfferV1 } from '@/lib/shell/lastAppliedEffect';
 import { useEditorStore } from '@/state/editorStore';
 import { useInspectorEffectUndo } from './useInspectorEffectUndo';
@@ -35,6 +36,13 @@ it('publishes Inspector ownership before the pill can offer the added effect', a
   });
   expect(result.current.offerLabel).toBe('Exposure');
   expect(offers).toEqual([]);
+  const refuseDocumentUndo = vi.fn();
+  useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Text edit', canUndo: false, canRedo: false, step: vi.fn(), refuseDocumentUndo } });
+  act(() => result.current.undo());
+  expect(refuseDocumentUndo).toHaveBeenCalledTimes(1);
+  expect(store().document!.layers[0]!.effects).toHaveLength(1);
+  expect(result.current.offerLabel).toBe('Exposure');
+  useCanvasDraftHistoryStore.setState({ draft: null });
   act(() => result.current.undo());
   expect(store().document!.layers[0]!.effects).toEqual([]);
   await act(async () => { store().addEffectToActiveLayer('exposure'); await Promise.resolve(); });

@@ -503,7 +503,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
           before: new Map(before.layers.map((layer) => [layer.id, layer.visible])),
           soloed: new Map(isolated.layers.map((layer) => [layer.id, layer.visible])),
         };
-        runDocumentCommand('Show only layer', (document) => isolateLayerVisibilityInDocument(document, layerId));
+        runDocumentCommand('Show only this layer', (document) => isolateLayerVisibilityInDocument(document, layerId));
         return;
       }
 
@@ -602,7 +602,7 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
       });
     },
     setLayerColorLabel: (layerId, colorLabel, includeSelection = true) => {
-      runDocumentCommand('Set layer color label', (document) => {
+      runDocumentCommand('Change layer color label', (document) => {
         const layer = findLayerById(document.layers, layerId);
 
         if (!layer) {

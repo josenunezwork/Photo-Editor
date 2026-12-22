@@ -356,7 +356,7 @@ describe('raster session-machine behavior wiring', () => {
       'clonePixelsFromStroke',
       "kind: 'smoothed'",
       "continueExtent: 'identity'",
-      "'Healing brush' : 'Clone stamp'",
+      "'Healing brush' : 'Clone stroke'",
       'filterTileRectsByCoverage',
       '{ consumesFreshCanvas: true }',
     ]) {

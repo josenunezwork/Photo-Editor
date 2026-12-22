@@ -4,7 +4,7 @@ import { OP_DEFINITIONS, createAdjustmentNode } from '@/engine/ops/registry';
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { creativeAssignmentHistoryLabelV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import { CREATIVE_ASSIGNMENT_GRAPH_VERSION_V1, type CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
+import { effectActionHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 import {
   LAYER_CENTER_LABELS,
@@ -57,9 +57,14 @@ describe('Registered History label sources', () => {
       assertPlainHistoryLabel(`OP_DEFINITIONS(${op.type}).label`, op.label);
       const addLabel = `Add ${op.label}`;
       assertPlainHistoryLabel(`addEffect(${op.type})`, addLabel);
-      expect(historyIconForCommand({ label: addLabel, do: () => {}, undo: () => {} })).not.toBe('generic');
+      expect(historyIconForCommand({ label: addLabel, do: () => {}, undo: () => {} })).toBe('adjustment');
 
       const node = createAdjustmentNode(op.type);
+      for (const verb of ['Show', 'Hide', 'Delete'] as const) {
+        const actionLabel = effectActionHistoryLabel(verb, node);
+        expect(actionLabel).toBe(`${verb} ${op.label}`);
+        expect(historyIconForCommand({ label: actionLabel, do: () => {}, undo: () => {} })).not.toBe('generic');
+      }
       const paramNames = op.params.map((p) => p.name);
       const paramLabel = effectParameterHistoryLabel(node, paramNames.slice(0, 1));
       assertPlainHistoryLabel(`effectParameterHistoryLabel(${op.type})`, paramLabel);

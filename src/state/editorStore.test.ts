@@ -2748,7 +2748,7 @@ describe('editorStore.setEffectStackEnabled', () => {
 
     expect(activeLayer().effects.map((effect) => effect.enabled)).toEqual([false, false]);
     const undoStack = useEditorStore.getState().history.undoStack;
-    expect(undoStack[undoStack.length - 1]?.label).toBe('Bypass effect stack');
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Hide adjustments');
 
     useEditorStore.getState().undo();
 
@@ -2776,7 +2776,7 @@ describe('editorStore.setEffectStackEnabled', () => {
 
     expect(activeLayer().effects.map((effect) => effect.enabled)).toEqual([true, true]);
     const enabledUndoStack = useEditorStore.getState().history.undoStack;
-    expect(enabledUndoStack[enabledUndoStack.length - 1]?.label).toBe('Enable effect stack');
+    expect(enabledUndoStack[enabledUndoStack.length - 1]?.label).toBe('Show adjustments');
 
     const historyLength = enabledUndoStack.length;
     useEditorStore.getState().setEffectStackEnabled(layerId, true);
@@ -3089,7 +3089,7 @@ describe('editorStore.reorderEffect drop placement', () => {
     expect(activeLayer().effects.map((effect) => effect.id)).toEqual([second.id, first.id, third.id]);
 
     const undoStack = useEditorStore.getState().history.undoStack;
-    expect(undoStack[undoStack.length - 1]?.label).toBe('Reorder effect');
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Reorder adjustments');
   });
 
   it('does not add history when the placed drop keeps the current order', () => {
@@ -4335,7 +4335,7 @@ describe('editorStore layer properties', () => {
 
     expect(calls).toEqual([{ layerId: layer.id, horizontal: true, vertical: false }]);
     let undoStack = useEditorStore.getState().history.undoStack;
-    expect(undoStack[undoStack.length - 1]?.label).toBe('Flip Layer Horizontal');
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Flip layer horizontal');
 
     useEditorStore.getState().undo();
     useEditorStore.getState().redo();
@@ -4350,7 +4350,7 @@ describe('editorStore layer properties', () => {
 
     expect(calls[calls.length - 1]).toEqual({ layerId: layer.id, horizontal: false, vertical: true });
     undoStack = useEditorStore.getState().history.undoStack;
-    expect(undoStack[undoStack.length - 1]?.label).toBe('Flip Layer Vertical');
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Flip layer vertical');
   });
 
   it('does not flip locked, group, missing, or bridge-less layer targets', () => {

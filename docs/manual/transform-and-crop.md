@@ -615,8 +615,8 @@ content. Reposition affected notes by hand.
 
 Every command in this chapter is a single entry in the History panel with the labels quoted above
 (**Move layer**, **Nudge group**, **Free transform**, **Perspective transform**,
-**Crop**, **Canvas size**, **Scale image**, **Content-aware scale**, **Flip Horizontal**,
-**Rotate 90° Right**, **Crop layer to canvas**, **Reset layer transform**, and so on).
+**Crop**, **Canvas size**, **Scale image**, **Content-aware scale**, **Flip horizontal**,
+**Rotate 90° right**, **Crop layer to canvas**, **Reset layer transform**, and so on).
 
 History rows carry composite thumbnails. Hovering a row previews that past state without changing
 the document; leaving it restores the current canvas. Keyboard focus browses rows, while Enter or

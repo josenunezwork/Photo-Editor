@@ -169,7 +169,7 @@ and the Pro status bar's `Mem` readout are a separate, lighter *display* estimat
 | Cap | Value | What it governs |
 | --- | --- | --- |
 | Undo-history memory | **256 MiB to 4 GiB**, sized from your device; **1 GiB** when the browser does not say | Retained GPU snapshots in one document's history. |
-| Undo-history depth | **2,000 states** | Maximum entries before the oldest is trimmed. |
+| Undo-history depth | **2,000 steps** | Maximum entries before the oldest is trimmed. |
 | History thumbnail cache | **32 MiB** | Composite thumbnails on history rows (112 px max edge). |
 | Open document tabs | **24** | Maximum simultaneously live documents. |
 | Effected-layer cache | **256 MiB** | Cached per-layer effect output in VRAM. |

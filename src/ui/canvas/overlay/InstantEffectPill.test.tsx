@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 
@@ -46,6 +47,18 @@ afterEach(() => {
 });
 
 describe('InstantEffectPill', () => {
+  it('changes nothing while text is being edited on the photo, and stays for afterwards', async () => {
+    await run(() => store().addEffectToActiveLayer('exposure'));
+    const document = store().document, refuseDocumentUndo = vi.fn();
+    useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Text edit', canUndo: false, canRedo: false, step: vi.fn(), refuseDocumentUndo } });
+    for (const name of ['Less Exposure', 'More Exposure', 'Undo Exposure']) fireEvent.click(screen.getByRole('button', { name }));
+    expect(refuseDocumentUndo).toHaveBeenCalledTimes(3);
+    expect(store().document).toBe(document);
+    useCanvasDraftHistoryStore.setState({ draft: null });
+    fireEvent.click(screen.getByRole('button', { name: 'Undo Exposure' }));
+    expect(effects()).toHaveLength(0);
+  });
+
   it('darkens from neutral and uses More to bring exposure back to zero', async () => {
     await run(() => store().addEffectToActiveLayer('exposure'));
     const less = screen.getByRole('button', { name: 'Less Exposure' });

@@ -7,7 +7,7 @@ import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
-import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextStylePublication } from './hooks/useInlineTextBox';
+import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextHistoryPublication, useInlineTextStylePublication } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { useMaskTintStore } from '@/lib/layer/maskTint';
@@ -5974,6 +5974,7 @@ export function CanvasView() {
     }
   }, [commitInlineTextEdit, setInlineTextEdit, showInlineTextToast]);
 
+  useInlineTextHistoryPublication({ edit: inlineTextEdit, sessionRef: inlineTextDraftSessionRef, showToast, stepHistory: inlineTextBox.stepHistory });
   const focusInlineText = useInlineTextFocus({ active: inlineTextEdit !== null, inputRef: inlineTextAreaRef, onHistoryIntent: inlineTextBox.stepHistory });
 
   const rejectInlineTextInput = useCallback((rejection: TextInputRejected) => {

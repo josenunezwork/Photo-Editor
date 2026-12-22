@@ -1,3 +1,4 @@
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { generalImageUpscaleRequestForSource } from '@/lib/automation/generalImage/upscale';
 import { localResizeDimensions, readLocalFrameRequest, readLocalResizeRequest } from '@/lib/automation/generalImage/localFrameRequest';
 import { readPerspectiveStraightenRequest } from '@/lib/automation/generalImage/perspectiveStraightenRequest';
@@ -1739,6 +1740,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     fromButton = false,
     submitted?: Readonly<{ input: Extract<CreativeAssignmentInputV1, { type: 'submit' | 'steer' }>; generation: number; followUpText?: string | null }>,
   ): void => {
+    // Before the pending draft is taken off the photo below; typed words get their reply from the refusal instead.
+    if (fromButton && !submitted && openTextEditRefusesUndo()) return;
     const live = sessionRef.current;
     // A replay that fails once started has already been held for recovery by History; Ask says the action did
     // not finish and brings nothing back as a draft, whether the Keep was in memory or loaded from disk.
@@ -1778,6 +1781,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
    * brought back is taken off first, so the photo carries the Keep once. It writes nothing new to History.
    */
   const redoKeep = (): boolean => {
+    if (openTextEditRefusesUndo()) return false;
     const target = redoableKeep.current, live = sessionRef.current, state = useEditorStore.getState();
     const refuse = () => { redoableKeep.current = null; setFailure(ASK_HOST_WIRE_COPY.keepAgainUnavailable); return false; };
     if (!target || state.document?.id !== target.documentId || state.history.redoStack.at(-1) !== target.command

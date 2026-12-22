@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import type { NotificationAction, NotificationPolicy, ShowNotification } from '@/lib/platform/notifications';
 import { createDocument, type Document } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -52,6 +53,20 @@ describe('document edit success toasts offer Undo of the exact command', () => {
     expect(history.undoStack).toHaveLength(0);
     expect(history.redoStack.at(-1)).toBe(command);
     expect(document!.layers[0].name).toBe('Product');
+  });
+
+  it('leaves the photo alone while text is being edited on it, and works again once that ends', () => {
+    seed();
+    const notify = vi.fn(), refuseDocumentUndo = vi.fn();
+    showDocumentEditSuccess(notify, 'Renamed', rename('First'));
+    const action = lastAction(notify);
+    useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Text edit', canUndo: false, canRedo: false, step: vi.fn(), refuseDocumentUndo } });
+    action.run();
+    expect(refuseDocumentUndo).toHaveBeenCalledTimes(1);
+    expect(useEditorStore.getState().document!.layers[0].name).toBe('First');
+    useCanvasDraftHistoryStore.setState({ draft: null });
+    action.run();
+    expect(useEditorStore.getState().document!.layers[0].name).toBe('Product');
   });
 
   it('predecessor branch: Undo removes exactly the published command', () => {

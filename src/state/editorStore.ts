@@ -6,7 +6,7 @@ import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/s
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { createGroupFoldHistory } from './groupFoldHistory';
-import { effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
+import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
@@ -6425,7 +6425,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
 
       const horizontal = axis === 'horizontal';
       const vertical = axis === 'vertical';
-      const label = horizontal ? 'Flip Layer Horizontal' : 'Flip Layer Vertical';
+      const label = horizontal ? 'Flip layer horizontal' : 'Flip layer vertical';
       // A linked mask's offset is a document-space shift from the layer's centre; the flip
       // mirrors the layer about that centre, so the shift mirrors too and the mask stays on
       // the same part of the layer. An unlinked mask keeps its offset. Read from the layer the
@@ -6887,7 +6887,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
     },
     setAdjustmentScope: (layerId, scope) => {
-      runDocumentCommand('Set adjustment scope', (document) => {
+      runDocumentCommand('Change adjustment scope', (document) => {
         const layer = findLayerById(document.layers, layerId);
 
         if (!layer || layer.type !== 'adjustment') {
@@ -7686,7 +7686,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         ? 'committed' : 'publication-unconfirmed';
     },
     setLayoutFrames: (frames) => {
-      runDocumentCommand('Update layout frames', (document) => bumpRevision({
+      runDocumentCommand('Change layout frames', (document) => bumpRevision({
         ...document,
         layoutFrames: normalizeLayoutFrames(frames, { w: document.width, h: document.height }),
       }));
@@ -7987,7 +7987,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const document = get().document;
       const current = document ? findLayerEffect(document, layerId, nodeId) : null;
       if (current?.disabledReason === 'missing-lut-asset' && !current.enabled) return;
-      runDocumentCommand('Toggle effect', (document) =>
+      runDocumentCommand(effectActionHistoryLabel(current?.enabled ? 'Hide' : 'Show', current), (document) =>
         updateEffect(document, layerId, nodeId, (node) => (
           node.disabledReason === 'missing-lut-asset' && !node.enabled
             ? node
@@ -8024,13 +8024,14 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     },
     setEffectStackEnabled: (layerId, enabled) => {
       runDocumentCommand(
-        enabled ? 'Enable effect stack' : 'Bypass effect stack',
+        enabled ? 'Show adjustments' : 'Hide adjustments',
         (document) => setEffectStackEnabledValue(document, layerId, enabled),
       );
     },
     deleteEffect: (layerId, nodeId) => {
+      const document = get().document;
       runDocumentCommand(
-        'Delete effect',
+        effectActionHistoryLabel('Delete', document ? findLayerEffect(document, layerId, nodeId) : null),
         (document) => removeEffect(document, layerId, nodeId),
         () => get().resourceBridge?.invalidateEffectCache(nodeId),
       );
@@ -8056,7 +8057,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       return get().document !== before;
     },
     reorderEffect: (layerId, nodeId, targetNodeId, position) => {
-      runDocumentCommand('Reorder effect', (document) => reorderEffect(document, layerId, nodeId, targetNodeId, position));
+      runDocumentCommand('Reorder adjustments', (document) => reorderEffect(document, layerId, nodeId, targetNodeId, position));
     },
     setEffectParam: (layerId, nodeId, paramName, value) => {
       flushPendingRasterCommit();

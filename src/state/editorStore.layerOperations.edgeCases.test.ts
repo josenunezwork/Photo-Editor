@@ -682,7 +682,7 @@ describe('Flip Layer on a layer that is already warped or turned', () => {
 
     const horizontal = axis === 'horizontal';
     expect(bridge.flipLayer).toHaveBeenCalledExactlyOnceWith(layer.id, horizontal, !horizontal);
-    expect(state().history.undoStack.map((command) => command.label)).toEqual([horizontal ? 'Flip Layer Horizontal' : 'Flip Layer Vertical']);
+    expect(state().history.undoStack.map((command) => command.label)).toEqual([horizontal ? 'Flip layer horizontal' : 'Flip layer vertical']);
     const flipped = layerById(layer.id)!;
     const afterBox = box(flipped);
     for (const edge of ['left', 'right', 'top', 'bottom'] as const) expect(afterBox[edge]).toBeCloseTo(beforeBox[edge], 6);

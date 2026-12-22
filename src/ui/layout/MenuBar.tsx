@@ -1324,7 +1324,7 @@ export function MenuBar() {
   // when a menu row's enabled state or label actually changes.
   const canUndo = history.undoStack.length > 0;
   const canRedo = history.redoStack.length > 0;
-  // An unfinished Pen path or lasso takes Undo and Redo, by key and by menu alike; Clear History stays the document's.
+  // An unfinished Pen path, lasso or text edit takes Undo and Redo, by key and by menu alike; Clear History stays the document's.
   const draftHistory = useCanvasDraftHistoryStore((state) => state.draft);
   const hasGuides = (document?.guides.length ?? 0) > 0;
   const currentWorkspaceResetSummary = useMemo(
@@ -2918,7 +2918,7 @@ export function MenuBar() {
     // and automation catalog under their menu's group, keeping older command
     // ids (saved recipes, palette searches) working after a row leaves the menu.
     const undoRow = draftHistory
-      ? { label: draftHistory.stepLabel, disabled: false, run: () => draftHistory.step('undo') }
+      ? { label: draftHistory.canUndo ? draftHistory.stepLabel : null, disabled: !draftHistory.canUndo, run: () => draftHistory.step('undo') }
       : { label: undoLabel, disabled: !canUndo, run: () => undo('press') };
     const redoRow = draftHistory
       ? { label: draftHistory.canRedo ? draftHistory.stepLabel : null, disabled: !draftHistory.canRedo, run: () => draftHistory.step('redo') }

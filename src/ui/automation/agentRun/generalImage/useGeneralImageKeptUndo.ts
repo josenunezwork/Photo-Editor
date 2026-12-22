@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import type { Document } from '@/model/Document';
 import { findLayerById } from '@/model/Layer';
 import { commandPublishedForDocument, flushPendingRasterCommit, useEditorStore, type ExpectedCommandUndoSettledOutcome } from '@/state/editorStore';
@@ -110,6 +111,8 @@ export function useGeneralImageKeptUndo<TPayload = undefined>(memory?: GeneralIm
    * History at replay, and carries back the verified preimage and offer payload only when that exact Keep was undone.
    */
   const undoOutcome = useCallback((): GeneralImageKeptUndoOutcome<TPayload> => {
+    // The offer stays: it is good again as soon as the text is applied or canceled.
+    if (openTextEditRefusesUndo()) return Object.freeze({ code: 'refused', reason: 'unavailable' });
     const current = offerRef.current;
     const state = useEditorStore.getState();
     retire();
