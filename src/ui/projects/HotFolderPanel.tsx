@@ -73,7 +73,7 @@ const UI = {
   statePaused: 'Paused',
   stateStopped: 'Stopped',
   stateMissing: 'Missing',
-  statQueued: 'In queue',
+  statQueued: 'Not kept yet',
   statSaved: 'Kept and saved',
   statFailed: 'Could not add',
   subtitleSetup: (projectName: string) =>
@@ -563,14 +563,16 @@ function HotFolderPanelBody({ folders, project, opener }: {
 
                 <section aria-label={UI.activityHeading} className="space-y-2 border-t border-hairline pt-3">
                   <h3 className={DIALOG_SECTION_LABEL_CLASS}>{UI.activityHeading}</h3>
-                  <DialogStatRow
+                  {status.queued + status.done + status.failed === 0 ? (
+                    <p className="text-[12px] leading-5 text-muted">{COPY.noPhotosYet}</p>
+                  ) : <DialogStatRow
                     label={UI.activityHeading}
                     stats={[
                       { label: UI.statQueued, value: String(status.queued) },
                       { label: UI.statSaved, value: String(status.done) },
                       ...(status.failed > 0 ? [{ label: UI.statFailed, value: String(status.failed) }] : []),
                     ]}
-                  />
+                  />}
                   {/* A failure is spoken at once; saved and waiting counts at most every five seconds. */}
                   <SpokenProgress phase={`failed-${status.failed.toString()}`} text={COPY.counts(status.queued, status.done, status.failed)} />
                 </section>

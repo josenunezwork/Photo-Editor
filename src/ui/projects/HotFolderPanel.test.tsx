@@ -353,9 +353,16 @@ describe('HotFolderPanel', () => {
     const activity = screen.getByRole('region', { name: 'Photos' });
     expect(activity.textContent).toContain('3');
     expect(activity.textContent).toContain('12');
-    for (const label of ['In queue', 'Kept and saved', 'Could not add']) expect(activity.textContent).toContain(label);
-    expect(activity.textContent).toContain('3 in queue · 12 kept and saved · 1 could not be added');
+    for (const label of ['Not kept yet', 'Kept and saved', 'Could not add']) expect(activity.textContent).toContain(label);
+    expect(activity.textContent).toContain('3 not kept yet · 12 kept and saved · 1 could not be added');
     expect(activity.textContent).toContain('1');
+  });
+
+  it('shows one quiet line instead of a row of zeros before the first photo', async () => {
+    runAs({ kind: 'watching', ...counts });
+    await openRunningPanel(COPY.launchWatching);
+    expect(screen.getByText(COPY.noPhotosYet)).toBeTruthy();
+    expect(screen.queryByText('Not kept yet')).toBeNull();
   });
 
   it('enables Start Watching once a folder is chosen and starts watching on click', async () => {
