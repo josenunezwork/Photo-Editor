@@ -2,6 +2,7 @@ import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { layerTransformSize } from '@/lib/layer/layerQuad';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus } from './hooks/useInlineTextBox';
+import { useInlineTextToolSwitch } from './hooks/useInlineTextToolSwitch';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { MaskViewNotice } from './overlay/MaskViewNotice';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
@@ -5962,6 +5963,7 @@ export function CanvasView() {
     if (status === 'committed') showDocumentEditSuccess(showToast, textEditUpdatedMessage(layer.name), beforeEdit);
     return { kind: 'settled', status };
   }, [setInlineTextEdit, showToast, showInlineTextToast]);
+  useInlineTextToolSwitch(activeTool, inlineTextEditRef, commitInlineTextEdit);
 
   const applyInlineTextMutation = useCallback((mutation: TextInputMutation) => {
     const current = inlineTextEditRef.current;
