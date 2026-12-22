@@ -288,7 +288,11 @@ export function RecentFilesDialog({
                         ) : null}
                       </span>
                     </span>
-                    <span className="inline-flex shrink-0 items-center gap-1.5 px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro group-hover:text-primary">
+                    {/* Every row reopens, so that word waits for the pointer or focus; a row that asks for more says so at rest. */}
+                    <span
+                      className={`inline-flex shrink-0 items-center gap-1.5 px-1 text-[12px] font-medium text-secondary transition-[color,opacity] duration-150 ease-pro group-hover:text-primary ${canReopen && !retained ? 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 [@media(pointer:coarse)]:opacity-100' : ''}`}
+                      data-recent-row-action="true"
+                    >
                       {canReopen ? (
                         <>
                           <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />

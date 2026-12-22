@@ -128,4 +128,19 @@ describe('Open Recent reopens Library-linked photos', () => {
     expect(onOpenFile).toHaveBeenCalledWith(file, handle);
     expect(readLinkedFile).not.toHaveBeenCalled();
   });
+
+  it('keeps Reopen quiet until the row is hovered or focused, and Choose… in view', () => {
+    stage({ kind: 'folder', grantId: 'g1', path: 'Shoot/a.jpg' });
+    renderDialog();
+    const action = () => document.body.querySelector<HTMLElement>('[data-recent-row-action]')!;
+    expect(action().textContent).toBe('Reopen');
+    expect(action().className).toContain('opacity-0');
+    expect(action().className).toContain('group-focus-visible:opacity-100');
+
+    cleanup();
+    useLibraryStore.setState({ projects: [] });
+    renderDialog();
+    expect(action().textContent).toBe('Choose…');
+    expect(action().className).not.toContain('opacity-0');
+  });
 });
