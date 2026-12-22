@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "1c1b9b2a904d467b398b36d5cdf463776e67614d",
-  "editorRevision": "1c1b9b2a904d467b398b36d5cdf463776e67614d",
+  "qualifiedBase": "40a171412e5cd1bcefa50fc59b0dbe9c44f0c4db",
+  "editorRevision": "40a171412e5cd1bcefa50fc59b0dbe9c44f0c4db",
   "files": [
     {
       "path": "index.html",
@@ -701,8 +701,8 @@
     },
     {
       "path": "scripts/check-bundle-budget.ts",
-      "sha256": "81d0ad6ec9d4ca5af32184b6e70aaa678245a644a90a65fb3633b3de4de7330a",
-      "bytes": 217806
+      "sha256": "256ef3b054c519df718747beb29edd580312cff9c1f79635c4cd710311b6d762",
+      "bytes": 217815
     },
     {
       "path": "scripts/check-command-palette-boundary.ts",
@@ -1996,13 +1996,13 @@
     },
     {
       "path": "scripts/marketplaceBatch/args.ts",
-      "sha256": "0b57d07b801d0c6b4a953c4b3ff83dc469eb530e62b124787a9618b70465083a",
-      "bytes": 8309
+      "sha256": "cfc227bdf3cfa5e5f796a998c8e52ae26ef0ee425682519a91201f12c9269abd",
+      "bytes": 8861
     },
     {
       "path": "scripts/marketplaceBatch/cli.ts",
-      "sha256": "4a091e14430c7bfc04eb3a87e7c04d0759ca809e84fe8ac749b86da4579d075d",
-      "bytes": 1541
+      "sha256": "ddfe3c36658ddbf01316d05d565bf4a5324a3fe28e6b236bd2df61256fc6cfc1",
+      "bytes": 1658
     },
     {
       "path": "scripts/marketplaceBatch/contactSheet.ts",
@@ -2031,8 +2031,8 @@
     },
     {
       "path": "scripts/marketplaceBatch/pipeline.ts",
-      "sha256": "68643eabb168e515e8a5fa8580cf4c8ae4facaa06bf49c2a656bccd3195b4ab0",
-      "bytes": 43387
+      "sha256": "e489ab309e732169b4bc75ec23ee843de12af8648adf575eeff889c5af6e8359",
+      "bytes": 45835
     },
     {
       "path": "scripts/marketplaceBatch/pythonChild.ts",
