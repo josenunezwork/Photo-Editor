@@ -147,6 +147,16 @@ describe('manual layer duplication', () => {
     expect(useEditorStore.getState().document).toBe(selected);
   });
 
+  it('copies the whole layer for a Duplicate control, even when pixels are selected', () => {
+    const { document } = setup();
+    const mask = new Float32Array(64);
+    mask[9] = 1;
+    act(() => useEditorStore.getState().setDocument({ ...document, selection: createSelectionFromMask(8, 8, mask) }));
+    act(() => requestLayerDuplicate(true, true));
+    expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).not.toContain('Layer via copy');
+    expect(useEditorStore.getState().document?.layers.map((layer) => layer.name)).toEqual(['Product', 'Product copy']);
+  });
+
   it('says so, and copies nothing, when the selection misses the layer', () => {
     const { document } = setup();
     const offset = { ...document.layers[0]!, offset: { x: 20, y: 20 } };
