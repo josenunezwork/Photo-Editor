@@ -144,6 +144,7 @@ requests, except `catalogue:fix --class-cascade` (unless you add `--no-paid`) an
 | `npm run automation:run -- --automation FILE --in DIR --out DIR` | Repeat a recorded automation saved to a file on a folder of photos. Steps that add text or layers are held for the app. |
 | `npm run catalogue:consistency` | Measure a folder and write a consistency report and contact sheet. |
 | `npm run catalogue:fix` | Write corrected candidates from a consistency report. |
+| `npm run catalogue:one-shape` | Give every photo one shape and size, keeping its own backdrop. |
 | `npm run catalogue:tone` | Apply an explicit tone policy to a folder. |
 
 Originals are never changed. See [Prepare a catalog](./docs/manual/catalogue.md),
