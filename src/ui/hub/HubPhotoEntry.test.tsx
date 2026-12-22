@@ -58,6 +58,16 @@ describe('Start has one door', () => {
     expect((await screen.findAllByText('Choose photos or a .gimpshop project from this device')).length).toBeGreaterThan(0);
   });
 
+  it('describes the actions whose names alone do not say what happens', async () => {
+    renderEntry();
+    const user = userEvent.setup();
+    await user.hover(screen.getByRole('button', { name: START_SECTION_COPY.importFolderAsProject }));
+    expect((await screen.findAllByText('Make a project from a folder of photos')).length).toBeGreaterThan(0);
+    await user.click(moreButton());
+    await user.hover(screen.getByRole('button', { name: emptyCanvasActionMeta('paste').ariaLabel }));
+    expect((await screen.findAllByText('Open the image on your clipboard')).length).toBeGreaterThan(0);
+  });
+
   it('has no summary line above the drop target and no "or" inside it, and holds exactly two door buttons', () => {
     const { container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;

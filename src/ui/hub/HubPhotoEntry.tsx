@@ -170,9 +170,11 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
             </button>
           </Tooltip>
           {onImportFolderAsProject ? (
-            <button className={BUTTON_GHOST_LARGE} data-start-import-folder="true" onClick={onImportFolderAsProject} type="button">
-              <FolderInput aria-hidden="true" className="h-3.5 w-3.5" /><span>{START_SECTION_COPY.importFolderAsProject}</span>
-            </button>
+            <Tooltip content={START_SECTION_COPY.importFolderHint} side="bottom">
+              <button className={BUTTON_GHOST_LARGE} data-start-import-folder="true" onClick={onImportFolderAsProject} type="button">
+                <FolderInput aria-hidden="true" className="h-3.5 w-3.5" /><span>{START_SECTION_COPY.importFolderAsProject}</span>
+              </button>
+            </Tooltip>
           ) : null}
         </div>
       </div>
@@ -233,9 +235,11 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
               </Tooltip>
             </> : null}
             {more ? (
-              <button aria-label={paste.ariaLabel} className={BUTTON_GHOST} onClick={onPasteImage} type="button" {...WARM}>
-                <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" /><span>{paste.label}</span>
-              </button>
+              <Tooltip content={paste.tooltip} side="bottom">
+                <button aria-label={paste.ariaLabel} className={BUTTON_GHOST} onClick={onPasteImage} type="button" {...WARM}>
+                  <ClipboardPaste aria-hidden="true" className="h-3.5 w-3.5" /><span>{paste.label}</span>
+                </button>
+              </Tooltip>
             ) : null}
             {moreGroups?.blank}
           </MoreGroup>
@@ -243,9 +247,11 @@ export function HubPhotoEntry({ onOpenFilePicker, onPasteImage, onOpenNewDocumen
           {onCreateSample || moreGroups?.samples ? (
             <MoreGroup title={FIRST_RUN_COPY.groupSamples} after={moreGroups?.samples}>
               {more && onCreateSample ? (
-                <button aria-label={sampleDocument.ariaLabel} className={BUTTON_GHOST} onClick={onCreateSample} type="button" {...WARM}>
-                  <Layers3 aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
-                </button>
+                <Tooltip content={sampleDocument.tooltip} side="bottom">
+                  <button aria-label={sampleDocument.ariaLabel} className={BUTTON_GHOST} onClick={onCreateSample} type="button" {...WARM}>
+                    <Layers3 aria-hidden="true" className="h-3.5 w-3.5" /><span>{SAMPLE_QUICK_OPEN_LABEL}</span>
+                  </button>
+                </Tooltip>
               ) : null}
             </MoreGroup>
           ) : null}

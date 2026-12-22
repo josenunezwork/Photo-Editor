@@ -184,14 +184,18 @@ export function StartSection({
           </div>
           ),
           catalogue: <>
-            <button className={BUTTON_GHOST} onClick={() => setMarketplaceOpen(true)} type="button">
-              <Store aria-hidden="true" className="h-3.5 w-3.5" />
-              <span>{START_SECTION_COPY.marketplaceAction}</span>
-            </button>
-            <button className={BUTTON_GHOST} onClick={() => setImageSizePackOpen(true)} type="button">
-              <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
-              <span>{START_SECTION_COPY.imageSizes}</span>
-            </button>
+            <Tooltip content={START_SECTION_COPY.marketplaceHint} side="bottom">
+              <button className={BUTTON_GHOST} onClick={() => setMarketplaceOpen(true)} type="button">
+                <Store aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>{START_SECTION_COPY.marketplaceAction}</span>
+              </button>
+            </Tooltip>
+            <Tooltip content={START_SECTION_COPY.imageSizesHint} side="bottom">
+              <button className={BUTTON_GHOST} onClick={() => setImageSizePackOpen(true)} type="button">
+                <Ruler aria-hidden="true" className="h-3.5 w-3.5" />
+                <span>{START_SECTION_COPY.imageSizes}</span>
+              </button>
+            </Tooltip>
           </>,
         }} />
         {imageSizePackOpen ? <ImageSizePackOwner onClose={() => setImageSizePackOpen(false)} /> : null}

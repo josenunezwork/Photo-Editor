@@ -5,9 +5,11 @@ import { SAMPLE_OPEN_FAILED } from '@/ui/canvas/editorActionErrorCopy';
 /** Copy for the Project Hub's first-screen start path. */
 export const START_SECTION_COPY = Object.freeze({
   imageSizes: 'Prepare Image Sizes…',
+  imageSizesHint: 'Make exact-size copies with white padding',
   marketplace: 'Make Marketplace-Ready Images',
   /** The row's own name: it opens a dialog, so it carries the ellipsis its File menu twin has (MenuBar adds it to `marketplace`). */
   marketplaceAction: 'Make Marketplace-Ready Images…',
+  marketplaceHint: 'Check product photos against marketplace image rules',
   heading: 'Start Creating',
   dropHeadline: 'Start with a photo',
   folderHeadline: 'Bring in a folder of photos',
@@ -53,6 +55,7 @@ export const START_SECTION_COPY = Object.freeze({
   projectsDescription: 'Projects keep your work organized on this device.',
   newProject: 'New Project…',
   importFolderAsProject: 'Import Folder…',
+  importFolderHint: 'Make a project from a folder of photos',
   openFolderInTabs: 'Open Folder in Tabs',
   openFolderInTabsAria: 'Open folder in tabs',
   quickCanvas: 'Quick Canvas',

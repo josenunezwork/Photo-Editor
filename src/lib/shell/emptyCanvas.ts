@@ -85,7 +85,7 @@ export function emptyCanvasActionMeta(action: EmptyCanvasActionId): EmptyCanvasA
       ariaLabel: 'Open New Document setup to choose canvas size, DPI, and fill',
       label: 'New Canvas…',
       subtitle: 'Choose size, DPI, and fill',
-      tooltip: 'Open New Document setup',
+      tooltip: 'Choose the size, DPI and fill',
     };
   }
 
@@ -103,7 +103,7 @@ export function emptyCanvasActionMeta(action: EmptyCanvasActionId): EmptyCanvasA
       ariaLabel: 'Paste an image from the clipboard',
       label: 'Paste Image',
       subtitle: 'Clipboard image',
-      tooltip: 'Read image data from the browser clipboard',
+      tooltip: 'Open the image on your clipboard',
     };
   }
 
@@ -111,7 +111,7 @@ export function emptyCanvasActionMeta(action: EmptyCanvasActionId): EmptyCanvasA
     ariaLabel: 'Open the layered sample document',
     label: 'Try Sample',
     subtitle: 'Layered demo document',
-    tooltip: 'Load a layered demo with masks, effects, and editable pixels',
+    tooltip: 'A layered example with masks, effects and text to edit',
   };
 }
 
