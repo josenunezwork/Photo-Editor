@@ -104,13 +104,17 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
   let publicationBase: GeneralImageAsset | null = null;
   let retaken = null as GeneralImageCapture | null;
   let changedCounts = new WeakMap<GeneralImagePixels, number>();
-  /** Continue Request and a marked area are read by the running pass itself. For the screen only: sends and Keep never use it. */
+  /** Captures this session has since replaced. Undo lowers the revision number, so the number cannot say which is newest. */
+  const replaced = new WeakSet<GeneralImageCapture>();
+  /** For the screen only: sends and Keep never use it. Continue Request and a marked area are read by the running pass itself. */
   const newestCapture = () => {
     const source = active.getSnapshot().source;
     const read = source && generalImageInspectionCapture(source);
-    if (!read || !retaken) return read ?? retaken;
-    const order = read.binding.generation - retaken.binding.generation || read.binding.revision - retaken.binding.revision;
-    return order < 0 ? retaken : read;
+    return read && !replaced.has(read) ? read : retaken;
+  };
+  const retake = (capture: GeneralImageCapture | null) => {
+    for (const before of [newestCapture(), retaken]) if (before && before !== capture) replaced.add(before);
+    retaken = capture;
   };
   let steps: Step[] = [];
   let selected = 0;
@@ -380,7 +384,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         const capture = await canvas.capture(new AbortController().signal, { selection: 'ignore' });
         if (disposed || ticket !== generation) return;
         if (!matchesKeptCapture(capture)) { notice = COPY.closed; return; }
-        publicationBase = capture.asset; retaken = capture; changedCounts = new WeakMap();
+        publicationBase = capture.asset; retake(capture); changedCounts = new WeakMap();
         const priorMask = original.assets.find(asset => asset.role === 'mask') ?? null;
         const priorWholePhoto = maskCoversWholePhoto(priorMask)
           || (original.canonicalRegion != null && isWholePhotoEngineRegionCoverage(original.canonicalRegion.editablePixels / (original.canonicalRegion.width * original.canonicalRegion.height)));
@@ -465,7 +469,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
       const capture = await canvas.capture(new AbortController().signal, { selection: 'ignore' });
       if (disposed || ticket !== generation) return false;
       if (!matchesKeptCapture(capture)) { notice = COPY.closed; return false; }
-      publicationBase = capture.asset; retaken = capture; changedCounts = new WeakMap();
+      publicationBase = capture.asset; retake(capture); changedCounts = new WeakMap();
       original = {
         ...original,
         binding: capture.binding,
@@ -653,7 +657,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
             areaEdit: true, areaOrigin: 'person', canonicalRegion: capture.canonicalRegion, canonicalRegionKey: capture.canonicalRegionKey,
             nativeSourceSize: undefined };
           publicationBase = capture.asset;
-          retaken = capture;
+          retake(capture);
           changedCounts = new WeakMap();
           steps = [];
           selected = 0;
@@ -678,7 +682,7 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
         const nextSource = active.getSnapshot().source;
         if (nextSource && original) {
           publicationBase = nextSource;
-          retaken = generalImageInspectionCapture(nextSource);
+          retake(newestCapture());
           changedCounts = new WeakMap();
           original = { ...original, assets: original.assets.map(asset => asset.role === 'source' ? nextSource : asset) };
         }

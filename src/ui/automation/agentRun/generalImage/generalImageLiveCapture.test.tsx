@@ -3,7 +3,7 @@
 // question, it is the running task that reads the photo, not the follow-up session.
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createGeneralImageFollowupController, generalImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
+import { createGeneralImageFollowupController, generalImageFollowups, type GeneralImageFollowups } from '@/automationRuntime/generalImage/generalImageFollowupController';
 import { createGeneralImageTaskController } from '@/automationRuntime/generalImage/generalImageTaskController';
 import { initialGeneralImageTaskView } from '@/automationRuntime/generalImage/generalImageTaskView';
 import { rememberGeneralImageInspectionCapture } from '@/lib/automation/generalImage/nativeInspection';
@@ -15,7 +15,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalImageModelFixture';
 import { completeAskAreaMarkedGesture, resetAskAreaState } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
-import { generalImageLiveCapture } from './generalImageAreaPreview';
+import { generalImageLiveCapture, generalImageShownPixels } from './generalImageAreaPreview';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
 
@@ -37,9 +37,13 @@ function photo(red: number, width = 2, height = 1): GeneralImageAsset {
 }
 
 function session() {
-  let revision = 1, current = photo(10), plans = 0, tasks = 0;
+  let plans = 0, tasks = 0, keys = 1;
+  // As in the editor: Undo brings the old revision number back, and every step, Undo and Redo included, makes earlier captures unreadable.
+  let now = { revision: 1, pixels: photo(10) }, key = 'key-1';
+  const undone: (typeof now)[] = [], done: (typeof now)[] = [];
+  const move = (next: typeof now) => { now = next; key = `key-${String(keys += 1)}`; };
   const read = (): GeneralImageCapture => {
-    const capture = Object.freeze({ asset: current, binding: Object.freeze({ documentId: 'doc', revision, generation: 1 }), sourceKey: `key-${String(revision)}` });
+    const capture = Object.freeze({ asset: { ...now.pixels }, binding: Object.freeze({ documentId: 'doc', revision: now.revision, generation: 1 }), sourceKey: key });
     rememberGeneralImageInspectionCapture(capture);
     return capture;
   };
@@ -61,9 +65,9 @@ function session() {
     capture: vi.fn(async () => read()),
     registerCanonicalRegion: vi.fn(async () => 'region'),
     publish: vi.fn(async publication => {
-      revision += 1;
-      current = { ...current, ...publication.pixels };
-      return { status: 'published' as const, historyEntryId: `h-${String(revision)}`, layerId: 'photo', form: publication.form, binding: { documentId: 'doc', revision, generation: 1 }, sourceKey: `key-${String(revision)}` };
+      done.push(now);
+      move({ revision: now.revision + 1, pixels: { ...now.pixels, ...publication.pixels } });
+      return { status: 'published' as const, historyEntryId: key, layerId: 'photo', form: publication.form, binding: { documentId: 'doc', revision: now.revision, generation: 1 }, sourceKey: key };
     }),
   };
   const controller = createGeneralImageFollowupController(() => createGeneralImageTaskController(worker, canvas, {
@@ -72,19 +76,22 @@ function session() {
   }), canvas, GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall);
   const input: GeneralImageTaskInput = { goal: 'Brighten photo', assets: [sent.asset], binding: sent.binding, sourceKey: sent.sourceKey, sharePreviews: false, maxImageCostMicros: 0, maxModelCostMicros: 5_000_000 };
   const followups = generalImageFollowups(controller)!;
-  const live = () => generalImageLiveCapture(followups, controller.getSnapshot().source, sent).binding.revision;
-  /** The capture's revision at every change the screen hears of while a continued pass runs, with whether a draft shows. */
+  const live = () => generalImageLiveCapture(followups, controller.getSnapshot().source, sent).sourceKey;
+  /** The capture's key at every change the screen hears of while a continued pass runs, with whether a draft shows. */
   const duringContinue = async (words: string) => {
-    const before = controller.getSnapshot().taskId, seen: { draft: boolean; revision: number }[] = [];
+    const before = controller.getSnapshot().taskId, seen: { draft: boolean; key: string | null }[] = [];
     const stop = controller.subscribe(() => {
       const view = controller.getSnapshot();
-      if (view.taskId !== before) seen.push({ draft: view.candidates.length > 0, revision: live() });
+      if (view.taskId !== before) seen.push({ draft: view.candidates.length > 0, key: live() });
     });
     await controller.continueAssignment(words);
     stop();
     return seen;
   };
-  return { controller, followups, input, live, duringContinue };
+  const undo = () => { undone.push(now); move(done.pop()!); };
+  const redo = () => { done.push(now); move(undone.pop()!); };
+  const edit = () => { move({ revision: now.revision + 1, pixels: photo(77) }); };
+  return { controller, followups, input, live, duringContinue, undo, redo, edit, worker, canvas, key: () => key };
 }
 
 afterEach(() => { cleanup(); resetAskAreaState(); drawn.length = 0; act(() => useEditorStore.setState({ document: null })); });
@@ -96,8 +103,8 @@ describe('Continue Request', () => {
     expect((await controller.keep('human')).status).toBe('published');
     const seen = await duringContinue('Brighten again');
     expect(seen.some(entry => entry.draft)).toBe(true);
-    expect(seen.filter(entry => entry.revision !== 2)).toEqual([]);
-    expect(live()).toBe(2);
+    expect(seen.filter(entry => entry.key !== 'key-2')).toEqual([]);
+    expect(live()).toBe('key-2');
     controller.dispose();
   });
 
@@ -106,14 +113,97 @@ describe('Continue Request', () => {
     await controller.start(input);
     await controller.keep('human');
     await followups.send('Brighten more');
-    expect(live()).toBe(2);
+    expect(live()).toBe('key-2');
     expect((await controller.keep('human')).status).toBe('published');
     const seen = await duringContinue('Brighten once more');
     expect(seen.some(entry => entry.draft)).toBe(true);
-    expect(seen.filter(entry => entry.revision !== 3)).toEqual([]);
+    expect(seen.filter(entry => entry.key !== 'key-3')).toEqual([]);
     await followups.send('A little more');
-    expect(live()).toBe(3);
+    expect(live()).toBe('key-3');
     controller.dispose();
+  });
+});
+
+describe('Undo lowers the revision number', () => {
+  type Session = ReturnType<typeof session>;
+  const twoKeeps = async (x: Session) => {
+    await x.controller.start(x.input); await x.controller.keep('human');
+    await x.followups.send('Brighten more'); await x.controller.keep('human');
+  };
+  it.each<[string, (x: Session) => Promise<void>, ((x: Session) => void)[]]>([
+    ['one Keep undone', async x => { await x.controller.start(x.input); await x.controller.keep('human'); }, [x => x.undo()]],
+    ['the second of two undone', twoKeeps, [x => x.undo()]],
+    ['both undone', twoKeeps, [x => x.undo(), x => x.undo()]],
+    ['both undone and one redone', twoKeeps, [x => x.undo(), x => x.undo(), x => x.redo()]],
+    ['both undone, then an edit', twoKeeps, [x => x.undo(), x => x.undo(), x => x.edit()]],
+  ])('Continue uses the capture it starts from: %s', async (_name, before, steps) => {
+    const x = session();
+    await before(x);
+    for (const step of steps) step(x);
+    const seen = await x.duringContinue('Again');
+    expect(seen.some(entry => entry.draft)).toBe(true);
+    expect(seen.filter(entry => entry.key !== x.key())).toEqual([]);
+    expect(x.live()).toBe(x.key());
+    x.controller.dispose();
+  });
+
+  it('keeps the newest capture when Continue stops before it reads the photo', async () => {
+    const x = session();
+    await x.controller.start(x.input);
+    await x.controller.keep('human');
+    await x.followups.strength(0.5);
+    expect(x.live()).toBe('key-2');
+    expect((await x.controller.keep('human')).status).toBe('published');
+    const task = x.controller.getSnapshot().taskId;
+    vi.mocked(x.canvas.capture).mockResolvedValueOnce(null);
+    await x.controller.continueAssignment('Again');
+    expect(x.controller.getSnapshot().taskId).toBe(task);
+    expect(x.live()).toBe('key-2');
+    x.controller.dispose();
+  });
+
+  it('stays on the capture of the running pass when the photo is undone under it, and takes a new one after', async () => {
+    const x = session();
+    await x.controller.start(x.input);
+    await x.controller.keep('human');
+    const plan = vi.mocked(x.worker.propose).getMockImplementation()!;
+    vi.mocked(x.worker.propose).mockImplementationOnce((request, signal) => { x.undo(); return plan(request, signal); });
+    const seen = await x.duringContinue('Again');
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.filter(entry => entry.key !== 'key-2')).toEqual([]);
+    expect(x.key()).toBe('key-3');
+    x.controller.stop();
+    expect((await x.duringContinue('Once more')).filter(entry => entry.key !== 'key-3')).toEqual([]);
+    x.controller.dispose();
+  });
+
+  it('does not go back to an earlier capture when a request is tried again', async () => {
+    const x = session();
+    await x.controller.start(x.input);
+    await x.controller.keep('human');
+    await x.followups.strength(0.5);
+    await x.followups.send('try again');
+    expect(x.live()).toBe('key-2');
+    x.controller.dispose();
+  });
+});
+
+describe('the capture and pixels the photo is drawn from', () => {
+  const read = (revision: number, documentId = 'doc'): GeneralImageCapture => ({ binding: { documentId, revision, generation: 1 }, sourceKey: `key-${String(revision)}`, asset: photo(10) });
+  const full = photo(1), own = photo(2);
+  const sessionWith = (capture: GeneralImageCapture | null) => ({ capture: () => capture, pixels: () => full }) as unknown as GeneralImageFollowups;
+
+  it('never takes another document, and does not prepare the same reading twice', () => {
+    const sent = read(1), again = read(2);
+    expect(generalImageLiveCapture(sessionWith(again), null, sent)).toBe(again);
+    expect(generalImageLiveCapture(sessionWith(read(1)), null, sent)).toBe(sent);
+    expect(generalImageLiveCapture(sessionWith(read(2, 'other')), null, sent)).toBe(sent);
+  });
+
+  it('shows the session result as it is, and a reframed or enlarged result as it was made', () => {
+    expect(generalImageShownPixels({ pixels: own }, sessionWith(null))).toBe(full);
+    expect(generalImageShownPixels({ pixels: own }, null)).toBe(own);
+    expect(generalImageShownPixels({ pixels: own, upscale: {} } as never, sessionWith(null))).toBe(own);
   });
 });
 

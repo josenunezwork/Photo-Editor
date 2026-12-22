@@ -308,10 +308,11 @@ export function generalImageLiveCapture(
   sent: GeneralImageCapture,
 ): GeneralImageCapture {
   const live = followups?.capture() ?? (source ? generalImageInspectionCapture(source) : null);
-  // An area marked in answer to a question is read at the same revision, but its pixels are only that area's.
+  // Only whether the two are the same reading: which is newer is the session's to say. After Undo the revision can be the
+  // same while the first capture can no longer be read, and a marked area is read at the same revision and source.
   return live && live.binding.documentId === sent.binding.documentId
-    && (live.binding.revision !== sent.binding.revision || live.binding.generation !== sent.binding.generation
-      || Boolean(live.areaEdit) !== Boolean(sent.areaEdit)) ? live : sent;
+    && (live.sourceKey !== sent.sourceKey || live.areaEdit !== sent.areaEdit
+      || live.binding.revision !== sent.binding.revision || live.binding.generation !== sent.binding.generation) ? live : sent;
 }
 
 /**
