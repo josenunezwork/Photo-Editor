@@ -116,7 +116,8 @@ function isLayerEffectivelyVisible(layersById: ReadonlyMap<string, Layer>, layer
   return true;
 }
 
-function effectivelyVisibleLayers(document: Document): Layer[] {
+/** Layers that draw: visible themselves, inside groups that are all visible. */
+export function effectivelyVisibleLayers(document: Document): Layer[] {
   const layersById = new Map(document.layers.map((layer) => [layer.id, layer]));
   return document.layers.filter((layer) => isLayerEffectivelyVisible(layersById, layer));
 }

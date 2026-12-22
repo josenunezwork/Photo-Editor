@@ -14,10 +14,9 @@ import type { GeneralImageFollowups } from '@/automationRuntime/generalImage/gen
 import {
   getGeneralImageKeepProgress,
   renderGeneralImageAreaPreviewPatch,
-  renderGeneralImageNativePreviewPngAsync,
   renderGeneralImageScaledPreviewPngAsync,
   subscribeGeneralImageKeepProgress,
-} from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
+} from '@/ui/canvas/agent/generalImage/generalImageLivePreview';
 
 /**
  * Screen-stage PNG preview cap per ADR 0106: Keep composites directly at full native document resolution,
@@ -352,7 +351,8 @@ export function useGeneralImageNativePreview(
     let current = true;
     let url: string | null = null;
     const timer = setTimeout(() => {
-      void renderGeneralImageNativePreviewPngAsync(binding, pixels, rect).then(png => {
+      // The canvas host has already loaded by now: it took the capture this binding belongs to.
+      void import('@/ui/canvas/agent/generalImage/generalImageCanvasHost').then(host => host.renderGeneralImageNativePreviewPngAsync(binding, pixels, rect)).then(png => {
         if (!png || !current) return;
         url = URL.createObjectURL(new Blob([uint8ArrayToArrayBuffer(png)], { type: 'image/png' }));
         setLoaded({ binding, pixels, rect, url, png });

@@ -2,8 +2,8 @@ import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
 import type { LibraryProject } from '@/lib/library/types';
 import {
   automationJobDisplayName,
-  automationJobProjectIdentity,
 } from './automationJobsViewModel';
+import { automationJobProjectIdentity } from './automationJobsDialogModel';
 
 /** Search only the names already presented by Jobs, without reading job ledgers. */
 export function filterAutomationJobsHistory(

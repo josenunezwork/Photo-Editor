@@ -822,7 +822,7 @@ describe('paint tools on masks, locked/hidden layers, selections, edges, and Und
       result.current.interaction.endPointer(pointerEvent('pointerup', 40, 30, { target: targetEl, pointerId: 3 }));
     });
     expect(env.pixelOf('layer', layer.id, 40, 30)[1]).toBe(250);
-    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Clone stamp', 'Clone stamp']);
+    expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Clone stroke', 'Clone stroke']);
 
     // Stroke 3 cancelled mid-drag rolls back pixels and disposes backup/snapshot
     act(() => {
@@ -1871,7 +1871,7 @@ describe('edits that arrive while a drag is in flight, and edits stacked on one 
     send('pointermove', 38, 40, 6);
     send('pointerup', 38, 40, 6);
     expect(env.pixelOf('layer', layer.id, 38, 40)).toEqual(PAINTED);
-    expect(undoLabels()).toEqual(['Clone stamp']);
+    expect(undoLabels()).toEqual(['Clone stroke']);
     act(() => useEditorStore.getState().undo());
     expect(env.ensureLayer(layer.id)).toEqual(original);
     hook.unmount();
@@ -1967,7 +1967,7 @@ describe('edits that arrive while a drag is in flight, and edits stacked on one 
     act(() => useEditorStore.getState().flipLayer(layer.id, axis));
     const flipped = mirror(warped, axis === 'horizontal', axis === 'vertical');
     expect(env.ensureLayer(layer.id)).toEqual(flipped);
-    expect(undoLabels()).toEqual(['Liquify', axis === 'horizontal' ? 'Flip Layer Horizontal' : 'Flip Layer Vertical']);
+    expect(undoLabels()).toEqual(['Liquify', axis === 'horizontal' ? 'Flip layer horizontal' : 'Flip layer vertical']);
     const geometry = activeLayerOf(useEditorStore.getState().document)!;
     expect([geometry.offset, geometry.size, geometry.sourceSize, geometry.rotation]).toEqual([layer.offset, layer.size, layer.sourceSize, layer.rotation]);
 
@@ -2032,7 +2032,7 @@ describe('how a stroke feels under the hand', () => {
     useEditorStore.getState().setDocument(null);
   });
 
-  it.each([['dodgeBurn', 'Dodge stroke'], ['sponge', 'Sponge stroke'], ['clone', 'Clone stamp'], ['heal', 'Healing brush'],
+  it.each([['dodgeBurn', 'Dodge stroke'], ['sponge', 'Sponge stroke'], ['clone', 'Clone stroke'], ['heal', 'Healing brush'],
     ['blurSharpen', 'Blur stroke'], ['smudge', 'Smudge stroke']] as const)(
     'Shift-click with %s connects from the last stroke, as one Undo step', async (tool, label) => {
       const { env, hook, click, at } = setup(tool);

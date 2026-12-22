@@ -4,7 +4,7 @@ import type { Document } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { BlendMode } from '@/model/types';
 import { blendModeOptionGroupsForLayerType } from '@/lib/shell/blendModeOptions';
-import { layerPanelHeaderControlMeta } from '@/lib/layer/layerMeta';
+import { layerPanelHeaderControlMeta } from '@/lib/layer/layerPanelMeta';
 import { normalizeLayerOperationIds, useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Select, type SelectOptionGroup } from '@/ui/primitives/Select';

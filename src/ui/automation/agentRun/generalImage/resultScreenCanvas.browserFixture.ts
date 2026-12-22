@@ -2,6 +2,7 @@
 // real result layer over a real canvas showing the photo, and the same canvas once the result is kept. Loaded as a
 // module script so the page can run under the site's real security policy; it publishes itself on `window`.
 import '@/index.css';
+import { renderGeneralImageAreaPreviewPatch } from '@/ui/canvas/agent/generalImage/generalImageLivePreview';
 import { createElement, StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Compositor } from '@/engine/Compositor';
@@ -17,7 +18,6 @@ import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import {
   createGeneralImageCanvasPort,
-  renderGeneralImageAreaPreviewPatch,
   renderGeneralImageNativePreviewPngAsync,
 } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { generalImageLiveCapture, generalImageShownPixels } from './generalImageAreaPreview';

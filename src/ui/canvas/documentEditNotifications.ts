@@ -1,23 +1,24 @@
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { undoableNotificationPolicy, type NotificationAction, type ShowNotification } from '@/lib/platform/notifications';
 import type { Document } from '@/model/Document';
 import type { Command } from '@/state/history';
-import { commandPublishedForDocument, commandPublishedForWitness, useEditorStore, type DocumentCommitWitness, type EditorState } from '@/state/editorStore';
+import { commandPublishedForDocument, commandPublishedForWitness, documentMatchesHistoryCheckpoint, useEditorStore, type DocumentCommitWitness, type EditorState } from '@/state/editorStore';
 
 type DocumentEditPredecessor = Pick<EditorState, 'document' | 'history' | 'documentReplacementEpoch'>;
 
 export const DOCUMENT_EDIT_UNDO_LABEL = 'Undo';
 
-/** One press undoes `command` only while it is still the newest step of that exact document and epoch;
- * a pending stroke or slider draft refuses the press, so it never saves and undoes a later edit instead. */
+/** One press undoes `command` only while it is still the newest step of that document and epoch (showing, hiding or
+ * folding a layer since is no step, and stays); a pending stroke or slider draft refuses the press, so it never saves and undoes a later edit instead. */
 export function undoNotificationAction(document: Document, epoch: number, command: Command, label = DOCUMENT_EDIT_UNDO_LABEL): NotificationAction {
   return {
     label,
     run: () => {
       const live = useEditorStore.getState();
-      if (live.document === document && live.documentReplacementEpoch === epoch && !live.hubOpen
+      if (documentMatchesHistoryCheckpoint(live.document, document) && live.documentReplacementEpoch === epoch && !live.hubOpen
         && live.history.undoStack.at(-1) === command
         && !live.automationDocumentIsolationActive && !live.automationIsolationQuarantine
-        && !live.studioPublicationTransitionQuarantine) live.undoExpectedCommand(command, { refusePendingEdits: true });
+        && !live.studioPublicationTransitionQuarantine && !openTextEditRefusesUndo()) live.undoExpectedCommand(command, { refusePendingEdits: true });
     },
   };
 }

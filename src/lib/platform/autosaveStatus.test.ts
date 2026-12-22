@@ -3,8 +3,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
   autosaveDocumentProtectionMessage,
-  autosaveProtectionMeta,
-  autosaveProtectionSnapshot,
   autosaveUnprotectedTabsSnapshot,
   autosaveProtectionForTab,
   forgetAutosaveTab,
@@ -13,6 +11,7 @@ import {
   resetAutosaveProtection,
   subscribeAutosaveProtection,
 } from '@/lib/platform/autosaveStatus';
+import { autosaveProtectionSnapshot, autosaveProtectionMeta } from './autosaveProtection';
 import { clearDiagnostics, getDiagnostics } from '@/lib/platform/errorLog';
 
 beforeEach(() => {

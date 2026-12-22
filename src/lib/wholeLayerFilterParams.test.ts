@@ -18,7 +18,7 @@ import type { CarveImage } from '@/lib/seamCarving';
 import { WHOLE_LAYER_FILTERS } from '@/ui/canvas/pixelOps/wholeLayerFilterRegistry';
 import { WHOLE_LAYER_FILTER_CATALOG } from '@/ui/canvas/pixelOps/wholeLayerFilterCatalog';
 import { resolveWholeLayerFilterParams } from '@/ui/canvas/pixelOps/wholeLayerFilterResolvedParams';
-import { EDITOR_COMMAND_PARAMETERS_V1 } from '@/lib/automation/recipe/editorCommands';
+import { EDITOR_COMMAND_PARAMETERS_V1 } from './automation/recipe/editorCommandExecution';
 import { PINNED_EDITOR_COMMANDS } from '@/lib/automation/recipe/editorCommandCatalogPin';
 import { DENOISE_PHOTO_ACTION_COPY, photoActionOptionLabel, photoActionParamLabel, photoActionParamUnit } from './wholeLayerFilterCopy';
 

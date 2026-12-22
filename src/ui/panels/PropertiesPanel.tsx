@@ -53,12 +53,7 @@ import {
 } from 'lucide-react';
 import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
 
-import {
-  getOpDefinition,
-  hasOp,
-  opDefinitionsByCategory,
-  type OpDefinition,
-} from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, opDefinitionsByCategory, type OpDefinition, opDisplayLabel } from '@/engine/ops/registry';
 import type {
   AdjustmentNode,
   AdjustmentOpType,
@@ -84,13 +79,13 @@ import {
 import { blendIfSummary } from '@/lib/shell/blendIfMeta';
 import { HISTOGRAM_COPY, histogramUnavailableCopy } from '@/lib/shell/autoEnhanceCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
-import { effectSoloControlMeta } from '@/lib/effect/effectSoloPreview';
+import { effectSoloControlMeta } from '@/lib/effect/effectSoloControlMeta';
+import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import {
-  LAYER_STYLE_LABELS,
   adjacentLayerStyleOption,
   emptyLayerStyleQuickStartOptions,
-  filterLayerStylePresets,
   filterLayerStyleOptions,
+  filterLayerStylePresets,
   firstLayerStyleOption,
   layerStyleAddOptions,
   layerStyleMetaText,
@@ -99,38 +94,31 @@ import {
   layerStylePresetSearchEmptyState,
   layerStyleSearchEmptyState,
   layerStyleStackToggleMeta,
-} from '@/lib/layer/layerStyleMeta';
+} from '@/lib/layer/layerStylePicker';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clampFinite } from '@/lib/mathUtils';
 import { adjacentOp, countOps, filterOpCategories, firstOp, flattenOps, opDescription, opSearchEmptyState } from '@/lib/shell/opSearch';
 import { sourceByteSizeLabel, sourceFingerprintLabel } from '@/lib/image/sourceProvenance';
+import { type InspectorDisclosureId, type InspectorDisclosurePrefs, PANEL_DOCK_AUXILIARY_RESET_EVENT } from '@/lib/shell/panelDock';
 import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
-  PANEL_DOCK_AUXILIARY_RESET_EVENT,
   inspectorDisclosurePrefsWith,
   loadInspectorDisclosurePrefs,
   persistInspectorDisclosurePrefs,
-  type InspectorDisclosureId,
-  type InspectorDisclosurePrefs,
-} from '@/lib/shell/panelDock';
+} from '@/lib/shell/panelDockView';
+import type { PropertiesPanelEmptyAction } from '@/lib/shell/propertiesPanelState';
 import {
-  layerPositionDisabledReason,
-  pixelLayerFitDisabledReason,
   inspectorLayerNote,
   inspectorSelectionNote,
+  layerPositionDisabledReason,
+  pixelLayerFitDisabledReason,
   propertiesPanelEmptyState,
-  type PropertiesPanelEmptyAction,
-} from '@/lib/shell/propertiesPanelState';
+} from '@/lib/shell/propertiesPanelNotes';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/text/textCss';
-import {
-  TEXT_STYLE_PRESETS,
-  countTextStylePresets,
-  filterTextStylePresets,
-  textStylePresetButtonMeta,
-  textStylePresetSearchEmptyState,
-} from '@/lib/text/textStylePresets';
+import { TEXT_STYLE_PRESETS, textStylePresetButtonMeta } from '@/lib/text/textStylePresets';
+import { countTextStylePresets, filterTextStylePresets, textStylePresetSearchEmptyState } from '@/lib/text/textStylePicker';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
@@ -966,7 +954,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       if (asAdjustmentLayer || !canAddToLayer) {
         addAdjustmentLayer(op.type);
       } else {
-        effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(op.type), op.label);
+        effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(op.type), opDisplayLabel(op.type));
       }
     });
 
@@ -1421,8 +1409,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                           {category.ops.map((op) => {
                             const active = op.type === activeOpType;
                             const description = opDescription(op);
-                            const primaryLabel = adjustmentPickerPrimaryActionLabel(op.label, activeLayer.name, description, canAddToLayer);
-                            const addAdjustmentLayerLabel = adjustmentPickerNewLayerActionLabel(op.label);
+                            const primaryLabel = adjustmentPickerPrimaryActionLabel(opDisplayLabel(op.type), activeLayer.name, description, canAddToLayer);
+                            const addAdjustmentLayerLabel = adjustmentPickerNewLayerActionLabel(opDisplayLabel(op.type));
 
                             return (
                               <div
@@ -1443,7 +1431,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                                     ref={active ? activeOpButtonRef : undefined}
                                     type="button"
                                   >
-                                    <span className="block truncate text-[12px] font-medium">{op.label}</span>
+                                    <span className="block truncate text-[12px] font-medium">{opDisplayLabel(op.type)}</span>
                                     <span className="block truncate text-[11px] leading-4 text-secondary">{description}</span>
                                     {!canAddToLayer ? <span className="mt-1 block text-[11px] text-secondary">{ADJUSTMENT_PICKER_ROUTE_LABEL}</span> : null}
                                   </button>
@@ -1486,7 +1474,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           stateToggle={selectedNode ? <SelectedEffectStateControls
             eligible={selectedEffectId === selectedNode.id && activeLayer.effects.filter((node) => node.id === selectedNode.id).length === 1}
             known={hasOp(selectedNode.type)}
-            label={hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type}
+            label={hasOp(selectedNode.type) ? opDisplayLabel(selectedNode.type) : selectedNode.type}
             node={selectedNode}
             onToggle={() => effectBrowser.mutate(selectedNode.id, 'selected-toggle')}
           /> : null}
@@ -1538,7 +1526,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <>
             {/* A duplicated layer retains effect IDs; the key keeps numeric drafts with their exact owner. */}
             <div
-              aria-label={effectWorkspaceEditorLabel(hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type)}
+              aria-label={effectWorkspaceEditorLabel(hasOp(selectedNode.type) ? opDisplayLabel(selectedNode.type) : selectedNode.type)}
               className="focus-ring border-b border-border px-3 py-2"
               data-effect-editor={selectedNode.id}
               onKeyDown={(event) => {
@@ -1757,7 +1745,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         id="position"
         onOpenChange={(open) => setInspectorDisclosureOpen('position', open)}
         open={inspectorDisclosures.position}
-        summary={activeLayer.type !== 'raster' ? '' :
+        summary={selectedLayerCount > 1 ? countNoun(selectedLayerCount, 'layer') : activeLayer.type !== 'raster' ? '' :
           Math.round(position.x).toString()
           + ', '
           + Math.round(position.y).toString()
@@ -1950,7 +1938,8 @@ function LayerPositionSection({
   const setLayerPosition = useEditorStore((state) => state.setLayerPosition);
   const [handoffFormat, setHandoffFormat] = useState<LayerClipboardFormat>('css');
   const [nudgeStep, setNudgeStep] = useState<1 | 10>(1);
-  const ownDocument = useEditorStore((state) => layer.type === 'group' ? state.document : null);
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
+  const setDocument = useEditorStore((state) => layer.type === 'group' || state.selectedLayerIds.length > 1 ? state.document : null);
   // The store refuses these for a layer inside a locked group, so the buttons say so instead of doing nothing.
   const groupLocked = useEditorStore((state) => !layer.locked && state.document !== null && layerHasLockedAncestry(state.document, layer));
   const groupReason = groupLocked ? transformGeometryCopy.groupLockedReason : null;
@@ -2015,10 +2004,9 @@ function LayerPositionSection({
     />
   );
 
-  if (layer.type === 'group') {
-    const target = layerSetTarget(ownDocument, layer.id);
-    return target ? <div className="p-3"><LayerSetTransformFields key={layer.id} target={target} /></div> : null;
-  }
+  // A group, or several selected layers, move, size, turn and flip as one, as they do on the canvas.
+  const set = layerSetTarget(setDocument, layer.id, selectedLayerIds);
+  if (set) return <div className="p-3"><LayerSetTransformFields key={layer.id} target={set} /></div>;
 
   if (layer.type !== 'raster') {
     return <p className="px-3 pb-3 pt-1 text-[11px] leading-4 text-secondary">{transformGeometryCopy.noTransform}</p>;

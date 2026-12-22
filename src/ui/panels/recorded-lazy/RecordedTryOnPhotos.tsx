@@ -11,7 +11,7 @@ import {
 } from '@/lib/automation/recorded/useRecordedReplayDraft';
 
 import { useRecordedReplayDraft } from './useRecordedReplayDraftState';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 
 const SPIN_WORKING = energyView('working');

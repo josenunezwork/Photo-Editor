@@ -1,3 +1,4 @@
+import { renderGeneralImageAreaPreviewPatch } from './generalImageLivePreview';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import * as areaEditModule from '@/lib/automation/generalImage/areaEdit';
 import {
@@ -10,7 +11,7 @@ import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automa
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, type Layer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
-import { createGeneralImageCanvasPort, renderGeneralImageAreaPreviewPatch } from './generalImageCanvasHost';
+import { createGeneralImageCanvasPort, } from './generalImageCanvasHost';
 
 function createStatefulRasterTestHost(width: number, height: number, basePixels: Uint8Array) {
   const layerBuffers = new Map<string, { width: number; height: number; data: Uint8Array }>();

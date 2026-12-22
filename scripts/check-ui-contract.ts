@@ -479,7 +479,7 @@ export const BARE_PLURAL_PATTERN = new RegExp(
  *   spelling (` x `) so typed words match; its output feeds matching, nothing renders it.
  * - `projectMethodSynthesis.ts` — the `W x H:digest` text a role raster digest is
  *   hashed from. The digest binds approved evidence, so its bytes are a contract.
- * - `Document.ts`, `layerStyleMeta.ts` — search-alias term lists. They push BOTH
+ * - `layerSearch.ts`, `layerStylePicker.ts` — search-alias term lists. They push BOTH
  *   `N effect` and `N effects` on purpose, so either query finds the layer, and
  *   nothing renders them. `countNoun` would collapse them to one and break
  *   search for the other.
@@ -502,8 +502,8 @@ export const DIMENSION_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
 };
 
 export const PLURAL_SPLIT_BACKLOG: Readonly<Record<string, number>> = {
-  'src/lib/layer/layerStyleMeta.ts': 1,
-  'src/model/Document.ts': 2,
+  'src/lib/layer/layerStylePicker.ts': 1,
+  'src/lib/layer/layerSearch.ts': 2,
   // Mean and median turns are decimal measures (`2.4 turns`), like stops: a
   // count helper that floors would render them wrong.
 };
@@ -1629,7 +1629,7 @@ export const BARE_PLURAL_AST_BACKLOG: Readonly<Record<string, number>> = {
   // A search-alias list, exactly as `PLURAL_SPLIT_BACKLOG` records for the line
   // arm: it pushes `N style` AND `N layer styles` on purpose so either query
   // finds the layer, and nothing renders them.
-  'src/model/Document.ts': 1,
+  'src/lib/layer/layerSearch.ts': 1,
   // `mean 2.4 proven edits` is a decimal measure, like the mean turns the line
   // arm's backlog already records here. `countNoun` floors, so it would print
   // the wrong number.

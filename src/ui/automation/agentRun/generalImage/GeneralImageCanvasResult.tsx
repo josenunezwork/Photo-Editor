@@ -21,7 +21,7 @@ import { AskKeptPill } from '@/ui/automation/agentRun/creative/partner/AskKeptPi
 import { splitCompareKeyFraction } from '@/ui/canvas/overlay/resultSplitGeometry';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { BeforePill } from '@/ui/primitives/beforeCompare';
-import { CompareGrip, ComparePills } from '@/ui/primitives/compareSplit';
+import { CompareGrip, ComparePills } from '@/ui/primitives/compareSplitControls';
 import {
   generalImageAreaClipPath,
   generalImageAreaCropFrame,
@@ -39,7 +39,9 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as COPY, type GeneralImagePhotoWorkSte
 import { askEnergyBehindDraft, askEnergyForKeep, askEnergyForPhotoStep, askEnergyMaskBounds, askEnergyOutlineUrl, askEnergyPillPlace, askEnergyReveal, askEnergyTints } from '@/ui/automation/agentRun/creative/partner/askEnergy';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ENERGY_REST } from '@/ui/primitives/energy';
-import { EnergyEdge, EnergyMark, publishEnergyPhotoTone } from '@/ui/primitives/energyEdge';
+import { publishEnergyPhotoTone } from '@/ui/automation/agentRun/creative/partner/askEnergyEffects';
+import { EnergyEdge } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askSpark';
 import { BUTTON_ICON_MINI, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
 import { MOTION_EASE, MOTION_MS, playLoop, usePresence } from '@/ui/primitives/motion';

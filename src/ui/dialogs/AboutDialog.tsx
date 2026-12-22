@@ -122,6 +122,7 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
             <span>{COPY_BUTTON_TEXT[copyState]}</span>
           </button>
         </div>
+        <p className="text-[12px] leading-4 text-secondary">Open source under the MIT License.</p>
         <p className="text-[12px] leading-4 text-secondary" data-about-raw-notice="true">
           Camera RAW photos are read with{' '}
           <a className={NOTICE_LINK_CLASS} href="https://github.com/pedrocr/rawloader" rel="noreferrer" target="_blank">rawloader</a>
