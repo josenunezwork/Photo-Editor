@@ -353,12 +353,14 @@ export function automationJobBatchProgressLabel(
 /**
  * This deliberately uses only durable wall-clock boundaries. It describes
  * observed serial browser throughput, never a provider or parallelism claim.
+ * Only a running job has a time left: a paused or stopped one is not getting any closer.
  */
 export function automationJobThroughput(
-  job: Pick<AutomationJobRecord, 'attempts'>,
+  job: Pick<AutomationJobRecord, 'attempts' | 'status'>,
   progress: Pick<AutomationJobBatchProgress, 'completed' | 'total'>,
   now = Date.now(),
 ): AutomationJobThroughput | null {
+  if (job.status !== 'running') return null;
   if (progress.completed < 1 || progress.total <= progress.completed)
     return null;
   const elapsedMs = automationJobActiveElapsedMs(job, now);
