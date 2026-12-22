@@ -426,7 +426,7 @@ The rule in short:
   stops looking pressable instead of fading. A control refused with `aria-disabled` looks the same and keeps focus.
 - **Busy** (`aria-busy="true"`): the button keeps its fill and label, shows `BusyMark` or `EnergyMark` in the icon
   seat, takes `cursor: progress`, and ignores presses. When the words change ("Save" to "Saving…"), wrap them in
-  `btn-steady` with the other words in `data-steady`: the button is as wide as the longer of the two from the start.
+  `RESERVE_LABEL` with the other words in `data-reserve`: the button is as wide as the longer of the two from the start.
 - **Solid actions** (primary, Ask, destructive) are lit from above: a 1 px inner highlight and a 1–2 px drop shadow,
   dropped while the focus ring shows and when disabled. In dark, a quiet fill has a faint lit top edge
   (`--button-lit-edge`).

@@ -1300,9 +1300,50 @@
   filter: brightness(0.94);
 }
 
+/*
+ * A translucent fill barely moves under that filter, so quiet and ghost buttons take one more fill step instead: rest,
+ * hover, pressed. A button that is on, and red words on their red wash, keep their own fill and use the filter.
+ */
+:root .btn.btn:is(.btn-quiet, .btn-ghost):not(.btn-danger-ghost, .btn-segment, [aria-pressed='true']):active:not(:disabled, [aria-disabled='true']) {
+  background-color: var(--button-fill-pressed);
+  filter: none;
+}
+
 /* The one solid action is lit from above; the keyboard ring owns the box shadow while it shows. */
 :root .btn.btn-solid:not(:focus-visible) {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px var(--shadow-raised);
+}
+
+/* Pressed in, it no longer casts a shadow. */
+:root .btn.btn-solid:active:not(:focus-visible, :disabled, [aria-disabled='true']) {
+  box-shadow: none;
+}
+
+/* The quiet fill catches the same light, faintly, in dark only: its 1 px top border is lit, so nothing moves. */
+:root .btn.btn-quiet:not([class*='border-ask'], [class*='border-accent']) {
+  border-top-color: var(--button-lit-edge);
+}
+
+/* 20 px to look at, 24 px to press. */
+.btn-hit {
+  position: relative;
+}
+
+/* 24 px measured from the padding box, inside the 1 px border every recipe has. */
+.btn-hit::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+}
+
+/* The chosen segment is raised, and stays raised when it cannot be changed. */
+:root .btn.btn.btn.btn-segment:is([aria-pressed='true'], [aria-current]:not([aria-current='false']), [data-state='on']) {
+  background-color: var(--segment-thumb);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+}
+
+:root .btn.btn.btn.btn-segment:is([aria-pressed='true'], [aria-current]:not([aria-current='false']), [data-state='on']):not(:disabled, [aria-disabled='true']) {
+  color: var(--text-primary);
 }
 
 :root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
@@ -1327,6 +1368,11 @@
 }
 
 @media (forced-colors: active) {
+  :root .btn.btn.btn.btn-segment:is([aria-pressed='true'], [aria-current]:not([aria-current='false']), [data-state='on']) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
   :root .btn.btn:is(:disabled, [aria-disabled='true']) {
     color: GrayText;
   }

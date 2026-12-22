@@ -64,7 +64,7 @@ function resolveColor(key: string, value: Map<string, string>, seen = new Set<st
 
 const SURFACES = ['bg-app', 'bg-panel', 'bg-panel-raised', 'bg-input', 'bg-elevated'] as const;
 const DANGER_GHOST_SURFACES = ['bg-app', 'bg-panel', 'bg-panel-raised', 'bg-elevated', 'danger-surface'] as const;
-const recipes = Object.entries(styles).filter((entry): entry is [string, string] => typeof entry[1] === 'string');
+const recipes = Object.entries(styles).filter((entry): entry is [string, string] => typeof entry[1] === 'string' && entry[0].startsWith('BUTTON_'));
 
 describe('the button system', () => {
   it('gives every recipe the state class, a keyboard ring and the press dip, with no class twice', () => {
@@ -75,8 +75,9 @@ describe('the button system', () => {
       expect(classes, name).toContain('btn');
       expect(classes, name).toContain('mo-press');
       expect(classes.some(token => token === 'focus-ring' || token === 'focus-ring-danger'), name).toBe(true);
-      expect(classes, name).toContain('font-medium');
-      expect(classes, name).toContain('rounded');
+      // Segments are regular weight: four in a row must fit a panel, and the thumb, not the weight, marks the choice.
+      expect(classes.includes('font-medium'), name).toBe(name !== 'BUTTON_SEGMENT');
+      expect(classes.some(token => ['rounded', 'rounded-full', 'rounded-[6px]'].includes(token)), name).toBe(true);
     }
   });
 
@@ -85,6 +86,23 @@ describe('the button system', () => {
     expect(css).toContain(":root .btn.btn:active:not(:disabled, [aria-disabled='true']) {");
     expect(css).toContain(":root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {");
     expect(css).toContain(":root .btn.btn[aria-busy='true'] {");
+  });
+
+  it('answers a press in fill: one step past hover on quiet and ghost buttons, no shadow under a solid one', () => {
+    expect(css).toContain('background-color: var(--button-fill-pressed);');
+    expect(css).toContain(":root .btn.btn-solid:active:not(:focus-visible, :disabled, [aria-disabled='true']) {");
+  });
+
+  it('marks an on toggle with the strong wash and nothing else, so its width and weight hold still', () => {
+    for (const name of ['BUTTON_TOGGLE', 'BUTTON_ICON_TOGGLE', 'BUTTON_CHIP_TOGGLE'] as const) {
+      expect(styles[name].split(' ').filter(token => token.startsWith('aria-pressed:')), name).toEqual(['aria-pressed:bg-accent-surface-strong', 'aria-pressed:text-primary']);
+    }
+  });
+
+  it('draws the chosen segment from its attribute, on the thumb the primitive uses', () => {
+    expect(styles.BUTTON_SEGMENT).toContain('btn-segment');
+    expect(styles.BUTTON_SEGMENT).not.toContain('aria-pressed:');
+    expect(css).toMatch(/\.btn-segment:is\(\[aria-pressed='true'\][^{]*\{\s*background-color: var\(--segment-thumb\);/);
   });
 
   it('fixes two desktop heights', () => {
@@ -115,10 +133,13 @@ describe('the button system', () => {
         const host = hex(token(surface));
         const fill = over(token('button-fill'), host);
         const hover = over(token('button-fill-hover'), host);
+        const pressed = over(token('button-fill-pressed'), host);
         expect(contrast(fill, host), `${surface} fill`).toBeGreaterThanOrEqual(1.3);
         expect(contrast(hover, fill), `${surface} hover step`).toBeGreaterThan(1.1);
         expect(contrast(hex(token('text-primary')), fill), `${surface} label`).toBeGreaterThanOrEqual(4.5);
         expect(contrast(hex(token('text-primary')), hover), `${surface} hover label`).toBeGreaterThanOrEqual(4.5);
+        expect(contrast(pressed, hover), `${surface} pressed step`).toBeGreaterThan(1.08);
+        expect(contrast(hex(token('text-primary')), pressed), `${surface} pressed label`).toBeGreaterThanOrEqual(4.5);
         // A ghost's secondary label sits on the bare surface at rest and turns primary on the hover fill.
         expect(contrast(hex(token('text-secondary')), host), `${surface} ghost label`).toBeGreaterThanOrEqual(4.5);
       }
