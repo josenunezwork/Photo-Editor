@@ -234,6 +234,14 @@ function MuchSmallerResultNotice({ photos, size, onSelect }: {
   </div> : null;
 }
 
+/** A saved look's sample result, the same 48 px square in its row and at the top of Apply. */
+function SavedLookPreview({ src }: { readonly src: string | undefined }) {
+  return src && isBoundedLocalLibraryThumbnail(src)
+    ? <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded bg-input" data-project-method-saved-preview="true">
+      <img alt="" className="max-h-full max-w-full object-contain" src={src} /></span>
+    : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded bg-input" />;
+}
+
 /** One row of the Choose Samples notes list: a small dot, then the note. */
 function SampleNote({ children, warn = false }: { readonly children: ReactNode; readonly warn?: boolean }) {
   return <li className="flex min-w-0 items-center gap-2 text-[12px] text-secondary">
@@ -808,6 +816,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     }, () => undefined);
     return () => { active = false; };
   }, [project.id, runMethod, runTarget, view]);
+  const runSourceProject = runTarget?.sourceProjectName ?? runMethod?.sourceProjectName;
   const applyKeptToRedo = applyKept && applyKept.digest === runTarget?.version.contentDigest
     ? keptToRedoAmong(applyKept.keptWith, runIds, applyKept.digest, applyKept.sameButName) : 0;
   const [proofSheetMethod, setProofSheetMethod] = useState<SavedProjectMethod | null>(null);
@@ -1698,10 +1707,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             ].filter(Boolean).join(' · ');
             return <li className="group grid gap-2 rounded bg-panel-raised p-3" data-project-method-saved={method.methodId} key={method.methodId}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                {latest.samplePreviewDataUrl && isBoundedLocalLibraryThumbnail(latest.samplePreviewDataUrl)
-                  ? <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded bg-input" data-project-method-saved-preview="true">
-                    <img alt="" className="max-h-full max-w-full object-contain" src={latest.samplePreviewDataUrl} /></span>
-                  : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded bg-input" />}
+                <SavedLookPreview src={latest.samplePreviewDataUrl} />
                 <div className="min-w-[12rem] flex-1">
                   <p className="truncate text-[13px] font-medium text-primary" id={titleId}>{method.name}</p>
                   <p className="truncate text-[11px] tabular-nums text-secondary" data-project-method-saved-meta="true">
@@ -2082,8 +2088,17 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         <h3 className="focus-ring sr-only" data-project-method-step-heading id="project-methods-run" tabIndex={-1}>{COPY.runTitle}</h3>
         {!runTarget && !runProgress ? <p className="text-[12px] text-secondary" role="status">{COPY.loadingSavedLook}</p> : null}
         {runTarget ? <>
-          <p className="text-[12px] text-primary">{runTarget.version.definition.name} · {COPY.version(runTarget.version.version)} · {COPY.provenOn(runTarget.proof.trials.length)}</p>
-          {(runTarget.sourceProjectName ?? runMethod?.sourceProjectName) ? <p className="text-[11px] text-secondary">{COPY.fromProject((runTarget.sourceProjectName ?? runMethod?.sourceProjectName)!)}</p> : null}
+          {/* The look reads as its row in Saved Looks does, so it is plainly the one that was chosen there. */}
+          <div className="flex min-w-0 items-center gap-3" data-project-method-run-look="true">
+            <SavedLookPreview src={runEntry?.samplePreviewDataUrl} />
+            <div className="min-w-0">
+              <p className="truncate text-[13px] font-medium text-primary" title={runTarget.version.definition.name}>{runTarget.version.definition.name}</p>
+              <p className="truncate text-[11px] tabular-nums text-secondary">{[
+                COPY.version(runTarget.version.version), COPY.provenOn(runTarget.proof.trials.length),
+                runSourceProject ? COPY.fromProject(runSourceProject) : '',
+              ].filter(Boolean).join(' · ')}</p>
+            </div>
+          </div>
           {runTarget.version.definition.schema === 'general-image-method-v6' ? (
             <ProjectMethodCapabilitySteps
               approvedMarginMarks={

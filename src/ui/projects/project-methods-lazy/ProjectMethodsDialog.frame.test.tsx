@@ -100,6 +100,10 @@ it('opens Apply from Saved Looks in the compact list frame with Back and the tit
   const compact = dialog.className;
   await user.click(screen.getByRole('button', { name: COPY.apply }));
   await screen.findByRole('heading', { name: COPY.runTitle });
+  // The chosen look leads the step as its row did: the name on its own line, then its version and samples.
+  const look = document.querySelector<HTMLElement>('[data-project-method-run-look]')!;
+  expect(within(look).getByText('White look').className).toContain('font-medium');
+  expect(within(look).getByText(`${COPY.version(1)} · ${COPY.provenOn(3)}`)).toBeTruthy();
   // The frame does not jump from the 720 px list to the full workspace sheet for a few lines.
   expect(dialog.className).toBe(compact);
   expect(dialog.className).not.toContain('w-[min(1120px,calc(100vw-32px))]');

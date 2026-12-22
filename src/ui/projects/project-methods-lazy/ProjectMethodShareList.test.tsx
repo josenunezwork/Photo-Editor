@@ -170,7 +170,7 @@ it('uses a saved look from another project through sample trials and records Fro
     fireEvent.click(saveButton);
 
     await screen.findByRole('heading', { name: COPY.runTitle });
-    expect(screen.getByText(COPY.fromProject('Mailboxes Catalogue'))).toBeTruthy();
+    expect(screen.getByText(COPY.fromProject('Mailboxes Catalogue'), { exact: false })).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: COPY.back }));
     await screen.findByRole('heading', { name: COPY.savedTitle });
