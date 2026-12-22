@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { constrainRotatedCrop, cropOutputRect, documentForCropRotation, horizonCorrection, moveConstrainedRotatedCrop } from './cropGeometry';
+import { constrainRotatedCrop, cropOutputRect, documentForCropRotation, drawnCropRect, horizonCorrection, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from './cropGeometry';
 import { rotatePointAround, layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
@@ -95,5 +95,55 @@ describe('nudging a straightened crop', () => {
       expect(source.x).toBeLessThanOrEqual(600 + 1e-8);
       expect(source.y).toBeLessThanOrEqual(400 + 1e-8);
     }
+  });
+});
+
+describe('dragging a crop', () => {
+  const size = { width: 600, height: 400 };
+  const free = { ratio: null, shiftKey: false, altKey: false, size, angle: 0 };
+  const angle = 0.2;
+  const base = { x: 250, y: 150, w: 100, h: 80 };
+  const fits = (rect: { x: number; y: number; w: number; h: number }) => {
+    const output = cropOutputRect(rect, size, angle);
+    return output.x === rect.x && output.y === rect.y && output.w === rect.w && output.h === rect.h;
+  };
+
+  it('moves a straightened crop along the edge of the photo without changing its size', () => {
+    const moved = slideRotatedCrop(base, 900, 40, size, angle);
+    expect([moved.w, moved.h]).toEqual([base.w, base.h]);
+    expect(moved.x).toBeGreaterThan(base.x + 50);
+    expect(fits(moved)).toBe(true);
+    expect(moveConstrainedRotatedCrop(moved, 1, 0, size, angle)).toEqual(moved);
+  });
+
+  it('keeps the far corner still when a handle of a straightened crop is dragged past the photo', () => {
+    for (const ratio of [null, 1.25]) {
+      const grown = resizedCropRect(base, 900, 700, 'se', { ...free, ratio, angle });
+      expect([grown.x, grown.y]).toEqual([base.x, base.y]);
+      expect(grown.w).toBeGreaterThan(base.w);
+      expect(fits(grown)).toBe(true);
+      if (ratio) expect(Math.abs(grown.w - grown.h * ratio)).toBeLessThan(2.5);
+    }
+    const west = resizedCropRect(base, -900, 0, 'w', { ...free, angle });
+    expect([west.x + west.w, west.y, west.h]).toEqual([base.x + base.w, base.y, base.h]);
+  });
+
+  it('keeps a locked ratio whole when a box is drawn past the edge of the photo', () => {
+    const square = drawnCropRect({ x: 500, y: 300 }, { x: 900, y: 390 }, { ...free, ratio: 1 });
+    expect(square).toEqual({ x: 500, y: 300, w: 100, h: 100 });
+    const centered = drawnCropRect({ x: 100, y: 200 }, { x: 400, y: 380 }, { ...free, ratio: 2, altKey: true });
+    expect(centered).toEqual({ x: 0, y: 150, w: 200, h: 100 });
+  });
+
+  it('never lets Shift break a locked ratio; in Free it draws a square and resizes in proportion', () => {
+    expect(drawnCropRect({ x: 0, y: 0 }, { x: 160, y: 10 }, { ...free, ratio: 16 / 9, shiftKey: true })).toMatchObject({ w: 160, h: 90 });
+    expect(drawnCropRect({ x: 0, y: 0 }, { x: 160, y: 10 }, { ...free, shiftKey: true })).toMatchObject({ w: 160, h: 160 });
+    expect(resizedCropRect(base, 100, 0, 'se', { ...free, shiftKey: true })).toEqual({ x: 250, y: 150, w: 200, h: 160 });
+    expect(resizedCropRect(base, 50, 0, 'se', { ...free, ratio: 1.25, shiftKey: true })).toEqual({ x: 250, y: 150, w: 150, h: 120 });
+  });
+
+  it('resizes from the center with Alt and stops both sides at the photo', () => {
+    expect(resizedCropRect(base, 20, 10, 'se', { ...free, altKey: true })).toEqual({ x: 230, y: 140, w: 140, h: 100 });
+    expect(resizedCropRect({ ...base, x: 20 }, 300, 0, 'e', { ...free, altKey: true })).toEqual({ x: 0, y: 150, w: 140, h: 80 });
   });
 });

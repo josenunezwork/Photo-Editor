@@ -452,10 +452,6 @@ export function hitCropTarget(rect: RectShape, point: LocalPoint, zoom: number):
   return null;
 }
 
-export function isCropResizeHandle(kind: RectDragKind): kind is RectResizeHandle {
-  return kind !== 'draw' && kind !== 'move';
-}
-
 export function cropCursorClass(target: RectDragKind | null): string | null {
   switch (target) {
     case 'move':

@@ -327,9 +327,9 @@ uses the exact canvas bounds instead of fitting them to the chosen ratio.
 
 **Modifiers and keys:**
 
-- **Shift** while drawing, or while dragging a handle, forces a square box — it overrides the aspect
-  preset for that gesture.
-- **Alt** while drawing draws from the centre outward.
+- With **Free**, **Shift** while drawing makes a square, and while dragging a handle keeps the box's
+  shape. A chosen ratio always holds: Shift does not break it.
+- **Alt** while drawing or dragging a handle works from the centre outward.
 - **Arrow keys** move the box by 1 px, **Shift+Arrow** by 10 px, clamped to the document.
 - **Enter** on the Canvas applies the crop. **Esc** cancels it. Enter on a focused button keeps that button's action, including document navigation and captured-color controls.
 

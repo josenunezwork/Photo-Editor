@@ -82,7 +82,7 @@ import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCo
 import { viewportForPinch } from '@/lib/shell/touchGesture';
 import { snapZoomStep } from '@/lib/shell/viewportZoom';
 import { fitToWindowViewport, hasMeasuredCanvas } from '@/state/slices/viewportSlice';
-import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
+import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { updateLayer, type Document as EditorDocument } from '@/model/Document';
@@ -180,7 +180,7 @@ import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransacti
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
 import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
-import { cropOutputRect, horizonCorrection, moveConstrainedRotatedCrop } from '@/tools/cropGeometry';
+import { cropOutputRect, drawnCropRect, horizonCorrection, moveConstrainedRotatedCrop, resizedCropRect, slideRotatedCrop } from '@/tools/cropGeometry';
 import type { CropPreviewCompletion } from '@/ui/canvas/overlay/CropActionStrip';
 import {
   clampRectToDocument,
@@ -192,7 +192,6 @@ import {
   cursorClassForTransformHandle,
   hitCropTarget,
   hitTransformHandle,
-  isCropResizeHandle,
   layerRect,
   normalizedRect,
   quadCentroid,
@@ -8057,25 +8056,20 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (interaction?.type === 'crop' && interaction.drag?.pointerId === event.pointerId) {
-      const aspectRatio = sessionCropRatio(toolOptions.cropAspectRatio, document);
-      const dx = docPoint.x - interaction.drag.start.x;
-      const dy = docPoint.y - interaction.drag.start.y;
-      const rect = interaction.drag.kind === 'draw'
-        ? normalizedRect(interaction.start, docPoint, event.shiftKey, event.altKey, aspectRatio)
-        : interaction.drag.kind === 'move' && document
-          ? moveRectWithinBounds(interaction.drag.baseRect, dx, dy, { width: document.width, height: document.height })
-          : document && isCropResizeHandle(interaction.drag.kind)
-            ? resizeRectFromHandle(
-                interaction.drag.baseRect,
-                dx,
-                dy,
-                interaction.drag.kind,
-                {
-                  aspectRatio: event.shiftKey ? 1 : aspectRatio,
-                  bounds: { width: document.width, height: document.height },
-                },
-              )
-            : interaction.rect;
+      const { baseRect, kind, start } = interaction.drag;
+      const dx = docPoint.x - start.x;
+      const dy = docPoint.y - start.y;
+      const angle = interaction.constrain === false ? 0 : interaction.angle ?? 0;
+      const dragOptions = document && {
+        ratio: sessionCropRatio(toolOptions.cropAspectRatio, document), shiftKey: event.shiftKey, altKey: event.altKey, size: document, angle,
+      };
+      const rect = !document || !dragOptions
+        ? interaction.rect
+        : kind === 'draw'
+          ? drawnCropRect(interaction.start, docPoint, dragOptions)
+          : kind === 'move'
+            ? angle ? slideRotatedCrop(baseRect, dx, dy, document, angle) : moveRectWithinBounds(baseRect, dx, dy, document)
+            : resizedCropRect(baseRect, dx, dy, kind, dragOptions);
       setInteraction({
         ...interaction,
         current: docPoint,
