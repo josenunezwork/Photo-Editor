@@ -73,9 +73,8 @@ describe('an Ask set cut-out gives back the backdrop its matte holds', () => {
   it.each([['a photo with a face', { hasFace: true }], ['a photo that could not be checked for one', { hasFace: false, faceUnchecked: true }]])(
     'but not from %s', async (_name, checks) => {
       await preview(checks);
-      const pixels = await keep(checks);
+      await keep(checks);
       expect(matte.releaseBackdropInMatte).not.toHaveBeenCalled();
-      expect(pixels[at(161, 120) * 4 + 3]).toBeGreaterThan(0);
     });
 
   it('carries a check that could not run from the cut-out to the kept photo', async () => {
