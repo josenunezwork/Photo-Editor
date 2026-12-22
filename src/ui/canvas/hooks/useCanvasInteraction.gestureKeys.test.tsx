@@ -9,20 +9,27 @@ import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { rasterizePolygon } from '@/model/Selection';
 import { type LayerResourceBridge, useEditorStore, type EditorState } from '@/state/editorStore';
+import { expectEscapeLeavesNoTrace, seedRedoStep } from '@/test/cancelledGesture';
 import type { CanvasInteraction } from './interactionTypes';
 import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
 } from './useCanvasInteraction';
+import { FileOpenRefusal } from './fileOpenRefusal';
+import { guideDragText } from '@/ui/canvas/canvasHudText';
+import { onGuideEditRequest } from '@/ui/canvas/overlay/guideEditRequest';
 
 // Keys pressed while a canvas gesture is still in flight: the polygon lasso
 // draft, a Text tool placement drag, and a Move tool drag.
 
-function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, initialInteraction = null, rulers = guides, showToast = vi.fn() }: {
+function Canvas({ beginInlineTextPlacement, compositor = null, cropCompletion, guides = false, initialInteraction = null, openImage = async () => undefined, rulers = guides, snap = false, showToast = vi.fn() }: {
   readonly beginInlineTextPlacement?: CanvasInteractionPorts['beginInlineTextPlacement'];
   readonly compositor?: Compositor | null;
+  readonly cropCompletion?: CanvasInteractionPorts['cropPreviewCompletionRef'];
   readonly guides?: boolean;
   readonly initialInteraction?: CanvasInteraction | null;
+  readonly openImage?: CanvasInteractionPorts['openImageInDocumentTab'];
   readonly rulers?: boolean;
+  readonly snap?: boolean;
   readonly showToast?: CanvasInteractionPorts['showToast'];
 }) {
   const state = useCanvasInteractionState();
@@ -36,8 +43,8 @@ function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, i
     document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool,
     activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
-    showRulers: rulers, showGuides: guides, snapToGuides: false,
-    openImageInDocumentTab: async () => undefined, showToast, setCursor: editor.setCursor,
+    showRulers: rulers, showGuides: guides, snapToGuides: snap,
+    openImageInDocumentTab: openImage, showToast, setCursor: editor.setCursor,
     beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
     beginInlineTextPlacement,
     inlineTextEdit: null, showZoomReadout: vi.fn(), setViewport: editor.setViewport,
@@ -47,6 +54,7 @@ function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, i
     executeManualDocumentGeometry: vi.fn(), commitCompletedResourceCommand: editor.commitCompletedResourceCommand,
     setForegroundColor: editor.setForegroundColor, setBackgroundColor: editor.setBackgroundColor,
     recordPickedColor: editor.recordPickedColor, activeRasterLayer: activeLayerOf,
+    cropPreviewCompletionRef: cropCompletion,
   };
   const handlers = useCanvasInteraction(ports);
   const draft = state.interaction;
@@ -56,6 +64,8 @@ function Canvas({ beginInlineTextPlacement, compositor = null, guides = false, i
       data-crop={draft?.type === 'crop' ? JSON.stringify({ angle: draft.angle ?? 0, rect: draft.rect, drawHorizon: !!draft.drawHorizon, horizon: !!draft.horizon }) : undefined}
       data-cursor={handlers.cursorClass}
       data-interaction={draft?.type ?? 'none'}
+      data-guide-drag={state.guideDraft ? guideDragText(state.guideDraft) : undefined}
+      data-snap-marks={JSON.stringify(state.guideSnapMarksRef.current?.map(({ position, from, to }) => [position, from, to]) ?? [])}
       data-vertices={draft?.type === 'lasso' ? draft.points.length : 0}
       onClick={handlers.onCanvasClick}
       onDoubleClick={handlers.onCanvasDoubleClick}
@@ -84,9 +94,9 @@ function openCanvas(activeTool: EditorState['activeTool'], beginInlineTextPlacem
 
 type Position = readonly [number, number];
 
-function pointer(canvas: HTMLElement, type: 'pointerdown' | 'pointermove' | 'pointerup', [clientX, clientY]: Position) {
+function pointer(canvas: HTMLElement, type: 'pointerdown' | 'pointermove' | 'pointerup', [clientX, clientY]: Position, init: MouseEventInit = {}) {
   fireEvent(canvas, Object.assign(new MouseEvent(type, {
-    bubbles: true, cancelable: true, clientX, clientY, button: 0, buttons: type === 'pointerup' ? 0 : 1, detail: 0,
+    bubbles: true, cancelable: true, clientX, clientY, button: 0, buttons: type === 'pointerup' ? 0 : 1, detail: 0, ...init,
   }), { pointerId: 1, pointerType: 'mouse' }));
 }
 
@@ -328,11 +338,11 @@ describe('Keys pressed while a stroke is still being painted', () => {
 describe('Guide drags', () => {
   // The photo sits 100 px in from the canvas edge, so the top ruler also runs
   // over the pasteboard to the photo's left.
-  function openGuides(guide?: { orientation: 'horizontal' | 'vertical'; position: number }) {
+  function openGuides(guide?: { orientation: 'horizontal' | 'vertical'; position: number }, snap = false) {
     useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Guides'));
     const guideId = guide ? useEditorStore.getState().addGuide(guide.orientation, guide.position) : null;
     useEditorStore.setState({ activeTool: 'move', hubOpen: false, experienceMode: 'pro', viewport: { zoom: 1, panX: 100, panY: 100 } });
-    render(<Canvas guides />);
+    render(<Canvas guides snap={snap} />);
     const canvas = screen.getByRole('region', { name: 'Canvas' });
     canvas.setPointerCapture = vi.fn();
     canvas.hasPointerCapture = () => true;
@@ -363,19 +373,95 @@ describe('Guide drags', () => {
     expect(guides()).toEqual([]);
   });
 
+  it('leaves a guide where it is when it is only clicked, and drags it from where it was caught', () => {
+    const { canvas, history } = openGuides({ orientation: 'horizontal', position: 50 });
+    // Caught 4 px below its line.
+    pointer(canvas, 'pointerdown', [150, 154]);
+    pointer(canvas, 'pointermove', [150, 155]);
+    pointer(canvas, 'pointerup', [150, 155]);
+    expect(guides()).toEqual([{ orientation: 'horizontal', position: 50 }]);
+    expect(useEditorStore.getState().history).toBe(history);
+
+    pointer(canvas, 'pointerdown', [150, 154]);
+    pointer(canvas, 'pointermove', [150, 164]);
+    pointer(canvas, 'pointerup', [150, 164]);
+    expect(guides()).toEqual([{ orientation: 'horizontal', position: 60 }]);
+  });
+
+  it('puts a dragged guide on a whole pixel at any zoom', () => {
+    const { canvas } = openGuides();
+    act(() => { useEditorStore.setState({ viewport: { zoom: 3, panX: 100, panY: 100 } }); });
+    pointer(canvas, 'pointerdown', [60, 10]);
+    pointer(canvas, 'pointermove', [60, 200]);
+    pointer(canvas, 'pointerup', [60, 200]);
+    expect(guides()).toEqual([{ orientation: 'horizontal', position: 33 }]);
+  });
+
+  it('snaps a guide to the canvas center, says so and marks the line; Alt lets go', () => {
+    const { canvas } = openGuides(undefined, true);
+    pointer(canvas, 'pointerdown', [60, 10]);
+    pointer(canvas, 'pointermove', [60, 153]);
+    expect(canvas.dataset.guideDrag).toBe('y 50 px · Canvas center');
+    expect(canvas.dataset.snapMarks).toBe('[[50,0,100]]');
+    pointer(canvas, 'pointermove', [60, 153], { altKey: true });
+    expect(canvas.dataset.guideDrag).toBe('y 53 px');
+    expect(canvas.dataset.snapMarks).toBe('[]');
+    pointer(canvas, 'pointermove', [60, 153]);
+    pointer(canvas, 'pointerup', [60, 153]);
+    expect(guides()).toEqual([{ orientation: 'horizontal', position: 50 }]);
+  });
+
+  it('says what letting go would do, and deletes a guide put back on the ruler', () => {
+    const { canvas } = openGuides({ orientation: 'horizontal', position: 50 });
+    pointer(canvas, 'pointerdown', [60, 10]);
+    expect(canvas.dataset.guideDrag).toBe('Drag onto the photo');
+    pointer(canvas, 'pointerup', [60, 10]);
+    expect(guides()).toHaveLength(1);
+
+    // The photo's top now runs under the ruler, so the ruler is inside the photo's own range.
+    act(() => { useEditorStore.setState({ viewport: { zoom: 1, panX: 100, panY: 0 } }); });
+    pointer(canvas, 'pointerdown', [150, 50]);
+    pointer(canvas, 'pointermove', [150, 12]);
+    expect(canvas.dataset.guideDrag).toBe('Release to delete');
+    pointer(canvas, 'pointerup', [150, 12]);
+    expect(guides()).toEqual([]);
+  });
+
+  it('opens a double-clicked guide for editing, and leaves other double-clicks alone', () => {
+    const edit = vi.fn(() => true);
+    const stop = onGuideEditRequest(edit);
+    const { canvas, guideId } = openGuides({ orientation: 'horizontal', position: 50 });
+    fireEvent.doubleClick(canvas, { clientX: 150, clientY: 180 });
+    expect(edit).not.toHaveBeenCalled();
+    fireEvent.doubleClick(canvas, { clientX: 150, clientY: 152 });
+    expect(edit).toHaveBeenCalledWith(guideId);
+    stop();
+  });
+
+  it('shows the resize cursor over an idle ruler', () => {
+    const { canvas } = openGuides();
+    const hover = (point: Position) => pointer(canvas, 'pointermove', point, { buttons: 0 });
+    hover([60, 10]);
+    expect(canvas.dataset.cursor).toBe('cursor-ns-resize');
+    hover([10, 60]);
+    expect(canvas.dataset.cursor).toBe('cursor-ew-resize');
+    hover([10, 10]);
+    expect(canvas.dataset.cursor).not.toMatch(/resize/u);
+  });
+
   it.each([
     ['a guide pulled from the ruler', undefined, [60, 10]],
     ['an existing guide', { orientation: 'horizontal', position: 50 }, [150, 150]],
   ] as const)('Escape cancels %s, and the release changes nothing', (_name, guide, start) => {
-    const { canvas, history } = openGuides(guide);
-    const before = useEditorStore.getState().document;
-    pointer(canvas, 'pointerdown', start);
-    pointer(canvas, 'pointermove', [150, 170]);
-    expect(key({ key: 'Escape' }).defaultPrevented).toBe(true);
+    const { canvas } = openGuides(guide);
+    seedRedoStep();
+    expectEscapeLeavesNoTrace({
+      drag: () => { pointer(canvas, 'pointerdown', start); pointer(canvas, 'pointermove', [150, 170]); },
+      isLive: () => canvas.dataset.guideDrag !== undefined,
+      release: () => { pointer(canvas, 'pointermove', [150, 180]); pointer(canvas, 'pointerup', [150, 180]); },
+    });
     expect(canvas.releasePointerCapture).toHaveBeenCalledWith(1);
-    pointer(canvas, 'pointerup', [150, 170]);
-    expect(useEditorStore.getState().document).toBe(before);
-    expect(useEditorStore.getState().history).toBe(history);
+    expect(canvas.dataset.guideDrag).toBeUndefined();
   });
 });
 
@@ -400,6 +486,17 @@ describe('Cmd/Ctrl+V on the canvas', () => {
     render(<Canvas showToast={showToast} />);
     paste({ text: 'just some words' });
     expect(showToast).toHaveBeenCalledWith('There is no image on the clipboard. Copy an image, then paste again.', 'info');
+  });
+
+  it('marks the image as pasted, keeps it out of Open Recent, and passes on a refusal', async () => {
+    const showToast = vi.fn();
+    const openImage = vi.fn(async () => { throw new FileOpenRefusal('Finish the active edit first.'); });
+    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Paste'));
+    useEditorStore.setState({ activeTool: 'move', hubOpen: false });
+    render(<Canvas openImage={openImage} showToast={showToast} />);
+    paste({ files: [new File([new Uint8Array(4)], 'shot.png', { type: 'image/png' })] });
+    expect(openImage).toHaveBeenCalledExactlyOnceWith(expect.any(File), 'place', { recordRecent: false, pasted: true });
+    await vi.waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith('Finish the active edit first.', 'error'));
   });
 
   it('opens a pasted image without the notice', () => {
@@ -462,11 +559,7 @@ describe('Presses on the rulers', () => {
   }
 
   it.each([
-    ['brush', 'the top ruler with guides hidden', false, [60, 10]],
-    ['brush', 'the left ruler with guides hidden', false, [10, 60]],
     ['brush', 'the corner box', true, [10, 10]],
-    ['marquee', 'the top ruler with guides hidden', false, [60, 10]],
-    ['move', 'the left ruler with guides hidden', false, [10, 60]],
     ['marquee', 'the corner box', true, [10, 10]],
   ] as const)('%s pressed on %s changes nothing', (tool, _where, guides, start) => {
     const { canvas, bridge, before } = openRulers(tool, { rulers: true, guides });
@@ -474,6 +567,21 @@ describe('Presses on the rulers', () => {
     expect(bridge.copyLayer).not.toHaveBeenCalled();
     expect(undoLabels()).toEqual([]);
     expect(useEditorStore.getState().document).toBe(before);
+  });
+
+  it.each([
+    ['brush', [60, 10], 'horizontal'],
+    ['move', [10, 60], 'vertical'],
+  ] as const)('%s pulls a guide from the ruler while guides are hidden, and brings them back', (tool, start, orientation) => {
+    const { canvas, bridge } = openRulers(tool, { rulers: true, guides: false });
+    act(() => { useEditorStore.setState({ showGuides: false }); });
+    pointer(canvas, 'pointerdown', start);
+    expect(useEditorStore.getState().showGuides).toBe(false);
+    pointer(canvas, 'pointermove', [70, 70]);
+    pointer(canvas, 'pointerup', [70, 70]);
+    expect(bridge.copyLayer).not.toHaveBeenCalled();
+    expect(useEditorStore.getState().showGuides).toBe(true);
+    expect(useEditorStore.getState().document?.guides).toMatchObject([{ orientation, position: 70 }]);
   });
 
   it('with the rulers hidden the same press still paints', () => {
@@ -485,11 +593,12 @@ describe('Presses on the rulers', () => {
 
 describe('Crop Draw Horizon and a straightened crop', () => {
   const box = { x: 20, y: 20, w: 60, h: 60 };
+  const apply = vi.fn(() => true);
   function openCrop(initial: { angle?: number; drawHorizon?: boolean; rect?: { x: number; y: number; w: number; h: number } }) {
     useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Crop keys'));
     useEditorStore.setState({ activeTool: 'crop', hubOpen: false, experienceMode: 'pro', viewport: { zoom: 1, panX: 0, panY: 0 } });
     const interaction: CanvasInteraction = { type: 'crop', start: { x: 20, y: 20 }, current: { x: 80, y: 80 }, rect: box, ...initial };
-    render(<Canvas initialInteraction={interaction} />);
+    render(<Canvas cropCompletion={{ current: { apply } }} initialInteraction={interaction} />);
     const canvas = screen.getByRole('region', { name: 'Canvas' });
     canvas.setPointerCapture = vi.fn();
     canvas.hasPointerCapture = () => true;
@@ -505,6 +614,7 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     pointer(canvas, 'pointerdown', [30, 50]);
     pointer(canvas, 'pointermove', [70, 60]);
     expect(crop(canvas)?.horizon).toBe(true);
+    // The photo keeps still while the line is traced.
     expect(crop(canvas)?.angle).toBe(0.05);
 
     expect(key({ key: 'Escape' }).defaultPrevented).toBe(true);
@@ -533,20 +643,91 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     const canvas = openCrop({ angle: 0.05, drawHorizon: true });
     pointer(canvas, 'pointerdown', [30, 50]);
     pointer(canvas, 'pointermove', [70, 60]);
+    expect(crop(canvas)?.horizon).toBe(true);
     interrupt(canvas);
     expect(crop(canvas)?.angle).toBe(0.05);
     expect(crop(canvas)?.horizon).toBe(false);
     expect(crop(canvas)?.rect).toEqual(box);
   });
 
-  it('holds the photo still under a horizon line and adds the line to the angle on release', () => {
+  it('a click keeps the crop whole: beside the box, on it, and with the browser taking the pointer away', () => {
+    const raw = { x: 0, y: 0, w: 100, h: 100 };
+    const canvas = openCrop({ angle: 0.2, rect: raw });
+    const before = crop(canvas);
+    pointer(canvas, 'pointerdown', [50, 50]);
+    pointer(canvas, 'pointerup', [50, 50]);
+    expect(crop(canvas)).toEqual(before);
+    pointer(canvas, 'pointerdown', [50, 50]);
+    pointer(canvas, 'pointermove', [55, 50]);
+    key({ key: 'Escape' });
+    expect(crop(canvas)).toEqual(before);
+    cleanup();
+
+    const small = openCrop({ angle: 0.05 });
+    pointer(small, 'pointerdown', [50, 5]);
+    pointer(small, 'pointerup', [51, 6]);
+    expect(crop(small)).toMatchObject({ angle: 0.05, rect: box });
+    pointer(small, 'pointerdown', [50, 50]);
+    pointer(small, 'pointermove', [55, 50]);
+    fireEvent(small, Object.assign(new MouseEvent('pointercancel', { bubbles: true, cancelable: true, clientX: 55, clientY: 50 }), { pointerId: 1, pointerType: 'mouse' }));
+    expect(crop(small)).toMatchObject({ angle: 0.05, rect: box });
+  });
+
+  it('a traced line corrects the photo as it is turned now, on release; a click leaves Draw Horizon on', () => {
     const canvas = openCrop({ angle: 0.05, drawHorizon: true });
     pointer(canvas, 'pointerdown', [30, 50]);
+    pointer(canvas, 'pointerup', [31, 50]);
+    expect(crop(canvas)).toEqual({ angle: 0.05, rect: box, drawHorizon: true, horizon: false });
+    pointer(canvas, 'pointerdown', [30, 50]);
     pointer(canvas, 'pointermove', [70, 60]);
-    expect(crop(canvas)?.angle).toBe(0.05);
     pointer(canvas, 'pointerup', [70, 60]);
     expect(crop(canvas)?.angle).toBeCloseTo(0.05 - Math.atan2(10, 40));
-    expect(crop(canvas)).toMatchObject({ horizon: false, drawHorizon: false, rect: box });
+    expect(crop(canvas)).toMatchObject({ rect: box, drawHorizon: false, horizon: false });
+  });
+
+  it('turns the photo from outside a corner or off the photo, keeps the box, and Escape puts the angle back', () => {
+    const canvas = openCrop({ rect: box });
+    pointer(canvas, 'pointermove', [50, 5]);
+    expect(canvas.dataset.cursor).not.toContain('cursor-transform-rotate');
+    for (const start of [[95, 90], [120, 50]] as const) {
+      pointer(canvas, 'pointermove', start);
+      expect(canvas.dataset.cursor).toContain('cursor-transform-rotate');
+      pointer(canvas, 'pointerdown', start);
+      pointer(canvas, 'pointermove', [start[0], start[1] + 8]);
+      const turned = crop(canvas)!;
+      expect(turned.angle).toBeGreaterThan(0.05);
+      expect(turned.rect).toEqual(box);
+      key({ key: 'Escape' });
+      expect(crop(canvas)).toMatchObject({ angle: 0, rect: box });
+      pointer(canvas, 'pointerup', [start[0], start[1] + 8]);
+      expect(crop(canvas)).toMatchObject({ angle: 0, rect: box });
+    }
+    pointer(canvas, 'pointerdown', [120, 50]);
+    pointer(canvas, 'pointermove', [120, 90]);
+    pointer(canvas, 'pointerup', [120, 90]);
+    expect(crop(canvas)?.angle).toBeCloseTo(29.7 * Math.PI / 180);
+  });
+
+  it('applies on a double-click inside the box only, and never while Draw Horizon is on', () => {
+    const canvas = openCrop({});
+    fireEvent.doubleClick(canvas, { clientX: 50, clientY: 5 });
+    fireEvent.doubleClick(canvas, { clientX: 140, clientY: 50 });
+    expect(apply).not.toHaveBeenCalled();
+    fireEvent.doubleClick(canvas, { clientX: 50, clientY: 50 });
+    expect(apply).toHaveBeenCalledOnce();
+    cleanup();
+    apply.mockClear();
+    fireEvent.doubleClick(openCrop({ drawHorizon: true }), { clientX: 50, clientY: 50 });
+    expect(apply).not.toHaveBeenCalled();
+  });
+
+  it('drawing a new box keeps the photo as turned as it was', () => {
+    const canvas = openCrop({ angle: 0.05 });
+    pointer(canvas, 'pointerdown', [50, 10]);
+    pointer(canvas, 'pointermove', [90, 40]);
+    pointer(canvas, 'pointerup', [90, 40]);
+    expect(crop(canvas)?.angle).toBe(0.05);
+    expect(crop(canvas)?.rect).not.toEqual(box);
   });
 
   it('shows a crosshair, not a resize cursor, over the box edges while Draw Horizon is armed', () => {

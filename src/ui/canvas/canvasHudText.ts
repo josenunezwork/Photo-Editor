@@ -1,29 +1,10 @@
 /**
  * Pure text builders for the small readouts drawn on the canvas overlay:
- * the Eyedropper sample panel, the Transform rotate angle and the ruler guide
+ * the Transform rotate angle and the ruler guide
  * position. CanvasView measures and paints them; this file only decides words.
  */
-import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import type { GuideOrientation } from '@/model/Guide';
-
-export function pickedColorTargetText(target: PickedColorReadout['target']): string {
-  return target === 'foreground' ? 'Foreground' : 'Background';
-}
-
-export function pickedColorSourceText(source: PickedColorReadout['source']): string {
-  return source === 'merged' ? 'all layers' : 'this layer';
-}
-
-export function pickedColorSampleText(sampleSize: PickedColorReadout['sampleSize']): string {
-  return sampleSize === 1 ? '1 px' : sampleSize.toString() + '×' + sampleSize.toString() + ' px';
-}
-
-/** "Foreground · this layer · 1 px" */
-export function pickedColorDetailText(readout: Pick<PickedColorReadout, 'target' | 'source' | 'sampleSize'>): string {
-  return pickedColorTargetText(readout.target)
-    + ' · ' + pickedColorSourceText(readout.source)
-    + ' · ' + pickedColorSampleText(readout.sampleSize);
-}
+import type { GuideDragSession } from '@/ui/canvas/hooks/interactionTypes';
 
 /** Degrees in (-180, 180] with one decimal, from an angle in radians: "37.5°". */
 export function rotationAngleText(radians: number): string {
@@ -57,6 +38,32 @@ export function guidePositionText(orientation: GuideOrientation, position: numbe
   const rounded = Math.round(position);
 
   return axis + ' ' + (Object.is(rounded, -0) ? 0 : rounded).toString() + ' px';
+}
+
+/** The pill beside a guide drag: what letting go would do, else where the guide is and what it caught. */
+export function guideDragText(drag: Pick<GuideDragSession, 'discard' | 'guideId' | 'orientation' | 'position' | 'snap'>): string {
+  if (drag.discard) return drag.guideId === null ? 'Drag onto the photo' : 'Release to delete';
+  return guidePositionText(drag.orientation, drag.position) + (drag.snap ? ' · ' + drag.snap.label : '');
+}
+
+/** Shown over an idle ruler while the photo has no guides, keyed by the guide that ruler gives. */
+export const RULER_HINT_TEXT: Readonly<Record<GuideOrientation, string>> = {
+  horizontal: 'Drag down to add a guide',
+  vertical: 'Drag right to add a guide',
+};
+
+/** The pixel grid draws from this zoom up; below it the lines would cover the photo. */
+export const PIXEL_GRID_MIN_ZOOM = 8;
+export const PIXEL_GRID_ZOOM_HINT = 'Pixel grid is on. Zoom to 800% or closer to see it.';
+
+/** How far a layer has been dragged: "→ 24 px · ↓ 10 px", with the axis that has not moved left out. */
+export function moveDistanceText({ x, y }: { readonly x: number; readonly y: number }, centered = false): string {
+  const part = (value: number, back: string, forward: string) => {
+    const size = Math.round(Math.abs(value));
+    return size === 0 ? [] : [(value < 0 ? back : forward) + ' ' + size.toString() + ' px'];
+  };
+  const parts = [...part(x, '←', '→'), ...part(y, '↑', '↓')];
+  return [...(parts.length > 0 ? parts : ['0 px']), ...(centered ? ['Centered'] : [])].join(' · ');
 }
 
 /**

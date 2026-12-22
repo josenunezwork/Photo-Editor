@@ -18,6 +18,8 @@ import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/cr
 import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { askPreviousDraftLine } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { cutAreaMaskOnFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
+import { passTime, skippableClock } from '@/test/skippableClock';
+import { waitForState } from '@/test/waitForState';
 import {
   createCreativePartnerCanvasSessionV1,
   type CreativePartnerCanvasDependenciesV1,
@@ -460,7 +462,7 @@ it.each(['make this area much brighter', 'make it brighter'])('keeps "%s" as a f
   const pixels = h.layerStore.get('base')!.data.slice();
   expect(await h.session.admitSource(document)).toEqual({ code: 'admitted' });
   expect(h.session.client.dispatch({ type: 'submit', text, context: h.session.client.getView().inputContext }).code).toBe('accepted');
-  await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+  await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
 
   const expected = Float32Array.from(mask, (_, index) => {
     const topDown = (height - 1 - Math.floor(index / width)) * width + index % width;
@@ -497,7 +499,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(await h.session.admitSource(document)).toEqual({ code: 'admitted' });
     const send = async (text: string) => {
       expect(h.session.client.dispatch({ type: 'submit', text, context: h.session.client.getView().inputContext }).code).toBe('accepted');
-      await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+      await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     };
     await send('Brighten it, crop to square and warm it a little');
     const preview = h.shownPreview();
@@ -530,9 +532,9 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const words = 'Crop to square and brighten it';
     const h = await start();
     expect(h.session.client.dispatch({ type: 'submit', text: words, context: h.session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     expect(h.session.client.dispatch({ type: 'set-strength', percent: 50, context: h.session.client.getView().inputContext! }).code).toBe('accepted');
-    await vi.waitFor(() => expect(h.session.client.getView()).toMatchObject({ strength: { percent: 50 }, publicationReview: expect.anything() }));
+    await waitForState(() => expect(h.session.client.getView()).toMatchObject({ strength: { percent: 50 }, publicationReview: expect.anything() }));
     const half = h.session.client.getView().currentDraft!.graph.operations;
     expect(half.find(operation => operation.kind === 'crop')).toMatchObject({ leftPixels: 50, rightPixels: 50, topPixels: 0, bottomPixels: 0 });
     expect(h.shownPreview()).toMatchObject({ width: 300, height: 300 });
@@ -549,7 +551,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     beforeAdmission?.(h);
     expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
     const view = () => h.session.client.getView();
-    const settled = () => vi.waitFor(() => expect(view()).toMatchObject({ execution: 'idle', publicationReview: expect.anything() }));
+    const settled = () => waitForState(() => expect(view()).toMatchObject({ execution: 'idle', publicationReview: expect.anything() }));
     const operation = (kind: string) => view().currentDraft!.graph.operations.find(item => item.kind === kind);
     return { h, view, operation,
       say: async (text: string) => {
@@ -570,7 +572,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(h.reading.opened).toBe(3);
     const view = () => h.session.client.getView();
     expect(h.session.client.dispatch({ type: 'submit', text: 'straighten it', context: view().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(view().currentDraft?.graph.operations.map(item => item.kind)).toEqual(['straighten']));
+    await waitForState(() => expect(view().currentDraft?.graph.operations.map(item => item.kind)).toEqual(['straighten']));
   });
 
   it('never reads again once the photo itself has changed', async () => {
@@ -729,7 +731,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const h = createRealSessionHarness({ width, height, pixels: createTiltedHorizonPixels(width, height, 2) });
     expect(await h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
     expect(h.session.client.dispatch({ type: 'submit', text: 'straighten it', context: h.session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     expect(h.session.client.getView().currentDraft?.graph.operations).toMatchObject([{ kind: 'straighten' }]);
     expect(h.session.client.getView().strength).toBeNull();
   });
@@ -739,7 +741,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     await h.session.admitSource(useEditorStore.getState().document!);
     const text = 'Crop to square and erase the shipping label';
     h.session.client.dispatch({ type: 'submit', text, context: h.session.client.getView().inputContext });
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     expect(await h.session.keep(h.session.client.getView().publicationReview!)).toMatchObject({ code: 'committed' });
     const view = h.session.client.getView();
     expect(view.publication).toBe('committed');
@@ -768,7 +770,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       }).code,
     ).toBe('accepted');
 
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     const firstCrop = h.session.client.getView().currentDraft!.graph.operations[0]!;
     expect(firstCrop.kind).toBe('crop');
     if (firstCrop.kind === 'crop') {
@@ -784,7 +786,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
 
     // Dragging the draft frame updates the draft crop to x = 24 without mutating History.
     expect(h.session.repositionCrop?.({ x: 24, y: 0 })).toBe(true);
-    await vi.waitFor(() =>
+    await waitForState(() =>
       expect(h.session.client.getView().currentDraft?.graph.operations[0]).toMatchObject({
         kind: 'crop',
         leftPixels: 24,
@@ -800,7 +802,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
         context: h.session.client.getView().inputContext!,
       }).code,
     ).toBe('accepted');
-    await vi.waitFor(() => expect(h.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(h.session.client.getView().execution).toBe('idle'));
     const tighterCrop = h.session.client.getView().currentDraft!.graph.operations[0]!;
     expect(tighterCrop.kind).toBe('crop');
     if (tighterCrop.kind === 'crop') {
@@ -818,7 +820,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
         context: h.session.client.getView().inputContext!,
       }).code,
     ).toBe('accepted');
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     const landscapeCrop = h.session.client.getView().currentDraft!.graph.operations[0]!;
     expect(landscapeCrop.kind).toBe('crop');
     if (landscapeCrop.kind === 'crop') {
@@ -861,13 +863,13 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     }).code).toBe('accepted');
     if (scenario === 'oversized') {
       // Larger than the graphics card can draw: refused while drafting, so nothing that cannot be kept is shown.
-      await vi.waitFor(() => expect(h.session.client.getView()).toMatchObject({ execution: 'idle', refusal: 'unsupported' }));
+      await waitForState(() => expect(h.session.client.getView()).toMatchObject({ execution: 'idle', refusal: 'unsupported' }));
       expect(h.session.client.getView()).toMatchObject({ currentDraft: null, publicationReview: null });
       expect(h.shownPreview()).toBeNull();
       expect(useEditorStore.getState().document).toBe(before);
       return;
     }
-    await vi.waitFor(() => expect(h.session.client.getView().currentDraft?.graph.operations.map(op => op.kind))
+    await waitForState(() => expect(h.session.client.getView().currentDraft?.graph.operations.map(op => op.kind))
       .toEqual(['crop', 'color-fill', 'exposure']));
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().history).toBe(beforeHistory);
@@ -881,7 +883,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       expect(useEditorStore.getState().automationIsolationQuarantine).toBeNull();
       expect(h.layerStore.get('base')).toBe(raster);
       // The draft is offered again, and keeping it now works.
-      await vi.waitFor(() => expect(h.session.client.getView().actions.keep).toEqual({ enabled: true }));
+      await waitForState(() => expect(h.session.client.getView().actions.keep).toEqual({ enabled: true }));
       expect(await h.session.keep(h.session.client.getView().publicationReview!)).toMatchObject({ code: 'committed' });
       return;
     }
@@ -958,7 +960,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(h.session.client.dispatch({
       type: 'submit', text: 'crop it for Instagram', context: h.session.client.getView().inputContext,
     }).code).toBe('accepted');
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     const publishCrop = h.commitDocumentGeometry.getMockImplementation()!;
     h.commitDocumentGeometry.mockImplementationOnce(async (...args) => {
       const witness = await publishCrop(...args);
@@ -989,7 +991,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       }).code,
     ).toBe('accepted');
 
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     const op0 = h.session.client.getView().currentDraft!.graph.operations[0]!;
     expect(op0.kind).toBe('straighten');
     const initialMillidegrees = op0.kind === 'straighten' ? op0.angleMillidegrees : 0;
@@ -1013,7 +1015,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
         context: h.session.client.getView().inputContext!,
       }).code,
     ).toBe('accepted');
-    await vi.waitFor(() => expect(h.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(h.session.client.getView().execution).toBe('idle'));
     const opMore = h.session.client.getView().currentDraft!.graph.operations[0]!;
     expect(opMore).toMatchObject({
       kind: 'straighten',
@@ -1052,7 +1054,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       }).code,
     ).toBe('accepted');
 
-    await vi.waitFor(() => expect(h.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(h.session.client.getView().execution).toBe('idle'));
     const view = h.session.client.getView();
     expect(view.currentDraft).toBeNull();
     expect(view.reply).toEqual({
@@ -1083,7 +1085,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       }).code,
     ).toBe('accepted');
 
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     // Preview ran at 1792x1344 draft resolution (500 permille -> NLM h = 32), leaving the 1920x1440 base pixels and History untouched.
     expect(h.denoiseCalls).toEqual([{ width: 1792, height: 1344, strength: 32 }]);
     expect(h.layerStore.get('base')!.data[0]).toBe(40);
@@ -1097,7 +1099,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
         context: h.session.client.getView().inputContext!,
       }).code,
     ).toBe('accepted');
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     expect(h.denoiseCalls.at(-1)).toEqual({ width: 1792, height: 1344, strength: 48 });
 
     // Keep runs full-size 1920x1440 denoise and commits 1 History command.
@@ -1179,7 +1181,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       }).code,
     ).toBe('accepted');
 
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     expect(h.session.client.getView().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.extendedSquareBackdrop);
     expect(h.shownPreview()?.width).toBe(100);
     expect(h.shownPreview()?.height).toBe(100);
@@ -1235,7 +1237,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
         context: h.session.client.getView().inputContext,
       }).code,
     ).toBe('accepted');
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     expect(h.session.client.getView().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.framedEvenMargin);
     expect(useEditorStore.getState().history.undoStack.length).toBe(0);
 
@@ -1247,7 +1249,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
         context: h.session.client.getView().inputContext!,
       }).code,
     ).toBe('accepted');
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     expect(h.session.client.getView().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.addedFloorShadow);
     expect(useEditorStore.getState().history.undoStack.length).toBe(0);
 
@@ -1275,7 +1277,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const view = () => h.session.client.getView();
     return { h, view, document, say: async (text: string) => {
       expect(h.session.client.dispatch({ type: 'submit', text, context: view().inputContext }).code).toBe('accepted');
-      await vi.waitFor(() => { expect(view().execution).toBe('idle'); expect(view().publicationReview !== null || view().refusal !== null).toBe(true); });
+      await waitForState(() => { expect(view().execution).toBe('idle'); expect(view().publicationReview !== null || view().refusal !== null).toBe(true); });
     } };
   };
 
@@ -1390,7 +1392,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(ask.view().sourceStatus).toBe('changed');
     expect(await ask.h.session.admitSource(document!)).toEqual({ code: 'admitted' });
     expect(ask.h.session.client.dispatch({ type: 'submit', text: 'brighten it', context: ask.view().inputContext! }).code).toBe('accepted');
-    await vi.waitFor(() => expect(ask.view().publicationReview).not.toBeNull());
+    await waitForState(() => expect(ask.view().publicationReview).not.toBeNull());
   });
 
   it.each(([
@@ -1407,7 +1409,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       const view = () => h.session.client.getView();
       for (const text of requests) {
         expect(h.session.client.dispatch({ type: 'submit', text, context: view().inputContext! }).code).toBe('accepted');
-        await vi.waitFor(() => expect(view()).toMatchObject({ execution: 'idle', publicationReview: expect.anything() }));
+        await waitForState(() => expect(view()).toMatchObject({ execution: 'idle', publicationReview: expect.anything() }));
       }
       const before = useEditorStore.getState(), stored = h.layerStore.get('base')!.data.slice();
       let changed = false;
@@ -1494,7 +1496,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     if (back === 'undo that') {
       ask.h.session.client.dispatch({ type: 'submit', text: back, context: ask.view().inputContext });
     } else ask.h.session.client.dispatch({ type: 'set-strength', percent: 0, context: ask.view().inputContext! });
-    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', reply: { text: 'Back to what you kept.' } }));
+    await waitForState(() => expect(ask.view()).toMatchObject({ execution: 'idle', reply: { text: 'Back to what you kept.' } }));
     expect(ask.h.shownPreview()!.layers.flatMap(layer => layer.effects).map(effect => effect.params)).toEqual([kept]);
     expect(ask.view().actions.keep).toEqual({ enabled: false, reason: 'invalid-input' });
   });
@@ -1507,7 +1509,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(ask.view().actions.keep.enabled).toBe(true);
     if (back === 'undo that') ask.h.session.client.dispatch({ type: 'submit', text: back, context: ask.view().inputContext });
     else ask.h.session.client.dispatch({ type: 'set-strength', percent: 0, context: ask.view().inputContext! });
-    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', reply: { text: 'Back to what you kept.' } }));
+    await waitForState(() => expect(ask.view()).toMatchObject({ execution: 'idle', reply: { text: 'Back to what you kept.' } }));
     expect(ask.view().actions.keep).toEqual({ enabled: false, reason: 'invalid-input' });
   });
 
@@ -1519,10 +1521,10 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     subjectCutout.compute.mockReturnValueOnce(new Promise(resolve => { finish = () => resolve(null as never); })).mockResolvedValue(null as never);
     for (const code of ['accepted', 'queued']) {
       expect(ask.h.session.client.dispatch({ type: 'submit', text: 'remove the background', context: ask.view().inputContext }).code).toBe(code);
-      await vi.waitFor(() => expect(subjectCutout.compute).toHaveBeenCalled());
+      await waitForState(() => expect(subjectCutout.compute).toHaveBeenCalled());
     }
     finish();
-    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', actions: { keep: { enabled: true } } }));
+    await waitForState(() => expect(ask.view()).toMatchObject({ execution: 'idle', actions: { keep: { enabled: true } } }));
     expect(ask.view().currentDraft).toEqual(draft);
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
   });
@@ -1550,7 +1552,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const view = () => h.session.client.getView();
     const say = async (text: string) => {
       expect(h.session.client.dispatch({ type: 'submit', text, context: view().inputContext }).code).toBe('accepted');
-      await vi.waitFor(() => expect(view()).toMatchObject({ execution: 'idle', publicationReview: expect.anything() }));
+      await waitForState(() => expect(view()).toMatchObject({ execution: 'idle', publicationReview: expect.anything() }));
     };
     const exposures = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects).filter(effect => effect.type === 'exposure');
     await say('make it brighter');
@@ -1592,7 +1594,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
   it('does not crop a reopened photo whose look is laid out from the edges of the frame: the draft could not show the kept photo', async () => {
     const ask = await reopenedWithLook(null, true, { id: 'look-effect', type: 'vignette', enabled: true, params: { amount: -0.5 } });
     ask.h.session.client.dispatch({ type: 'submit', text: 'crop to square', context: ask.view().inputContext });
-    await vi.waitFor(() => expect(ask.view().refusal).not.toBeNull());
+    await waitForState(() => expect(ask.view().refusal).not.toBeNull());
     expect(ask.view().currentDraft).toBeNull();
   });
 
@@ -1603,7 +1605,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       useEditorStore.getState().setDocument({ ...document, layers: [...document.layers, { ...look, blendMode }] });
     });
     ask.h.session.client.dispatch({ type: 'submit', text: 'crop to square', context: ask.view().inputContext });
-    await vi.waitFor(() => expect(visible ? ask.view().refusal : ask.view().publicationReview).not.toBeNull());
+    await waitForState(() => expect(visible ? ask.view().refusal : ask.view().publicationReview).not.toBeNull());
     expect(ask.view().currentDraft === null).toBe(visible);
   });
 
@@ -1831,7 +1833,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const kept = useEditorStore.getState().document!;
     const history = useEditorStore.getState().history;
     expect(ask.h.session.client.dispatch({ type: 'submit', text: 'rotate it 3 degrees', context: ask.view().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: expect.any(String) }));
+    await waitForState(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: expect.any(String) }));
     expect(ask.h.shownPreview()).toBeNull();
     expect(useEditorStore.getState().document).toBe(kept);
     expect(useEditorStore.getState().history).toBe(history);
@@ -1859,7 +1861,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     });
     await ask.say('rotate it 3 degrees');
     ask.h.session.client.dispatch({ type: 'submit', text: 'add a vignette', context: ask.view().inputContext });
-    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: 'turn-hides-backdrop' }));
+    await waitForState(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: 'turn-hides-backdrop' }));
     expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toEqual(['straighten']);
     expect(askPreviousDraftLine(ask.view().refusal)).toMatch(/see-through background.*Turn it and Keep/u);
   });
@@ -1901,7 +1903,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const document = useEditorStore.getState().document!;
     expect(document).toMatchObject({ width: 300, height: 300, layers: [{ size: { w: 400, h: 300 } }] });
     expect(ask.h.session.client.dispatch({ type: 'submit', text, context: ask.view().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: 'unsupported' }));
+    await waitForState(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: 'unsupported' }));
     expect([ask.h.shownPreview(), useEditorStore.getState().document]).toEqual([null, document]);
   });
 
@@ -1926,28 +1928,31 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
   it('checks the draft again by itself once the photo can be read', async () => {
     const ask = await settlesWhileBusy();
     ask.h.reading.readable = true;
-    await vi.waitFor(() => expect(ask.view().actions.keep).toEqual({ enabled: true }), { timeout: 2_500 });
+    await waitForState(() => expect(ask.view().actions.keep).toEqual({ enabled: true }), { timeout: 2_500 });
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
   });
 
   it('says the draft cannot be checked while the photo stays busy, and still offers Keep when it is free', async () => {
+    skippableClock();
     const ask = await settlesWhileBusy();
-    await vi.waitFor(() => expect(ask.view().actions.keep).toEqual({ enabled: false, reason: 'busy' }), { timeout: 4_000 });
+    await passTime(1_600);
+    await waitForState(() => expect(ask.view().actions.keep).toEqual({ enabled: false, reason: 'busy' }), { timeout: 4_000 });
     ask.h.reading.readable = true;
-    await vi.waitFor(() => expect(ask.view().actions.keep).toEqual({ enabled: true }), { timeout: 2_500 });
+    await waitForState(() => expect(ask.view().actions.keep).toEqual({ enabled: true }), { timeout: 2_500 });
   }, 10_000);
 
   it.each(['stop', 'dismiss-preview'] as const)('stops checking after %s', async type => {
+    skippableClock();
     const ask = await settlesWhileBusy();
     ask.h.session.client.dispatch({ type });
     await new Promise(resolve => setTimeout(resolve, 20));
     // Stop leaves the settled draft on the photo, so the bar must not go on saying it is being checked.
     if (type === 'stop') expect(ask.view()).toMatchObject({ currentDraft: expect.anything(), actions: { keep: { enabled: false, reason: 'busy' } } });
     const reads = ask.h.reading.environmentReads;
-    await new Promise(resolve => setTimeout(resolve, 1_000));
+    await passTime(1_000);
     expect(ask.h.reading.environmentReads).toBe(reads);
     ask.h.reading.readable = true;
-    await new Promise(resolve => setTimeout(resolve, 300));
+    await passTime(300);
     expect(ask.view().publicationReview).toBeNull();
   });
 
@@ -1955,7 +1960,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const ask = await settlesWhileBusy(), old = ask.view().displayedFrame!.frameId;
     ask.h.reading.readable = true;
     ask.h.session.client.dispatch({ type: 'submit', text: 'reduce noise', context: ask.view().inputContext });
-    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', actions: { keep: { enabled: true } } }), { timeout: 4_000 });
+    await waitForState(() => expect(ask.view()).toMatchObject({ execution: 'idle', actions: { keep: { enabled: true } } }), { timeout: 4_000 });
     expect(ask.view().publicationReview!.finalFrameId).not.toBe(old);
   }, 10_000);
 
@@ -1967,7 +1972,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     try { expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'refused', reason: 'stale-region' }); }
     finally { maskDigest.failing = false; }
     expect(ask.h.shownPreview()).not.toBeNull();
-    await vi.waitFor(() => expect(ask.view().actions.keep).toEqual({ enabled: true }));
+    await waitForState(() => expect(ask.view().actions.keep).toEqual({ enabled: true }));
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
   });
 
@@ -1984,7 +1989,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const view = () => h.session.client.getView();
     for (const [type, text] of [['submit', 'cinematic'], ['steer', framing]] as const) {
       expect(h.session.client.dispatch({ type, text, context: view().inputContext! }).code).toBe('accepted');
-      await vi.waitFor(() => expect(view().publicationReview).not.toBeNull());
+      await waitForState(() => expect(view().publicationReview).not.toBeNull());
     }
     expect(view().refusal).toBeNull();
     const before = useEditorStore.getState().document!;
@@ -2020,7 +2025,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
         context: h.session.client.getView().inputContext,
       }).code,
     ).toBe('accepted');
-    await vi.waitFor(() => expect(h.session.client.getView().execution).toBe('idle'));
+    await waitForState(() => expect(h.session.client.getView().execution).toBe('idle'));
     expect(h.session.client.getView().publicationReview).toBeNull();
     expect(useEditorStore.getState().history.undoStack.length).toBe(0);
     expect(useEditorStore.getState().document!.width).toBe(80);
@@ -2037,7 +2042,7 @@ describe('Undo of a marked-area Keep through the canvas host', () => {
     useEditorStore.setState({ document });
     expect(await h.session.admitSource(document)).toEqual({ code: 'admitted' });
     expect(h.session.client.dispatch({ type: 'submit', text: 'make this area much brighter', context: h.session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     const kept = h.session.client.getView().currentDraft!.graph;
     expect(kept.regions).toHaveLength(1);
     expect(await h.session.keep(h.session.client.getView().publicationReview!)).toMatchObject({ code: 'committed' });
@@ -2053,7 +2058,7 @@ describe('Undo of a marked-area Keep through the canvas host', () => {
     const { h, document, kept, snapshot, depth } = await keptArea();
     expect(snapshot).not.toBeNull();
     expect(await h.session.restoreUndoneKeep?.(snapshot)).toBe(true);
-    await vi.waitFor(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
+    await waitForState(() => expect(h.session.client.getView().publicationReview).not.toBeNull());
     const restored = h.session.client.getView().currentDraft!.graph;
     // The same edit on the same area: only the area's binding is new, because the restored photo is a new source.
     const strip = (graph: typeof kept) => graph.operations.map(({ scope: _scope, ...value }) => value);

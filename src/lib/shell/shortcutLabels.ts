@@ -117,6 +117,8 @@ export const SHORTCUTS = {
   brushHardnessDown: 'Shift+[',
   brushHardnessUp: 'Shift+]',
   brushFlow: 'Shift+0–9',
+  // Control on a Mac too: Cmd is not part of it.
+  brushAdjustDrag: 'Ctrl+Alt+drag',
   swapColors: 'X',
   defaultColors: 'D',
   zenMode: 'F',

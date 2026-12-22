@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { flushSync } from 'react-dom';
+import { revealSavedFileAction } from '@/ui/canvas/hooks/projectSaveCopy';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 
@@ -45,8 +47,9 @@ import { BUSY_REFUSED_CLASS, busyRefusal } from '@/ui/primitives/busyRefusal';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
 import { useDraftSubmitGuard } from '@/ui/primitives/useDraftSubmitGuard';
 import { LayerName } from '@/ui/primitives/LayerName';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
+import { Spot } from '@/ui/primitives/Spot';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChoiceCards, DialogIconTile, type DialogChoice } from '@/ui/primitives/dialogParts';
 import { useCanvasActions, type CompositeSnapshot, type ExportScope } from '@/ui/canvas/CanvasActionsContext';
 
@@ -95,6 +98,7 @@ import {
 import { EXPORT_FLOW_COPY, exportFillNote, exportQuickPresetLabel } from './exportFlowCopy';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 import type { ExportFlowSettings, ExportMetadataPolicy } from '@/lib/export/exportFlowSettings';
+import { TEXT_AREA_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Scope and Preset Helpers             — Scope admission and local preset hydration keep persisted export choices valid.
@@ -117,7 +121,7 @@ const EXPORT_OTHER_FORMAT_PROMPT = 'choose';
 
 /** dialog-language.md: filled fields, no border, 13 px text. */
 const EXPORT_FIELD_CLASS =
-  'focus-ring h-8 w-full rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
+  TEXT_FIELD_CLASS.dialog;
 
 function quickPresetWorkspaceScale(preset: QuickExportPreset, width: number, height: number): number {
   const scale = quickExportScale(preset, width, height);
@@ -253,7 +257,7 @@ const INITIAL_EXPORT_PREVIEW_STATE: ExportPreviewState = {
   sourceGeneration: null,
   error: null,
   fallbackReason: null,
-  measurementNote: 'Waiting for the compositor preview.',
+  measurementNote: 'Waiting for the preview.',
   scope: null,
   source: 'source',
   sourceHeight: null,
@@ -1024,8 +1028,8 @@ export function ExportDialog({
             clearShownPreview();
             setPreview({
               ...INITIAL_EXPORT_PREVIEW_STATE,
-              error: 'The compositor preview hook is still starting. Try again in a moment.',
-              measurementNote: 'Encoded size is unavailable until the compositor is ready.',
+              error: EXPORT_DELIVERY_COPY.unavailable,
+              measurementNote: 'The file size shows here once the preview is ready.',
               status: 'error',
             });
           }
@@ -1648,6 +1652,9 @@ export function ExportDialog({
   const canStopExportBatch = exporting;
   const exportFooterAction = exportFooterActionMeta(exporting, exportProgress?.stopRequested);
   const successfulCompletion = exportCompletedSuccessfully(partialBatch, exportError);
+  // The desktop app can show the file it just saved; a browser offers no such action.
+  const revealExport = successfulCompletion && partialBatch?.files.length === 1
+    ? revealSavedFileAction(partialBatch.files[0]!.fileName) : undefined;
   const settledComplete = partialBatch !== null && exportRemainingIndices(partialBatch).length === 0;
   useLayoutEffect(() => {
     if (exporting) return;
@@ -1883,7 +1890,7 @@ export function ExportDialog({
         >
           {/* The shared header insets 12 px; this body insets 16 px (px-4), the same as the footer, so the header starts where the body does.
               The right stays 12 px: the close button's own padding puts its glyph on the body's right edge. */}
-          <div className="flex min-h-11 shrink-0 items-center justify-between pl-4 pr-3">
+          <div className={DIALOG_HEADER_RICH_CLASS}>
             <div className="flex min-w-0 items-center gap-3">
               <DialogIconTile icon={Download} tone="tool" />
               {/* The source line under the header names the document, so the header carries the title alone (UX12). */}
@@ -1926,7 +1933,8 @@ export function ExportDialog({
               >{EXPORT_SOURCE_REVIEW_COPY.refresh}</button>}
             </section>}
             {successfulCompletion ? <div className="flex shrink-0 items-center justify-between gap-3 px-4 py-3">
-              <p className="min-w-0 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
+              <Spot name="exported" size={64} />
+              <p className="min-w-0 flex-1 break-words text-[12px] text-primary" role="status">{exportCompletionSummary(partialBatch!)}</p>
               <button aria-expanded={completionDetailsOpen} aria-controls="export-completion-details"
                 className="btn btn-quiet focus-ring mo-press min-h-8 shrink-0 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
                 onClick={() => setCompletionDetailsOpen((current) => !current)} type="button">{EXPORT_COMPLETION_COPY.details}</button>
@@ -2253,7 +2261,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[12px] font-medium text-secondary">Author</span>
                           <input
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring h-8 w-full rounded border-0 bg-elevated px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                            className={TEXT_FIELD_CLASS.dialog}
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.author}
                             onChange={(event) => updateExportMetadata('author', event.currentTarget.value)}
                             placeholder="Photographer or creator name"
@@ -2264,7 +2272,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[12px] font-medium text-secondary">Copyright</span>
                           <input
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring h-8 w-full rounded border-0 bg-elevated px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                            className={TEXT_FIELD_CLASS.dialog}
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.copyright}
                             onChange={(event) => updateExportMetadata('copyright', event.currentTarget.value)}
                             placeholder="© 2026 Jane Smith"
@@ -2275,7 +2283,7 @@ export function ExportDialog({
                           <span className="mb-1 block text-[12px] font-medium text-secondary">Description</span>
                           <textarea
                             aria-describedby="export-metadata-support export-metadata-privacy"
-                            className="focus-ring min-h-20 w-full resize-y rounded border-0 bg-elevated px-2.5 py-1.5 text-[13px] leading-4 text-primary transition-colors duration-150 ease-pro placeholder:text-muted disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:opacity-100"
+                            className={TEXT_AREA_CLASS.dialog + ' min-h-20 resize-y'}
                             maxLength={EXPORT_METADATA_CHARACTER_LIMITS.description}
                             onChange={(event) => updateExportMetadata('description', event.currentTarget.value)}
                             placeholder="Describe the exported image"
@@ -2291,7 +2299,7 @@ export function ExportDialog({
                   <button
                     aria-describedby={hiddenSettings ? 'export-hidden-settings' : undefined}
                     aria-expanded={!simple}
-                    className="focus-ring inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11"
+                    className="btn btn-ghost focus-ring mo-press inline-flex min-h-7 shrink-0 items-center gap-1 rounded px-1 text-[12px] font-medium text-secondary [@media(pointer:coarse)]:min-h-11 transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                     onClick={(event) => {
                       moreOptionsAnchorRef.current = { button: event.currentTarget, top: event.currentTarget.getBoundingClientRect().top };
                       saveExportMoreOptions(simple);
@@ -2441,10 +2449,7 @@ export function ExportDialog({
                   {footerReason ? <p className="mt-1 text-[11px] leading-4 text-primary" role="status">{footerReason}</p> : null}
                   {exportBatchProgress ? (
                     <div className="mt-1.5 h-1 w-full overflow-hidden rounded-full bg-control-track">
-                      <div
-                        className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
-                        style={{ width: `${exportBatchProgress.percent}%` }}
-                      />
+                      <ProgressFill percent={exportBatchProgress.percent} />
                     </div>
                   ) : null}
                 </div>
@@ -2546,6 +2551,9 @@ export function ExportDialog({
                     {partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportFooterAction.label}
                   </button>
                 </Tooltip>}
+                {revealExport ? <button
+                  className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
+                  onClick={revealExport.run} type="button">{revealExport.label}</button> : null}
                 {successfulCompletion ? <button
                   className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
                   onClick={(event) => configureNewDelivery(event.currentTarget)} title={EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.exportAgain}</button> : null}

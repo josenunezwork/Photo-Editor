@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
@@ -74,6 +74,21 @@ it('saves, chooses, marks changed, updates and deletes a preset by keyboard-reac
   expect(readBatchExportPresets()).toHaveLength(0);
   expect(presetShown()).toBe(COPY.presets.none);
   expect((screen.getByRole('checkbox', { name: /list/i }) as HTMLInputElement).checked).toBe(true);
+});
+
+it('hands the keyboard on when naming a preset ends', async () => {
+  const user = userEvent.setup();
+  renderDialog();
+  const saveLink = screen.getByRole('button', { name: COPY.presets.save });
+  await user.click(saveLink);
+  await user.keyboard('{Escape}');
+  expect(document.activeElement).toBe(saveLink);
+  await user.click(saveLink);
+  const naming = screen.getByRole('textbox', { name: COPY.presets.nameLabel }).parentElement!;
+  await user.click(within(naming).getByRole('button', { name: COPY.presets.nameCancel }));
+  expect(document.activeElement).toBe(saveLink);
+  await saveAs(user, 'Site');
+  expect(document.activeElement).toBe(presetSelect());
 });
 
 it('asks before deleting a preset, and Cancel keeps it', async () => {

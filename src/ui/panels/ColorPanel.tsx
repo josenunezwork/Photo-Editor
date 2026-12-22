@@ -1,7 +1,10 @@
-import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
+import { forwardRef, memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowLeftRight, Clipboard, ClipboardPaste, Contrast, MoreHorizontal, Pin, Pipette, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowLeftRight, Clipboard, ClipboardPaste, MoreHorizontal, Pin, Plus, RefreshCw, Undo2, X } from 'lucide-react';
+import { Contrast } from '@/ui/icons/moreIcons';
+import { Trash2 } from '@/ui/icons/startupIcons';
+import { Pipette } from '@/ui/icons/toolIcons';
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';
@@ -39,6 +42,7 @@ import {
   savedPaletteCssTokensMeta,
   savedPaletteCssTokensText,
   SAVED_PALETTE_EMPTY,
+  SAVED_PALETTE_MOVE_COPY,
   SAVED_PALETTE_SAVE_UNCONFIRMED_COPY,
   SAVED_PALETTE_UNDO_COPY,
 } from '@/lib/shell/savedColors';
@@ -72,11 +76,14 @@ import { colorEntryValue, effectiveColorEntryHsv } from '@/ui/panels/color/color
 import { colorEntryColor, useColorEntryWorkflow, type ColorSpectrumEntry } from '@/ui/panels/color/useColorEntryWorkflow';
 import { ExtractedPaletteLauncher } from '@/ui/panels/color/ExtractedPaletteLauncher';
 import { useExtractedPaletteWorkflow } from '@/ui/panels/color/useExtractedPaletteWorkflow';
+import { colorPickerCopy } from '@/ui/primitives/ColorPickerPopover';
+import { useBrandKitColors } from '@/ui/primitives/useBrandKitColors';
 import { ColorPanelMore } from '@/ui/panels/color/ColorPanelMore';
 import { COLOR_PANEL_MORE_COPY, colorPanelMoreSummary } from '@/ui/panels/color/colorPanelMoreCopy';
 import { loadColorPanelMoreOpen, saveColorPanelMoreOpen } from '@/ui/panels/color/colorPanelMoreState';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import { EXTRACTED_PALETTE_WORKFLOW_COPY } from '@/ui/panels/color/extractedPaletteCopy';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Color Models and Swatches       — Channel contracts, clamping, and base swatches define the panel's editing vocabulary.
@@ -152,6 +159,7 @@ function ColorPanelBody() {
   const deletePinnedColorSampler = useEditorStore((state) => state.deletePinnedColorSampler);
   const clearPinnedColorSamplers = useEditorStore((state) => state.clearPinnedColorSamplers);
   const refreshPinnedColorSampler = useEditorStore((state) => state.refreshPinnedColorSampler);
+  const brandColors = useBrandKitColors();
   const swapColors = useEditorStore((state) => state.swapColors);
   const experienceMode: ExperienceMode = useEditorStore((state) => state.experienceMode);
   const essentials = experienceMode === 'essentials';
@@ -266,7 +274,6 @@ function ColorPanelBody() {
         if (!colorEntryController.replaceColor(target, hex)) return;
         const shown = colorEntryColor(useEditorStore.getState(), target);
         setHexDraft(shown);
-        actions?.showToast('Picked ' + shown, 'success');
       }
     } catch (error) {
       if (isCurrentColorInput(target, intent) && !isEyeDropperAbort(error)) {
@@ -325,7 +332,6 @@ function ColorPanelBody() {
       if (!colorEntryController.replaceColor(target, pasted)) return;
       const shown = colorEntryColor(useEditorStore.getState(), target);
       setHexDraft(shown);
-      actions?.showToast('Pasted ' + shown.toUpperCase() + ' to ' + target, 'success');
     } catch (error) {
       if (isCurrentColorInput(target, intent)) {
         actions?.showToast(clipboardErrorMessage(error, 'Could not paste HEX color.'), 'error');
@@ -420,6 +426,11 @@ function ColorPanelBody() {
     notifyPaletteOutcome(outcome);
     return { evicted: useEditorStore.getState().savedColors.includes(color) ? [] : [color] };
   };
+  const moveSavedColor = (color: string, index: number) => {
+    const outcome = paletteReview.controller.move(color, index);
+    if (outcome.status === 'unconfirmed') notifyPaletteOutcome(outcome);
+    return outcome.status === 'changed';
+  };
   const sortSavedPalette = () => notifyPaletteOutcome(paletteReview.controller.mutate('sort'));
   const undoSavedPalette = () => {
     const outcome = paletteReview.controller.mutate('undo');
@@ -435,17 +446,11 @@ function ColorPanelBody() {
   };
 
   const pinLastPickerReadout = () => {
-    const id = pinLastPickedColor();
-
-    if (id && lastPickedColor) {
-      actions?.showToast('Saved pick ' + lastPickedColor.hex, 'success');
-    }
+    pinLastPickedColor();
   };
 
   const refreshPinnedReadout = (id: string) => {
-    if (refreshPinnedColorSampler(id) && lastPickedColor) {
-      actions?.showToast('Updated saved pick from ' + lastPickedColor.hex, 'success');
-    }
+    refreshPinnedColorSampler(id);
   };
 
   const deletePinnedReadout = (id: string) => {
@@ -525,13 +530,25 @@ function ColorPanelBody() {
     </>
   );
   const swatchGrid = (
-    <ColorSwatchGrid
-      activeColor={activeColor}
-      colors={COLOR_SWATCHES}
-      label="Swatches"
-      onSelect={setActiveColor}
-      target={activeColorTarget}
-    />
+    <>
+      <ColorSwatchGrid
+        activeColor={activeColor}
+        colors={COLOR_SWATCHES}
+        label="Swatches"
+        onSelect={setActiveColor}
+        target={activeColorTarget}
+      />
+      {brandColors.length > 0 ? (
+        <ColorSwatchGrid
+          activeColor={activeColor}
+          colors={brandColors.map((color) => color.hex)}
+          label={colorPickerCopy.brandKits}
+          onSelect={setActiveColor}
+          sourceLabel={(color) => (brandColors.find((entry) => entry.hex === color)?.kit ?? '') + ' color'}
+          target={activeColorTarget}
+        />
+      ) : null}
+    </>
   );
   const paletteOutcome = (
     <p aria-live="polite" aria-atomic="true"
@@ -552,6 +569,7 @@ function ColorPanelBody() {
         onCopyCssTokens={() => void copySavedPaletteCssTokens()}
         onDelete={removeSavedColor}
         onExtract={extractedPalette.controller.open}
+        onMove={moveSavedColor}
         onPaste={() => void pasteSavedPalette()}
         onSelect={setActiveColor}
         onSort={sortSavedPalette}
@@ -677,14 +695,9 @@ function ColorPanelBody() {
             aria-describedby={hexInvalid ? hexHintId + ' ' + hexErrorId : hexHintId}
             aria-invalid={hexInvalid || undefined}
             aria-label={hexInputMeta.ariaLabel}
-            className={clsx(
-              'focus-ring numeric h-7 min-w-0 w-full rounded border bg-control-fill px-2 text-right text-[12px] transition-colors duration-150 ease-pro hover:bg-control-fill-hover',
-              // The invalid state rides the border (3:1 floor), never the typed
-              // value: `--danger` is 4.00:1 on panel / 3.28:1 on hover, under
-              // the 4.5:1 text floor. `aria-invalid` plus the described-by
-              // error line below carry the state without colour at all.
-              hexInvalid ? 'border-danger text-primary' : 'border-transparent text-primary',
-            )}
+            // The invalid state rides the edge (3:1 floor), never the typed value, whose red would miss the 4.5:1 text
+            // floor. `aria-invalid` and the error line below carry it without colour.
+            className={TEXT_FIELD_CLASS.panel + FIELD_FIGURE_CLASS}
             id="color-panel-active-hex"
             onBlur={() => commitHexDraft('revert')}
             onChange={(event) => updateHexDraft(event.currentTarget.value)}
@@ -1032,7 +1045,7 @@ function PinnedColorReadoutRow({
         <div className="min-w-0 flex-1">
           <input
             aria-label={'Rename saved pick ' + record.name}
-            className="focus-ring h-7 w-full rounded bg-control-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+            className={TEXT_FIELD_CLASS.panel}
             maxLength={80}
             onBlur={commitName}
             onChange={(event) => setNameDraft(event.currentTarget.value)}
@@ -1502,6 +1515,7 @@ function ColorSwatchGrid({
   emptyLabel,
   label,
   onSelect,
+  sourceLabel = () => 'palette color',
   target,
 }: {
   activeColor: string;
@@ -1509,6 +1523,8 @@ function ColorSwatchGrid({
   emptyLabel?: string;
   label: string;
   onSelect: (color: string) => void;
+  /** What a swatch is called in its name and tooltip. */
+  sourceLabel?: (color: string) => string;
   target: ColorTarget;
 }) {
   const roving = useSwatchGridRoving(colors, activeColor, 8);
@@ -1519,7 +1535,7 @@ function ColorSwatchGrid({
       {colors.length > 0 ? (
         <div className="grid grid-cols-8 gap-1 [@media(pointer:coarse)]:grid-cols-4 [@media(pointer:coarse)]:gap-2">
           {colors.map((color, index) => {
-            const swatchMeta = colorSwatchSelectMeta('palette color', color, target);
+            const swatchMeta = colorSwatchSelectMeta(sourceLabel(color), color, target);
 
             return (
               <Tooltip content={swatchMeta.tooltip} key={color} side="bottom">
@@ -1639,6 +1655,7 @@ function SavedColorGrid({
   onCopyCssTokens,
   onDelete,
   onExtract,
+  onMove,
   onPaste,
   onSelect,
   onSort,
@@ -1655,6 +1672,7 @@ function SavedColorGrid({
   onCopyCssTokens: () => void;
   onDelete: (color: string) => { evicted: readonly string[] };
   onExtract: (element: HTMLButtonElement) => void;
+  onMove: (color: string, index: number) => boolean;
   onPaste: () => void;
   onSelect: (color: string) => void;
   onSort: () => void;
@@ -1716,6 +1734,20 @@ function SavedColorGrid({
     }
   };
 
+  const [dragged, setDragged] = useState<string | null>(null);
+  const [dropOn, setDropOn] = useState<string | null>(null);
+  const [moveNotice, setMoveNotice] = useState('');
+  const moveHintId = useId();
+  const moveColor = (color: string, index: number) => {
+    if (colors.indexOf(color) === index || !onMove(color, index)) return;
+    roving.setActiveKey(color);
+    setMoveNotice(SAVED_PALETTE_MOVE_COPY.moved(color, index + 1, colors.length));
+  };
+  const endSwatchDrag = () => {
+    setDragged(null);
+    setDropOn(null);
+  };
+
   const handleSavedSwatchKeyDown = (color: string, index: number, event: KeyboardEvent<HTMLButtonElement>) => {
     if (
       !event.defaultPrevented &&
@@ -1728,6 +1760,13 @@ function SavedColorGrid({
     ) {
       event.preventDefault();
       deleteSavedColor(color, index, event.currentTarget, 'swatch');
+      return;
+    }
+    if (event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey && event.key.startsWith('Arrow')) {
+      const columns = inferGridColumns(colors.map((entry) => roving.refs.current.get(entry)), 8);
+      const next = nextGridIndex(event.key, index, colors.length, columns);
+      event.preventDefault();
+      if (next !== null) moveColor(color, next);
       return;
     }
     roving.handleKeyDown(index, event);
@@ -1829,11 +1868,36 @@ function SavedColorGrid({
             const isRoving = color === roving.rovingKey;
 
             return (
-              <div className="group relative" key={color}>
+              <div
+                className={clsx('group relative rounded', dragged === color && 'opacity-40', dropOn === color && dragged !== color && 'shadow-[0_0_0_2px_var(--accent)]')}
+                data-saved-swatch={color}
+                draggable={colors.length > 1}
+                key={color}
+                onDragEnd={endSwatchDrag}
+                onDragOver={(event) => {
+                  if (dragged === null) return;
+                  event.preventDefault();
+                  event.dataTransfer.dropEffect = 'move';
+                  setDropOn(color);
+                }}
+                onDragStart={(event) => {
+                  event.dataTransfer.effectAllowed = 'move';
+                  // A private type: no other drop target in the editor may take a swatch for a file or a layer.
+                  event.dataTransfer.setData('application/x-gimpshop-swatch', color);
+                  setDragged(color);
+                }}
+                onDrop={(event) => {
+                  if (dragged === null) return;
+                  event.preventDefault();
+                  moveColor(dragged, index);
+                  endSwatchDrag();
+                }}
+              >
                 <Tooltip content={swatchMeta.tooltip} side="bottom">
                   <ColorSwatch
                     active={color === activeColor}
                     color={color}
+                    describedBy={colors.length > 1 ? moveHintId : undefined}
                     label={swatchMeta.label}
                     onFocus={() => roving.setActiveKey(color)}
                     onKeyDown={(event) => handleSavedSwatchKeyDown(color, index, event)}
@@ -1890,6 +1954,8 @@ function SavedColorGrid({
       ) : (
         <p className="text-[11px] leading-4 text-muted">{SAVED_PALETTE_EMPTY}</p>
       )}
+      <span className="sr-only" id={moveHintId}>{SAVED_PALETTE_MOVE_COPY.hint}</span>
+      <span aria-live="polite" className="sr-only">{moveNotice}</span>
     </div>
   );
 }
@@ -2054,6 +2120,7 @@ function ColorSetMenu({ items, label }: { items: DropdownItem[]; label: string }
 interface ColorSwatchProps {
   active: boolean;
   color: string;
+  describedBy?: string;
   label?: string;
   onFocus?: FocusEventHandler<HTMLButtonElement>;
   onKeyDown?: KeyboardEventHandler<HTMLButtonElement>;
@@ -2062,15 +2129,16 @@ interface ColorSwatchProps {
 }
 
 const ColorSwatch = forwardRef<HTMLButtonElement, ColorSwatchProps>(function ColorSwatch(
-  { active, color, label, onFocus, onKeyDown, onSelect, tabIndex },
+  { active, color, describedBy, label, onFocus, onKeyDown, onSelect, tabIndex },
   ref,
 ) {
   return (
     <button
+      aria-describedby={describedBy}
       aria-label={label ?? colorSwatchActionLabel('Use color', color)}
       aria-pressed={active}
       className={clsx(
-        'focus-ring h-6 w-full rounded border transition-[border,box-shadow,transform] duration-150 ease-pro hover:scale-105 [@media(pointer:coarse)]:h-11',
+        'focus-ring h-6 w-full rounded border transition-[border-color,box-shadow] duration-150 ease-pro [@media(pointer:coarse)]:h-11',
         active ? 'border-accent shadow-[0_0_0_1px_var(--accent)]' : 'border-border',
       )}
       onClick={onSelect}
@@ -2105,8 +2173,8 @@ function ColorTargetButton({
         aria-label={ariaLabel}
         aria-pressed={active}
         className={clsx(
-          'focus-ring flex h-7 items-center gap-1.5 rounded px-2 text-[12px] transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:justify-center',
-          active ? 'bg-accent-surface font-medium text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
+          'btn btn-ghost focus-ring mo-press flex h-7 items-center gap-1.5 rounded px-2 text-[12px] [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:min-w-11 [@media(pointer:coarse)]:justify-center font-medium transition-colors duration-150 ease-pro',
+          active ? 'bg-accent-surface-strong text-primary' : 'text-secondary hover:bg-button-fill hover:text-primary',
         )}
         onClick={onClick}
         type="button"

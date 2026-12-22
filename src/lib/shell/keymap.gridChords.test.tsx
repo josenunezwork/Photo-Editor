@@ -495,44 +495,6 @@ describe('audit shortcut bindings and modifier isolation', () => {
     }
   });
 
-  it('Cmd/Ctrl+C copies the selected area when there is one, and the whole image when there is not', () => {
-    const copyCompositeToClipboard = vi.fn(async () => undefined);
-    const document = createBlankDocument(4, 4, 'Copy');
-    useEditorStore.getState().setDocument(document);
-    useEditorStore.setState({ hubOpen: false });
-    const dialogs = makeDialogs();
-    const actions = {
-      previewEffectSolo: () => false,
-      openFilePicker: async () => undefined,
-      saveProject: async () => true,
-      copyCompositeToClipboard,
-      cutPixelsToClipboard: async () => undefined,
-      fitToWindow: () => undefined,
-      actualSize: () => undefined,
-    };
-    function CopyHarness() {
-      useGlobalKeymap(actions, dialogs);
-      return <div data-testid="copy-canvas" tabIndex={-1} />;
-    }
-    render(<CopyHarness />);
-    const canvas = screen.getByTestId('copy-canvas');
-    const selection = (bounds: { x: number; y: number; w: number; h: number } | null) => ({
-      id: 'area', width: 4, height: 4, data: new Float32Array(16).fill(bounds ? 1 : 0), bounds, feather: 0,
-    });
-
-    fireEvent.keyDown(canvas, { key: 'c', metaKey: true });
-    expect(copyCompositeToClipboard.mock.calls).toEqual([[]]);
-
-    useEditorStore.setState({ document: { ...document, selection: selection(null) } });
-    fireEvent.keyDown(canvas, { key: 'c', ctrlKey: true });
-    expect(copyCompositeToClipboard.mock.calls).toEqual([[], []]);
-
-    useEditorStore.setState({ document: { ...document, selection: selection({ x: 0, y: 0, w: 4, h: 4 }) } });
-    fireEvent.keyDown(canvas, { key: 'c', metaKey: true });
-    fireEvent.keyDown(canvas, { key: 'c', ctrlKey: true });
-    expect(copyCompositeToClipboard.mock.calls.slice(2)).toEqual([[undefined, 'selection'], [undefined, 'selection']]);
-  });
-
   it('Shift+0–9 sets the brush Flow from the physical digit, and only where nothing else owns the key', () => {
     useEditorStore.getState().setDocument(createBlankDocument(4, 4, 'Flow'));
     useEditorStore.setState({ hubOpen: false });

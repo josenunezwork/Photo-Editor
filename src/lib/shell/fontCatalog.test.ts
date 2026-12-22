@@ -181,7 +181,7 @@ describe('Local Font Access discovery', () => {
     };
     const result = await discoverLocalFonts(host);
 
-    expect(result).toMatchObject({ status: 'loaded', message: 'Loaded 1 local font family.' });
+    expect(result).toMatchObject({ status: 'loaded', message: 'Loaded 1 installed font family.' });
     expect(result.faces).toEqual([
       { family: 'Acme Sans', fullName: 'Acme Sans Regular', style: 'Regular' },
       { family: 'Acme Sans', postscriptName: 'AcmeSans-Bold', style: 'Bold' },

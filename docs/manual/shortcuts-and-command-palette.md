@@ -33,8 +33,8 @@ the palette itself, which states the count once: the **All N** chip, and the pag
 Three ways, all equivalent:
 
 - **Cmd+K** (macOS) / **Ctrl+K** (Windows, Linux).
-- The launcher in the top bar. On wide windows it is a search box labelled **Search commands** in Pro
-  and **What do you want to do?** in Essentials, with the shortcut printed on the right. Below the
+- The launcher in the top bar. On wide windows it is a box labeled **Search Commands**, with the
+  shortcut printed on the right. Below the
   `lg` breakpoint it collapses to a magnifier button.
 - **Edit ▸ Search Commands…**
 
@@ -71,9 +71,8 @@ soon as you type.
 ### Pro: the palette home
 
 With no query typed, Pro shows, in order: your **Pinned** row, your **Recent** row, and a row of
-starter searches — **Handoff**, **Text**, **Layers**, **Panels**, **View**, **Color**, **Effects**,
-**Benchmark** — each with a live result count. Essentials' equivalent starter chips are outcome
-phrases instead: **Enhance**, **Remove object**, **Crop**, **Add text**, **Export**, **Handoff**.
+starter searches — **Adjust**, **Select**, **Layers**, **Filters**, **Text**, **View**, **Export** — each with a live result count. Essentials' equivalent starter chips are outcome
+phrases instead: **Enhance**, **Remove object**, **Crop**, **Add text**, **Export**.
 The starter row appears only when there is no pinned, recent or previous-search row, and it offers only
 searches that find at least one command you can run now.
 
@@ -94,10 +93,10 @@ the selected tab. A refused switch keeps the finder and your search available.
 Type anything. Letters match when they run together or start words, so `nl` finds *New Layer* and
 `expim` finds *Export Image* (the legacy phrase `export for web` also still matches through its
 alias). Several words may come in any order and may name the menu or the tool: `blur gaussian`,
-`filter blur`, `text tool` and `invert selection` all find their command. *Colour*, *grey* and
-*centre* work as well as the American spellings the commands use. Scoring rewards, in rough order of
+`filter blur`, `text tool` and `invert selection` all find their command. *Color*, *gray* and
+*center* work as well as the American spellings the commands use. Scoring rewards, in rough order of
 weight: a match at the very start of the label, a match at the start of a word, whole words, and runs
-of consecutive characters; it penalises large gaps and mildly prefers shorter labels.
+of consecutive characters; it penalizes large gaps and mildly prefers shorter labels.
 
 Each command is matched against three things, in this order of preference:
 
@@ -128,7 +127,7 @@ selection has to be made first.
 
 ### Everyday words, drafts and tool commands
 
-Try “too dark”, “less yellow”, “pink tint”, “richer colours”, “lift the shadows” or “noir with
+Try “too dark”, “less yellow”, “pink tint”, “richer colors”, “lift the shadows” or “noir with
 vignette”. A supported on-device request offers a **Draft** row: choose it to open the draft in
 Ask, then decide with **Keep**. An exact command match can appear before that draft. Some
 requests instead offer **Continue in Ask…**, with no chip; that route fills Ask's
@@ -136,7 +135,7 @@ composer for you to send. Existing unsent words or pending work are preserved.
 
 For a direct tool, try “rotate left”, “crop to square”, “crop 16:9”, “remove the background” or
 “marketplace images”. Ask and Search Commands share these everyday tool aliases. Crop presets
-open a centred frame for review and **Apply crop**; they do not crop immediately. Commands that
+open a centered frame for review and **Apply crop**; they do not crop immediately. Commands that
 change the photo immediately carry **Applies**. Check that distinction before choosing a row.
 Use [Ask](ask.md) for the supported phrases and [Crop presets](transform-and-crop.md#crop-presets-from-ask-or-search-commands)
 for all ratios.
@@ -304,7 +303,7 @@ Color Balance), and several words match in any order.
 With no match the dialog shows *No shortcuts match “<query>”.* with a **Clear Search** button. When
 another screen has the key, a button such as **Show 1 in Project photos** goes there with your words kept. Close it with **Close**, **Esc**, or the **×** button.
 
-Chords are labelled for your platform: every `Cmd` becomes `Ctrl` on non-Apple platforms (and macOS
+Chords are labeled for your platform: every `Cmd` becomes `Ctrl` on non-Apple platforms (and macOS
 renders Apple modifier glyphs in the dialog chips). Assistive
 technology gets both forms, so a screen reader announces primary chords with either modifier.
 
@@ -322,6 +321,7 @@ These are the sections the cheat sheet publishes across the editor and its scree
 | Preferences | Cmd/Ctrl+, |
 | Keyboard shortcuts | ? |
 | Keyboard shortcuts (alternate) | F1 |
+| Go to notifications, and back | F8 |
 
 In the editor a bare **/** opens Ask too. The sheet prints a second key beside the first: **?** / **F1**, and
 the two Redo chords.
@@ -337,12 +337,14 @@ Project Hub's under **Project Hub**.
 | --- | --- |
 | Hold to pan the canvas | Space+drag |
 | Constrain move to axis | Shift+drag |
-| Nudge the layer, crop or selection | Arrow keys |
+| Nudge the layer, crop, selection or focused gradient handle | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
 | Apply Free Transform | Release drag |
 | Apply a crop, path, or active transform drag | Enter |
 | Cancel a crop, path, lasso, or active transform drag | Esc |
+| Put the gradient handles away and keep the gradient | Enter / Esc |
 | Remove the last lasso point | Delete / Backspace |
+| Remove the focused gradient color stop | Delete / Backspace |
 | Delete the focused guide | Delete / Backspace |
 | Leave Zen mode | Esc |
 | Join to the last stroke with a straight line | Shift+click |
@@ -350,13 +352,17 @@ Project Hub's under **Project Hub**.
 | Sample the opposite color target | Alt+click |
 | Sample color with Eyedropper while painting or filling | Alt+click |
 | Zoom out with the Zoom tool | Alt+click |
+| Bold or italic while typing text on the photo | Cmd/Ctrl+B / Cmd/Ctrl+I |
+| Move the text you are typing | Cmd/Ctrl+drag |
+| Zoom smoothly with the Zoom tool | Alt+drag |
+| Put the view back during a Zoom tool drag | Esc |
 | Zoom and pan the canvas by touch | Pinch or drag with two fingers |
 
 Brush, Pencil, Bucket Fill, and Gradient also support **Alt/Option-click** on the canvas as a
-temporary Eyedropper to sample the foreground colour without changing tools, mutating pixels, or
+temporary Eyedropper to sample the foreground color without changing tools, mutating pixels, or
 writing History.
 
-Brush, Pencil and Eraser also support **Shift-click** with a mouse or pen to connect from the last
+Brush, Pencil, Eraser, Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen and Smudge also support **Shift-click** with a mouse or pen to connect from the last
 confirmed stroke endpoint. Hold Shift to see the guide; Space-pan hides it. It does not supply keyboard-only segment placement. See
 [Connecting straight strokes](painting.md#connecting-straight-strokes) for scope and current
 acceptance limits.
@@ -366,6 +372,7 @@ acceptance limits.
 | Action | Shortcut |
 | --- | --- |
 | Open or close Project Hub | Cmd/Ctrl+Shift+P |
+| Find a project or photo | / |
 | Move between hub sections | Arrow keys |
 | Jump to first or last section | Home / End |
 | Move through search results | ↑ / ↓ |
@@ -420,6 +427,10 @@ Hub. Its keys are its own; the editor keymap does not apply.
 | Zoom to 100% | Z |
 | Keep 100% between photos | L |
 | Compare two photos | C |
+| Choose the other photo in Compare | ↑ / ↓ |
+| Swap the two photos in Compare | S |
+| Choose which photos to go through | F |
+| Photo Info | I |
 | Show these keys | ? |
 | Close Cull | Esc |
 
@@ -438,7 +449,7 @@ the request box from anywhere outside typing):
 | Go to the request box | / |
 | Send the request | Cmd/Ctrl+Enter |
 | Keep the draft or result | K · Enter in the empty request box |
-| Discard the draft or result; with none, leave the request box | Esc |
+| Discard the draft or result; with none, leave the request box or the Send card | Esc |
 | Hold to see Before | H |
 | Next or previous look, option or set photo | ] [ |
 | Show or hide outlines under the pointer | Cmd/Ctrl+Shift+O |
@@ -470,7 +481,9 @@ the request box from anywhere outside typing):
 | Redo alternate | Ctrl+Y |
 
 Paste is handled by the browser's own paste event rather than by the keymap: the app looks for an
-image file on the clipboard and places it as a layer, or opens it when no document exists. A clipboard
+image file on the clipboard and places it as a layer, or opens it when no document exists. Pixels copied
+from the same photo land where they came from. Anything else lands in the middle of the selection, or of
+the part of the photo on screen, scaled down only when it is larger than the photo. A clipboard
 without an image is left alone.
 
 ### Image
@@ -496,6 +509,10 @@ without an image is left alone.
 | Invert selection | Shift+Cmd/Ctrl+I |
 | Quick mask | Shift+Q |
 | Switch an active Marquee between rectangle and ellipse | M |
+| Add to, subtract from or intersect a selection | Shift+drag / Alt+drag / Shift+Alt+drag |
+| Draw a marquee with equal sides, or from its center | Shift+drag / Alt+drag |
+| Move a marquee or lasso outline while drawing it | Space+drag |
+| Snap a Polygon Lasso edge to 45° | Shift+click |
 | View layer mask alone | Alt+click mask |
 | Enable or disable layer mask | Shift+click mask |
 | Mask to selection (replace / add / subtract / intersect) | Cmd/Ctrl+click / Cmd/Ctrl+Shift+click / Cmd/Ctrl+Alt+click / Cmd/Ctrl+Shift+Alt+click mask |
@@ -525,7 +542,16 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | Select layer above | Alt+] |
 | Create or release clipping mask | Cmd/Ctrl+Alt+G |
 | Merge down | Cmd/Ctrl+E |
-| Rename focused layer | F2 |
+| Move through the layer list without selecting | Cmd/Ctrl+Arrows |
+| Add or remove the focused layer from the selection | Space |
+| Open a group, or go to the focused layer’s controls | → |
+| Close a group, or go to its parent group | ← |
+| Go back from a layer’s controls to its row | Esc |
+| Go from Search layers to the first match | ↓ |
+| Make the first match in Search layers active | Enter |
+| Move through channels or history bookmarks | ↑ / ↓ |
+| Open the focused layer’s menu | Shift+F10 |
+| Rename focused layer | F2 / Enter |
 | Delete focused layer | Delete / Backspace |
 | Set layer or active paint tool opacity | 1–9, 0 |
 
@@ -543,14 +569,13 @@ opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%.
 | Show or hide rulers | Cmd/Ctrl+R |
 | Show or hide guides | Cmd/Ctrl+; |
 | Show or hide pixel grid | Cmd/Ctrl+' |
-| Compare effects before and after | Y |
-| Hold to peek before effects; on a mask, show or hide its overlay | \ |
-| Hold to peek without the selected adjustment | Shift+\ |
+| Compare Before and After | Y |
+| Hold to see Before; with a mask targeted, show its overlay | \ |
+| Hold to see Before for the selected adjustment only | Shift+\ |
 | Zen mode (distraction-free) | F |
 
 **Y** toggles a persistent Before/After split; **\\** (on pixels) and **Shift+\\** (for the selected
-adjustment) are held, not toggled — release to return. While peeking, a label reads *Before effects ·
-release \ to return*. The peek is also cleared if the window loses focus or the tab is hidden, so a
+adjustment) are held, not toggled — release to return. While peeking, the photo is labeled *Before*. The peek is also cleared if the window loses focus or the tab is hidden, so a
 chord that steals focus cannot strand you in it.
 
 ### Project, Quick Look, Checking, and Review contexts
@@ -560,16 +585,17 @@ the keys that work on that screen. Its subtitle reads *Keys for <screen>*, and t
 counts the rows once:
 
 - **Project photos**: Arrow keys (move), Home / End (first/last), Shift+Arrows (extend selection),
-  Space (Quick Look), Enter (open in editor), F2 (rename), 1–5 (rate), 0 (clear the rating), P (pick),
+  Space (Quick Look), Enter (open in editor), F2 (rename), I (Photo Info), 1–5 (rate), 0 (clear the rating), P (pick),
   X (reject), U (clear the flag), Cmd/Ctrl+A (select all photos shown), B (hold to see originals while
-  results show), Cmd/Ctrl+Z (undo last project change).
-- **Quick Look**: Arrow keys (previous/next), B (before/after), Space or Esc (close), ? (shortcuts).
+  results show), G (make the selected photos one product, in **By Product** view), Cmd/Ctrl+Z (undo last
+  project change), Shift+Cmd/Ctrl+Z (redo it).
+- **Quick Look**: Arrow keys (previous/next), B (before/after), I (Photo Info), Space or Esc (close), ? (shortcuts).
 - **Checking photos**: O (use original), L (leave out), Shift+O / Shift+L (apply to all held for
   the same reason), A (fix with Ask), Arrow keys / J / K (previous/next), U (undo), Esc (close).
-- **Review photos**: J / K (next/previous), Home / End (first/last), Enter (inspect), H (hold/release), X (fix menu), Space
+- **Review photos**: J / K (next/previous), Home / End (first/last), Enter (inspect), H (set aside, or bring back), X (fix menu), Space
   (tick a photo that needs a check).
 - **Review inspector**: Enter (keep), F (fit/actual size), Arrow keys (move around the photo), B (before/after), S (split view), G
-  (guides), A (move on after each Hold), J / K (next/previous), H (hold/release), R (swap sides with
+  (guides), A (move on after each Set Aside), J / K (next/previous), H (set aside, or bring back), R (swap sides with
   pinned Reference), E (open in editor), ? (shortcuts), Esc (close). Review is a dialog, so Search
   Commands, Ask and Preferences keys do nothing there and are not listed.
 
@@ -613,14 +639,20 @@ Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut
 | --- | --- |
 | Brush size down | [ |
 | Brush size up | ] |
+| Resize the brush on the photo; drag up or down for hardness (Control on a Mac too) | Ctrl+Alt+drag |
 | Brush hardness down | Shift+[ |
 | Brush hardness up | Shift+] |
 | Set brush flow | Shift+0–9 |
 | Swap colors | X |
 | Reset colors | D |
 
-Brush size steps adapt to the current size: 1 px below 32, 5 px from 32 to 95, 10 px at 96 and above,
-clamped to 1–512. Hardness moves in 5% steps, clamped to 0–100.
+Brush size steps adapt to the current size: 1 px below 32, 5 px from 32 to 95, 10 px from 96, 20 px from 200 and 50 px from 500,
+clamped to 1–1000. Hardness moves in 5% steps, clamped to 0–100.
+
+**Ctrl+Alt+drag** (Control+Option on a Mac; Alt with the right button also works) changes the brush on
+the photo. Drag sideways for size, up for a harder edge or down for a softer one. The ring stays put and
+shows the new brush as you drag; **Esc** puts the old one back. It works with every tool that shows a
+brush ring, changes no pixels and adds no Undo step.
 
 ### One more global key
 
@@ -632,7 +664,7 @@ lists it under **Canvas and Pointer**.
 ## Chords that look like collisions but are not
 
 Several letters mean one thing bare and something else with the command modifier. This is
-intentional and worth memorising:
+intentional and worth memorizing:
 
 | Bare | With Cmd/Ctrl |
 | --- | --- |
@@ -644,6 +676,9 @@ intentional and worth memorising:
 | **E** — eraser | **Cmd/Ctrl+E** — merge down |
 | **N** — pencil | **Cmd/Ctrl+N** — new canvas |
 | **0**–**9** — layer or active paint tool opacity | **Cmd/Ctrl+0** / **Cmd/Ctrl+1** — fit / actual size |
+
+While you type text on the photo, **Cmd/Ctrl+B** and **Cmd/Ctrl+I** turn bold and italic on and off
+instead of opening Color Balance or inverting colors.
 
 Note also that **Ctrl+Y** is redo on every platform, but **Cmd+Y** is not — on macOS use
 **Shift+Cmd+Z**.
@@ -714,11 +749,20 @@ Some keys belong to whatever you have focused rather than to the app.
 - **A canvas guide** (focusable with the Move tool active): arrow keys nudge it, **Shift+arrow** moves
   10 pixels, **Delete** removes it. The canvas states this in its own instructions: *Focus a guide to
   nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while
-  moving a layer to bypass guide snapping.*
+  moving a layer or a guide to turn off snapping.*
+- **A gradient handle** (on the canvas after a Gradient drag): arrow keys move it, **Shift+arrow** ten times
+  as far, **Delete** or **Backspace** removes a color stop while more than two are left, **Enter** opens its color
+  if it has one, and **Esc** puts the handles away and keeps the gradient.
 - **The Before/After divider**: arrow keys move the split by 1%, **Shift+arrow** by 10%, **Home** and
   **End** send it to the far left and far right, **Esc** leaves the comparison entirely, and
-  double-clicking recentres it at 50%.
-- **The on-canvas text editor**: **Esc** cancels the edit, **Cmd/Ctrl+Enter** commits it.
+  double-clicking recenters it at 50%.
+- **The on-canvas text editor**: **Esc** cancels the edit, **Cmd/Ctrl+Enter** commits it, and
+  **Cmd/Ctrl+B** and **Cmd/Ctrl+I** turn bold and italic on and off.
+- **The color picker**: **Enter** applies a typed value, and pressed again closes the picker. **Esc** reverts
+  a value you are typing, or else closes the picker and puts the old color back.
+- **Saved palette swatches**: arrow keys move between colors, **Shift+arrow** moves the color itself.
+- **The small preview in a filter dialog**: arrow keys move the area shown at 100%, **Shift+arrow** moves
+  it a whole area at a time.
 - **History rows**: focusing a row with Tab scrubs that past state onto the canvas as a preview.
   Moving focus away restores the live canvas; nothing is committed. See the history chapter.
 
@@ -737,9 +781,9 @@ Focus is in an editable control, a dialog, a menu, or a listbox, or it is inside
 You were outside a text field. Single-letter tool shortcuts are live any time focus is not in an
 editable control — this is why Ask declares a keymap boundary around itself.
 
-**The command I searched for is greyed out.**
-Read the reason on the row. The reasons are specific sentences — *Open or create a document before …*,
-*Unlock the active layer before …*, *Make a selection before …*, *Automation is already focused*. The
+**The command I searched for is grayed out.**
+Read the reason on the row. The reasons are specific sentences — *Open or create a document before aligning a layer*, *Unlock
+the active layer first*, *Automation is already focused*. The
 footer repeats the reason for the highlighted row. A disabled command is not
 deferred; it will not run later.
 

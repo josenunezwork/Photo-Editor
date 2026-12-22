@@ -34,6 +34,9 @@ that the plan's "largest valid candidate" rule picked a part on most clicks.
 
 ## What the browser contacts, and what leaves the device
 
+Amended by [ADR 0317](0317-ask-s-object-finder-asks-before-it-downloads-its-model.md): the download starts only after the person presses Download, or on their
+saved yes.
+
 - Only once the person hovers, focuses or arms Point or Brush, or makes the first Point or Brush object mark (never
   at boot, never in the PWA precache, never just because Ask has a photo open, and never while the browser asks to
   save data), the browser requests

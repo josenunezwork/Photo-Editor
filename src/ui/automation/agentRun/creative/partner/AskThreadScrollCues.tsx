@@ -47,7 +47,7 @@ export function AskThreadScrollCues({ active }: { active: boolean }) {
     {present || visible ? <div className="absolute inset-x-0 bottom-2 flex justify-center">
       <button type="button" data-ask-latest-pill="true" data-state={visible ? 'open' : 'closed'} tabIndex={visible ? 0 : -1} aria-hidden={visible ? undefined : true}
         aria-label={unseen ? ASK_THREAD_SCROLL_COPY.latestUnseen : ASK_THREAD_SCROLL_COPY.latest} onClick={toLatest}
-        className="floating-material pointer-events-auto inline-flex h-6 items-center gap-1.5 rounded-full border border-border px-2 text-secondary hover:text-primary">
+        className="btn focus-ring mo-press floating-material pointer-events-auto inline-flex h-6 items-center gap-1.5 rounded-full border border-border px-2 text-secondary hover:text-primary">
         {unseen ? <span data-ask-latest-dot="true" aria-hidden="true" className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--ask)' }} /> : null}
         <ChevronDown aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth />
       </button>

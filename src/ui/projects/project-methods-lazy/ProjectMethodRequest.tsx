@@ -33,7 +33,8 @@ import { NumberInput } from '@/ui/primitives/NumberInput';
 import { Select } from '@/ui/primitives/Select';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { Tooltip } from '@/ui/primitives/Tooltip';
-import { MOTION_EASE } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { FormRow, FormSection } from './ProjectMethodFormRows';
 
 /**
@@ -131,10 +132,10 @@ export function projectMethodSettingsName(settings: HandBuiltMethodSettings): st
   return COPY.handName(backgroundName(settings.background), marginPercent(settings.margin), width, height);
 }
 
-const INPUT = 'control-field focus-ring h-7 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover disabled:cursor-default disabled:bg-[var(--button-disabled-fill)] disabled:text-[var(--button-disabled-text)] disabled:hover:bg-[var(--button-disabled-fill)]';
+const INPUT = FIELD_CLASS.panel;
 /** The send button's accessible name; it applies the typed description and tries the samples with it. */
 const REQUEST_SEND_LABEL = 'Apply description';
-const REQUEST_LAUNCH_MS = 200;
+const REQUEST_LAUNCH_MS = MOTION_MS.enter;
 /** The spark at the arrow's tip: Ask's four-point spark, drawn at half size on the 16-unit grid. */
 const REQUEST_SPARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
 
@@ -320,7 +321,7 @@ export function ProjectMethodRequest({ settings, engineBusy, startingTrial = fal
     onUseOnDevice();
   };
   // The suggested description is a placeholder, never text the look is built from or the engine is sent.
-  const typedRequest = settings.request === COPY.requestDefault ? '' : settings.request;
+  const typedRequest = settings.request === COPY.requestDefault || settings.request === COPY.requestPlaceholder ? '' : settings.request;
   // Only words typed here are read: a saved look's stored description is not a request to change it.
   const [typedHere, setTypedHere] = useState(false);
   const typedWords = typedHere ? typedRequest.trim() : '';
@@ -394,7 +395,7 @@ export function ProjectMethodRequest({ settings, engineBusy, startingTrial = fal
         style={{ '--energy-reach': '3px' } as CSSProperties}
         className="[&_[data-energy-ring=core]]:![--energy-ring-out:1px] [&_[data-energy-ring=core]]:![--energy-ring-width:2px] [&_[data-energy-ring=core]]:rounded-[calc(var(--radius-panel)+1px)] [&_[data-energy-ring=bloom]]:![--energy-ring-out:4px] [&_[data-energy-ring=bloom]]:![--energy-ring-width:3px] [&_[data-energy-ring=bloom]]:rounded-[calc(var(--radius-panel)+4px)]" />
       <textarea className="min-h-16 resize-none rounded-panel bg-transparent px-2 pb-9 pt-1.5 text-[12px] text-primary outline-none placeholder:text-muted disabled:cursor-default disabled:text-muted" id={requestFieldId} maxLength={500} disabled={engineBusy}
-        onChange={event => { setTypedHere(true); onSettingsChange({ ...settings, request: event.currentTarget.value }); }} placeholder={COPY.requestDefault} value={typedRequest} />
+        onChange={event => { setTypedHere(true); onSettingsChange({ ...settings, request: event.currentTarget.value }); }} placeholder={COPY.requestPlaceholder} value={typedRequest} />
       <Tooltip content={REQUEST_SEND_LABEL} side="top">
         <button aria-label={REQUEST_SEND_LABEL} className="focus-ring ask-focus-ring absolute bottom-1.5 right-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-transparent text-muted transition-[background-color,color] duration-150 ease-pro enabled:bg-ask-action enabled:text-on-ask-action enabled:hover:bg-ask-action-hover disabled:cursor-default motion-reduce:transition-none"
           data-project-method-request-send="true" disabled={engineBusy || startingTrial || tryDescription !== undefined || !typedWords}

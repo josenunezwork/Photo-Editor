@@ -105,4 +105,27 @@ describe('the left-alone filter', () => {
     hook.unmount();
     expect(readProjectGridView('changed-proj').query.lookState).toBe('any');
   });
+
+  it('keeps the same list while a keystroke changes nothing shown, so the grid is not ordered again', () => {
+    const documents = [photo('red-a'), photo('red-b'), photo('blue')];
+    const hook = renderHook(() => useProjectPhotoQuery('steady-proj', documents, 'title'));
+    act(() => hook.result.current.change({ title: 're' }));
+    const shown = hook.result.current.visibleDocuments;
+    expect(shown.map(item => item.id)).toEqual(['red-a', 'red-b']);
+    act(() => hook.result.current.change({ title: 'red' }));
+    expect(hook.result.current.visibleDocuments).toBe(shown);
+  });
+
+  it('answers a keystroke over 2,000 photos without sorting them again', () => {
+    const documents = Array.from({ length: 2_000 }, (_, index) => photo(`SKU ${index}`));
+    const hook = renderHook(() => useProjectPhotoQuery('large-proj', documents, 'title'));
+    const sort = vi.spyOn(Array.prototype, 'sort');
+    try {
+      for (const title of ['s', 'sk', 'sku', 'sku 1', 'sku 19', 'sku 199']) act(() => hook.result.current.change({ title }));
+      expect(sort.mock.contexts.filter(list => (list as unknown[]).length > 50)).toEqual([]);
+    } finally {
+      sort.mockRestore();
+    }
+    expect(hook.result.current.visibleDocuments.map(item => item.id)).toEqual(['SKU 199', 'SKU 1199', ...Array.from({ length: 10 }, (_, i) => `SKU ${1990 + i}`)]);
+  });
 });

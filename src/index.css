@@ -4,6 +4,28 @@
 
 @tailwind base;
 @tailwind components;
+/*
+ * A hairline is one device pixel. On a 2x screen a 1 px divider is two, which draws every seam as a rule, so
+ * structural lines halve and take the deeper ink. Only neutral divider colours match: a danger, warning or selected
+ * edge keeps its width, and so does a dashed one. Increased contrast keeps the full pixel.
+ * Outside every @layer: inside one, Tailwind copies the rules for each variant of these classes, some as !important.
+ */
+@media (min-resolution: 2dppx) and (prefers-contrast: no-preference) {
+  :is(.border-hairline, .border-border, .border-strong).border-t { border-top-width: 0.5px; border-top-color: var(--hairline-fine); }
+  :is(.border-hairline, .border-border, .border-strong).border-b { border-bottom-width: 0.5px; border-bottom-color: var(--hairline-fine); }
+  :is(.border-hairline, .border-border, .border-strong).border-l { border-left-width: 0.5px; border-left-color: var(--hairline-fine); }
+  :is(.border-hairline, .border-border, .border-strong).border-r { border-right-width: 0.5px; border-right-color: var(--hairline-fine); }
+  :is(.border-hairline, .border-border, .border-strong).border-x { border-inline-width: 0.5px; border-inline-color: var(--hairline-fine); }
+  :is(.border-hairline, .border-border, .border-strong).border-y { border-block-width: 0.5px; border-block-color: var(--hairline-fine); }
+  .border-hairline.border:not(.border-dashed) { border-width: 0.5px; border-color: var(--hairline-fine); }
+
+  :is(.divide-hairline, .divide-border).divide-y > :not([hidden]) ~ :not([hidden]) { border-top-width: 0.5px; border-color: var(--hairline-fine); }
+  :is(.divide-hairline, .divide-border).divide-x > :not([hidden]) ~ :not([hidden]) { border-left-width: 0.5px; border-color: var(--hairline-fine); }
+
+  :is(.bg-hairline, .bg-border).h-px { height: 0.5px; background-color: var(--hairline-fine); }
+  :is(.bg-hairline, .bg-border).w-px { width: 0.5px; background-color: var(--hairline-fine); }
+}
+
 @tailwind utilities;
 
 /* Radix's positioning wrapper must pass clicks through along with its tooltip content. */
@@ -12,6 +34,26 @@
 }
 
 @layer base {
+  /*
+   * One icon weight in screen pixels, whatever size the icon is drawn at (DESIGN_SYSTEM.md, Icons). It covers the
+   * library's icons and `createIcon`'s, and it overrides a `strokeWidth` prop, so no call site can drift.
+   */
+  .lucide {
+    stroke-width: 1.5px;
+  }
+
+  .lucide:is(.h-3, .size-3, .h-2\.5, .h-2, [width='12'], [width='11']) {
+    stroke-width: 1.25px;
+  }
+
+  .lucide:is(.h-6, .size-6, .h-7, .h-8, .h-10, [width='32']) {
+    stroke-width: 1.75px;
+  }
+
+  .lucide > * {
+    vector-effect: non-scaling-stroke;
+  }
+
   * {
     box-sizing: border-box;
   }
@@ -78,18 +120,20 @@
     height: 10px;
   }
 
-  ::-webkit-scrollbar-track {
-    background: var(--bg-panel);
+  ::-webkit-scrollbar-track,
+  ::-webkit-scrollbar-corner {
+    background: transparent;
   }
 
+  /* The clear border insets the thumb without painting a surface colour, so one thumb suits every panel and dialog. */
   ::-webkit-scrollbar-thumb {
-    background: var(--bg-hover);
-    border: 2px solid var(--bg-panel);
+    background: var(--scroll-thumb) padding-box;
+    border: 3px solid transparent;
     border-radius: 999px;
   }
 
   ::-webkit-scrollbar-thumb:hover {
-    background: var(--bg-active);
+    background-color: var(--scroll-thumb-hover);
   }
 }
 
@@ -112,6 +156,11 @@
     padding: 0.25rem 0.5rem;
     scrollbar-color: var(--text-muted) var(--bg-app);
     scrollbar-gutter: stable both-edges;
+  }
+
+  /* The copy of a leaving notice (leaveGhost) is out of flow, so an emptied seat has no height left to show it in. */
+  .app-chrome > .editor-notice-seat.editor-notice-seat:has(> .mo-ghost) {
+    overflow: visible;
   }
 
   /* Immediate Ask and recovery actions lead when the seat needs another row. */
@@ -164,8 +213,8 @@
 
   .app-chrome[data-hub-open='false'] > .editor-notice-seat > * {
     align-self: center;
-    border-radius: 0.625rem;
-    box-shadow: 0 6px 20px var(--shadow-floating);
+    border-radius: var(--radius-floating);
+    box-shadow: var(--elevation-floating);
     flex: none;
     height: 2.25rem;
     pointer-events: auto;
@@ -227,8 +276,8 @@
 
   .app-chrome[data-hub-open='true'] > .editor-notice-seat > * {
     align-self: center;
-    border-radius: 0.625rem;
-    box-shadow: 0 6px 20px var(--shadow-floating);
+    border-radius: var(--radius-floating);
+    box-shadow: var(--elevation-floating);
     flex: none;
     height: 2.25rem;
     pointer-events: auto;
@@ -262,8 +311,13 @@
   /* Grouping the hooks in :is() keeps material stronger than a background utility. */
   :is(.floating-material, [data-canvas-bottom-controls='true'],
       [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
-    border-radius: var(--radius-floating);
     background-color: var(--bg-panel-raised);
+  }
+
+  /* No specificity, so a pill or a tooltip on this material keeps its own radius. */
+  :where(.floating-material, [data-canvas-bottom-controls='true'],
+      [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
+    border-radius: var(--radius-floating);
   }
 
   @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
@@ -275,11 +329,11 @@
     }
   }
 
-  /* Glass depth: a top highlight inside the edge, then a tight contact shadow under a soft, wide one. It is
-     written into the shadow utility's own variable, so a `ring-*` border on the same surface is kept. */
+  /* Glass depth: a top highlight inside the edge over the floating elevation. It is written into the shadow
+     utility's own variable, so a `ring-*` border on the same surface is kept. */
   :is(.floating-material, [data-canvas-bottom-controls='true'],
       [data-canvas-toast-stack='true'] :is(.bg-panel, .bg-success-surface, .bg-danger-surface-strong), [data-notification-center-open='true']) {
-    --tw-shadow: inset 0 1px 0 0 var(--material-highlight), 0 1px 2px rgba(0, 0, 0, 0.16), 0 12px 32px -8px var(--shadow-floating);
+    --tw-shadow: inset 0 1px 0 0 var(--material-highlight), var(--elevation-floating);
   }
 
   @media (prefers-reduced-transparency: reduce) {
@@ -362,7 +416,7 @@
     transform: scale(0);
   }
 
-  /* lucide `Check` at stroke 3; `indeterminate` is a lucide `Minus`. */
+  /* The icon tick at 1.375 px; `indeterminate` is the icon minus. */
   :where(input[type='checkbox'])::before {
     -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
     mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E") center / contain no-repeat;
@@ -397,6 +451,33 @@
     animation: pop-in var(--motion-fast) var(--ease-out);
   }
 
+  /*
+   * Tailwind's preflight sets `color: inherit; padding: 0` on bare `input` and `select`, which outranks a `:where()`.
+   * These three carry the element's own specificity so they win by order, and a class at the call site still beats them.
+   * Without them a check mark takes the text colour and disappears into its own fill.
+   */
+  input:where([type='checkbox'], [type='radio']) {
+    color: var(--on-accent);
+  }
+
+  input:where([type='checkbox'][role='switch']) {
+    padding: 2px;
+  }
+
+  input:where([type='color']) {
+    padding: 3px;
+  }
+
+  select:where(:not([multiple], [size])) {
+    padding: 0 26px 0 8px;
+  }
+
+  input::placeholder,
+  textarea::placeholder {
+    color: var(--text-muted);
+    opacity: 1;
+  }
+
   @keyframes check-draw {
     from { clip-path: inset(0 100% 0 0); }
     to { clip-path: inset(0 0 0 0); }
@@ -405,6 +486,28 @@
   /* The check mark (and the dash) draws in left to right instead of popping; the radio dot keeps the pop. */
   :where(input[type='checkbox']:checked, input[type='checkbox']:indeterminate)::before {
     animation: check-draw var(--motion-base) var(--ease-out);
+  }
+
+  /*
+   * A check on a photo is two lines, as every mark over a photo is: a white box in a dark casing over a dark veil, so it
+   * shows on a white backdrop, a black one and a busy one, in both appearances. The row's own hover tint would smudge the
+   * photo, so the box answers instead.
+   */
+  .on-photo-check > label:hover {
+    background-color: transparent;
+  }
+
+  .on-photo-check input[type='checkbox']:not(:checked, :indeterminate) {
+    background-color: rgba(0, 0, 0, 0.28);
+    box-shadow: inset 0 0 0 1.5px #fff, 0 0 0 1px rgba(0, 0, 0, 0.5);
+  }
+
+  .on-photo-check input[type='checkbox']:not(:checked, :indeterminate):hover {
+    background-color: rgba(0, 0, 0, 0.45);
+  }
+
+  .on-photo-check input[type='checkbox']:is(:checked, :indeterminate) {
+    box-shadow: 0 0 0 1px var(--canvas-ink-casing);
   }
 
   /* A checkbox with role="switch" is the Switch: a 30x18 track and a 14px knob. */
@@ -430,7 +533,7 @@
     mask: none;
     transform: none;
     animation: none;
-    transition: transform var(--motion-base) var(--ease-switch), width var(--motion-fast) var(--ease-out);
+    transition: transform var(--motion-base) var(--ease-out), width var(--motion-fast) var(--ease-out);
   }
 
   :where(input[type='checkbox'][role='switch']):where(:hover)::before {
@@ -770,69 +873,6 @@
 	      outline-offset: 2px;
 	    }
 	  }
-
-	  .cursor-zoom-tool {
-	    cursor: zoom-in;
-	  }
-
-	  .cursor-zoom-tool-out {
-	    cursor: zoom-out;
-	  }
-
-		  /* Eyedropper: the hotspot is the tip, which is the pixel a click samples. */
-		  .cursor-picker-tool {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23fff' stroke-width='3.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 22 1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z'/%3E%3C/g%3E%3Cg fill='none' stroke='%23000' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m2 22 1-1h3l9-9'/%3E%3Cpath d='M3 21v-3l9-9'/%3E%3Cpath d='m15 6 3.4-3.4a2.1 2.1 0 1 1 3 3L18 9l.4.4a2.1 2.1 0 1 1-3 3l-3.8-3.8a2.1 2.1 0 1 1 3-3l.4.4Z'/%3E%3C/g%3E%3C/svg%3E") 2 22, crosshair;
-		  }
-
-		  .cursor-crop-move {
-		    cursor: move;
-		  }
-
-		  .cursor-crop-ns {
-		    cursor: ns-resize;
-		  }
-
-		  .cursor-crop-ew {
-		    cursor: ew-resize;
-		  }
-
-		  .cursor-crop-nesw {
-		    cursor: nesw-resize;
-		  }
-
-		  .cursor-crop-nwse {
-		    cursor: nwse-resize;
-		  }
-
-		  /* Target: with Alt (or Set source armed) a Clone/Heal press picks the source point. */
-		  .cursor-clone-source {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23000' stroke-width='3'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6'/%3E%3C/g%3E%3Cg fill='none' stroke='%23fff' stroke-width='1.3'%3E%3Ccircle cx='12' cy='12' r='6.5'/%3E%3Cpath d='M12 1.5v6M12 16.5v6M1.5 12h6M16.5 12h6'/%3E%3C/g%3E%3C/svg%3E") 12 12, crosshair;
-		  }
-
-		  /* Curved double arrow: a press here turns the photo. */
-		  .cursor-transform-rotate {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg fill='none' stroke='%23fff' stroke-width='4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 16a8 8 0 0 1 14 0M5 16v-5M5 16h5M19 16v-5M19 16h-5'/%3E%3C/g%3E%3Cg fill='none' stroke='%23000' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M5 16a8 8 0 0 1 14 0M5 16v-5M5 16h5M19 16v-5M19 16h-5'/%3E%3C/g%3E%3C/svg%3E") 12 12, alias;
-		  }
-
-		  .cursor-select-add {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M18 14v7M14.5 17.5h7'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M18 14v7M14.5 17.5h7'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
-		  }
-
-		  .cursor-select-subtract {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M14.5 17.5h7'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M14.5 17.5h7'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
-		  }
-
-		  .cursor-select-intersect {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M15 14.5l6 6M21 14.5l-6 6'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' stroke-linecap='square'%3E%3Cpath d='M8 2v12M2 8h12M15 14.5l6 6M21 14.5l-6 6'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
-		  }
-
-		  .cursor-select-constrain {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' fill='none'%3E%3Cpath d='M8 2v12M2 8h12' stroke-linecap='square'/%3E%3Crect x='14.5' y='14.5' width='6.5' height='6.5'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' fill='none'%3E%3Cpath d='M8 2v12M2 8h12' stroke-linecap='square'/%3E%3Crect x='14.5' y='14.5' width='6.5' height='6.5'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
-		  }
-
-		  .cursor-select-center {
-		    cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24'%3E%3Cg stroke='%23000' stroke-width='2.6' fill='none'%3E%3Cpath d='M8 2v12M2 8h12' stroke-linecap='square'/%3E%3Ccircle cx='18' cy='18' r='3.2'/%3E%3C/g%3E%3Cg stroke='%23fff' stroke-width='1.3' fill='none'%3E%3Cpath d='M8 2v12M2 8h12' stroke-linecap='square'/%3E%3Ccircle cx='18' cy='18' r='3.2'/%3E%3C/g%3E%3C/svg%3E") 8 8, crosshair;
-		  }
 		}
 
 /*
@@ -855,6 +895,43 @@
   height: 1px;
   overflow: hidden;
   clip-path: inset(50%);
+}
+
+/*
+ * The Activity button floats over the corner of these scrolling pages, so their last row can scroll clear of it: its
+ * 1rem seat, its height and 1rem of air. A selection bar already holds that much room, and a pane's padding lifts it.
+ */
+:root:has([data-automation-jobs-launcher]) [data-activity-clearance] {
+  --activity-clearance: 4.25rem;
+  padding-bottom: var(--activity-clearance);
+  scroll-padding-bottom: var(--activity-clearance);
+}
+@media (pointer: coarse) {
+  :root:has([data-automation-jobs-launcher]) [data-activity-clearance] {
+    --activity-clearance: 4.75rem;
+  }
+}
+
+/*
+ * An open More on a one-line run keeps its place in that line. Without a box of its own, the disclosure leaves its
+ * heading in the row and only its content wraps to a full-width line below.
+ */
+@supports selector(::details-content) {
+  [data-automation-job-more-inline] {
+    display: contents;
+  }
+  [data-automation-job-more-inline]::details-content {
+    display: none;
+  }
+  [data-automation-job-more-inline][open]::details-content {
+    display: block;
+    order: 1;
+    flex: 0 0 100%;
+    min-width: 0;
+    margin-top: 0.25rem;
+    border-top: 1px solid var(--hairline);
+    padding-top: 0.5rem;
+  }
 }
 
 /* Ask gives the zoom bar, notifications and Jobs one row inside the canvas seat. */
@@ -893,6 +970,41 @@
   [data-side][data-state='open']:not([class*='animate-']) {
     animation: pop-in var(--motion-fast) var(--ease-out);
     transform-origin: var(--radix-popper-transform-origin);
+  }
+
+  /* One that names its own animation still grows from its anchor, not from its middle. */
+  :where([data-side][data-state][class*='animate-pop-']) {
+    transform-origin: var(--radix-popper-transform-origin);
+  }
+
+  /* Keyboard in use (motionInput.ts): a menu, popover or the palette is there at once. Only the duration changes, so
+     moving the pointer over an open menu cannot replay its entrance, and Radix still gets the end event it waits for. */
+  :root[data-mo-keys] :is([data-side][data-state], [class*='animate-palette-']) {
+    animation-duration: 0.01ms !important;
+  }
+
+  /* Every disclosure opens and closes by height. Elsewhere than Chromium these are unsupported and it switches at once.
+     The clip lasts only as long as the motion, so an open fold never cuts off a shadow or a focus ring. */
+  @supports selector(::details-content) and (interpolate-size: allow-keywords) {
+    details:not([data-fold='none']) {
+      interpolate-size: allow-keywords;
+    }
+
+    details:not([data-fold='none'])::details-content {
+      block-size: 0;
+      overflow: clip;
+      opacity: 0;
+      transition: block-size var(--motion-fast) var(--ease-out), opacity var(--motion-fast) var(--ease-in),
+        content-visibility var(--motion-fast) allow-discrete;
+    }
+
+    details:not([data-fold='none'])[open]::details-content {
+      block-size: auto;
+      overflow: visible;
+      opacity: 1;
+      transition: block-size var(--motion-base) var(--ease-out), opacity var(--motion-base) var(--ease-out),
+        content-visibility var(--motion-base) allow-discrete, overflow 0s var(--motion-base) allow-discrete;
+    }
   }
 
   [data-side][data-state='closed']:not([class*='animate-']) {
@@ -971,9 +1083,19 @@
 
     /* A borderless filled card (the polish look separates cards by fill) gets an edge back under increased contrast.
        Outline, not border or shadow, so no layout moves and a card's own shadow or keyboard ring is left alone. */
-    :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre).is(.bg-panel, .bg-panel-raised, .bg-elevated, .bg-inset, .bg-control-fill):is(.rounded, .rounded-floating, .rounded-panel, [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], .focus-ring, .btn, .control-field) {
+    :root :is(div, section, article, li, fieldset, details, p, ul, ol, figure, blockquote, pre):is(.bg-panel, .bg-panel-raised, .bg-elevated, .bg-inset, .bg-control-fill):is(.rounded, .rounded-floating, .rounded-panel, [class*='rounded-[']):not([class*='border'], [class*='shadow'], [class*='ring-'], .focus-ring, .btn, .control-field) {
       outline: 1px solid var(--border-control);
       outline-offset: -1px;
+    }
+
+    /* A Select stands beside those fields, so it is outlined with them. */
+    :root [role='combobox'].bg-button-fill:not(:focus-visible, [aria-invalid='true']) {
+      box-shadow: inset 0 0 0 1px var(--border-control);
+    }
+
+    /* A choice card and a removable chip are told from the surface by fill alone. A chosen card keeps its ink edge. */
+    :root :is(.choice-card.bg-control-fill:not(:has(:checked)), .peer:not(:checked) ~ .choice-card, .chip-removable) {
+      box-shadow: inset 0 0 0 1px var(--border-control);
     }
 
     :root:not([data-theme='light']) :is(input, textarea, select, button, [role='combobox'], .focus-ring-within, .control-field, .control-track):is(.bg-input, .bg-panel, .border-control):not(:is(.bg-action, .bg-danger-action, .border-danger, .border-accent, .border-warn-border, .border-success-border, [aria-invalid='true'])),
@@ -1022,12 +1144,17 @@
 
 /* Theme scope preserves the independent Light hierarchy and explicit touch tiers. */
 @layer utilities {
-  :root:not([data-theme='light']) :is(.graphite-top, .graphite-status, .graphite-tabs, .graphite-canvas-frame, .graphite-dock, .graphite-dock-divider, .graphite-ruler) {
+  :root:not([data-theme='light']) :is(.graphite-top, .graphite-status, .graphite-tabs, .graphite-dock, .graphite-dock-divider, .graphite-ruler) {
     border-color: transparent;
   }
 
   :root:not([data-theme='light']) :is(.graphite-top, .graphite-dock, .graphite-dock-divider, .graphite-ruler) {
     background-color: var(--bg-app);
+  }
+
+  /* Two rounded cards that touch leave a dark notch at each side of the seam, so stacked panels keep a gap. */
+  .graphite-panel + .graphite-panel {
+    margin-top: 4px;
   }
 
   :root:not([data-theme='light']) .graphite-top.graphite-top {
@@ -1250,19 +1377,6 @@
 }
 
 @layer utilities {
-  /* Fixed black shadows keep their dark appearance; light chrome needs a softer elevation ramp. */
-  :root[data-theme='light'] [class*='shadow-black/'] {
-    --tw-shadow-color: var(--shadow-floating);
-  }
-
-  :root[data-theme='light'] :is(.shadow-sm, .shadow-md)[class*='shadow-black/'] {
-    --tw-shadow-color: var(--shadow-raised);
-  }
-
-  :root[data-theme='light'] .shadow-2xl[class*='shadow-black/'] {
-    --tw-shadow-color: var(--shadow-modal);
-  }
-
   /* Wells are white in the light theme, where a white band cannot show; the sweep turns grey on them. */
   :root[data-theme='light'] :is(.bg-inset, .bg-input, .bg-panel-raised) > [data-skeleton-sheen] {
     --skeleton-band: rgba(0, 0, 0, 0.08);
@@ -1307,9 +1421,50 @@
   filter: brightness(0.94);
 }
 
+/*
+ * A translucent fill barely moves under that filter, so quiet and ghost buttons take one more fill step instead: rest,
+ * hover, pressed. A button that is on, and red words on their red wash, keep their own fill and use the filter.
+ */
+:root .btn.btn:is(.btn-quiet, .btn-ghost):not(.btn-danger-ghost, .btn-segment, [aria-pressed='true']):active:not(:disabled, [aria-disabled='true']) {
+  background-color: var(--button-fill-pressed);
+  filter: none;
+}
+
 /* The one solid action is lit from above; the keyboard ring owns the box shadow while it shows. */
 :root .btn.btn-solid:not(:focus-visible) {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 1px 2px var(--shadow-raised);
+}
+
+/* Pressed in, it no longer casts a shadow. */
+:root .btn.btn-solid:active:not(:focus-visible, :disabled, [aria-disabled='true']) {
+  box-shadow: none;
+}
+
+/* The quiet fill catches the same light, faintly, in dark only: its 1 px top border is lit, so nothing moves. */
+:root .btn.btn-quiet:not([class*='border-ask'], [class*='border-accent']) {
+  border-top-color: var(--button-lit-edge);
+}
+
+/* 20 px to look at, 24 px to press. */
+.btn-hit {
+  position: relative;
+}
+
+/* 24 px measured from the padding box, inside the 1 px border every recipe has. */
+.btn-hit::before {
+  content: '';
+  position: absolute;
+  inset: -3px;
+}
+
+/* The chosen segment is raised, and stays raised when it cannot be changed. */
+:root .btn.btn.btn.btn-segment:is([aria-pressed='true'], [aria-current]:not([aria-current='false']), [data-state='on']) {
+  background-color: var(--segment-thumb);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2), 0 0 0 0.5px rgba(0, 0, 0, 0.1);
+}
+
+:root .btn.btn.btn.btn-segment:is([aria-pressed='true'], [aria-current]:not([aria-current='false']), [data-state='on']):not(:disabled, [aria-disabled='true']) {
+  color: var(--text-primary);
 }
 
 :root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {
@@ -1334,6 +1489,11 @@
 }
 
 @media (forced-colors: active) {
+  :root .btn.btn.btn.btn-segment:is([aria-pressed='true'], [aria-current]:not([aria-current='false']), [data-state='on']) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
+
   :root .btn.btn:is(:disabled, [aria-disabled='true']) {
     color: GrayText;
   }

@@ -15,6 +15,7 @@ import {
   agentRunProviderRecipientLabelV1,
 } from '@/ui/automation/agentRun/workspace/copy';
 import { IntakeDisclosure } from '@/ui/automation/agentRun/workspace/intakeDisclosure';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import {
   PROVIDER_KEY_CONTROL_COPY,
   providerKeyRowCopy,
@@ -123,7 +124,7 @@ export function AgentBrowserProviderControl({
                   aria-describedby={requirementsId}
                   aria-label={PROVIDER_KEY_CONTROL_COPY.keyLabel(PROVIDER_LABELS[source])}
                   autoComplete="off"
-                  className="focus-ring min-h-11 min-w-0 flex-1 rounded border border-border bg-panel px-2 text-[12px] text-primary"
+                  className={FIELD_CLASS.panel + ' flex-1'}
                   data-testid={`agent-browser-provider-key-${source}`}
                   disabled={disabled}
                   maxLength={MAX_PROVIDER_KEY_CHARS}

@@ -10,7 +10,7 @@ import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
 
 describe('Ask words', () => {
   it('holding Before says what releasing shows, not "keep"', () => {
-    expect(ASK_COPY.beforeHeld).toBe('Showing the photo before this draft. Release to see the draft again.');
+    expect(ASK_COPY.beforeHeld).toBe('Showing Before, the photo without this draft. Go back to After, then keep it.');
   });
 
   it('calls the tab of past requests "Requests", so "Activity" names only the runs dialog', () => {

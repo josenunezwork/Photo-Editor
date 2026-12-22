@@ -1,5 +1,7 @@
-import { useId, useState, type ReactNode } from 'react';
+import { useId, useRef, useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
+
+import { FoldMotion } from '@/ui/primitives/layoutMotion';
 
 /**
  * A secondary group of export settings, closed by default. dialog-language.md "Details": a quiet row on a hairline,
@@ -8,7 +10,9 @@ import { ChevronRight } from 'lucide-react';
 export function ExportOptionsDisclosure({ title, children }: { title: string; children: ReactNode }) {
   const [open, setOpen] = useState(false);
   const id = useId();
-  return <section className="border-t border-hairline pt-1">
+  const wrapper = useRef<HTMLElement>(null);
+  return <section className="border-t border-hairline pt-1" ref={wrapper}>
+    <FoldMotion of={wrapper} open={open} />
     <button aria-controls={id} aria-expanded={open} data-export-options-disclosure
       className="focus-ring flex min-h-9 w-full items-center gap-1.5 rounded px-1 py-2 text-left text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary"
       onClick={() => setOpen((current) => !current)} type="button">

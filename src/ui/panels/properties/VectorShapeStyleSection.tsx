@@ -20,6 +20,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { ColorSwatch, DraftNumberInput, Select, Tooltip } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
+import { undoColorPick } from './undoColorPick';
 import { useVectorStyleTarget, type VectorStyleGesture } from './useVectorStyleTarget';
 import { VECTOR_STYLE_COPY as COPY, vectorAppearancePosition, vectorStyleToggleLabel, vectorStyleToggleTooltip, vectorStyleColorLabel } from './vectorSectionCopy';
 
@@ -229,7 +230,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                   </div>
 
                   {gradient.kind === 'linear' ? (
-                    <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+                    <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
                       <span className="text-[11px] text-muted">{COPY.angle}</span>
                       <DraftNumberInput
                         disabled={editDisabled}
@@ -280,7 +281,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
 
           {shape.stroke.enabled ? (
             <>
-              <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+              <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
                 <span className="text-[11px] text-muted">{COPY.width}</span>
                 <DraftNumberInput
                   disabled={editDisabled}
@@ -342,7 +343,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
                 </div>
               </div>
 
-              <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+              <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
                 <span className="text-[11px] text-muted">{COPY.dash}</span>
                 <DraftNumberInput
                   disabled={editDisabled}
@@ -417,8 +418,8 @@ function VectorStyleToggle({
         aria-label={vectorStyleToggleLabel(label, checked, disabled ? disabledReason : null)}
         aria-pressed={checked}
         className={clsx(
-          'focus-ring flex h-7 items-center justify-between rounded px-2 text-[12px] transition-colors duration-150 ease-pro',
-          checked ? 'bg-accent-surface font-medium text-primary' : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
+          'btn btn-ghost focus-ring mo-press flex h-7 items-center justify-between rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro',
+          checked ? 'bg-accent-surface-strong text-primary' : 'bg-button-fill text-secondary hover:bg-button-fill-hover hover:text-primary',
           disabled && 'cursor-default text-muted hover:bg-control-fill hover:text-muted',
         )}
         aria-disabled={disabled || undefined}
@@ -451,15 +452,27 @@ function VectorColorField({
   onChange: (color: string, gesture: VectorStyleGesture) => void;
 }) {
   const gesture = useRef<(VectorStyleGesture & { lastDocument: Document | null }) | null>(null);
-  const lastWritten = useRef<string | null>(null);
+  const [picking, setPicking] = useState(false);
+  const pickColors = useRef<{ start: string; latest: string } | null>(null);
   // A remount must not reuse the previous mount's first key.
   const [instanceId] = useState(() => createId('vector-color-gesture'));
   const gestureCount = useRef(0);
 
   const endGesture = useCallback(() => {
     gesture.current = null;
-    lastWritten.current = null;
+    pickColors.current = null;
   }, []);
+  const cancelPick = () => {
+    const open = gesture.current;
+    endGesture();
+    undoColorPick(open && { key: open.key, document: open.lastDocument });
+  };
+  /** A pick that ends on the color it started from is not an edit. */
+  const settlePick = () => {
+    const colors = pickColors.current;
+    if (colors && colors.latest.toLowerCase() === colors.start.toLowerCase()) cancelPick();
+    else endGesture();
+  };
 
   const write = (next: string) => {
     const state = useEditorStore.getState();
@@ -472,20 +485,21 @@ function VectorColorField({
       gesture.current = { key: instanceId + ':' + gestureCount.current.toString(), undoDocument: document, lastDocument: null };
     }
     const open = gesture.current;
-    lastWritten.current = next;
+    pickColors.current = { start: pickColors.current?.start ?? color, latest: next };
     onChange(next, { key: open.key, undoDocument: open.undoDocument });
     open.lastDocument = useEditorStore.getState().document;
   };
 
   return (
-    <Tooltip content={vectorStyleColorLabel(label, color)} side="bottom">
+    // Focus inside the picker reaches this trigger through the portal; an open tooltip would then take the first Escape.
+    <Tooltip content={vectorStyleColorLabel(label, color)} open={picking ? false : undefined} side="bottom">
       <div
         className={clsx(
           'flex h-7 items-center gap-2 rounded bg-panel px-2 text-[12px] text-secondary',
           disabled && 'cursor-default text-muted',
         )}
       >
-        <ColorSwatch disabled={disabled} hideLabel label={label} onChange={write} onOpenChange={(open) => { if (!open) endGesture(); }} value={color} />
+        <ColorSwatch disabled={disabled} hideLabel label={label} onCancel={cancelPick} onChange={write} onOpenChange={(open) => { setPicking(open); if (!open) settlePick(); }} value={color} />
         <span className="numeric truncate">{color.toUpperCase()}</span>
       </div>
     </Tooltip>

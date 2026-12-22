@@ -494,7 +494,8 @@ normalized document-space divider position. They are absent from `Document`, his
 and `.gimpshop` manifests. The compositor's internal `effects-bypassed` traversal skips adjustment layers, layer/group
 adjustment stacks, and layer styles without calling the normal zero-effect executor path, so it cannot evict canonical
 effect caches. Pixels, text, masks, selection clipping, visibility, opacity, transforms, hierarchy, and blend modes
-remain identical on both sides; this is why the UI says **Before effects**, never **Original**.
+remain identical on both sides; this is why the UI says **Before**, never **Original**, and the control's tooltip says
+what Before leaves out.
 
 The bypassed frame is presented once and copied from the drawing buffer into a canvas-sized RGBA8 screen texture.
 The canonical full frame is then presented, and a small overlay shader restores the captured Before pixels only inside
@@ -532,7 +533,6 @@ src/ui/automation/agentRun/                    Ask, image engine and shared revi
 src/ui/automation/agentRun/workspace/          extracted shell, composer, cards, copy, types, focus
 src/ui/automation/agentRun/provider/           browser-provider controls and transports
 src/ui/automation/agentRun/creative/           continuous asking and reviewed correction UI
-src/ui/automation/agentRun/creative/instruments/ bounded treatment controls and retained directions
 src/ui/automation/agentRun/creative/references/ local reference and project-example presentation
 src/ui/automation/agentRun/creative/partner/    persistent Ask presentation and explicit decisions
 src/ui/automation/agentRun/creative/partner/area/ composer area chip, wash overlay and point/brush gestures
@@ -640,7 +640,7 @@ beside the row; hover and keyboard focus immediately audition at viewport resolu
 ([ADR 0121](adr/0121-ask-split-starting-points.md), [ADR 0126](adr/0126-photo-specific-starting-points.md)).
 `AskConversation.tsx` presents the person's words and a short reply; request
 reuse and interpretation details live in More Options. `AskPhotoDraft.tsx` portals the draft
-bar over the photo with Hold to See Before, Discard and Keep when Ask is in its column layout. It obtains the before image while
+bar over the photo with Before, Discard and Keep when Ask is in its column layout. It obtains the before image while
 the session is quiet; the comparison is presentation only. The bar keeps the Keep position
 stable during checking, and `useAskKeep.ts` gates Keep in the UI while the host's private boundary verifies
 native-operations correspondence and applies the edit at full document size ([ADR 0106](adr/0106-drafts-preview-keep-applies.md)). After Keep,
@@ -1116,6 +1116,7 @@ in **Automation Architecture** because they are separately lazy review surfaces.
   flow. Numeric Weight and Width controls map onto variable-font `wght`/`wdth` behavior where the browser font supports it.
 - `src/ui/panels/`: layers, properties, history, color, scopes, and navigator panels.
 - `src/ui/primitives/`: themed Radix wrappers for dialog, dropdown, select, slider, tooltips, panel, separators, number input, and icon buttons.
+- `src/ui/icons/`: the hand-drawn icons that replace a library drawing, one module per loading tier (`startupIcons.ts` is the only one start-up may import).
 
 Appearance has three persisted preferences: Dark, Light, and System. `watchSystemAppearance` re-applies semantic
 tokens and the WebGL backdrop when the OS color-scheme media query changes. Essentials and Pro remain presentation

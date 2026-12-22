@@ -21,6 +21,7 @@ import type { WholeLayerFilterWorkerHost } from '@/ui/canvas/pixelOps/wholeLayer
 
 import { PhotoActionPreviewHost } from './PhotoActionPreviewHost';
 import { downsamplePreviewRgba, scalePhotoActionPreviewParams } from './photoActionPreviewParams';
+import { passTime, skippableClock } from '@/test/skippableClock';
 
 function sample(width: number, height: number, fill = 120) {
   const data = new Uint8Array(width * height * 4);
@@ -144,6 +145,7 @@ describe('PhotoActionPreviewHost unmount-race and tiny-layer behavior', () => {
   });
 
   it('keeps the queued draft of new settings when the refine timer fires behind a busy worker', async () => {
+    skippableClock();
     canvasActionsMock.current = { sampleActiveLayerPixels: () => sample(400, 300, 90) };
     type Outcome = { kind: 'ok'; width: number; height: number; data: Uint8ClampedArray };
     const jobs: { width: number; params: Record<string, unknown>; settle: (outcome: Outcome) => void }[] = [];
@@ -166,7 +168,7 @@ describe('PhotoActionPreviewHost unmount-race and tiny-layer behavior', () => {
     await waitFor(() => expect(jobs).toHaveLength(1));
     // New settings arrive while the first draft still runs, then input pauses past the refine delay.
     rerender(<PhotoActionPreviewHost createWorkerHost={() => Promise.resolve(host)} label="Surface Blur" method="surfaceBlur" values={newer} />);
-    await act(() => new Promise<void>((resolve) => { window.setTimeout(resolve, 130); }));
+    await act(() => passTime(130));
     await act(async () => { jobs[0]!.settle(ok(256, 192)); });
 
     await waitFor(() => expect(jobs).toHaveLength(2));

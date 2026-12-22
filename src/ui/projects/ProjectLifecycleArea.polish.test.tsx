@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
+import { BUTTON_SEGMENT } from '@/ui/primitives/buttonStyles';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
-import { LIFECYCLE_SEGMENT_CLASS, ProjectLifecycleList, ProjectLifecycleNavigation, ProjectLifecycleNotice } from './ProjectLifecycleArea';
+import { ProjectLifecycleList, ProjectLifecycleNavigation, ProjectLifecycleNotice } from './ProjectLifecycleArea';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
 
@@ -19,16 +20,11 @@ const photo = (index: number, thumbnail: string | null): LibraryDocumentRef => (
 const archived = (id: string, documents: LibraryDocumentRef[]): LibraryProject =>
   ({ id, name: `Project ${id}`, documents, createdAt: 1, updatedAt: 1, archivedAt: 2 }) as LibraryProject;
 
-it('marks the selected scope with the selected-surface fill, not the control fill it barely differed from', () => {
+it('marks the selected scope with the shared raised segment', () => {
   render(<ProjectLifecycleNavigation view="archived" onChange={vi.fn()} />);
   const selected = screen.getByRole('button', { name: COPY.archived });
   expect(selected.getAttribute('aria-current')).toBe('page');
-  expect(selected.className).toBe(LIFECYCLE_SEGMENT_CLASS);
-  expect(LIFECYCLE_SEGMENT_CLASS).toContain('aria-[current=page]:bg-elevated');
-  expect(LIFECYCLE_SEGMENT_CLASS).toContain('aria-[current=page]:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]');
-  expect(LIFECYCLE_SEGMENT_CLASS).toContain('hover:text-primary');
-  expect(LIFECYCLE_SEGMENT_CLASS).not.toMatch(/hover:bg-/);
-  expect(LIFECYCLE_SEGMENT_CLASS).not.toContain('--control-fill');
+  expect(selected.className).toBe(BUTTON_SEGMENT);
   for (const name of [COPY.active, COPY.deleted]) expect(screen.getByRole('button', { name }).getAttribute('aria-current')).toBeNull();
 });
 
@@ -110,4 +106,12 @@ it('shows archived and deleted dates plus the project color dot when set', () =>
   expect(delMeta?.textContent).toBe(COPY.deletedMeta(1, formatRecentRelativeTime(twoDaysAgo)));
   const delDot = deletedView.container.querySelector('[data-project-row="del-colored"] [data-project-row-color="red"]');
   expect(delDot?.getAttribute('aria-label')).toBe('Color label red');
+});
+
+it('shows what an archived or deleted project stores on this device, and no figure when a photo has no recorded size', () => {
+  const sized = (index: number): LibraryDocumentRef => ({ ...photo(index, null), storageBytes: 5 * 1024 * 1024 });
+  useLibraryStore.setState({ projects: [archived('sized', [sized(1), sized(2)]), archived('unknown', [sized(3), photo(4, null)])] });
+  const { container } = render(<ProjectLifecycleList view="archived" />);
+  expect(container.querySelector('[data-project-row-meta="sized"]')?.textContent).toMatch(/^2 photos · 10(\.0)? MB · Archived /);
+  expect(container.querySelector('[data-project-row-meta="unknown"]')?.textContent).toMatch(/^2 photos · Archived /);
 });

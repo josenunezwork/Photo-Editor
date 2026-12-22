@@ -20,6 +20,8 @@ export const PRO_PANEL_DOCK_MIN_SPLIT_PERCENT = 28;
 export const PRO_PANEL_DOCK_MAX_SPLIT_PERCENT = 83;
 // A Pro panel header is 37 px with its rule; 64 px below one is a usable control row.
 export const PRO_PANEL_DOCK_PANEL_HEADER_PX = 37;
+// Layers, History and Color stand 4 px apart (`.graphite-panel + .graphite-panel`): two gaps in the stack.
+export const PRO_PANEL_DOCK_STACK_GAPS_PX = 8;
 export const PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX = PRO_PANEL_DOCK_PANEL_HEADER_PX + 64;
 export const PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX = 6 * PRO_PANEL_DOCK_PANEL_HEADER_PX + 64;
 // The default adjustment offer covers the Inspector header and the primary tone controls
@@ -325,7 +327,8 @@ export function proPanelDockUserStackMinimum(open: { layers: boolean; history: b
   const header = PRO_PANEL_DOCK_PANEL_HEADER_PX;
   return (open.layers ? 216 : header)
     + (open.history ? open.historyReserve ?? 84 : header)
-    + (open.color ? 84 : header);
+    + (open.color ? 84 : header)
+    + PRO_PANEL_DOCK_STACK_GAPS_PX;
 }
 
 export interface ProPanelDockStackInput {

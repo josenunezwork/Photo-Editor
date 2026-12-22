@@ -1,6 +1,5 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import {
-  KEYBOARD_SHORTCUT_SECTIONS,
   SHORTCUTS,
   TOOL_SHORTCUTS,
   adjacentLayerId,
@@ -16,10 +15,8 @@ import {
   brushKeyPatch,
   brushSizeStep,
   clampBrushSize,
-  countShortcutRows,
   currentPlatformLabel,
   editorKeymapAllowedInHub,
-  filterShortcutSections,
   isCommandPaletteShortcut,
   isEditableTarget,
   isTextEntryTarget,
@@ -30,10 +27,15 @@ import {
   shortcutAccessibleLabel,
   shortcutDisplayLabel,
   shortcutPlatform,
-  shortcutSearchEmptyState,
   toolForKey,
   type HubKeymapEvent,
 } from './keymap';
+import {
+  KEYBOARD_SHORTCUT_SECTIONS,
+  countShortcutRows,
+  filterShortcutSections,
+  shortcutSearchEmptyState,
+} from './shortcutHelp';
 import { CULL_SHORTCUT_HINTS } from './cullKeys';
 import { COMMAND_PALETTE_SHORTCUT_HINTS } from '@/lib/command/commandPaletteCopy';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN, toolSliderMeta } from './toolStatus';
@@ -464,6 +466,14 @@ describe('editorKeymapAllowedInHub', () => {
     expect(editorKeymapAllowedInHub(evt({ key: 'F1' }))).toBe(true);
   });
 
+  it('never lets Undo or Redo pressed on a project page reach the photo open behind it', () => {
+    for (const command of [{ metaKey: true }, { ctrlKey: true }]) {
+      expect(editorKeymapAllowedInHub(evt({ key: 'z', ...command }), true)).toBe(false);
+      expect(editorKeymapAllowedInHub(evt({ key: 'z', shiftKey: true, ...command }), true)).toBe(false);
+    }
+    expect(editorKeymapAllowedInHub(evt({ key: 'y', ctrlKey: true }), true)).toBe(false);
+  });
+
   it('allows Save only for a project photo still open behind the hub', () => {
     expect(editorKeymapAllowedInHub(evt({ key: 's', metaKey: true }), true)).toBe(true);
     expect(editorKeymapAllowedInHub(evt({ key: 's', ctrlKey: true }), true)).toBe(true);
@@ -528,12 +538,13 @@ describe('shortcut search helpers', () => {
     ]);
 
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'before and after').flatMap((section) => section.rows)).toEqual([
-      { action: 'Compare effects before and after', shortcut: SHORTCUTS.compareEffects },
+      { action: 'Compare Before and After', shortcut: SHORTCUTS.compareEffects },
     ]);
 
-    expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'peek').flatMap((section) => section.rows)).toEqual([
-      { action: 'Hold to peek before effects; on a mask, show or hide its overlay', shortcut: SHORTCUTS.peekBeforeEffects },
-      { action: 'Hold to peek without the selected adjustment', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
+    expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'hold to see before').flatMap((section) => section.rows)).toEqual([
+      { action: 'Hold to see Before', shortcut: 'H' },
+      { action: 'Hold to see Before; with a mask targeted, show its overlay', shortcut: SHORTCUTS.peekBeforeEffects },
+      { action: 'Hold to see Before for the selected adjustment only', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
     ]);
 
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'handoff').flatMap((section) => section.rows)).toEqual([

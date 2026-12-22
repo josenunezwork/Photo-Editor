@@ -22,6 +22,11 @@
  * four corners.
  */
 
+/** A fully see-through sample has no colour to pick: its channels are whatever was left behind. */
+export function pickableColor<T extends { readonly a: number }>(color: T): T | null {
+  return color.a > 0 ? color : null;
+}
+
 export interface PickerSampleWindow {
   /** Surface-space rect to read back; always inside the sampled surface. */
   readonly rect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number };

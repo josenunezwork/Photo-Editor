@@ -84,6 +84,54 @@ export function selectProductFamilyRows(
   return layout.rows.filter(row => selected.has(row));
 }
 
+/** The photos whose tile a box touches, in the coordinates of the rows' own `top`, mounted or not. */
+export function productFamilyPhotosInBox(
+  layout: ProductFamilyLayout,
+  sections: readonly { readonly id: string; readonly photos: readonly { readonly id: string }[] }[],
+  tile: { readonly left: number; readonly width: number; readonly gap: (sectionId: string) => number },
+  box: { readonly left: number; readonly top: number; readonly right: number; readonly bottom: number },
+): string[] {
+  const photos = new Map(sections.map(section => [section.id, section.photos]));
+  const found: string[] = [];
+  for (const row of layout.rows) {
+    if (row.top + row.height <= box.top || row.top >= box.bottom) continue;
+    const stride = tile.width + tile.gap(row.sectionId);
+    for (let at = row.start; at < row.end; at++) {
+      const left = tile.left + (at - row.start) * stride;
+      if (left < box.right && left + tile.width > box.left) found.push(photos.get(row.sectionId)![at]!.id);
+    }
+  }
+  return found;
+}
+
+/** The photo an arrow key moves to: Left and Right in reading order, Up and Down by row across product groups. */
+export function productFamilyArrowTarget(
+  layout: ProductFamilyLayout,
+  shown: readonly { readonly id: string }[],
+  id: string,
+  key: string,
+): string | null {
+  const index = shown.findIndex(photo => photo.id === id);
+  if (index < 0) return null;
+  if (key === 'Home') return shown[0]!.id;
+  if (key === 'End') return shown[shown.length - 1]!.id;
+  if (key === 'ArrowLeft' || key === 'ArrowRight') return shown[index + (key === 'ArrowLeft' ? -1 : 1)]?.id ?? null;
+  // Rows follow the shown order, so a row's first photo is found by counting the photos in the rows before it.
+  let before = 0;
+  for (let at = 0; at < layout.rows.length; at++) {
+    const row = layout.rows[at]!;
+    const count = row.end - row.start;
+    if (index < before + count) {
+      const next = layout.rows[key === 'ArrowUp' ? at - 1 : at + 1];
+      if (!next) return null;
+      const nextStart = key === 'ArrowUp' ? before - (next.end - next.start) : before + count;
+      return shown[nextStart + Math.min(index - before, next.end - next.start - 1)]?.id ?? null;
+    }
+    before += count;
+  }
+  return null;
+}
+
 export function productFamilyRevealOffset(
   row: Pick<ProductFamilyRow, 'top' | 'height'>,
   viewport: ProductFamilyViewport,

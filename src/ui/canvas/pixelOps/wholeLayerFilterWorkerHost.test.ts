@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
+import { PIXEL_EDIT_FAILURE_COPY } from '@/ui/canvas/pixelEditFailureCopy';
 import { WHOLE_LAYER_WORKER_IDLE_MS, WholeLayerFilterWorkerHost } from './wholeLayerFilterWorkerHost';
 import type {
   WholeLayerFilterJobIdentity,
@@ -113,7 +114,7 @@ describe('WholeLayerFilterWorkerHost identity', () => {
 
     await expect(settled).resolves.toEqual({
       kind: 'failed',
-      reason: 'Could not verify the whole-layer operation output.',
+      reason: PIXEL_EDIT_FAILURE_COPY.failed,
     });
   });
 
@@ -218,7 +219,7 @@ describe('WholeLayerFilterWorkerHost cancellation', () => {
     host.cancel('cancelled');
 
     await expect(host.run(makeInput(stale)))
-      .resolves.toEqual({ kind: 'cancelled', reason: 'The whole-layer operation was cancelled.' });
+      .resolves.toEqual({ kind: 'cancelled', reason: PIXEL_EDIT_FAILURE_COPY.cancelled });
   });
 
   it('honours an AbortSignal that fires mid-flight', async () => {
@@ -254,7 +255,7 @@ describe('WholeLayerFilterWorkerHost admission and failure', () => {
     const second = host.nextIdentity('doc-a', 'layer-1', 4);
     await expect(host.run(makeInput(second))).resolves.toEqual({
       kind: 'failed',
-      reason: 'Another whole-layer operation is already running.',
+      reason: PIXEL_EDIT_FAILURE_COPY.busy,
     });
   });
 
@@ -279,7 +280,7 @@ describe('WholeLayerFilterWorkerHost admission and failure', () => {
 
     await expect(settled).resolves.toEqual({
       kind: 'failed',
-      reason: 'Could not apply the whole-layer operation.',
+      reason: PIXEL_EDIT_FAILURE_COPY.failed,
     });
   });
 
@@ -301,7 +302,7 @@ describe('WholeLayerFilterWorkerHost admission and failure', () => {
 
     await expect(host.run(makeInput(identity))).resolves.toEqual({
       kind: 'failed',
-      reason: 'This browser could not start the background filter worker.',
+      reason: PIXEL_EDIT_FAILURE_COPY.couldNotStart,
     });
   });
 
@@ -501,17 +502,17 @@ describe('WholeLayerFilterWorkerHost idle retirement and worker-side coverage', 
       {
         name: 'kernel-threw reply',
         trigger: (w, id) => { w.deliver({ kind: 'failed', identity: id, reason: 'kernel-threw' }); },
-        expectedReason: 'Could not apply the whole-layer operation.',
+        expectedReason: PIXEL_EDIT_FAILURE_COPY.failed,
       },
       {
         name: 'worker error event',
         trigger: (w) => { w.raise(); },
-        expectedReason: 'Could not apply the whole-layer operation.',
+        expectedReason: PIXEL_EDIT_FAILURE_COPY.failed,
       },
       {
         name: 'truncated noise-ok buffer',
         trigger: (w, id) => { w.deliver({ kind: 'noise-ok', identity: id, noise: '0', pixels: new ArrayBuffer(8) }); },
-        expectedReason: 'Could not verify the whole-layer operation output.',
+        expectedReason: PIXEL_EDIT_FAILURE_COPY.failed,
       },
     ];
 
@@ -596,5 +597,39 @@ describe('WholeLayerFilterWorkerHost idle retirement and worker-side coverage', 
     await expect(settled).resolves.toMatchObject({ kind: 'ok', width: 40, height: 40 });
     expect(host.liveWorkerCount).toBe(1);
     host.dispose();
+  });
+});
+
+describe('WholeLayerFilterWorkerHost.measureNoise', () => {
+  const start = () => {
+    const { host, created } = makeHost();
+    const identity = host.nextIdentity('d', 'l', 1);
+    const answer = host.measureNoise({ height: 2, identity, pixels: new Uint8ClampedArray(16), width: 2 });
+    return { answer, host, identity, worker: created()[0]! };
+  };
+
+  it('returns the worker\'s measurement and is ready for the next job', async () => {
+    const { answer, host, identity, worker } = start();
+    expect(worker.posted[0]!.message).toMatchObject({ kind: 'measure-noise', width: 2, height: 2 });
+    expect(worker.posted[0]!.transfer).toHaveLength(1);
+    expect(host.busy).toBe(true);
+    worker.deliver({ kind: 'noise-ok', identity, noise: '1,2', pixels: new ArrayBuffer(16) });
+    await expect(answer).resolves.toBe('1,2');
+    expect(host.busy).toBe(false);
+    expect(worker.listenerCount()).toBe(0);
+    void host.run(makeInput(host.nextIdentity('d', 'l', 1)));
+    expect(worker.posted).toHaveLength(2);
+    host.dispose();
+  });
+
+  it('gives null when stopped, when the worker fails and while another job runs', async () => {
+    const stopped = start();
+    stopped.host.cancel('stop');
+    await expect(stopped.answer).resolves.toBeNull();
+    const failed = start();
+    await expect(failed.host.measureNoise({ height: 2, identity: failed.host.nextIdentity('d', 'l', 1), pixels: new Uint8ClampedArray(16), width: 2 })).resolves.toBeNull();
+    failed.worker.raise();
+    await expect(failed.answer).resolves.toBeNull();
+    expect(failed.host.busy).toBe(false);
   });
 });

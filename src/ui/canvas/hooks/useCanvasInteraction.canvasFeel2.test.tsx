@@ -7,6 +7,7 @@ import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { expectEscapeLeavesNoTrace, seedRedoStep } from '@/test/cancelledGesture';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
@@ -123,6 +124,23 @@ afterEach(() => {
 });
 
 describe('Crop Escape', () => {
+  it.each([
+    ['resizing', { x: 300, y: 220 }],
+    ['moving', { x: 200, y: 140 }],
+  ])('leaves the box, the document and History as they were when %s is cancelled', (_name, start) => {
+    const { canvas } = openCanvas('crop');
+    seedRedoStep();
+    drag(canvas, { x: 100, y: 60 }, { x: 300, y: 220 });
+    const box = canvas.dataset.crop;
+    expect(box).toBe('100,60,200,160');
+    expectEscapeLeavesNoTrace({
+      drag: () => { pointer(canvas, 'pointerdown', start); pointer(canvas, 'pointermove', { x: start.x + 40, y: start.y + 30 }); },
+      isLive: () => canvas.dataset.crop !== box,
+      release: () => { pointer(canvas, 'pointermove', { x: start.x + 60, y: start.y + 40 }); pointer(canvas, 'pointerup', { x: start.x + 60, y: start.y + 40 }); },
+    });
+    expect(canvas.dataset.crop).toBe(box);
+  });
+
   it('cancels a handle drag and keeps the box; a second Escape discards the box', () => {
     const { canvas } = openCanvas('crop');
     drag(canvas, { x: 100, y: 60 }, { x: 300, y: 220 });
@@ -221,6 +239,17 @@ describe('Selection tools on an existing selection', () => {
     expect(undoLabels()).toEqual(['Marquee select', 'Select none']);
   });
 
+  it('a plain click lets go of an empty selection, which shows no outline to click away from', () => {
+    const { canvas } = openCanvas('marquee');
+    select({ x: 100, y: 80, w: 120, h: 60 });
+    drag(canvas, { x: 90, y: 70 }, { x: 240, y: 160 }, { altKey: true });
+    expect(useEditorStore.getState().document!.selection).not.toBeNull();
+    expect(selectionBounds()).toBeNull();
+    pointer(canvas, 'pointerdown', { x: 300, y: 250 });
+    pointer(canvas, 'pointerup', { x: 300, y: 250 });
+    expect(useEditorStore.getState().document!.selection).toBeNull();
+  });
+
   it('Shift or Alt inside the selection still starts a new shape', () => {
     const { canvas } = openCanvas('marquee');
     select({ x: 100, y: 80, w: 120, h: 60 });
@@ -261,34 +290,61 @@ describe('Zoom tool', () => {
     expect(useEditorStore.getState().viewport.zoom).toBe(0.5);
     pointer(canvas, 'pointerup', { x: 100, y: 100 });
     const next = useEditorStore.getState().viewport;
-    expect(next.zoom).toBeCloseTo(0.625, 9);
+    expect(next.zoom).toBe(0.67);
     // The document point under the pointer stays under it.
     expect((150 - next.panX) / next.zoom).toBeCloseTo(100, 6);
     expect(showZoomReadout).toHaveBeenCalledOnce();
   });
 
-  it('an Alt-click zooms out at once', () => {
+  it('an Alt-click zooms out on release, so it can become a drag', () => {
     const { canvas } = openCanvas('zoom');
     pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
-    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.4, 9);
+    expect(useEditorStore.getState().viewport.zoom).toBe(0.5);
     pointer(canvas, 'pointerup', { x: 100, y: 100 }, { altKey: true });
-    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.4, 9);
+    expect(useEditorStore.getState().viewport.zoom).toBe(0.33);
   });
 
   it('an Alt-click on the workspace outside the photo zooms out there too', () => {
     const { canvas } = openCanvas('zoom');
     // x = -100 is left of the photo, on the empty workspace.
     pointer(canvas, 'pointerdown', { x: -100, y: 100 }, { altKey: true });
+    pointer(canvas, 'pointerup', { x: -100, y: 100 }, { altKey: true });
     const next = useEditorStore.getState().viewport;
-    expect(next.zoom).toBeCloseTo(0.4, 9);
+    expect(next.zoom).toBe(0.33);
     expect((50 - next.panX) / next.zoom).toBeCloseTo(-100, 6);
     expect(showZoomReadout).toHaveBeenCalledWith(next.zoom);
+  });
+
+  it('an Alt-drag zooms smoothly about the press, right for in and left for out, and Escape puts the view back', () => {
+    const { canvas } = openCanvas('zoom');
+    const pressX = 100 * viewport.zoom + viewport.panX;
+    const zoomAt = (travel: number) => {
+      pointer(canvas, 'pointermove', { x: 100 + travel / viewport.zoom, y: 100 }, { altKey: true });
+      const next = useEditorStore.getState().viewport;
+      expect((pressX - next.panX) / next.zoom).toBeCloseTo(100, 6);
+      return next.zoom;
+    };
+    pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
+    expect(zoomAt(2)).toBe(0.5);
+    expect(zoomAt(60)).toBeCloseTo(0.5 * Math.SQRT2, 9);
+    expect(zoomAt(-120)).toBeCloseTo(0.25, 9);
+    pointer(canvas, 'pointerup', { x: -140, y: 100 }, { altKey: true });
+    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.25, 9);
+
+    act(() => { useEditorStore.getState().setViewport(viewport); });
+    pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
+    zoomAt(60);
+    escape();
+    expect(useEditorStore.getState().viewport).toEqual(viewport);
+    pointer(canvas, 'pointerup', { x: 220, y: 100 }, { altKey: true });
+    expect(useEditorStore.getState().viewport).toEqual(viewport);
   });
 
   it('the readout shows the zoom the view really reached at the limit', () => {
     const { canvas } = openCanvas('zoom');
     act(() => { useEditorStore.getState().setViewport({ ...viewport, zoom: 0.02 }); });
     pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
+    pointer(canvas, 'pointerup', { x: 100, y: 100 }, { altKey: true });
     expect(useEditorStore.getState().viewport.zoom).toBe(0.02);
     expect(showZoomReadout).toHaveBeenCalledWith(0.02);
   });
@@ -304,7 +360,7 @@ describe('Zoom tool', () => {
 
     const next = useEditorStore.getState().viewport;
     expect(canvas.dataset.zoomFrame).toBe('no');
-    // A 100×75 area fills most of an 800×600 canvas: far past one 1.25× click.
+    // A 100×75 area fills most of an 800×600 canvas: far past one click.
     expect(next.zoom).toBeGreaterThan(3);
     const centre = { x: (400 - next.panX) / next.zoom, y: (300 - next.panY) / next.zoom };
     expect(centre.x).toBeCloseTo(150, 0);

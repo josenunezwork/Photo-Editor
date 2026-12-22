@@ -494,7 +494,7 @@ describe('CreativeStudioRoot', () => {
     await user.click(screen.getByRole('button', { name: 'Create Editable Document' }));
     await user.click(await screen.findByRole('button', { name: 'Cancel Waiting' }));
 
-    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('cancelled before it started'));
+    await waitFor(() => expect(screen.getByRole('status').textContent).toContain('canceled before it started'));
     const retryCreate = screen.getByRole('button', { name: 'Create Editable Document' });
     expect(retryCreate.hasAttribute('disabled')).toBe(false);
     await waitFor(() => expect(document.activeElement).toBe(retryCreate));
