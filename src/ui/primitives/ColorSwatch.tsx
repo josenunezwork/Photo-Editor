@@ -32,7 +32,7 @@ interface ColorSwatchProps {
 }
 
 const SWATCH_COPY = {
-  current: (hex: string) => `Current colour ${hex}`,
+  current: (hex: string) => `Current color ${hex}`,
   picker: (label: string) => `${label} picker`,
 } as const;
 

@@ -177,7 +177,7 @@ describe('VectorSection accessible tree', () => {
     expect(vectorSection).not.toBeNull();
     expect(accessibleTreeProjection(vectorSection!)).toBe(
       [
-        `text "Shape layer1 shape · 4 anchors${vectorAppearancePosition(0, 1)}FillOnStrokeOnCurrent colour #ff0000#FF0000Current colour #00ff00#00FF00GradientOffLinearWidthStroke widthpxCenterRoundRoundDashStroke dashpx${VECTOR_STYLE_COPY.dashScope}${VECTOR_STYLE_COPY.wholeLayer}Anchor4 anchors · none selected${VECTOR_ANCHOR_NAVIGATION_HELP}Anchor 110, 10Anchor 230, 10Anchor 330, 30Anchor 410, 30"`,
+        `text "Shape layer1 shape · 4 anchors${vectorAppearancePosition(0, 1)}FillOnStrokeOnCurrent color #ff0000#FF0000Current color #00ff00#00FF00GradientOffLinearWidthStroke widthpxCenterRoundRoundDashStroke dashpx${VECTOR_STYLE_COPY.dashScope}${VECTOR_STYLE_COPY.wholeLayer}Anchor4 anchors · none selected${VECTOR_ANCHOR_NAVIGATION_HELP}Anchor 110, 10Anchor 230, 10Anchor 330, 30Anchor 410, 30"`,
         'group "Appearance shape"',
         '  status ""',
         'status ""',
