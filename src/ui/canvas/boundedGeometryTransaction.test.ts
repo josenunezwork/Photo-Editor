@@ -7,7 +7,7 @@ import { executeBoundedGeometry, GEOMETRY_PROGRESS_DELAY_MS, type BoundedGeometr
 import { useEditorStore } from '@/state/editorStore';
 import { GeometryTextureAllocationError } from '@/engine/boundedDocumentGeometry';
 import type { Compositor } from '@/engine/Compositor';
-import { geometryEditCancelledMessage, geometryEditFailedMessage, geometryEditRecoveryRequiredMessage } from './geometryEditCopy';
+import { geometryEditFailedMessage, geometryEditRecoveryRequiredMessage, geometryEditCancelledMessage } from './geometryEditResultCopy';
 
 const command = vi.hoisted(() => ({ label: 'Geometry', do: vi.fn(), undo: vi.fn() }));
 vi.mock('@/state/editorStore', () => ({ useEditorStore: { getState: vi.fn() }, commandPublishedForWitness: () => command,

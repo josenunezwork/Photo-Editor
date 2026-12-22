@@ -112,6 +112,8 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
       if (canPreparePixelsInWorker()) return preparePixelsInWorker({ kind: 'encode', width: 1, height: 1, rgba: new Uint8Array(4) });
       return null;
     }).catch(() => { /* Capture still reports preparation failures through the task panel. */ });
+    // The run waits for this module, so fetch it while the person reads the panel. A failure is reported by the run.
+    void import('@/automationRuntime/generalImage/generalImageProgramTask').catch(() => {});
   }, []);
   const hostCanvas = actions?.generalImage;
   const keeping = useMemo(() => {

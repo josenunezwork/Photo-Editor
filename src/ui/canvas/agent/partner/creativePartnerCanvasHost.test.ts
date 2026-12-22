@@ -1198,7 +1198,7 @@ describe('source-bound subject proposals through the canvas host', () => {
     }).code).toBe('accepted');
     await waitForState(() => expect(f.session.client.getView().execution).toBe('idle'));
     expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
-    expect(subjectCutout.compute.mock.calls[0]?.[3]).toEqual({ retainRuntime: true, onRefusalReason: expect.any(Function) });
+    expect(subjectCutout.compute.mock.calls[0]?.[3]).toEqual({ retainRuntime: true, litBackdrop: true, onRefusalReason: expect.any(Function) });
 
     // Steering follow-ups reuse the bound background region without re-running cutout inference.
     expect(f.session.client.dispatch({

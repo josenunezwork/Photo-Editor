@@ -13,7 +13,7 @@ type SubjectCutoutResult = Awaited<ReturnType<typeof computeSubjectCutout>>;
 
 export type SubjectCutoutWorkerRequest = { id: number; wasmUrl: string } & (
   | { kind: 'warm' }
-  | { kind: 'cutout'; source: SubjectCutoutSource; reportBusyScene?: true; reportPersonMatte?: true }
+  | { kind: 'cutout'; source: SubjectCutoutSource; reportBusyScene?: true; reportPersonMatte?: true; litBackdrop?: true }
   | { kind: 'point-object'; job: PointObjectJobInput }
   | { kind: 'point-object-prepare'; job: Pick<PointObjectJobInput, 'sampleKey' | 'sample' | 'documentId'> }
   | { kind: 'people-check'; frame: { width: number; height: number; rgba: Uint8Array } }
@@ -185,6 +185,7 @@ export function runSubjectCutoutWorker(
   onRefusalReason?: (reason: SubjectCutoutRefusalReason | null) => void,
   onBusyScene?: (scene: BusySubjectSceneEvidence) => void,
   onPersonMatte?: (matte: Uint8Array | null) => void,
+  litBackdrop?: boolean,
 ): Promise<SubjectCutoutResult> {
   return post<SubjectCutoutResult>(cutoutLane, (id, wasmUrl) => ({
     request: source
@@ -194,6 +195,7 @@ export function runSubjectCutoutWorker(
           kind: 'cutout',
           ...(onBusyScene ? { reportBusyScene: true } : {}),
           ...(onPersonMatte ? { reportPersonMatte: true } : {}),
+          ...(litBackdrop ? { litBackdrop: true } : {}),
           source: {
             width: source.width,
             height: source.height,

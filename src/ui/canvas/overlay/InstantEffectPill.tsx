@@ -9,6 +9,7 @@ import {
   type AppliedEffectOfferV1,
   type AppliedEffectStepDirection,
 } from '@/lib/shell/lastAppliedEffect';
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { useEditorStore } from '@/state/editorStore';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
@@ -83,7 +84,7 @@ export const InstantEffectPill = memo(function InstantEffectPill() {
 
   // Less and More stay focusable at a limit (aria-disabled), so a keyboard press there is a no-op here.
   const step = (direction: AppliedEffectStepDirection) => {
-    if (!offer || !status || !(direction === 'less' ? status.canLess : status.canMore)) return;
+    if (!offer || !status || !(direction === 'less' ? status.canLess : status.canMore) || openTextEditRefusesUndo()) return;
     const next = stepAppliedEffect(offer, direction);
     if (next) {
       setRefusal('');
@@ -151,7 +152,7 @@ export const InstantEffectPill = memo(function InstantEffectPill() {
             aria-label={'Undo ' + offer.label}
             className={BUTTON_CLASS}
             data-instant-effect-pill-action="undo"
-            onClick={() => { undoAppliedEffect(offer); setOffer(null); }}
+            onClick={() => { if (openTextEditRefusesUndo()) return; undoAppliedEffect(offer); setOffer(null); }}
             type="button"
           >
             Undo

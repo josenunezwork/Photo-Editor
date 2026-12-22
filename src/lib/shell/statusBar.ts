@@ -1,5 +1,6 @@
 import { FIRST_RUN_EMPTY_COPY } from './firstRunEmptyCopy';
-import { layerRowMetaText, layerRowMetaTooltip, layerTypeLabel } from '@/lib/layer/layerMeta';
+import { layerRowMetaText, layerTypeLabel } from '@/lib/layer/layerMeta';
+import { layerRowMetaTooltip } from '@/lib/layer/layerPanelMeta';
 import { quadTransform } from '@/lib/layer/layerQuad';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';

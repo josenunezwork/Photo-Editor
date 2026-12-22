@@ -5,16 +5,12 @@ import { Map, ZoomIn, ZoomOut } from 'lucide-react';
 import { heldRenderRevision, isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import {
-  navigatorCenterPan,
   navigatorFitRectViewport,
-  navigatorNudgePan,
-  navigatorRecenterPan,
-  navigatorThumb,
-  navigatorViewBox,
   navigatorViewSummary,
   type NavigatorPanDirection,
   type NavigatorRect,
 } from '@/lib/shell/navigator';
+import { navigatorThumb, navigatorRecenterPan, navigatorViewBox, navigatorCenterPan, navigatorNudgePan } from '@/lib/shell/navigatorPanelView';
 import { canvasHudZoomActionLabel, canvasHudZoomActionTooltip } from '@/lib/shell/canvasHud';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { SHORTCUTS } from '@/lib/shell/keymap';

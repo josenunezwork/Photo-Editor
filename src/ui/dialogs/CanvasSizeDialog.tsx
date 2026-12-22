@@ -199,7 +199,7 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
               onValueChange={(mode) => change(mode === 'margin' ? { mode } : { mode: 'size', typed: draftBase(document, draft) })}
               value={draft.mode}
             />
-            <ToggleGroup items={SIZE_UNIT_ITEMS} label="Unit" onValueChange={(unit) => change({ unit: unit as SizeUnit })} value={draft.unit} />
+            <ToggleGroup items={[...SIZE_UNIT_ITEMS]} label="Unit" onValueChange={(unit) => change({ unit: unit as SizeUnit })} value={draft.unit} />
           </div>
           <CanvasFields
             change={change} draft={committed} firstField={firstField} key={`${draft.mode}:${resets}`} maxPx={maxPx} onTyping={setTyping} photo={document}
@@ -237,7 +237,7 @@ function CanvasSizeBody({ document, onOpenChange, open }: { document: Document; 
               {tooLarge ? <div className="text-warn">{disabledReason}</div> : null}
             </div>
           </div>
-          <SizeFacts size={target} source={document} />
+          <SizeFacts size={target} source={document} unit={draft.unit} />
         </div>
         {/* Always drawn, so the dialog holds still while a figure is typed. */}
         <div className="space-y-2">

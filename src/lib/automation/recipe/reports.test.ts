@@ -1,15 +1,13 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  aiTreatmentPlanReplayReportMarkdown,
-  automationReportEventDetailFromUnknown,
   automationReportDetail,
   isAiTreatmentPlanReplayProvenance,
   isAutomationReportEventDetail,
   openAiAutomationErrorLines,
-  openAiAutomationPanelReportMarkdown,
   redactOpenAiAutomationSecrets,
 } from './reports';
+import { automationReportEventDetailFromUnknown, aiTreatmentPlanReplayReportMarkdown, openAiAutomationPanelReportMarkdown } from './automationPanelReports';
 import type { AutomationRunResult, AutomationVariantRunResult } from './runtime';
 
 const runResult: AutomationRunResult = {

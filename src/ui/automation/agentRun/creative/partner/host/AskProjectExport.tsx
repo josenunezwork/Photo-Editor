@@ -1,3 +1,4 @@
+import { downloadBlob } from '@/lib/export/encode';
 import { useEffect, useRef, useState } from 'react';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import type { AskProjectExportRequest } from '@/lib/command/askProjectExport';
@@ -53,7 +54,6 @@ export function AskProjectExport({ plan, actions, active, onReply }: Readonly<{
     const exportedIds = new Set<string>();
     const current = () => lifetime.current && foreground.current && useLibraryStore.getState().projects.some(project => project.id === plan.project.id && project.createdAt === plan.project.createdAt);
     try {
-      const { downloadBlob } = await import('@/lib/export/encode');
       const result = await workflow.run(plan.project, plan.request.scope, plan.photos, {
         extension: '.jpg',
         resolveFile: async ref => {
@@ -91,7 +91,7 @@ export function AskProjectExport({ plan, actions, active, onReply }: Readonly<{
     {!done ? <ProjectBatchExportStatus compact view={workflow.view} onStop={workflow.stop} /> : <p role="status" className="font-medium">{COPY.exported(workflow.view?.requested ?? 0)}</p>}
     {failed ? <p role="alert">{COPY.exportFailed}</p> : null}
     {!running && files.length ? <><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => setRevealed(value => !value)} aria-expanded={revealed}>{COPY.reveal}</button>
-      {revealed ? <div className="max-h-40 space-y-1 overflow-y-auto pb-1"><p>{COPY.revealMeaning}</p>{files.map(({ file, name }) => <button key={name} type="button" {...resultDragProps(file, name)} className="focus-ring block min-h-8 w-full truncate rounded px-2 text-left underline transition-colors duration-150 ease-pro hover:bg-button-fill" aria-label={`${COPY.downloadAgain}: ${name}`} onClick={() => { void import('@/lib/export/encode').then(({ downloadBlob }) => downloadBlob(file, name)); }}>{name}</button>)}</div> : null}
+      {revealed ? <div className="max-h-40 space-y-1 overflow-y-auto pb-1"><p>{COPY.revealMeaning}</p>{files.map(({ file, name }) => <button key={name} type="button" {...resultDragProps(file, name)} className="focus-ring block min-h-8 w-full truncate rounded px-2 text-left underline transition-colors duration-150 ease-pro hover:bg-button-fill" aria-label={`${COPY.downloadAgain}: ${name}`} onClick={() => { downloadBlob(file, name); }}>{name}</button>)}</div> : null}
     </> : null}
   </section>;
 }

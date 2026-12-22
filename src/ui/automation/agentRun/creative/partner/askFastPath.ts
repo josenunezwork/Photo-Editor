@@ -1,5 +1,5 @@
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
-import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { readWholeFrameLook } from '@/lib/automation/agent/creativePartner/lightBackgroundProduct';
 import { isStraightenRequestV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readMarkRemovalRequest } from '@/lib/automation/agent/creativePartner/markRemovalRequest';

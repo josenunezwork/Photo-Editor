@@ -152,7 +152,7 @@ export function createCanvasSubjectSelection(readRenderer: () => Compositor | nu
         { ...source, rgba, documentId: useEditorStore.getState().document?.id ?? '' },
         signal,
         undefined,
-        { retainRuntime: true, onRefusalReason: reason => { refusalReason = reason; } },
+        { retainRuntime: true, litBackdrop: true, onRefusalReason: reason => { refusalReason = reason; } },
       );
       return outcome ?? (refusalReason ? { alpha: null, refusalReason } : null);
     },

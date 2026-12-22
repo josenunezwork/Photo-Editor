@@ -1,3 +1,4 @@
+import { encodePixelsToBlob } from '@/lib/export/encode';
 import type { QuickExportPreset } from '@/lib/export/quickPresets';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -27,7 +28,6 @@ export async function askProjectExportFile(projectId: string, ref: LibraryDocume
     try { pixels = (await import('@/engine/readExportBitmapPixels')).readExportBitmapPixels(bitmap); }
     finally { bitmap.close(); }
   }
-  const { encodePixelsToBlob } = await import('@/lib/export/encode');
   const blob = await encodePixelsToBlob(pixels, {
     format: 'jpeg', quality: preset.quality, matte: [255, 255, 255], flattenAlpha: true, metadataPolicy: 'strip-all',
     ...(preset.size.kind === 'square'

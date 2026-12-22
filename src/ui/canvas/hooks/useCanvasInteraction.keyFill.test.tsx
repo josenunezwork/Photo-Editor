@@ -150,7 +150,7 @@ describe('Delete and Backspace selection clear and fill behaviours', () => {
       expect.any(Array),
       true,
     );
-    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Delete Selected Pixels');
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Delete selected pixels');
 
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', altKey: true, bubbles: true, cancelable: true }));
@@ -166,7 +166,7 @@ describe('Delete and Backspace selection clear and fill behaviours', () => {
       [1, 0, 0, 1],
       false,
     );
-    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Fill with Foreground Color');
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Fill with foreground color');
 
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Backspace', metaKey: true, bubbles: true, cancelable: true }));
@@ -182,7 +182,7 @@ describe('Delete and Backspace selection clear and fill behaviours', () => {
       [0, 0, 1, 1],
       false,
     );
-    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Fill with Background Color');
+    expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Fill with background color');
 
     const input = document.createElement('input');
     document.body.appendChild(input);

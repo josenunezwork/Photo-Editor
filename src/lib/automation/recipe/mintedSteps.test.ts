@@ -125,6 +125,20 @@ describe('executeMintedRecipeStep (ADR 0030)', () => {
     expect(layer.visible).toBe(true);
   });
 
+  it('replays a saved step that hides a layer as one step, whose Undo shows that layer again', async () => {
+    const id = useEditorStore.getState().document!.activeLayerId!;
+    const visible = () => useEditorStore.getState().document!.layers.find((candidate) => candidate.id === id)!.visible;
+    const depth = useEditorStore.getState().history.undoStack.length;
+    expect(visible()).toBe(true);
+    const outcome = await executeMintedRecipeStep({ type: 'minted-layer-property', visible: false });
+    expect(outcome.status).toBe('applied');
+    expect([visible(), useEditorStore.getState().history.undoStack.length]).toEqual([false, depth + 1]);
+    useEditorStore.getState().undo();
+    expect(visible()).toBe(true);
+    useEditorStore.getState().redo();
+    expect(visible()).toBe(false);
+  });
+
   it('reports a no-op, never an unearned revision, when the desired state already holds', async () => {
     const before = useEditorStore.getState().document!;
     const outcome = await executeMintedRecipeStep({

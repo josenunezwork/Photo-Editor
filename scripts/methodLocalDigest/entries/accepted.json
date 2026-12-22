@@ -1,6 +1,6 @@
 {
   "note": "Written by `vite-node scripts/methodLocalDigest/cli.ts --settle` at landing. Do not edit by hand; declare in entries/declare/.",
-  "epoch": 72,
+  "epoch": 73,
   "rows": [
     {
       "file": "src/lib/automation/generalImage/methodLocalRunner.ts",
@@ -99,7 +99,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodLibrary.ts",
-      "row": "2941c68ce183afdd5bfaf928011b57ea9295bb7e89d6b8b349b2017ce9f89dc8",
+      "row": "f7ef2084b34395dfad7a6a73c422f1188c5757a9ef2ed25d9c96ef4e74fa7d12",
       "accepted": "f7ef2084b34395dfad7a6a73c422f1188c5757a9ef2ed25d9c96ef4e74fa7d12"
     },
     {
@@ -144,7 +144,7 @@
     },
     {
       "file": "src/lib/automation/generalImage/methodUnavailable.ts",
-      "row": "a4478de2b49049a59166845c39bcc4ca5f32fbeb86d8dc4d821436fa6a32036e",
+      "row": "40c357c78f16d7c53f8569757bc631d129cf3315970f52af58d5aa9115801acb",
       "accepted": "40c357c78f16d7c53f8569757bc631d129cf3315970f52af58d5aa9115801acb"
     },
     {
@@ -394,7 +394,7 @@
     },
     {
       "file": "src/lib/automation/project/jobs/projectMethodKeep.ts",
-      "row": "ed3d40d5d1ad7078f17fdc33d10f3c3c9b59fe7811a567a073651bffab0724c2",
+      "row": "b09d8d96bc043ed45dff4f98adb7f4a9b1f62a02c3a7df230f02e52e06224137",
       "accepted": "b09d8d96bc043ed45dff4f98adb7f4a9b1f62a02c3a7df230f02e52e06224137"
     },
     {
@@ -469,8 +469,8 @@
     },
     {
       "file": "src/lib/library/projectDocuments.ts",
-      "row": "e4814eceda814f54ab84b3940243ed2abfe930798863c7fa3aa04bc2702be5e1",
-      "accepted": "e4814eceda814f54ab84b3940243ed2abfe930798863c7fa3aa04bc2702be5e1"
+      "row": "9eb8f9c22a8fdda8897dec11d581367a2788da164b559a143a15c4ca361e65c7",
+      "accepted": "9eb8f9c22a8fdda8897dec11d581367a2788da164b559a143a15c4ca361e65c7"
     },
     {
       "file": "src/lib/library/projectPhotoHead.ts",
@@ -489,7 +489,7 @@
     },
     {
       "file": "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
-      "row": "932ded88811eed129658c25963ec27f55fdfeb7b40f8451891ae61b022d9c5e7",
+      "row": "1033fbc4a65cd3b1170d6f80edd37eb33d034ae791e3a873005909dfeb2fb772",
       "accepted": "1033fbc4a65cd3b1170d6f80edd37eb33d034ae791e3a873005909dfeb2fb772"
     },
     {
@@ -574,7 +574,7 @@
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
-      "row": "f6ca062171a3d5c126dc6210e47b1c4003c36fdb1d67d739907461b39f901b17",
+      "row": "f2cc36d1c62cf1154b9d4ef57cfe649528026d8572ccd69f9792c13363bc3b1a",
       "accepted": "f2cc36d1c62cf1154b9d4ef57cfe649528026d8572ccd69f9792c13363bc3b1a"
     },
     {
@@ -674,8 +674,8 @@
     },
     {
       "file": "src/lib/image/open.ts",
-      "row": "6cfe0bc3877b38bb114f2d8e13541eccf929429fdbd6873698a62bf41917f7ea",
-      "accepted": "6cfe0bc3877b38bb114f2d8e13541eccf929429fdbd6873698a62bf41917f7ea"
+      "row": "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446",
+      "accepted": "054cce65004d9cadf94c7d09fc8e0c246d8722af4d56e189381d9089e8980446"
     },
     {
       "file": "src/lib/image/pngDecoder.ts",
@@ -699,8 +699,8 @@
     },
     {
       "file": "scripts/catalogue/localMethod.ts",
-      "row": "2760da95f2915cc6ed801df7a778bd920c305785ad7c4c56a8ce29cb60d48c34",
-      "accepted": "2760da95f2915cc6ed801df7a778bd920c305785ad7c4c56a8ce29cb60d48c34"
+      "row": "ca4dec277f8df32c0f1b653987cbb9f44e50c960b3a608af8694b092ff0fc3df",
+      "accepted": "ca4dec277f8df32c0f1b653987cbb9f44e50c960b3a608af8694b092ff0fc3df"
     },
     {
       "file": "scripts/catalogue/methodRun.ts",
@@ -764,13 +764,18 @@
     },
     {
       "file": "scripts/marketplaceBatch/decode.ts",
-      "row": "2e2e3f57658085a97885ab180233c02186d39c32bd6e5f196757f838ade98907",
-      "accepted": "2e2e3f57658085a97885ab180233c02186d39c32bd6e5f196757f838ade98907"
+      "row": "7026b3b6b34a3ac95214004e0fd1ffd13ef2fc32a82952bf4970f4b2afdd4832",
+      "accepted": "7026b3b6b34a3ac95214004e0fd1ffd13ef2fc32a82952bf4970f4b2afdd4832"
     },
     {
       "file": "scripts/marketplaceBatch/iccConvert.ts",
-      "row": "704aa5feed365b5d81af35799a2c8007f142b7dc58da63c97c51926b70361be3",
-      "accepted": "704aa5feed365b5d81af35799a2c8007f142b7dc58da63c97c51926b70361be3"
+      "row": "7c628d3c5b70a3fcadf9a43bbd8ebdec5b24b17870bc591c926f92e5072138c8",
+      "accepted": "7c628d3c5b70a3fcadf9a43bbd8ebdec5b24b17870bc591c926f92e5072138c8"
+    },
+    {
+      "file": "scripts/marketplaceBatch/sourceGuard.ts",
+      "row": "e85e1edceabe18a1a9bbbe1155cf49fe8b95ee960c2ab5d807d92079ec919490",
+      "accepted": "e85e1edceabe18a1a9bbbe1155cf49fe8b95ee960c2ab5d807d92079ec919490"
     },
     {
       "file": "scripts/marketplaceBatch/liteRtNode.ts",
@@ -894,7 +899,7 @@
     },
     {
       "file": "src/lib/marketplace/morphology.ts",
-      "row": "1631f7fb07f9a921063d08629a9df6a14f9277c5aecea0d0cd5e0b4b7f297e9a",
+      "row": "e9cfd8db55e673f30a17421d7e9dd0f866c0ff94e7bc6b7566cc70331e61779c",
       "accepted": "e9cfd8db55e673f30a17421d7e9dd0f866c0ff94e7bc6b7566cc70331e61779c"
     },
     {
@@ -979,12 +984,12 @@
     },
     {
       "file": "src/engine/ops/registry.ts",
-      "row": "403f056d6b52e828419bff3f394125d54f36d2807200662141169f4c26087578",
-      "accepted": "403f056d6b52e828419bff3f394125d54f36d2807200662141169f4c26087578"
+      "row": "ed3fa0a8799372764ba935ab77a4f280a05680a67af87d7019e5b8740a777924",
+      "accepted": "ed3fa0a8799372764ba935ab77a4f280a05680a67af87d7019e5b8740a777924"
     },
     {
       "file": "src/engine/ops/presets.ts",
-      "row": "3f4ca1dabd4dceb7713551d548fe62bf10e6921cc3acd78bc42703a357225c20",
+      "row": "a521416989149eced603852e8c8e9430b0529d32cd9fb3b22275a187aec2974a",
       "accepted": "a521416989149eced603852e8c8e9430b0529d32cd9fb3b22275a187aec2974a"
     },
     {

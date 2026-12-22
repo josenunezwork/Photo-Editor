@@ -48,7 +48,8 @@ async function inPage<T>(page: Page, body: string): Promise<T> {
     const doc = () => useEditorStore.getState().document;
     const read = () => { renderer.invalidate(); return Array.from(renderer.readCompositePixelsSrgb(doc()).data as Uint8Array); };
     const at = (data: number[], x: number, y: number) => data.slice((y * W + x) * 4, (y * W + x) * 4 + 4);
-    const worst = (a: number[], b: number[]) => a.reduce((most, value, i) => Math.max(most, Math.abs(value - b[i]!)), a.length === b.length ? 0 : 999);
+    // A pixel that is fully clear in both pictures shows nothing, and the colour left under it varies by renderer.
+    const worst = (a: number[], b: number[]) => a.reduce((most, value, i) => (a[i | 3] === 0 && b[i | 3] === 0 ? most : Math.max(most, Math.abs(value - b[i]!))), a.length === b.length ? 0 : 999);
     const labels = () => useEditorStore.getState().history.undoStack.map((command: { label: string }) => command.label);
     const kit = { renderer, layers, set, geometry, bounds, raster, useEditorStore, W, H, open, doc, read, at, worst, labels };
     const run = new Function('kit', `return (async () => { const { ${Object.keys(kit).join(', ')} } = kit; ${source} })()`);

@@ -135,16 +135,19 @@ describe('layers drawn smaller than their pixels', () => {
   }, 60_000);
 
   it('stays inside its memory limit with many large placed layers, at no cost to the picture', async () => {
-    const result = await run<{ bytes: number[]; off: number }>(`
-      // A 2 GB machine, where the limit is 256 MB however large the photos are.
-      Object.defineProperty(navigator, 'deviceMemory', { value: 2 });
-      const list = Array.from({ length: 8 }, (_, i) => ({ ...layers.createRasterLayer({ id: 'l' + i, name: 'L', width: 3000, height: 1700 }), size: { w: 2990, h: 1690 }, opacity: 0.5 }));
-      for (const [i, layer] of list.entries()) renderer.uploadPixelsToLayer(layer.id, 3000, 1700, new Uint8Array(3000 * 1700 * 4).fill(20 + i * 25));
+    const result = await run<{ bytes: number[]; off: number; all: number }>(`
+      // A machine with a quarter of a gigabyte, where the limit is 32 MB however large the photos are: a software
+      // renderer on a busy machine cannot draw enough pixels to pass the 256 MB of a 2 GB one within a minute.
+      Object.defineProperty(navigator, 'deviceMemory', { value: 0.25 });
+      const list = Array.from({ length: 8 }, (_, i) => ({ ...layers.createRasterLayer({ id: 'l' + i, name: 'L', width: 1070, height: 610 }), size: { w: 1060, h: 600 }, opacity: 0.5 }));
+      for (const [i, layer] of list.entries()) renderer.uploadPixelsToLayer(layer.id, 1070, 610, new Uint8Array(1070 * 610 * 4).fill(20 + i * 25));
       const model = docs.createDocument({ id: 'd', name: 'D', width: 300, height: 200, layers: list });
       const bytes = [], pictures = [];
       for (let i = 0; i < 3; i += 1) { renderer.invalidate(); pictures.push(read(model)); bytes.push(renderer.creativeNativeAllocationStats().placedCopyBytes); }
-      return { bytes, off: Math.max(worst(pictures[0], pictures[1]), worst(pictures[0], pictures[2])) };`);
-    for (const bytes of result.bytes) { expect(bytes).toBeGreaterThan(0); expect(bytes).toBeLessThanOrEqual(256 * 1024 * 1024); }
+      return { bytes, all: list.length * 1060 * 600 * 8, off: Math.max(worst(pictures[0], pictures[1]), worst(pictures[0], pictures[2])) };`);
+    const limit = 32 * 1024 * 1024;
+    expect(result.all).toBeGreaterThan(limit);
+    for (const bytes of result.bytes) { expect(bytes).toBeGreaterThan(0); expect(bytes).toBeLessThanOrEqual(limit); }
     expect(result.off).toBe(0);
     // Eight 5 MP layers drawn three times. A CI runner has no graphics card, and its software renderer can take more
     // than a minute over what a Mac draws in seconds. The case is about bytes and pixels, not speed.
