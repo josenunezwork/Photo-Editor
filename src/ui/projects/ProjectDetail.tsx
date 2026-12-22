@@ -3489,7 +3489,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         edits={edits} lookState={lookState} detailsOpen={detailsOpen} measuring={!askResult && fullSize.pendingPhotoIds.has(ref.id)}
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
         offerSetAside={!askResult && setAside.offered(ref.id)}
-        lookStateWord={!askResult && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
+        lookStateWord={askResult ? askResult.number !== null && lookState !== 'none' ? ASK_SET_GRID_COPY.numbered(projectLookStateWord(lookState), askResult.number) : undefined
+          : setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
         fixKind={askResult ? undefined : photoFixKinds.get(ref.id)}
         usualChoice={!askResult && remembered.touchedRefIds.has(ref.id)}
         details={detailsOpen ? (

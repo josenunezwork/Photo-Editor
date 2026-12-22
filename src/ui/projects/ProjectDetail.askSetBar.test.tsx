@@ -119,6 +119,16 @@ describe('Project page: Ask drafts on the grid', () => {
     expect(calls).toEqual(['keep']);
   });
 
+  it('shows the number Ask calls each draft by, so "make #2 cooler" names a photo on the grid', () => {
+    const { container } = renderDetail(threePhotos());
+    act(() => publishAskSetGrid(drafts([1]).publication));
+    const states = () => [...container.querySelectorAll('[data-project-look-state="ready"]')].map(node => node.textContent).sort();
+    expect(states()).toEqual(['Ready · #1', 'Ready · #2', 'Ready · #3']);
+    const { publication } = drafts([1]);
+    act(() => publishAskSetGrid({ ...publication, tiles: publication.tiles.slice(0, 1) }));
+    expect(states()).toEqual(['Ready']);
+  });
+
   it('a tick on a draft that is busy being kept is not sent to Ask', async () => {
     renderDetail(threePhotos());
     await waitFor(() => expect(stub()).not.toBeNull());
