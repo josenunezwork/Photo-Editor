@@ -224,13 +224,13 @@ describe('picker toggle metadata', () => {
     expect(pickerTargetToggleItems()).toEqual([
       {
         ariaLabel: 'Sample into foreground swatch',
-        label: 'FG',
+        label: 'Foreground',
         tooltip: 'Click samples into the foreground swatch; ' + altKey + ' samples the background swatch',
         value: 'foreground',
       },
       {
         ariaLabel: 'Sample into background swatch',
-        label: 'BG',
+        label: 'Background',
         tooltip: 'Click samples into the background swatch; ' + altKey + ' samples the foreground swatch',
         value: 'background',
       },

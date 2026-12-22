@@ -181,6 +181,7 @@ export function ToolOptionsBar() {
   const showsSymmetry = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser');
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
+  const pickerIntent = pickerIntentMeta(options, foregroundColor, backgroundColor);
   const ActiveToolIcon = toolIcons[activeTool];
   const askAreaHint = useAskAreaHint();
   const activeToolMeta = toolTooltipMeta(activeTool, {
@@ -1052,8 +1053,36 @@ export function ToolOptionsBar() {
 
       {activeTool === 'picker' ? (
         <>
-          <PickerIntentPill
-            meta={pickerIntentMeta(options, foregroundColor, backgroundColor)}
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Sets</span>
+            <ToggleGroup
+              items={pickerTargetToggleItems().map((item) => ({ ...item, tooltip: pickerIntent.tooltip }))}
+              label="Color picker target"
+              onValueChange={(pickerTarget) => updateToolOptions({ pickerTarget: pickerTarget as PickerTarget })}
+              value={options.pickerTarget}
+            />
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Sample</span>
+            <ToggleGroup
+              items={pickerSourceToggleItems()}
+              label="Color picker sample source"
+              onValueChange={(source) => updateToolOptions({ pickerSampleMerged: source === 'merged' })}
+              value={options.pickerSampleMerged ? 'merged' : 'layer'}
+            />
+          </div>
+          {group('picker-sample-size', <div className="flex items-center gap-2">
+            <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Area</span>
+            <ToggleGroup
+              items={pickerSampleSizeToggleItems()}
+              label="Color picker sample size"
+              onValueChange={(sampleSize) => updateToolOptions({ pickerSampleSize: Number(sampleSize) as PickerSampleSize })}
+              value={options.pickerSampleSize.toString()}
+            />
+          </div>)}
+          <PickerLayerSampleWarningPill
+            meta={pickerLayerSampleWarningMeta(options, pickerLayerSampleAvailability)}
+            onUseMerged={() => updateToolOptions({ pickerSampleMerged: true })}
           />
           <PickerLastPickPill
             meta={pickerLastPickMeta(lastPickedColor)}
@@ -1061,28 +1090,6 @@ export function ToolOptionsBar() {
             onSave={saveLastPickedColor}
             onSendOpposite={sendLastPickedColorToOppositeSwatch}
           />
-          <ToggleGroup
-            items={pickerTargetToggleItems()}
-            label="Color picker target"
-            onValueChange={(pickerTarget) => updateToolOptions({ pickerTarget: pickerTarget as PickerTarget })}
-            value={options.pickerTarget}
-          />
-          <ToggleGroup
-            items={pickerSourceToggleItems()}
-            label="Color picker sample source"
-            onValueChange={(source) => updateToolOptions({ pickerSampleMerged: source === 'merged' })}
-            value={options.pickerSampleMerged ? 'merged' : 'layer'}
-          />
-          <PickerLayerSampleWarningPill
-            meta={pickerLayerSampleWarningMeta(options, pickerLayerSampleAvailability)}
-            onUseMerged={() => updateToolOptions({ pickerSampleMerged: true })}
-          />
-          {group('picker-sample-size', <ToggleGroup
-            items={pickerSampleSizeToggleItems()}
-            label="Color picker sample size"
-            onValueChange={(sampleSize) => updateToolOptions({ pickerSampleSize: Number(sampleSize) as PickerSampleSize })}
-            value={options.pickerSampleSize.toString()}
-          />)}
         </>
       ) : null}
 
@@ -2141,31 +2148,6 @@ function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: s
   );
 }
 
-function PickerIntentPill({ meta }: { meta: ReturnType<typeof pickerIntentMeta> }) {
-  return (
-    <Tooltip content={meta.tooltip} side="bottom">
-      <div className="relative flex h-7 items-center overflow-hidden rounded bg-control-fill text-[11px] text-secondary">
-        <span aria-hidden="true" className="flex h-full items-center">
-          <PickerIntentSegment item={meta.primary} />
-          <span className="h-full w-px bg-border" />
-          <PickerIntentSegment item={meta.alternate} />
-        </span>
-        <span className="sr-only">{meta.ariaLabel}</span>
-      </div>
-    </Tooltip>
-  );
-}
-
-function PickerIntentSegment({ item }: { item: ReturnType<typeof pickerIntentMeta>['primary'] }) {
-  return (
-    <span className="flex items-center gap-1 px-2">
-      <span className="text-muted">{item.gesture}</span>
-      <span aria-hidden="true" className="h-3 w-3 rounded-sm border border-border" style={{ backgroundColor: item.color }} />
-      <span className="font-medium text-primary">{item.label}</span>
-    </span>
-  );
-}
-
 function PickerLastPickPill({
   meta,
   onCopy,
@@ -2430,7 +2412,7 @@ function VectorColorPill({
             style={{ borderColor: backgroundColor }}
           />
         ) : null}
-        <span aria-hidden="true" className="numeric">FG/BG</span>
+        <span aria-hidden="true" className="numeric">Foreground / Background</span>
         <span className="sr-only">{spoken}</span>
       </div>
     </Tooltip>

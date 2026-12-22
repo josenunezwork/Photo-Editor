@@ -317,13 +317,13 @@ export function pickerTargetToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Sample into foreground swatch',
-      label: 'FG',
+      label: 'Foreground',
       tooltip: 'Click samples into the foreground swatch; ' + altKeyLabel() + ' samples the background swatch',
       value: 'foreground',
     },
     {
       ariaLabel: 'Sample into background swatch',
-      label: 'BG',
+      label: 'Background',
       tooltip: 'Click samples into the background swatch; ' + altKeyLabel() + ' samples the foreground swatch',
       value: 'background',
     },

@@ -651,7 +651,7 @@ describe('ToolOptionsBar accessible names', () => {
     expectPillSentence('Pencil always paints with a hard edge; hardness is locked at 100%');
   });
 
-  it('speaks the picker intent and the last pick beside their swatches', () => {
+  it('drops the picker intent pill: the target toggle carries its sentence, and the row reads Sets, Sample, Area, then the last pick', () => {
     renderReadyBar('picker');
     // Installing a document clears the last pick, so this has to land after it.
     act(() => {
@@ -660,7 +660,15 @@ describe('ToolOptionsBar accessible names', () => {
       });
     });
 
-    expectPillSentence(/^Color picker intent: Click samples into Foreground swatch /);
+    expect(screen.queryByText(/^Color picker intent:/)).toBeNull();
+    expect(screen.getByRole('radio', { name: 'Sample into foreground swatch' }).textContent).toBe('Foreground');
+    expect(screen.getByRole('radio', { name: 'Sample into background swatch' }).textContent).toBe('Background');
+    const captions = ['Sets', 'Sample', 'Area'].map((word) => screen.getByText(word));
+    for (let index = 1; index < captions.length; index += 1) {
+      expect(captions[index - 1]!.compareDocumentPosition(captions[index]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    }
+    const lastPick = screen.getByText(/^Last color picker sample/);
+    expect(captions[2]!.compareDocumentPosition(lastPick) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expectPillSentence('Last color picker sample: #12ABEF into Foreground swatch from merged composite using 3×3 average at x 4, y 5');
   });
 
@@ -2258,7 +2266,6 @@ describe('the clone and healing source have a control, not only a key', () => {
  */
 describe('sr-only hosts are containing blocks', () => {
   const HOSTS: readonly (readonly [string, string])[] = [
-    ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 items-center overflow-hidden rounded bg-control-fill'],
     ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded'],
     ['src/ui/layout/ToolOptionsBar.tsx', 'flex h-7 max-w-[248px] items-center overflow-hidden rounded'],
   ];

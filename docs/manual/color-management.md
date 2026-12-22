@@ -118,14 +118,13 @@ Press `I` or choose the pipette in the toolbar. Click the canvas to sample.
 
 **Options bar**
 
-- **Target** — `FG` / `BG`. The tooltip states the rule exactly: *"Click samples
-  into the foreground swatch; Alt samples the background swatch."* Alt-click
-  always fills the *other* swatch.
-- **Source** — `Merged` samples the visible merged composite; `Layer` samples
-  only the active raster layer.
-- **Sample size** — `Point` (one pixel), `3×3`, or `5×5` (averaged area).
-- A **Color picker recipe** pill summarises the current setup, and an intent pill
-  shows the two destination swatches with their live colours.
+- **Sets** — **Foreground** / **Background**. The tooltip states the rule: click
+  updates the chosen swatch and Alt-click updates the other one, with their live
+  colours, the source and the sample area.
+- **Sample** — **All layers** samples the visible merged composite; **This layer**
+  samples only the active raster layer.
+- **Area** — `Point` (one pixel), `3×3`, or `5×5` (averaged area).
+- A layer-sample warning pill appears when **This layer** cannot be sampled.
 
 Command-palette equivalents exist for every one of those settings, in the
 **Tool Options** group: **Color Picker: Sample Foreground**, **Color Picker:
