@@ -15,7 +15,7 @@ import {
   ChevronDown, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock, Cpu, Download, KeyRound, Lock, LogIn, SquareTerminal, UserRoundCog, WifiOff, type LucideIcon,
 } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
@@ -120,17 +120,24 @@ export function DesktopAccountsDialog({
   const clis = state.clis === null ? (host.accounts === null ? null : undefined) : state.clis === 'unreadable' ? null : state.clis.clis;
   const readiness = setup === null ? null : plannerReadiness(setup.planner, clis, keyTests);
 
-  const footer = onOpenPreferences ? (
-    <div className="mr-auto flex items-center">
-      <button
-        className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
-        onClick={onOpenPreferences}
-        type="button"
-      >
-        {COPY.openPreferences}
+  const footer = (
+    <>
+      {onOpenPreferences ? (
+        <div className="mr-auto flex items-center">
+          <button
+            className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
+            onClick={onOpenPreferences}
+            type="button"
+          >
+            {COPY.openPreferences}
+          </button>
+        </div>
+      ) : null}
+      <button className={`${DIALOG_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`} onClick={() => onOpenChange(false)} type="button">
+        {COPY.close}
       </button>
-    </div>
-  ) : undefined;
+    </>
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} footer={footer} title={COPY.title} description={COPY.description} icon={UserRoundCog} tone="ask"
