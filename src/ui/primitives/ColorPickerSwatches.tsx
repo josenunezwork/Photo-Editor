@@ -16,7 +16,7 @@ export interface PickerSwatchColor {
 }
 
 const SWATCHES_COPY = {
-  use: ({ hex, source }: PickerSwatchColor) => (source ? `Use ${hex} from ${source}` : `Use ${hex}`),
+  pick: ({ hex, source }: PickerSwatchColor) => (source ? `Use ${hex} from ${source}` : `Use ${hex}`),
 } as const;
 
 /** A named row of colors in the picker: one Tab stop, arrow keys move inside it. */
@@ -39,7 +39,7 @@ export function ColorPickerSwatches({ colors, current, label, name, onPick }: {
         {colors.map((color, index) => (
           <Tooltip content={<>{color.source ? `${color.source} ` : null}<span className="numeric font-mono uppercase">{color.hex}</span></>} key={color.hex} side="top">
             <button
-              aria-label={SWATCHES_COPY.use(color)}
+              aria-label={SWATCHES_COPY.pick(color)}
               aria-pressed={color.hex === current}
               className={clsx(
                 'focus-ring h-5 w-5 rounded transition-transform duration-[var(--motion-fast)] hover:scale-110 motion-reduce:transition-none',
