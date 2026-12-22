@@ -338,22 +338,21 @@ describe('a click on a table whose surroundings are several things', () => {
   });
 
   it('cuts out cloth carried in with a mug, and keeps a sole that ends on the floor', () => {
-    // A blue object (the click) and, right of it, a wood-coloured piece. The room beside the piece is the same wood
-    // (carried in) or, for its lower part, black (the piece's own edge).
+    // A magenta object (the click) with dark cloth behind it and, right of it, a wood-coloured piece. The room around
+    // the piece is the same wood (0.95 of its outline is seamless), or dark below it (0.64 is).
     const pick = (floor: number) => {
       const px = photo(w, h, (x, y) => {
-        if (y < 50) return [4, 4, 4];
-        if (inside(x, y) && x < 120) return [0, 0, 255];
-        if (!inside(x, y) && y >= floor) return [4, 4, 4];
         const t = 12 * rnd();
-        return [140 + t, 100 + t, 70 + t];
+        if (inside(x, y) && x < 120) return [255, 0, 255];
+        if (!inside(x, y) && (x < 120 || y >= floor)) return [16 + t, 16 + t, 16 + t];
+        return [142 + t, 102 + t, 72 + t];
       });
       const mask = new Uint8Array(w * h);
-      for (let y = 60; y < 140; y++) for (let x = 40; x < 200; x++) mask[y * w + x] = 255;
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (inside(x, y)) mask[y * w + x] = 255;
       const check = checkMarkAgainstPhoto(mask, px, w, h, { x: 80, y: 95 });
       return { verdict: check.verdict, piece: mask[100 * w + 160], object: mask[95 * w + 80] };
     };
     expect(pick(h)).toEqual({ verdict: 'object', piece: 0, object: 255 });
-    expect(pick(130)).toEqual({ verdict: 'object', piece: 255, object: 255 });
+    expect(pick(140)).toEqual({ verdict: 'object', piece: 255, object: 255 });
   });
 });
