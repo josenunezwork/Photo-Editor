@@ -150,7 +150,8 @@ therefore lose:
 - **`Cross-Origin-Embedder-Policy`** — sent on `/*`, which isolates the page
   (below). Without it the page is not
   cross-origin isolated and the on-device models run on one thread. Results are
-  the same, only slower.
+  the same, only slower. `vite preview` is the exception: this repo's config
+  sends the opener and embedder policies there and on the dev server.
 - The `no-store` shell and `immutable` asset **`Cache-Control`** tuning.
 
 Bottom line: **the CSP is preserved (except clickjacking) everywhere, but HSTS,

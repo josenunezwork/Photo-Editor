@@ -422,6 +422,8 @@ export function effectComparisonVisibleGeometry(
   viewport: Viewport,
   canvasSize: CanvasSize,
   split: number,
+  /** Canvas strips something else covers (the rulers): labels and the divider stay out of them. */
+  covered?: Readonly<{ left: number; top: number }>,
 ): EffectComparisonGeometry | null {
   if (
     !document
@@ -448,8 +450,8 @@ export function effectComparisonVisibleGeometry(
     top + document.height * viewport.zoom,
   );
   const visibleDocumentRect = rect(
-    Math.max(0, documentRect.left),
-    Math.max(0, documentRect.top),
+    Math.max(0, covered?.left ?? 0, documentRect.left),
+    Math.max(0, covered?.top ?? 0, documentRect.top),
     Math.min(canvasSize.width, documentRect.right),
     Math.min(canvasSize.height, documentRect.bottom),
   );

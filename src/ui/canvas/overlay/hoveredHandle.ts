@@ -1,3 +1,4 @@
+import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -10,7 +11,6 @@ import {
   hitCropTarget,
   hitTransformHandle,
   rectHasArea,
-  transformCorners,
   type LocalPoint,
   type RectDragKind,
   type TransformHandleKind,
@@ -49,7 +49,7 @@ export function hoveredHandle({ activeTool, document, interaction, point, zoom }
     return hit && { kind: 'vector', ref: hit.ref, part: hit.kind };
   }
   const layer = activeTool === 'transform' ? activeUnlockedRasterLayer(document) : null;
-  const hit = layer && hitTransformHandle(transformCorners(layer), point, zoom);
+  const hit = layer && hitTransformHandle(layerContentCorners(layer), point, zoom);
   return hit && hit.kind !== 'body' ? { kind: hit.kind, index: hit.index } : null;
 }
 
