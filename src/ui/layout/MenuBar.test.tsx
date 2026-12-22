@@ -349,6 +349,7 @@ import { MenuBar } from './MenuBar';
 import { LazySurfaceFailure } from './LazySurfaceBoundary';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
+import { noteCanvasDraft, registerCanvasDraftUndo } from '@/lib/shell/canvasDraftUndo';
 import { SHORTCUTS, shortcutDisplayLabel } from '@/lib/shell/keymap';
 import { AUTOMATION_PANEL_COMMAND_EVENT, clearProPanelDockSplitPercent, persistAutomationPanelCollapsed, persistProPanelDockSplitPercent } from '@/lib/shell/panelDock';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -450,6 +451,44 @@ describe('history commands', () => {
       expect(redo.mock.calls).toEqual([['press'], ['press']]);
     } finally {
       useEditorStore.setState({ undo: nativeUndo, redo: nativeRedo });
+    }
+  });
+});
+
+describe('Undo in the menu and the palette over an unfinished canvas draft', () => {
+  it('names and takes the draft step while it is the newest, then the document edit; automation keeps to the document', () => {
+    const nativeUndo = useEditorStore.getState().undo;
+    const undo = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft undo'), experienceMode: 'pro', hubOpen: false, undo });
+    let points = [{}, {}];
+    const read = () => (points.length ? { kind: 'pen', label: 'Path point', points } : null);
+    const release = registerCanvasDraftUndo({ read, stepBack: () => { points = points.slice(0, -1); } });
+    const edit = { label: 'Layer Opacity', do: () => undefined, undo: () => undefined };
+    const push = () => act(() => useEditorStore.setState(({ history }) => ({ history: { ...history, undoStack: [...history.undoStack, edit] } })));
+    const row = () => capturedMenu('Edit').find((item) => item.commandId === 'editor.edit.undo')!;
+    const automationCommand = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id);
+    try {
+      render(<MenuBar />);
+      act(() => noteCanvasDraft(read()));
+      expect(row()).toMatchObject({ label: 'Undo Path point', disabled: false });
+      // Automation sees only the document, which has nothing to undo yet.
+      expect(automationCommand('editor.edit.undo')).toMatchObject({ title: 'Undo', enabled: false });
+
+      push();
+      expect(row().label).toBe('Undo Layer Opacity');
+      act(() => { row().onSelect?.(); });
+      expect([undo.mock.calls, points.length]).toEqual([[['press']], 2]);
+
+      act(() => useEditorStore.setState(({ history }) => ({ history: { ...history, undoStack: [] } })));
+      act(() => { row().onSelect?.(); });
+      expect([undo.mock.calls.length, points.length]).toEqual([1, 1]);
+      act(() => { void automationCommand('editor.edit.step-backward')?.run(); });
+      expect([undo.mock.calls.length, points.length]).toEqual([2, 1]);
+      act(() => { row().onSelect?.(); });
+      expect(row()).toMatchObject({ label: 'Undo', disabled: true });
+    } finally {
+      act(() => { release(); noteCanvasDraft(null); });
+      useEditorStore.setState({ undo: nativeUndo });
     }
   });
 });

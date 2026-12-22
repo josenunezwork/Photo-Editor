@@ -205,8 +205,8 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       const historyShortcut = documentHistoryShortcut(event);
       if (historyShortcut) {
-        // An unfinished crop, transform, path or lasso takes Undo first. A held key stops at the end of the
-        // draft; only a new press reaches the document's own history.
+        // Undo takes back the newest thing done, a draft step or a document edit. A hold that began on a draft
+        // stops there; only a new press reaches the document's own history.
         if (!event.repeat) draftTookUndoRef.current = false;
         if (historyShortcut === 'undo' && undoCanvasDraft()) draftTookUndoRef.current = true;
         else if (!draftTookUndoRef.current && admitEdit()) store[historyShortcut]('press');
@@ -678,8 +678,9 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
       }
 
       // Shift+0–9 sets the paint tool's Flow, as the bare digits set its opacity. Shift changes the
-      // character, so this reads the physical digit; keys that print "/", "?", "+" or a bracket were claimed above.
-      const flowDigit = event.shiftKey && !event.altKey ? /^Digit([0-9])$/.exec(event.code)?.[1] : undefined;
+      // character, so this reads the physical digit. Keys that print "?", "+" or a bracket were claimed above; one
+      // that prints "/" (German and Spanish Shift+7) stays the Ask key, so it is left alone.
+      const flowDigit = event.shiftKey && !event.altKey && event.key !== '/' ? /^Digit([0-9])$/.exec(event.code)?.[1] : undefined;
       if (flowDigit !== undefined && applyFlowKey(store, Number(flowDigit))) {
         event.preventDefault();
         return;

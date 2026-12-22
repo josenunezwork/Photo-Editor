@@ -49,6 +49,7 @@ import {
   TOOL_SHORTCUTS,
   useGlobalKeymap,
 } from '@/lib/shell/keymap';
+import { canvasDraftUndoLabel, subscribeCanvasDraftUndo, undoCanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { commandPaletteLauncherMeta, commandPaletteToolTitle, uniquePaletteActions, joinCommandKeywords, type PaletteCommand } from '@/lib/command/commandPaletteCore';
 import {
   contextualActionBarVisibilityMeta,
@@ -823,6 +824,8 @@ export function MenuBar() {
   const lastPickedColor = useEditorStore((state) => state.lastPickedColor);
   const savedProjectName = useEditorStore((state) => state.savedProjectName);
   const undo = useEditorStore((state) => state.undo);
+  // The same rule as Cmd/Ctrl+Z: an unfinished draft's step goes first when it is the newest thing done.
+  const undoNewest = useCallback(() => { if (!undoCanvasDraft()) undo('press'); }, [undo]);
   const redo = useEditorStore((state) => state.redo);
   const addLayer = useEditorStore((state) => state.addLayer);
   const addGroup = useEditorStore((state) => state.addGroup);
@@ -1312,13 +1315,16 @@ export function MenuBar() {
   const canFitPixelLayerToSelection = canFitPixelLayer && hasSelection;
   const canCropPixelLayerToSelection = canCropPixelLayer && hasSelection;
   const canFitTextToSelection = canFitText && hasSelection;
-  const undoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
+  const documentUndoLabel = history.undoStack[history.undoStack.length - 1]?.label ?? null;
+  const draftUndoLabel = useSyncExternalStore(subscribeCanvasDraftUndo, canvasDraftUndoLabel);
+  const undoLabel = draftUndoLabel ?? documentUndoLabel;
   const redoLabel = history.redoStack[history.redoStack.length - 1]?.label ?? null;
   // The menu tree needs three facts from `document` and `history`, not the objects.
   // Depending on the objects rebuilt the whole ~1,500-line tree on every pixel edit,
   // because an immutable store replaces both on any change; these scalars only move
   // when a menu row's enabled state or label actually changes.
   const canUndo = history.undoStack.length > 0;
+  const canUndoStep = canUndo || draftUndoLabel !== null;
   const canRedo = history.redoStack.length > 0;
   const hasGuides = (document?.guides.length ?? 0) > 0;
   const currentWorkspaceResetSummary = useMemo(
@@ -3143,7 +3149,7 @@ export function MenuBar() {
           // useDialogFocusRestore, so clear pendingDialogOpener right away.
           { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => { rememberDialogOpener(null); setCommandPaletteOpen(true); } },
           { label: '-' },
-          { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndo, onSelect: () => undo('press') },
+          { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndoStep, onSelect: undoNewest },
           { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: () => redo('press') },
           { label: 'Clear History', sideEffect: 'destructive', tone: 'danger', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
           { label: '-' },
@@ -3318,7 +3324,7 @@ export function MenuBar() {
         ],
         // Step Backward and Step Forward run the same handlers as Undo and Redo; Ctrl+Y is bound in keymap.ts.
         paletteOnly: [
-          { label: 'Step Backward', disabled: !canUndo, onSelect: () => undo('press') },
+          { label: 'Step Backward', disabled: !canUndoStep, onSelect: undoNewest },
           { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedo, onSelect: () => redo('press') },
         ],
       },
@@ -4316,7 +4322,7 @@ export function MenuBar() {
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
     canFitViewToSelection, canLayerBoundsToSelection, canMergeDown, canRasterizeText, hasMatchColorReference,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
-    canRedo, canTextToSelection, canUndo, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
+    canRedo, canTextToSelection, canUndo, canUndoStep, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
     clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, collapsedPanels, compareEffectsEnabled,
     copyActiveLayerHandoff, copyActiveLayerStatus, copyActiveTextLayer, copyAutomationRecipePack,
     copyColorCssTokens, copyContrastSummary, copyDocumentStatus, copyEditorHandoffPack, copyHistorySummary,
@@ -4348,7 +4354,7 @@ export function MenuBar() {
     showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
-    toggleRulers, undo, undoLabel, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
+    toggleRulers, undoLabel, undoNewest, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
     hubOpen, hubFileCommands, projectUndoMenu, projectUndoName, projectRedoName,
   ]);
 
@@ -4603,11 +4609,18 @@ export function MenuBar() {
       if (command.id === 'editor.file.save-project-as') return { ...command, title: 'Save Project As' };
       if (command.id === 'editor.file.export-as') return { ...command, title: 'Export for Web' };
       if (command.id === 'editor.window.project-hub') return { ...command, run: openProjectHub };
+      // Automation steps through the document's History, never through a draft the person is drawing.
+      if (command.id === 'editor.edit.undo' || command.id === 'editor.edit.step-backward') return {
+        ...command,
+        ...(command.id === 'editor.edit.undo' ? { title: documentUndoLabel ? 'Undo ' + documentUndoLabel : 'Undo' } : {}),
+        ...(canUndo || !command.enabled ? {} : { enabled: false, disabledReason: 'Nothing to undo' }),
+        run: () => undo('press'),
+      };
       // Automation awaits the whole selection in one call; only manual entry points offer a choice.
       if (command.id === 'editor.select.subject') return { ...command, run: () => actions?.openLocalSegmentationSelection('subject', undefined, false) };
       return command;
     }),
-    [actions, hubScopedPaletteCommands],
+    [actions, canUndo, documentUndoLabel, hubScopedPaletteCommands, undo],
   );
 
   // MAGIC2 N1 — the newest change, read off History (the top entry, only while

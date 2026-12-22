@@ -856,6 +856,70 @@ describe('Cmd/Ctrl+Z over an unfinished draft', () => {
     expect(guides()).toBe(0);
   });
 
+  const opacity = () => useEditorStore.getState().document!.layers[0]!.opacity;
+  const cropDraft = { type: 'crop' as const, start: at(20, 20), current: at(80, 80), rect: { x: 20, y: 20, w: 60, h: 60 } };
+
+  it('takes back an edit made after the crop box, and the box stays', () => {
+    const { canvas } = openEditor('crop', cropDraft);
+    key({ key: '5', code: 'Digit5' });
+    expect(opacity()).toBe(0.5);
+    undo();
+    expect({ box: canvas.dataset.interaction, opacity: opacity() }).toEqual({ box: 'crop', opacity: 1 });
+    undo();
+    expect({ box: canvas.dataset.interaction, guides: guides() }).toEqual({ box: 'none', guides: 1 });
+  });
+
+  it('after a crop drag is dropped, the edit made before that drag is the newest', () => {
+    const { canvas } = openEditor('crop', cropDraft);
+    key({ key: '5', code: 'Digit5' });
+    pointer(canvas, 'pointerdown', [50, 50]);
+    pointer(canvas, 'pointermove', [55, 55]);
+    undo();
+    pointer(canvas, 'pointerup', [55, 55]);
+    expect({ rect: JSON.parse(canvas.dataset.crop!).rect, opacity: opacity() }).toEqual({ rect: cropDraft.rect, opacity: 0.5 });
+    undo();
+    expect({ box: canvas.dataset.interaction, opacity: opacity() }).toEqual({ box: 'crop', opacity: 1 });
+  });
+
+  it('after Redo takes back the redone edit, not another point', () => {
+    const { canvas } = openEditor('lasso');
+    act(() => { useEditorStore.getState().undo(); });
+    corners.slice(0, 2).forEach((point) => click(canvas, point));
+    key({ key: 'z', metaKey: true, shiftKey: true });
+    expect(guides()).toBe(1);
+    undo();
+    expect({ points: canvas.dataset.vertices, guides: guides() }).toEqual({ points: '2', guides: 0 });
+  });
+
+  it('takes back points and edits in the reverse of the order they were made', () => {
+    const { canvas } = openEditor('lasso');
+    click(canvas, corners[0]);
+    click(canvas, corners[1]);
+    key({ key: '5', code: 'Digit5' });
+    // The lasso is not a paint tool, so the digit sets the layer's opacity.
+    click(canvas, corners[2]);
+    const state = () => [canvas.dataset.vertices, opacity(), guides()];
+    expect(state()).toEqual(['3', 0.5, 1]);
+    const seen = [];
+    for (let press = 0; press < 5; press++) { undo(); seen.push(state()); }
+    expect(seen).toEqual([['2', 0.5, 1], ['2', 1, 1], ['1', 1, 1], ['0', 1, 1], ['0', 1, 0]]);
+  });
+
+  it.each(['shape', 'gradient', 'marquee', 'freehand'] as const)('drops a %s drag in flight, and the release records nothing', (tool) => {
+    const { canvas } = openEditor(tool === 'freehand' ? 'lasso' : tool);
+    if (tool === 'freehand') act(() => useEditorStore.getState().updateToolOptions({ lassoMode: 'freehand' }));
+    pointer(canvas, 'pointerdown', [20, 20]);
+    pointer(canvas, 'pointermove', [50, 30]);
+    pointer(canvas, 'pointermove', [60, 60]);
+    expect(canvas.dataset.interaction).not.toBe('none');
+    undo();
+    expect(canvas.dataset.interaction).toBe('none');
+    pointer(canvas, 'pointermove', [70, 60]);
+    pointer(canvas, 'pointerup', [70, 60]);
+    expect({ interaction: canvas.dataset.interaction, guides: guides(), selection: useEditorStore.getState().document!.selection ?? null, steps: undoLabels().length })
+      .toEqual({ interaction: 'none', guides: 1, selection: null, steps: 1 });
+  });
+
   it('leaves Cmd+Z in a text field to the field', () => {
     const { canvas } = openEditor('lasso');
     corners.slice(0, 2).forEach((point) => click(canvas, point));

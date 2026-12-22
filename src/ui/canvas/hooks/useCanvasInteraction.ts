@@ -61,7 +61,7 @@ import {
   snapResizeDeltaToGuides,
   type RectGuideSnap,
 } from '@/lib/shell/guides';
-import { registerCanvasDraftUndo } from '@/lib/shell/canvasDraftUndo';
+import { noteCanvasDraft, registerCanvasDraftUndo, type CanvasDraft } from '@/lib/shell/canvasDraftUndo';
 import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
 import { layerSnapMarks, nearestGuideTarget, nextGuideSnapMarks } from '@/lib/shell/guideSnap';
 import { editorSurfaceKeysSuspended, isAutomationWorkspaceTarget, isEditableTarget } from '@/lib/shell/keymap';
@@ -492,6 +492,29 @@ function healGeometryHasSourceRoom(geometry: ReturnType<typeof healDabGeometry>)
 function healCapacity(diameter: number, geometryAt: (size: number) => ReturnType<typeof healDabGeometry>) {
   return largestFittingHealDiameter(diameter, (size) => geometryAt(size) !== null,
     (size) => healGeometryHasSourceRoom(geometryAt(size)));
+}
+
+/** What Undo needs to know of the live draft: its steps, and the words after "Undo" in the menu. */
+function canvasDraftOf(live: CanvasInteraction): CanvasDraft | null {
+  if (!live) return null;
+  switch (live.type) {
+    case 'pen': return { kind: live.type, label: 'Path point', points: live.anchors };
+    case 'magneticLasso': return { kind: live.type, label: 'Lasso point', points: live.anchors };
+    case 'lasso': return live.mode === 'polygon'
+      ? { kind: live.mode, label: 'Lasso point', points: live.points }
+      : { kind: live.mode, label: 'Selection', points: [live.points] };
+    case 'crop': return {
+      kind: live.type,
+      label: 'Crop box',
+      mark: JSON.stringify([live.rect, live.angle ?? 0, live.constrain, live.drawHorizon, live.horizon?.current, live.turn && live.current]),
+    };
+    case 'marquee': return { kind: live.type, label: 'Selection', points: [live] };
+    case 'transform': return { kind: live.type, label: 'Transform', points: [live] };
+    case 'gradient': return { kind: live.type, label: 'Gradient', points: [live] };
+    case 'shape': return { kind: live.type, label: 'Shape', points: [live] };
+    case 'text-placement': return { kind: live.type, label: 'Text box', points: [live] };
+    case 'vectorEdit': return { kind: live.type, label: 'Anchor move', points: [live] };
+  }
 }
 
 /**
@@ -9208,19 +9231,43 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setInteraction(next);
   }, [containerRef, interactionRef, setInteraction]);
 
-  /** Undo pressed over an unfinished draft: true when the draft took it, so the document stays as it is. */
-  const undoDraftStep = useCallback((): boolean => {
+  /** Drops a drag that has committed nothing: its release then finds nothing to do. */
+  const dropDrag = useCallback((live: Extract<CanvasInteraction, { type: 'marquee' | 'crop' | 'shape' | 'text-placement' | 'vectorEdit' | 'lasso' }>) => {
+    if (live.type === 'shape' || live.type === 'text-placement') {
+      if (containerRef.current?.hasPointerCapture(live.pointerId)) containerRef.current.releasePointerCapture(live.pointerId);
+    } else if (live.type === 'lasso') {
+      if (live.mode === 'ring-assist') {
+        circleItRingRef.current?.onRingCleared();
+        circleItRingRef.current?.onRingCancelled?.();
+      }
+      cancelledSelectionPointerIdRef.current = lassoGestureRef.current?.pointerId ?? null;
+      lassoGestureRef.current = null;
+    } else if (live.type === 'marquee') {
+      cancelledSelectionPointerIdRef.current = live.drag?.pointerId ?? null;
+      marqueeGestureRef.current = null;
+      if (brushCursorRef.current) brushCursorRef.current = { ...brushCursorRef.current };
+    }
+    interactionRef.current = null;
+    setInteraction(null);
+  }, [brushCursorRef, containerRef, interactionRef, setInteraction]);
+
+  const undoDraftStep = useCallback(() => {
     const live = interactionRef.current;
     if (live?.type === 'pen') popPenAnchor(live);
     else if (live?.type === 'magneticLasso') popMagneticAnchor(live);
     else if (live?.type === 'lasso' && live.mode === 'polygon') popPolygonPoint(live);
     else if (live?.type === 'crop') cancelCropStep(live);
     else if (live?.type === 'transform') cancelActiveTransform(live);
-    else return false;
-    return true;
-  }, [cancelActiveTransform, cancelCropStep, interactionRef, popMagneticAnchor, popPenAnchor, popPolygonPoint]);
+    else if (live?.type === 'gradient') cancelPaintGesture(live.pointerId);
+    else if (live) dropDrag(live);
+  }, [cancelActiveTransform, cancelCropStep, cancelPaintGesture, dropDrag, interactionRef, popMagneticAnchor, popPenAnchor, popPolygonPoint]);
 
-  useEffect(() => registerCanvasDraftUndo(undoDraftStep), [undoDraftStep]);
+  // Undo weighs the draft's newest step against the newest document edit, so it hears of every change.
+  useLayoutEffect(() => noteCanvasDraft(canvasDraftOf(interaction)), [interaction]);
+  useEffect(() => registerCanvasDraftUndo({
+    read: () => canvasDraftOf(interactionRef.current),
+    stepBack: undoDraftStep,
+  }), [interactionRef, undoDraftStep]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -9427,7 +9474,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // nothing has been committed — so Escape abandons it with NO History
       // entry, matching crop, transform, and the pen draft.
       if (event.key === 'Escape' && interaction?.type === 'vectorEdit') {
-        setInteraction(null);
+        dropDrag(interaction);
         event.preventDefault();
         return;
       }
@@ -9441,21 +9488,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && (interaction?.type === 'shape' || interaction?.type === 'text-placement')) {
-        const placementContainer = containerRef.current;
-        if (placementContainer?.hasPointerCapture(interaction.pointerId)) placementContainer.releasePointerCapture(interaction.pointerId);
-        setInteraction(null);
+        dropDrag(interaction);
         event.preventDefault();
         return;
       }
 
       if (event.key === 'Escape' && interaction?.type === 'marquee') {
-        cancelledSelectionPointerIdRef.current = interaction.drag?.pointerId ?? null;
-        marqueeGestureRef.current = null;
-        interactionRef.current = null;
-        setInteraction(null);
-        if (brushCursorRef.current) {
-          brushCursorRef.current = { ...brushCursorRef.current };
-        }
+        dropDrag(interaction);
         event.preventDefault();
         return;
       }
@@ -9496,20 +9535,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && (interaction?.type === 'crop' || interaction?.type === 'transform' || interaction?.type === 'lasso')) {
-        if (interaction.type === 'lasso' && interaction.mode === 'ring-assist') {
-          circleItRingRef.current?.onRingCleared();
-          circleItRingRef.current?.onRingCancelled?.();
-        }
-        if (interaction.type === 'transform') {
-          cancelActiveTransform(interaction);
-        } else {
-          if (interaction.type === 'lasso') {
-            cancelledSelectionPointerIdRef.current = lassoGestureRef.current?.pointerId ?? null;
-            lassoGestureRef.current = null;
-            interactionRef.current = null;
-          }
-          setInteraction(null);
-        }
+        if (interaction.type === 'transform') cancelActiveTransform(interaction);
+        else dropDrag(interaction);
 
         event.preventDefault();
         return;
@@ -9770,7 +9797,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, popMagneticAnchor, popPenAnchor, popPolygonPoint, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelCropStep, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, dropDrag, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, popMagneticAnchor, popPenAnchor, popPolygonPoint, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const applyWheelStep = (step: WheelStep) => {
     if (step.kind === 'zoom') {

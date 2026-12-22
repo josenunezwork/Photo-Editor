@@ -520,6 +520,8 @@ describe('audit shortcut bindings and modifier isolation', () => {
     fireEvent.keyDown(canvas, { key: '%', code: 'Digit5', shiftKey: true, altKey: true });
     // On a Swiss keyboard Shift+1 prints "+", the next-blend-mode key.
     fireEvent.keyDown(canvas, { key: '+', code: 'Digit1', shiftKey: true });
+    // On German and Spanish keyboards Shift+7 prints "/", the Ask key.
+    fireEvent.keyDown(canvas, { key: '/', code: 'Digit7', shiftKey: true });
     expect(options().brushFlow).toBe(100);
 
     useEditorStore.getState().setActiveTool('move');
