@@ -1471,7 +1471,7 @@ export function ProjectsSection() {
     ? dropLanding : null;
   const landingWithReport = landingInView && (landingInView.phase === 'returned' || landingInView.phase === 'landed') && shownImportResults.length > 0;
   const openDroppedInTabs = landingInView ? (
-    <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
+    <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-primary underline underline-offset-2 hover:decoration-2 [@media(pointer:coarse)]:min-h-11"
       data-hub-drop-open-tabs="true" onClick={landingInView.openInTabs} type="button">{START_SECTION_COPY.openInTabs}</button>
   ) : null;
 

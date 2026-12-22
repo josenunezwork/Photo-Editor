@@ -1093,7 +1093,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
       footer={supportEmail ? (
         <p className="w-full text-center text-[11px] leading-4 text-muted">
           Need help?{' '}
-          <a className="focus-ring rounded text-accent-hover hover:underline" href={`mailto:${supportEmail}`}>
+          <a className="focus-ring rounded text-primary underline underline-offset-2 hover:decoration-2" href={`mailto:${supportEmail}`}>
             {supportEmail}
           </a>
         </p>
@@ -1145,9 +1145,9 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
       </form>
       <p className="mt-3 text-center text-[11px] leading-4 text-muted">
         By continuing, you agree to the{' '}
-        <a className="focus-ring rounded text-accent-hover hover:underline" href={termsUrl} rel="noreferrer" target="_blank">Terms</a>
+        <a className="focus-ring rounded text-primary underline underline-offset-2 hover:decoration-2" href={termsUrl} rel="noreferrer" target="_blank">Terms</a>
         {' '}and acknowledge the{' '}
-        <a className="focus-ring rounded text-accent-hover hover:underline" href={privacyUrl} rel="noreferrer" target="_blank">Privacy Notice</a>.
+        <a className="focus-ring rounded text-primary underline underline-offset-2 hover:decoration-2" href={privacyUrl} rel="noreferrer" target="_blank">Privacy Notice</a>.
       </p>
       <div className="mt-4 grid grid-cols-2 gap-2 text-[11px] leading-4 text-secondary">
         <div className="flex items-center gap-2 rounded-floating bg-control-fill px-3 py-2.5">
@@ -1244,9 +1244,9 @@ function HostedCapacityScreen({
       </button>
       <p className="mt-2.5 text-center text-[11px] leading-4 text-muted">
         Review the current price, taxes, and renewal terms in secure Stripe Checkout before paying. See the{' '}
-        <a className="focus-ring rounded text-accent-hover hover:underline" href={termsUrl} rel="noreferrer" target="_blank">Terms</a>
+        <a className="focus-ring rounded text-primary underline underline-offset-2 hover:decoration-2" href={termsUrl} rel="noreferrer" target="_blank">Terms</a>
         {' '}and{' '}
-        <a className="focus-ring rounded text-accent-hover hover:underline" href={privacyUrl} rel="noreferrer" target="_blank">Privacy Notice</a>.
+        <a className="focus-ring rounded text-primary underline underline-offset-2 hover:decoration-2" href={privacyUrl} rel="noreferrer" target="_blank">Privacy Notice</a>.
       </p>
       <div className="mt-3">
         <DialogDetails summary="Account & support details">
@@ -1273,7 +1273,7 @@ function HostedErrorScreen({ message, notice, onRetry, onSignOut, requestId, sup
       footer={(
         <>
           {supportEmail ? (
-            <a className="focus-ring mr-auto rounded px-1 py-0.5 text-[12px] text-accent-hover hover:underline" href={`mailto:${supportEmail}`}>
+            <a className="focus-ring mr-auto rounded px-1 py-0.5 text-[12px] text-primary underline underline-offset-2 hover:decoration-2" href={`mailto:${supportEmail}`}>
               Contact support
             </a>
           ) : null}
@@ -1333,7 +1333,7 @@ function HostedConfigurationError({ errors, supportEmail }: { errors: string[]; 
     <HostedFrame
       footer={supportEmail ? (
         <p className="w-full text-center text-[11px] leading-4 text-muted">
-          <a className="focus-ring rounded text-accent-hover hover:underline" href={`mailto:${supportEmail}`}>
+          <a className="focus-ring rounded text-primary underline underline-offset-2 hover:decoration-2" href={`mailto:${supportEmail}`}>
             Contact {supportEmail}
           </a>
         </p>
