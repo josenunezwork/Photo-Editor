@@ -145,7 +145,9 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             onChange={event => onChange({ title: event.currentTarget.value })}
             onKeyDown={event => {
               const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
-              if ((event.key === 'Enter' || event.key === 'ArrowDown') && !composing && shown > 0 && onGoToPhotos) {
+              // With a modifier, Down moves or extends the caret as in any text field.
+              const plain = !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
+              if ((event.key === 'Enter' || event.key === 'ArrowDown') && plain && !composing && shown > 0 && onGoToPhotos) {
                 event.preventDefault();
                 onGoToPhotos();
               }

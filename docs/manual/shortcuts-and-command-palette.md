@@ -366,6 +366,7 @@ acceptance limits.
 | Action | Shortcut |
 | --- | --- |
 | Open or close Project Hub | Cmd/Ctrl+Shift+P |
+| Find a project or photo | / |
 | Move between hub sections | Arrow keys |
 | Jump to first or last section | Home / End |
 | Move through search results | ↑ / ↓ |

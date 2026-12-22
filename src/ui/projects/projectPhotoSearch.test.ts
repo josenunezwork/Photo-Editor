@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { sortDocuments } from './browserModel';
 import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoHitNeedsReset, searchProjectPhotos } from './projectPhotoQueryModel';
+import { classifyProjectTileCullResult } from './projectTileCullModel';
 
 const photo = (id: string, title: string, extra: Partial<LibraryDocumentRef> = {}): LibraryDocumentRef => ({
   id, title, width: 8, height: 8, layerCount: 1, thumbnail: null, addedAt: 1,
@@ -43,6 +44,14 @@ describe('the project page photo search', () => {
     const refs = [photo('a', 'chair red')];
     expect(searchProjectPhotos(refs, EMPTY_PROJECT_PHOTO_QUERY)).toBe(refs);
     expect(projectPhotoHitNeedsReset(refs, { ...EMPTY_PROJECT_PHOTO_QUERY, title: 'red chair' }, 'a')).toBe(false);
+  });
+
+  it('does not call a photo just rated filtered out while the search still shows it', () => {
+    const rated = photo('a', 'chair red', { rating: 4 });
+    const settle = (title: string) => classifyProjectTileCullResult({ id: 'a', title: rated.title, next: null, previous: null }, { kind: 'rating', value: 4 },
+      { status: 'changed', project: { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: [rated] } }, { ...EMPTY_PROJECT_PHOTO_QUERY, title });
+    expect(settle('red chair')).toMatchObject({ status: 'changed', excluded: false });
+    expect(settle('blue')).toMatchObject({ status: 'changed', excluded: true });
   });
 
   it('leaves the command line query literal', () => {

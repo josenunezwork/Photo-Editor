@@ -69,6 +69,8 @@ describe('compact photo filters', () => {
     fireEvent.keyDown(search, { key: 'ArrowDown' });
     expect(onGoToPhotos).toHaveBeenCalledTimes(2);
     fireEvent.keyDown(search, { key: 'Enter', keyCode: 229 });
+    fireEvent.keyDown(search, { key: 'ArrowDown', shiftKey: true });
+    fireEvent.keyDown(search, { key: 'ArrowDown', metaKey: true });
     rerender(<Filters onGoToPhotos={onGoToPhotos} shown={0} />);
     fireEvent.keyDown(search, { key: 'Enter' });
     expect(onGoToPhotos).toHaveBeenCalledTimes(2);
