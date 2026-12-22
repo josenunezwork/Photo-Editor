@@ -199,6 +199,9 @@ describe('InlineTextEditor deferred mount', () => {
     }
     try {
       render(<EditorThenStrip />);
+      for (const name of [inlineTextBoxCopy.width, inlineTextBoxCopy.resize]) {
+        expect(screen.getByRole('button', { name }).querySelector('[data-box-handle-reach]')).not.toBeNull();
+      }
       expect(screen.getByTestId('strip').contains(screen.getByRole('button', { name: inlineTextBoxCopy.fit }))).toBe(true);
     } finally { getContext.mockRestore(); }
   });

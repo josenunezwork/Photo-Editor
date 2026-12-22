@@ -118,6 +118,7 @@ function nextClickCount(previous: ClickRecord | null, time: number, x: number, y
   if (Math.hypot(x - previous.x, y - previous.y) > MULTI_CLICK_SLOP_PX) return 1;
   return Math.min(3, previous.count + 1);
 }
+const BOX_HANDLE_CLASS = 'focus-ring absolute border-solid border-accent bg-panel transition-colors duration-150 ease-pro hover:bg-accent';
 type Granularity = 'char' | 'word' | 'line';
 
 export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToSource, onLayoutChange, controlsHost, screenScale = zoom, maxBoxHeight = Infinity, maxBoxWidth = Infinity }: Props) {
@@ -341,6 +342,11 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
       ? pointerToSource({ x: event.clientX, y: event.clientY })
       : { x: (event.clientX - rect.left) / zoom, y: (event.clientY - rect.top) / zoom };
   };
+  // Screen pixels at any zoom, like the outline: a fixed CSS border would vanish when zoomed out.
+  const handleEdge = { borderWidth: 1 / safeScreenScale, borderRadius: 3 / safeScreenScale };
+  // A child enlarges the press area without enlarging the drawn handle: 8 px marks alone are hard to hit.
+  // It reaches outward, so a click on the last letters of a line still places the caret.
+  const handleReach = <span aria-hidden="true" className="absolute" data-box-handle-reach="true" style={{ top: -4 / safeScreenScale, right: -8 / safeScreenScale, bottom: -8 / safeScreenScale, left: -2 / safeScreenScale }} />;
   const releaseCaptureIfHeld = (target: HTMLButtonElement, pointerId: number) => {
     if (target.hasPointerCapture?.(pointerId)) {
       target.releasePointerCapture(pointerId);
@@ -360,7 +366,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     onPointerUp={(event) => endPointerSelection(event, true)}
     style={{ left: hitLeft * zoom, width: hitWidth * zoom, height: height * zoom }}
   >
-    <div className="absolute" data-inline-text-box="true" style={{ left: -hitLeft * zoom, top: 0, width: width * zoom, height: height * zoom, ...(text.boxWidth ? { outline: (1 / safeScreenScale).toString() + 'px ' + (overflowing ? 'dashed var(--warn-border, #e49528)' : 'solid var(--accent, #5a98ff)') } : {}) }}>
+    <div className="absolute" data-inline-text-box="true" style={{ left: -hitLeft * zoom, top: 0, width: width * zoom, height: height * zoom, ...(text.boxWidth ? { outline: (1 / safeScreenScale).toString() + 'px ' + (overflowing ? 'dashed var(--warn-border)' : 'solid var(--accent)') } : {}) }}>
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
     <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ overflow: layout.clipped ? 'hidden' : 'visible' }} data-inline-text-layout-preview="true">
       <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />
@@ -384,9 +390,9 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     {text.boxWidth && onLayoutChange ? <>
       <button
         aria-label={inlineTextBoxCopy.width}
-        className="focus-ring absolute border border-accent bg-panel"
+        className={BOX_HANDLE_CLASS}
         type="button"
-        style={{ right: -4 / safeScreenScale, top: '50%', transform: 'translateY(-50%)', width: 8 / safeScreenScale, height: 14 / safeScreenScale, cursor: 'ew-resize' }}
+        style={{ right: -4 / safeScreenScale, top: '50%', transform: 'translateY(-50%)', width: 8 / safeScreenScale, height: 18 / safeScreenScale, ...handleEdge, cursor: 'ew-resize' }}
         onLostPointerCapture={event => {
           if (resizeRef.current?.pointerId === event.pointerId) resizeRef.current = null;
         }}
@@ -428,12 +434,12 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
               : null;
           if (delta) { event.preventDefault(); event.stopPropagation(); onLayoutChange(delta); }
         }}
-      />
+      >{handleReach}</button>
       <button
         aria-label={inlineTextBoxCopy.resize}
-        className="focus-ring absolute border border-accent bg-panel"
+        className={BOX_HANDLE_CLASS}
         type="button"
-        style={{ right: -5 / safeScreenScale, bottom: -5 / safeScreenScale, width: 10 / safeScreenScale, height: 10 / safeScreenScale, cursor: 'nwse-resize' }}
+        style={{ right: -5 / safeScreenScale, bottom: -5 / safeScreenScale, width: 10 / safeScreenScale, height: 10 / safeScreenScale, ...handleEdge, cursor: 'nwse-resize' }}
         onLostPointerCapture={event => {
           if (resizeRef.current?.pointerId === event.pointerId) resizeRef.current = null;
         }}
@@ -475,7 +481,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
             : event.key === 'ArrowUp' ? { boxHeight: Math.min(maxHeight, Math.max(1, height - step)) } : event.key === 'ArrowDown' ? { boxHeight: Math.min(maxHeight, Math.max(1, height + step)) } : null;
           if (delta) { event.preventDefault(); event.stopPropagation(); onLayoutChange(delta); }
         }}
-      />
+      >{handleReach}</button>
       <InlineTextBoxControls host={controlsHost} overflow={overflowing} fitHeight={fitHeight} onChange={onLayoutChange} />
     </> : null}
     </div>
