@@ -253,7 +253,7 @@ silently sweeps these stores.
 | `gimpshop-library-tiles` | Tiled pixel data for Library snapshot documents and saved versions. | **Yes.** |
 | `gimpshop-recovery` | Crash-recovery copies for dirty tabs. | No — deleted. |
 | `gimpshop-tile-checkpoints` | The 256 px tile store backing those copies. | No — deleted. |
-| `gimpshop-automation-jobs` | Durable automation **Jobs** receipts and plans. | No — deleted. |
+| `gimpshop-automation-jobs` | Durable **Activity** receipts and plans. | No — deleted. |
 | `gimpshop-automation-memory` | Automation working memory. | No — deleted. |
 | `gimpshop-agent-run-history` | Legacy Agent Run entries may remain, including typed goal text; the retired workspace no longer reads them. | No — deleted. |
 | `gimpshop-spatial-masks` | Reviewed local region-treatment masks. | No — deleted. |
@@ -454,8 +454,8 @@ against a new cache. Instead of swapping silently, a notification appears:
 > A new version of GIMPshop Web is ready. Reload saves a recovery copy of unsaved work first, but clears Undo history.  **[Reload]**
 
 **The app never reloads your tab on its own.** The reload happens only when you press the button. The app saves a
-recovery copy first, and asks before reloading if it could not, or if an Ask run or a batch job is still
-running. Dismissing the notification puts it away for the rest of this browser session; the update
+recovery copy first, and asks before reloading if it could not, or if an Ask run or a batch run is still
+in progress. Dismissing the notification puts it away for the rest of this browser session; the update
 still applies the next time you reload normally. A first-time install produces no notice — there is no
 stale bundle to reconcile.
 

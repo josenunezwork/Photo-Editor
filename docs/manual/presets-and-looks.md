@@ -482,10 +482,10 @@ instead: a versioned, self-describing record carrying the *complete effective pa
 every node, including a deterministic seed where the operation uses one. Snapshots are schema
 version 2 against op engine `op-registry-v2`, are bounded (at most 64 presets, at most 64 nodes
 per preset), and are validated field-by-field against the operation registry's parameter schemas
-before use. A snapshotted job never falls back to the live registry — editing or deleting an
+before use. A snapshotted run never falls back to the live registry — editing or deleting an
 editor preset after a plan was approved cannot change that plan's result.
 
-**Custom presets and automation.** A queued job can resolve a custom look by id from your
+**Custom presets and automation.** A queued run can resolve a custom look by id from your
 editor state, but the closed portable-look policy — the one used by AI Treatment plans  — carries **built-in looks only**. Custom looks are not
 admissible there.
 

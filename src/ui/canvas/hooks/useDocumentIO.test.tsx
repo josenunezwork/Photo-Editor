@@ -1707,7 +1707,7 @@ describe('useDocumentLifecycle close ordering', () => {
       // Closing the tab itself still prompts to save the linked project.
       useEditorStore.setState({ hubOpen: false });
       const pending = result.current.closeDocumentTab('source');
-      await waitFor(() => expect(captured.current).toMatchObject({ saveToProject: 'Catalogue', leavingEditor: false }));
+      await waitFor(() => expect(captured.current).toMatchObject({ saveToProject: 'Catalogue' }));
       captured.current!.resolve('save-to-project');
       await pending;
       expect(captured.current).toBeNull();

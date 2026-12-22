@@ -135,7 +135,7 @@ or colour filter.
 ### Activity and project review
 
 **Activity** appears while work is running or has stopped. Choose **Open Project** to return to the
-project or **Review Results** to inspect a job's results. A project card and its page show the next
+project or **Review Results** to inspect a run's results. A project card and its page show the next
 thing waiting, such as photos ready to keep, photos that need a check, or new photos that could use
 a saved look. Select that line to jump to the relevant section. Use **Keep** in the review to apply
 a prepared look to a photo.

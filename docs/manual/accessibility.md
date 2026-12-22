@@ -163,7 +163,7 @@ if it is closed. Ordinary **Window ▸ Panels** commands retain their existing r
   hides the row. Stored enabled state and temporary Solo visibility are described separately.
 - History search includes named snapshots. **Show State in Timeline** reveals and focuses a retained
   state without changing the document; returning to it remains a separate activation.
-- Project rename keeps submitted text while pending. An uncertain result offers **Check Project Name** before another write. Jobs likewise retains Resume feedback when the row changes section,
+- Project rename keeps submitted text while pending. An uncertain result offers **Check Project Name** before another write. Activity likewise retains Resume feedback when the row changes section,
   while newer navigation controls whether focus follows it.
 - Layered Export shows one step per phase and keeps that step's button mounted (and disabled while
   it cannot act) through preparation and review. **Change Export
@@ -456,7 +456,7 @@ Open **Ask** from the top bar, **Window ▸ Ask…**, or Search Commands. Ask la
 
 The current local improvement round adds named controls for vector anchor coordinates, layer criteria and alignment,
 effect color and Channel Mixer editing, export formats and report references, collection and
-import-result review, recovery batch stopping and exact deletion, job earliest-start review,
+import-result review, recovery batch stopping and exact deletion, run earliest-start review,
 checkpoint lifecycle and saved Ask questions/draft recovery. They use the existing form, dialog
 and focus patterns. Their keyboard,
 focus, composition, screen-reader and layout behavior has source review only; browser and
@@ -472,8 +472,8 @@ before it is available offline; cold first use can require a connection.
 These are measured, current, and named here rather than hidden. Some are being worked on; what is
 described is the state that is verifiable in the shipped source at the time of writing.
 
-**Batch-job narration is milestone-gated (previously a gap).** A job card keeps visible per-target
-progress, but its polite live region swallows ordinary ticks and announces milestones only. The Jobs
+**Batch-run narration is milestone-gated (previously a gap).** A run card keeps visible per-target
+progress, but its polite live region swallows ordinary ticks and announces milestones only. The Activity
 dialog's separate polite region announces summary counts. Large batches therefore do not enqueue one
 screen-reader announcement per completed target.
 
@@ -494,11 +494,11 @@ colour, a layer row's actions, a project card's menu and the cull ratings are al
 opacity on a coarse-pointer device, and appear on keyboard focus, rather than waiting for a hover a
 touch screen cannot give.
 
-**The canvas says when it is working.** While a named job runs — a whole-layer filter, a geometry
+**The canvas says when it is working.** While a named operation runs — a whole-layer filter, a geometry
 command, a heavy adjustment — the canvas workspace carries `aria-busy="true"` and a polite live
-region announces the job by name, for example *Denoise (Non-Local Means)…*. The region is mounted
+region announces the operation by name, for example *Denoise (Non-Local Means)…*. The region is mounted
 empty and always present rather than created together with its text, which is what makes a screen
-reader read it; it empties and `aria-busy` returns to `false` when the job ends.
+reader read it; it empties and `aria-busy` returns to `false` when the operation ends.
 
 **Recent Notifications sits before its own trigger in DOM order.** Entry is fixed: opening the panel
 moves focus into it, the bell exposes `aria-controls` while it is open, and **Esc** closes the panel

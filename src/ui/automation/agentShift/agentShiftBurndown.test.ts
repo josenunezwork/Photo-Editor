@@ -25,7 +25,7 @@ describe('agent shift burndown', () => {
       parked: '2',
       failed: '1',
       window: 'Ends at T8000',
-      nextStart: 'Next scheduled job starts no earlier than T7000.',
+      nextStart: 'Next scheduled run starts no earlier than T7000.',
     });
   });
 
