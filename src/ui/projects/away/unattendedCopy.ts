@@ -2,7 +2,7 @@
 // lines that say what the tick did.
 
 export const UNATTENDED_COPY = {
-  folderTick: (folder: string) => `Do this by itself when photos arrive in “${folder}”. It makes drafts only.`,
+  folderTick: (folder: string) => `Run the look by itself when photos arrive in “${folder}”. It makes drafts only.`,
   scheduleTick: 'Let this run start by itself at the time you set. It makes drafts only, for photos that don’t have the look yet.',
   promise: 'Nothing is kept, sent or paid for without you.',
   saveFailed: 'That couldn’t be saved. Try again.',

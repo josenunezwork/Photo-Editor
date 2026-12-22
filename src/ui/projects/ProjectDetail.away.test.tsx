@@ -291,7 +291,7 @@ describe('ProjectDetail: a watched folder on the band', () => {
       return box!;
     });
     expect(tick.checked).toBe(false);
-    expect(bandEl()?.textContent).toContain('Do this by itself when photos arrive in “Shoot”.');
+    expect(bandEl()?.textContent).toContain('Run the look by itself when photos arrive in “Shoot”.');
   });
 
   it('names Keep and Save when the folder would save every ready photo, and Keep keeps that many', async () => {
