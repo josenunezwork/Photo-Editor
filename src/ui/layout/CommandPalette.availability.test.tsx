@@ -137,6 +137,22 @@ describe('CommandPalette quick-action availability', () => {
     expect(onOpenChange).not.toHaveBeenCalled();
   });
 
+  it('says why when Enter or a click lands on an unavailable command, and stops saying it once the words change', () => {
+    const { disabled, runnable, unavailableRun } = commands();
+    const { onOpenChange } = renderPalette([disabled, runnable]);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'delete layer' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    const line = '“Delete Layer” can’t run now: Select an unlocked raster layer first.';
+    expect(footerText()).toContain(line);
+    expect(onOpenChange).not.toHaveBeenCalled();
+    expect(unavailableRun).not.toHaveBeenCalled();
+    fireEvent.change(input, { target: { value: 'delete' } });
+    expect(footerText()).not.toContain(line);
+    fireEvent.click(screen.getByRole('option', { name: /Delete Layer/ }));
+    expect(footerText()).toContain(line);
+  });
+
   it('keeps runnable favorite chips activatable', () => {
     vi.useFakeTimers();
     const { runnable, runnableRun } = commands();

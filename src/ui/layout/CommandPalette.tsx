@@ -14,6 +14,8 @@ import {
   commandPaletteDisplayTitle,
   commandPaletteFavoriteCommandAriaLabel,
   commandPaletteHiddenReasonLine,
+  commandPaletteRefusalLine,
+  commandPaletteRowPlace,
   commandPaletteSharedNeed,
   commandPaletteSharedReasonLine,
 } from '@/lib/command/commandPaletteCopy';
@@ -198,6 +200,8 @@ export function CommandPalette({
   const [previousSearch, setPreviousSearch] = useState(retainedSearch);
   const [resumedSearch, setResumedSearch] = useState(false);
   const [askDraftFailure, setAskDraftFailure] = useState<string | null>(null);
+  /** The unavailable command last pressed; the count makes a second press on it read out again. */
+  const [refused, setRefused] = useState<{ command: PaletteCommand; presses: number } | null>(null);
   const [requestProbe, setRequestProbe] = useState<CommandPaletteRequestProbe | null>(null);
   const [announcement, setAnnouncement] = useState('');
   const [storedRecentCommandIds, setRecentCommandIds] = useState<string[]>(() => loadRecentCommands());
@@ -381,6 +385,12 @@ export function CommandPalette({
     : missingGroup ? emptyState?.title ?? '' : (correctedQuery !== null ? commandPaletteCorrectedLine(correctedQuery) + '. ' : '')
       + commandPaletteAnnouncement(hasQuery, queryInsight, emptyState, activeGroupFilter);
 
+  // Gone once another row is chosen, the words change, or the command can run.
+  const refusal = refused && activeMatchId === refused.command.id && activeMatch?.command.enabled === false
+    || refused && !hasQuery && navigation.commandId === null ? refused : null;
+  const refusalLine = refusal ? commandPaletteRefusalLine(refusal.command) : null;
+  // A live region repeats itself only when its text changes, so every second press ends in a no-break space.
+  const spokenText = refusal ? refusalLine + (refusal.presses % 2 === 0 ? '\u00a0' : '') : announcementText;
   const inspectedCommandId = reconciledNavigation.navigation.commandId;
   const captureSearch = (commandId = inspectedCommandId): CommandPaletteSearchSnapshot | null => (
     query.length > 2_048 ? null : {
@@ -437,10 +447,10 @@ export function CommandPalette({
   }, [requestProbe, wantsRequestProbe]);
 
   useEffect(() => {
-    const settle = window.setTimeout(() => setAnnouncement(announcementText), ANNOUNCEMENT_SETTLE_MS);
+    const settle = window.setTimeout(() => setAnnouncement(spokenText), ANNOUNCEMENT_SETTLE_MS);
 
     return () => window.clearTimeout(settle);
-  }, [announcementText]);
+  }, [spokenText]);
 
   useEffect(() => {
     if (activeIndex < 0) {
@@ -452,6 +462,7 @@ export function CommandPalette({
 
   const runCommand = (command: PaletteCommand) => {
     if (!command.enabled) {
+      setRefused((last) => ({ command, presses: last?.command.id === command.id ? last.presses + 1 : 1 }));
       return;
     }
     if (beforeRun?.(command) === false) {
@@ -538,6 +549,7 @@ export function CommandPalette({
   const resetSearchNavigation = () => {
     searchIntentRef.current = true;
     setResumedSearch(false);
+    setRefused(null);
     setNavigation(initialCommandPaletteNavigation());
   };
 
@@ -1000,6 +1012,7 @@ export function CommandPalette({
                 // The menu's name is already on screen: over the row, or on the chosen chip.
                 const groupNamed = command.menuLocation === undefined
                   && (activeGroupFilter !== null || (browsing && commandPaletteHomeSection(match) === command.group));
+                const place = commandPaletteRowPlace(command, groupNamed);
                 const isAgentOffer = command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID;
 
                 if (isAgentOffer && agentOfferGoal !== null) {
@@ -1141,7 +1154,7 @@ export function CommandPalette({
                             {COMMAND_PALETTE_EFFECT_COPY.applies}
                           </span>
                         ) : null}
-                        {groupNamed ? null : <span className={clsx('max-w-[120px] shrink-0 truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.menuLocation ?? command.group}</span>}
+                        {place === null ? null : <span className={clsx('max-w-[180px] shrink-0 truncate text-[11px] text-muted', !command.enabled && 'opacity-55')} data-command-palette-place="true">{place}</span>}
                         {command.shortcut ? <span className={clsx('numeric shrink-0 whitespace-nowrap rounded bg-control-fill px-1.5 py-0.5 text-[11px] text-muted', !command.enabled && 'opacity-55')}>{shortcutGlyphLabel(command.shortcut)}</span> : null}
                       </span>
                     </div>
@@ -1240,12 +1253,12 @@ export function CommandPalette({
           <div className="flex h-8 flex-nowrap items-center justify-between gap-3 border-t border-hairline bg-dialog-footer px-3 text-[11px] text-secondary">
             <span className="flex min-w-0 flex-1 items-center gap-1">
               {!selectionMissing && !showContextualHome && activeMatch?.command.enabled ? <CornerDownLeft aria-hidden="true" className="h-3 w-3 shrink-0" /> : null}
-              <span className="min-w-0 flex-1 truncate">
-                {selectionMissing ? missingSelectionHint : showContextualHome
+              <span className={clsx('min-w-0 flex-1 truncate', refusalLine && 'font-medium text-primary')} data-command-palette-refusal={refusalLine ? 'true' : undefined} title={refusalLine ?? undefined}>
+                {refusalLine ?? (selectionMissing ? missingSelectionHint : showContextualHome
                   ? 'Arrow keys to choose, Enter to run'
                   : activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
                     ? agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.servedHint : ASK_ENTRY_COPY.draftKeyboardHint
-                    : scopedMatches.length === 0 ? null : footerMeta.runHint}
+                    : scopedMatches.length === 0 ? null : footerMeta.runHint)}
               </span>
             </span>
             {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (
