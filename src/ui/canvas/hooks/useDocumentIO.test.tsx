@@ -9,6 +9,7 @@ import * as photoshopLoader from '@/lib/project/photoshopLoader';
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
 import { LAYERED_EXPORT_COPY } from './layeredExportCopy';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
+import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -2545,7 +2546,9 @@ describe('useDocumentLifecycle save identity', () => {
     const savingSession = useEditorStore.getState().captureDocumentSession();
     useDocumentTabsStore.getState().publish([sessionTab('source', savingSession)], 'source');
     vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
-    const write = vi.fn().mockResolvedValue(undefined);
+    const status = () => resolveProjectCollectionSaveStatus(useEditorStore.getState().document, [])?.state;
+    // The status bar says Saving for as long as the write takes, and stops saying it once the file is closed.
+    const write = vi.fn(async () => { expect(status()).toBe('saving'); });
     const close = vi.fn().mockResolvedValue(undefined);
     const written = new File([new Uint8Array([1, 2, 3])], 'opened.gimpshop');
     const handle = {
@@ -2565,6 +2568,7 @@ describe('useDocumentLifecycle save identity', () => {
 
     expect(write).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
+    expect(status()).toBeUndefined();
     expect(useDocumentTabsStore.getState().tabs[0]).toMatchObject({ dirty: false, saveDestination: 'on-disk' });
     expect(ports.showToast).toHaveBeenCalledWith('Saved to opened.gimpshop · on disk', 'success');
     // Revert to Saved now goes back to this save, not to the bytes the tab first opened.

@@ -177,6 +177,14 @@ describe('CatalogueBand: one band, one primary, the old strips’ handlers', () 
     expect(within(panel).getByText('Last export receipt')).toBeTruthy();
   });
 
+  it.each([[true, 'bg-warn'], [false, 'bg-success']])('marks the export row in Details by how it went (problem %s)', async (problem, tone) => {
+    const model = catalogueStage({ ...base, withLook: 8, exportRun: { pending: false, stopping: false, label: 'line', problem } });
+    render(<CatalogueBand model={model} handlers={handlers()} details={{ 'export-run': <p>Export result</p> }} />);
+    await userEvent.click(screen.getByRole('button', { name: COPY.detailsLabel }));
+    const panel = await screen.findByRole('dialog', { name: COPY.detailsLabel });
+    expect(panel.querySelector('[data-detail-dot="export-run"]')?.className).toContain(tone);
+  });
+
   it('shows no Details button when there is nothing behind it', () => {
     render(<CatalogueBand model={catalogueStage(base)} details={{}} handlers={handlers()} />);
     expect(screen.queryByRole('button', { name: COPY.detailsLabel })).toBeNull();
@@ -256,6 +264,8 @@ describe('CatalogueBand: batch track', () => {
   it('reads the count the words already carry', () => {
     expect(catalogueBatchFromModel(catalogueStage(importing(3, 14)))).toEqual({ done: 3, total: 14 });
     expect(catalogueBatchFromModel(catalogueStage({ ...base, waiting: live }))).toEqual({ done: 3, total: 11 });
+    // The words group the thousands; the track still draws the whole count.
+    expect(catalogueBatchFromModel(catalogueStage(importing(1200, 12_000)))).toEqual({ done: 1200, total: 12_000 });
     expect(catalogueBatchFromModel(catalogueStage({ ...base, waiting: ready }))).toBeNull();
   });
 

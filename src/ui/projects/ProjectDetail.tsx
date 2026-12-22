@@ -3096,7 +3096,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const bandLines = [
     reshots.length > 0 || reshotOutcome ? <ReshotQuestion key="reshot" project={project} recheck={recheckWatched} onSettled={focusCatalogueBand} /> : null,
     roomShown ? <div key="room">{roomLine}</div> : null,
-    watched && watched.waiting > 0 && (modelAsking || modelAsk.state === 'downloading') ? <Suspense key="model" fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} waiting={watched.waiting} /></Suspense> : null,
+    watched && watched.waiting > 0 && (modelAsking || modelAsk.state === 'downloading') ? <Suspense key="model" fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} besidePrimary waiting={watched.waiting} /></Suspense> : null,
     watched?.state === 'watching' && stageModel.stage === 'new-photos' ? <UnattendedTick key="tick" variant="band" folderName={watched.name} {...unattendedTick} /> : null,
     ...rememberedBandLines,
     sampleHint ? <Suspense key="sample-tour" fallback={<div className="min-h-7" />}><SampleTourHint hint={sampleHint}
@@ -4677,7 +4677,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           >
             <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
             <span className="shrink-0 text-[11px] text-muted">{storageLabel}</span>
-            <div className="h-1 flex-1 overflow-hidden rounded-full bg-border">
+            <div className="h-1 flex-1 overflow-hidden rounded-full bg-control-track">
               <div
                 className="h-full rounded-full bg-accent"
                 style={{ width: meter.percent.toString() + '%' }}

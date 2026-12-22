@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 
 import type { LibraryDocumentRef } from '@/lib/library/types';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ProgressFill } from '@/ui/primitives/ProgressFill';
@@ -217,7 +217,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
 
   const summaryParts = [
     countNoun(view.count, 'photo'),
-    `${tabCount.toString()} of ${MAX_SUPPORTED_TABS.toString()} tabs open`,
+    `${countText(tabCount)} of ${countText(MAX_SUPPORTED_TABS)} tabs open`,
   ];
   if (view.hidden > 0) {
     summaryParts.push(`${view.hidden.toString()} hidden`);

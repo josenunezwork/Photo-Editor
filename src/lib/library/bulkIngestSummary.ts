@@ -4,7 +4,7 @@
  */
 
 import { hasRawImageExtension } from '@/lib/image/foreignImageFormat';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { isQuotaExceededError } from '@/lib/platform/errorLog';
 import { STORAGE_FULL_LEAD, STORAGE_FULL_OPERATION, StorageFullError, storageFullMessage } from '@/lib/platform/storageFullCopy';
 
@@ -79,7 +79,7 @@ function defaultStorageEstimate(): Promise<{ quota?: number; usage?: number } | 
  * A stopped ingest leads with the number of photos it was able to add.
  */
 export function ingestStoppedSummary(added: number, total: number, destination = ''): string {
-  return `Stopped after adding ${added.toString()} of ${countNoun(total, 'photo')}${destination}.`;
+  return `Stopped after adding ${countText(added)} of ${countNoun(total, 'photo')}${destination}.`;
 }
 
 /** The Import Results button's label (projectImportResultCopy.ts `review`); a test keeps the two equal. */
@@ -109,7 +109,7 @@ export function ingestSummaryToast(summary: IngestSummary, projectName?: string,
     return alreadyInProjectSentence(already);
   }
 
-  const counted = `${summary.added.toString()} of ${countNoun(summary.total, 'photo')}`;
+  const counted = `${countText(summary.added)} of ${countNoun(summary.total, 'photo')}`;
   if (summary.storageFull?.startsWith(STORAGE_STOP_PREFIX)) {
     return `Storage is full, so the import stopped after ${counted}. The other files are unchanged. `
       + 'Remove saved photos or versions you no longer need, then add them again.';

@@ -1,7 +1,7 @@
 import { PROJECT_METHOD_COPY } from '@/lib/automation/project/jobs/projectMethodCopy';
 import { PROJECT_METHOD_AUTHORING } from '@/lib/automation/generalImage/methodAuthoringLimits';
 import type { ProjectMethodAuthoringRefusal, ProjectMethodAuthoringSpend } from '@/lib/automation/generalImage/methodAuthoringProtocol';
-import { arrowText, countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { arrowText, countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 import { whenFragment } from '@/lib/shell/timeFormat';
 import { METHOD_CHECK_COPY } from '@/lib/automation/generalImage/methodModelCopy';
 import { BRAND_MARK_ASPECT_MISMATCH_COPY } from '@/lib/automation/generalImage/logoPlacementCopy';
@@ -68,7 +68,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   samplesTitle: 'Choose Samples',
   samplesHelp: 'Pick 3–5 different photos to try the look on first.',
   scope: (count: number, selected: boolean) => `${countNoun(count, 'photo')} ${selected ? 'selected' : 'in this project'}`,
-  scopeSubset: (count: number, total: number) => `${count} of ${countNoun(total, 'photo')} in this project`,
+  scopeSubset: (count: number, total: number) => `${countText(count)} of ${countNoun(total, 'photo')} in this project`,
   reading: (done: number, total: number) => `Reading photos on this device… ${done} of ${total}`,
   suggested: 'Suggested',
   sampleChecking: 'Checking…',
@@ -447,7 +447,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   runIntakeStopped: 'Stopped before preparing results.',
   runStopFailed: 'The run couldn’t be stopped. Try again.',
   runSkipped: (count: number) => `Skipped ${countNoun(count, 'photo')} that couldn’t be read. Open ${count === 1 ? 'it' : 'them'} in the editor to check the source.`,
-  runStopped: (done: number, total: number, leftToProcess = 0) => `The run stopped after ${done} of ${countNoun(total, 'photo')}. ${leftToProcess
+  runStopped: (done: number, total: number, leftToProcess = 0) => `The run stopped after ${countText(done)} of ${countNoun(total, 'photo')}. ${leftToProcess
     ? `${PROJECT_CARD_COPY.leftToProcess(leftToProcess)}.` : 'You can review the results already prepared.'}`,
   runFailed: 'Couldn’t apply the look. Check the photos and try again.',
   lookDeleted: 'This look was deleted, so it wasn’t applied. No photo changed.',
@@ -496,7 +496,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   marginTextResolvedSummary: (promoted: number, total: number) => promoted === total
     ? `Left out the ticked marks in ${countNoun(promoted, 'photo')}. Nothing changes until you keep them.`
     : promoted > 0
-      ? `Left out the ticked marks in ${promoted} of ${countNoun(total, 'photo')}. Nothing changes until you keep them.`
+      ? `Left out the ticked marks in ${countText(promoted)} of ${countNoun(total, 'photo')}. Nothing changes until you keep them.`
       : 'None of these photos could safely leave out the ticked marks.',
   useMarginTextForLook: 'Use this for the look from now on',
   savingMarginTextForLook: 'Saving to the look…',
@@ -513,13 +513,13 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   keepOwnSize: (count: number) => count === 1 ? 'Prepare a Draft at Its Own Size (1)' : `Prepare Drafts at Their Own Size (${count})`,
   keepingOwnSize: (done: number, total: number) => `Preparing drafts without enlarging… ${done} of ${total}`,
   keepOwnSizeSummary: (promoted: number, total: number) => promoted > 0
-    ? `Prepared drafts for ${promoted === total ? countNoun(promoted, 'photo') : `${promoted} of ${countNoun(total, 'photo')}`} without enlarging. Nothing changes until you choose Keep.`
+    ? `Prepared drafts for ${promoted === total ? countNoun(promoted, 'photo') : `${countText(promoted)} of ${countNoun(total, 'photo')}`} without enlarging. Nothing changes until you choose Keep.`
     : 'Couldn’t prepare any drafts without enlarging.',
   trySmallerResults: (count: number) => count === 1 ? 'Try a Smaller Result (1)' : `Try Smaller Results (${count})`,
   trySmallerResultsHelp: 'Try drafts at smaller sizes with this look’s proportions and enlargement limit.',
   preparingSmallerResults: (done: number, total: number) => `Preparing smaller drafts… ${done} of ${total}`,
   smallerResultsSummary: (promoted: number, total: number) => promoted > 0
-    ? `Prepared smaller drafts for ${promoted} of ${countNoun(total, 'photo')}. Review their sizes before keeping them.`
+    ? `Prepared smaller drafts for ${countText(promoted)} of ${countNoun(total, 'photo')}. Review their sizes before keeping them.`
     : 'None of these photos passed the checks at a smaller size.',
   showSmallerResults: (count: number) => count === 1 ? 'Show Smaller Result (1)' : `Show Smaller Results (${count})`,
   smallerResultSize: (width: number, height: number) => `Smaller result · ${dimensionText(width, height)}`,

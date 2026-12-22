@@ -38,13 +38,13 @@ function operationLabel(operation: ProjectDocumentBatchResult['operation']): str
 
 const COMPACT_ACTION_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex h-6 items-center rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 
-function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[]; render: (target: ProjectDocumentTarget) => ReactNode }) {
+function TargetPages({ items, render }: { items: readonly ProjectDocumentTarget[]; render: (target: ProjectDocumentTarget, above: ProjectDocumentTarget | null) => ReactNode }) {
   const [navigation, setNavigation] = useState<{ items: typeof items; page: number } | null>(null);
   const pages = Math.max(1, Math.ceil(items.length / 50));
   const page = navigation?.items === items ? Math.min(navigation.page, pages - 1) : 0;
   return <>
     <ul aria-label={COPY.targets} className="mt-3 max-h-60 space-y-2 overflow-y-auto rounded bg-control-fill p-3 text-[11px] text-secondary">
-      {items.slice(page * 50, (page + 1) * 50).map(target => <li key={target.id}>{render(target)}</li>)}
+      {items.slice(page * 50, (page + 1) * 50).map((target, index, page) => <li key={target.id}>{render(target, page[index - 1] ?? null)}</li>)}
     </ul>
     {pages > 1 ? <div className="mt-2 flex flex-wrap items-center justify-between gap-2">
       <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={page === 0} onClick={() => setNavigation({ items, page: page - 1 })} type="button">{COPY.previous}</button>
@@ -141,13 +141,14 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
     : null;
   const statusLine = progress && !exportProgressShown ? COPY.progress(progress.done, progress.total)
     : result ? projection.summary : null;
-  const renderOutcome = (target: ProjectDocumentTarget) => {
+  // One full disk stops every photo with the same words; they are said once, on the first photo they hold for.
+  const renderOutcome = (target: ProjectDocumentTarget, above: ProjectDocumentTarget | null) => {
     const outcome = projection.outcomes.get(target.id);
     const label = outcome
       ? result?.operation.kind === 'export' && outcome.status === 'unconfirmed' ? COPY.exportFailed : COPY[outcome.status]
       : COPY.unconfirmed;
     return <><span className="font-medium text-primary">“{target.title}”</span> · {label}
-      {outcome?.reason ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
+      {outcome?.reason && outcome.reason !== (above && projection.outcomes.get(above.id)?.reason) ? <p className="mt-1 break-words">{outcome.reason}</p> : null}</>;
   };
   return <>
     {(progress && !exportProgressShown) || (!compact && (progress || result)) ? <ProgressStatus
