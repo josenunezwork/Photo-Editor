@@ -160,7 +160,7 @@ There is no scroll-to-pan: the wheel is always zoom.
 
 When a command cannot run it stays visible and explains itself:
 
-- *Open or create a document before fitting the view to a selection*
+- *Open or create a document first*
 - *Make a selection before fitting the view to it*
 - *Select a non-group layer before fitting the view to it*
 
@@ -469,7 +469,7 @@ pointer events, so empty canvas between pins still paints, selects, and drags no
 ### Visibility
 
 **View ▸ Annotations** hides every pin without touching the document or
-its history. It is disabled with *Open or create a document before showing annotations* when nothing
+its history. It is disabled with *Open or create a document first* when nothing
 is open. Annotations are shown by default.
 
 ### What annotations do and do not touch

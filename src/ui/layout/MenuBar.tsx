@@ -496,7 +496,7 @@ function plainMenuLabel(label: string): Partial<DropdownItem> | undefined {
 
 /** Essentials only: the model name gives way to what the row does. Pro keeps the model name. */
 const ESSENTIALS_MENU_LABELS: Readonly<Record<string, Partial<DropdownItem>>> = {
-  [samSelectionEntryCopy.menu]: { label: 'Select Object…', disabledReason: 'Open or create a document to select an object' },
+  [samSelectionEntryCopy.menu]: { label: 'Select Object…' },
 };
 
 /**
@@ -2548,7 +2548,7 @@ export function MenuBar() {
   // `editorCommandCatalogPin` gates the command surface's shape, not its freshness.
   const menusWithDisabledReasons = useMemo(() => {
     const { runEdit } = inlineTextDraftAdmission(actions);
-    const noDocumentReason = 'Open or create a document first';
+    const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
     // Spread last: a block replaces whatever the row's coarser gate said.
     const blockedRow = (block: LayerCommandBlock | null): Partial<DropdownItem> => block
       ? { disabled: true, disabledReason: block.reason, alreadySatisfied: block.alreadySatisfied }
@@ -2649,7 +2649,7 @@ export function MenuBar() {
     });
 
     const layerAlignmentDisabledReason = !hasDocument
-      ? 'Open or create a document before aligning a layer'
+      ? noDocumentReason
       : !activeLayer
         ? 'Select a raster or text layer before aligning it'
         : activeLayer.type !== 'raster'
@@ -2659,14 +2659,14 @@ export function MenuBar() {
             : undefined;
     // Transform rows share the align rows' gate but must not borrow their verb.
     const layerTransformDisabledReason = !hasDocument
-      ? LAYER_TRANSFORM_COPY.needsDocument
+      ? noDocumentReason
       : !activeLayer || activeLayer.type !== 'raster'
         ? LAYER_TRANSFORM_COPY.needsLayer
         : activeLayer.locked
           ? LAYER_TRANSFORM_COPY.unlockLayer
           : undefined;
     const selectionLayerAlignmentDisabledReason = !hasDocument
-      ? 'Open or create a document before aligning a layer to a selection'
+      ? noDocumentReason
       : !hasSelection
         ? 'Make a selection before aligning a layer to it'
         : layerAlignmentDisabledReason;
@@ -2782,7 +2782,7 @@ export function MenuBar() {
       commandId: 'editor.window.creative-studio',
       label: 'Creative Studio',
       disabled: !hasDocument,
-      disabledReason: !hasDocument ? 'Open or create a document before opening Creative Studio' : undefined,
+      disabledReason: !hasDocument ? noDocumentReason : undefined,
       // Studio marks the whole app chrome `inert` and focuses its own stage
       // title; Radix's default restore would target this now-inert trigger and
       // drop focus on <body>.
@@ -3110,8 +3110,8 @@ export function MenuBar() {
               { label: 'Copy LLM Automation Prompt', sideEffect: 'external', onSelect: copyLlmAutomationPrompt },
               { label: 'Download Automation Recipe Pack', sideEffect: 'external', onSelect: downloadAutomationRecipePack },
               { label: '-' },
-              { label: 'Copy Document Status', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying document status', onSelect: copyDocumentStatus },
-              { label: 'Copy History Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying history summary', onSelect: copyHistorySummary },
+              { label: 'Copy Document Status', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyDocumentStatus },
+              { label: 'Copy History Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyHistorySummary },
               { label: 'Copy Active Layer Status', sideEffect: 'external', disabled: !hasActiveLayer, disabledReason: !hasDocument ? noDocumentReason : 'Select a layer before copying layer status', onSelect: copyActiveLayerStatus },
               { label: 'Copy Selection Status', sideEffect: 'external', disabled: !hasSelection, disabledReason: !hasDocument ? noDocumentReason : 'Make a selection before copying selection status', onSelect: copySelectionStatus },
             ],
@@ -3377,7 +3377,7 @@ export function MenuBar() {
                 label: exposureFusionMeta.label,
                 sideEffect: 'reversible-edit',
                 disabled: exposureFusionMeta.disabled,
-                disabledReason: exposureFusionMeta.disabledReason,
+                disabledReason: !hasDocument ? noDocumentReason : exposureFusionMeta.disabledReason,
                 onSelect: () => void actions?.runMultiLayerMerge('exposure-fusion'),
               },
               {
@@ -3385,7 +3385,7 @@ export function MenuBar() {
                 label: focusStackMeta.label,
                 sideEffect: 'reversible-edit',
                 disabled: focusStackMeta.disabled,
-                disabledReason: focusStackMeta.disabledReason,
+                disabledReason: !hasDocument ? noDocumentReason : focusStackMeta.disabledReason,
                 onSelect: () => void actions?.runMultiLayerMerge('focus-stack'),
               },
             ],
@@ -3558,20 +3558,20 @@ export function MenuBar() {
               {
                 label: 'Layer Bounds to Selection',
                 disabled: !canLayerBoundsToSelection,
-                disabledReason: !hasDocument ? 'Open or create a document before selecting layer bounds' : 'Select a non-group layer before selecting its bounds',
+                disabledReason: !hasDocument ? noDocumentReason : 'Select a non-group layer before selecting its bounds',
                 onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id),
               },
               {
                 label: 'Add Layer Bounds to Selection',
                 disabled: !canLayerBoundsToSelection,
-                disabledReason: !hasDocument ? 'Open or create a document before adding layer bounds to a selection' : 'Select a non-group layer before adding its bounds to the selection',
+                disabledReason: !hasDocument ? noDocumentReason : 'Select a non-group layer before adding its bounds to the selection',
                 onSelect: () => activeLayer && layerBoundsToSelection(activeLayer.id, 'add'),
               },
               {
                 label: 'Subtract Layer Bounds from Selection',
                 disabled: !canCombineLayerBoundsWithSelection,
                 disabledReason: !hasDocument
-                  ? 'Open or create a document before subtracting layer bounds from a selection'
+                  ? noDocumentReason
                   : !hasSelection
                     ? 'Make a selection before subtracting layer bounds from it'
                     : 'Select a non-group layer before subtracting its bounds from the selection',
@@ -3581,7 +3581,7 @@ export function MenuBar() {
                 label: 'Intersect Layer Bounds with Selection',
                 disabled: !canCombineLayerBoundsWithSelection,
                 disabledReason: !hasDocument
-                  ? 'Open or create a document before intersecting layer bounds with a selection'
+                  ? noDocumentReason
                   : !hasSelection
                     ? 'Make a selection before intersecting layer bounds with it'
                     : 'Select a non-group layer before intersecting its bounds with the selection',
@@ -3696,7 +3696,7 @@ export function MenuBar() {
               {
                 label: 'Copy as Code',
                 children: [
-                  { label: 'Copy Layer Stack Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying layer stack summary', onSelect: copyLayerStackSummary },
+                  { label: 'Copy Layer Stack Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyLayerStackSummary },
                   {
                     label: 'Copy Layer Position CSS',
                     sideEffect: 'external',
@@ -3875,7 +3875,7 @@ export function MenuBar() {
             // type — a sentence that is false with a document already open. The
             // wording is Alpha to Selection's, three rows below.
             disabledReason: !hasDocument
-              ? 'Open or create a document before selecting luminosity'
+              ? noDocumentReason
               : 'Select a pixel layer before selecting its luminosity',
             // A fully dark or fully transparent layer yields no luma coverage;
             // the store refuses it rather than committing an empty selection.
@@ -3897,7 +3897,7 @@ export function MenuBar() {
             commandId: 'editor.select.color-range',
             opensDialog: true,
             disabled: !hasDocument,
-            disabledReason: 'Open or create a document before selecting a color range',
+            disabledReason: noDocumentReason,
             onSelect: colorRangeCommand,
           },
           { label: '-' },
@@ -3906,7 +3906,7 @@ export function MenuBar() {
             label: 'Subject',
             sideEffect: 'reversible-edit',
             disabled: !hasDocument,
-            disabledReason: 'Open or create a document before selecting a subject',
+            disabledReason: noDocumentReason,
             onSelect: () => actions?.openLocalSegmentationSelection('subject'),
           },
           {
@@ -3914,7 +3914,7 @@ export function MenuBar() {
             label: 'Background',
             sideEffect: 'reversible-edit',
             disabled: !hasDocument,
-            disabledReason: 'Open or create a document before selecting a background',
+            disabledReason: noDocumentReason,
             onSelect: () => actions?.openLocalSegmentationSelection('background'),
           },
           {
@@ -3935,7 +3935,7 @@ export function MenuBar() {
             sideEffect: 'reversible-edit',
             opensDialog: true,
             disabled: !hasDocument,
-            disabledReason: 'Open or create a document before selecting a sky',
+            disabledReason: noDocumentReason,
             onSelect: () => actions?.openLocalSegmentationSelection('sky-estimate'),
           },
           ...(__AGENTIC_PROVIDERS__ ? [{
@@ -3945,7 +3945,7 @@ export function MenuBar() {
             sideEffect: 'reversible-edit' as const,
             opensDialog: true,
             disabled: !hasDocument,
-            disabledReason: samSelectionEntryCopy.unavailable,
+            disabledReason: noDocumentReason,
             onSelect: () => actions?.openSamSelection(),
           }] : []),
           { label: '-' },
@@ -3962,7 +3962,7 @@ export function MenuBar() {
             commandId: 'editor.select.alpha-to-selection',
             disabled: activeLayer?.type !== 'raster',
             disabledReason: !hasDocument
-              ? 'Open or create a document before selecting layer alpha'
+              ? noDocumentReason
               : 'Select a pixel layer before selecting its alpha',
             // The store reports why it could not build a selection; without this
             // an empty layer or a torn-down compositor would look like a menu
@@ -3990,7 +3990,7 @@ export function MenuBar() {
             // would be announced as a radio option of a set that does not exist.
             standaloneToggle: true,
             disabled: !hasDocument,
-            disabledReason: 'Open or create a document before toggling the quick mask',
+            disabledReason: noDocumentReason,
             onSelect: () => useEditorStore.getState().toggleQuickMask(),
           },
           { label: '-' },
@@ -4007,7 +4007,7 @@ export function MenuBar() {
             opensDialog: true,
             disabled: !hasSelection,
             disabledReason: !hasDocument
-              ? 'Open or create a document before saving a selection'
+              ? noDocumentReason
               : 'Make a selection before saving it',
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('save'),
           },
@@ -4017,7 +4017,7 @@ export function MenuBar() {
             sideEffect: 'reversible-edit',
             opensDialog: true,
             disabled: !hasDocument,
-            disabledReason: 'Open or create a document before loading a stored selection',
+            disabledReason: noDocumentReason,
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('load'),
           },
           {
@@ -4026,7 +4026,7 @@ export function MenuBar() {
             sideEffect: 'view',
             opensDialog: true,
             disabled: !hasDocument,
-            disabledReason: MENU_BAR_COPY.manageSavedSelectionsUnavailable,
+            disabledReason: noDocumentReason,
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('manage'),
           },
           // Deletion requires explicit review even though History can restore the stored record.
@@ -4036,7 +4036,7 @@ export function MenuBar() {
             sideEffect: 'destructive',
             opensDialog: true,
             disabled: !hasDocument,
-            disabledReason: 'Open or create a document before deleting a stored selection',
+            disabledReason: noDocumentReason,
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('delete'),
           },
         ],
@@ -4071,13 +4071,13 @@ export function MenuBar() {
           {
             label: 'Fit Selection',
             disabled: !canFitViewToSelection,
-            disabledReason: !hasDocument ? 'Open or create a document before fitting the view to a selection' : 'Make a selection before fitting the view to it',
+            disabledReason: !hasDocument ? noDocumentReason : 'Make a selection before fitting the view to it',
             onSelect: fitViewToSelection,
           },
           {
             label: 'Fit Active Layer',
             disabled: !canFitViewToActiveLayer,
-            disabledReason: !hasDocument ? 'Open or create a document before fitting the view to a layer' : 'Select a non-group layer before fitting the view to it',
+            disabledReason: !hasDocument ? noDocumentReason : 'Select a non-group layer before fitting the view to it',
             onSelect: fitViewToActiveLayer,
           },
           { label: '-' },
@@ -4091,7 +4091,7 @@ export function MenuBar() {
               {
                 label: 'Clear Guides',
                 disabled: !hasDocument || !hasGuides,
-                disabledReason: !hasDocument ? 'Open or create a document first' : 'Add a guide before clearing guides',
+                disabledReason: !hasDocument ? noDocumentReason : 'Add a guide before clearing guides',
                 onSelect: clearGuides,
               },
             ],
@@ -4104,7 +4104,7 @@ export function MenuBar() {
             checked: showAnnotations,
             standaloneToggle: true,
             disabled: !hasDocument,
-            disabledReason: 'Open or create a document before showing annotations',
+            disabledReason: noDocumentReason,
             onSelect: toggleAnnotations,
           },
           {
@@ -4112,7 +4112,7 @@ export function MenuBar() {
             humanOnly: true,
             label: 'Add Annotation',
             disabled: !hasDocument,
-            disabledReason: 'Open or create a document before adding an annotation',
+            disabledReason: noDocumentReason,
             onSelect: () => actions?.beginAnnotationPlacement(),
           },
           {
@@ -4123,7 +4123,7 @@ export function MenuBar() {
             standaloneToggle: true,
             shortcut: SHORTCUTS.compareEffects,
             disabled: effectComparisonMeta.disabled,
-            disabledReason: effectComparisonMeta.disabledReason ?? undefined,
+            disabledReason: !hasDocument ? noDocumentReason : effectComparisonMeta.disabledReason ?? undefined,
             onSelect: toggleCompareEffects,
           },
           { label: '-' },
@@ -4134,10 +4134,10 @@ export function MenuBar() {
             humanOnly: true,
             label: 'Inspect Pixel Provenance',
             disabled: !hasDocument,
-            disabledReason: 'Open or create a document before inspecting pixel provenance',
+            disabledReason: noDocumentReason,
             onSelect: () => actions?.beginPixelProvenanceInspection(),
           },
-          { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: 'Open or create a document before copying Navigator view summary', onSelect: copyNavigatorViewSummary },
+          { label: 'Copy Navigator View Summary', sideEffect: 'external', disabled: !hasDocument, disabledReason: noDocumentReason, onSelect: copyNavigatorViewSummary },
           { label: '-' },
           {
             label: APPEARANCE_COPY.menu,

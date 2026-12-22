@@ -226,7 +226,7 @@ dialog gets a clean, un-conflicted modal.
 ### Unavailable rows
 
 Disabled commands stay in the results. They are dimmed, marked `aria-disabled`, and carry a badge
-with the reason — sentences like *Open or create a document before aligning a layer* or *Unlock the
+with the reason — sentences like *Open or create a document first* or *Unlock the
 active layer before aligning it*. A command with no stated reason reads **Unavailable**.
 
 You can still arrow onto a disabled row, and the footer explains it by reading the reason alone (or *Unavailable* when none is stated).

@@ -1922,7 +1922,7 @@ describe('disabled selection and mask commands name their own blocker', () => {
     useEditorStore.setState({ document: null, hubOpen: false });
     render(<MenuBar />);
 
-    expect(menuRow('Select', ['Luminosity']).disabledReason).toBe('Open or create a document before selecting luminosity');
+    expect(menuRow('Select', ['Luminosity']).disabledReason).toBe('Open or create a document first');
   });
 
   it('gives Mask to Selection the same sentence as the three rows beneath it', () => {

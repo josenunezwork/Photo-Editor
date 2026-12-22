@@ -310,7 +310,7 @@ Controls:
 
 The canvas previews the match live while the dialog is open. **Select Colors** commits
 it as one undoable step. The command is disabled with no document open
-("Open or create a document before selecting a color range").
+("Open or create a document first").
 
 ## The document's colour settings
 
