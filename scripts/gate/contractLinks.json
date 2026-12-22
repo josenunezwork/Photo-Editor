@@ -383,10 +383,6 @@
       "reason": "Reads temporary release output directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/releaseEncodePool.test.ts",
-      "reason": "Reads temporary encode-pool output directories created inside each test."
-    },
-    {
       "test": "scripts/catalogue/run.cleanup.process.test.ts",
       "reason": "Reads temporary catalogue run cleanup directories created inside each test."
     },
