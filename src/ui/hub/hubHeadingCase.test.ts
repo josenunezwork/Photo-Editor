@@ -10,5 +10,5 @@ it('writes every hub section heading in Title Case', () => {
     PROJECTS_SECTION_COPY.title, START_SECTION_COPY.heading, BRAND_KITS_COPY.title,
     RECENTS_SECTION_COPY.activityHeading, PROJECT_EXPORT_ACTIVITY_COPY.heading,
     BRAND_KITS_COPY.startTitle, START_SECTION_COPY.sampleHeading,
-  ]).toEqual(['Projects', 'Start Creating', 'Brand Kits', 'Recent Files', 'Project Exports', 'Start from a Brand Kit', 'Or Try a Sample']);
+  ]).toEqual(['Projects', 'Start Creating', 'Brand Kits', 'Files', 'Project Exports', 'Start from a Brand Kit', 'Or Try a Sample']);
 });
