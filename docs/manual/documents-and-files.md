@@ -205,10 +205,11 @@ list, **Open Documents**, and the **+** new-tab button.
 Each tab shows a dot and the document title. The dot turns accent-coloured when that document has
 unsaved changes. It tracks the exact opened or saved state: undoing back to that state clears the
 unsaved mark, and redoing marks it unsaved again (including when older steps have been trimmed or
-coalesced). Hovering a tab shows its live-session size, for example `Untitled · 12.3 MB live
-session`.
+coalesced). A project photo saved only to a file keeps its mark until its project has the edits.
+Hovering a tab shows its full name, the project it belongs to (with the photo's name there, when it
+differs) and the file it was opened from.
 
-When tabs extend beyond the available width, previous/next controls reveal more of the row.
+When tabs extend beyond the available width, previous/next controls or the mouse wheel reveal more of the row.
 The active tab stays visible when another editor action selects it without taking keyboard focus
 away from that action. Reduced-motion preferences apply to tab scrolling.
 

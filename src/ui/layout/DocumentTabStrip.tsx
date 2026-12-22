@@ -12,8 +12,8 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
-import { useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
-import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
+import { useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
+import { getProjectDocumentLink, linkedProjectPhoto, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 
 import { DOCUMENT_TAB_STRIP_COPY } from './documentTabStripCopy';
 import { DOCUMENT_NAVIGATOR_COPY } from './documentNavigatorCopy';
@@ -31,6 +31,8 @@ const EMPTY_DOCUMENT_TABS = [] as const;
 
 type TabOverflow = Readonly<{ atEnd: boolean; atStart: boolean; present: boolean }>;
 const NO_TAB_OVERFLOW: TabOverflow = { atEnd: true, atStart: true, present: false };
+
+const withoutExtension = (name: string) => name.trim().replace(/\.[^.]+$/, '');
 
 function scrollBehavior(): ScrollBehavior {
   return globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
@@ -73,7 +75,7 @@ export function DocumentTabStrip() {
   const recovery = useDocumentTabRecovery();
   const navigator = useDocumentNavigatorLauncher();
   const tabs = actions?.documentTabs ?? EMPTY_DOCUMENT_TABS;
-  const savedProjectTabIds = useSavedProjectTabIds();
+  const tabUnsaved = useDocumentTabUnsaved();
   const activeDocumentId = useEditorStore((state) => state.document?.id ?? null);
   const projects = useLibraryStore((state) => state.projects);
   useProjectDocumentLinkStore((state) => state.epoch);
@@ -293,12 +295,27 @@ export function DocumentTabStrip() {
   // retained" the most frequent thing the product says. Mounted at rest and
   // empty, it speaks only while the strip is genuinely changing documents.
   const status = transitionBusy ? DOCUMENT_TAB_STRIP_COPY.busyStatus : '';
-  const activeLink = activeDocumentId ? getProjectDocumentLink(activeDocumentId) : undefined;
-  const linkedProject = activeLink
-    ? projects.find((project) => project.id === activeLink.projectId
-      && project.deletedAt === undefined
-      && (activeLink.projectCreatedAt === undefined || project.createdAt === activeLink.projectCreatedAt))
-    : undefined;
+  const projectOf = (documentId: string | null | undefined) => {
+    const link = documentId ? getProjectDocumentLink(documentId) : undefined;
+    const project = link && projects.find((candidate) => candidate.id === link.projectId
+      && candidate.deletedAt === undefined
+      && (link.projectCreatedAt === undefined || candidate.createdAt === link.projectCreatedAt));
+    return project && { project, photo: linkedProjectPhoto(project, link) };
+  };
+  const linkedProject = projectOf(activeDocumentId)?.project;
+  // Two projects can each hold a "Front", and a photo renamed in its project keeps its file name on the tab.
+  const projectPlace = (tabId: string, tabTitle: string) => {
+    const place = projectOf(tabId === activeTabId ? activeDocumentId
+      : useDocumentTabsStore.getState().tabs.find((tab) => tab.id === tabId)?.session?.document?.id);
+    if (!place?.photo) return '';
+    const photoName = withoutExtension(place.photo.title);
+    return DOCUMENT_TAB_STRIP_COPY.inProject(place.project.name,
+      photoName === withoutExtension(tabTitle) ? undefined : place.photo.title);
+  };
+  const closeTab = (tabId: string, origin?: HTMLElement | null) => {
+    if (!actions || transitionBusy) return;
+    void runStripOperation(() => recovery.run('close', tabId, (observer) => actions.closeDocumentTab(tabId, observer)), origin);
+  };
   const returnText = linkedProject
     ? shortenName(linkedProject.name, 18)
     : DOCUMENT_TAB_STRIP_COPY.projects;
@@ -339,8 +356,15 @@ export function DocumentTabStrip() {
           aria-describedby={overflow.present ? 'document-tab-overflow-hint' : undefined}
           aria-label="Open document tabs"
           aria-orientation="horizontal"
-          className="flex h-full min-w-0 items-stretch overflow-x-auto overscroll-x-contain"
+          // No scrollbar: the styled one takes 10px of this 32px row the moment tabs overflow. The scroll
+          // padding is the width of the end buttons, which would otherwise cover the tab scrolled to.
+          className="flex h-full min-w-0 items-stretch overflow-x-auto overscroll-x-contain scroll-px-7 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
           onKeyDown={handleKeyDown}
+          onWheel={(event) => {
+            // A plain mouse wheel only sends deltaY, which a sideways row ignores.
+            if (event.ctrlKey || event.shiftKey || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
+            event.currentTarget.scrollLeft += event.deltaY * (event.deltaMode === WheelEvent.DOM_DELTA_LINE ? 16 : 1);
+          }}
           ref={tabViewportRef}
           role="tablist"
         >
@@ -353,7 +377,7 @@ export function DocumentTabStrip() {
           <div className="flex h-full min-w-max" role="presentation">
             {labeledDocumentTabs(tabs).map((tab) => {
           const active = tab.id === activeTabId;
-          const tabDirty = tab.dirty && !savedProjectTabIds.has(tab.id);
+          const tabDirty = tabUnsaved(tab);
           const baseTitle = tabs.find(candidate => candidate.id === tab.id)?.title ?? tab.title;
           const suffix = tab.title.slice(baseTitle.length);
           const label = tab.title + (tabDirty ? ', unsaved changes' : '');
@@ -364,6 +388,16 @@ export function DocumentTabStrip() {
               data-document-tab={tab.id}
               data-document-tab-active={active ? 'true' : 'false'}
               key={tab.id}
+              // On the whole tab, so a middle-click on its × or its edges closes it too.
+              onAuxClick={(event) => {
+                if (event.button !== 1) return;
+                event.preventDefault();
+                closeTab(tab.id, tabRefs.current.get(tab.id));
+              }}
+              onMouseDown={(event) => {
+                // A middle press closes on release; without this the browser starts autoscroll first.
+                if (event.button === 1) event.preventDefault();
+              }}
               role="presentation"
             >
               <button
@@ -373,16 +407,6 @@ export function DocumentTabStrip() {
                 className="focus-ring flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-[12px]"
                 disabled={transitionBusy}
                 id={`document-tab-${tab.id}`}
-                onAuxClick={(event) => {
-                  if (event.button === 1) {
-                    event.preventDefault();
-                    if (actions) void runStripOperation(() => recovery.run('close', tab.id, (observer) => actions.closeDocumentTab(tab.id, observer)), event.currentTarget);
-                  }
-                }}
-                onMouseDown={(event) => {
-                  // A middle press closes on release; without this the browser starts autoscroll first.
-                  if (event.button === 1) event.preventDefault();
-                }}
                 onClick={(event) => {
                   if (actions) void runStripOperation(() => recovery.run('switch', tab.id, (observer) => actions.switchDocumentTab(tab.id, observer)), event.currentTarget);
                 }}
@@ -395,7 +419,7 @@ export function DocumentTabStrip() {
                 }}
                 role="tab"
                 tabIndex={active ? 0 : -1}
-                title={[tab.title, DOCUMENT_TAB_STRIP_COPY.origin(tab.origin)].filter(Boolean).join(' · ')}
+                title={[tab.title, projectPlace(tab.id, baseTitle), DOCUMENT_TAB_STRIP_COPY.origin(tab.origin)].filter(Boolean).join(' · ')}
                 type="button"
               >
                 <span aria-hidden="true" className="grid h-5 w-6 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
@@ -439,8 +463,7 @@ export function DocumentTabStrip() {
                 className={`focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${transitionBusy ? 'cursor-default text-[var(--button-disabled-text)]' : 'text-muted opacity-70 hover:bg-active hover:text-primary group-hover:opacity-100 focus:opacity-100'}`}
                 onClick={(event) => {
                   // aria-disabled, not disabled: a disabled native button opens no tooltip.
-                  if (transitionBusy) return;
-                  if (actions) void runStripOperation(() => recovery.run('close', tab.id, (observer) => actions.closeDocumentTab(tab.id, observer)), event.currentTarget);
+                  closeTab(tab.id, event.currentTarget);
                 }}
                 tabIndex={-1}
                 type="button"
