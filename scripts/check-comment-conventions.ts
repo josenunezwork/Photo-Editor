@@ -330,6 +330,26 @@ function git(args: string[], cwd: string): string {
   return execFileSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'ignore'] });
 }
 
+/** The text of each `<commit>:<path>` through one git process; null where the commit has no such file. */
+export function blobTexts(specs: readonly string[], cwd: string): (string | null)[] {
+  if (specs.length === 0) return [];
+  const out = execFileSync('git', ['cat-file', '--batch'], {
+    cwd, input: `${specs.join('\n')}\n`, maxBuffer: 256 * 1024 * 1024, stdio: ['pipe', 'pipe', 'ignore'],
+  });
+  let at = 0;
+  return specs.map((spec) => {
+    const end = out.indexOf(10, at);
+    const header = out.toString('utf8', at, end);
+    at = end + 1;
+    if (header === `${spec} missing`) return null;
+    const size = Number(/ blob (\d+)$/u.exec(header)?.[1] ?? Number.NaN);
+    if (!Number.isSafeInteger(size)) throw new Error(`git cat-file: unexpected answer for ${spec}: ${header}`);
+    const text = out.toString('utf8', at, at + size);
+    at += size + 1;
+    return text;
+  });
+}
+
 /**
  * The files changed since the merge base of `base` (default `GATE_BASE`, then
  * `origin/main`), with their old and new text. Returns null when the base cannot
@@ -348,9 +368,9 @@ export function readChangesSinceBase(
   }
   const names = git(['diff', '--name-only', '--no-renames', mergeBase, '--', 'src', 'scripts'], repositoryRoot)
     .split('\n').filter((name) => SCANNED_EXTENSIONS.test(name));
-  return names.map((file) => {
-    let before = '';
-    try { before = git(['show', `${mergeBase}:${file}`], repositoryRoot); } catch { /* added file */ }
+  const committed = blobTexts(names.map((name) => `${mergeBase}:${name}`), repositoryRoot);
+  return names.map((file, index) => {
+    const before = committed[index] ?? '';   // absent: an added file
     let after = '';
     try { after = readFileSync(join(repositoryRoot, file), 'utf8'); } catch { /* deleted file */ }
     return { file, before, after };

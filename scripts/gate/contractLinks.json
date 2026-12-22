@@ -567,6 +567,10 @@
   ],
   "nonScanners": [
     {
+      "test": "scripts/build-cache.test.ts",
+      "reason": "Lists a temporary cache folder created inside the test."
+    },
+    {
       "test": "scripts/vite.config.hosted-flag.test.ts",
       "reason": "Reads the output of small temporary builds it creates inside each test."
     },
