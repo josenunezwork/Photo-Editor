@@ -108,8 +108,8 @@ describe('a stated fault is corrected', () => {
   it('never adds more of any quality the photo is said to have', async () => {
     let checked = 0;
     for (const [word, [property]] of Object.entries(CREATIVE_ASSIGNMENT_VOCABULARY_V1.adjectives)) {
-      // "Unsharp" names the sharpening tool as a command; said of the photo, sharpening is the correction.
-      if (word.includes('-') || word === 'unsharp') continue;
+      // These two table entries already hold the correction: "unsharp" sharpens and "dull" adds pop.
+      if (word.includes('-') || word === 'unsharp' || word === 'dull') continue;
       const wished = await draft(`make it ${word}`, null);
       for (const degree of ['', 'a bit ', 'too ']) {
         const stated = await draft(`it's ${degree}${word}`, null);
