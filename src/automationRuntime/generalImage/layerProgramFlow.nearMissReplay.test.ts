@@ -34,6 +34,7 @@ import { initialGeneralImageTaskView } from './generalImageTaskView';
 
 const REGIONAL = 200_000;
 const CHARGE = 38_000;
+const STICKER_PROMPT = 'Generate a blue sticker.';
 type Rect = PixelRect;
 const inRect = (rect: Rect, x: number, y: number) => x >= rect.x && y >= rect.y && x < rect.x + rect.width && y < rect.y + rect.height;
 
@@ -114,6 +115,14 @@ interface Run {
   readonly secondLoses?: boolean;
   /** The turn was shown as one call: no extra slot is declared. */
   readonly oneCall?: boolean;
+  /** What the refused first picture is charged; above the hold the service must stop. */
+  readonly charge?: number;
+  /** The worker's own ledger answers after this many ms and reports that charge. Absent: no worker ledger. */
+  readonly ledgerDelay?: number;
+  /** Another layer of the plan asks the image model for a sticker, and takes the turn's first call. */
+  readonly sticker?: boolean;
+  /** The flow's own switch for a removal's second try is off, whatever the host answers. */
+  readonly off?: boolean;
   /** The person's own area: pixels where this is 0 may never be written or sent as the mask. */
   readonly permission?: Uint8Array;
 }
@@ -135,7 +144,7 @@ async function replay(scene: ReplayScene, options: Run = {}) {
     requests.push(request);
     heldAtSend.push(view.imageHeldMicros ?? 0);
     if (requests.length === 1 && (options.first === 'refused' || options.first === 'blocked')) {
-      const receipt = { chargedMicros: CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros,
+      const receipt = { chargedMicros: options.charge ?? CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros,
         ...(options.first === 'blocked' ? { upstreamFailure: { httpStatus: 200, blockReason: 'SAFETY' } } : {}) };
       throw new GeneralImageImageServiceError('invalid', 'sent', undefined, options.first === 'refused' ? 'overlay-structure-changed' : undefined, receipt);
     }
@@ -144,7 +153,14 @@ async function replay(scene: ReplayScene, options: Run = {}) {
     return { pixels: encodeGeneralImagePixels(size.width, size.height, reply.data)!, summary: 'Edited.', measurements: {},
       chargedMicros: CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros };
   });
-  const spend = createGeneralImageSpendLedger({ imageEdit } as unknown as GeneralImageWorkerPort, {
+  const spendLedger = async () => {
+    await new Promise(done => setTimeout(done, options.ledgerDelay));
+    const charged = requests.length ? options.charge ?? 0 : 0;
+    return { ledgerState: 'ready', unconfirmed: [], assignment: { assignmentId: 'assignment-1', allowanceMicros: allowance, settledMicros: charged,
+      heldMicros: 0, unconfirmedMicros: 0, remainingMicros: allowance - charged, calls: charged ? [{ reservationId: 'r1', assignmentId: 'assignment-1',
+        taskId: 'near-miss-replay', status: 'settled', reservedMicros: REGIONAL, chargedMicros: charged, costStatus: 'actual', heldAt: 1 }] : [] } };
+  };
+  const spend = createGeneralImageSpendLedger({ imageEdit, ...(options.ledgerDelay === undefined ? {} : { spendLedger }) } as unknown as GeneralImageWorkerPort, {
     view: () => view, set: partial => { view = { ...view, ...partial, assignmentId: 'assignment-1', taskId: 'near-miss-replay' }; },
     disposed: () => false, hasSharedAllowance: () => false, now: Date.now, journal: () => undefined,
   });
@@ -152,26 +168,31 @@ async function replay(scene: ReplayScene, options: Run = {}) {
   spend.startAssignment(allowance, false, declaredExtraPaidSlots({ nearMissRefine: options.oneCall !== true }));
   spend.planTurn(REGIONAL, allowance);
   const shownHold = REGIONAL + (spend.pendingPaidTurn().remainingExtraHolds ?? []).reduce((sum, hold) => sum + hold, 0);
-  const headroom = () => spend.state.taskImageCeilings + REGIONAL <= allowance;
+  const headroom = () => spend.state.imageServiceBlocked === null && spend.state.taskImageCeilings + REGIONAL <= allowance;
   // The program task's ports: the regional route (consent and ceiling, no slot), the second-draft port (an ordinary
   // slot), and the near-miss port (the near-miss slot only).
   const ordinarySlotFree = () => mayDispatchPaidCallThisTurn({ ...spend.turnSlots(), firstHoldMicros: null }, REGIONAL) && headroom();
   const nearMissSlotFree = () => nearMissSlotFits(spend.turnSlots(), REGIONAL) && headroom();
   const secondDraftAsks: boolean[] = [];
 
+  const stickerBox: Rect = { x: 100, y: 200, width: 40, height: 20 };
+  const stickerPart = new Uint8Array(part.length).map((_, i) => options.sticker && inRect(stickerBox, i % size.width, Math.floor(i / size.width)) ? 255 : 0);
+  const maskOf = (ref: Parameters<PartAtlas['getMask']>[0]) => !('part' in ref) ? null : ref.part === 'target' ? part : options.sticker && ref.part === 'sticker' ? stickerPart : null;
   const atlas: PartAtlas = {
     workingSize: size, nativeSize: size,
-    getMask: (ref, _grid, roi) => 'part' in ref && ref.part === 'target' ? roi ? projectWriteScope(part, size, size, roi) : part : null,
-    getMarkCore: (ref, _grid, roi) => 'part' in ref && ref.part === 'target' ? roi ? projectWriteScope(part, size, size, roi) : part : null,
-    isReliable: () => true, listParts: () => ['target'], listPicks: () => [], listEdgeProtectedParts: () => [],
+    getMask: (ref, _grid, roi) => { const mask = maskOf(ref); return mask && roi ? projectWriteScope(mask, size, size, roi) : mask; },
+    getMarkCore: (ref, _grid, roi) => { const mask = maskOf(ref); return mask && roi ? projectWriteScope(mask, size, size, roi) : mask; },
+    isReliable: () => true, listParts: () => options.sticker ? ['target', 'sticker'] : ['target'], listPicks: () => [], listEdgeProtectedParts: () => [],
   };
   let bx0 = size.width, by0 = size.height, bx1 = 0, by1 = 0;
   part.forEach((v, i) => { if (!v) return; const x = i % size.width, y = Math.floor(i / size.width);
     bx0 = Math.min(bx0, x); by0 = Math.min(by0, y); bx1 = Math.max(bx1, x + 1); by1 = Math.max(by1, y + 1); });
   const scene0: LayerProgramWireScene = { native: size, working: size, backdrop: 'plain', subject: { x: 4, y: 4, width: size.width - 8, height: size.height - 8 },
     tilt: null, corners: [], logoReference: false, upscale: false, inpaintDonorAvailable: true, inpaintLamaAvailable: true, generativeEditAvailable: true,
-    parts: [{ id: 'target', kind: 'mark', label: 'cable', reliable: true, box: toNorm({ x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0 }, size) }] };
+    parts: [{ id: 'target', kind: 'mark', label: 'cable', reliable: true, box: toNorm({ x: bx0, y: by0, width: bx1 - bx0, height: by1 - by0 }, size) },
+      ...(options.sticker ? [{ id: 'sticker', kind: 'mark' as const, label: 'sticker', reliable: true, box: toNorm(stickerBox, size) }] : [])] };
   const removal: Extract<Layer, { kind: 'patch' }> = { id: 'remove-target', kind: 'patch', where: { part: 'target' }, detail: 'none', source: { inpaint: 'donor' } };
+  const stickerLayer: Extract<Layer, { kind: 'patch' }> = { id: 'sticker', kind: 'patch', where: { part: 'sticker' }, detail: 'none', source: { generative: { prompt: STICKER_PROMPT, refs: [] } } };
   const local: Doubt = { findingId: 'f1', layerId: 'remove-target', primitive: 'surface', about: 'what', box: null, from: 'review', gating: true,
     repairable: true, note: 'cable left as a grey silhouette' };
   // Two boxed halves of the leftover: two gating findings, so the one $0 local touch-up (single finding) does not apply.
@@ -190,7 +211,8 @@ async function replay(scene: ReplayScene, options: Run = {}) {
   const journal: string[] = [];
 
   const outcome = await runLayerProgramFlow({
-    paidPatchCache: createPaidPatchCache(), programId: 'near-miss-replay', sourceSha256: 'c'.repeat(64), goal: 'Remove the white charging cable.',
+    paidPatchCache: createPaidPatchCache(), programId: 'near-miss-replay', sourceSha256: 'c'.repeat(64), goal: options.sticker ? 'Use the image model to generate a blue sticker, and remove the cable.' : 'Remove the white charging cable.',
+    ...(options.sticker ? { initialGenerativeAdmission: true } : {}), ...(options.off ? { nearMissSecondPaid: 'off' as const } : {}),
     workingSource: source, scene: scene0, atlas, pace: 'until-complete', sharePreviews: true, imageServicesAllowed: true, steerEpoch: 0,
     signal: new AbortController().signal, isSteerEpochCurrent: () => true,
     groundQuery: query => ({ kind: 'resolved', id: query.id, reliable: true, box: { left: 0, top: 0, right: 10000, bottom: 10000 } }),
@@ -202,10 +224,11 @@ async function replay(scene: ReplayScene, options: Run = {}) {
     hasPaidComparisonCapacity: () => true,
     ...(options.permission ? { userPermissionMask: { size, alpha: options.permission } } : {}),
     propose: async context => context.mode === 'plan'
-      ? { kind: 'layer-program-plan' as const, queries: [], reframe: null, post: [], pre: [removal],
-        intent: [{ id: 'i-1', layerId: 'remove-target', say: 'Remove the cable.' }], summary: 'Remove the cable.' }
+      ? { kind: 'layer-program-plan' as const, queries: [], reframe: null, post: [], pre: options.sticker ? [removal, stickerLayer] : [removal],
+        intent: [{ id: 'i-1', layerId: 'remove-target', say: 'Remove the cable.' }, ...(options.sticker ? [{ id: 'i-2', layerId: 'sticker', say: 'Generate a blue sticker.' }] : [])], summary: 'Remove the cable.' }
       : { kind: 'layer-program-cannot-meet', layerId: 'remove-target', reason: 'Retain the result.', deliverBestDraft: true, summary: 'Retain result.' },
     review: async ({ after }) => {
+      if (options.sticker) return requests.length === 1 ? { state: 'partial', doubts: [local] } : { state: 'clean', doubts: [] };
       if (requests.length === 0) return { state: 'partial', doubts: [local] };
       const at = probe * 4;
       const left = Math.abs(after.data[at]! - paidClean.data[at]!) + Math.abs(after.data[at + 1]! - paidClean.data[at + 1]!) > 24;
@@ -216,6 +239,14 @@ async function replay(scene: ReplayScene, options: Run = {}) {
         // The on-device draft: a dull grey fill (the critic faults it, so the paid call is sent).
         const data = crop.data.slice();
         for (let i = 0; i < alpha.length; i++) if (alpha[i]) data.set([150, 150, 150, 255], i * 4);
+        return { ...crop, data };
+      }
+      if (operation.generative.prompt === STICKER_PROMPT) {
+        await spend.dispatchImageEdit({ version: GENERAL_IMAGE_PROTOCOL, taskId: 'near-miss-replay', intentEpoch: 0, prompt: STICKER_PROMPT, maxCostMicros: REGIONAL,
+          source: { id: 'source', role: 'source', name: 'Photo', ...encodeGeneralImagePixels(size.width, size.height, source.data)! } } as GeneralImageServiceRequest,
+        { signal: new AbortController().signal, live: () => true, begin: () => undefined, end: () => undefined, onDelivered: result => result.pixels });
+        const data = crop.data.slice();
+        for (let i = 0; i < alpha.length; i++) if (alpha[i]) data.set([30, 40, 180, 255], i * 4);
         return { ...crop, data };
       }
       return generativeSourcePlugin.execute(operation, crop, alpha, ring, {
@@ -383,6 +414,28 @@ describe('a removal whose first paid patch fails uses the second try the person 
       const { outcome, requests } = await replay(syntheticScene(), { first, ...options });
       expect(requests, `${JSON.stringify(options)} ${attemptsOf(outcome)}`).toHaveLength(1);
     }
+  }, 120_000);
+
+  it.each([undefined, 0, 50])('a refused first picture billed above its hold stops the service: no second try (worker ledger after %s ms)', async ledgerDelay => {
+    const { outcome, requests, spend } = await replay(syntheticScene(), { first: 'refused', charge: 390_000, ...(ledgerDelay === undefined ? {} : { ledgerDelay }) });
+    expect(requests, attemptsOf(outcome)).toHaveLength(1);
+    expect(spend.state.imageServiceBlocked).toBe('billing');
+  }, 120_000);
+
+  it('a removal whose own first call was never sent gets no second try, even when another layer took the first call', async () => {
+    const { outcome, requests } = await replay(syntheticScene(), { sticker: true });
+    expect(requests.map(request => request.prompt), attemptsOf(outcome)).toEqual([STICKER_PROMPT]);
+  }, 120_000);
+
+  it.each(['lost', 'refused'] as const)('first patch %s, and the marked area leaves no room for a wider zone: the same request is not paid for twice', async first => {
+    const scene = syntheticScene();
+    const { outcome, requests } = await replay(scene, { first, permission: scene.part });
+    expect(requests, attemptsOf(outcome)).toHaveLength(1);
+  }, 120_000);
+
+  it("nearMissSecondPaid 'off' sends no second try even when the host has a slot", async () => {
+    const { outcome, requests } = await replay(syntheticScene(), { first: 'lost', off: true });
+    expect(requests, attemptsOf(outcome)).toHaveLength(1);
   }, 120_000);
 
   it('the wider second try stays inside the area the person marked', async () => {

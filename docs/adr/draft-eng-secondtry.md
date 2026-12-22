@@ -13,6 +13,11 @@ two, never both.
 - The slot opens only when the turn's last call brought back a picture. A timeout, a provider block or refusal, or an
   empty reply opens nothing. The empty-reply retry still uses up the slot.
 - Every try reserves its own hold first. The most a turn can hold is unchanged: the first hold plus at most $0.20.
+- The picture must have come back for this removal. Another layer's call, or a call refused before it was sent, opens
+  nothing.
+- A reply billed above its hold, delivered or refused, stops the image service for the turn. No second try follows.
+- A second draft that would repeat the first request (same prompt, crop and mask, because the marked area or a protected
+  part leaves no room for a wider zone) is not sent.
 - A turn shown as one call has no slot and sends one call.
 - The call is the same kind of request to the same recipient: a crop of the task photo and its mask. The zone's halo is
   32 px instead of 16 and is still cut by the person's marked area, people and protected parts.

@@ -728,7 +728,7 @@ export function createGeneralImageSpendLedger(
       });
       if (worker.spendLedger) void syncFromWorkerLedger();
       if (!ownsImageRun()) throw new Error('Run superseded after generative source.');
-      if (slot.turn === turnSequence) state.turnLastReplyArrived = true;
+      if (slot.turn === turnSequence && !overcharged) state.turnLastReplyArrived = true;
       return onDelivered(service);
     } catch (error) {
       if (!inFlight.settled && !keepActiveForLateSettlement) {
@@ -742,7 +742,10 @@ export function createGeneralImageSpendLedger(
           state.taskImageCalls = Math.max(0, state.taskImageCalls - 1);
           freeTurnSlot(slot);
         } else if (errReceipt) {
-          if (slot.turn === turnSequence && classified?.dispatch === 'sent' && errReceipt.chargedMicros > 0
+          // A failed or refused reply billed above its hold stops the service at once, as a delivered one does: the person
+          // was shown the sum of the holds, so nothing more may be sent on top of an overage.
+          if (errReceipt.chargedMicros > reserved) state.imageServiceBlocked = 'billing';
+          else if (slot.turn === turnSequence && classified?.dispatch === 'sent' && errReceipt.chargedMicros > 0
             && !classified.imageProviderRefusal && classified.reason !== undefined && REFUSED_PICTURE_REASONS.has(classified.reason)) {
             state.turnLastReplyArrived = true;
           }

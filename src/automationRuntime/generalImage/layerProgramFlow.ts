@@ -26,6 +26,7 @@ import {
   PAID_MARK_MAX_PROTECTED_CLIP_RATIO,
   paidMarkSourceScope,
   paidRemovalZone,
+  paidRequestMask,
   registerPaidMarkSource,
   registerPaidRemovalZone,
   BOX_ANSWER_FEATHER_PX,
@@ -3007,6 +3008,22 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   let admittedPaidSource: PaidSource | null = null;
   /** Paid Sources whose request went to the provider port (not refused, replayed or never rendered). */
   const paidSourcesSent = new WeakSet<PaidSource>();
+  /**
+   * Paid Sources a picture came back for: delivered, or charged and refused by the service (`replyCharged`).
+   * `paidSourcesSent` is set before the port may refuse the call, so it does not show that a call really went out.
+   */
+  const paidPictureBack = new WeakSet<PaidSource>();
+  /** What each paid Source sent beside its prompt: the crop and the mask on it. */
+  const paidRequestsMade = new WeakMap<PaidSource, Readonly<{ roi: PixelRect; mask: Uint8Array }>>();
+  /** A second draft's Source, and the first draft's it follows. */
+  const secondDraftFollows = new WeakMap<PaidSource, PaidSource>();
+  /** Whether a second draft would only repeat its first request: the same prompt, crop and mask. */
+  const repeatsFirstRequest = (source: PaidSource, roi: PixelRect, mask: Uint8Array): boolean => {
+    const firstSource = secondDraftFollows.get(source), first = firstSource && paidRequestsMade.get(firstSource);
+    return Boolean(firstSource && first && source.generative.prompt === firstSource.generative.prompt
+      && roi.x === first.roi.x && roi.y === first.roi.y && roi.width === first.roi.width && roi.height === first.roi.height
+      && mask.length === first.mask.length && mask.every((value, i) => value === first.mask[i]));
+  };
   /** The layer each product-cover edit's Source is for (`dispatchProductCoverEdit`). */
   const productCoverSourceLayer = new WeakMap<PaidSource, string>();
   /** Layers a product-cover edit's request went out for this run (a first draft, or its second). */
@@ -3026,12 +3043,24 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         if (admitted) paidRemovalSubstrates.set(source, { sourceSha256, crop: { ...crop, data: crop.data.slice() }, alpha: alpha.slice(), ring: ring.slice() });
         return paidCache.run({ sourceSha256, recipient, source, ...replay,
           isCurrent: () => isLive() && renderSignal?.aborted !== true },
-        admitted ? () => {
+        admitted ? async () => {
+          const mask = paidRequestMask(source) ?? alpha;
+          if (repeatsFirstRequest(source, crop.roi, mask)) {
+            throw new SourceUnavailableError('source:generative', 'The marked area leaves no room for a wider second try.');
+          }
+          paidRequestsMade.set(source, { roi: { ...crop.roi }, mask: mask.slice() });
           if (pendingPaidRepair?.memberLayerIds) input.onJournal?.('experiment', PAID_JOURNAL.unionDispatch(pendingPaidRepair.memberLayerIds.length), 'observation');
           paidSourcesSent.add(source);
           const coverLayer = productCoverSourceLayer.get(source);
           if (coverLayer !== undefined) productCoverCallSent.add(coverLayer);
-          return port(source, crop, alpha, ring, stage, renderSignal);
+          try {
+            const reply = await port(source, crop, alpha, ring, stage, renderSignal);
+            paidPictureBack.add(source);
+            return reply;
+          } catch (error) {
+            if (error instanceof SourceUnavailableError && error.replyCharged === true) paidPictureBack.add(source);
+            throw error;
+          }
         } : undefined);
       }
       if (!initialImageServicesAllowed) {
@@ -4852,7 +4881,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
     if (failed.memberLayerIds || failed.regionalRoute === undefined || failed.instruction === undefined
       || secondDraftSent.has(layerId)) return false;
     const ordinarySlot = input.maySendAnotherPaidCall?.() === true;
-    if (!ordinarySlot && input.mayRefineNearMiss?.() !== true) return false;
+    // The second try answers a picture that came back for this removal; another layer's call does not open it.
+    if (!ordinarySlot && (nearMissSetting === 'off' || !paidPictureBack.has(failed.source) || input.mayRefineNearMiss?.() !== true)) return false;
     secondDraftSent.add(layerId);
     secondDraftLayer = layerId;
     try {
@@ -4862,7 +4892,10 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
         failed.localExecution.raster === workingSource ? undefined : failed.localExecution)
         : !await dispatchRegionalRepair(failed.regionalRoute, restored, layerId, failed.instruction, failed.localExecution, failed.pass1Read)) return false;
       // `restored` cleared the first Source, so this is the one just admitted.
-      if (!ordinarySlot && admittedPaidSource) markNearMissSecondPaidSource(admittedPaidSource);
+      if (admittedPaidSource) {
+        secondDraftFollows.set(admittedPaidSource, failed.source);
+        if (!ordinarySlot) markNearMissSecondPaidSource(admittedPaidSource);
+      }
     } finally {
       secondDraftLayer = null;
     }

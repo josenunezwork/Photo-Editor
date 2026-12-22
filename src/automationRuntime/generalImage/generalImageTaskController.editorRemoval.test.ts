@@ -115,7 +115,7 @@ describe('editor removal: the paid regional route after a turn that used its one
 describe('editor removal: the second try shown at Start, through the real controller, program task and ledger', () => {
   const usage = { textInputTokens: 126, imageInputTokens: 2240, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 0 };
   /** Drives the flow's own ports in the first turn: what they answer after the first call, and what each further call does. */
-  async function turn(options: GeneralImageTaskControllerOptions, first: 'picture' | 'empty' | 'timeout' = 'picture', allowance = 2_000_000) {
+  async function turn(options: GeneralImageTaskControllerOptions, first: 'picture' | 'empty' | 'timeout' | 'refused' | 'overbilled' | 'overbilled-block' = 'picture', allowance = 2_000_000) {
     let dispatch: Dispatch | null = null;
     const realSources = workerSources.createGeneralImageProgramWorkerSources;
     const sourcesSpy = vi.spyOn(workerSources, 'createGeneralImageProgramWorkerSources').mockImplementation((worker, ports) => {
@@ -124,6 +124,10 @@ describe('editor removal: the second try shown at Start, through the real contro
     });
     const f = editorTask(allowance, options);
     if (first !== 'picture') f.imageEdit.mockImplementationOnce(async request => {
+      if (first === 'refused' || first === 'overbilled' || first === 'overbilled-block') {
+        throw new GeneralImageImageServiceError('invalid', 'sent', undefined, first === 'overbilled-block' ? undefined : 'overlay-structure-changed',
+          { chargedMicros: first === 'refused' ? 40_000 : request.maxCostMicros + 1, costStatus: 'actual', reservedMicros: request.maxCostMicros });
+      }
       throw first === 'timeout' ? new GeneralImageImageServiceError('unknown', 'unknown')
         : new GeneralImageImageServiceError('invalid', 'sent', { revision: 'general-image-response-diagnostic-v1', reason: 'response-envelope', finishReason: 'INCOMPLETE' }, undefined,
           { chargedMicros: 2_000, costStatus: 'actual', reservedMicros: request.maxCostMicros, usage });
@@ -148,7 +152,7 @@ describe('editor removal: the second try shown at Start, through the real contro
     const held = f.imageEdit.mock.calls.reduce((sum, [request]) => sum + request.maxCostMicros, 0);
     expect(f.imageEdit.mock.calls.length).toBeLessThanOrEqual(shown.tries ?? shown.images);
     expect(held).toBeLessThanOrEqual(shown.heldMicros);
-    return { seen, shown, calls: f.imageEdit.mock.calls.length, held };
+    return { seen, shown, calls: f.imageEdit.mock.calls.length, held, routeOpen: f.session().snapshot().imageRouteAvailable };
   }
 
   it('built as the screens build it: two tries are shown and the second try is open once the first picture came back', async () => {
@@ -162,6 +166,16 @@ describe('editor removal: the second try shown at Start, through the real contro
     const { seen, calls } = await turn(screenControllerPaidOptions(), 'empty');
     expect(calls).toBe(2);
     expect(seen).toMatchObject({ secondTry: false, second: 'refused-or-failed' });
+  });
+
+  it('a refused first picture opens the second try; one billed above its hold closes the service instead', async () => {
+    expect((await turn(screenControllerPaidOptions(), 'refused')).seen).toMatchObject({ secondTry: true, second: 'sent', third: 'refused-or-failed' });
+    for (const first of ['overbilled', 'overbilled-block'] as const) {
+      const { seen, calls, routeOpen } = await turn(screenControllerPaidOptions(), first);
+      expect(calls, first).toBe(1);
+      expect(seen, first).toMatchObject({ ordinary: false, secondTry: false, second: 'refused-or-failed' });
+      expect(routeOpen, first).toBe(false);
+    }
   });
 
   it('a first call that never answered opens no second try', async () => {
