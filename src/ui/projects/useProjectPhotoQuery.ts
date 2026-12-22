@@ -54,6 +54,10 @@ export function useProjectPhotoQuery(projectId: string, documents: readonly Libr
   const clear = useCallback(() => setScope(current => current.projectId !== projectId ? current : {
     ...current, query: { ...EMPTY_PROJECT_PHOTO_QUERY }, resetVersion: current.resetVersion + 1,
   }), [projectId]);
+  /** Clears every filter but the name search. */
+  const keepOnlyTitle = () => setScope(current => current.projectId !== projectId ? current : {
+    ...current, query: { ...EMPTY_PROJECT_PHOTO_QUERY, title: current.query.title }, resetVersion: current.resetVersion + 1,
+  });
   const setExpanded = (value: boolean) => setScope(current => current.projectId !== projectId ? current : { ...current, expanded: value });
   // Only the set the chosen look filter reads: a run changes the others about once a second, and with no such filter on
   // that would filter and sort every photo again to the same list. `matchesPhoto` is what decides which filter reads which.
@@ -72,6 +76,6 @@ export function useProjectPhotoQuery(projectId: string, documents: readonly Libr
   const visibleDocuments = shownRef.current;
   const cameraOptions = useMemo(() => projectPhotoCameraOptions(documents, query.camera), [documents, query.camera]);
   const sourceInventory = useMemo(() => projectSourceInventory(documents), [documents]);
-  return { query, expanded, change, clear, setExpanded, visibleDocuments, cameraOptions, sourceInventory, titleInputRef, resetVersion: scope.resetVersion,
+  return { query, expanded, change, clear, keepOnlyTitle, setExpanded, visibleDocuments, cameraOptions, sourceInventory, titleInputRef, resetVersion: scope.resetVersion,
     active: projectPhotoQueryActive(query), dateError: projectPhotoDateError(query) };
 }

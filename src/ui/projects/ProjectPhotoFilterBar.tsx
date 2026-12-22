@@ -9,6 +9,7 @@ import {
 import {
   PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoFilterSummary, projectPhotoMinimumRating, projectPhotoShownCount,
 } from './projectPhotoQueryCopy';
+import { FindFieldKeyCap, PAGE_FIND_FIELD } from './findField';
 import { ProjectSourceFilterFields } from './ProjectSourceFilterFields';
 import { ProjectPhotoQuickFilters } from './ProjectPhotoQuickFilters';
 import type { ProjectSourceInventory } from './projectSourceDiscoveryModel';
@@ -42,7 +43,7 @@ const CAPTURE_OPTIONS = [
 ];
 const FIELD_CLASS = 'control-field focus-ring h-7 min-w-0 w-full rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
 /** The search field in the grid toolbar: the same quiet filled well as SearchInput, lined up with Back and the photos. */
-const SEARCH_CLASS = 'control-field focus-ring h-7 w-full min-w-0 rounded bg-control-fill pl-8 pr-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
+const SEARCH_CLASS = 'peer control-field focus-ring h-7 w-full min-w-0 rounded bg-control-fill pl-8 pr-2 placeholder-shown:pr-7 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
 
 function hasActiveMoreFilters(query: ProjectPhotoQuery): boolean {
   return query.flag === 'unflagged'
@@ -87,13 +88,16 @@ interface ProjectPhotoFilterBarProps {
   onChange: (patch: Partial<ProjectPhotoQuery>) => void;
   onClear: () => void;
   onExpandedChange: (expanded: boolean) => void;
+  /** Enter or Down in the search field: move to the first photo shown. */
+  onGoToPhotos?: () => void;
   stackGridControls?: boolean;
   /** Grid controls share the row so there is more room for the photos. */
   children?: ReactNode;
 }
 
 export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, sourceInventory, shown, total, photosOnly,
-  titleInputRef, onChange, onClear, onExpandedChange, stackGridControls, children }: ProjectPhotoFilterBarProps) {
+  titleInputRef, onChange, onClear, onExpandedChange, onGoToPhotos, stackGridControls, children }: ProjectPhotoFilterBarProps) {
+  const titleId = useId();
   const disclosureId = useId();
   const disclosureRef = useRef<HTMLButtonElement>(null);
   const advancedId = useId();
@@ -134,18 +138,28 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       {/* Always free to wrap: the row's width is the pane's, not the window's, so with Ask open beside the page a
           one-line row ran off the edge ("Select Photos" cut to "Sele") while the title row above still fitted. */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-project-grid-toolbar="true">
-        <label className="relative w-[240px] min-w-[160px] shrink">
+        <div className="relative w-[240px] min-w-[160px] shrink">
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-          <span className="sr-only">{COPY.titleLabel}</span>
-          <input className={SEARCH_CLASS} data-project-photo-title="true" maxLength={PROJECT_PHOTO_TITLE_LIMIT}
+          <label className="sr-only" htmlFor={titleId}>{COPY.titleLabel}</label>
+          <input {...PAGE_FIND_FIELD} aria-keyshortcuts="/" className={SEARCH_CLASS} data-project-photo-title="true" id={titleId} maxLength={PROJECT_PHOTO_TITLE_LIMIT}
             onChange={event => onChange({ title: event.currentTarget.value })}
             onKeyDown={event => {
+              const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+              if ((event.key === 'Enter' || event.key === 'ArrowDown') && !composing && shown > 0 && onGoToPhotos) {
+                event.preventDefault();
+                onGoToPhotos();
+              }
               if (event.key !== 'Escape') return;
-              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { event.stopPropagation(); return; }
-              if (query.title) { event.preventDefault(); event.stopPropagation(); onChange({ title: '' }); }
+              event.stopPropagation();
+              if (composing) return;
+              // As in the Hub's search: the first Escape clears, the next leaves the field. It never leaves the project.
+              event.preventDefault();
+              if (query.title) onChange({ title: '' });
+              else event.currentTarget.blur();
             }}
             placeholder={photosOnly ? COPY.photoTitlePlaceholder : COPY.titlePlaceholder} ref={titleInputRef} type="text" value={query.title} />
-        </label>
+          {query.title ? null : <FindFieldKeyCap />}
+        </div>
         <div className="flex shrink-0 items-center gap-1">
           <button aria-controls={disclosureId} aria-expanded={expanded} className={PROJECT_TOOLBAR_GHOST}
             data-project-photo-disclosure="true" onClick={() => onExpandedChange(!expanded)} ref={disclosureRef} type="button">
