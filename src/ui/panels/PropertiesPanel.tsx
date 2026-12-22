@@ -177,6 +177,10 @@ import { effectRowDropPosition, useEffectStackDragWorkflow } from './properties/
 import { useSaveLookWorkflow } from './properties/useSaveLookWorkflow';
 import { SaveLookWorkspace } from './properties/SaveLookWorkspace';
 import { LookStrengthRow } from './properties/LookStrengthRow';
+import { LOOK_CELL_BUTTON_CLASS, LookCell, LookFavoriteButton } from './properties/LookCell';
+import { LOOK_GROUP_LABEL } from './properties/lookListCopy';
+import { groupLooks, nextLookIndex } from '@/lib/effect/lookGrid';
+import { setFavoriteLook, useFavoriteLookIds } from '@/lib/effect/favoriteLooks';
 import { useLayerStylePresetWorkflow, admitStylePreset, focusStylePresetResult } from './properties/useLayerStylePresetWorkflow';
 import { useTextStylePresetWorkflow } from './properties/useTextStylePresetWorkflow';
 import { useSelectedTextFormatting } from '@/ui/panels/properties/useSelectedTextFormatting';
@@ -248,6 +252,7 @@ const EMPTY_LAYER_STYLE_QUICK_STARTS = emptyLayerStyleQuickStartOptions();
 const LOOK_PRESET_AUDITION_HELP_ID = 'look-preset-audition-help';
 const EFFECT_SOLO_HELP_ID = 'effect-solo-preview-help';
 const LOOK_PRESET_HOVER_DELAY_MS = 120;
+const LOOK_MOVE_KEYS: readonly string[] = ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'];
 const TEXT_HANDOFF_FORMAT_OPTIONS: Array<{ value: TextLayerClipboardFormat; label: string }> = [
   { value: 'text', label: 'Text' },
   { value: 'css', label: 'CSS' },
@@ -454,14 +459,26 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     if (!root?.isConnected || lookPresetSearch || !inspectorDisclosures.looks) return;
     const focused = globalThis.document.activeElement;
     if (focused !== request.source && !(focused === globalThis.document.body && !request.source?.isConnected)) return;
-    const target = [...root.querySelectorAll<HTMLElement>('[data-look-preset-id]')]
-      .find(element => element.dataset.lookPresetId === request.presetId);
-    if (!target?.isConnected) return;
+    const target = lookElement(root, request.presetId);
+    if (!target) return;
     suppressLookFocusPreviewRef.current = true;
     try {
       target.focus({ preventScroll: true });
       if (globalThis.document.activeElement === target) target.scrollIntoView({ block: 'nearest' });
     } finally { suppressLookFocusPreviewRef.current = false; }
+  });
+  /** Focus for a look whose cell a render is about to move or replace; it never starts a preview. */
+  const lookFocusRequestRef = useRef<{ readonly presetId: string; readonly part: 'look' | 'favorite' } | null>(null);
+  useLayoutEffect(() => {
+    const request = lookFocusRequestRef.current;
+    lookFocusRequestRef.current = null;
+    if (!request) return;
+    const target = lookElement(effectSectionRef.current, request.presetId);
+    const control = request.part === 'favorite'
+      ? target?.closest('[data-look-cell]')?.querySelector<HTMLElement>('[data-look-favorite]') : target;
+    if (!control) return;
+    suppressLookFocusPreviewRef.current = request.part === 'look';
+    try { control.focus({ preventScroll: true }); } finally { suppressLookFocusPreviewRef.current = false; }
   });
   const [activeOpType, setActiveOpType] = useState<OpDefinition['type'] | null>(null);
   const opSearchInputRef = useRef<HTMLInputElement | null>(null);
@@ -526,6 +543,15 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   }, [actions, activeLayer, addLutEffect, canAddToLayer, closeAddPopover, document]);
   const filteredBuiltInLookPresets = useMemo(() => filterEffectPresets(OP_PRESETS, lookPresetSearch), [lookPresetSearch]);
   const filteredCustomLookPresets = useMemo(() => filterEffectPresets(customPresets, lookPresetSearch), [customPresets, lookPresetSearch]);
+  const favoriteLooks = useFavoriteLookIds();
+  const lookGroups = useMemo(
+    () => groupLooks(filteredBuiltInLookPresets, filteredCustomLookPresets, favoriteLooks),
+    [favoriteLooks, filteredBuiltInLookPresets, filteredCustomLookPresets],
+  );
+  const orderedLooks = useMemo(() => lookGroups.flatMap((group) => group.presets), [lookGroups]);
+  // One Tab stop for the whole grid: the look last reached, or the first one listed.
+  const [rovingLookId, setRovingLookId] = useState<string | null>(null);
+  const tabbableLookId = orderedLooks.some((preset) => preset.id === rovingLookId) ? rovingLookId : orderedLooks[0]?.id;
   const visibleLookPresetCount = filteredBuiltInLookPresets.length + filteredCustomLookPresets.length;
   const totalLookPresetCount = OP_PRESETS.length + customPresets.length;
   const lookPresetEmptyState = visibleLookPresetCount === 0 ? effectPresetSearchEmptyState(lookPresetSearch) : null;
@@ -981,6 +1007,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     }
   };
   const handleLookPresetFocus = (preset: OpPreset) => {
+    setRovingLookId(preset.id);
     if (suppressLookFocusPreviewRef.current) {
       suppressLookFocusPreviewRef.current = false;
       focusedLookPresetIdRef.current = null;
@@ -1002,7 +1029,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       stopLookPresetPreview(presetId);
     }
   };
-  const handleLookPresetKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
+  const handleLookPresetKeyDown = (preset: OpPreset, event: KeyboardEvent<HTMLElement>) => {
     if (event.key === 'Escape') {
       if (cancelLookPreview()) {
         event.preventDefault();
@@ -1011,9 +1038,71 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       return;
     }
 
-    if (['Enter', ' ', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) {
+    if (event.key === 'Enter' || event.key === ' ') {
       event.stopPropagation();
+    } else if (LOOK_MOVE_KEYS.includes(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey) {
+      event.preventDefault();
+      event.stopPropagation();
+      const next = nextLookIndex(lookGroups.map((group) => group.presets.length), orderedLooks.indexOf(preset), event.key);
+      if (next === null) lookPresetSearchInputRef.current?.focus();
+      else focusLook(orderedLooks[next]);
     }
+  };
+  const focusLook = (preset: OpPreset | undefined) => {
+    // A pointer press leaves this set when no focus event followed it; a key always previews.
+    suppressLookFocusPreviewRef.current = false;
+    const target = preset && lookElement(effectSectionRef.current, preset.id);
+    if (!target) return;
+    setRovingLookId(preset.id);
+    target.focus({ preventScroll: true });
+    target.scrollIntoView({ block: 'nearest' });
+  };
+  const toggleFavoriteLook = (preset: OpPreset) => {
+    lookFocusRequestRef.current = { presetId: preset.id, part: 'favorite' };
+    setRovingLookId(preset.id);
+    setFavoriteLook(preset.id, !favoriteLooks.has(preset.id));
+  };
+  const renderLookCell = (preset: OpPreset) => {
+    const presetMeta = opPresetButtonMeta(preset, canAddToLayer);
+    const disabled = !canAddToLayer || validOpPresetNodeCount(preset) === 0;
+    const previewing = previewingLookPresetId === preset.id;
+    const tabbable = preset.id === tabbableLookId;
+
+    return (
+      <LookCell key={preset.id} previewing={previewing}>
+        <LookPresetButton
+          label={presetMeta.ariaLabel}
+          onApply={() => applyLookPreset(preset)}
+          onBlur={() => handleLookPresetBlur(preset.id)}
+          onFocus={() => handleLookPresetFocus(preset)}
+          onKeyDown={(event) => handleLookPresetKeyDown(preset, event)}
+          onPointerCancel={() => handleLookPresetPointerLeave(preset.id)}
+          onPointerDown={handleLookPresetPointerDown}
+          onPointerEnter={(event) => handleLookPresetPointerEnter(preset, event)}
+          onPointerLeave={() => handleLookPresetPointerLeave(preset.id)}
+          presetId={preset.id}
+          previewing={previewing}
+          tabbable={tabbable}
+          refusal={disabled ? presetMeta.tooltip : null}
+        >
+          {preset.label}
+        </LookPresetButton>
+        <LookFavoriteButton favorite={favoriteLooks.has(preset.id)} label={preset.label}
+          onToggle={() => toggleFavoriteLook(preset)} tabbable={tabbable} />
+        {customPresets.includes(preset) ? (
+          <Tooltip content={'Delete ' + preset.label} side="bottom">
+            <button
+              aria-label={'Delete ' + preset.label}
+              className="focus-ring grid h-full w-6 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:text-danger"
+              onClick={() => setDeletePresetId(preset.id)}
+              type="button"
+            >
+              <X aria-hidden="true" className="h-3 w-3" />
+            </button>
+          </Tooltip>
+        ) : null}
+      </LookCell>
+    );
   };
   const applyLookPreset = (preset: OpPreset) => {
     suppressLookFocusPreviewRef.current = false;
@@ -1514,6 +1603,13 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               label="Search look presets"
               onChange={setLookPresetSearch}
               onClear={() => setLookPresetSearch('')}
+              onKeyDown={(event) => {
+                if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229 || !orderedLooks.length) return;
+                // Enter only reaches the first match, already showing on the photo; a second Enter applies it.
+                if (event.key !== 'ArrowDown' && event.key !== 'Enter') return;
+                event.preventDefault();
+                focusLook(orderedLooks[0]);
+              }}
               placeholder="Search looks…"
               value={lookPresetSearch}
             />
@@ -1532,7 +1628,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <div aria-atomic="true" aria-live="polite" className="sr-only">
             {lookPresetAnnouncement}
           </div>
-          <div className="mt-1.5 flex flex-1 flex-wrap gap-1">
+          <div className="mt-1.5 grid gap-1.5">
             {lookPresetEmptyState ? (
               <div className="flex min-h-6 min-w-0 flex-1 items-center gap-1.5 rounded bg-inset px-2 py-1 text-[11px] text-muted">
                 <Search aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
@@ -1546,74 +1642,15 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 </button>
               </div>
             ) : null}
-            {filteredBuiltInLookPresets.map((preset) => {
-              const presetMeta = opPresetButtonMeta(preset, canAddToLayer);
-              const disabled = !canAddToLayer || validOpPresetNodeCount(preset) === 0;
-
-              return (
-                <LookPresetButton
-                  className="btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-                  disabled={disabled}
-                  key={preset.id}
-                  label={presetMeta.ariaLabel}
-                  onApply={() => applyLookPreset(preset)}
-                  onBlur={() => handleLookPresetBlur(preset.id)}
-                  onFocus={() => handleLookPresetFocus(preset)}
-                  onKeyDown={handleLookPresetKeyDown}
-                  onPointerCancel={() => handleLookPresetPointerLeave(preset.id)}
-                  onPointerDown={handleLookPresetPointerDown}
-                  onPointerEnter={(event) => handleLookPresetPointerEnter(preset, event)}
-                  onPointerLeave={() => handleLookPresetPointerLeave(preset.id)}
-                  presetId={preset.id}
-                  previewing={previewingLookPresetId === preset.id}
-                  tooltip={disabled ? presetMeta.tooltip : lookPresetAuditionTooltip(preset)}
-                >
-                  {preset.label}
-                </LookPresetButton>
-              );
-            })}
-            {filteredCustomLookPresets.map((preset) => {
-              const presetMeta = opPresetButtonMeta(preset, canAddToLayer);
-              const disabled = !canAddToLayer || validOpPresetNodeCount(preset) === 0;
-
-              return (
-                <span
-                  className="inline-flex h-7 items-center rounded-full bg-accent-muted px-0.5 text-[12px] text-primary"
-                  key={preset.id}
-                >
-                  <LookPresetButton
-                    className="focus-ring h-full rounded-l-full pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover disabled:cursor-default disabled:text-muted"
-                    disabled={disabled}
-                    label={presetMeta.ariaLabel}
-                    onApply={() => applyLookPreset(preset)}
-                    onBlur={() => handleLookPresetBlur(preset.id)}
-                    onFocus={() => handleLookPresetFocus(preset)}
-                    onKeyDown={handleLookPresetKeyDown}
-                    onPointerCancel={() => handleLookPresetPointerLeave(preset.id)}
-                    onPointerDown={handleLookPresetPointerDown}
-                    onPointerEnter={(event) => handleLookPresetPointerEnter(preset, event)}
-                    onPointerLeave={() => handleLookPresetPointerLeave(preset.id)}
-                    presetId={preset.id}
-                    previewing={previewingLookPresetId === preset.id}
-                    tooltip={disabled ? presetMeta.tooltip : lookPresetAuditionTooltip(preset)}
-                  >
-                    {preset.label}
-                  </LookPresetButton>
-                  <Tooltip content={'Delete ' + preset.label} side="bottom">
-                    <button
-                      aria-label={'Delete ' + preset.label}
-                      className="focus-ring grid h-full w-6 place-items-center rounded-r-full text-muted transition-colors duration-150 ease-pro hover:text-danger"
-                      onClick={() => setDeletePresetId(preset.id)}
-                      type="button"
-                    >
-                      <X aria-hidden="true" className="h-3 w-3" />
-                    </button>
-                  </Tooltip>
-                </span>
-              );
-            })}
+            {lookGroups.map((group) => (
+              <div aria-label={LOOK_GROUP_LABEL[group.id]} data-look-group={group.id} key={group.id} role="group">
+                {lookGroups.length > 1 || group.id !== 'built-in'
+                  ? <p aria-hidden="true" className="pb-1 text-[11px] text-secondary">{LOOK_GROUP_LABEL[group.id]}</p> : null}
+                <div className="grid grid-cols-2 gap-1">{group.presets.map(renderLookCell)}</div>
+              </div>
+            ))}
             <TooltipButton
-              className="focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
+              className="focus-ring inline-flex h-7 items-center gap-1 justify-self-start rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
               disabled={saveLookMeta.disabled}
               label={saveLookMeta.ariaLabel}
               onClick={saveLook.open}
@@ -2991,22 +3028,19 @@ function TextQuickAction({
   );
 }
 
+function lookElement(root: HTMLElement | null, presetId: string): HTMLElement | undefined {
+  return [...root?.querySelectorAll<HTMLElement>('[data-look-preset-id]') ?? []]
+    .find((element) => element.dataset.lookPresetId === presetId);
+}
+
 /** A clear button that unmounts with its own click seats focus in its search field first, as SearchInput does for its ×. */
 function clearSearchInto(ref: { current: HTMLInputElement | null }, clear: () => void): void {
   try { ref.current?.focus({ preventScroll: true }); } catch { /* Clearing still runs if focus is refused. */ }
   clear();
 }
 
-function lookPresetAuditionTooltip(preset: OpPreset): string {
-  const count = validOpPresetNodeCount(preset);
-  return 'Preview ' + preset.label + ' · click or press Enter to apply '
-    + count.toString() + ' editable adjustment ' + (count === 1 ? 'node' : 'nodes');
-}
-
 function LookPresetButton({
   children,
-  className,
-  disabled,
   label,
   onApply,
   onBlur,
@@ -3018,41 +3052,43 @@ function LookPresetButton({
   onPointerLeave,
   presetId,
   previewing,
-  tooltip,
+  refusal,
+  tabbable,
 }: {
   children: ReactNode;
-  className: string;
-  disabled: boolean;
   label: string;
   onApply: () => void;
   onBlur: () => void;
   onFocus: (event: FocusEvent<HTMLButtonElement>) => void;
-  onKeyDown: (event: KeyboardEvent<HTMLButtonElement>) => void;
+  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   onPointerCancel: () => void;
   onPointerDown: (event: PointerEvent<HTMLButtonElement>) => void;
   onPointerEnter: (event: PointerEvent<HTMLButtonElement>) => void;
   onPointerLeave: () => void;
   presetId: string;
   previewing: boolean;
-  tooltip: string;
+  /** Why this look cannot be used now; null when it can. */
+  refusal: string | null;
+  tabbable: boolean;
 }) {
   const controlClassName = clsx(
-    className,
-    previewing && 'border-accent-muted bg-accent-surface text-accent-hover',
-    disabled && 'cursor-not-allowed opacity-40 hover:text-muted',
+    LOOK_CELL_BUTTON_CLASS,
+    'leading-7 [@media(pointer:coarse)]:leading-[44px]',
+    refusal !== null && 'cursor-not-allowed opacity-40',
   );
 
-  if (disabled) {
+  if (refusal !== null) {
     return (
-      <Tooltip content={tooltip} side="bottom">
+      <Tooltip content={refusal} side="bottom">
         <span
           aria-disabled="true"
           aria-label={label}
           className={controlClassName}
           data-look-preset-id={presetId}
           data-look-previewing="false"
+          onKeyDown={onKeyDown}
           role="button"
-          tabIndex={0}
+          tabIndex={tabbable ? 0 : -1}
         >
           {children}
         </span>
@@ -3060,27 +3096,27 @@ function LookPresetButton({
     );
   }
 
+  // No tooltip on a look that works: the photo itself is the answer, and a bubble would cover the looks below.
   return (
-    <Tooltip content={tooltip} side="bottom">
-      <button
-        aria-describedby={LOOK_PRESET_AUDITION_HELP_ID}
-        aria-label={label}
-        className={controlClassName}
-        data-look-preset-id={presetId}
-        data-look-previewing={previewing ? 'true' : 'false'}
-        onBlur={onBlur}
-        onClick={onApply}
-        onFocus={onFocus}
-        onKeyDown={onKeyDown}
-        onPointerCancel={onPointerCancel}
-        onPointerDown={onPointerDown}
-        onPointerEnter={onPointerEnter}
-        onPointerLeave={onPointerLeave}
-        type="button"
-      >
-        {children}
-      </button>
-    </Tooltip>
+    <button
+      aria-describedby={LOOK_PRESET_AUDITION_HELP_ID}
+      aria-label={label}
+      className={controlClassName}
+      data-look-preset-id={presetId}
+      data-look-previewing={previewing ? 'true' : 'false'}
+      onBlur={onBlur}
+      onClick={onApply}
+      onFocus={onFocus}
+      onKeyDown={onKeyDown}
+      onPointerCancel={onPointerCancel}
+      onPointerDown={onPointerDown}
+      onPointerEnter={onPointerEnter}
+      onPointerLeave={onPointerLeave}
+      tabIndex={tabbable ? 0 : -1}
+      type="button"
+    >
+      {children}
+    </button>
   );
 }
 

@@ -4,6 +4,7 @@ import { useLayoutEffect } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDock';
+import { FAVORITE_LOOKS_STORAGE_KEY, resetFavoriteLooksForTests } from '@/lib/effect/favoriteLooks';
 import type { LookPresetPreviewRequest } from '@/lib/shell/lookPresetPreview';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -27,6 +28,7 @@ beforeEach(() => {
   vi.stubGlobal('cancelAnimationFrame', () => {});
   Object.defineProperty(Element.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() });
   localStorage.clear();
+  resetFavoriteLooksForTests();
   persistInspectorDisclosurePrefs(DEFAULT_INSPECTOR_DISCLOSURE_PREFS);
   useEditorStore.setState({ customPresets: [] });
   useEditorStore.getState().newDocument(40, 30, 'transparent');
@@ -86,5 +88,55 @@ describe('Look strength', () => {
     fireEvent.keyDown(screen.getByRole('slider', { name: 'Look strength' }), { key: 'ArrowLeft' });
     runFrames();
     expect(requests.filter(request => request.kind === 'show')).toEqual([]);
+  });
+});
+
+describe('Looks grid', () => {
+  const shown = () => requests.at(-1);
+  const order = () => [...document.querySelectorAll<HTMLElement>('[data-look-preset-id]')].map(element => element.dataset.lookPresetId);
+
+  it('tries looks with the arrow keys, applies with Enter, and is one Tab stop', () => {
+    renderPanel();
+    const [first, second, third, fourth] = order();
+    expect(document.querySelectorAll('[data-look-preset-id][tabindex="0"]')).toHaveLength(1);
+    act(() => look(first!).focus());
+    fireEvent.keyDown(look(first!), { key: 'ArrowRight' });
+    expect(document.activeElement).toBe(look(second!));
+    expect(shown()).toMatchObject({ kind: 'show', preset: { id: second } });
+    fireEvent.keyDown(look(second!), { key: 'ArrowDown' });
+    expect(shown()).toMatchObject({ kind: 'show', preset: { id: fourth } });
+    fireEvent.keyDown(look(fourth!), { key: 'ArrowLeft' });
+    expect(shown()).toMatchObject({ kind: 'show', preset: { id: third } });
+    expect(look(third!).tabIndex).toBe(0);
+    expect(document.querySelectorAll('[data-look-preset-id][tabindex="0"]')).toHaveLength(1);
+    expect(effects()).toEqual([]);
+    fireEvent.click(look(third!));
+    expect(undoSteps()).toBe(1);
+  });
+
+  it('goes from search to the first match and back without applying anything', () => {
+    renderPanel();
+    const search = screen.getByRole('searchbox', { name: 'Search look presets' });
+    fireEvent.change(search, { target: { value: 'sepia' } });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(document.activeElement).toBe(look('sepia'));
+    expect(shown()).toMatchObject({ kind: 'show', preset: { id: 'sepia' } });
+    expect(effects()).toEqual([]);
+    fireEvent.keyDown(look('sepia'), { key: 'ArrowUp' });
+    expect(document.activeElement).toBe(search);
+    expect(shown()).toMatchObject({ kind: 'hide', presetId: 'sepia' });
+  });
+
+  it('puts a starred look first, remembers it, keeps focus on the star, and previews nothing', () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole('button', { name: 'Add “Sepia” to Favorites' }));
+    expect(order()[0]).toBe('sepia');
+    expect(order().filter(id => id === 'sepia')).toHaveLength(1);
+    expect(JSON.parse(localStorage.getItem(FAVORITE_LOOKS_STORAGE_KEY)!)).toEqual(['sepia']);
+    const star = screen.getByRole('button', { name: 'Remove “Sepia” from Favorites' });
+    expect(document.activeElement).toBe(star);
+    expect(requests.filter(request => request.kind === 'show')).toEqual([]);
+    fireEvent.click(star);
+    expect(document.querySelector('[data-look-group="favorites"]')).toBeNull();
   });
 });
