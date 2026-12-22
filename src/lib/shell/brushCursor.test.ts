@@ -122,3 +122,14 @@ describe('liquifyRingMark', () => {
     expect([liquifyRingMark('push', false), liquifyRingMark('push', true)]).toEqual(['none', 'none']);
   });
 });
+
+it('outlines a non-square image tip at its own proportions and angle', () => {
+  const tipped = { brushHardness: 40, brushSize: 40, healHardness: 50, liquifySize: 60, brushTipId: 'nib', eraserTipId: 'nib', brushTipAngle: 90, eraserTipAngle: 45 };
+  const nib = { width: 200, height: 50 };
+  expect(brushCursorMetrics('brush', tipped, 1, nib)).toEqual({ innerRadius: null, outerRadius: 20, ellipse: { radiusX: 20, radiusY: 5, angle: Math.PI / 2 } });
+  expect(brushCursorMetrics('eraser', tipped, 2, { width: 50, height: 200 })).toEqual({ innerRadius: null, outerRadius: 40, ellipse: { radiusX: 10, radiusY: 40, angle: Math.PI / 4 } });
+  // A square tip, no tip, and tools that ignore the tip keep the plain ring.
+  expect(brushCursorMetrics('brush', tipped, 1, { width: 128, height: 128 })).toEqual({ innerRadius: null, outerRadius: 20 });
+  expect(brushCursorMetrics('brush', { ...tipped, brushTipId: null }, 1, nib)).toEqual({ innerRadius: 8, outerRadius: 20 });
+  expect(brushCursorMetrics('clone', tipped, 1, nib)).toEqual({ innerRadius: 8, outerRadius: 20 });
+});

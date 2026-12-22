@@ -16,6 +16,8 @@ export interface AskSetGridResult {
   readonly tileId: string;
   readonly refId: string;
   readonly name: string;
+  /** The number Ask calls this photo by ("make #2 cooler"); null in a set of one. */
+  readonly number: number | null;
   /** The draft to show on the tile; null when the photo has no draft (kept, skipped, still preparing). */
   readonly afterUrl: string | null;
   /** The tile's tick: Keep All keeps it. */

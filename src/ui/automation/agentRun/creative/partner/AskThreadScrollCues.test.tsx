@@ -40,6 +40,26 @@ describe('AskThreadScrollCues', () => {
     expect(document.querySelector('[data-ask-latest-dot]')).toBeNull();
   });
 
+  it('looks again once gliding rows are at rest, so the pill does not stay over buttons that moved under it', async () => {
+    let land: () => void = () => {};
+    const finished = new Promise<void>(resolve => { land = resolve; });
+    const { scroller } = mount({ top: 0, height: 735, client: 451 });
+    scroller.getBoundingClientRect = () => new DOMRect(0, 124, 360, 451);
+    Object.defineProperty(scroller, 'getAnimations', { value: () => [
+      { finished, effect: { getComputedTiming: () => ({ endTime: 200 }) } },
+      { finished: new Promise(() => {}), effect: { getComputedTiming: () => ({ endTime: Infinity }) } },
+    ] });
+    let top = 700;
+    const row = document.createElement('div');
+    row.setAttribute('data-ask-pill-avoid', 'true');
+    row.getBoundingClientRect = () => new DOMRect(0, top, 300, 56);
+    await act(async () => { scroller.prepend(row); await Promise.resolve(); });
+    expect(pill()?.getAttribute('data-state')).toBe('open');
+    top = 507;
+    await act(async () => { land(); await finished; await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(pill()?.getAttribute('data-state')).not.toBe('open');
+  });
+
   it('keeps a reader at the bottom there when the scroller shrinks under a taller composer, and leaves one who scrolled up', () => {
     let resized: (() => void) | null = null;
     vi.stubGlobal('ResizeObserver', class { constructor(private readonly callback: () => void) {} observe(target: Element) { if (target.hasAttribute('data-testid')) resized = this.callback; } disconnect() {} });

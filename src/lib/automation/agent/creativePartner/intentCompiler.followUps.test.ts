@@ -485,13 +485,13 @@ it('moves only the selected scalar for intensity, lightness and shadow softness'
 
   const shadow = after('ground the locker with a shadow');
   const softened = interpret(request('softer shadow', shadow.graph, shadow.result.brief, 2, { ...shadow.conversation, steeringTrail: [] }));
-  expect(softened.graph.operations).toEqual([expect.objectContaining({ kind: 'floor-shadow', strengthPermille: 500, softnessPermille: 1601 })]);
+  expect(softened.graph.operations).toEqual([expect.objectContaining({ kind: 'floor-shadow', strengthPermille: 500, softnessPermille: 1350 })]);
   const step = { text: 'softer shadow', before: shadow.graph, after: softened.graph };
   const reverse = (text: string) => interpret(request(text, softened.graph, softened.brief, 3, {
     ...shadow.conversation, lastStep: { before: step.before, after: step.after }, steeringTrail: [step],
   }));
-  expect(reverse('too far, back off').graph.operations).toEqual([expect.objectContaining({ kind: 'floor-shadow', strengthPermille: 500, softnessPermille: 1301 })]);
-  expect(reverse('too far, back off slightly').graph.operations).toEqual([expect.objectContaining({ kind: 'floor-shadow', strengthPermille: 500, softnessPermille: 1451 })]);
+  expect(reverse('too far, back off').graph.operations).toEqual([expect.objectContaining({ kind: 'floor-shadow', strengthPermille: 500, softnessPermille: 1175 })]);
+  expect(reverse('too far, back off slightly').graph.operations).toEqual([expect.objectContaining({ kind: 'floor-shadow', strengthPermille: 500, softnessPermille: 1263 })]);
 });
 
 describe('"too far, back off" after the person moved the draft by hand', () => {

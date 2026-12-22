@@ -53,7 +53,7 @@ export function GeneralImageFollowups({
     </div> : null}
     {routeOffered ? <>
       <GeneralImagePaidHoldDisclosure entry="followup-chips" summary={paidHoldSummary ? ENGINE_COPY.possibleFollowupHold(paidHoldSummary) : null} />
-      <div data-general-image-followup-chips="true" className="flex flex-wrap gap-1.5">
+      <div data-general-image-followup-chips="true" data-ask-pill-avoid="true" className="flex flex-wrap gap-1.5">
         {chips.map(text => <button key={text} type="button" className={`${ASK_CHIP_CLASS} group gap-1.5${text === COPY.retry || text === COPY.undo ? ' pl-2.5' : ''}`} disabled={state.busy} onClick={() => void session.send(text)}>
           {text === COPY.retry ? <AskGlyph name="retry" size={12} motion="twinkle" /> : text === COPY.undo ? <ReturnArrowGlyph /> : null}{text}</button>)}
       </div>
