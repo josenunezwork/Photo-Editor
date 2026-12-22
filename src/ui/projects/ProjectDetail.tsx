@@ -4512,7 +4512,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* Cloud backup — hosted + signed-in only; renders null otherwise. */}
       <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
 
-
       <div className="mt-5 overflow-hidden rounded bg-input" data-project-brief-section="true">
         <button
           aria-controls="project-brief-editor"
@@ -4550,7 +4549,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         ) : null}
       </div>
 
-      <div className="mt-5 overflow-hidden rounded bg-input" data-project-notes-section="true">
+      <div className="mt-2 overflow-hidden rounded bg-input" data-project-notes-section="true">
         <button
           aria-controls="project-notes-input"
           aria-expanded={notesOpen}
