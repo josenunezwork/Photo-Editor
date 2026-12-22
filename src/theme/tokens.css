@@ -306,9 +306,9 @@
   }
 }
 
-/* The first paint comes before the script that writes data-theme: without this a light system sees a dark page flash. */
+/* Only when theme.js did not arrive to write data-theme: a light system must not see a dark page. Equals the light --bg-app. */
 @media (prefers-color-scheme: light) {
   :root:not([data-theme]) {
-    --bg-app: #e6e6e6;
+    --bg-app: #ececec;
   }
 }
