@@ -152,7 +152,9 @@ export default function AskSetProjectLookSave({ offer, onClose, onSaved }: {
         closed = true;
         if (!signal?.aborted) onSaved(proof.context.version.definition.name);
       } else if (!signal?.aborted) {
-        setMessage(saved.status === 'stale' || saved.status === 'project-missing' ? COPY.changed
+        const kept = saved.status === 'quota' ? await listProjectMethods(project.id) : null;
+        const unreadable = kept?.status === 'ready' ? (kept.unreadableMethodIds?.length ?? 0) + (kept.unavailableMethods?.length ?? 0) : 0;
+        setMessage(unreadable > 0 ? COPY.quotaWithUnreadable : saved.status === 'stale' || saved.status === 'project-missing' ? COPY.changed
           : saved.status === 'quota' ? COPY.quota : COPY.failed);
       }
     } catch {

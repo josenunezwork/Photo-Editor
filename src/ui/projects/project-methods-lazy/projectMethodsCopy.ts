@@ -418,6 +418,9 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   saveFailed: 'The look couldn’t be saved on this device. Try saving again.',
   saveBlockedByUnreadable: 'This look can’t take a new version, because one of its versions couldn’t be read. Reload the page to update GIMPshop, or save this as a new look.',
   saveQuota: 'There’s no room for another version of this look. Delete an old version first.',
+  saveLimitWithUnreadable: (count: number) => count === 1
+    ? 'There’s no room for another look in this project. A saved look that couldn’t be read still takes a place. Remove that look or another one, then save again.'
+    : `There’s no room for another look in this project. ${countNoun(count, 'saved look')} that couldn’t be read still take a place each. Remove one of them or another look, then save again.`,
   manageVersions: 'Show Versions',
   manageVersionsHide: 'Hide Versions',
   versionSlotWarning: (limit: number) =>
