@@ -2110,6 +2110,15 @@ function BrushTipPicker({
   );
 }
 
+/** An on/off option as one pressed button, drawn like Reverse and Dither. */
+function OptionSwitchButton({ meta, onToggle, pressed }: { meta: ToolSwitchOptionMeta; onToggle: () => void; pressed: boolean }) {
+  return (
+    <Tooltip content={meta.tooltip} side="bottom">
+      <button aria-label={meta.label} aria-pressed={pressed} className={GHOST_OPTION_BUTTON_CLASS} onClick={onToggle} type="button">{meta.label}</button>
+    </Tooltip>
+  );
+}
+
 // ── 7. Status and Intent Guidance ─────────────────────────────────────────────
 
 /**
@@ -2122,15 +2131,6 @@ function BrushTipPicker({
  * assistive technology and put the sentence beside it as content, which no role
  * prohibits. The visible text is unchanged.
  */
-/** An on/off option as one pressed button, drawn like Reverse and Dither. */
-function OptionSwitchButton({ meta, onToggle, pressed }: { meta: ToolSwitchOptionMeta; onToggle: () => void; pressed: boolean }) {
-  return (
-    <Tooltip content={meta.tooltip} side="bottom">
-      <button aria-label={meta.label} aria-pressed={pressed} className={GHOST_OPTION_BUTTON_CLASS} onClick={onToggle} type="button">{meta.label}</button>
-    </Tooltip>
-  );
-}
-
 function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: string } }) {
   return (
     <Tooltip content={behavior.tooltip} side="bottom">
