@@ -23,6 +23,7 @@ import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
 import { useLibraryStore } from '@/state/libraryStore';
+import { writeSyntheticDng } from '@/lib/image/rawDng.testFixture';
 import { takeDropProjectRequest } from '@/ui/hub/hubDropProject';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice } from '@/ui/projects/folderScanCopy';
 import { INGEST_SKIP_REASONS } from '@/lib/library/bulkIngestSummary';
@@ -41,7 +42,7 @@ import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
-import { EMPTY_FOLDER_MESSAGE, OPEN_IN_TAB_LABEL, placeLayeredRefusalMessage, OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
+import { EMPTY_FOLDER_MESSAGE, OPEN_IN_TAB_LABEL, placeLayeredRefusalMessage, OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
 import { savedRevertFileFor } from './savedRevertSource';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
@@ -364,7 +365,7 @@ describe('useDocumentIO', () => {
   it('names every failed file of a mixed drop in one application notice that outlives the opened tab', async () => {
     const showToast = vi.fn();
     const good = new File(['png'], 'good.png', { type: 'image/png' });
-    const damaged = new File([], 'damaged.png', { type: 'image/png' });
+    const damaged = new File(['half'], 'damaged.png', { type: 'image/png' });
     const text = new File(['text'], 'notes.txt', { type: 'text/plain' });
     const openImage = vi.fn(async (file: File, _mode?: unknown, options?: { onOpenFailure?: (error: unknown) => void }) => {
       if (file !== damaged) return true;
@@ -386,7 +387,7 @@ describe('useDocumentIO', () => {
     expect(openImage).toHaveBeenCalledTimes(2);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(
-      '2 files were not opened: notes.txt (file type not supported), damaged.png (empty or damaged). Your open work is unchanged.',
+      '2 files were not opened: notes.txt (file type not supported), damaged.png (may be damaged). Your open work is unchanged.',
       'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY,
     );
     expect(OPEN_BATCH_NOTICE_POLICY.subject.kind).toBe('application');
@@ -397,7 +398,7 @@ describe('useDocumentIO', () => {
     const showToast = vi.fn();
     const huge = new File(['png'], 'huge.png', { type: 'image/png' });
     const good = new File(['png'], 'good.png', { type: 'image/png' });
-    const damaged = new File([], 'damaged.png', { type: 'image/png' });
+    const damaged = new File(['half'], 'damaged.png', { type: 'image/png' });
     const openImage = vi.fn(async (file: File, _mode?: unknown, options?: { onOpenFailure?: (error: unknown) => void; onOpenedSmallerCopy?: (name: string) => void }) => {
       if (file === huge) options?.onOpenedSmallerCopy?.(file.name);
       if (file !== damaged) return true;
@@ -417,7 +418,7 @@ describe('useDocumentIO', () => {
     await result.current.handleCanvasDrop([huge, damaged, good], []);
     expect(showToast).toHaveBeenCalledTimes(1);
     expect(showToast).toHaveBeenCalledWith(
-      '1 file was not opened: damaged.png (empty or damaged). 1 opened as a smaller copy: huge.png. Your open work is unchanged.',
+      '1 file was not opened: damaged.png (may be damaged). 1 opened as a smaller copy: huge.png. Your open work is unchanged.',
       'error', undefined, undefined, OPEN_BATCH_NOTICE_POLICY,
     );
 
@@ -437,7 +438,7 @@ describe('useDocumentIO', () => {
   it('caps a batch failure notice at three names', () => {
     const failures = ['a.jpg', 'b.jpg', 'c.jpg', 'd.txt', 'e.txt'].map((name) => ({ name, reason: name.endsWith('.txt') ? 'unsupported' as const : 'damaged' as const }));
     expect(openBatchFailureMessage(failures)).toBe(
-      '5 files were not opened: a.jpg (empty or damaged), b.jpg (empty or damaged), c.jpg (empty or damaged) and 2 more. Your open work is unchanged.',
+      '5 files were not opened: a.jpg (may be damaged), b.jpg (may be damaged), c.jpg (may be damaged) and 2 more. Your open work is unchanged.',
     );
     expect(openBatchFailureMessage([{ name: 'huge.png', reason: 'too-large' }])).toBe(
       '1 file was not opened: huge.png (too large for this device). Your open work is unchanged.',
@@ -487,7 +488,7 @@ describe('useDocumentIO', () => {
     expect(Object.isFrozen(outcome)).toBe(true);
     expect(Object.getPrototypeOf(outcome)).toBeNull();
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+    expect(showToast).toHaveBeenCalledWith(unsupportedOpenFileMessage({ name: 'notes.txt', type: 'text/plain' }), 'error');
   });
 
   it('names the GIMP export route when a single .xcf is opened', async () => {
@@ -537,7 +538,7 @@ describe('useDocumentIO', () => {
     await result.current.openPickedFiles([new File(['x'], 'notes.txt', { type: 'text/plain' })], 'open');
 
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(UNSUPPORTED_OPEN_FILE_MESSAGE, 'error');
+    expect(showToast).toHaveBeenCalledWith(unsupportedOpenFileMessage({ name: 'notes.txt', type: 'text/plain' }), 'error');
     expect(showToast.mock.lastCall?.[0]).toMatch(/\bJPEG\b.*\bPNG\b.*\bWebP\b/u);
   });
 
@@ -1346,6 +1347,22 @@ describe('useDocumentLifecycle close ordering', () => {
     rememberRecentFile.mockRestore();
   });
 
+  it('refuses a DNG named .tif before a decoder can open its thumbnail as the photo', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(source, showToast);
+    ports.compositorRef.current = { caps: { maxTextureSize: 4096 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn() } as never;
+    vi.mocked(decodeToDocument).mockClear();
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    const { bytes } = writeSyntheticDng({ patches: [[200, 100, 50]], columns: 1, patchSize: 4 });
+    const dng = new File([bytes as Uint8Array<ArrayBuffer>], 'scan.tif', { type: 'image/tiff' });
+    // jsdom's Blob has no arrayBuffer().
+    dng.slice = (start, end) => ({ arrayBuffer: () => Promise.resolve(bytes.slice(start, end).buffer) }) as Blob;
+
+    await expect(result.current.openImage(dng, 'open', { confirmDiscard: false })).rejects.toThrow('“scan.tif” is a camera RAW file');
+    expect(decodeToDocument).not.toHaveBeenCalled();
+  });
+
   it('discards actual image-loader Recents and warnings when post-loader tab capture is invalid', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
@@ -1405,7 +1422,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(rememberRecentFile).not.toHaveBeenCalled();
     expect(capture).not.toHaveBeenCalled();
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenCalledWith(IO_COPY.openTab, 'error');
+    expect(showToast).toHaveBeenCalledWith(IO_COPY.openNamed('opened.png'), 'error');
     rememberRecentFile.mockRestore();
   });
 
@@ -2687,6 +2704,17 @@ describe('hub drop of several photos', () => {
     useLibraryStore.setState({ hubSection: 'start', hubProjectId: 'previous' });
   });
 
+  it('says a 0-byte file is empty without trying to decode it', async () => {
+    const { result, openImage, showToast } = renderDropHook();
+    const empty = new File([], 'empty.jpg', { type: 'image/jpeg' });
+
+    await result.current.openFileByMode(empty, 'open');
+
+    expect(openImage).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledTimes(1);
+    expect(showToast.mock.lastCall?.[0]).toContain('“empty.jpg” is empty (0 bytes)');
+  });
+
   it('scans only the first 200 images when opening a folder of 1,200 as tabs', async () => {
     const { result, openImage, showToast, documentTabsRef } = renderDropHook();
     openImage.mockImplementation(async (file: File) => {
@@ -2732,6 +2760,21 @@ describe('hub drop of several photos', () => {
 
     request?.openInTabs();
     await waitFor(() => expect(openImage).toHaveBeenCalledTimes(5));
+  });
+
+  it('still makes a project when a RAW or other unreadable file is among the photos, and lists it there', async () => {
+    useEditorStore.getState().setHubOpen(true);
+    const { result, openImage, showToast } = renderDropHook();
+    const files = photos(2);
+    const raw = new File(['raw'], 'shot.nef', { type: 'image/x-nikon-nef' });
+
+    await result.current.handleCanvasDrop([files[0]!, raw, files[1]!], [Promise.resolve(null), Promise.resolve(null), Promise.resolve(null)]);
+
+    expect(openImage).not.toHaveBeenCalled();
+    expect(showToast).not.toHaveBeenCalled();
+    const request = takeDropProjectRequest();
+    expect(request?.files).toEqual(files);
+    expect(request?.preSkipped).toEqual([{ name: 'shot.nef', reason: INGEST_SKIP_REASONS.rawConvert }]);
   });
 
   it('decides from the hub as it was at the drop, not after the handles resolve', async () => {
