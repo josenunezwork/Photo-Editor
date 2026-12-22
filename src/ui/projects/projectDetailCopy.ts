@@ -23,7 +23,7 @@ export const PROJECT_DETAIL_COPY = {
   dropToAdd: (name: string) => `Drop to add to ${name}`,
   /** The header menu holding Add Photos… and Add Folder… once a project has photos. */
   add: 'Add',
-  allProjects: 'All projects',
+  allProjects: 'All Projects',
   sortPrefix: 'Sort:',
   /** The toolbar controls' accessible names; the visible words are "Sort: Added" and "Cull". */
   sortName: (photosOnly: boolean) => `Sort ${photosOnly ? 'photos' : 'documents'}`,
