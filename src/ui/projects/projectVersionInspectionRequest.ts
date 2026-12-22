@@ -27,7 +27,7 @@ export function requestProjectVersionInspection(projectId: string, refId: string
   const library = useLibraryStore.getState();
   const project = library.projects.find(candidate => candidate.id === projectId);
   const ref = project?.documents.find(document => document.id === refId);
-  if (initial.hubOpen || useCreativeStudioLayoutStore.getState().open || library.cullRequest
+  if (useCreativeStudioLayoutStore.getState().open || library.cullRequest
     || library.projectAutomationProjectId || !project || ref?.source.kind !== 'snapshot') return false;
   const source = initial.document ? new WeakRef(initial.document) : null;
   const history = new WeakRef(initial.history);

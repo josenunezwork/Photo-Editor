@@ -453,7 +453,7 @@ export function ProjectMethodLogoControl({
 
       <input
         accept="image/png,image/jpeg,image/webp"
-        className="sr-only"
+        className="hidden"
         data-project-method-logo-file-input="true"
         disabled={disabled}
         onChange={event => void handleFilePicked(event.currentTarget.files?.[0])}

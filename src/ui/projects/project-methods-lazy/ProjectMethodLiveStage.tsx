@@ -30,6 +30,8 @@ const STAGE_EDGE = 760;
 const OVERLAY = 'bg-[var(--bg-floating)] backdrop-blur-sm';
 const THUMB = 'focus-ring relative grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded bg-inset transition-shadow duration-150 ease-pro hover:ring-1 hover:ring-border aria-pressed:ring-2 aria-pressed:ring-accent';
 
+/** No picture is coming, so the reason sits still in the middle of the frame, with no sheen behind it. */
+const STILL = 'max-w-[36ch] px-4 text-center text-[12px] leading-4 text-secondary';
 const PILL = `absolute bottom-2 left-2 max-w-[calc(100%-1rem)] rounded-full px-2 py-0.5 text-[11px] leading-4 text-secondary ${OVERLAY}`;
 const THUMB_MARK = 'pointer-events-none absolute bottom-0.5 right-0.5 grid size-4 place-items-center rounded-full bg-[var(--bg-floating)]';
 
@@ -150,13 +152,15 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
         </button>;
       })}
     </div>
+    {/* Above the square stage: under it, the question falls below the fold on a 720 px high window. */}
+    {modelNeed ? <ObjectModelNeedLine need={modelNeed} /> : null}
     <div className="relative w-full min-w-0">
       <div className={`relative flex aspect-square w-full min-w-0 items-center justify-center overflow-hidden rounded${pixels ? '' : ' bg-inset'}`}
         data-project-method-live-frame="true">
         {pixels ? <SettleIn identity={pixelsId}>
           <RgbaView className="max-h-full max-w-full bg-inset" fit
             label={COPY.imageLabel(title, side === 'after' ? COPY.after : COPY.before)} pixels={side === 'after' ? pixels.after : pixels.before} />
-        </SettleIn> : <SkeletonSheen />}
+        </SettleIn> : livePhase === 'unavailable' ? null : <SkeletonSheen />}
         {pixels ? <div className={`absolute left-2 top-2 rounded ${OVERLAY}`}>
           <ToggleGroup items={[{ value: 'before', label: COPY.before }, { value: 'after', label: COPY.after }]} label={COPY.side}
             onValueChange={next => setSide(next as 'before' | 'after')} value={side} />
@@ -167,12 +171,11 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
           <Maximize2 aria-hidden="true" size={14} />
         </IconButton> : null}
         {/* The visible pill tracks every tick; the mounted sr-only live region throttles download progress. */}
-        <p className={status || !pixels ? PILL : 'sr-only'} data-project-method-live-status="true">{status ?? (pixels ? '' : COPY.waiting)}</p>
+        <p className={livePhase === 'unavailable' ? STILL : status || !pixels ? PILL : 'sr-only'} data-project-method-live-status="true">{status ?? (pixels ? '' : COPY.waiting)}</p>
         <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">{liveAnnouncement}</span>
       </div>
       <EnergyEdge ask={false} shape="frame" size="small" view={busy && pixels ? energyView('working') : ENERGY_REST} />
     </div>
-    {modelNeed ? <ObjectModelNeedLine need={modelNeed} /> : null}
     {inspecting && inspectable ? <ProjectMethodSampleInspector candidate={inspectable} onClose={() => setInspecting(false)}
       returnFocus={() => inspectOpener.current?.isConnected ? inspectOpener.current : null} title={title} /> : null}
   </section>;

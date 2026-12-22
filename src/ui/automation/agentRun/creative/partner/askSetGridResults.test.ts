@@ -33,7 +33,7 @@ describe('askSetGridResults', () => {
     const results = askSetGridResults(six());
     expect(results.byRef.size).toBe(6);
     for (const n of [1, 2, 3, 4, 5, 6]) {
-      expect(results.byRef.get(`photo-${n}`)).toMatchObject({ tileId: `tile-${n}`, afterUrl: `blob:after-${n}`, included: true, includable: true, state: 'ready' });
+      expect(results.byRef.get(`photo-${n}`)).toMatchObject({ tileId: `tile-${n}`, number: n, afterUrl: `blob:after-${n}`, included: true, includable: true, state: 'ready' });
     }
     expect(results.drafts).toBe(6);
     expect(askSetBarLine(results, 'warmer')).toBe('6 drafts · Warmer');

@@ -134,7 +134,7 @@ export function decideAskEnginePrompt(input: AskEnginePromptInput): AskEnginePro
 export function askCompoundHandoffs(
   text: string,
   clauses: readonly CreativeAssignmentClauseV1[],
-): Readonly<{ engineWords: string; upscaleWords: string | null; clauseIds: readonly string[] }> | null {
+): Readonly<{ engineWords: string; /** How many edits `engineWords` holds. */ engineEdits: number; upscaleWords: string | null; clauseIds: readonly string[] }> | null {
   const steps = splitCreativeAssignmentSubmissionV1(text);
   if (steps.length < 2) return null;
   const sameText = (left: string, right: string) => stripConversationalEdgesV1(left) === stripConversationalEdgesV1(right);
@@ -162,5 +162,5 @@ export function askCompoundHandoffs(
   const handedOff = [...engineSteps, ...(upscale ? [upscale] : [])];
   const clauseIds = unmet.filter(clause => handedOff.some(group => group.parts.some(part => sameText(part, clause.wording))))
     .map(clause => clause.clauseId);
-  return { engineWords: engineSteps.map(group => group.wording).join('. '), upscaleWords: upscale?.wording ?? null, clauseIds };
+  return { engineWords: engineSteps.map(group => group.wording).join('. '), engineEdits: engineSteps.length, upscaleWords: upscale?.wording ?? null, clauseIds };
 }

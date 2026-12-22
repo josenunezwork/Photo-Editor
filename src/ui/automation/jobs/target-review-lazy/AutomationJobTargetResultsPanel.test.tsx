@@ -415,6 +415,24 @@ it('scrolls a long table under a fixed heading row, in the basic view and in Fin
   expectFixedHeadings();
   await user.click(screen.getByRole('button', { name: COPY.findAndFilter }));
   await screen.findByRole('group', { name: COPY.findAndFilter });
-  await user.click(screen.getByRole('radio', { name: COPY.tableView }));
+  // Find and Filter keeps the layout already chosen.
   expectFixedHeadings();
+});
+
+it('offers page buttons only when there is a second page', async () => {
+  const results = (count: number) => <AutomationJobTargetResults
+    review={{ jobId: 'pages', loading: false, error: null, result: { status: 'available',
+      snapshot: { jobId: 'pages', updatedAt: 1, rows: Array.from({ length: count }, (_, ordinal) => ({
+        ordinal, name: `Photo ${ordinal.toString()}`, evidence: 'matched' as const, status: 'succeeded' as const,
+        downloadRequestCount: 0, reason: null })) } } }}
+    stale={false} feedback={null} onClose={vi.fn()} onRefresh={vi.fn()} onDownload={vi.fn()}
+    onDownloadMatching={vi.fn(async () => undefined)} onRestoreFocus={vi.fn()} />;
+  const few = render(results(4));
+  expect(screen.queryByRole('button', { name: COPY.next })).toBeNull();
+  await userEvent.setup().click(screen.getByRole('button', { name: COPY.findAndFilter }));
+  await screen.findByRole('group', { name: COPY.findAndFilter });
+  expect(screen.queryByRole('button', { name: COPY.next })).toBeNull();
+  few.unmount();
+  render(results(500));
+  expect(screen.getByRole('button', { name: COPY.next })).toBeTruthy();
 });
