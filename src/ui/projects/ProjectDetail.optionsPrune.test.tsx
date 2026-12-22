@@ -94,12 +94,18 @@ describe('Project header menus: one place to add photos', () => {
     renderDetail(project('project-1', []));
     expect(screen.queryByRole('button', { name: PROJECT_DETAIL_COPY.add })).toBeNull();
     expect(await optionsHooks(user)).toEqual([
-      'data-project-match-product-list', 'data-project-find-duplicates',
-      'data-project-command-line-copy', 'data-project-command-line-results', 'data-project-automation-open', 'data-project-run-automation',
-      'data-project-recipe-history', 'data-project-archive',
-      'data-project-ingest-add-folder-unavailable', 'data-project-export-archive',
-      'name:Rename', 'name:Color Label', 'data-project-detail-delete',
+      'data-project-ingest-add-folder-unavailable', 'data-project-match-product-list', 'data-project-find-duplicates',
+      'data-project-automation-open', 'data-project-run-automation', 'data-project-recipe-history',
+      'data-project-command-line-copy', 'data-project-command-line-results',
+      'data-project-export-archive',
+      'name:Rename', 'name:Color Label',
+      'data-project-archive', 'data-project-detail-delete',
     ]);
+    // A hairline before each group: runs, the command line, safekeeping, the project itself, putting it away.
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    const grouped = (await screen.findAllByRole('separator')).map(line => hooks([line.nextElementSibling as HTMLElement])[0]);
+    expect(grouped).toEqual(['data-project-automation-open', 'data-project-command-line-copy', 'data-project-export-archive', 'name:Rename', 'data-project-archive']);
+    await user.keyboard('{Escape}');
     // The drop box is the one place to add: Options carries no Add Photos… of its own.
     await user.click(screen.getByRole('button', { name: 'Project options' }));
     const items = await screen.findAllByRole('menuitem');
@@ -108,6 +114,15 @@ describe('Project header menus: one place to add photos', () => {
     const empty = document.querySelector('[data-project-documents-empty]')!;
     expect(empty.querySelector('[data-project-add-photos]')).not.toBeNull();
     expect(empty.textContent).toContain('Add 3 or more and GIMPshop suggests one look for all of them. Your files stay where they are.');
+  });
+
+  it('says why Find Duplicates… is refused in an empty project', async () => {
+    const user = userEvent.setup();
+    renderDetail(project('project-1', []));
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    const item = await screen.findByRole('menuitem', { name: PROJECT_DETAIL_COPY.findDuplicates });
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent).toBe(PROJECT_DETAIL_COPY.duplicatesNeedsPhotos);
   });
 
   it('in the empty box Add Photos… is the one solid button and Add Folder… is a borderless text button on the same row', () => {

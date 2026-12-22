@@ -325,25 +325,25 @@ negatively phrased text — stays visible with an error but is not saved or hand
 **Add Photos…** and **Add Folder…** once the project has photos), **Continue This Project** (when a
 saved editing session exists), **Export Photos…** (when the project banner is not already offering
 an export), **Looks…** (when the project has photos), and **Project options**. **Project options**
-is one menu holding the project-wide actions; an item that cannot run now says why on a line under
-its name:
+is one menu holding the project-wide actions; hairlines group them, and an item that cannot run
+now says why in its tooltip:
 
 | Item | Notes |
 |---|---|
-| **Match to a Product List…** | Match photos to a CSV/TSV product list (SKU, title, view). Unavailable until the project has photos. |
+| **Add “*document*”** | Shown when a document is open in the editor; captures that document into this project. |
+| **Add Folder…** | Chromium only; adds up to 200 images from a folder. Moves to the header **Add** menu once photos are added. Elsewhere it stays in the menu and says *"Folder import needs a Chromium browser"*. |
 | **Export Photos…** | Appears here while the project banner offers a primary export button; otherwise sits in the title row. |
+| **Match to a Product List…** | Match photos to a CSV/TSV product list (SKU, title, view). Unavailable until the project has photos. |
 | **Find Duplicates…** | Scan the project for duplicate photos. |
-| **Copy the Command…** | Copy a saved-look command-line invocation for a folder of photos. |
-| **Open Command-Line Results…** | Import CLI saved-look results as their own project. |
 | **Apply Recorded Steps…** | Queues saved steps on the project's photos. Each photo the steps change is saved as a new version. |
 | **Run Automation…** | Runs an automation recorded in History on the project's photos. You review the results; no photo is saved until you export. |
 | **Project Activity…** | Opens Automation Jobs filtered to this project. |
-| **Archive Project** | Moves the project to the Archived view on this device. |
-| **Add “*document*”** | Shown when a document is open in the editor; captures that document into this project. |
-| **Add Folder…** | Chromium only; adds up to 200 images from a folder. Moves to the header **Add** menu once photos are added. Elsewhere it stays in the menu and says *"Folder import needs a Chromium browser"*. |
+| **Copy the Command…** | Copy a saved-look command-line invocation for a folder of photos. |
+| **Open Command-Line Results…** | Import CLI saved-look results as their own project. |
 | **Back Up Project…** | Writes a portable `.gimpshoproj` archive. Unavailable with no documents and while a backup is running. |
 | **Rename** | Puts the cursor in the title field (no dialog opens). |
 | **Color Label** | A submenu of the eight colours and **No Color Label**; the current one is checked. |
+| **Archive Project** | Moves the project to the Archived view on this device. |
 | **Delete Project…** | Opens the confirmation described below. |
 
 An unavailable item stays reachable by keyboard and its name states the reason; choosing it does

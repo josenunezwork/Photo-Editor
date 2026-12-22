@@ -17,7 +17,9 @@ import {
   formatTimesOpened,
   nextRatingForStarClick,
   notesCharsRemaining,
+  firstTextLine,
   notesDefaultOpen,
+  projectBriefPreview,
   NOTES_COUNTER_WINDOW,
   projectFooterSummary,
   ratingLabel,
@@ -60,6 +62,20 @@ function makeProject(overrides: Partial<LibraryProject> = {}): LibraryProject {
     ...overrides,
   };
 }
+
+describe('closed row previews', () => {
+  it('shows the first line of the notes that has words, or nothing', () => {
+    expect(firstTextLine('\n  \r\n  Reshoot the blue one \nthen export')).toBe('Reshoot the blue one');
+    expect(firstTextLine(' \n ')).toBeNull();
+  });
+
+  it('shows the goal, then the first instruction when there is no goal', () => {
+    const none = { objective: '', keep: [], avoid: [], successChecks: [] };
+    expect(projectBriefPreview({ ...none, objective: 'White background\nsoft shadow', keep: ['Labels'] })).toBe('White background');
+    expect(projectBriefPreview({ ...none, avoid: ['Cropping the product'] })).toBe('Cropping the product');
+    expect(projectBriefPreview(none)).toBeNull();
+  });
+});
 
 describe('shouldShowNotesCounter', () => {
   it('hides the counter well below the cap', () => {

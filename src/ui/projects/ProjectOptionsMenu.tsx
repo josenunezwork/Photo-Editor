@@ -31,6 +31,8 @@ export interface ProjectOptionsAction {
 
 interface ProjectOptionsMenuProps {
   actions: readonly ProjectOptionsAction[];
+  /** Archive Project, shown in the last group beside Delete: the two ways to put a project away. */
+  archive?: ProjectOptionsAction;
   colorTag: ProjectColorTag | null | undefined;
   onColor: (colorTag: ProjectColorTag | null) => void;
   onRename: () => void;
@@ -40,7 +42,8 @@ interface ProjectOptionsMenuProps {
   triggerRef: RefObject<HTMLButtonElement>;
 }
 
-const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center gap-2 rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
+/** 28 px rows, as on the hub card's menu. */
+const ITEM = 'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover aria-disabled:opacity-60 [@media(pointer:coarse)]:min-h-11';
 const DANGER_ITEM = ITEM.replace('text-primary', 'text-ai-error-raised');
 const ICON = 'h-3.5 w-3.5 shrink-0';
 
@@ -65,10 +68,41 @@ function IconSlot({ icon: Icon }: { icon?: LucideIcon }) {
  * so its name (which states the reason) is still reachable by keyboard; choosing it does nothing.
  * Rename hands focus to the title field once the menu has closed.
  */
-export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDelete, onOpenChange, triggerRef }: ProjectOptionsMenuProps) {
+export function ProjectOptionsMenu({ actions, archive, colorTag, onColor, onRename, onDelete, onOpenChange, triggerRef }: ProjectOptionsMenuProps) {
   const renameRequestedRef = useRef(false);
   const afterCloseRef = useRef<ProjectOptionsAction | null>(null);
   const detailIdPrefix = useId();
+
+  const renderAction = (action: ProjectOptionsAction) => {
+    const item = (
+      <DropdownMenu.Item
+        aria-disabled={action.refused ? true : undefined}
+        // The name is the label alone, as it was on the button; the description is announced after it.
+        aria-describedby={action.detail ? detailIdPrefix + action.key : undefined}
+        aria-label={action.ariaLabel ?? action.label}
+        className={ITEM}
+        key={action.key}
+        onSelect={(event) => {
+          if (action.refused) {
+            event.preventDefault();
+            return;
+          }
+          if (action.runsAfterClose) afterCloseRef.current = action;
+          else action.onSelect();
+        }}
+        {...{ [action.dataAttribute]: 'true' }}
+      >
+        <IconSlot icon={ACTION_ICONS[action.key]} />
+        <span className="min-w-0 truncate">{action.label}</span>
+        {action.detail ? <span className="sr-only" id={detailIdPrefix + action.key}>{action.detail}</span> : null}
+      </DropdownMenu.Item>
+    );
+    // The description shows as a tooltip, so every row is one line and the list keeps its rhythm.
+    const row = action.detail ? <Tooltip content={action.detail} key={action.key} side="left">{item}</Tooltip> : item;
+    return action.separatorBefore
+      ? <Fragment key={action.key}><DropdownMenu.Separator className="my-1 h-px bg-hairline" />{row}</Fragment>
+      : row;
+  };
 
   return (
     <DropdownMenu.Root modal={false} onOpenChange={onOpenChange}>
@@ -87,7 +121,9 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
       <DropdownMenu.Portal>
         <DropdownMenu.Content
           align="end"
-          className="z-50 min-w-[240px] max-w-[320px] rounded-floating bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
+          collisionPadding={8}
+          // The longest list (desktop, a photo open, saved context) can outgrow a 720 px window, so it scrolls instead of clipping.
+          className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[240px] max-w-[320px] overflow-y-auto rounded-floating bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
           onCloseAutoFocus={(event) => {
             const afterClose = afterCloseRef.current;
             afterCloseRef.current = null;
@@ -99,36 +135,7 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
           }}
           sideOffset={4}
         >
-          {actions.map((action) => {
-            const item = (
-              <DropdownMenu.Item
-                aria-disabled={action.refused ? true : undefined}
-                // The name is the label alone, as it was on the button; the description is announced after it.
-                aria-describedby={action.detail ? detailIdPrefix + action.key : undefined}
-                aria-label={action.ariaLabel ?? action.label}
-                className={ITEM}
-                key={action.key}
-                onSelect={(event) => {
-                  if (action.refused) {
-                    event.preventDefault();
-                    return;
-                  }
-                  if (action.runsAfterClose) afterCloseRef.current = action;
-                  else action.onSelect();
-                }}
-                {...{ [action.dataAttribute]: 'true' }}
-              >
-                <IconSlot icon={ACTION_ICONS[action.key]} />
-                <span>{action.label}</span>
-                {action.detail ? <span className="sr-only" id={detailIdPrefix + action.key}>{action.detail}</span> : null}
-              </DropdownMenu.Item>
-            );
-            // The description shows as a tooltip, so every row is one line and the list keeps its rhythm.
-            const row = action.detail ? <Tooltip content={action.detail} key={action.key} side="left">{item}</Tooltip> : item;
-            return action.separatorBefore
-              ? <Fragment key={action.key}><DropdownMenu.Separator className="my-1 h-px bg-hairline" />{row}</Fragment>
-              : row;
-          })}
+          {actions.map(renderAction)}
           <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
           <DropdownMenu.Item className={ITEM} onSelect={() => { renameRequestedRef.current = true; }}>
             <IconSlot icon={Pencil} />
@@ -150,6 +157,7 @@ export function ProjectOptionsMenu({ actions, colorTag, onColor, onRename, onDel
             triggerClassName={ITEM}
           />
           <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+          {archive ? renderAction(archive) : null}
           <DropdownMenu.Item
             className={DANGER_ITEM}
             data-project-detail-delete="true"

@@ -22,7 +22,10 @@ it('shows the same partial outcome in the project Hub and opens its exact filter
   window.addEventListener('gimpshop:open-automation-jobs', listener);
   render(<ProjectJobOutcome projectId="shop" />);
   expect(screen.getByText(`Recipe · ${automationJobOutcomeLabel(job)}`)).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: JOB_OUTCOME_COPY.reviewSkipped }));
+  const review = screen.getByRole('button', { name: JOB_OUTCOME_COPY.reviewSkipped });
+  // The page's 28 px button; only touch gets the 44 px floor.
+  expect(review.className.split(' ')).toContain('min-h-7');
+  fireEvent.click(review);
   expect((listener.mock.calls[0]![0] as CustomEvent).detail).toEqual({ opener: 'job-results', jobId: job.id });
   window.removeEventListener('gimpshop:open-automation-jobs', listener);
 });

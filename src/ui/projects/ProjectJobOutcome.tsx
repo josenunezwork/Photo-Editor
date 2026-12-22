@@ -1,6 +1,7 @@
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { automationJobHasSkippedPhotos, automationJobOutcomeLabel, JOB_OUTCOME_COPY, openAutomationJobSkippedPhotos } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { SECONDARY } from './projectButtonStyles';
 import { projectMethodReviewIsLive } from './projectMethodReviewModel';
 
 export function activeProjectMethodRun(jobs: readonly AutomationJobRecord[], projectId: string): AutomationJobRecord | undefined {
@@ -19,10 +20,10 @@ export function ProjectJobOutcome({ projectId }: { readonly projectId: string })
   const jobs = useAutomationJobsStore(state => state.jobs);
   const job = projectJobOutcome(jobs, projectId);
   if (!job) return null;
-  return <div className="mb-3 flex flex-wrap items-center gap-3 rounded-floating bg-panel-raised p-3" data-project-job-outcome>
+  return <div className="mt-2 flex flex-wrap items-center gap-3 rounded bg-input px-3 py-1.5" data-project-job-outcome>
     <p className="min-w-0 flex-1 break-words text-[12px] text-primary">{job.plan.recipeSnapshot.name} · {automationJobOutcomeLabel(job)}</p>
     {automationJobHasSkippedPhotos(job) ? <button type="button"
-      className="btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover"
+      className={SECONDARY}
       onClick={() => openAutomationJobSkippedPhotos(job.id)}>{JOB_OUTCOME_COPY.reviewSkipped}</button> : null}
   </div>;
 }

@@ -52,6 +52,17 @@ describe('Project page: why a control is held', () => {
     expect(screen.getByRole<HTMLButtonElement>('button', { name: PROJECT_GRID_COPY.renameOne }).disabled).toBe(false);
   });
 
+  it('says why the project menu’s Archive and Find Duplicates… wait while an action runs', async () => {
+    const hold = renderWithBusyHandle();
+    hold();
+    await userEvent.setup().click(screen.getByRole('button', { name: 'Project options' }));
+    for (const hook of ['data-project-archive', 'data-project-find-duplicates']) {
+      const item = document.querySelector(`[role="menuitem"][${hook}]`)!;
+      expect(item.getAttribute('aria-disabled'), hook).toBe('true');
+      expect(document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent, hook).toBe(PROJECT_BUSY_REFUSAL);
+    }
+  });
+
   it('names the busy reason on Rename and every star while an action runs', async () => {
     const hold = renderWithBusyHandle();
     await userEvent.setup().click(screen.getByRole('button', { name: PROJECT_GRID_COPY.details('Portrait') }));
