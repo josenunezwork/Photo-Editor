@@ -166,6 +166,9 @@ describe('RecoveryReviewDialog', () => {
     expect(text).toContain('Saved project files and Library snapshots are not affected');
     expect(text).toContain('can be restored but not deleted here');
     expect(text).toContain(deleteCopy.unsupportedHelp);
+    expect(within(dialog).getByRole('button', { name: 'Delete 2 Recovery Copies' })).toBeTruthy();
+    expect(deleteCopy.confirm(1)).toBe('Delete 1 Recovery Copy');
+    expect(deleteCopy.confirm(0)).toBe('Delete');
     expect(text.split(deleteCopy.ready).length - 1).toBe(2);
     expect(text.split(deleteCopy.unsupported).length - 1).toBe(1);
   });

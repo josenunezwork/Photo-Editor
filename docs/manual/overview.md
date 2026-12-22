@@ -361,7 +361,7 @@ notice. The review says that visible pixels, masks and selection
 come back; **How it works** adds that they are 8-bit and that Undo history and full float precision
 do not survive. **Restore** restores the checked checkpoints, or every offered one when none is
 checked, and its label says which; **Delete…** follows the same rule and opens a review before
-**Delete Reviewed Recovery Copies** confirms. **Not Now** closes it like the header ×. Older records without an exact saved identity stay available to
+a counted button such as **Delete 3 Recovery Copies** confirms. **Not Now** closes it like the header ×. Older records without an exact saved identity stay available to
 restore but cannot be deleted here.
 Failed chosen rows stay checked; unchosen rows remain available. You can reopen it from **Open Documents**
 or the Hub even with a document open. Closing leaves undecided checkpoints stored and does not stop

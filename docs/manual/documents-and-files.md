@@ -770,7 +770,7 @@ restore; with none checked it restores all offered checkpoints (**Restore All 3*
 starts with none selected; Select All and Clear Selection help adjust the set when more than one
 checkpoint is offered, and a single checkpoint needs no checking. **Delete…** with none checked
 reviews every offered checkpoint. Deletion starts
-only after **Delete Reviewed Recovery Copies**. Closing leaves undecided checkpoints stored; it does
+only after the counted **Delete 3 Recovery Copies** button. Closing leaves undecided checkpoints stored; it does
 not stop a Restore or confirmed deletion already started.
 
 During restoration, each admitted row shows whether it is waiting, restoring, restored, skipped

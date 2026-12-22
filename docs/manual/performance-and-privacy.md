@@ -335,7 +335,7 @@ checkpoint. You can open the review from **File ▸ Review Recovery Copies…** 
 Hub, or in Search Commands), **Open Documents**, or the Hub while documents are open. **Restore**
 attempts the checked rows, or every offered row when none is checked (its label names the scope,
 such as **Restore 1 Recovery Copy** or **Restore All 3**). **Delete…** reviews the checked rows, or every
-offered row when none is checked, and requires **Delete Reviewed Recovery Copies**. With a single offered
+offered row when none is checked, and requires a counted confirmation such as **Delete 3 Recovery Copies**. With a single offered
 checkpoint there is nothing to check: both act on it. Only exact supported checkpoint versions can be deleted; legacy
 archives and older tiled records without that identity remain restorable. Restoration does not
 guarantee cleanup. Failed restore rows remain checked; unconfirmed or skipped deletion attempts

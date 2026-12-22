@@ -37,7 +37,7 @@ not open (or the stored checkpoints cannot be read); with nothing to recover it 
 that a restore brings back visible pixels, masks and selection; **How it works** holds the limits
 (8-bit pixels, no Undo history or full float precision). **Restore** restores the checked documents,
 or all of them when none is checked, and says which. **Delete…** follows the same rule and opens a
-review before **Delete Reviewed Recovery Copies** confirms deletion. **Not Now** closes the review.
+review before a counted button such as **Delete 3 Recovery Copies** confirms deletion. **Not Now** closes the review.
 Older records without an exact saved identity remain restorable but cannot be deleted here.
 Failed chosen rows stay checked for retry; unchosen rows remain available. Closing the review leaves
 undecided checkpoints stored and does not stop a Restore or confirmed Delete already started.

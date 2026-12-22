@@ -217,16 +217,17 @@ export const RECOVERY_SELECTED_DELETE_COPY = {
   boundary: 'The recovery copies listed here are deleted from this device. This cannot be undone. Saved project files and Library snapshots are not affected. An older recovery copy saved separately for the same document may still appear in a later review.',
   unsupported: 'This older recovery copy will be kept. It can be restored but not deleted here.',
   unsupportedHelp: 'Older recovery copies cannot be deleted here, so they stay on this device and can still be restored. Restoring a recovery copy does not always delete it from this device.',
-  ready: 'Ready for deletion after confirmation.',
+  ready: 'Will be deleted.',
   cleared: 'This reviewed recovery copy was deleted.',
   superseded: 'This recovery copy changed or is gone since you reviewed it, so nothing was deleted. Go back to Recovery Copies and choose Refresh List to see the current list.',
   protected: 'Deletion was skipped because this recovery copy belongs to an open tab or another live window. Close that tab before retrying this same recovery copy.',
   failed: 'Could not confirm this recovery copy was deleted. Retry checks this same recovery copy and never deletes a newer one.',
-  pending: 'Deleting reviewed recovery copies…',
+  pending: 'Deleting recovery copies…',
   cancel: 'Cancel',
   back: 'Back to Recovery Copies',
   retry: 'Retry Unconfirmed or Skipped',
-  confirm: 'Delete Reviewed Recovery Copies',
+  /** Names how many go: older copies in the list are kept, so they are not counted. */
+  confirm: (count: number) => count > 0 ? 'Delete ' + countNoun(count, 'Recovery Copy', 'Recovery Copies') : 'Delete',
   inventoryNotice: 'Deletion finished. The recovery copies still listed are the ones you reviewed earlier. Choose Refresh List to see the current list.',
   /** Before confirming: how many go, and how many older ones stay. */
   scope: (reviewed: number, admitted: number) => {
