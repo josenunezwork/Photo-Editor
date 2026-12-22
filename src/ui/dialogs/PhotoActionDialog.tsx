@@ -16,14 +16,14 @@ import {
 } from '@/lib/wholeLayerFilterCopy';
 import {
   WHOLE_LAYER_FILTER_PARAMS,
+  photoActionParamsInOrder,
   type WholeLayerFilterParamTable,
 } from '@/lib/wholeLayerFilterParams';
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { activeLayerOf, layerSourceSize } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { wholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
-import { ParamControlList, type ParamGroupGestureFactory } from '@/ui/panels/properties/ParamControl';
-import { itemSpecs, planCustomControls } from '@/ui/panels/properties/custom/customControlRegistry';
+import { ParamControlList } from '@/ui/panels/properties/ParamControl';
 import { EffectParameterLabel } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 import { Dialog, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
@@ -74,57 +74,39 @@ function sliderStep(spec: Extract<EditorCommandParamSpec, { kind: 'number' }>): 
   return 1;
 }
 
-/** One row of the settings list: the dialog's own control for one parameter, or a shared custom control for one or more. */
-type LayoutRow =
-  | { readonly kind: 'own'; readonly spec: EditorCommandParamSpec }
-  | { readonly kind: 'custom'; readonly key: string; readonly specs: readonly ParamSpec[] };
+/** A low and a high limit that make an empty band once they cross, so moving one past the other takes the other along. */
+const LIMIT_PAIRS: Readonly<Record<string, readonly [low: string, high: string]>> = { pixelSortImage: ['low', 'high'] };
 
-/**
- * The shared registry's render plan for this filter's number parameters, so a radius, seed or other parameter the
- * inspector draws with a custom control gets the same control here. Anything the plan leaves plain, every percent
- * parameter (the registry controls show the stored fraction, not a whole percent), every choice and every switch keeps
- * the dialog's own control. Rows keep the table's order; a group sits where its first member sits.
- */
-function planLayout(method: string, table: WholeLayerFilterParamTable): readonly LayoutRow[] {
-  const sliders: ParamSpec[] = [];
-  for (const spec of table.params) {
-    const fallback = table.defaults[spec.name];
-    if (spec.kind !== 'number' || typeof fallback !== 'number' || photoActionParamUnit(method, spec.name) === 'percent') continue;
-    sliders.push({
-      defaultValue: fallback,
-      kind: 'slider',
-      label: photoActionParamLabel(method, spec.name),
-      max: spec.max,
-      min: spec.min,
-      name: spec.name,
-      step: sliderStep(spec),
-      suffix: photoActionParamUnit(method, spec.name) === 'px' ? ' px' : undefined,
-    });
-  }
-  const customByName = new Map<string, { key: string; specs: ParamSpec[] }>();
-  for (const item of planCustomControls(method, sliders)) {
-    if (item.control === 'plain') continue;
-    const group = { key: item.id, specs: itemSpecs(item) };
-    for (const spec of group.specs) customByName.set(spec.name, group);
-  }
-  const rows: LayoutRow[] = [];
-  const placed = new Set<string>();
-  for (const spec of table.params) {
-    const group = customByName.get(spec.name);
-    if (!group) { rows.push({ kind: 'own', spec }); continue; }
-    if (placed.has(group.key)) continue;
-    placed.add(group.key);
-    rows.push({ kind: 'custom', key: group.key, specs: group.specs });
-  }
-  return rows;
+function withLimitsInOrder(method: string, next: EditorCommandParameters, moved: readonly string[]): EditorCommandParameters {
+  const pair = LIMIT_PAIRS[method];
+  if (!pair) return next;
+  const [low, high] = pair;
+  const from = next[low];
+  const to = next[high];
+  if (typeof from !== 'number' || typeof to !== 'number' || from <= to) return next;
+  return moved.includes(high) ? { ...next, [low]: to } : { ...next, [high]: from };
+}
+
+/** Most tracks are even; one whose default sits in its lowest fifth gives that end the room, so small values can be picked. */
+function hasEasedTrack(spec: Extract<EditorCommandParamSpec, { kind: 'number' }>, defaultValue: unknown): boolean {
+  const span = spec.max - spec.min;
+  return typeof defaultValue === 'number' && span / sliderStep(spec) > 20 && (defaultValue - spec.min) / span < 0.2;
+}
+
+/** The shared seed control's descriptor: a seed is a figure with a dice and a lock, not a place on a track. */
+function seedSpec(method: string, table: WholeLayerFilterParamTable, spec: EditorCommandParamSpec): ParamSpec | null {
+  const fallback = table.defaults[spec.name];
+  if (spec.name !== 'seed' || spec.kind !== 'number' || typeof fallback !== 'number') return null;
+  return { defaultValue: fallback, kind: 'slider', label: photoActionParamLabel(method, spec.name), max: spec.max, min: spec.min, name: spec.name, step: 1 };
 }
 
 /**
- * Gesture factories for the shared controls, writing through the dialog's own values. A drag previews live (the
+ * Gesture factory for the seed control and the draggable row names, writing through the dialog's own values. A drag previews live (the
  * preview host reads `values`), commit keeps what the drag reached and cancel puts back what it started from, so
  * Escape mid-drag undoes the drag without closing the dialog.
  */
 function useValueGestures(
+  method: string,
   table: WholeLayerFilterParamTable | undefined,
   values: EditorCommandParameters,
   onValuesChange: (next: EditorCommandParameters) => void,
@@ -141,33 +123,30 @@ function useValueGestures(
       name,
       integers.current.has(name) && typeof value === 'number' ? Math.round(value) : value,
     ]));
-    const next = { ...latest.current, ...whole } as EditorCommandParameters;
+    const next = withLimitsInOrder(method, { ...latest.current, ...whole } as EditorCommandParameters, Object.keys(changes));
     latest.current = next;
     notify.current(next);
-  }, []);
+  }, [method]);
   return useMemo(() => {
     const open = <Value,>(toChanges: (value: Value) => Record<string, AdjustmentParamValue>): EffectGesture<Value> => {
       const start = { ...latest.current };
-      const touched = new Set<string>();
+      let moved = false;
       return {
         preview: (value) => {
-          const changes = toChanges(value);
-          for (const name of Object.keys(changes)) touched.add(name);
-          write(changes);
+          moved = true;
+          write(toChanges(value));
           return true;
         },
         commit: () => true,
         cancel: () => {
-          const back: Record<string, AdjustmentParamValue> = {};
-          for (const name of touched) back[name] = start[name] as AdjustmentParamValue;
-          if (touched.size > 0) write(back);
+          // Everything goes back, not only the dragged value: a limit may have taken its partner along.
+          if (moved) write(start as Record<string, AdjustmentParamValue>);
           return true;
         },
       };
     };
     const parameter = (name: string): EffectGestureFactory<AdjustmentParamValue> => () => open<AdjustmentParamValue>((value) => ({ [name]: value }));
-    const group: ParamGroupGestureFactory = () => open<Record<string, AdjustmentParamValue>>((value) => value);
-    return { group, parameter, setParam: (name: string, value: AdjustmentParamValue) => write({ [name]: value }) };
+    return { parameter, setParam: (name: string, value: AdjustmentParamValue) => write({ [name]: value }) };
   }, [write]);
 }
 
@@ -178,8 +157,8 @@ function useValueGestures(
  */
 const LABEL_CLASS = 'break-words text-[12px] leading-4 text-secondary';
 const CHOICE_ROW_CLASS = 'flex items-center justify-between gap-3';
-/** Brings the inspector's 11 px radius and seed rows up to this dialog's 12 px label and unit. */
-const CUSTOM_ROW_CLASS = '[&_[data-radius-glyph]_div]:text-[12px] [&_[data-radius-glyph]_div]:text-secondary [&_[role=group]]:text-[12px] [&_[role=group]]:text-secondary';
+/** Brings the inspector's 11 px seed row up to this dialog's 12 px label and unit. */
+const CUSTOM_ROW_CLASS = '[&_[role=group]]:text-[12px] [&_[role=group]]:text-secondary';
 
 function ParamControl({
   createGesture,
@@ -241,6 +220,8 @@ function ParamControl({
           </div>
         </div>
         <Slider
+          eased={hasEasedTrack(spec, defaultValue)}
+          fineDrag
           label={label}
           max={spec.max}
           min={spec.min}
@@ -340,8 +321,7 @@ export function PhotoActionDialog({
   const initialFocusRef = useFirstParamControlRef(paramsRef);
   const liveDocument = useEditorStore((state) => state.document);
   const table = WHOLE_LAYER_FILTER_PARAMS[method];
-  const layout = useMemo(() => (table ? planLayout(method, table) : []), [method, table]);
-  const gestures = useValueGestures(table, values, onValuesChange);
+  const gestures = useValueGestures(method, table, values, onValuesChange);
   // Once per open: the caller seeds the defaults, and the dialog puts back what was last applied for this filter in
   // this session. Reset still returns to the defaults; Cancel never changes what is remembered.
   const restoredFor = useRef<string | null>(null);
@@ -376,7 +356,7 @@ export function PhotoActionDialog({
   if (!table || table.params.length === 0) return null;
 
   const setValue = (name: string, value: boolean | number | string) => {
-    onValuesChange({ ...values, [name]: value });
+    onValuesChange(withLimitsInOrder(method, { ...values, [name]: value }, [name]));
   };
 
   // A locked seed is kept through Reset, as the lock says.
@@ -453,29 +433,25 @@ export function PhotoActionDialog({
         ) : null}
         <div className="space-y-3">
           <div className="space-y-3" ref={paramsRef}>
-            {layout.map((row) => row.kind === 'custom' ? (
-              <div className={CUSTOM_ROW_CLASS} key={row.key}>
-                <ParamControlList
-                  createGesture={gestures.parameter}
-                  createGroupGesture={gestures.group}
-                  histogram={null}
-                  node={node}
-                  setParam={gestures.setParam}
-                  specs={row.specs}
+            {photoActionParamsInOrder(method).map((spec) => {
+              const seed = seedSpec(method, table, spec);
+              return seed ? (
+                <div className={CUSTOM_ROW_CLASS} key={spec.name}>
+                  <ParamControlList createGesture={gestures.parameter} histogram={null} node={node} setParam={gestures.setParam} specs={[seed]} />
+                </div>
+              ) : (
+                <ParamControl
+                  createGesture={gestures.parameter(spec.name)}
+                  defaultValue={table.defaults[spec.name]}
+                  key={spec.name}
+                  label={photoActionParamLabel(method, spec.name)}
+                  method={method}
+                  onChange={setValue}
+                  spec={spec}
+                  value={values[spec.name]}
                 />
-              </div>
-            ) : (
-              <ParamControl
-                createGesture={gestures.parameter(row.spec.name)}
-                defaultValue={table.defaults[row.spec.name]}
-                key={row.spec.name}
-                label={photoActionParamLabel(method, row.spec.name)}
-                method={method}
-                onChange={setValue}
-                spec={row.spec}
-                value={values[row.spec.name]}
-              />
-            ))}
+              );
+            })}
           </div>
         </div>
 

@@ -249,7 +249,7 @@ describe('PhotoActionDialog', () => {
 
   it('resets a number row from its name, as the radius row does, and still opens on the first control', () => {
     const onValuesChange = renderDialog('cannyEdges', { sigma: 3, highPercentile: 0.9, lowRatio: 0.4 });
-    expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'Blur' }));
+    expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'Edge threshold' }));
     fireEvent.doubleClick(screen.getByRole('button', { name: 'Reset Edge threshold' }));
     expect(onValuesChange).toHaveBeenLastCalledWith({ sigma: 3, highPercentile: 0.7, lowRatio: 0.4 });
     cleanup();
@@ -257,14 +257,56 @@ describe('PhotoActionDialog', () => {
     expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Horizontal' }));
   });
 
-  it('draws a radius with the shared radius glyph and a seed with the seed control', () => {
-    renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
-    expect(screen.getByRole('slider', { name: 'Radius' }).closest('[data-radius-glyph]')).toBeTruthy();
-    expect(screen.getByRole('slider', { name: 'Edge threshold' }).closest('[data-radius-glyph]')).toBeNull();
-    cleanup();
+  it('draws every number as one name, field and track, and a seed with the seed control', () => {
+    for (const [method, label] of [['surfaceBlur', 'Radius'], ['medianDenoise', 'Radius'], ['generateNormalMap', 'Strength'], ['tvDenoise', 'Strength']] as const) {
+      renderDialog(method, WHOLE_LAYER_FILTER_PARAMS[method].defaults);
+      expect(screen.getByRole('slider', { name: label }).closest('[data-radius-glyph]'), method).toBeNull();
+      expect(screen.getByRole('dialog').querySelectorAll('[data-slider-track]'), method).toHaveLength(WHOLE_LAYER_FILTER_PARAMS[method].params.length);
+      cleanup();
+    }
     renderDialog('lowPolyImage', WHOLE_LAYER_FILTER_PARAMS.lowPolyImage.defaults);
     expect(screen.getByRole('group', { name: 'Seed' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Roll a new seed' })).toBeTruthy();
+  });
+
+  it('gives small values room on a wide track, and leaves the value and the keys alone', () => {
+    const colors = () => screen.getByRole('slider', { name: 'Colors' });
+    const trackShare = () => Number.parseFloat(screen.getByRole('dialog').querySelector<HTMLElement>('[data-slider-range]')!.style.right);
+    const onValuesChange = renderDialog('quantizeColors', { colors: 16 });
+    // 16 of 2-256 is 5.5% of an even track; here it sits near a quarter.
+    expect(trackShare()).toBeLessThan(80);
+    expect(colors().getAttribute('aria-valuenow')).toBe('16');
+    expect(colors().getAttribute('aria-valuemax')).toBe('256');
+    fireEvent.keyDown(colors(), { key: 'ArrowRight' });
+    expect(onValuesChange).toHaveBeenLastCalledWith({ colors: 17 });
+    cleanup();
+    renderDialog('medianDenoise', { radius: 2 });
+    expect(trackShare()).toBe(0);
+  });
+
+  it('keeps the Pixel Sort limits in order by taking the other one along', () => {
+    const defaults = WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults;
+    const onValuesChange = renderDialog('pixelSortImage', defaults);
+    const type = (name: string, value: string) => {
+      const field = screen.getByRole('spinbutton', { name });
+      fireEvent.change(field, { target: { value } });
+      fireEvent.blur(field);
+    };
+    type('Dark limit value', '220');
+    expect(onValuesChange).toHaveBeenLastCalledWith({ ...defaults, low: 220, high: 220 });
+    type('Bright limit value', '30');
+    expect(onValuesChange).toHaveBeenLastCalledWith({ ...defaults, low: 30, high: 30 });
+    type('Bright limit value', '90');
+    expect(onValuesChange).toHaveBeenLastCalledWith({ ...defaults, high: 90 });
+  });
+
+  it('puts the deciding setting first and passes after the rest', () => {
+    const names = () => screen.getAllByRole('slider').map((slider) => slider.getAttribute('aria-label'));
+    renderDialog('denoiseImage', WHOLE_LAYER_FILTER_PARAMS.denoiseImage.defaults);
+    expect(names()).toEqual(['Strength', 'Patch radius', 'Search radius']);
+    cleanup();
+    renderDialog('anisotropicSmooth', WHOLE_LAYER_FILTER_PARAMS.anisotropicSmooth.defaults);
+    expect(names()).toEqual(['Edge threshold', 'Step size', 'Passes']);
   });
 
   it('previews a radius key press through the dialog values and keeps the other values', () => {
@@ -274,12 +316,21 @@ describe('PhotoActionDialog', () => {
     expect(onValuesChange).toHaveBeenLastCalledWith({ radius: 5, rangeSigma: 30 });
   });
 
-  it('puts a radius back when its gesture is cancelled with Escape', () => {
-    const onValuesChange = renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
-    const radius = screen.getByRole('slider', { name: 'Radius' });
-    fireEvent.keyDown(radius, { key: 'ArrowUp' });
-    fireEvent.keyDown(radius, { key: 'Escape' });
-    expect(onValuesChange).toHaveBeenLastCalledWith({ radius: 4, rangeSigma: 30 });
+  it('puts a value back when a drag on its name is cancelled with Escape', () => {
+    vi.stubGlobal('PointerEvent', class extends MouseEvent {
+      readonly pointerId = 1;
+    });
+    try {
+      const onValuesChange = renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
+      const name = screen.getByRole('button', { name: 'Reset Edge threshold' });
+      fireEvent.pointerDown(name, { button: 0, clientX: 0 });
+      fireEvent.pointerMove(name, { clientX: 40 });
+      expect((onValuesChange.mock.calls.at(-1)?.[0] as EditorCommandParameters).rangeSigma).toBeGreaterThan(30);
+      fireEvent.keyDown(window, { key: 'Escape' });
+      expect(onValuesChange).toHaveBeenLastCalledWith({ radius: 4, rangeSigma: 30 });
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it('sets a typed seed and rolls a new one through the dialog values', () => {
