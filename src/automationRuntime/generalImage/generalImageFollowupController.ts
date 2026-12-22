@@ -63,7 +63,7 @@ function maskCoversWholePhoto(mask: GeneralImageAsset | null): boolean {
 export interface GeneralImageFollowupState { readonly count: number; readonly selected: number; readonly strength: number; readonly strengthAvailable?: boolean; readonly busy: boolean; readonly notice: string | null; readonly goal: string; readonly remainingModelCostMicros: number; readonly remainingImageCostMicros: number; /** True only when the image service is available, allowed by consent, and one regional call fits the remaining allowance. Always set by this controller. */ readonly imageRouteAvailable?: boolean; /** Closed cause of the latest failed pass while its notice shows; null otherwise. */ readonly failureCause?: GeneralImageFollowupFailureCause | null; }
 export interface GeneralImageFollowups {
   snapshot(): GeneralImageFollowupState;
-  /** The chosen result at full size: what Keep writes. */
+  /** The chosen result, never reduced for the screen: what Keep writes, or for a photo over 4.2 MP the smaller picture the engine worked on. */
   pixels(): GeneralImagePixels | null;
   /** The newest capture of the document that this session or its running pass has read; null when none is known. */
   capture(): GeneralImageCapture | null;

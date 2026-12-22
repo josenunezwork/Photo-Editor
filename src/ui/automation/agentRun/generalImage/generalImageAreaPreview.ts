@@ -314,7 +314,10 @@ export function generalImageLiveCapture(
       || Boolean(live.areaEdit) !== Boolean(sent.areaEdit)) ? live : sent;
 }
 
-/** What the photo shows for a finished result: the full-size pixels Keep writes, never a reduced copy of them. */
+/**
+ * What the photo shows for a finished result: the session's own pixels, never a copy reduced for the screen. Up to
+ * 4.2 MP they are what Keep writes. Over that they are smaller than the photo, and fine detail still differs from Keep.
+ */
 export function generalImageShownPixels(
   candidate: Pick<GeneralImageCandidate, 'pixels' | 'upscale' | 'frame'>,
   followups: GeneralImageFollowups | null,
