@@ -7,7 +7,11 @@ export const USAGE = `Usage: npm run marketplace:batch -- --in <dir> --out <dir>
   [--subject-policy auto|opaque|thin|transparent|reflective] [--hole-policy background|preserve]
   [--concurrency 2] [--limit N] [--include-webp] [--resume | --fresh] [--on-error report-and-continue|fail] [--json] [-h]
 Running the same command again continues the run in --out: finished photos are kept, the others are made.
---resume also continues with changed settings; --fresh makes every photo again and deletes nothing.`;
+--resume also continues with changed settings; --fresh makes every photo again and deletes nothing.
+Every photo ends as pass, look or held with a reason (verdict and reason in report.json, photoVerdict and photoReason in report.csv).
+A photo whose product cannot be cut out is held and gets no picture. A cutout that lost, whitened or tore a part, or kept
+patches of the old backdrop, is held and its picture is written under held/ instead of images/, for inspection.
+With --on-error fail, errors, failed checks and held photos exit 2.`;
 
 export class UsageError extends Error {
   constructor(message: string) { super(message); this.name = 'UsageError'; }

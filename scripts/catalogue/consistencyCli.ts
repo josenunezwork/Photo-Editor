@@ -25,6 +25,9 @@ Pass --dry-run on report or --report fix to list matched and skipped files witho
 Comparable views use a JSON array of { "path": "SKU_1.jpg", "view": "front", "finish": "matte" } rows with paths relative to DIR.
 Report: measured JSON, HTML contact sheet, per-image time and peak RSS.
 Fix: bounded local corrections, new PNG files, exact manifest, before/after sheet.
+Fix compares every corrected photo with its source and ends each as pass, look or held with a reason (verdict, reason and
+damage in manifest.json). Held: a part is gone, old backdrop is left, a pale part turned white, or lettering got ragged; its
+file is kept for inspection only. Held counts as review for the exit code.
 --concurrency N uses 1–16 local workers for report and fix (default: one fewer than available CPUs, bounded to 1–4).
 Shared overlay removal takes PNG/JPEG files directly in DIR. It uses repeated bottom-right artwork,
 writes native-size PNGs for removals and copies abstentions byte-for-byte into images/.

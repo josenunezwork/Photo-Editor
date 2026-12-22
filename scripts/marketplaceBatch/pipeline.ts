@@ -3,8 +3,8 @@
 // (lane A); then set summaries, report.json, report.csv and failures-first contact sheets.
 // Every metric and verdict comes from `@/lib/marketplace`; this module only orchestrates and writes.
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
-import { basename, extname, join } from 'node:path';
+import { readdir, readFile, rename, unlink } from 'node:fs/promises';
+import { basename, dirname, extname, join, sep } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 
 import {
@@ -24,11 +24,13 @@ import { CELL_IMAGE_BOX, CELL_INSET_BOX, orderCells, renderContactSheets, thumbn
 import { buildCsv } from './csv';
 import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } from './decode';
 import { encodeOutput, redecode } from './exportImage';
+import { answerPhoto, HOLD_CHECK_REVISION, wouldFramePhoto, type AnsweredImage, type PhotoHold } from './holds';
 import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild';
 import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
-import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, type BatchJournal } from '../catalogue/batchJournal';
+import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, verifyBatchArtifacts, type BatchArtifact, type BatchJournal } from '../catalogue/batchJournal';
 import { withContinuedBatch, type BatchRun, type BatchSettings } from '../catalogue/batchContinue';
-import { directory } from '../catalogue/storage';
+import { findPhotoDamage, type PhotoDamage, type PhotoVerdict } from '../catalogue/photoDamage';
+import { directory, environmentError, message } from '../catalogue/storage';
 import { PersistentPhotoWorker, superviseBatch, WorkerLosses } from '../catalogue/batchSupervisor';
 import { marketplaceTriage, writeBatchTriage, type TriagePhoto } from '../catalogue/batchTriage';
 import type { runPresentationFrame } from '../catalogue/presentationFrameProgram';
@@ -61,6 +63,8 @@ export interface BatchResult {
   readonly report: MarketplaceBatchReportV1;
   readonly summaryLine: string;
   readonly contactSheets: readonly string[];
+  /** Photos per plain answer; absent for a nested run. */
+  readonly verdicts?: Readonly<Record<PhotoVerdict, number>>;
   /** Contact-sheet cell order (stem and verdict), page 1 first. */
   readonly sheetOrder: readonly Readonly<{ stem: string; verdict: SheetVerdict }>[];
 }
@@ -88,11 +92,13 @@ interface OutputWork {
   readonly haloInset: SheetRaster | null;
   readonly driftInset: SheetRaster | null;
   readonly layoutHash: string;
+  readonly damage: readonly PhotoDamage[];
 }
 
 interface ImageWork {
   readonly image: MarketplaceReportImage;
   readonly outputs: readonly OutputWork[];
+  readonly hold?: PhotoHold;
 }
 
 function sha256Hex(bytes: Uint8Array | string): string { return createHash('sha256').update(bytes).digest('hex'); }
@@ -223,6 +229,28 @@ function serialLock(): <T>(work: () => Promise<T>) => Promise<T> {
 
 interface CachedWork { cellPath: string }
 
+/**
+ * Settles the pictures an earlier run in this folder made for a photo that was made again. A photo held now loses the one
+ * in images/ (it moves to held/), and one that is no longer held loses its copy in held/. Returns what stays in held/, for
+ * the photo's journal row. Runs before that row is written: a run killed in between then makes the photo again.
+ */
+async function withdrawPictures(outDir: string, earlier: readonly BatchArtifact[], current: readonly string[], held: boolean): Promise<BatchArtifact[]> {
+  const stays: BatchArtifact[] = [];
+  for (const picture of earlier) {
+    const delivered = picture.path.startsWith(join('images', sep));
+    if (!delivered && !picture.path.startsWith(join('held', sep))) continue;
+    if (current.includes(picture.path) || delivered && !held || !await verifyBatchArtifacts(outDir, [picture])) continue;
+    const kept = delivered ? join('held', picture.path.slice(join('images', sep).length)) : picture.path;
+    if (!held || current.includes(kept)) { await unlink(join(outDir, picture.path)); continue; }
+    if (delivered) {
+      await directory(join(outDir, 'held')); await directory(dirname(join(outDir, kept)));
+      await rename(join(outDir, picture.path), join(outDir, kept));
+    }
+    stays.push({ path: kept, sha256: picture.sha256 });
+  }
+  return stays;
+}
+
 interface BatchPlan { readonly preset: ShadowPreset; readonly profiles: readonly MarketplaceProfile[]; readonly promptMap: ReadonlyMap<string, readonly string[]> }
 
 /** Checks every choice before the output folder is made or touched, so a mistyped one is never recorded as its settings. */
@@ -305,6 +333,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   let colorDecoderPromise = null as Promise<BrowserColorDecoder> | null;
   const getBrowserDecoder = () => (colorDecoderPromise ??= startBrowserColorDecoder());
   const toolRevisions: Record<string, string> = { cli: MARKETPLACE_BATCH_CLI_REVISION, decoder: 'jpeg-js 0.4.4 + pngjs 7 + icc-srgb', jpegEncoder: 'jpeg-js 0.4.4 (4:4:4)', pngEncoder: 'encodeRgba8Png' };
+  if (!deps.nested) toolRevisions.holdCheck = HOLD_CHECK_REVISION;
   const works: (ImageWork | undefined)[] = new Array(files.length);
   const duration = new Map<string, number>();
 
@@ -331,7 +360,10 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
       const digest = bytes && sha256Hex(bytes);
       const work = { args, file, stem, bytes, outDir, cacheDir, profiles, preset, presetHash, layoutMode, prompts: promptMap.get(stem) ?? [], python: deps.python };
       const isolated = workers[workerIndex];
-      const publish = (path: string, bytes: Uint8Array) => batchWrite(outDir, path, bytes);
+      const publish = async (path: string, bytes: Uint8Array) => {
+        if (path.startsWith(join('held', sep))) { await directory(join(outDir, 'held')); await directory(dirname(join(outDir, path))); }
+        await batchWrite(outDir, path, bytes);
+      };
       const run = async () => {
         if (!isolated) return processImage({ ...work, deps, getChild, samPorts, samLock, getBrowserDecoder, publish });
         const { image, files } = await isolated.request(work, file);
@@ -349,15 +381,21 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
         let imageWork: ImageWork | undefined;
         let reused = true;
         const retriesBefore = isolated?.retryCount ?? 0;
+        // Taken before the run, which replaces this photo's row.
+        const earlier = [...recorded.journal.rows()].find(row => row.key === file)?.outputs ?? [];
         const receipt = await recorded.journal.run(file, digest, configuration, 'marketplace', async () => {
           reused = false;
-          imageWork = await run();
+          imageWork = await run().catch((error: unknown) => {
+            if (environmentError(error) || (error as Error | null)?.name === 'AbortError') throw error;
+            return failedWork(stem, sourcePath, digest, message(error));
+          });
           const cellPath = '.cells/' + sha256Hex(file) + '.bin';
           const encoded = serialize(imageWork);
           await batchWrite(outDir, cellPath, encoded);
           const artifacts = [imageWork.image.segmentation?.mattePath, imageWork.image.segmentation?.foregroundPath, ...imageWork.image.outputs.map(output => output.path)];
           const outputs = [{ path: cellPath, sha256: sha256Hex(encoded) }];
           for (const artifact of artifacts) if (artifact) outputs.push(await batchArtifact(outDir, artifact));
+          outputs.push(...await withdrawPictures(outDir, earlier, outputs.map(output => output.path), Boolean(imageWork.hold || imageWork.image.error)));
           const reason = imageWork.image.error ?? imageWork.image.segmentation?.reason ?? null;
           return { result: { cellPath }, outputs, status: imageWork.image.error ? 'failed' : reason ? 'abstained' : 'completed', reason };
         }, !recorded.run.fresh);
@@ -369,7 +407,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
       } else {
         works[index] = await run();
       }
-      log('[' + (index + 1).toString() + '/' + files.length.toString() + '] ' + stem + ' ' + (works[index]!.image.error ? 'error: ' + works[index]!.image.error : works[index]!.outputs.map(entry => entry.output.profileId + '=' + entry.output.verdict.overall).join(' ')) + ' (' + Math.round(performance.now() - started).toString() + ' ms)');
+      log('[' + (index + 1).toString() + '/' + files.length.toString() + '] ' + stem + ' ' + (works[index]!.image.error ? 'error: ' + works[index]!.image.error : works[index]!.hold ? 'held: ' + works[index]!.hold!.reason : works[index]!.outputs.map(entry => entry.output.profileId + '=' + entry.output.verdict.overall).join(' ')) + ' (' + Math.round(performance.now() - started).toString() + ' ms)');
     });
   } finally {
     await Promise.all([...activeChildren].map(worker => worker.close()));
@@ -378,7 +416,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
     if (colorDecoderPromise) await (await colorDecoderPromise.catch(() => null))?.close();
   }
 
-  const images = works.map(work => work!.image);
+  const images: AnsweredImage[] = works.map(work => (deps.nested ? work!.image : { ...work!.image, ...answerPhoto(work!.image, work!.hold) }));
   const set: Record<string, MarketplaceSetSummary> = {};
   for (const profile of profiles) {
     const items = works.flatMap(work => work!.outputs.filter(entry => entry.output.profileId === profile.id).map(entry => ({ stem: work!.image.stem, presetHash: entry.output.presetHash, layoutHash: entry.layoutHash, metrics: entry.output.metrics })));
@@ -400,8 +438,8 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
   if (!validation.ok) throw new Error('report.json failed the marketplace-batch-report-v1 validator: ' + validation.errors.slice(0, 5).join('; '));
   await batchJson(outDir, 'report.json', report);
   await batchWrite(outDir, 'report.csv', buildCsv(report, profiles.map(profile => profile.id)));
-  const exceptions = images.filter(image => image.error || image.segmentation?.status === 'uncertain' || image.outputs.some(output => output.verdict.overall !== 'pass'));
-  await batchWrite(outDir, 'exceptions.jsonl', exceptions.map(image => JSON.stringify({ stem: image.stem, source: image.source, error: image.error, segmentation: image.segmentation, outputs: image.outputs.map(output => ({ path: output.path, verdict: output.verdict })) })).join('\n') + (exceptions.length ? '\n' : ''));
+  const exceptions = images.filter(image => image.error || image.verdict === 'held' || image.segmentation?.status === 'uncertain' || image.outputs.some(output => output.verdict.overall !== 'pass'));
+  await batchWrite(outDir, 'exceptions.jsonl', exceptions.map(image => JSON.stringify({ stem: image.stem, source: image.source, verdict: image.verdict, reason: image.reason, damage: image.damage, error: image.error, segmentation: image.segmentation, outputs: image.outputs.map(output => ({ path: output.path, verdict: output.verdict })) })).join('\n') + (exceptions.length ? '\n' : ''));
 
   const cells: SheetCell[] = works.map(work => sheetCell(work!));
   const sheets = renderContactSheets(cells);
@@ -417,17 +455,24 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
       photo, before: join(args.inDir, photo), status: 'abstained', stage: 'intake',
       action: 'Skipped at intake', reasons: ['WebP extension requires --include-webp'], severity: [],
     }));
-    const judged = images.map((image, index) => marketplaceTriage(image, outDir, duration.get(files[index]!)));
+    // One list for the tally, the triage page and exceptions, so a held photo is never counted as finished.
+    const judged = images.map((image, index): TriagePhoto => {
+      const photo = marketplaceTriage(image, outDir, duration.get(files[index]!));
+      return works[index]!.hold ? { ...photo, status: 'review', action: 'Held · ' + photo.action, reasons: [image.reason!, ...photo.reasons] } : photo;
+    });
     recorded.run.judge(judged);
     await writeBatchTriage(outDir, 'Marketplace Batch', [...judged, ...omitted]);
   }
   const s = report.summary;
-  return { reportPath, report, contactSheets, sheetOrder, summaryLine: s.images.toString() + ' images, ' + s.checked.toString() + ' checked: ' + s.passed.toString() + ' pass, ' + s.warned.toString() + ' warn, ' + s.failed.toString() + ' fail, ' + s.errors.toString() + ' errors, ' + s.driftFailures.toString() + ' drift failures' };
+  const verdicts = { pass: 0, look: 0, held: 0 };
+  for (const image of images) if (image.verdict) verdicts[image.verdict]++;
+  return { ...(deps.nested ? {} : { verdicts }), reportPath, report, contactSheets, sheetOrder, summaryLine: s.images.toString() + ' images, ' + s.checked.toString() + ' checked: ' + s.passed.toString() + ' pass, ' + s.warned.toString() + ' warn, ' + s.failed.toString() + ' fail, ' + s.errors.toString() + ' errors, ' + s.driftFailures.toString() + ' drift failures' };
 }
 
 const VERDICT_ORDER: Record<string, number> = { fail: 0, warn: 1, pass: 2 };
 
 function sheetCell(work: ImageWork): SheetCell {
+  if (work.hold) return { stem: work.image.stem, verdict: 'held', worst: work.hold.reason, image: work.outputs[0]?.thumb ?? null };
   if (work.image.error !== null || work.outputs.length === 0) return { stem: work.image.stem, verdict: 'error', worst: work.image.error ?? 'no outputs', image: null };
   const worst = [...work.outputs].sort((a, b) => VERDICT_ORDER[a.output.verdict.overall]! - VERDICT_ORDER[b.output.verdict.overall]!)[0]!;
   const verdict: SheetVerdict = worst.output.verdict.overall;
@@ -558,11 +603,17 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
     foregroundPath, encodeRgba8Png({ width: sourceSize.width, height: sourceSize.height, data: foreground }),
   );
   const render = async ({ rgba, foreground, alpha, bbox, subject }: MarketplaceSeparationCheckpoint): Promise<ImageWork> => {
+    if (!input.deps.nested && segmentation && wouldFramePhoto(segmentation.route, { ...sourceSize, rgba })) return {
+      image: { stem, source: sourceRecord(), segmentation, outputs: [], error: null, timingsMs: timings }, outputs: [],
+      hold: { reason: 'Could not cut the product out, so no picture was made: the whole photo would have been framed', damage: [] },
+    };
     const outputs: OutputWork[] = [];
     for (const profile of input.profiles) outputs.push(await renderProfile({
-      ...input, profile, sourceSha256: digest, sourceRgba: rgba, sourceSize, foreground, alpha, bbox, subject, timings,
+      ...input, profile, cutOut: segmentation?.route !== 'source-retained' && segmentation?.route !== 'mask-dir', sourceSha256: digest, sourceRgba: rgba, sourceSize, foreground, alpha, bbox, subject, timings,
     }));
-    return { image: { stem, source: sourceRecord(), segmentation, outputs: outputs.map(entry => entry.output), error: null, timingsMs: timings }, outputs };
+    const damage = outputs.flatMap(entry => entry.damage.map(item => ({ ...item, profileId: entry.output.profileId })));
+    return { image: { stem, source: sourceRecord(), segmentation, outputs: outputs.map(entry => entry.output), error: null, timingsMs: timings }, outputs,
+      ...(damage.length ? { hold: { reason: [...new Set(damage.map(item => item.reason))].join('; '), damage } } : {}) };
   };
   try {
     if (prepared.retained) {
@@ -629,6 +680,8 @@ async function processImage(input: ProcessInput): Promise<ImageWork> {
 
 interface RenderInput extends ProcessInput {
   readonly profile: MarketplaceProfile;
+  /** This tool made the cutout, so the damage check applies: a supplied mask may leave parts out on purpose. */
+  readonly cutOut: boolean;
   readonly sourceSha256: string;
   readonly sourceRgba: Uint8Array;
   readonly sourceSize: { readonly width: number; readonly height: number };
@@ -694,13 +747,14 @@ async function renderProfile(input: RenderInput): Promise<OutputWork> {
 
   t0 = performance.now();
   const exported = encodeOutput(pixels, canvas.width, canvas.height, profile.exportFormat.kind, profile.exportFormat.quality);
-  const relativePath = join('images', profile.id, input.stem + (exported.format === 'png' ? '.png' : '.jpg'));
+  // Constraint 3: the checker reads the bytes that are written, never the in-memory canvas.
+  const checked = redecode(exported);
+  const damage = input.cutOut && !input.deps.nested ? findPhotoDamage({ source: { ...input.sourceSize, rgba: input.sourceRgba }, result: checked, transform, drawnShadow: footprint, cutOut: true }) : [];
+  const relativePath = join(damage.length ? 'held' : 'images', profile.id, input.stem + (exported.format === 'png' ? '.png' : '.jpg'));
   await input.publish(relativePath, exported.bytes);
   step('export', t0);
 
   t0 = performance.now();
-  // Constraint 3: the checker reads the bytes that were written, never the in-memory canvas.
-  const checked = redecode(exported);
   const result = checkMarketplaceImage({ output: { width: checked.width, height: checked.height, data: checked.rgba }, alpha: composite.alpha, resampledSource, shadowFootprint: footprint, shadowPresetId: input.preset.id, profiles: [profile], layoutMode: input.layoutMode, subject: { ...input.subject, enlargement: transform.scale } });
   step('check', t0);
   const verdict = result.verdicts[0]!;
@@ -718,5 +772,5 @@ async function renderProfile(input: RenderInput): Promise<OutputWork> {
   // The layout hash covers the layout policy every image shares (mode, fill and the canvas rule), not
   // the per-image canvas the rule chose; the chosen canvas is reported in `canvasChoice`.
   const canvasPolicy = { full: profile.exportCanvas, adaptive: profile.adaptiveCanvas && !profile.size.exact, minLongest: profile.size.minLongest, maxEnlargement: profile.subject.enlargementWarn };
-  return { output, thumb, haloInset, driftInset, layoutHash: sha256Hex(JSON.stringify({ mode: input.layoutMode, fill: profile.fill.layoutTarget, canvasPolicy })) };
+  return { output, damage, thumb, haloInset, driftInset, layoutHash: sha256Hex(JSON.stringify({ mode: input.layoutMode, fill: profile.fill.layoutTarget, canvasPolicy })) };
 }
