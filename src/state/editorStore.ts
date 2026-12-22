@@ -28,7 +28,7 @@ import {
 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { AutomationMintedRecipeStep, AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
 import { createWorkspaceSlice, type SavedPaletteMutationReceipt, type WorkspaceSliceActions } from './slices/workspaceSlice';
-import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
+import { createLayerStylePresetSlice, createOperationPresetSlice, createTextStylePresetSlice, type LookPresetSaveResult, type LookPresetDeleteResult, type LookPresetRenameResult, type LayerStylePresetSaveResult, type TextStylePresetSaveResult, type StylePresetDeleteResult } from './slices/presetSlices';
 import { createBrushTipLibrarySlice, type BrushTipLibrarySlice } from './slices/brushTipSlice';
 import {
   createSavedSelectionSlice,
@@ -1063,11 +1063,12 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   selectEffect: (nodeId: string | null) => void;
   addEffectToActiveLayer: (type: AdjustmentOpType) => void;
   applyPreset: (presetId: string, options?: DocumentMutationOptions) => void;
-  /** Applies a caller-owned immutable preset definition without resolving mutable preset storage. */
-  applyPresetDefinition: (preset: OpPreset, options?: DocumentMutationOptions) => void;
+  /** Applies a caller-owned immutable preset definition without resolving mutable preset storage; `strength` (0..1) fades it for this use. */
+  applyPresetDefinition: (preset: OpPreset, options?: DocumentMutationOptions, strength?: number) => void;
   customPresets: OpPreset[];
   saveCurrentLayerAsPreset: (label?: string) => void;
   saveLookPreset: (candidate: OpPreset) => LookPresetSaveResult;
+  renameCustomPreset: (presetId: string, label: string) => LookPresetRenameResult;
   deleteCustomPreset: (presetId: string) => LookPresetDeleteResult;
   applyAutoLevels: () => void;
   applyAutoColor: () => void;
@@ -6744,7 +6745,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       });
       return true;
     },
-    applyPresetDefinition: (preset, options) => {
+    applyPresetDefinition: (preset, options, strength) => {
       flushPendingRasterCommit();
       const before = get().document;
       const layer = activeLayerOf(before);
@@ -6760,6 +6761,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         captured,
         opPresetInstanceKey(before.id, before.revision, layer.id, captured.id),
         measureLookPhoto(() => get().resourceBridge?.captureCompositeSample(256)),
+        strength,
       );
       if (nodes.length === 0) return;
 

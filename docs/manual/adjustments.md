@@ -704,11 +704,8 @@ Dreamy Glow, Cross Process, Teal & Orange, Bleach Bypass, Clarity Pop, Pencil Sk
 Oil Painting, Lomo, Tilt-Shift Mini, Cinematic Flare, Retro Dither, Vintage Sepia, Cyanotype,
 Risograph.
 
-The help line above the chips reads *"Hover or focus to preview · click or press Enter to apply · Esc
-restores"*.
-
-- **Audition.** Hover a chip with a mouse or pen to preview after a short delay, or focus it from the
-  keyboard for an immediate preview. Move away, blur the button, or press **Escape** to restore the
+- **Audition.** Hover a look with a mouse or pen to preview it after a short delay, or move through the looks
+  with the arrow keys for an immediate preview. **Strength** sets how strongly the next look lands. Move away, blur the button, or press **Escape** to restore the
   exact pre-preview appearance. Touch does not hover, so a tap applies directly.
 - **Apply.** Click, **Enter**, or **Space** applies the exact previewed stack as one history command
   labelled `Apply {Name}` — including stable procedural seeds, so grain and noise do not jump when the
@@ -719,7 +716,7 @@ restores"*.
   operation types, and categories, so `Portra`, `grain`, `Stylize`, or `3 nodes` all narrow the row.
   A counter shows visible-over-total.
 - **Save your own.** **Save Effect Preset…** reads the active layer's effects. Choose the effects to save,
-  in their current order; each row shows its strength and on/off state, and excluded effects say
+  in their current order; a row says when its effect is off or faded, and excluded effects say
   why. A LUT that needs a file on this device and unavailable effects are not saved. All effects
   that can be saved start chosen, with the default name `{Layer name} Preset`. Choosing does not
   change the layer. If the layer changes, choose **Refresh** to see its current effects,
@@ -727,11 +724,9 @@ restores"*.
 - **Save outcome.** If the preset was not saved, your choices are kept for **Retry Save**, which will
   not make a second copy. If the save could not be confirmed, the preset may already be saved;
   Refresh after that starts a new save. Successful saving shows the actual name
-  even when the current Looks search hides it. **Show Saved Preset** clears that search, opens Looks,
-  and reaches the saved item without auditioning or applying anything. Focus follows only while
-  the closing action still owns it.
-- **Delete.** Custom chips carry an **×**. Confirming shows *Delete Custom Effect Preset* with the body
-  *Delete “{Name}”?* and the button
+  and closes the dialog onto the new look, clearing the Looks search, without previewing or applying anything.
+- **Manage.** A saved look's **⋯** menu can favorite, rename, duplicate or delete it. Deleting shows *Delete Custom
+  Effect Preset* with the body *Delete “{Name}”? Photos you used it on stay as they are.* and the button
   **Delete Effect Preset**. If the Look was not deleted, the confirmation stays open for retry or
   Cancel. If the delete could not be confirmed, check the list before trying again. Deleting a saved Look leaves
   already-applied document effects intact.
@@ -741,7 +736,7 @@ document and are not written into `.gimpshop` files.
 
 Look presets are also palette commands: search `Apply Portra Soft Look` or just `Portra`. A preset
 that contains no operation this build recognizes is disabled with the reason *"{Name} cannot be
-previewed or applied because it has no supported adjustment nodes"*.
+previewed or applied: it has no effects this version can use"*.
 
 ---
 
