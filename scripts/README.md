@@ -165,6 +165,7 @@ wrappers. They have no same-named file under `scripts/`, but remain supported en
 | Script | Alias | Purpose |
 |---|---|---|
 | `minify-litert-runtime.ts` | *(build helper)* | Compacts the production copies of the vendored LiteRT loaders (whitespace and comments only, no renaming) and checks source and output hashes. |
+| `strip-shader-comments.ts` | *(build helper)* | Removes comments and indentation from the GLSL strings in the page and worker builds; every line break stays, so driver line numbers still match the source. |
 | `worker-build-gate.ts` | *(build helper)* | Lets at most a few modules bundle their `new Worker(new URL(...))` workers at once, which keeps the production build inside CI's 4 GB heap. |
 | `compositor-page-only.ts` | *(build helper)* | Leaves the Compositor modules only the editor page uses (painting, document geometry, Ask captures, GPU cutout) out of worker builds, and fails the build if a worker reaches one. |
 | `shared-codec-workers.ts` | *(build helper)* | Lists the codec workers (export, size pack, decode, recovery) that are compiled through the shared Rollup graph so they share codec bytes while keeping separate worker instances. |

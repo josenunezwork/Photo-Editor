@@ -92,6 +92,7 @@ import { resolveAgentRunBuildFlags } from './scripts/agent-run-build-flags';
 import { AG_PSD_SOURCE_ALIAS, PAKO_CODEC_ALIAS } from './scripts/psd-package-aliases';
 import { parseHeaderRules } from './scripts/check-isolation-headers';
 import { minifyLiteRtRuntime, withoutIsolation } from './scripts/minify-litert-runtime';
+import { stripShaderComments } from './scripts/strip-shader-comments';
 import { workerBuildGate } from './scripts/worker-build-gate';
 import { compositorPageOnlyInWorkerPass } from './scripts/compositor-page-only';
 
@@ -2551,7 +2552,8 @@ export function buildSpeedOptions(env: Record<string, string | undefined>) {
   return {
     fast,
     minify: fast ? (false as const) : ('terser' as const),
-    terserOptions: fast ? undefined : { compress: { passes: 2 }, maxWorkers: terserWorkerCount(env.GIMPSHOP_TERSER_WORKERS) },
+    // Vite's default `safari10` workaround serves browsers older than the build target and than WebGL2.
+    terserOptions: fast ? undefined : { safari10: false, compress: { passes: 2 }, maxWorkers: terserWorkerCount(env.GIMPSHOP_TERSER_WORKERS) },
     sourcemap: fast ? (false as const) : ('hidden' as const),
     reportCompressedSize: false,
   };
@@ -2740,7 +2742,7 @@ export default defineConfig(({ command }) => {
   // routes are in place and gated either way.
   worker: {
     // A worker graph that reaches a reviewed photo worker must not build its own unreferenced IIFE copy of it.
-    plugins: () => [exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), compositorPageOnlyInWorkerPass(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState)],
+    plugins: () => [stripShaderComments(), exportJpegEncoderPlugin(), sharedCodecWorkersInWorkerPass(resolve(import.meta.dirname)), libheifFromPageChunk(), compositorPageOnlyInWorkerPass(), sharedLazyWasmWorkerPlugin(resolve(import.meta.dirname), sharedLazyWasmState)],
     rollupOptions: {
       output: {
         // Worker builds use a separate Rollup pass, so they must independently
@@ -2755,7 +2757,7 @@ export default defineConfig(({ command }) => {
       },
     },
   },
-  plugins: [localIsolation(hostedBuild), exportJpegEncoderPlugin(), libheifGluePlugin(), sharedLazyWasmPagePlugin(resolve(import.meta.dirname), sharedLazyWasmState), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...workerBuildGate(WORKER_BUILDS_AT_ONCE), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
+  plugins: [localIsolation(hostedBuild), stripShaderComments(), exportJpegEncoderPlugin(), libheifGluePlugin(), sharedLazyWasmPagePlugin(resolve(import.meta.dirname), sharedLazyWasmState), sharedCodecWorkers(resolve(import.meta.dirname)), react(), offlinePreloadPlugin(), cspMetaInjection(), hostedArtifactBoundary(), hostedArtifactPostBuild(), minifyLiteRtRuntime(), ...workerBuildGate(WORKER_BUILDS_AT_ONCE), ...(localAiCompanionEnabled ? [localAiCompanionPlugin()] : [])],
   resolve: {
     alias: [
       AG_PSD_SOURCE_ALIAS,
