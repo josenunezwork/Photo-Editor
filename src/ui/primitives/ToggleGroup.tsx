@@ -55,7 +55,7 @@ export const TOGGLE_GROUP_COARSE_FLOOR_CLASS =
 
 /** The sliding selection pill. Written as a literal so Tailwind scans it; `ToggleGroup.test.ts` pins it. */
 export const TOGGLE_GROUP_PILL_CLASS =
-  'pointer-events-none absolute left-0 top-0 rounded-[6px] bg-elevated opacity-0 shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)] transition-[transform,width,height] duration-[var(--motion-glide)] ease-pro motion-reduce:transition-none';
+  'pointer-events-none absolute left-0 top-0 rounded-[6px] bg-[var(--segment-thumb)] opacity-0 shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)] transition-[transform,width,height] duration-[var(--motion-glide)] ease-pro motion-reduce:transition-none';
 
 const ARROW_STEP: Record<string, number> = { ArrowDown: 1, ArrowRight: 1, ArrowLeft: -1, ArrowUp: -1 };
 
@@ -93,7 +93,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
       ref={rootRef}
       aria-label={label}
       // One segmented look everywhere (dialog-language.md "Controls"): a filled track with a 2px inset, and the selected
-      // segment raised onto the dialog surface with a 1px shadow. `control-segmented` (not `control-track`) keeps the
+      // segment raised on `--segment-thumb` with a 1px shadow. `control-segmented` (not `control-track`) keeps the
       // older dark-theme segment overrides in index.css off it.
       className="control-segmented relative inline-grid auto-cols-fr grid-flow-col gap-0.5 rounded bg-control-fill p-0.5"
       // Roving tabindex is kept here (one tab stop on the selected segment) so the arrow keys, which move the
@@ -111,9 +111,11 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
       {items.map((item) => {
         const itemLabel = toggleGroupItemAriaLabel(item);
         const itemClassName = clsx(
-          'focus-ring control-segment relative inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] text-secondary transition-[color,background-color] duration-150 ease-pro motion-reduce:transition-none hover:text-primary data-[state=off]:hover:bg-control-fill-hover data-[state=on]:text-primary',
+          'focus-ring control-segment relative inline-flex h-6 min-w-6 items-center justify-center gap-1 rounded-[6px] px-2 text-[12px] transition-[color,background-color] duration-150 ease-pro motion-reduce:transition-none hover:text-primary',
+          // Read from the value, not `data-state`: a segment's Tooltip writes its own open/closed state there.
+          item.value === value ? 'text-primary' : 'text-secondary hover:bg-control-fill-hover',
           coarse === 'floor' && TOGGLE_GROUP_COARSE_FLOOR_CLASS,
-          item.disabled && 'cursor-not-allowed opacity-40 hover:text-secondary data-[state=off]:hover:bg-transparent',
+          item.disabled && 'cursor-not-allowed opacity-40 hover:text-secondary hover:bg-transparent',
         );
         const content = (
           <>

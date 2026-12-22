@@ -1161,7 +1161,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             >
                   <SearchInput
                     aria-describedby={ADJUSTMENT_PICKER_ACTIVE_OPTION_ID}
-                    className="mb-2"
+                    className="mb-2 shrink-0"
                     countLabel={opSearchActive ? visibleOpCount.toString() + '/' + totalOpCount.toString() : undefined}
                     inputRef={opSearchInputRef}
                     label="Search adjustments"

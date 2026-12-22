@@ -739,7 +739,7 @@ const ResultCardComparison = memo(function ResultCardComparison({ ordinal, inspe
 });
 
 /** The pinned header fades into the results beneath it, so a card scrolled up to it never meets its border edge-on. */
-const HEADER_FADE = 'after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-gradient-to-b after:from-panel after:to-transparent';
+const HEADER_FADE = 'after:pointer-events-none after:absolute after:inset-x-0 after:top-full after:h-3 after:bg-gradient-to-b after:from-elevated after:to-transparent';
 
 function stepReadyCard(
   event: KeyboardEvent<HTMLUListElement>,
@@ -2181,7 +2181,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     let frame = 0;
     const track = () => {
       frame = 0;
-      const edge = (reviewHeader.current?.getBoundingClientRect().bottom ?? 0) + 8;
+      const edge = (reviewHeader.current?.getBoundingClientRect().bottom ?? 0) + 32;
       let current = ids[0]!;
       for (const id of ids) {
         const top = document.getElementById(id)?.getBoundingClientRect().top;
@@ -2606,8 +2606,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     {/* Header: title and size, the section strip, and Ready's view toggles on one row; Storefront Grid's own controls on a second. A paused or stopped run pins its status
         and Resume above the results instead, so opening at Ready never scrolls them away. The same elements stay mounted
         across Pause and Resume, which keeps the status element's focus. */}
-    <div className={`${HEADER_FADE} ${runBanner ? 'sticky -top-4 z-10 grid gap-2 border-b border-border bg-panel py-2'
-      : 'sticky -top-4 z-10 flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-panel py-2'}`}
+    <div className={`${HEADER_FADE} ${runBanner ? 'sticky -top-4 z-10 grid gap-2 border-b border-border bg-elevated py-2'
+      : 'sticky -top-4 z-10 flex min-h-12 flex-wrap items-center gap-x-4 gap-y-2 border-b border-border bg-elevated py-2'}`}
       data-project-method-review-header="true" data-project-method-run-banner={runBanner ?? undefined} ref={reviewHeader}>
     <div className={runBanner ? 'flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2' : 'flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1'}>
       <h3 className="focus-ring rounded text-[15px] font-semibold text-primary" data-project-method-step-heading id="project-method-review-title" ref={initialSection === 'progress' ? setSectionTarget : undefined} tabIndex={-1}>{REVIEW_COPY.title}</h3>

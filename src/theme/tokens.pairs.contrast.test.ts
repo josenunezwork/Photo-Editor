@@ -130,6 +130,10 @@ for (const [name, theme] of Object.entries(THEMES)) {
       text(['on-ask-action'], ['ask-action', 'ask-action-hover']);
     });
 
+    it('the selected segment of a segmented control', () => {
+      text(['text-primary'], ['segment-thumb']);
+    });
+
     it('messages over the canvas, and ruler numbers', () => {
       text(['text-on-canvas'], ['bg-canvas']);
       text(['ruler-ink'], ['bg-app']);
@@ -152,7 +156,7 @@ for (const [name, theme] of Object.entries(THEMES)) {
     });
 
     it('the keyboard ring, plain and Ask, on every surface and fill it is drawn inside', () => {
-      mark(['accent-hover', 'ask-hover'], [...SURFACES, 'bg-active', ...STATE_WASHES, 'accent-muted', ...FIELDS,
+      mark(['accent-hover', 'ask-hover'], [...SURFACES, 'segment-thumb', 'bg-active', ...STATE_WASHES, 'accent-muted', ...FIELDS,
         ...on('button-fill'), ...on('button-fill-hover')]);
       mark(['on-ask-action'], ['ask-action']);
       mark(['text-on-canvas'], ['bg-canvas']);

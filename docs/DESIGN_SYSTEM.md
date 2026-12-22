@@ -129,6 +129,7 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --hairline:              rgba(255, 255, 255, 0.09);  /* dividers, card edges */
 --field-fill:            rgba(255, 255, 255, 0.06);  /* Tailwind `control-fill`; --control-fill is the older opaque fill */
 --control-fill-hover:    rgba(255, 255, 255, 0.09);
+--segment-thumb:         #55555a;  /* the selected segment of a segmented control */
 --control-track:         rgba(255, 255, 255, 0.14);  /* slider track */
 --control-edge:          rgba(255, 255, 255, 0.44);  /* unticked box, off switch, colour well: 3:1 on every panel */
 --shadow-dialog:         0 0 0 1px rgba(0, 0, 0, 0.6), 0 24px 64px -12px rgba(0, 0, 0, 0.7), inset 0 1px 0 rgba(255, 255, 255, 0.06);
@@ -226,6 +227,7 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --hairline: rgba(0, 0, 0, 0.08);
   --field-fill: rgba(0, 0, 0, 0.045);
   --control-fill-hover: rgba(0, 0, 0, 0.07);
+  --segment-thumb: var(--bg-elevated);
   --control-track: rgba(0, 0, 0, 0.12);
   --control-edge: rgba(0, 0, 0, 0.46);
   --shadow-dialog: 0 0 0 1px rgba(0, 0, 0, 0.08), 0 24px 48px -12px rgba(16, 24, 40, 0.22);
