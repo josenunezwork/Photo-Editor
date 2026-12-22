@@ -219,12 +219,12 @@ account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*)
 This Device** button appears just after **Brand Kits** when this browser has not agreed to keep your
 Library storage; pressing it asks the browser, and says what the browser answered.
 
-**Sorting** offers **Needs you first**, **Last edited** (the default when nothing is waiting), **Name**, **Date created**, and **Stored size**. Last edited
-and Date created sort newest first; Name is case-insensitive A→Z. **Stored size** sorts largest-first
+**Sorting** offers **Needs you first**, **Last edited** (the default when nothing is waiting), **Last opened**, **Name**, **Date created**, **Most photos**, and **Stored size**. Last edited,
+Last opened and Date created sort newest first, and a project whose photos were never opened comes after the opened ones; Name is case-insensitive A→Z, with *Shoot 2* before *Shoot 10*. **Stored size** sorts largest-first
 by the complete known local Library footprint: snapshot heads and retained versions are counted
 once per stored tile, with project metadata included. A legacy record whose snapshot size is not
-known sorts after measured projects rather than pretending it is zero bytes. While sorted by Date
-created or Stored size, each card's line shows that value in place of when it was last edited.
+known sorts after measured projects rather than pretending it is zero bytes. While sorted by Last
+opened, Date created or Stored size, each card's line shows that value in place of when it was last edited.
 
 **Colour filter chips** render only the colours actually in use across your projects, after the
 status chips and a thin divider. Picking colours narrows the grid

@@ -27,9 +27,11 @@ export const PROJECT_CARD_COPY = {
     `${projectItemCount(count, allPhotos)} · Edited ${whenFragment(time)}`,
   /** The Meta line's tooltip: the exact times behind "3 weeks ago". */
   cardDates: (editedAt: number, createdAt: number) => `Edited ${exactTimeText(editedAt)}\nCreated ${exactTimeText(createdAt)}`,
-  /** The same line while the list is sorted by Date created or Stored size: it shows the value the order follows. */
+  /** The same line while the list is sorted by Last opened, Date created or Stored size: it shows the value the order follows. */
   cardMetaCreated: (count: number, allPhotos: boolean, time: string) =>
     `${projectItemCount(count, allPhotos)} · Created ${whenFragment(time)}`,
+  cardMetaOpened: (count: number, allPhotos: boolean, time: string) =>
+    `${projectItemCount(count, allPhotos)} · Opened ${whenFragment(time)}`,
   cardMetaSize: (count: number, allPhotos: boolean, size: string | null) =>
     `${projectItemCount(count, allPhotos)} · ${size ?? 'Size unknown'}`,
   /** Appended to the Meta line of a project the hub marks exported (it has no waiting line to say so). */
