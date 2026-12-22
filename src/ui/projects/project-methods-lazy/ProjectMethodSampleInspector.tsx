@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodLocalRunner';
 import { ProjectMethodInspectorViewControls, ProjectMethodInspectorViewport, type InspectorMode, type InspectorSide, type InspectorViewportCandidate } from './ProjectMethodInspectorViewport';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { PROJECT_METHOD_SAMPLE_INSPECTOR_COPY as SAMPLE_COPY } from './projectMethodSampleInspectorCopy';
@@ -17,7 +16,7 @@ const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditabl
  * smaller preview is not native, so it is never offered at 100%. This is a buffer-shape check, not a method check.
  */
 export function hasNativeSamplePixels<Candidate extends InspectorViewportCandidate>(candidate: Candidate | null | undefined): candidate is Candidate {
-  if (!candidate || (candidate as Partial<LocalMethodCandidate>).deferredRaster) return false;
+  if (!candidate || ('deferredRaster' in candidate && candidate.deferredRaster)) return false;
   const { width, height, preview, source } = candidate;
   return Number.isInteger(width) && Number.isInteger(height) && width > 0 && height > 0
     && preview.width === width && preview.height === height && preview.rgba.length === width * height * 4

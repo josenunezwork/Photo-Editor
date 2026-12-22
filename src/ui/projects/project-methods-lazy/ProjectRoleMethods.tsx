@@ -890,11 +890,13 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     });
     return before && after ? { before, after } : null;
   };
+  /** Null when the sample no longer renders to the pixels its card shows. */
   const loadSample = async (photoId: string): Promise<RunResultPair> => {
     if (!program) return null;
     const { before, sample } = await previewRoleSample(program, photoId, read);
     const shown = samples.find(item => item.photo.photoId === photoId)?.photo;
-    return sample.raster && shown?.outputDigest === sample.outputDigest ? { before, after: sample.raster } : null;
+    if (!before || !sample.raster || !shown?.raster || shown.outputDigest !== sample.outputDigest) return null;
+    return { before, after: sample.raster };
   };
   const roleRunning = roleRun !== null;
   const roleResume = Boolean(method && !program) && !roleRunning && rows.length > 0 && roleLeft > 0 && roleLeft < targets.length;
