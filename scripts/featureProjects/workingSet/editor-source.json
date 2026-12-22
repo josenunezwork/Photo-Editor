@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "d81fea1cb7d47637b31bc24b167622c698a2bfab",
-  "editorRevision": "d81fea1cb7d47637b31bc24b167622c698a2bfab",
+  "qualifiedBase": "a363703cdecec767e96c088ee5a663c1a2405737",
+  "editorRevision": "a363703cdecec767e96c088ee5a663c1a2405737",
   "files": [
     {
       "path": "index.html",
@@ -11456,8 +11456,8 @@
     },
     {
       "path": "src/lib/shell/guides.ts",
-      "sha256": "48e8d6d8f9985bb60ab057855567997360639d76d91fdf5869007a11bce96e22",
-      "bytes": 11123
+      "sha256": "da2928e6071b80bf089cbfc571814c2f3bc839d24cbd623b1c14794b2055a2ec",
+      "bytes": 13026
     },
     {
       "path": "src/lib/shell/healReadout.ts",
@@ -12006,8 +12006,8 @@
     },
     {
       "path": "src/state/editorStore.ts",
-      "sha256": "b7155538930009f86aa186454a188abd83d58dd1a5d0e067eb6614869171c5f6",
-      "bytes": 415086
+      "sha256": "9f27f1e5acf8f8b858efe011b282096bd0a5600b03fe8eb737edcc543aa0f84d",
+      "bytes": 415777
     },
     {
       "path": "src/state/effectDraft.ts",
@@ -16041,8 +16041,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "6ced62fa5a0468cd214a90651941186218f5bcc183a474ba49db570d499dd5c0",
-      "bytes": 427413
+      "sha256": "fdd421935df085cdd2637b179c57beffdfb6ca6e3d07dd3bb25f6dfaaa988408",
+      "bytes": 429479
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
