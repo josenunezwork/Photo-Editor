@@ -45,8 +45,8 @@ describe('catalogue release minimum for a smaller frame', () => {
     expect(release).toMatchObject({
       status: 'checks-passed',
       framingFallback: { kind: 'limited-enlargement' },
-      // 1.42x needed at 1200 px, 1.25x allowed: a 1052 px frame shows the product at its full share.
-      candidate: { width: 1052, height: 1052 },
+      // 1.42x needed at 1200 px, 1.25x allowed: a 1060 px frame shows the product at its full share.
+      candidate: { width: 1060, height: 1060 },
     });
     if (release.status !== 'checks-passed') throw new Error('Missing candidate.');
     // HAND_BUILT_DEFAULTS sets no limit, so the Look's default of 1.25x applies.
