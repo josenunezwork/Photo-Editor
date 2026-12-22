@@ -55,7 +55,8 @@ function StepRail({ count, selected, busy, onSelect }: StepRailProps) {
     }
   }, [count, selected]);
 
-  // A rail longer than the panel scrolls; the selected step stays in view.
+  // A rail longer than the panel scrolls; the selected step stays in view. The rail's scroll-smooth makes these
+  // scrollLeft writes glide (instant under reduced motion).
   useLayoutEffect(() => {
     const container = rail.current;
     const target = container?.querySelector<HTMLElement>(`[${GLIDE_TARGET_ATTRIBUTE}="${String(selected)}"]`);
@@ -78,7 +79,7 @@ function StepRail({ count, selected, busy, onSelect }: StepRailProps) {
 
   const segment = (on: boolean) => `absolute top-[13.5px] h-px ${on ? 'bg-ask-action' : 'bg-control-track'}`;
   return <div ref={rail} role="group" aria-label={COPY.steps} data-general-image-step-rail="true" onKeyDown={keyDown}
-    className="relative flex items-start overflow-x-auto pb-1">
+    className="relative flex items-start overflow-x-auto scroll-smooth pb-1 motion-reduce:scroll-auto">
     {Array.from({ length: count + 1 }, (_, index) => {
       const chosen = selected === index;
       return <button key={index} type="button" aria-pressed={chosen} disabled={busy} tabIndex={index === roving ? 0 : -1}

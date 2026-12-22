@@ -24,6 +24,13 @@ it('glides Ask\u2019s own spark along the rail', () => {
   expect(container.querySelector('[data-step-rail-mark] path')?.getAttribute('d')).toBe(askSparkPath(8, 8, 5.75));
 });
 
+it('glides a long rail to the selected step, and jumps under reduced motion', () => {
+  const { container } = render(<GeneralImageStepRail count={8} selected={8} busy={false} onSelect={vi.fn()} />);
+  const rail = container.querySelector<HTMLElement>('[data-general-image-step-rail]')!;
+  expect(rail.className).toContain('scroll-smooth');
+  expect(rail.className).toContain('motion-reduce:scroll-auto');
+});
+
 it('disables every step while the session is busy', () => {
   render(<GeneralImageStepRail count={2} selected={1} busy onSelect={vi.fn()} />);
   for (const button of within(screen.getByRole('group', { name: COPY.steps })).getAllByRole('button')) expect((button as HTMLButtonElement).disabled).toBe(true);
