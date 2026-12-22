@@ -363,6 +363,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
+import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from './menuBarCopy';
 
 afterEach(() => {
@@ -2442,7 +2443,9 @@ describe('menu tidy: transform reasons, one theme control, one panel submenu', (
   it('explains unavailable transform rows without the align verb', () => {
     const group = transformRows(createGroupLayer({ id: 'transform-group', name: 'Group', width: 16, height: 12 }));
     for (const label of transformLabels) {
-      expect(group.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason: LAYER_TRANSFORM_COPY.needsLayer });
+      // An empty group has no layer to flip or turn; Reset acts on one layer only.
+      const disabledReason = label === 'Reset Layer Transform' ? LAYER_TRANSFORM_COPY.needsLayer : transformGeometryCopy.set.nothing;
+      expect(group.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason });
     }
     cleanup();
     const locked = transformRows(createRasterLayer({ id: 'transform-locked', name: 'Locked', width: 16, height: 12, locked: true }));

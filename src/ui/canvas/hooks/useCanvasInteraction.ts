@@ -191,6 +191,8 @@ import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransacti
 
 import { layerContentCorners, layerContentSourceBox } from '@/lib/layer/layerContentBounds';
 import { layerContentRotatedTo, layerWithContentCorners, layerWithContentFrame } from '@/lib/layer/layerContentGeometry';
+import { frameAngle, frameSize, layerSetFrame, layerSetTarget, mapBetweenFrames, mappedLayerSet } from '@/lib/layer/layerSetTransform';
+import { commitLayerSetMap } from '@/state/layerSetTransform';
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
 import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
@@ -6450,6 +6452,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const index = draft.handleIndex ?? 0;
       let candidate: TransformCorners;
 
+      if (draft.set && draft.mode === 'quad-move') {
+        // Whole pixels, so nothing in the set is redrawn between them by a plain move.
+        candidate = cornersTranslated(startCorners, Math.round(dx), Math.round(dy));
+        return candidate;
+      }
+
       if (draft.mode === 'corner' && draft.distort) {
         candidate = cornersWithMovedCorner(startCorners, index, { x: startCorners[index]!.x + dx, y: startCorners[index]!.y + dy });
       } else if (draft.mode === 'corner' || draft.mode === 'edge') {
@@ -6466,6 +6474,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (!isRenderableQuad(candidate)) return null;
+      if (draft.set) {
+        const map = mapBetweenFrames(startCorners, candidate);
+        return map && mappedLayerSet(draft.set.target, map) ? candidate : null;
+      }
       // The handles sit on the artwork; the layer's own frame reaches further and must stay drawable too.
       const layer = findLayerById(draft.before.layers, draft.layerId);
       return !layer || draft.mode === 'quad-move' || layerWithContentCorners(layer, candidate) ? candidate : null;
@@ -6590,6 +6602,21 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [claimDragPreviewForCommit, commitDocumentChange, setInteraction],
   );
 
+  /** The frame the last move of a set drag previewed; React may batch the interaction state past the release. */
+  const layerSetCornersRef = useRef<TransformCorners | null>(null);
+
+  const commitSetTransform = useCallback(
+    (draft: TransformInteraction) => {
+      const corners = layerSetCornersRef.current;
+      layerSetCornersRef.current = null;
+      const claimed = claimDragPreviewForCommit(draft.before);
+      const map = claimed && corners && draft.startCorners ? mapBetweenFrames(draft.startCorners, corners) : null;
+      if (map) commitLayerSetMap('Free transform', map);
+      setInteraction(null);
+    },
+    [claimDragPreviewForCommit, setInteraction],
+  );
+
   const commitRotation = useCallback(
     (draft: TransformInteraction) => {
       const after = claimDragPreviewForCommit(draft.before);
@@ -6615,7 +6642,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    */
   const commitActiveTransform = useCallback(
     (draft: TransformInteraction) => {
-      if (draft.startCorners) {
+      if (draft.set) {
+        commitSetTransform(draft);
+      } else if (draft.startCorners) {
         commitQuadTransform(draft);
       } else if (draft.mode === 'rotate') {
         commitRotation(draft);
@@ -6628,7 +6657,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         commitTransform(draft.rect);
       }
     },
-    [commitQuadTransform, commitRotation, commitTransform, setInteraction],
+    [commitQuadTransform, commitRotation, commitSetTransform, commitTransform, setInteraction],
   );
 
   /** Abandon a Free Transform. Escape was likewise the only route out. */
@@ -7270,8 +7299,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
     }
 
-    const transformLayer = activeTool === 'transform' ? activeRasterLayer(document) : null;
-    const transformStartCorners = transformLayer && layerContentCorners(transformLayer);
+    const transformSet = activeTool === 'transform' ? layerSetTarget(document, document.activeLayerId, selectedLayerIds) : null;
+    const transformLayer = activeTool === 'transform' && !transformSet ? activeRasterLayer(document) : null;
+    const transformStartCorners = transformSet ? layerSetFrame(transformSet) : transformLayer && layerContentCorners(transformLayer);
     const transformHandle = transformStartCorners && hitTransformHandle(transformStartCorners, docPoint, viewport.zoom);
     const outsideDocument = docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height;
     // The transform overlay can extend past the image. A hit there owns the
@@ -7857,6 +7887,31 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const layer = transformLayer;
       const corners = transformStartCorners;
 
+      if (transformSet) {
+        event.preventDefault();
+        if (!corners || !transformHandle) return;
+        const angle = frameAngle(corners);
+        layerSetCornersRef.current = null;
+        setInteraction({
+          type: 'transform',
+          mode: transformHandle.kind === 'body' ? 'quad-move' : transformHandle.kind,
+          lockAspect: true,
+          layerId: document.activeLayerId ?? transformSet.members[0]!.id,
+          before: document,
+          start: docPoint,
+          current: docPoint,
+          rect: { ...corners[0], ...frameSize(corners) },
+          startRotation: angle,
+          rotation: angle,
+          startCorners: corners,
+          corners,
+          handleIndex: transformHandle.index,
+          set: { target: transformSet, memberIds: transformSet.members.map(({ id }) => id) },
+        });
+        event.currentTarget.setPointerCapture(event.pointerId);
+        return;
+      }
+
       if (!layer || !corners) {
         return;
       }
@@ -8126,10 +8181,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setCropHoverTarget((current) => (current === cropTarget ? current : cropTarget));
     // Idle Free Transform names what a press here would do: resize, rotate,
     // move, or nothing. Same hit test as the press, so the two cannot disagree.
-    const transformHoverLayer = activeTool === 'transform' && !interaction && document ? activeRasterLayer(document) : null;
-    const transformHover = transformHoverLayer
+    const transformHoverSet = activeTool === 'transform' && !interaction ? layerSetTarget(document, document?.activeLayerId, selectedLayerIds) : null;
+    const transformHoverLayer = activeTool === 'transform' && !interaction && !transformHoverSet && document ? activeRasterLayer(document) : null;
+    const transformHoverCorners = transformHoverSet ? layerSetFrame(transformHoverSet) : transformHoverLayer && layerContentCorners(transformHoverLayer);
+    const transformHover = transformHoverCorners
       ? (() => {
-          const corners = layerContentCorners(transformHoverLayer);
+          const corners = transformHoverCorners;
           return cursorClassForTransformHandle(hitTransformHandle(corners, docPoint, viewport.zoom), corners) ?? 'cursor-default';
         })()
       : null;
@@ -8443,6 +8500,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             ? interaction.startRotation + quadRotationDelta(interaction.startCorners, next)
             : interaction.rotation;
           setInteraction({ ...interaction, current: docPoint, corners: next, rotation });
+          const setMap = interaction.set && mapBetweenFrames(interaction.startCorners, next);
+          const moved = interaction.set && setMap ? mappedLayerSet(interaction.set.target, setMap) : null;
+          if (moved) {
+            layerSetCornersRef.current = next;
+            const { before } = interaction;
+            schedulePreviewDocument(before, { ...before, revision: before.revision + 1, layers: before.layers.map((layer) => moved.get(layer.id) ?? layer) });
+            event.preventDefault();
+            return;
+          }
           schedulePreviewDocument(
             interaction.before,
             quadPreviewDocument({ ...interaction, current: docPoint }, next),
@@ -8982,6 +9048,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const bounded = interaction.rect.w * viewport.zoom >= 4 && interaction.rect.h * viewport.zoom >= 4;
       beginInlineTextPlacement?.(bounded ? interaction.rect : { ...interaction.rect, ...interaction.start }, bounded);
       setInteraction(null);
+    } else if (interaction?.type === 'transform' && interaction.set) {
+      commitSetTransform(interaction);
     } else if (interaction?.type === 'transform' && interaction.startCorners) {
       commitQuadTransform(interaction);
     } else if (interaction?.type === 'transform' && interaction.mode === 'rotate') {

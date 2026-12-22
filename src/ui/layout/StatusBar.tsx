@@ -30,6 +30,7 @@ import {
 import { cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { maskHintState, toolHintStatusMeta } from '@/lib/shell/toolHints';
 import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '@/lib/shell/toolStatus';
 import { Dialog, Tooltip } from '@/ui/primitives';
@@ -299,6 +300,7 @@ export function StatusBar() {
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
   const activeLayer = activeLayerOf(document);
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const activeGroupChildCount = document && activeLayer?.type === 'group'
     ? getLayerChildren(document, activeLayer.id).length
     : undefined;
@@ -332,7 +334,7 @@ export function StatusBar() {
   const askAreaArmed = useAskAreaHint().askAreaToolMode !== 'idle';
   const transformRotating = useTransformRotating((state) => state.rotating);
   const hintMeta = toolHintStatusMeta(activeTool, {
-    transformMode,
+    transformMode: layerSetTarget(document, activeLayer?.id, selectedLayerIds) ? 'scale' : transformMode,
     transformRotating,
     lassoMode: toolOptions.lassoMode,
     marqueeStyle: toolOptions.marqueeStyle,
@@ -345,7 +347,7 @@ export function StatusBar() {
     hasDocument: document !== null,
     hasSelection,
     quickMaskActive,
-    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed) }),
+    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed), selectedLayerIds }),
   });
   const hintValue = askAreaArmed ? null : <StatusValue className="truncate text-secondary" meta={hintMeta} />;
 

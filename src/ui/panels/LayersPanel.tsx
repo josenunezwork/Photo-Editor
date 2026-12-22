@@ -56,6 +56,9 @@ import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, l
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
+import { layerSetTarget } from '@/lib/layer/layerSetTransform';
+import { layerSetFixedReason } from '@/lib/shell/transformGeometryCopy';
+import { flipLayerOrSet, rotateLayerOrSet } from '@/state/layerSetTransform';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
@@ -399,6 +402,13 @@ function contextMenuItems(
   const setGroupNormalMeta = layerGroupCompositingContextActionMeta('normal', layer);
   const collapseAllGroupsMeta = groupCollapseActionMeta(document, 'collapse');
   const expandAllGroupsMeta = groupCollapseActionMeta(document, 'expand');
+  // A group, or this row among several selected ones, turns and flips as one.
+  const turnTarget = layerSetTarget(document, layer.id, [...selectedLayerIds]);
+  const turnRow = (adjustmentReason: string): Pick<LayerContextMenuItem, 'disabled' | 'disabledReason'> => {
+    const reason = turnTarget ? layerSetFixedReason(turnTarget)
+      : placementKindReason(layer, adjustmentReason) ?? (layer.locked ? 'Unlock the layer first' : null);
+    return { disabled: reason !== null, disabledReason: reason ?? undefined };
+  };
   const layerAnchorDisabledReason = placementKindReason(layer)
     ?? (layer.locked
       ? 'Unlock the layer first'
@@ -703,38 +713,22 @@ function contextMenuItems(
     {
       label: 'Rotate Layer 90° Left',
       action: 'rotate-layer-90-ccw',
-      disabled: layer.type !== 'raster' || layer.locked,
-      disabledReason: placementKindReason(layer, "Adjustment layers can't be rotated")
-        ?? (layer.locked
-          ? 'Unlock the layer first'
-          : undefined),
+      ...turnRow("Adjustment layers can't be rotated"),
     },
     {
       label: 'Rotate Layer 90° Right',
       action: 'rotate-layer-90-cw',
-      disabled: layer.type !== 'raster' || layer.locked,
-      disabledReason: placementKindReason(layer, "Adjustment layers can't be rotated")
-        ?? (layer.locked
-          ? 'Unlock the layer first'
-          : undefined),
+      ...turnRow("Adjustment layers can't be rotated"),
     },
     {
       label: 'Flip Layer Horizontal',
       action: 'flip-layer-horizontal',
-      disabled: layer.type !== 'raster' || layer.locked,
-      disabledReason: placementKindReason(layer, "Adjustment layers can't be flipped")
-        ?? (layer.locked
-          ? 'Unlock the layer first'
-          : undefined),
+      ...turnRow("Adjustment layers can't be flipped"),
     },
     {
       label: 'Flip Layer Vertical',
       action: 'flip-layer-vertical',
-      disabled: layer.type !== 'raster' || layer.locked,
-      disabledReason: placementKindReason(layer, "Adjustment layers can't be flipped")
-        ?? (layer.locked
-          ? 'Unlock the layer first'
-          : undefined),
+      ...turnRow("Adjustment layers can't be flipped"),
     },
     {
       label: 'Center Layer in Selection',
@@ -912,7 +906,12 @@ function contextMenuItems(
   const clippingAndScope = layer.type === 'adjustment'
     ? takePrefix('adjustment-scope-')
     : take('clipping-toggle');
-  const transform = layer.type === 'group' ? [] : take(
+  const transform = layer.type === 'group' ? take(
+    'rotate-layer-90-ccw',
+    'rotate-layer-90-cw',
+    'flip-layer-horizontal',
+    'flip-layer-vertical',
+  ) : take(
     'fit-layer-view',
     'fit-layer-canvas',
     'fit-layer-selection',
@@ -1096,8 +1095,6 @@ export function LayersPanel() {
   const snapLayerToAnchor = useEditorStore((state) => state.snapLayerToAnchor);
   const centerLayer = useEditorStore((state) => state.centerLayer);
   const resetLayerTransform = useEditorStore((state) => state.resetLayerTransform);
-  const flipLayer = useEditorStore((state) => state.flipLayer);
-  const rotateLayerByDegrees = useEditorStore((state) => state.rotateLayerByDegrees);
   const groupActiveLayer = useEditorStore((state) => state.groupActiveLayer);
   const [renamingLayerId, setRenamingLayerId] = useState<string | null>(null);
   // The draft lives in the rename field, not in panel state, so a keystroke
@@ -2355,10 +2352,10 @@ export function LayersPanel() {
     if (action === 'center-layer-canvas') centerLayer(layer.id);
     if (layerAnchorTarget) snapLayerToAnchor(layer.id, layerAnchorTarget.anchor, layerAnchorTarget.target);
     if (action === 'reset-layer-transform') resetLayerTransform(layer.id);
-    if (action === 'rotate-layer-90-ccw') rotateLayerByDegrees(layer.id, -90);
-    if (action === 'rotate-layer-90-cw') rotateLayerByDegrees(layer.id, 90);
-    if (action === 'flip-layer-horizontal') flipLayer(layer.id, 'horizontal');
-    if (action === 'flip-layer-vertical') flipLayer(layer.id, 'vertical');
+    if (action === 'rotate-layer-90-ccw') rotateLayerOrSet(layer.id, -90);
+    if (action === 'rotate-layer-90-cw') rotateLayerOrSet(layer.id, 90);
+    if (action === 'flip-layer-horizontal') flipLayerOrSet(layer.id, 'horizontal');
+    if (action === 'flip-layer-vertical') flipLayerOrSet(layer.id, 'vertical');
     if (action === 'center-layer-selection') centerLayer(layer.id, 'selection');
     if (action === 'center-text') centerTextLayer(layer.id);
     if (action === 'fit-text-canvas') fitTextLayerToWidth(layer.id);

@@ -175,6 +175,9 @@ import { closeLayerUngroupReview, requestLayerUngroupReview, useLayerUngroupRevi
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
+import { layerSetTarget } from '@/lib/layer/layerSetTransform';
+import { layerSetFixedReason } from '@/lib/shell/transformGeometryCopy';
+import { flipLayerOrSet, rotateLayerOrSet } from '@/state/layerSetTransform';
 import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
@@ -880,11 +883,9 @@ export function MenuBar() {
   const snapLayerToAnchor = useEditorStore((state) => state.snapLayerToAnchor);
   const centerLayer = useEditorStore((state) => state.centerLayer);
   const resetLayerTransform = useEditorStore((state) => state.resetLayerTransform);
-  const flipLayer = useEditorStore((state) => state.flipLayer);
   const fitLayerToBounds = useEditorStore((state) => state.fitLayerToBounds);
   const fillLayerToBounds = useEditorStore((state) => state.fillLayerToBounds);
   const cropLayerToBounds = useEditorStore((state) => state.cropLayerToBounds);
-  const rotateLayerByDegrees = useEditorStore((state) => state.rotateLayerByDegrees);
   const setLayerClipToBelow = useEditorStore((state) => state.setLayerClipToBelow);
   const setAdjustmentScope = useEditorStore((state) => state.setAdjustmentScope);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
@@ -1290,6 +1291,10 @@ export function MenuBar() {
   ));
   const canApplyMask = !layerMaskApplyDisabledReason(activeLayer);
   const hasSelection = Boolean(document?.selection?.bounds);
+  // A group or several selected layers turn and flip together, about their shared frame.
+  const turnTarget = layerSetTarget(document, activeLayer?.id, selectedLayerIds);
+  const turnSet = turnTarget !== null;
+  const turnSetReason = turnTarget && layerSetFixedReason(turnTarget);
   const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
   const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && activeLayer.locked !== true;
   const canCropPixelLayer = canFitPixelLayer && !activeLayer.vector;
@@ -3608,27 +3613,27 @@ export function MenuBar() {
               },
               {
                 label: 'Flip Layer Horizontal',
-                disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
-                onSelect: () => editActiveLayer((layerId) => flipLayer(layerId, 'horizontal')),
+                disabled: turnSet ? turnSetReason !== null : !canAlignLayer,
+                disabledReason: turnSet ? turnSetReason ?? undefined : layerTransformDisabledReason,
+                onSelect: () => editActiveLayer((layerId) => flipLayerOrSet(layerId, 'horizontal')),
               },
               {
                 label: 'Flip Layer Vertical',
-                disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
-                onSelect: () => editActiveLayer((layerId) => flipLayer(layerId, 'vertical')),
+                disabled: turnSet ? turnSetReason !== null : !canAlignLayer,
+                disabledReason: turnSet ? turnSetReason ?? undefined : layerTransformDisabledReason,
+                onSelect: () => editActiveLayer((layerId) => flipLayerOrSet(layerId, 'vertical')),
               },
               {
                 label: 'Rotate Layer 90° CCW',
-                disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
-                onSelect: () => editActiveLayer((layerId) => rotateLayerByDegrees(layerId, -90)),
+                disabled: turnSet ? turnSetReason !== null : !canAlignLayer,
+                disabledReason: turnSet ? turnSetReason ?? undefined : layerTransformDisabledReason,
+                onSelect: () => editActiveLayer((layerId) => rotateLayerOrSet(layerId, -90)),
               },
               {
                 label: 'Rotate Layer 90° CW',
-                disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
-                onSelect: () => editActiveLayer((layerId) => rotateLayerByDegrees(layerId, 90)),
+                disabled: turnSet ? turnSetReason !== null : !canAlignLayer,
+                disabledReason: turnSet ? turnSetReason ?? undefined : layerTransformDisabledReason,
+                onSelect: () => editActiveLayer((layerId) => rotateLayerOrSet(layerId, 90)),
               },
             ],
           },
@@ -4310,7 +4315,7 @@ export function MenuBar() {
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
-    canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
+    canAlignLayer, turnSet, turnSetReason, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCropPixelLayer,
     canCropPixelLayerToSelection, canCutPixels,
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
@@ -4326,7 +4331,7 @@ export function MenuBar() {
     downloadAutomationRecipePack, duplicateActiveLayer, effectComparisonMeta, essentialsFocusDock,
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
-    flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSelection,
+    focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSelection,
     goToPanel, invertSelection, isolateLayerVisibility, lastFilter, lastPickDisabledReason, lastPickedColor,
     layerBlocks, layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
@@ -4338,7 +4343,7 @@ export function MenuBar() {
     maskClipboard, quickMaskActive,
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, recoveryCheckpointsWaiting, redo, redoLabel, resetLayerTransform, revertRefusal,
-    rotateDocument, rotateLayerByDegrees, sampleTourItems, saveContrastPair, saveLastPickedColor,
+    rotateDocument, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
     sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setDocumentInfoOpen, setActiveTool, setAdjustmentScope,
     setAllGroupsCollapsed, setAllPanelsCollapsed, setCanvasDialogOpen, setTrimDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,

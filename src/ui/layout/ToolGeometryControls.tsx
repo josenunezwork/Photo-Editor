@@ -1,9 +1,11 @@
 import { useEditorStore } from '@/state/editorStore';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { LayerSetTransformFields } from './LayerSetTransformFields';
 import { LayerTransformFields, normalizedDegrees } from './LayerTransformFields';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { geometryControlMeta } from '@/lib/shell/toolStatus';
 import { layerContentPosition } from '@/lib/layer/layerContentGeometry';
+import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { groupContentBounds } from '@/lib/layer/groupContentBounds';
 import type { Layer } from '@/model/Layer';
 import { NumberInput } from '@/ui/primitives/NumberInput';
@@ -14,8 +16,16 @@ import { shownGeometry, useToolGeometryDraft } from './useToolGeometryDraft';
 // Same tight label gap and inset as the W and H fields, so the unit fits beside a five-character figure.
 const FIELD_SEAT = 'min-w-0 [&>label]:gap-1 [&>label>span]:min-w-0';
 
-/** Numeric geometry shares one draft owner; native placement remains the only mutation path. */
+/** Transform on a group or several selected layers edits their shared frame; anything else edits the one layer. */
 export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'move' | 'transform' }) {
+  const document = useEditorStore((state) => state.document);
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
+  const set = tool === 'transform' ? layerSetTarget(document, layer?.id, selectedLayerIds) : null;
+  return set ? <LayerSetTransformFields inline target={set} /> : <LayerGeometryControls layer={layer} tool={tool} />;
+}
+
+/** Numeric geometry shares one draft owner; native placement remains the only mutation path. */
+function LayerGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'move' | 'transform' }) {
   const mode = useEditorStore((state) => state.toolOptions.transformMode ?? 'scale');
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const workflow = useToolGeometryDraft();

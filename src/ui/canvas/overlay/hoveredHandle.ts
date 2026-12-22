@@ -1,4 +1,5 @@
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
+import { layerSetFrame, layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -26,12 +27,14 @@ export type HoveredHandle =
 export const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
 
 /** The same hit tests the press and the cursor use, so the handle that lights up is the one that moves. */
-export function hoveredHandle({ activeTool, document, interaction, point, zoom }: {
+export function hoveredHandle({ activeTool, document, interaction, point, selectedLayerIds, zoom }: {
   readonly activeTool: ToolId;
   readonly document: EditorDocument;
   readonly interaction: CanvasInteraction | null;
   /** The pointer in document space. */
   readonly point: LocalPoint;
+  /** The Layers panel selection: several rows share one Transform frame. */
+  readonly selectedLayerIds?: readonly string[];
   readonly zoom: number;
 }): HoveredHandle | null {
   if (activeTool === 'crop') {
@@ -48,8 +51,11 @@ export function hoveredHandle({ activeTool, document, interaction, point, zoom }
       : null;
     return hit && { kind: 'vector', ref: hit.ref, part: hit.kind };
   }
-  const layer = activeTool === 'transform' ? activeUnlockedRasterLayer(document) : null;
-  const hit = layer && hitTransformHandle(layerContentCorners(layer), point, zoom);
+  if (activeTool !== 'transform') return null;
+  const set = layerSetTarget(document, document.activeLayerId, selectedLayerIds);
+  const layer = set ? null : activeUnlockedRasterLayer(document);
+  const corners = set ? layerSetFrame(set) : layer && layerContentCorners(layer);
+  const hit = corners && hitTransformHandle(corners, point, zoom);
   return hit && hit.kind !== 'body' ? { kind: hit.kind, index: hit.index } : null;
 }
 
