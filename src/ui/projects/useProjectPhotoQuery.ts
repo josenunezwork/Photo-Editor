@@ -3,7 +3,7 @@ import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/job
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { sortDocuments, type DocumentSortOrder } from './browserModel';
 import {
-  EMPTY_PROJECT_PHOTO_QUERY, PROJECT_PHOTO_TITLE_LIMIT, filterProjectPhotos,
+  EMPTY_PROJECT_PHOTO_QUERY, PROJECT_PHOTO_TITLE_LIMIT, searchProjectPhotos,
   projectPhotoCameraOptions, projectPhotoDateError, projectPhotoQueryActive,
   type ProjectPhotoQuery,
 } from './projectPhotoQueryModel';
@@ -11,6 +11,10 @@ import { readProjectGridView, writeProjectGridView } from './projectGridViewStat
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 
 const QUERY_PERSIST_DEBOUNCE_MS = 150;
+
+function sameDocuments(a: readonly LibraryDocumentRef[], b: readonly LibraryDocumentRef[]): boolean {
+  return a === b || (a.length === b.length && a.every((ref, index) => ref === b[index]));
+}
 
 /** Criteria are local project view preferences and survive editor visits. */
 export function useProjectPhotoQuery(projectId: string, documents: readonly LibraryDocumentRef[], sort: DocumentSortOrder,
@@ -50,18 +54,28 @@ export function useProjectPhotoQuery(projectId: string, documents: readonly Libr
   const clear = useCallback(() => setScope(current => current.projectId !== projectId ? current : {
     ...current, query: { ...EMPTY_PROJECT_PHOTO_QUERY }, resetVersion: current.resetVersion + 1,
   }), [projectId]);
+  /** Clears every filter but the name search. */
+  const keepOnlyTitle = () => setScope(current => current.projectId !== projectId ? current : {
+    ...current, query: { ...EMPTY_PROJECT_PHOTO_QUERY, title: current.query.title }, resetVersion: current.resetVersion + 1,
+  });
   const setExpanded = (value: boolean) => setScope(current => current.projectId !== projectId ? current : { ...current, expanded: value });
   // Only the set the chosen look filter reads: a run changes the others about once a second, and with no such filter on
   // that would filter and sort every photo again to the same list. `matchesPhoto` is what decides which filter reads which.
   const changedRead = query.lookState === 'changed-since-export' ? changedIds : undefined;
   const leftAloneRead = query.lookState === 'left-alone' || query.lookState === 'usual-choice' ? leftAlone : undefined;
   const statesRead = query.lookState === 'any' || changedRead || leftAloneRead ? undefined : lookStates;
-  const visibleDocuments = useMemo(
-    () => sortDocuments(filterProjectPhotos(documents, query, statesRead, leftAloneRead, changedRead), sort),
-    [changedRead, documents, leftAloneRead, statesRead, query, sort],
+  // Sorted once, then narrowed: filtering keeps the order, so a keystroke never sorts the project again.
+  const sortedDocuments = useMemo(() => sortDocuments(documents, sort), [documents, sort]);
+  const matches = useMemo(
+    () => searchProjectPhotos(sortedDocuments, query, statesRead, leftAloneRead, changedRead),
+    [changedRead, sortedDocuments, leftAloneRead, statesRead, query],
   );
+  // A letter that changes nothing keeps the earlier list, so the grid does not order and lay out the same photos again.
+  const shownRef = useRef(matches);
+  if (!sameDocuments(shownRef.current, matches)) shownRef.current = matches;
+  const visibleDocuments = shownRef.current;
   const cameraOptions = useMemo(() => projectPhotoCameraOptions(documents, query.camera), [documents, query.camera]);
   const sourceInventory = useMemo(() => projectSourceInventory(documents), [documents]);
-  return { query, expanded, change, clear, setExpanded, visibleDocuments, cameraOptions, sourceInventory, titleInputRef, resetVersion: scope.resetVersion,
+  return { query, expanded, change, clear, keepOnlyTitle, setExpanded, visibleDocuments, cameraOptions, sourceInventory, titleInputRef, resetVersion: scope.resetVersion,
     active: projectPhotoQueryActive(query), dateError: projectPhotoDateError(query) };
 }

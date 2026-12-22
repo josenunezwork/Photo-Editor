@@ -19,7 +19,7 @@ import {
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
-import { pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, type ProjectSortOrder } from './browserModel';
+import { pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, projectOpenedAt, type ProjectSortOrder } from './browserModel';
 import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
 import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
@@ -109,7 +109,7 @@ interface ProjectCardProps {
    * and never runs the waiting hook itself. Without it the card runs the hook as before.
    */
   hubStatus?: boolean;
-  /** The list's sort: Date created and Stored size put their own value on the meta line, so the order can be read. */
+  /** The list's sort: Last opened, Date created and Stored size put their own value on the meta line, so the order can be read. */
   sortedBy?: ProjectSortOrder;
   /** An accepted parent visit owns focus after the overflow menu closes. */
   onDuplicate: (id: string, name: string, opener: HTMLButtonElement | null) => boolean;
@@ -438,7 +438,10 @@ export function ProjectCard({
   const cull = projectCullWaiting(summary, documentCount);
   // Only the size walk is worth keeping between renders; the relative times must stay fresh.
   const storedBytes = useMemo(() => sortedBy === 'size' ? projectLocalStorageBytes(project) : null, [project, sortedBy]);
-  const meta = sortedBy === 'created'
+  const openedAt = sortedBy === 'opened' ? projectOpenedAt(project) : null;
+  const meta = openedAt !== null
+    ? PROJECT_CARD_COPY.cardMetaOpened(documentCount, summary.allPhotos, formatRecentRelativeTime(openedAt))
+    : sortedBy === 'created'
     ? PROJECT_CARD_COPY.cardMetaCreated(documentCount, summary.allPhotos, formatRecentRelativeTime(project.createdAt))
     : sortedBy === 'size'
       ? PROJECT_CARD_COPY.cardMetaSize(documentCount, summary.allPhotos, storedBytes === null ? null : formatBytes(storedBytes))

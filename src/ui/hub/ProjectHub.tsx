@@ -22,6 +22,7 @@ import { Tooltip } from '@/ui/primitives/Tooltip';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { pickFolderAsProject } from './pickFolderAsProject';
 import { canImportFolderAsProject, publishHubFileMenuCommands } from './hubFileMenuCommands';
+import { FindFieldKeyCap, focusFindField, isFindFieldKey } from '@/ui/projects/findField';
 import { ProjectCleanupNotice } from '@/ui/projects/ProjectCleanupNotice';
 import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 import { readProjectGridScrollTop, writeProjectGridScrollTop } from '@/ui/projects/projectGridScrollState';
@@ -664,6 +665,16 @@ export function ProjectHub(props: ProjectHubProps) {
     return () => window.removeEventListener('keydown', onKeyDown, true);
   }, [searchActive]);
 
+  // `/` goes to the page's own search field (a project's photos, a long Archived list), else to the Hub's.
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!isFindFieldKey(event)) return;
+      if (focusFindField(hubRootRef.current, searchInputRef.current)) event.preventDefault();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
   // Escape dismisses project controls before navigating up from the current Hub view.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -990,8 +1001,9 @@ export function ProjectHub(props: ProjectHubProps) {
               aria-controls={HUB_SEARCH_LIST_ID}
               aria-expanded={searchActive}
               aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
+              aria-keyshortcuts={inProjectDetail ? undefined : '/'}
               autoComplete="off"
-              className="control-field focus-ring h-7 w-[168px] rounded bg-control-fill pl-7 pr-7 text-[12px] text-primary placeholder-shown:pr-2 transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[280px] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:pr-12"
+              className="peer control-field focus-ring h-7 w-[168px] rounded bg-control-fill pl-7 pr-7 text-[12px] text-primary placeholder-shown:pr-2 transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[280px] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:pr-12"
               data-hub-search
               onChange={(event) => {
                 setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);
@@ -1032,7 +1044,7 @@ export function ProjectHub(props: ProjectHubProps) {
               >
                 <X aria-hidden="true" className="h-3.5 w-3.5" />
               </button>
-            ) : null}
+            ) : inProjectDetail ? null : <FindFieldKeyCap />}
 
             {searchActive ? (
               /* The positioned surface is a plain wrapper so the overflow row can

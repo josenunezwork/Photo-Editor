@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createRef, useState } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { activeNonTitleFilterCount, ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { peelProjectDetailEscape } from './projectDetailEscape';
 import { EMPTY_PROJECT_PHOTO_QUERY, projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
@@ -11,7 +11,8 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 
 afterEach(cleanup);
 
-function Filters({ photosOnly = true, shown, docs = [], initialQuery, cameraOptions = [] }: {
+function Filters({ photosOnly = true, shown, docs = [], initialQuery, cameraOptions = [], onGoToPhotos }: {
+  onGoToPhotos?: () => void;
   photosOnly?: boolean;
   shown?: number;
   docs?: readonly LibraryDocumentRef[];
@@ -23,7 +24,7 @@ function Filters({ photosOnly = true, shown, docs = [], initialQuery, cameraOpti
   const computedShown = shown ?? (query.size === 'under-1000' || query.lookState === 'needs-check' ? 1 : 2);
   return <ProjectPhotoFilterBar active={projectPhotoQueryActive(query)} cameraOptions={cameraOptions} dateError={null} expanded={expanded}
     onChange={patch => setQuery(current => ({ ...current, ...patch }))} onClear={() => setQuery({ ...EMPTY_PROJECT_PHOTO_QUERY })}
-    onExpandedChange={setExpanded} photosOnly={photosOnly} query={query} resetVersion={0} shown={computedShown} sourceInventory={projectSourceInventory(docs)}
+    onExpandedChange={setExpanded} onGoToPhotos={onGoToPhotos} photosOnly={photosOnly} query={query} resetVersion={0} shown={computedShown} sourceInventory={projectSourceInventory(docs)}
     titleInputRef={createRef<HTMLInputElement>()} total={2} />;
 }
 
@@ -58,6 +59,34 @@ describe('compact photo filters', () => {
     rerender(<Filters photosOnly={false} shown={0} />);
     expect(search.getAttribute('placeholder')).toBe(COPY.titlePlaceholder);
     expect(count?.textContent).toBe(projectPhotoShownCount(0, 2));
+  });
+
+  it('goes from the search field to the photos with Enter or Down, but not with nothing shown or while composing', () => {
+    const onGoToPhotos = vi.fn();
+    const { rerender } = render(<Filters onGoToPhotos={onGoToPhotos} />);
+    const search = screen.getByRole('textbox', { name: COPY.titleLabel });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    expect(onGoToPhotos).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(search, { key: 'Enter', keyCode: 229 });
+    rerender(<Filters onGoToPhotos={onGoToPhotos} shown={0} />);
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(onGoToPhotos).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the search on the first Escape and leaves the field on the next, never the project', () => {
+    const outside = vi.fn();
+    window.addEventListener('keydown', outside);
+    render(<Filters initialQuery={{ title: 'red' }} />);
+    const search = screen.getByRole<HTMLInputElement>('textbox', { name: COPY.titleLabel });
+    search.focus();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(search.value).toBe('');
+    expect(document.activeElement).toBe(search);
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(document.activeElement).not.toBe(search);
+    window.removeEventListener('keydown', outside);
+    expect(outside).not.toHaveBeenCalled();
   });
 
   it('keeps the quick chips inside Filters: collapsed shows only pressed chips, and none when none is pressed', () => {

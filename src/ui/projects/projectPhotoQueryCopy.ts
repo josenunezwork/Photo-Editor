@@ -24,6 +24,8 @@ export const PROJECT_PHOTO_QUERY_COPY = {
   invalidDates: (photosOnly = false) => `Enter valid dates to show matching ${photosOnly ? 'photos' : 'documents'}.`,
   invertedDates: 'The From date must be on or before the To date.',
   empty: 'No photos match these filters.',
+  /** Keeps the name search and drops the filters that hid its matches. */
+  showHiddenMatches: (count: number) => count === 1 ? 'Show It' : `Show All ${count.toString()}`,
   removeRejects: 'Remove All Project Rejects',
   removeRejectsScope: 'Remove all rejects in this project, including those hidden by filters',
   removeRejectsHelp: 'Removes every reject in this project, including ones the filters hide.',
@@ -38,6 +40,11 @@ export function projectPhotoQueryEmptyMessage(query: ProjectPhotoQuery, photosOn
   const title = query.title.trim();
   const titleOnly = title !== '' && !projectPhotoQueryActive({ ...query, title: '' });
   return titleOnly ? `No ${noun} match “${title}”.` : `No ${noun} match these filters.`;
+}
+
+/** Under an empty result whose other filters hide photos the name search found. */
+export function projectPhotoHiddenMatches(count: number, title: string, photosOnly: boolean): string {
+  return `${countNoun(count, photosOnly ? 'photo' : 'document')} ${count === 1 ? 'matches' : 'match'} “${title.trim()}” without the filters.`;
 }
 
 export function projectPhotoShownCount(shown: number, total: number): string {

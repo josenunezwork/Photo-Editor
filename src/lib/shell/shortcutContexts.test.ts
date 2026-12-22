@@ -130,7 +130,7 @@ describe('Searching the sheet', () => {
   it('reads one character as a key', () => {
     expect(found('b')).toEqual(['Brush', 'Color Balance adjustment']);
     expect(found('Z')).toEqual(expect.arrayContaining(['Undo', 'Redo', 'Zoom']));
-    expect(found('/')).toEqual(['Open Ask']);
+    expect(found('/')).toEqual(['Open Ask', 'Find a project or photo']);
     expect(found('+')).toEqual(expect.arrayContaining(['Zoom in', 'Next or previous layer blend mode']));
     expect(found('?')).toEqual(['Keyboard shortcuts']);
     expect(found('3')).toEqual(['Set layer or active paint tool opacity']);

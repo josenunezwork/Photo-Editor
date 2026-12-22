@@ -1,5 +1,6 @@
 import { fuzzyMatch, type FuzzyMatch, type MatchRange } from '@/lib/command/commandPaletteCore';
 import type { RecentFileEntry } from '@/lib/recent/recent';
+import { foldSearchCharacter } from './searchFold';
 import type { LibraryProject } from './types';
 
 /**
@@ -115,17 +116,14 @@ interface Folded {
   starts: readonly number[] | null;
 }
 
-/**
- * Lower case without accents, every kind of space as a plain space. macOS stores file names with separate
- * accent characters and puts narrow no-break spaces in screenshot names, neither of which a person types.
- */
+/** `foldSearchCharacter` over the text, with where each folded character came from. */
 function fold(text: string): Folded {
   if (/^[ -~]*$/.test(text)) return { text: text.toLowerCase(), starts: null };
   let out = '';
   const starts: number[] = [];
   let index = 0;
   for (const char of text) {
-    const folded = char.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s/g, ' ');
+    const folded = foldSearchCharacter(char);
     out += folded;
     for (let unit = 0; unit < folded.length; unit += 1) starts.push(index);
     index += char.length;
