@@ -84,7 +84,7 @@ clamped inside the canvas. You can keep dragging to reposition the same-size box
 The rectangle is clamped to the document on release, and a box smaller than 1 × 1 px commits
 nothing. History records `Marquee select`.
 
-**Exact size…** in the Marquee options opens Create Shape Selection, which lets you enter document-space X, Y, Width and
+**Exact size…** in the Marquee options opens Exact Size Selection, which lets you enter document-space X, Y, Width and
 Height for a rectangle or ellipse, with combine mode and feather. Current selection bounds can
 seed a new shape; they do not reconstruct an irregular selection. Invalid or out-of-document
 geometry stays visible for correction. Opening and cancelling make no selection change.

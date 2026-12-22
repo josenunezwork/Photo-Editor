@@ -9,7 +9,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { SHAPE_SELECTION_COPY as COPY } from '@/ui/layout/shapeSelectionCopy';
 import type { ShapeSelectionSource, ShapeSelectionVisit } from '@/ui/layout/useShapeSelectionWorkflow';
 import { ChoiceControl } from '@/ui/primitives/Checkbox';
-import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
@@ -117,14 +117,16 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
         <div className={DIALOG_HEADER_RICH_CLASS}>
           <div className="flex min-w-0 flex-1 items-center gap-3">
             <DialogIconTile icon={Shapes} />
-            <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+            <div className="flex min-w-0 flex-1 flex-col">
+              <DialogPrimitive.Title className={DIALOG_RICH_TITLE_CLASS}>{COPY.title}</DialogPrimitive.Title>
+              <DialogPrimitive.Description className={'numeric truncate ' + DIALOG_SUBTITLE_CLASS} title={source.name}>
+                {COPY.source(source.name, source.width, source.height)}
+              </DialogPrimitive.Description>
+            </div>
           </div>
         </div>
         <div className={DIALOG_BODY_CLASS}>
-          <DialogPrimitive.Description className="text-[12px] leading-5 text-secondary">{COPY.explanation}</DialogPrimitive.Description>
-        <p className="numeric mt-3 break-words text-[12px] text-primary">{COPY.source(source.name, source.width, source.height)}</p>
-        <p className="mt-1 text-[11px] text-secondary">{source.fromBounds ? COPY.boundsSeed : COPY.originSeed}</p>
-        <fieldset className="mt-4" disabled={!editable}>
+        <fieldset disabled={!editable}>
           <legend className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{COPY.shape}</legend>
           <div className="grid grid-cols-2 gap-2">
             {(['rectangle', 'ellipse'] as const).map(shape => <ChoiceControl key={shape} type="radio" name={id + '-shape'} checked={draft.shape === shape} value={shape}
@@ -156,13 +158,8 @@ export function ShapeSelectionDialog({ visit, source, message, present, close, a
               }} />
           </label>)}
         </fieldset>
-        <div className="mt-4 rounded-floating bg-control-fill p-3">
-          <p className="text-[12px] font-medium">{COPY.summaryLabel}</p>
-          {geometry ? <p className="numeric mt-1 text-[12px] leading-5 text-secondary">{COPY.summary(COPY[geometry.shape], geometry.rect.x, geometry.rect.y,
-            geometry.rect.w, geometry.rect.h, geometry.feather, COPY[geometry.mode])}</p>
-            : <p id={id + '-limits'} className="mt-1 text-[12px] leading-5 text-secondary">{COPY.invalid}</p>}
-          <p className="mt-1 text-[11px] leading-4 text-secondary">{COPY.noPreview}</p>
-        </div>
+        {geometry ? source.fromBounds ? <p className="mt-3 text-[11px] leading-4 text-secondary">{COPY.boundsSeed}</p> : null
+          : <p id={id + '-limits'} className="mt-3 text-[11px] leading-4 text-primary">{COPY.invalid}</p>}
         {message ? <p className="mt-3 text-[12px] leading-5 text-secondary" role="status">{message}</p> : null}
         </div>
         <div className={DIALOG_PINNED_FOOTER_CLASS + ' flex-wrap'}>
