@@ -90,7 +90,7 @@ describe('dialog wait shapes', () => {
     ['src/ui/projects/ProjectDetail.tsx', 'src/ui/projects/duplicates-lazy/ProjectDuplicatesDialog.tsx', 'w-[min(440px,calc(100vw-2rem))]'],
     ['src/ui/projects/useProjectProductListWorkflow.tsx', 'src/ui/projects/organization-lazy/ProjectProductListDialog.tsx', 'w-[min(880px,calc(100vw-2rem))]'],
     ['src/ui/projects/useProjectBatchExportReview.tsx', 'src/ui/projects/batch-export-review-lazy/ProjectBatchExportReviewDialog.tsx', 'w-[min(640px,calc(100vw-2rem))]'],
-    ['src/ui/hub/BrandKitsButton.tsx', 'src/ui/hub/BrandKitsDialog.tsx', 'w-[min(560px,calc(100vw-2rem))]'],
+    ['src/ui/hub/BrandKitsButton.tsx', 'src/ui/hub/BrandKitsDialog.tsx', 'DIALOG_WIDTH_MD'],
   ])('%s holds the width of %s', (seat, dialog, width) => {
     expect(readFileSync(seat, 'utf8')).toContain(width);
     expect(readFileSync(dialog, 'utf8')).toContain(width);
