@@ -28,6 +28,8 @@ import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
 import { gridText } from '@/lib/shell/copyFormat';
 
+import { RulerPointerMark } from './RulerPointerMark';
+
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Vector, picker and guide painters             — Document-space geometry and labels for paths, anchors, picker readouts and guides.
 //   2. Ruler chrome                                  — Two strip canvases paint ticks so pan and zoom touch no DOM tick nodes.
@@ -398,6 +400,7 @@ export function RulerOverlay({
     <>
       <div className="graphite-ruler pointer-events-none absolute left-0 right-0 top-0 z-10 h-6 overflow-hidden border-b border-strong bg-panel backdrop-blur-sm" data-canvas-horizontal-ruler="true">
         <canvas aria-hidden="true" className="block h-full w-full" ref={horizontalCanvasRef} />
+        <RulerPointerMark axis="x" />
         <div
           aria-hidden="true"
           className="graphite-ruler absolute inset-y-0 left-0 z-10 flex w-7 select-none items-center justify-center border-r border-strong bg-panel-raised text-[10px] leading-none text-ruler-ink"
@@ -407,6 +410,7 @@ export function RulerOverlay({
       </div>
       <div className="graphite-ruler pointer-events-none absolute bottom-0 left-0 top-6 z-10 w-7 overflow-hidden border-r border-strong bg-panel backdrop-blur-sm">
         <canvas aria-hidden="true" className="block h-full w-full" ref={verticalCanvasRef} />
+        <RulerPointerMark axis="y" stripOffset={RULER_TOP_HEIGHT} />
       </div>
     </>
   );
