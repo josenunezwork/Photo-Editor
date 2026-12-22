@@ -78,6 +78,8 @@ it('calls the work photos and a run a run, not targets or a batch', async () => 
     : typeof value === 'object' ? Object.values(value) : []);
   lines.push(rest.automationJobsHistorySearchCount(1, 3), rest.automationJobsArtifactPageSummary(1, 2, 2));
   for (const line of lines) expect(line).not.toMatch(/batch|artifact|recipe|entr(?:y|ies)|metadata/i);
+  // A paused Look run gets this line and can still resume from its review in the project.
+  expect(rest.AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY).toBe('This run can’t resume from here. Review the project before running again.');
   expect(rest.automationJobsHistorySearchCount(1, 3)).toBe('Showing 1 run of 3 runs.');
   expect(rest.automationJobsArtifactPageSummary(1, 2, 2)).toBe('Showing 1 file on page 2 of 2.');
 });

@@ -75,8 +75,9 @@ export const AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY =
 export const AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY =
   'Resume carries on with the photos that are left.';
 
+/** "From here": a paused Look run lands on this line too, and its own review in the project can still resume it. */
 export const AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY =
-  'This run can’t resume. Review the project, then start a new one.';
+  'This run can’t resume from here. Review the project before running again.';
 
 export const AUTOMATION_JOBS_RESUME_SAVED_COPY = 'Resume saved.';
 
