@@ -10,6 +10,7 @@ import {
   COMMAND_PALETTE_PAGE_COPY,
   COMMAND_PALETTE_CONTINUITY_COPY,
   COMMAND_PALETTE_EFFECT_COPY,
+  commandPaletteCorrectedLine,
   commandPaletteDisplayTitle,
   commandPaletteFavoriteCommandAriaLabel,
   commandPaletteHiddenReasonLine,
@@ -184,10 +185,17 @@ export function CommandPalette({
 
   // Ranking retains the whole corpus. The page cap is presentation-only: group
   // counts and filters must describe every match, including commands past page one.
-  const rankedMatches = useMemo(
-    () => searchPaletteCommands(commands, query, recentCommandIds, commandPaletteDisplayTitle).matches,
+  const search = useMemo(
+    () => searchPaletteCommands(commands, query, recentCommandIds, commandPaletteDisplayTitle),
     [commands, query, recentCommandIds],
   );
+  // Words the device serves as typed are a request, not a slip: they go to Ask uncorrected.
+  const requestServed = useMemo(
+    () => search.correctedQuery !== null && requestProbe?.(query.trim())?.served === true,
+    [query, requestProbe, search.correctedQuery],
+  );
+  const correctedQuery = requestServed ? null : search.correctedQuery;
+  const rankedMatches = useMemo(() => (requestServed ? [] : search.matches), [requestServed, search.matches]);
   // Opened with nothing typed and no group chosen, where commands wait on a document or the editor (the Project
   // Hub), the list holds only what runs here; the reason line counts the rest, and any typed word finds them.
   // A document reason counts only with no document: a few editor rows say it with one open, and
@@ -329,7 +337,8 @@ export function CommandPalette({
     : displayMatches.length > 0 ? COMMAND_PALETTE_CONTINUITY_COPY.missingSelectionHint : COMMAND_PALETTE_CONTINUITY_COPY.missingSelectionSearchHint;
   const announcementText = selectionMissing
     ? missingSelectionNotice
-    : missingGroup ? emptyState?.title ?? '' : commandPaletteAnnouncement(hasQuery, queryInsight, emptyState, activeGroupFilter);
+    : missingGroup ? emptyState?.title ?? '' : (correctedQuery !== null ? commandPaletteCorrectedLine(correctedQuery) + '. ' : '')
+      + commandPaletteAnnouncement(hasQuery, queryInsight, emptyState, activeGroupFilter);
 
   const inspectedCommandId = reconciledNavigation.navigation.commandId;
   const captureSearch = (commandId = inspectedCommandId): CommandPaletteSearchSnapshot | null => (
@@ -372,7 +381,7 @@ export function CommandPalette({
     }
   }, [open]);
 
-  const mayBeRequest = agentOffer !== null || (hasQuery && !scopedMatches.some((match) => match.ranges.length > 0));
+  const mayBeRequest = agentOffer !== null || (hasQuery && (correctedQuery !== null || !scopedMatches.some((match) => match.ranges.length > 0)));
   const wantsRequestProbe = open && agentOpenCommand?.enabled === true && !missingGroup && mayBeRequest;
   useEffect(() => {
     if (!__AGENT_RUNS__ || !wantsRequestProbe || requestProbe) return undefined;
@@ -665,6 +674,12 @@ export function CommandPalette({
           {sharedReasonLine ? (
             <p className="flex h-7 items-center gap-2 border-b border-hairline px-3 text-[11px] text-secondary">
               <span className="min-w-0 flex-1 truncate">{sharedReasonLine}</span>
+            </p>
+          ) : null}
+
+          {correctedQuery !== null ? (
+            <p className="flex h-7 items-center border-b border-hairline px-3 text-[11px] text-secondary" data-command-palette-corrected="true">
+              <span className="min-w-0 flex-1 truncate">{commandPaletteCorrectedLine(correctedQuery)}</span>
             </p>
           ) : null}
 

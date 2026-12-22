@@ -1,0 +1,41 @@
+// @vitest-environment jsdom
+import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { PaletteCommand } from '@/lib/command/commandPalette';
+import { TooltipProvider } from '@/ui/primitives';
+
+import { CommandPalette } from './CommandPalette';
+
+const command = (overrides: Partial<PaletteCommand> & Pick<PaletteCommand, 'id' | 'title' | 'group'>): PaletteCommand => ({ enabled: true, run: vi.fn(), ...overrides });
+const blur = command({ id: 'filter.gaussian-blur', title: 'Gaussian Blur', group: 'Filter' });
+const box = command({ id: 'filter.box-blur', title: 'Box Blur', group: 'Filter' });
+
+function renderPalette(commands: PaletteCommand[], extra: Partial<React.ComponentProps<typeof CommandPalette>> = {}) {
+  const onOpenChange = vi.fn();
+  render(<TooltipProvider><CommandPalette commands={commands} contextualSuggestions={[]} experienceMode="pro" hasDocument
+    isFreshBlankCanvas={false} onOpenChange={onOpenChange} open {...extra} /></TooltipProvider>);
+  return { onOpenChange };
+}
+const input = () => screen.getByRole('combobox');
+const type = (value: string) => fireEvent.change(input(), { target: { value } });
+
+beforeEach(() => {
+  window.HTMLElement.prototype.scrollIntoView = vi.fn();
+  localStorage.clear();
+});
+afterEach(cleanup);
+
+describe('CommandPalette search', () => {
+  it('says which words it searched when it corrects a slip, and says nothing for a search that matched', () => {
+    renderPalette([blur, box]);
+    type('gausian');
+    expect(screen.getByText('Showing results for “gaussian”')).toBeTruthy();
+    expect(screen.getByRole('option').getAttribute('aria-label')).toContain('Gaussian Blur');
+    expect((input() as HTMLInputElement).value).toBe('gausian');
+
+    type('blur');
+    expect(document.querySelector('[data-command-palette-corrected]')).toBeNull();
+    expect(screen.getAllByRole('option')).toHaveLength(2);
+  });
+});

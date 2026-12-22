@@ -65,6 +65,21 @@ describe('searchPaletteCommands', () => {
     expect(first).toBe('Layer > Select and Mask');
   });
 
+  it.each([
+    ['gausian blur', 'gaussian blur', 'Filter > Gaussian Blur'],
+    ['brigtness', 'brightness', 'Image > Brightness-Contrast'],
+    ['levles', 'levels', 'Image > Levels'],
+    ['duplciate layer', 'duplicate layer', 'Layer > Duplicate Layer'],
+  ])('reads the slip "%s" as "%s"', (query, corrected, first) => {
+    expect(search(query).correctedQuery).toBe(corrected);
+    expect(titles(query)[0]).toBe(first);
+  });
+
+  it('corrects nothing that already matches, is too short to guess, or is another form of a word', () => {
+    for (const query of ['blur', 'gaus', 'zzz', 'darker', 'sharper', 'zzzz qqqq']) expect(search(query).correctedQuery, query).toBeNull();
+    expect(titles('darker')).toEqual([]);
+  });
+
   it('needs every word: a request no command spells still finds nothing, so Ask can take it', () => {
     expect(titles('make it warmer')).toEqual([]);
     expect(titles('gaussian elephant')).toEqual([]);

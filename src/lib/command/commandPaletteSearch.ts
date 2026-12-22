@@ -13,12 +13,16 @@ import {
  */
 export interface PaletteSearchResult {
   matches: PaletteCommandMatch[];
+  /** The words searched instead, when the typed ones found nothing and a near spelling did. */
+  correctedQuery: string | null;
 }
 
 const WORD = /[\p{L}\p{N}°:%]+/gu;
 const SPELLINGS: Readonly<Record<string, string>> = {
   centre: 'center', colour: 'color', colours: 'colors', grey: 'gray', greys: 'grays',
 };
+/** Shorter words have too many neighbours one letter away ("move", "more") to guess at. */
+const SHORTEST_CORRECTED_WORD = 4;
 const WHOLE_WORD_BONUS = 2;
 /** "resize canvas": Canvas Size, named by one of the words, comes before a command that only its aliases connect. */
 const NAMED_ALIAS_BONUS = 24;
@@ -83,6 +87,59 @@ function wholeWordBonus(match: PaletteCommandMatch, title: string): number {
   return wordsOf(title).some((word) => word.start === first[0] && word.start + word.text.length === first[1]) ? WHOLE_WORD_BONUS : 0;
 }
 
+/** Edits between two words: a letter added, dropped or changed, or two neighbours swapped. Stops counting past `limit`. */
+function editDistance(a: string, b: string, limit: number): number {
+  if (Math.abs(a.length - b.length) > limit) return limit + 1;
+  let beforeLast: number[] = [];
+  let last = Array.from({ length: b.length + 1 }, (_, index) => index);
+  for (let i = 1; i <= a.length; i += 1) {
+    const row = [i];
+    for (let j = 1; j <= b.length; j += 1) {
+      const same = a[i - 1] === b[j - 1];
+      let best = Math.min(last[j]! + 1, row[j - 1]! + 1, last[j - 1]! + (same ? 0 : 1));
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) best = Math.min(best, beforeLast[j - 2]! + 1);
+      row.push(best);
+    }
+    if (Math.min(...row) > limit) return limit + 1;
+    beforeLast = last;
+    last = row;
+  }
+  return last[b.length]!;
+}
+
+/** The query with each unknown word replaced by the nearest title word, else alias word; null when one has none. */
+function nearSpelling(commands: readonly PaletteCommand[], query: string, displayTitle: (command: PaletteCommand) => string): string | null {
+  const titleWords = new Set(commands.flatMap((command) => wordsOf(displayTitle(command)).map((word) => word.text)));
+  const aliasWords = new Set(commands.flatMap((command) => wordsOf(command.group + ' ' + command.title + ' ' + (command.keywords ?? '')).map((word) => word.text)));
+  let changed = false;
+  const corrected: string[] = [];
+
+  for (const { text } of wordsOf(query)) {
+    if (titleWords.has(text) || aliasWords.has(text) || KEYWORD_CONNECTOR_TOKENS.has(text)) {
+      corrected.push(text);
+      continue;
+    }
+    if (text.length < SHORTEST_CORRECTED_WORD) return null;
+    let nearest: string | null = null;
+    let distance = text.length >= 8 ? 3 : 2;
+    for (const candidate of [...titleWords, ...aliasWords]) {
+      if (candidate.length < SHORTEST_CORRECTED_WORD || candidate[0] !== text[0]) continue;
+      // Only the last letter changed is another form of the word, not a slip: "darker" is a request, not "darken".
+      if (candidate.length === text.length && candidate.slice(0, -1) === text.slice(0, -1)) continue;
+      const edits = editDistance(text, candidate, distance - 1);
+      if (edits < distance) {
+        distance = edits;
+        nearest = candidate;
+      }
+    }
+    if (nearest === null) return null;
+    corrected.push(nearest);
+    changed = true;
+  }
+
+  return changed ? corrected.join(' ') : null;
+}
+
 function searchWords(
   commands: readonly PaletteCommand[],
   query: string,
@@ -122,8 +179,12 @@ export function searchPaletteCommands(
   displayTitle: (command: PaletteCommand) => string,
 ): PaletteSearchResult {
   if (query.trim().length === 0) {
-    return { matches: rankPaletteCommands(commands, query, commands.length, recentCommandIds, displayTitle) };
+    return { matches: rankPaletteCommands(commands, query, commands.length, recentCommandIds, displayTitle), correctedQuery: null };
   }
   const spelled = query.replace(WORD, (word) => SPELLINGS[word.toLowerCase()] ?? word);
-  return { matches: searchWords(commands, spelled, recentCommandIds, displayTitle) };
+  const matches = searchWords(commands, spelled, recentCommandIds, displayTitle);
+  const correctedQuery = matches.length === 0 ? nearSpelling(commands, spelled, displayTitle) : null;
+  if (correctedQuery === null) return { matches, correctedQuery };
+  const corrected = searchWords(commands, correctedQuery, recentCommandIds, displayTitle);
+  return { matches: corrected, correctedQuery: corrected.length > 0 ? correctedQuery : null };
 }

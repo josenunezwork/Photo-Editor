@@ -57,6 +57,11 @@ export function commandPaletteHiddenReasonLine(count: number, reason: string): s
   return `${countNoun(count, 'more command')} ${what}. Type to find one.`;
 }
 
+/** Under the search field when the typed words found nothing and a near spelling did. */
+export function commandPaletteCorrectedLine(correctedQuery: string): string {
+  return `Showing results for “${correctedQuery}”`;
+}
+
 export const COMMAND_PALETTE_CONTINUITY_COPY = {
   resume: 'Resume',
   forget: 'Forget',
