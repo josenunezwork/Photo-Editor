@@ -4,7 +4,8 @@ import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/works
 import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ChangeEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowRightLeft, Bold, ChevronDown, Copy, Italic, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeftRight, Bold, ChevronDown, Copy, Italic, Plus, RotateCcw, Upload } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { clsx } from 'clsx';
 
@@ -2272,7 +2273,7 @@ function PickerLastPickPill({
         size="sm"
         tooltip={meta.oppositeTooltip}
       >
-        <ArrowRightLeft aria-hidden="true" size={14} />
+        <ArrowLeftRight aria-hidden="true" size={14} />
       </TooltipIconButton>
       <TooltipIconButton
         className="border-transparent bg-control-fill hover:bg-control-fill-hover"

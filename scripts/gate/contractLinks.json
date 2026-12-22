@@ -1,6 +1,13 @@
 {
   "links": [
     {
+      "test": "src/ui/icons/iconFamily.contract.test.ts",
+      "reason": "Scans icon imports under src/ so every surface uses the one drawing per meaning.",
+      "include": ["^src/.*\\.tsx?$", "^src/index\\.css$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/theme/surfaces.contract.test.ts",
       "reason": "Scans component sources and shared CSS for one-off shadows, radii, backdrops, type sizes and dividers.",
       "include": ["^src/.*\\.tsx$", "^src/(?:ui|automationRuntime)/.*\\.ts$", "^src/index\\.css$", "^tailwind\\.config\\.js$"],

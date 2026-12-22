@@ -1,7 +1,7 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
-import { Shapes } from 'lucide-react';
+import { Shapes } from '@/ui/icons/toolIcons';
 import { selectionModeToggleItems } from '@/lib/shell/toolStatus';
 import { OPEN_GIMPSHOP_FOCUS_LAYER_SELECTOR } from '@/lib/shell/focusLayer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';

@@ -11,19 +11,19 @@ import {
 import { createClient, type Session, type SupabaseClient } from '@supabase/supabase-js';
 import {
   CircleAlert,
-  Clock3,
+  Clock,
   CreditCard,
   HardDrive,
-  LockKeyhole,
+  Lock,
   LogOut,
   Mail,
   RefreshCw,
   ShieldCheck,
-  Trash2,
   TriangleAlert,
   Users,
   type LucideIcon,
 } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import {
   accessSession,
@@ -1098,7 +1098,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
           </a>
         </p>
       ) : undefined}
-      icon={LockKeyhole}
+      icon={Lock}
       subtitle="GIMPshop Web · Private pixels, hosted access"
       title="Open your editing workspace"
       tone="tool"
@@ -1155,7 +1155,7 @@ function HostedSignIn({ client, notice, privacyUrl, supportEmail, termsUrl, turn
           <span>Images stay local</span>
         </div>
         <div className="flex items-center gap-2 rounded-floating bg-control-fill px-3 py-2.5">
-          <Clock3 aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />
+          <Clock aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" strokeWidth={2} />
           <span>Seats release automatically</span>
         </div>
       </div>

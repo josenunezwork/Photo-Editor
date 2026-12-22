@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent, type RefObject, type SyntheticEvent } from 'react';
 
-import { Check, Sparkles } from 'lucide-react';
+import { Check } from 'lucide-react';
+import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { sha256Bytes } from '@/lib/automation/core/digest';
 import type { LocalSegmentationSourceBinding } from '@/lib/automation/spatial/localSegmentation';

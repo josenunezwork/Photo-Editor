@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
-import { History, Layers, Palette, SlidersHorizontal } from 'lucide-react';
+import { History, Layers, Palette } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_ENTRY_COPY, askEntryStateLine } from '@/lib/shell/askEntryCopy';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';

@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
-import { MoreHorizontal, Plus, Trash2 } from 'lucide-react';
+import { MoreHorizontal, Plus } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { clsx } from 'clsx';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { EXPORT_SCALE_LIMITS, exportScaleForSide, exportSideRange, type ExportSizeLimits } from '@/lib/export/exportSizeLimits';

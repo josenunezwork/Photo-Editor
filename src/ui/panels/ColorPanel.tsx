@@ -1,7 +1,10 @@
 import { forwardRef, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FocusEventHandler, type KeyboardEvent, type KeyboardEventHandler, type PointerEvent } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowLeftRight, Clipboard, ClipboardPaste, Contrast, MoreHorizontal, Pin, Pipette, Plus, RefreshCw, Trash2, Undo2, X } from 'lucide-react';
+import { ArrowLeftRight, Clipboard, ClipboardPaste, MoreHorizontal, Pin, Plus, RefreshCw, Undo2, X } from 'lucide-react';
+import { Contrast } from '@/ui/icons/moreIcons';
+import { Trash2 } from '@/ui/icons/startupIcons';
+import { Pipette } from '@/ui/icons/toolIcons';
 
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useEditorStore } from '@/state/editorStore';

@@ -1,16 +1,16 @@
-import { forwardRef, useCallback, useId, useMemo, useRef, useState } from 'react';
+import { useCallback, useId, useMemo, useRef, useState } from 'react';
 
 import {
   Folder,
   Image as ImageIcon,
   MoveVertical,
-  Shapes,
-  SlidersHorizontal,
   TriangleAlert,
   Type,
   type LucideIcon,
-  type LucideProps,
 } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
+import { Shapes } from '@/ui/icons/toolIcons';
+import { SOLID, createIcon } from '@/ui/icons/createIcon';
 
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 import type { Layer } from '@/model/Layer';
@@ -40,36 +40,21 @@ const DEPTH_PADDING_CLASS = ['pl-2.5', 'pl-7', 'pl-11', 'pl-14', 'pl-[72px]'] as
 const SUBMIT_DISABLED_REASON_CLASS =
   'aria-disabled:hover:ring-0';
 
-const MOVE_ICON_PROPS = { 'aria-hidden': true, fill: 'none', height: 16, stroke: 'currentColor', strokeLinecap: 'round', strokeLinejoin: 'round', strokeWidth: 1.75, viewBox: '0 0 24 24', width: 16 } as const;
-
-/** Stack diagram inside DialogChoiceCards (lucide grid): the solid bar is the moved layer, the outlined bar is the target. */
-const PositionAboveIcon: LucideIcon = forwardRef<SVGSVGElement, LucideProps>(function PositionAboveIcon(props, ref) {
-  return (
-    <svg {...MOVE_ICON_PROPS} ref={ref} {...props}>
-      <rect fill="currentColor" height="6" rx="1.5" width="16" x="4" y="4" />
-      <rect height="6" rx="1.5" width="16" x="4" y="14" />
-    </svg>
-  );
-});
-
-const PositionBelowIcon: LucideIcon = forwardRef<SVGSVGElement, LucideProps>(function PositionBelowIcon(props, ref) {
-  return (
-    <svg {...MOVE_ICON_PROPS} ref={ref} {...props}>
-      <rect height="6" rx="1.5" width="16" x="4" y="4" />
-      <rect fill="currentColor" height="6" rx="1.5" width="16" x="4" y="14" />
-    </svg>
-  );
-});
-
-const PositionInsideIcon: LucideIcon = forwardRef<SVGSVGElement, LucideProps>(function PositionInsideIcon(props, ref) {
-  return (
-    <svg {...MOVE_ICON_PROPS} ref={ref} {...props}>
-      <rect height="18" rx="3" strokeOpacity="0.55" width="18" x="3" y="3" />
-      <rect fill="currentColor" height="4" rx="1" width="10" x="7" y="7" />
-      <rect height="4" rx="1" width="10" x="7" y="13" />
-    </svg>
-  );
-});
+/** Stack diagrams for the choice cards: the solid bar is the moved layer, the outlined bar is the target. */
+const BAR = { x: 2.25, width: 11.5, height: 4, rx: 1 } as const;
+const PositionAboveIcon = createIcon('position-above', [
+  ['rect', { ...BAR, y: 2.75, fill: 'currentColor' }],
+  ['rect', { ...BAR, y: 9.25 }],
+]);
+const PositionBelowIcon = createIcon('position-below', [
+  ['rect', { ...BAR, y: 2.75 }],
+  ['rect', { ...BAR, y: 9.25, fill: 'currentColor' }],
+]);
+const PositionInsideIcon = createIcon('position-inside', [
+  ['rect', { x: 2.25, y: 2.25, width: 11.5, height: 11.5, rx: 2.25 }],
+  ['rect', { x: 5, y: 5, width: 6, height: 2.5, rx: 0.75, ...SOLID }],
+  ['path', { d: 'M5.5 10.25H10.5' }],
+]);
 
 function destinationLayerIcon(layer: Layer | undefined, isGroup: boolean): LucideIcon {
   if (isGroup || layer?.type === 'group') return Folder;

@@ -1,7 +1,10 @@
 import { Fragment, useId, useRef, type RefObject } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Archive, ArrowRight, CalendarClock, ChevronRight, Copy, Download, FilePlus, FolderOpen, FolderPlus, History, ImagePlus, ListChecks, MoreHorizontal, Workflow, Palette, Pencil, Play, Repeat, Terminal, Trash2, type LucideIcon } from 'lucide-react';
+import { Archive, ArrowRight, ChevronRight, Copy, Download, FilePlus2, FolderOpen, FolderPlus, History, ImagePlus, ListChecks, MoreHorizontal, Workflow, Palette, Play, Repeat, Terminal, type LucideIcon } from 'lucide-react';
+import { CalendarClock } from '@/ui/icons/moreIcons';
+import { Trash2 } from '@/ui/icons/startupIcons';
+import { Pencil } from '@/ui/icons/toolIcons';
 
 import type { ProjectColorTag } from '@/lib/library/types';
 
@@ -53,7 +56,7 @@ const ICON = 'h-3.5 w-3.5 shrink-0';
 
 /** The 14 px icon column: every action the project page offers has a glyph; any other keeps the column empty so labels align. */
 const ACTION_ICONS: Record<string, LucideIcon> = {
-  'continue-project': ArrowRight, 'archive-project': Archive, 'add-current': ImagePlus, 'add-files': FilePlus,
+  'continue-project': ArrowRight, 'archive-project': Archive, 'add-current': ImagePlus, 'add-files': FilePlus2,
   'add-folder': FolderPlus, export: Download, 'export-photos': Download, 'saved-context': History,
   'match-product-list': ListChecks, 'find-duplicates': Copy, 'run-recipe': Play, 'run-automation': Workflow, 'recipe-history': Repeat,
   // The same glyphs their dialogs lead with.

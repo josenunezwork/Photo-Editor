@@ -1,4 +1,4 @@
-import { Pipette } from 'lucide-react';
+import { Pipette } from '@/ui/icons/toolIcons';
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
 import { WHITE_BALANCE_PICK_COPY } from '@/lib/color/whiteBalancePick';

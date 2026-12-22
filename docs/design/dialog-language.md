@@ -56,7 +56,7 @@ Rules:
   tracking-wide text-muted`. Numbers: `tabular-nums`.
 - **Spacing rhythm:** 4 px grid. Body padding 16 px; 16 px between groups; 8 px inside a group; header
   12 / 16 px; footer 12 / 16 px.
-- **Icons:** lucide only, 16 px in tiles and buttons, 14 px in rows, stroke 2. No emoji, no mixed sets.
+- **Icons:** one family (DESIGN_SYSTEM.md, Icons), 16 px in tiles and buttons, 14 px in rows, 1.5 px weight. No emoji, no mixed sets.
 
 ## Colour
 
@@ -148,7 +148,7 @@ in 46, `type="radio"` 34 in 23, `type="range"` 21 in 17, `type="number"` 19 in 1
 |---|---|---|---|---|
 | **Slider** | 4 px track `--control-track` **new** (dark `rgba(255,255,255,.14)`, light `rgba(0,0,0,.12)`), no border; `accent` fill; 14 px white thumb with `--thumb-shadow` **new** | thumb 16 px + 6 px `accent-veil` halo | 2 px `accent` ring on the thumb | 40 % opacity, track only |
 | **Checkbox** | 16 px, 4 px radius, `--control-fill` + 1.5 px inset `--control-edge` ring (3:1) | fill `--control-fill-hover` | 2 px `accent` ring, 1 px offset | 40 % |
-| checked | `bg-accent`, white lucide `Check` 11 px stroke 3, `animate-pop-in` | `accent-hover` | same | 40 % |
+| checked | `bg-accent`, white `Check` 11 px, `animate-pop-in` | `accent-hover` | same | 40 % |
 | **Switch** (booleans that apply at once, e.g. Preferences) | 30 × 18 track, `--control-edge` off (3:1) / `accent` on, 14 px white knob with `--thumb-shadow` | knob grows 1 px | ring on track | 40 % |
 | **Radio** | 16 px circle like the checkbox; checked = `accent` fill with a 6 px white dot. For 2–4 visual options use choice cards or a segmented control instead | | | |
 | **Segmented** (`ToggleGroup`) | `--control-fill` track, 2 px inset; selected segment on `--segment-thumb` with a 1 px shadow. One look everywhere | segment text → primary | ring around the group | 40 % |

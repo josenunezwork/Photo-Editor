@@ -1,6 +1,8 @@
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type Ref } from 'react';
 
-import { Eye, EyeOff, Pipette, SquareDashed, SquareMinus, SquarePlus, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Eye, EyeOff, SquareDashed, SquareMinus, SquarePlus, TriangleAlert, type LucideIcon } from 'lucide-react';
+import { Pipette } from '@/ui/icons/toolIcons';
+import { createIcon } from '@/ui/icons/createIcon';
 
 import {
   COLOR_RANGE_CRITERION_OPTIONS,
@@ -46,15 +48,11 @@ const OVERLAY_TOGGLE_CLASS =
 const SUBMIT_REASON_CLASS =
   'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
-/** Two overlapping squares, on the lucide grid (24 viewBox, 1.75 stroke, round caps). */
-function IntersectIcon() {
-  return (
-    <svg aria-hidden="true" className="h-3.5 w-3.5" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth={1.75} viewBox="0 0 24 24">
-      <rect height="12" rx="2" width="12" x="3" y="3" />
-      <rect height="12" rx="2" width="12" x="9" y="9" />
-    </svg>
-  );
-}
+/** Two overlapping squares: the shared part is what an intersect keeps. */
+const IntersectIcon = createIcon('intersect', [
+  ['rect', { x: 2.25, y: 2.25, width: 8, height: 8, rx: 1.5 }],
+  ['rect', { x: 5.75, y: 5.75, width: 8, height: 8, rx: 1.5 }],
+]);
 
 function fitRect(sourceW: number, sourceH: number, boxW: number, boxH: number) {
   const safeW = Math.max(1, sourceW);
@@ -588,7 +586,7 @@ export function ColorRangeDialog({
                     const meta = COMBINE_MODE_HINT[option.value];
                     return {
                       ariaLabel: COPY.combineItemAria(option.label),
-                      icon: meta?.Icon ? <meta.Icon aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} /> : <IntersectIcon />,
+                      icon: meta?.Icon ? <meta.Icon aria-hidden="true" className="h-3.5 w-3.5" strokeWidth={1.75} /> : <IntersectIcon aria-hidden="true" className="h-3.5 w-3.5" />,
                       label: option.label,
                       value: option.value,
                     };

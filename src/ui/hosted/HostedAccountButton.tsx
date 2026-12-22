@@ -1,13 +1,7 @@
 import { useState } from 'react';
 
-import {
-  CreditCard,
-  LogOut,
-  ShieldCheck,
-  Sparkles,
-  Trash2,
-  User,
-} from 'lucide-react';
+import { CreditCard, LogOut, ShieldCheck, User } from 'lucide-react';
+import { Sparkles, Trash2 } from '@/ui/icons/startupIcons';
 
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';

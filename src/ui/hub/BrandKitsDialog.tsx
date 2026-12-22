@@ -1,7 +1,8 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Download, Palette, Trash2 } from 'lucide-react';
+import { Download, Palette } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import {
   BRAND_KIT_LIMITS,
   brandKitFileName,

@@ -1,15 +1,7 @@
 import { forwardRef, useState, type ComponentPropsWithoutRef, type ReactNode } from 'react';
 
-import {
-  AlertTriangle,
-  Check,
-  Cloud,
-  CloudOff,
-  Download,
-  RefreshCw,
-  Trash2,
-  X,
-} from 'lucide-react';
+import { AlertTriangle, Check, Cloud, CloudOff, Download, RefreshCw, X } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import type { LibraryDocumentPlaceholderSource, LibraryProject } from '@/lib/library/types';
 import {
