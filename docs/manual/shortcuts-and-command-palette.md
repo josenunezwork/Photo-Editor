@@ -506,6 +506,7 @@ without an image is left alone.
 | --- | --- |
 | Select all | Cmd/Ctrl+A |
 | Select none (deselect) | Cmd/Ctrl+D |
+| Reselect the last selection | Shift+Cmd/Ctrl+D |
 | Invert selection | Shift+Cmd/Ctrl+I |
 | Quick mask | Shift+Q |
 | Switch an active Marquee between rectangle and ellipse | M |

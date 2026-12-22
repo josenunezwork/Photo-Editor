@@ -14,7 +14,7 @@ import { clsx } from 'clsx';
 import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, HEAL_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { CropSessionOptions } from './CropSessionOptions';
-import { CROP_PRESETS } from '@/tools/cropPresets';
+import { CROP_PRESETS, MARQUEE_RATIO_PRESETS } from '@/tools/cropPresets';
 import { useCropSession } from '@/tools/cropSession';
 import { cropActionStripCopy } from '@/ui/canvas/overlay/cropActionStripCopy';
 import { selectCropPreset } from '@/lib/command/cropPresetCommands';
@@ -86,7 +86,7 @@ import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY } from '@/lib/shell/savedColors';
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
-import type { CropAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
+import type { CropAspectRatioPreset, MarqueeAspectRatioPreset, BlurSharpenMode, BrushPressureMode, DodgeBurnMode, DodgeBurnRange, LassoMode, MarqueeShape, MarqueeStyle, MoveAutoSelect, PickerSampleSize, PickerTarget, ShapeKind, SpongeMode, SymmetryMode, ToolOptionsState } from '@/model/EditorValueTypes';
 import { VECTOR_POLYGON_DEFAULT_SIDES, VECTOR_POLYGON_MAX_SIDES, VECTOR_POLYGON_MIN_SIDES, VECTOR_SHAPE_MAX_CORNER_RADIUS } from '@/model/VectorContent';
 import { getStarterBrushTips, type BrushTip } from '@/tools/paint/brushTip';
 import { MIXED_STYLE_MARK_CLASS } from '@/ui/primitives/mixedStyleMark';
@@ -444,7 +444,10 @@ export function ToolOptionsBar() {
       </Tooltip>
       <Separator orientation="vertical" />
       {quickMaskReroutesTool || quickMaskPausesTool ? (
-        <QuickMaskStatePill paused={quickMaskPausesTool} />
+        <>
+          <QuickMaskStatePill paused={quickMaskPausesTool} />
+          {quickMaskReroutesTool && activeTool !== 'eraser' ? <QuickMaskPaintToggle black={foregroundColor === '#000000'} /> : null}
+        </>
       ) : null}
 
       {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
@@ -594,17 +597,18 @@ export function ToolOptionsBar() {
             </>
           ) : null}
           {/* Last: these start their own selection, so they stay clear of the tool's own settings. */}
-          <Separator orientation="vertical" />
-          <div className="flex items-center gap-2">
-            <span className="text-[11px] text-secondary">{SUBJECT_SELECTION_COPY.selectCaption}</span>
+          {group('selection-subject', <div className="flex items-center gap-2">
+            {/* More names the row itself. */}
+            <span className="mr-1 h-6 [[data-options-more-content]_&]:hidden"><Separator orientation="vertical" /></span>
+            <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{SUBJECT_SELECTION_COPY.selectCaption}</span>
             {(['subject', 'background'] as const).map(target => (
               <Tooltip key={target} content={(target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint) + (document?.selection?.bounds ? SUBJECT_SELECTION_COPY.combineHint(altKeyLabel()) : '')} side="bottom">
-                <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, combineModeWithSelection(resolveModifierCombineMode(event, options.selectionMode), Boolean(document.selection?.bounds))); }} type="button">
+                <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; setMoreOpenFor(null); void actions?.openLocalSegmentationSelection(target, combineModeWithSelection(resolveModifierCombineMode(event, options.selectionMode), Boolean(document.selection?.bounds))); }} type="button">
                   {target === 'subject' ? SUBJECT_SELECTION_COPY.subjectShort : SUBJECT_SELECTION_COPY.backgroundShort}
                 </button>
               </Tooltip>
             ))}
-          </div>
+          </div>)}
         </>
       ) : null}
 
@@ -2077,7 +2081,7 @@ function textAlignIcon(align: TextContent['align']): ReactNode {
 
 // ── 5. Layer Geometry ────────────────────────────────────────────────────────
 
-function AspectRatioSelect<T extends CropAspectRatioPreset | 'custom'>({
+function AspectRatioSelect<T extends CropAspectRatioPreset | MarqueeAspectRatioPreset | 'custom'>({
   label,
   onChange,
   value,
@@ -2106,7 +2110,7 @@ function AspectRatioSelect<T extends CropAspectRatioPreset | 'custom'>({
             // Crop entry requires a visible canvas; the popup hides it until its exit completes.
             if (pending && live.activeTool === 'crop' && live.document === pending.source) onChange(pending.value);
           }}
-          options={crop ? [...CROP_PRESETS, { value: 'custom', label: cropActionStripCopy.custom }] : CROP_PRESETS.filter(preset => preset.value !== 'original' && preset.value !== '4:5' && preset.value !== '9:16')}
+          options={crop ? [...CROP_PRESETS, { value: 'custom', label: cropActionStripCopy.custom }] : MARQUEE_RATIO_PRESETS}
           value={value}
         />
       </div>
@@ -2583,14 +2587,33 @@ function ToolGuidePill({ content, text }: { content: string; text: string }) {
   );
 }
 
+const maskPaintSwatch = (isBlack: boolean) => (
+  <span
+    aria-hidden="true"
+    className={'h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-inset ring-border ' + (isBlack ? 'bg-black' : 'bg-white')}
+  />
+);
+
+/** White paints the selection in and black paints it out, whatever the painting colors are. */
+function QuickMaskPaintToggle({ black }: { black: boolean }) {
+  return (
+    <div className="shrink-0">
+      <ToggleGroup
+        items={[
+          { icon: maskPaintSwatch(false), label: toolOptionsBarCopy.quickMaskSelect, tooltip: toolOptionsBarCopy.quickMaskPaintTooltip('Select', false), value: 'select' },
+          { icon: maskPaintSwatch(true), label: toolOptionsBarCopy.quickMaskRemove, tooltip: toolOptionsBarCopy.quickMaskPaintTooltip('Remove', true), value: 'remove' },
+        ]}
+        label={toolOptionsBarCopy.quickMaskPaint}
+        onValueChange={() => useEditorStore.getState().swapColors()}
+        value={black ? 'remove' : 'select'}
+      />
+    </div>
+  );
+}
+
 /** Black hides and white reveals, unless the mask is inverted: then the same colours do the opposite. */
 function MaskPaintToggle({ black, inverted }: { black: boolean; inverted: boolean }) {
-  const swatch = (isBlack: boolean) => (
-    <span
-      aria-hidden="true"
-      className={'h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-inset ring-border ' + (isBlack ? 'bg-black' : 'bg-white')}
-    />
-  );
+  const swatch = maskPaintSwatch;
   return (
     <div className="shrink-0">
       <ToggleGroup

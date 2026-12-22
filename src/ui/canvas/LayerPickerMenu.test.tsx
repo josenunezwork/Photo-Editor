@@ -361,6 +361,13 @@ describe('the photo right-click menu', () => {
     expect(screen.getByText('Select Layer')).toBeTruthy();
   });
 
+  it('offers selection steps only while they can be used', async () => {
+    const invert = source('editor.select.invert', 'Invert'), feather = source('editor.select.feather', 'Feather');
+    open(makeLayers().slice(0, 1), [...commands, invert, { ...feather, enabled: false }]);
+    await screen.findByRole('menu', { name: 'Photo' });
+    expect(names()).toEqual(['Select Subject', 'Select All', 'Deselect', 'Invert Selection', 'Copy', 'Paste', 'Ask About This Area…']);
+  });
+
   it('leaves Ask out of a build without it', async () => {
     open(makeLayers().slice(0, 1), commands.slice(0, 5));
     await screen.findByRole('menu', { name: 'Photo' });

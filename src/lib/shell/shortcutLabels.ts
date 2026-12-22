@@ -71,6 +71,7 @@ export const SHORTCUTS = {
   redoAlt: 'Ctrl+Y',
   selectAll: displayShortcut('Cmd+A'),
   selectNone: displayShortcut('Cmd+D'),
+  reselect: displayShortcut('Shift+Cmd+D'),
   selectInvert: displayShortcut('Shift+Cmd+I'),
   // GIMP's own Quick Mask binding. Not a Cmd chord, so no displayShortcut.
   quickMask: 'Shift+Q',
