@@ -429,7 +429,7 @@ describe('project grid windowing with 2,000 photos', () => {
     expect(readProjectGridView('catalogue').selected).toEqual(['ref-1', 'ref-2']);
 
     fireEvent.keyDown(document.activeElement!, { key: ' ' });
-    expect(document.querySelector('[data-quick-look-counter]')?.textContent).toContain('1201');
+    expect(document.querySelector('[data-quick-look-counter]')?.textContent).toContain('1,201');
     fireEvent.keyDown(window, { key: ' ' });
     expect(document.activeElement).toBe(target('ref-1201'));
 

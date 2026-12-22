@@ -29,11 +29,11 @@ export function RegionRefinementControls({ controller, view }: {
         onClick={() => controller.configureBrush({ ...state.settings, mode })}>{COPY[mode]}</button>)}
     </div>
     {/* While a stroke is down the brush is fixed: no gesture opens, and the tile is dimmed and ignores the pointer. */}
-    <div className={state.activeStroke ? 'pointer-events-none opacity-50' : undefined} data-brush-control="size">
+    <div className={state.activeStroke ? 'pointer-events-none opacity-dim' : undefined} data-brush-control="size">
       <RadiusGlyph createGesture={() => brushGesture('size')} label={COPY.brushSize} min={1} max={256} step={1}
         onSet={size => { if (!state.activeStroke) setBrush({ size }); }} value={state.settings.size} variant="size" suffix="px" />
     </div>
-    <div className={state.activeStroke ? 'pointer-events-none opacity-50' : undefined} data-brush-control="softness">
+    <div className={state.activeStroke ? 'pointer-events-none opacity-dim' : undefined} data-brush-control="softness">
       <RadiusGlyph createGesture={() => brushGesture('softness')} label={COPY.edgeSoftness} min={0} max={100} step={1}
         onSet={softness => { if (!state.activeStroke) setBrush({ softness }); }} value={state.settings.softness} variant="blur" suffix="%" />
     </div>

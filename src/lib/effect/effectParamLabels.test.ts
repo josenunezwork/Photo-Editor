@@ -3,7 +3,7 @@ import { getOpDefinition } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { filterOpCategories } from '@/lib/shell/opSearch';
 import { effectStackResults } from '@/ui/panels/properties/effectStackBrowserModel';
-import { effectParamDisplayLabel, effectParamDisplaySpec } from './effectParamLabels';
+import { effectParamDisplayLabel, effectParamDisplaySpec, readsAsPercent } from './effectParamLabels';
 
 describe('effect parameter display labels', () => {
   it.each([
@@ -23,6 +23,17 @@ describe('effect parameter display labels', () => {
     expect(effectParamDisplaySpec('gaussian-blur', x!)).toBe(effectParamDisplaySpec('gaussian-blur', x!));
     const [vibrance] = getOpDefinition('vibrance').params;
     expect(effectParamDisplaySpec('vibrance', vibrance!)).toBe(vibrance);
+  });
+
+  it('reads stored shares as percentages and leaves counts, lengths and coarse strengths as they are', () => {
+    const reads = (type: Parameters<typeof getOpDefinition>[0], name: string) => readsAsPercent(getOpDefinition(type).params.find((p) => p.name === name)!);
+    expect(reads('brightness-contrast', 'contrast')).toBe(true);
+    expect(reads('vignette', 'feather')).toBe(true);
+    expect(reads('color-balance', 'cyanRed')).toBe(true);
+    expect(reads('gaussian-blur', 'stdDevX')).toBe(false);
+    expect(reads('edge-detect', 'amount')).toBe(false);
+    expect(reads('posterize', 'levels')).toBe(false);
+    expect(reads('exposure', 'exposure')).toBe(false);
   });
 
   it('ignores Object.prototype keys and falls back to the registry label', () => {

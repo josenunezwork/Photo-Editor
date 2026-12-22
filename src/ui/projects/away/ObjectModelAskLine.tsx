@@ -16,7 +16,7 @@ export interface ObjectModelAskProps {
   readonly question?: (megabytes: number) => string;
   /** Set where the person was stopped by the question: offers Not Now beside Download, which leaves everything as it was. */
   readonly onNotNow?: () => void;
-  /** The view around the question already has its one filled button (Ask's Send, the selection bar's Ask), so this one takes the quiet fill. */
+  /** The view around the question already has its one filled button (Ask's Send, the selection bar's Ask, a band's or dialog's own primary), so this one takes the quiet fill. */
   readonly quiet?: boolean;
   /** The model is here, so what the question held back can go on. Never starts it for the person. */
   readonly onReady?: () => void;

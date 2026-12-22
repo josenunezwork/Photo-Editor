@@ -74,11 +74,10 @@ describe('Inspector Add pickers', () => {
     expect(initialAnnouncement?.textContent).toMatch(/1 of \d+\./u);
 
     fireEvent.change(search, { target: { value: 'Vibrance' } });
-    fireEvent.keyDown(search, { key: 'ArrowDown' });
 
     expect(globalThis.document.activeElement).toBe(search);
     const announced = globalThis.document.getElementById(ADJUSTMENT_PICKER_ACTIVE_OPTION_ID)?.textContent ?? '';
-    expect(announced).toMatch(/^Vibrance, 2 of 2\./u);
+    expect(announced).toMatch(/^Vibrance, 1 of 2\./u);
 
     fireEvent.keyDown(search, { key: 'Enter' });
 

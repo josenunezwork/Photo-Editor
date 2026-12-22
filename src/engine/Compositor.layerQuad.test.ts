@@ -53,6 +53,7 @@ function drawHarness(): DrawHarness {
   compositor.quad = { drawFullscreen: vi.fn() };
   compositor.resources = { getMask: vi.fn(() => null) };
   compositor.homographyScratch = new Float32Array(9);
+  Reflect.set(compositor, 'resizingLayerIds', []);
   return compositor;
 }
 

@@ -75,6 +75,8 @@ interface CommandPaletteProps {
   onReturnFocus?: () => void;
   previousSearch?: CommandPaletteSearchSnapshot | null;
   onSearchSnapshotChange?: (snapshot: CommandPaletteSearchSnapshot | null) => void;
+  /** What was typed while this surface was still loading. Stable, so it never restarts a search. */
+  typedAhead?: () => string;
 }
 
 const LIST_ID = 'command-palette-list';
@@ -188,6 +190,7 @@ export function CommandPalette({
   onReturnFocus,
   previousSearch: retainedSearch = null,
   onSearchSnapshotChange,
+  typedAhead,
 }: CommandPaletteProps) {
   const [query, setQuery] = useState('');
   const [navigation, setNavigation] = useState(initialCommandPaletteNavigation);
@@ -402,11 +405,12 @@ export function CommandPalette({
     }
   }, []);
 
-  useEffect(() => {
+  // Before the first frame: run later, this cleared the letters already typed into the new field.
+  useLayoutEffect(() => {
     if (open) {
       composingRef.current = false;
       managedFocusOnCloseRef.current = false;
-      setQuery('');
+      setQuery(typedAhead?.() ?? '');
       setGroupFilter(null);
       setNavigation(initialCommandPaletteNavigation());
       setResumedSearch(false);
@@ -417,7 +421,7 @@ export function CommandPalette({
       setRecentCommandIds(loadRecentCommands());
       setFavoriteCommandIds(loadFavoriteCommands());
     }
-  }, [open]);
+  }, [open, typedAhead]);
 
   const mayBeRequest = agentOffer !== null || (hasQuery && (correctedQuery !== null || !scopedMatches.some((match) => match.ranges.length > 0)));
   const wantsRequestProbe = open && agentOpenCommand?.enabled === true && !missingGroup && mayBeRequest;
@@ -1115,10 +1119,10 @@ export function CommandPalette({
                       )}
                     >
                       <span className="flex min-w-0 items-baseline gap-1.5">
-                        <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-55')}>{highlightTitle(commandPaletteDisplayTitle(command), match.ranges)}</span>
+                        <span className={clsx('min-w-0 truncate text-[13px]', !command.enabled && 'opacity-dim')}>{highlightTitle(commandPaletteDisplayTitle(command), match.ranges)}</span>
                         {keywordCue ? (
                           // Shrinks to nothing before the title gives up a letter.
-                          <span className={clsx('min-w-0 shrink-[999] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>
+                          <span className={clsx('min-w-0 shrink-[999] truncate text-[11px] text-muted', !command.enabled && 'opacity-dim')}>
                             matches “{keywordCue}”
                           </span>
                         ) : null}
@@ -1137,8 +1141,8 @@ export function CommandPalette({
                             {COMMAND_PALETTE_EFFECT_COPY.applies}
                           </span>
                         ) : null}
-                        {groupNamed ? null : <span className={clsx('max-w-[120px] shrink-0 truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.menuLocation ?? command.group}</span>}
-                        {command.shortcut ? <span className={clsx('numeric shrink-0 whitespace-nowrap rounded bg-control-fill px-1.5 py-0.5 text-[11px] text-muted', !command.enabled && 'opacity-55')}>{shortcutGlyphLabel(command.shortcut)}</span> : null}
+                        {groupNamed ? null : <span className={clsx('max-w-[120px] shrink-0 truncate text-[11px] text-muted', !command.enabled && 'opacity-dim')}>{command.menuLocation ?? command.group}</span>}
+                        {command.shortcut ? <span className={clsx('numeric shrink-0 whitespace-nowrap rounded bg-control-fill px-1.5 py-0.5 text-[11px] text-muted', !command.enabled && 'opacity-dim')}>{shortcutGlyphLabel(command.shortcut)}</span> : null}
                       </span>
                     </div>
                   </li>
@@ -1241,7 +1245,7 @@ export function CommandPalette({
                   ? 'Arrow keys to choose, Enter to run'
                   : activeMatch?.command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID
                     ? agentOfferServed ? COMMAND_PALETTE_EFFECT_COPY.servedHint : ASK_ENTRY_COPY.draftKeyboardHint
-                    : footerMeta.runHint}
+                    : scopedMatches.length === 0 ? null : footerMeta.runHint}
               </span>
             </span>
             {listRendered && activeMatch && activeMatch.command.id !== COMMAND_PALETTE_AGENT_OFFER_ROW_ID ? (

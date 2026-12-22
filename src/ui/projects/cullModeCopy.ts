@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 type CullIdentity = {
   readonly flag: 'pick' | 'reject' | null;
@@ -31,7 +31,7 @@ export function cullCurrentPhotoStatus(
   total: number,
   identity: CullIdentity,
 ): string {
-  return `${cullPhotoIdentity(title, identity)} Photo ${position.toString()} of ${countNoun(total, 'photo')}.`;
+  return `${cullPhotoIdentity(title, identity)} Photo ${countText(position)} of ${countNoun(total, 'photo')}.`;
 }
 
 export type CullTally = {
@@ -142,8 +142,8 @@ export function cullFocusPhoto(side: 'reference' | 'challenger', title: string):
  */
 export function cullCounterLabel(position: number, count: number, projectCount: number, tally?: CullTally): string {
   if (count === 0) return '';
-  const parts = [`${position.toString()} of ${count.toString()}`];
-  if (count < projectCount) parts.push(`${projectCount.toString()} in project`);
+  const parts = [`${countText(position)} of ${countText(count)}`];
+  if (count < projectCount) parts.push(`${countText(projectCount)} in project`);
   const marked = tally ? cullTallySummary({ ...tally, unflagged: 0 }) : '';
   if (marked) parts.push(marked);
   return parts.join(' · ');

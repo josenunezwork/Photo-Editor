@@ -201,4 +201,42 @@ describe('Smudge paint', () => {
     }
     expect(changed).toBeGreaterThan(0);
   });
+
+  describe('a drag at the default Spacing', () => {
+    const width = 420;
+    const height = 120;
+    const wide = { ...geometry, size: { w: width, h: height }, sourceSize: { w: width, h: height } };
+    const paint = (dark: (x: number, y: number) => boolean) => {
+      const pixels = new Uint8Array(width * height * 4).fill(255);
+      for (let y = 0; y < height; y += 1) for (let x = 0; x < width; x += 1) if (dark(x, y)) pixels.fill(0, (y * width + x) * 4, (y * width + x) * 4 + 3);
+      return pixels;
+    };
+    const row = (pixels: Uint8Array, from: number, count: number) => Array.from({ length: count }, (_, i) => pixels[(60 * width + from + i) * 4]!);
+    const press = { x: 80, y: 60, pressure: 1 };
+    const drag = (pixels: Uint8Array, spacing: number, to: number) => {
+      const options = { size: 100, hardness: 100, spacing, rate: 80 };
+      const stroke = beginSmudgeStroke(pixels, width, height, wide, press, options, null);
+      extendSmudgeStroke(stroke, { x: to, y: 60, pressure: 1 }, options);
+      return stroke.pixels;
+    };
+
+    it('pulls a speck out as one streak, not a row of beads; a wide Spacing still leaves separate dabs', () => {
+      const speck = paint((x, y) => Math.abs(x - 80) < 3 && Math.abs(y - 60) < 3);
+      const marks = (values: readonly number[]) => values.filter((value, i) => value < 250 && !(values[i - 1]! < 250)).length;
+      const ink = (values: readonly number[]) => values.reduce((sum, value) => sum + 255 - value, 0);
+      const streak = row(drag(speck, 10, 200), 90, 160);
+      expect(ink(streak)).toBeGreaterThan(200);
+      expect(marks(streak)).toBe(1);
+      expect(marks(row(drag(speck, 40, 200), 90, 160))).toBeGreaterThan(1);
+    });
+
+    it('drags a large shape as far as one dab per pitch did', () => {
+      const half = paint((x) => x < 80);
+      const options = { size: 100, hardness: 100, spacing: 10, rate: 80 };
+      const once = beginSmudgeStroke(half, width, height, wide, press, options, null);
+      for (let x = 90; x <= 280; x += 10) applySmudgeDab(once, { x, y: 60, pressure: 1 }, options);
+      const ink = (pixels: Uint8Array) => row(pixels, 80, 300).reduce((sum, value) => sum + 255 - value, 0) / 255;
+      expect(Math.abs(ink(drag(half, 10, 280)) / ink(once.pixels) - 1)).toBeLessThan(0.1);
+    });
+  });
 });

@@ -26,7 +26,8 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
-import { linkedPhotoCount, pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, projectOpenedAt, type ProjectSortOrder } from './browserModel';
+import { linkedPhotoCount, pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, type ProjectSortOrder } from './browserModel';
+import { projectOpenedAt } from '@/lib/library/projectOpenedAt';
 import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
 import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';

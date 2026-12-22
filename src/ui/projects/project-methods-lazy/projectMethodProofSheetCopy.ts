@@ -1,4 +1,4 @@
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 
 export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
   launch: 'Proof Sheet…',
@@ -37,7 +37,7 @@ export const PROJECT_METHOD_PROOF_SHEET_COPY = Object.freeze({
   ].filter(Boolean).join(', '),
   sheetCounts: (kept: number, ready: number, checks: number) => [
     kept ? `${kept} kept` : '',
-    ready ? `${ready} ready` : '',
+    ready ? `${countText(ready)} ready` : '',
     checks ? (checks === 1 ? '1 needs you' : `${checks} need you`) : '',
   ].filter(Boolean).join(' · ') || '0 kept',
   sheetChecksHeading: (count: number) => `Need you (${count})`,

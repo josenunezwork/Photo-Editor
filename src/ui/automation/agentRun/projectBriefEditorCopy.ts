@@ -7,7 +7,7 @@ export const PROJECT_BRIEF_EDITOR_COPY = {
   scope: 'This covers drafts Ask makes on this device. Looks and engine results are not held to these lines.',
   effects: 'What Ask Does with These',
   protected: 'Protected',
-  labels: 'Label colours. Ask refuses its drafts on this device, except crops.',
+  labels: 'Label colors. Ask refuses its drafts on this device, except crops.',
   white: 'White background. Ask refuses a draft when it cannot protect the background on this device.',
   noted: (count: number) => `${countNoun(count, 'line')} shown as ${count === 1 ? 'a note' : 'notes'}, not checked.`,
   nothingProtected: 'Nothing is protected yet. To protect something, add a line under Keep such as:',

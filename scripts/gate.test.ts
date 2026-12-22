@@ -11,7 +11,7 @@ import {
   classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, unitFailureReasons, snapshotHintLines, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
-  retriesAfterFailure, desktopSteps, DESKTOP_INSTALL_HINT, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
+  retriesAfterFailure, desktopSteps, DESKTOP_INSTALL_HINT, agenticSteps, AGENTIC_TRIGGER_PATHS, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
 } from './gate.mjs';
 import type { GateStep } from './gate.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -912,7 +912,8 @@ it('defers documentation completeness while retaining truth checks in the landin
 describe('hosted gate scope', () => {
   it.each(['src/ui/hosted/HostedAccessGate.tsx', 'src/lib/hosted/api.test.ts', 'supabase/migrations/new.sql',
     'scripts/check-hosted-readiness.test.ts', 'src/lib/automation/provider/hostedAgentTransport.ts',
-    '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml'])(
+    '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml',
+    '.github/workflows/static-checks.yml', '.github/workflows/hosted-database.yml'])(
     'runs hosted readiness for changes to %s', path => {
       expect(needsHostedCheck([path])).toBe(true);
     },
@@ -1390,6 +1391,46 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
     expect(red.status).toBe(1);
     expect(red.stdout).toContain('one at a time');
     expect(red.stdout).toContain('unit=unproven');
+  }, 120_000);
+});
+
+describe('the agentic chunk step', () => {
+  const askSource = 'src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx';
+
+  it('is selected by an Ask, image-engine or chunk-policy change and by --full, and by nothing else', () => {
+    for (const file of [askSource, 'src/ui/canvas/agent/partner/askSetFullSizeKeep.ts', 'src/lib/automation/generalImage/types.ts',
+      'src/lib/automation/agent/creativePartner/documentUnits.ts', 'src/automationRuntime/generalImage/generalImageMethods.ts',
+      'vite.config.ts', 'scripts/chunk-policy.ts', 'scripts/check-chunk-evaluation.ts']) {
+      expect(agenticSteps({}, [file]).lines).toEqual([`SELECT agentic: changed: ${file}`]);
+    }
+    expect(agenticSteps({ full: true }, ['docs/example.md']).lines).toEqual(['SELECT agentic: full']);
+    expect(agenticSteps({}, null).lines).toEqual(['SELECT agentic: changed files unknown']);
+    for (const file of ['src/App.tsx', 'src/ui/panels/ColorPanel.tsx', 'scripts/chunk-policy.test.ts', askSource.replace('.tsx', '.test.tsx'), 'docs/vite.config.ts']) {
+      expect(agenticSteps({}, [file])).toEqual({ lines: ['SKIP agentic: no Ask, image-engine or chunk-policy file changed'], steps: [] });
+    }
+    expect(agenticSteps({ only: 'editor-unit' }, [askSource])).toEqual({ lines: [], steps: [] });
+    // A moved folder would leave its trigger matching nothing, and the step would never run again.
+    for (const path of AGENTIC_TRIGGER_PATHS) expect(existsSync(resolve(path)) || existsSync(resolve(`${path}.ts`)), path).toBe(true);
+  });
+
+  it('builds the agentic artifact in its own folder after the web build, then checks every static cycle in it', () => {
+    const { steps } = agenticSteps({}, [askSource]);
+    expect(steps.map(step => [step.name, step.after])).toEqual([['agentic:build', ['build']], ['agentic:chunk-cycles', ['agentic:build']]]);
+    expect(steps[1].args).toEqual(['vite-node', 'scripts/check-chunk-evaluation.ts', '--whole-manifest', '.tmp/gate-agentic']);
+    for (const step of steps) expect(step.env).toMatchObject({ VITE_AGENTIC_BUILD: 'true', GIMPSHOP_BUILD_OUT_DIR: '.tmp/gate-agentic' });
+  });
+
+  it('turns the landing red when the agentic chunks form a cycle, and leaves other landings alone', () => {
+    const cyclic = 'case "$*" in *--whole-manifest*) echo "Static import cycles across the manifest (1):"; exit 1;; esac; echo ok';
+    const green = gateCli([], 'exit 0', 'echo ok', undefined, { changedPath: askSource });
+    expect(green.status, green.stdout).toBe(0);
+    for (const name of ['agentic:build', 'agentic:chunk-cycles']) expect(green.stdout).toContain(`=== ${name} exit=0`);
+    const red = gateCli([], 'exit 0', cyclic, undefined, { changedPath: askSource });
+    expect(red.status).toBe(1);
+    expect(red.stdout).toContain('GATE_RESULT=RED:agentic:chunk-cycles');
+    const other = gateCli([], 'exit 0', cyclic, undefined, { changedPath: 'docs/example.md' });
+    expect(other.status, other.stdout).toBe(0);
+    expect(other.stdout).not.toContain('=== agentic:');
   }, 120_000);
 });
 

@@ -22,11 +22,19 @@ const dng = writeSyntheticDng({ patches: [[200, 100, 50]], columns: 1, patchSize
 
 describe('isUnreadableRawTiff', () => {
   it.each([
-    ['shot.dng', dng],
-    ['a DNG named scan.tif', dng],
-    ['shot.NEF', tiffFrom('NIKON CORPORATION')],
+    ['shot.CR2', tiffFrom('Canon')],
+    ['shot.pef', tiffFrom('NIKON CORPORATION')],
   ])('is true for %s, whose first image is only a thumbnail', async (name, bytes) => {
     await expect(isUnreadableRawTiff(new File([bytes], name.split(' ').at(-1)!))).resolves.toBe(true);
+  });
+
+  it.each([
+    ['shot.dng', dng],
+    ['scan.tif', dng],
+    ['shot.cr2', dng],
+    ['shot.NEF', tiffFrom('NIKON CORPORATION')],
+  ])('leaves %s to the RAW decoder, which opens it or says why not', async (name, bytes) => {
+    await expect(isUnreadableRawTiff(new File([bytes], name))).resolves.toBe(false);
   });
 
   it('leaves an ordinary TIFF saved by a camera maker’s software alone', async () => {
@@ -34,7 +42,7 @@ describe('isUnreadableRawTiff', () => {
   });
 
   it('is false for anything that is not a TIFF, and for an empty file', async () => {
-    await expect(isUnreadableRawTiff(new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'renamed.dng'))).resolves.toBe(false);
-    await expect(isUnreadableRawTiff(new File([], 'empty.tif'))).resolves.toBe(false);
+    await expect(isUnreadableRawTiff(new File([new Uint8Array([0xff, 0xd8, 0xff, 0xe0])], 'renamed.cr2'))).resolves.toBe(false);
+    await expect(isUnreadableRawTiff(new File([], 'empty.cr2'))).resolves.toBe(false);
   });
 });

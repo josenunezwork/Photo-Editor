@@ -7,7 +7,9 @@ import { operationNotificationPolicy } from '@/lib/platform/notifications';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import * as photoshopLoader from '@/lib/project/photoshopLoader';
 import { photoshopSupportCopy } from '@/lib/project/photoshopCopy';
+import { LAYERED_EXPORT_COPY } from './layeredExportCopy';
 import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.copy';
+import { resolveProjectCollectionSaveStatus } from '@/ui/projects/projectCollectionSaveStatus';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
@@ -19,11 +21,11 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { createBlankDocument } from '@/model/Document';
 import { ALL_CHANNELS_TARGETED, ALL_CHANNELS_VISIBLE, channelWriteMask } from '@/model/EditorValueTypes';
 import { createRasterLayer } from '@/model/Layer';
+import { documentTabLimitMessage } from '@/lib/document/documentTabLimit';
 import { createEmptyDocumentTab, estimateDocumentSessionBytes, MAX_DOCUMENT_TABS, MAX_DOCUMENT_TAB_SESSION_BYTES, MAX_DOCUMENT_TABS_SESSION_BYTES, type DocumentTabSession } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { DIRECTORY_SCAN_MAX_DEPTH } from '@/lib/platform/fsAccess';
 import { useLibraryStore } from '@/state/libraryStore';
-import { writeSyntheticDng } from '@/lib/image/rawDng.testFixture';
 import { takeDropProjectRequest } from '@/ui/hub/hubDropProject';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice } from '@/ui/projects/folderScanCopy';
 import { INGEST_SKIP_REASONS } from '@/lib/library/bulkIngestSummary';
@@ -43,6 +45,7 @@ import { clearProjectDocumentLinks, forgetProjectDocumentLink, getProjectDocumen
 import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
+import { createGeneralImageCanvasPort } from '@/ui/canvas/agent/generalImage/generalImageCanvasHost';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
 import { EMPTY_FOLDER_MESSAGE, OPEN_IN_TAB_LABEL, placeLayeredRefusalMessage, OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
 import { savedRevertFileFor } from './savedRevertSource';
@@ -668,6 +671,41 @@ describe('useDocumentIO', () => {
     }
   });
 
+  it('says the strip is full before any picker opens, unless the active tab is an empty one', async () => {
+    const showOpenFilePicker = vi.fn().mockResolvedValue([]);
+    const showDirectoryPicker = vi.fn().mockResolvedValue(null);
+    Object.assign(window, { showOpenFilePicker, showDirectoryPicker });
+    const showToast = vi.fn();
+    const full = Array.from({ length: 24 }, (_, index) => ({ ...createEmptyDocumentTab('tab-' + String(index)), kind: 'document' as const }));
+    const documentTabsRef = { current: full };
+    const last = createEmptyDocumentTab('tab-0');
+    try {
+      const { result } = renderHook(() => useDocumentIO({
+        activeDocumentTabIdRef: { current: 'tab-0' }, assertSnapshotResourcePixels: vi.fn(), compositorRef: { current: null }, documentTabsRef,
+        documentFileHandlesRef: { current: new Map() }, fileInputRef: { current: null }, filePickerModeRef: { current: 'open' }, importProjectArchiveFile: vi.fn(),
+        isOpenable: () => true, isOpenableName: () => true, isPhotoshop: () => false, isProjectArchive: () => false,
+        librarySnapshotIdentityMatches: () => true, openImage: vi.fn(), openOpenRaster: vi.fn(), openPhotoshop: vi.fn(), openProject: vi.fn(), pendingHandlesRef: { current: new Map() },
+        latestRecentCaptureTokensRef: { current: new Map() }, activeRecentCaptureTokensRef: { current: new Set() }, recentCapturePredecessorsRef: { current: new WeakMap() }, recentCaptureStatesRef: { current: new Map() },
+        remapImportedProjectIds: (document) => ({ document, sourceLayerIdByRuntimeId: new Map() }), runAsNewDocumentTab: vi.fn().mockResolvedValue(true), setLoadedDocument: vi.fn(), showToast,
+        snapshotRgbaToMask: () => new Float32Array(), withTransientDocumentLease: vi.fn(),
+      }));
+
+      await result.current.openFilePicker();
+      await result.current.openFolderPicker();
+      expect(showOpenFilePicker).not.toHaveBeenCalled();
+      expect(showDirectoryPicker).not.toHaveBeenCalled();
+      expect(showToast.mock.calls).toEqual([[documentTabLimitMessage(), 'error'], [documentTabLimitMessage(), 'error']]);
+
+      // An empty tab takes the photo itself, so it needs no room.
+      Object.assign(full[0]!, last);
+      await result.current.openFilePicker();
+      expect(showOpenFilePicker).toHaveBeenCalledTimes(1);
+    } finally {
+      Reflect.deleteProperty(window, 'showOpenFilePicker');
+      Reflect.deleteProperty(window, 'showDirectoryPicker');
+    }
+  });
+
   it('keeps a single native-picker photo on the single-file open with its handle', async () => {
     const picked = new File(['x'], 'only.png', { type: 'image/png' });
     const handle = { kind: 'file', name: picked.name, getFile: () => Promise.resolve(picked) };
@@ -1018,6 +1056,28 @@ describe('useDocumentLifecycle close ordering', () => {
     } finally { load.mockRestore(); }
   });
 
+  it('says why a PSD is too large, and keeps any other writer failure general', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    const showToast = vi.fn();
+    const ports = lifecyclePorts(source, showToast);
+    ports.compositorRef.current = { isContextLost: () => false } as never;
+    const photoshop = await import('@/lib/project/photoshop');
+    const load = vi.spyOn(photoshopLoader, 'loadPhotoshop').mockResolvedValue({
+      ...photoshop,
+      createPhotoshopDocument: options => photoshop.createPhotoshopDocument({ ...options, maxWorkingSetBytes: 1024 }),
+    });
+    const { result } = renderHook(() => useDocumentLifecycle(ports));
+    try {
+      const refused = await result.current.exportPhotoshop();
+      const reason = refused.status === 'not-requested' ? refused.reason : '';
+      expect(reason).toMatch(/^This document is too large to export as PSD\. It needs about .+ of memory, above the 1\.0 KB limit\. No download was requested\./);
+      expect(showToast).toHaveBeenLastCalledWith(reason, 'error');
+      expect(ports.tabOperationBusyRef.current).toBe(false);
+      load.mockResolvedValue({ ...photoshop, createPhotoshopDocument: () => { throw new Error('raw writer text'); } });
+      await expect(result.current.exportPhotoshop()).resolves.toMatchObject({ status: 'not-requested', reason: LAYERED_EXPORT_COPY.failed });
+    } finally { load.mockRestore(); }
+  });
 
   it.each([false, true])('pages ordinary opens but retains a temporary lease source (retained busy: %s)', async retainBusyOnSuccess => {
     const source = createBlankDocument(8, 8, 'Source');
@@ -1308,6 +1368,109 @@ describe('useDocumentLifecycle close ordering', () => {
     }
   });
 
+  // An engine request on a set photo is read from this visit. Staying on the project page may change only what is on screen.
+  it.each(['whole photo', 'marked area'] as const)('reads the same engine capture whether or not the project page stays in view (%s)', async kind => {
+    const opened = createBlankDocument(24, 16, 'Set photo');
+    const areaMask = Float32Array.from({ length: 24 * 16 }, (_, i) => i % 24 > 5 && i % 24 < 15 && i > 72 && i < 260 ? 1 : 0);
+    useEditorStore.setState({ resourceBridge: { disposeLayer: vi.fn(), disposeLayers: vi.fn(), disposeDocument: vi.fn() } as unknown as LayerResourceBridge });
+    const visit = async (preserveHubOnOpen: boolean) => {
+      const source = createBlankDocument(8, 8, 'Source');
+      useEditorStore.getState().setDocument(source, { dirty: false });
+      useEditorStore.getState().setHubOpen(true);
+      useDocumentTabsStore.getState().publish([sessionTab('source', useEditorStore.getState().captureDocumentSession())], 'source');
+      const pixelsOf = (width: number, height: number, x0 = 0, y0 = 0) => ({ width, height,
+        data: Uint8Array.from({ length: width * height * 4 }, (_, i) => {
+          const x = x0 + (i >> 2) % width, y = y0 + Math.floor((i >> 2) / width);
+          return i % 4 === 3 ? 255 : (x * 7 + y * 13 + (i % 4) * 31) & 255;
+        }) });
+      const witness = Object.freeze({});
+      const compositor = {
+        caps: { maxTextureSize: 8192 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn(),
+        readCompositePixelsSrgb: vi.fn((doc: { width: number; height: number }) => pixelsOf(doc.width, doc.height)),
+        readCompositeRegionPixelsSrgb: vi.fn((_doc: unknown, r: { x: number; y: number; w: number; h: number }) => pixelsOf(r.w, r.h, r.x, r.y)),
+        captureDocumentResourceWitness: () => witness, documentResourceWitnessMatches: () => true,
+        captureLayerResourceWitness: () => witness, layerResourceWitnessMatches: () => true,
+      };
+      const ports = lifecyclePorts(source);
+      ports.compositorRef.current = compositor as never;
+      vi.mocked(decodeToDocument).mockResolvedValueOnce({ document: opened, warning: null });
+      const { result, unmount } = renderHook(() => useDocumentLifecycle(ports));
+      const canvas = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
+      let left = false;
+      const stop = useEditorStore.subscribe(state => { if (!state.hubOpen) left = true; });
+      try {
+        const captured = await result.current.withTransientImageDocument(new File(['image'], 'photo.png', { type: 'image/png' }),
+          () => canvas.capture(new AbortController().signal, kind === 'whole photo'
+            ? { selection: 'ignore', areaEdit: false } : { selection: 'ignore', areaEdit: true, areaMask }),
+          preserveHubOnOpen ? { preserveHubOnOpen: true } : {});
+        expect(useEditorStore.getState().hubOpen).toBe(true);
+        return { left, captured };
+      } finally { stop(); unmount(); }
+    };
+    const before = await visit(false);
+    const behind = await visit(true);
+    expect([before.left, behind.left]).toEqual([true, false]);
+    expect(before.captured?.asset).toMatchObject({ name: 'Set photo', role: 'source' });
+    expect(before.captured!.asset.rgbaBase64.length).toBeGreaterThan(100);
+    expect(Boolean(before.captured!.areaEdit)).toBe(kind === 'marked area');
+    // Every field: pixels, size, name, area and mask, binding.
+    expect(behind.captured).toEqual(before.captured);
+    useEditorStore.setState({ resourceBridge: null });
+  });
+
+  it('behind the project page, each of two visits reads its own photo, and one that cannot be opened is never read', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const first = createBlankDocument(24, 16, 'First');
+    const second = createBlankDocument(16, 24, 'Second');
+    useEditorStore.setState({ resourceBridge: { disposeLayer: vi.fn(), disposeLayers: vi.fn(), disposeDocument: vi.fn() } as unknown as LayerResourceBridge });
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useEditorStore.getState().setHubOpen(true);
+    const session = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', session)], 'source');
+    const witness = Object.freeze({});
+    const shade: Record<string, number> = { [source.id]: 1, [first.id]: 90, [second.id]: 180 };
+    const read: string[] = [];
+    const compositor = {
+      caps: { maxTextureSize: 8192 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn(),
+      readCompositePixelsSrgb: vi.fn((doc: { id: string; width: number; height: number }) => {
+        read.push(doc.id);
+        return { width: doc.width, height: doc.height, data: new Uint8Array(doc.width * doc.height * 4).fill(shade[doc.id] ?? 0) };
+      }),
+      captureDocumentResourceWitness: () => witness, documentResourceWitnessMatches: () => true,
+      captureLayerResourceWitness: () => witness, layerResourceWitnessMatches: () => true,
+    };
+    const ports = lifecyclePorts(source);
+    ports.compositorRef.current = compositor as never;
+    const { result, unmount } = renderHook(() => useDocumentLifecycle(ports));
+    const canvas = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
+    const file = (name: string) => new File(['image'], name, { type: 'image/png' });
+    const visit = (name: string) => result.current.withTransientImageDocument(file(name), async lease => ({
+      leased: lease.documentId,
+      captured: await canvas.capture(new AbortController().signal, { selection: 'ignore', areaEdit: false }),
+    }), { preserveHubOnOpen: true });
+    try {
+      for (const photo of [first, second]) {
+        vi.mocked(decodeToDocument).mockResolvedValueOnce({ document: photo, warning: null });
+        const { leased, captured } = await visit(`${photo.name}.png`);
+        expect(leased).toBe(photo.id);
+        expect(captured?.binding.documentId).toBe(photo.id);
+        expect(captured?.asset).toMatchObject({ name: photo.name, width: photo.width, height: photo.height });
+        expect(atob(captured!.asset.rgbaBase64).charCodeAt(0)).toBe(shade[photo.id]);
+        expect(useEditorStore.getState().hubOpen).toBe(true);
+      }
+      expect(new Set(read)).toEqual(new Set([first.id, second.id]));
+      const reads = read.length;
+      vi.mocked(decodeToDocument).mockRejectedValueOnce(new Error('gone'));
+      await expect(visit('gone.png')).rejects.toThrow();
+      expect(read).toHaveLength(reads);
+      // Nothing of the visits is left: no tab the person never opened, no Recent, and their own photo is untouched.
+      expect(useDocumentTabsStore.getState().tabs.map(tab => tab.id)).toEqual(['source']);
+      expect(ports.captureRecentAssetRef.current).not.toHaveBeenCalled();
+      expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), session)).toBe(true);
+      expect(useEditorStore.getState().hubOpen).toBe(true);
+    } finally { unmount(); useEditorStore.setState({ resourceBridge: null }); }
+  });
+
   it.each([false, true])('flushes the image-loader Recent token and warning after publication (reduced size: %s)', async (resized) => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');
@@ -1356,19 +1519,19 @@ describe('useDocumentLifecycle close ordering', () => {
     rememberRecentFile.mockRestore();
   });
 
-  it('refuses a DNG named .tif before a decoder can open its thumbnail as the photo', async () => {
+  it('refuses a RAW the decoder does not read before a decoder can open its thumbnail as the photo', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     const showToast = vi.fn();
     const ports = lifecyclePorts(source, showToast);
     ports.compositorRef.current = { caps: { maxTextureSize: 4096 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn() } as never;
     vi.mocked(decodeToDocument).mockClear();
     const { result } = renderHook(() => useDocumentLifecycle(ports));
-    const { bytes } = writeSyntheticDng({ patches: [[200, 100, 50]], columns: 1, patchSize: 4 });
-    const dng = new File([bytes as Uint8Array<ArrayBuffer>], 'scan.tif', { type: 'image/tiff' });
+    const bytes = new Uint8Array([0x49, 0x49, 42, 0, 8, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const raw = new File([bytes], 'shot.cr2', { type: 'image/tiff' });
     // jsdom's Blob has no arrayBuffer().
-    dng.slice = (start, end) => ({ arrayBuffer: () => Promise.resolve(bytes.slice(start, end).buffer) }) as Blob;
+    raw.slice = (start, end) => ({ arrayBuffer: () => Promise.resolve(bytes.slice(start, end).buffer) }) as Blob;
 
-    await expect(result.current.openImage(dng, 'open', { confirmDiscard: false })).rejects.toThrow('“scan.tif” is a camera RAW file');
+    await expect(result.current.openImage(raw, 'open', { confirmDiscard: false })).rejects.toThrow('“shot.cr2” is a camera RAW file');
     expect(decodeToDocument).not.toHaveBeenCalled();
   });
 
@@ -2423,7 +2586,9 @@ describe('useDocumentLifecycle save identity', () => {
     const savingSession = useEditorStore.getState().captureDocumentSession();
     useDocumentTabsStore.getState().publish([sessionTab('source', savingSession)], 'source');
     vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
-    const write = vi.fn().mockResolvedValue(undefined);
+    const status = () => resolveProjectCollectionSaveStatus(useEditorStore.getState().document, [])?.state;
+    // The status bar says Saving for as long as the write takes, and stops saying it once the file is closed.
+    const write = vi.fn(async () => { expect(status()).toBe('saving'); });
     const close = vi.fn().mockResolvedValue(undefined);
     const written = new File([new Uint8Array([1, 2, 3])], 'opened.gimpshop');
     const handle = {
@@ -2443,6 +2608,7 @@ describe('useDocumentLifecycle save identity', () => {
 
     expect(write).toHaveBeenCalledOnce();
     expect(close).toHaveBeenCalledOnce();
+    expect(status()).toBeUndefined();
     expect(useDocumentTabsStore.getState().tabs[0]).toMatchObject({ dirty: false, saveDestination: 'on-disk' });
     expect(ports.showToast).toHaveBeenCalledWith('Saved to opened.gimpshop · on disk', 'success');
     // Revert to Saved now goes back to this save, not to the bytes the tab first opened.
@@ -2775,7 +2941,7 @@ describe('hub drop of several photos', () => {
     useEditorStore.getState().setHubOpen(true);
     const { result, openImage, showToast } = renderDropHook();
     const files = photos(2);
-    const raw = new File(['raw'], 'shot.nef', { type: 'image/x-nikon-nef' });
+    const raw = new File(['raw'], 'shot.cr2', { type: 'image/x-canon-cr2' });
 
     await result.current.handleCanvasDrop([files[0]!, raw, files[1]!], [Promise.resolve(null), Promise.resolve(null), Promise.resolve(null)]);
 
@@ -2783,7 +2949,7 @@ describe('hub drop of several photos', () => {
     expect(showToast).not.toHaveBeenCalled();
     const request = takeDropProjectRequest();
     expect(request?.files).toEqual(files);
-    expect(request?.preSkipped).toEqual([{ name: 'shot.nef', reason: INGEST_SKIP_REASONS.rawConvert }]);
+    expect(request?.preSkipped).toEqual([{ name: 'shot.cr2', reason: INGEST_SKIP_REASONS.rawConvert }]);
   });
 
   it('decides from the hub as it was at the drop, not after the handles resolve', async () => {

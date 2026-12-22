@@ -14,6 +14,8 @@ import { localMethodWorkingSource } from '@/lib/automation/generalImage/methodLo
 import { SALIENT_OBJECT_MODEL } from '@/lib/segmentation/salientObjectModel';
 import * as localObjectEvidence from '@/ui/canvas/segmentation-lazy/localObjectEvidence';
 import { methodJobJson } from '@/lib/automation/project/jobs/projectMethodPlan';
+import type { ProjectMethodExecutionPorts } from '@/lib/automation/project/jobs/projectMethodExecutor';
+import { noteAnsweredWithoutModel, noteObjectModelRefusal } from '@/lib/segmentation/objectModelChoice';
 import type { ProjectMethodSourceHead } from '@/lib/automation/project/jobs/projectMethodTypes';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { sha256Text } from '@/lib/automation/core/digest';
@@ -226,6 +228,30 @@ describe('project method proof and Save', () => {
     expect(trial!.trial?.result.status).toBe('needs-check');
     expect(trial!.reason).toBeTruthy();
     expect(await acceptProjectSample(trial!)).toBe(false);
+  });
+
+  it('says a sample is waiting for the look model only when the model was refused and nothing else held the photo', async () => {
+    const [source] = await sampleTestSources(3);
+    const project = { id: 'project', name: 'P', createdAt: 1, updatedAt: 1, documents: [] } as LibraryProject;
+    const version = await sampleTestVersion();
+    const reasonFor = async (refusalReason: string, refused: boolean, answeredWithout: boolean) => {
+      const evidence: ProjectMethodExecutionPorts['subjectEvidence'] = async (_definition, bound) => {
+        if (refused) noteObjectModelRefusal();
+        const { pixelDigest } = (await methodSampleWitness(source!.identity, bound))!;
+        const answer = { width: bound.width, height: bound.height, pixelDigest, refusalReason, route: 'smooth-backdrop' };
+        if (answeredWithout) noteAnsweredWithoutModel(answer, [{ reason: 'local-object-model-unavailable' }]);
+        return answer;
+      };
+      const [trial] = await tryProjectMethodOnSamples(project, version, {}, [source!.identity], async () => source!, undefined, undefined, evidence);
+      expect(trial!.trial?.result.status).toBe('needs-check');
+      return trial!.reason;
+    };
+    expect(await reasonFor('not-separated', true, true)).toBe(COPY.sampleNeedsModel);
+    expect(await reasonFor('not-separated; local-object-model-unavailable', true, false)).toBe(COPY.sampleNeedsModel);
+    // The model is here but failed to load, the photo was judged on its own merits, or something else held it.
+    expect(await reasonFor('not-separated', false, true)).toBe(projectMethodReasonText(['not-separated']));
+    expect(await reasonFor('not-separated', true, false)).toBe(projectMethodReasonText(['not-separated']));
+    expect(await reasonFor('more-than-one-product', true, true)).toBe(projectMethodReasonText(['more-than-one-product']));
   });
 
   it('stops cancelled sample trials without reading the next photo or publishing progress', async () => {

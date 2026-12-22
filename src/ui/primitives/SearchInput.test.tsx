@@ -213,7 +213,7 @@ describe('SearchInput', () => {
         <TooltipProvider>
           <SearchInput
             disabled
-            disabledTooltip="Open a document to search layers."
+            disabledTooltip="Open or create a document to search layers."
             label="Search layers"
             onChange={() => undefined}
             placeholder="Search layers"

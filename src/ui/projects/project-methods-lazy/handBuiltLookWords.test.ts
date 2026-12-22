@@ -204,7 +204,7 @@ describe('reviseHandBuiltLook', () => {
     ['brighter', /^Did not understand “brighter”/],
     ['replace the logo', /^Replacing logos needs a logo file/],
     ['margin 40px', /^Margin is a share of the picture, not pixels/],
-    ['20000 x 20000', /^Each side can be from 1 to 16384 px\./],
+    ['20000 x 20000', /^Each side can be from 1 to 16,384 px\./],
     ['16000 by 16000', /^That size is too large to make on this device\./],
     ['white background', /^Nothing to change: the look already has that\.$/],
     ['square 1600', /^Nothing to change/],

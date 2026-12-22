@@ -5,7 +5,6 @@ import { describe, expect, it } from 'vitest';
 
 import {
   isProtectedLayerRasterMutationTool,
-  liveContentPaintRefusalCopy,
 } from './useCanvasInteraction';
 
 const directory = dirname(fileURLToPath(import.meta.url));
@@ -46,14 +45,6 @@ describe('protected layer gesture refusal', () => {
     expect(allowed.filter(isProtectedLayerRasterMutationTool)).toEqual([]);
   });
 
-  it('uses the existing named-toast shape and the Replace Contents rasterize wording', () => {
-    const message = liveContentPaintRefusalCopy('Poster title');
-
-    expect(message).toContain('“Poster title”');
-    expect(message).toContain('pixels are re-rendered from its text or geometry on every edit');
-    expect(message).toContain('Rasterize the text or shape layer before painting on it.');
-  });
-
   it('refuses text and vector sidecars at the gesture seam while leaving masks paintable', () => {
     const guard = sliceRequired(
       source,
@@ -63,14 +54,15 @@ describe('protected layer gesture refusal', () => {
 
     expectInOrder(guard, [
       'const protectedTarget = getDrawableTarget()',
+      'maskSelectedRefusal(document, protectedTarget.layer)',
       "protectedTarget?.kind === 'layer'",
       'protectedTarget.layer.smartObject',
       'refuseSmartObjectGesture(protectedTarget.layer.smartObject.name)',
       'protectedTarget.layer.text || protectedTarget.layer.vector',
-      'refuseLiveContentGesture(protectedTarget.layer.name)',
+      'refuseLiveContentGesture(document, protectedTarget.layer, activeTool)',
     ]);
-    expect(guard.match(/event\.preventDefault\(\)/g) ?? []).toHaveLength(2);
-    expect(guard.match(/\breturn;/g) ?? []).toHaveLength(2);
+    expect(guard.match(/event\.preventDefault\(\)/g) ?? []).toHaveLength(3);
+    expect(guard.match(/\breturn;/g) ?? []).toHaveLength(3);
     const protectedGuardIndex = source.indexOf('if (isProtectedLayerRasterMutationTool(activeTool))');
     const paintDispatchIndex = source.indexOf(
       "if (activeTool === 'brush' || activeTool === 'pencil'",
@@ -91,11 +83,11 @@ describe('protected layer gesture refusal', () => {
 
     expectInOrder(callback, [
       'useRef(false)',
-      'const refuseLiveContentGesture = useCallback((name: string)',
+      'const refuseLiveContentGesture = useCallback((source: EditorDocument, layer: Layer, tool: ToolId)',
       'if (liveContentToastShownRef.current)',
       'liveContentToastShownRef.current = true',
-      'liveContentPaintRefusalCopy(name)',
-      "'info'",
+      'liveContentRefusal(source, layer, tool)',
+      "'info', refusal.action",
     ]);
   });
 });

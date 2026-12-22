@@ -115,7 +115,7 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
           // Read from the value, not `data-state`: a segment's Tooltip writes its own open/closed state there.
           item.value === value ? 'text-primary' : 'text-secondary hover:bg-control-fill-hover',
           coarse === 'floor' && TOGGLE_GROUP_COARSE_FLOOR_CLASS,
-          item.disabled && 'cursor-not-allowed opacity-40 hover:text-secondary hover:bg-transparent',
+          item.disabled && 'cursor-not-allowed opacity-dim hover:text-secondary hover:bg-transparent',
         );
         const content = (
           <>
@@ -125,15 +125,17 @@ export function ToggleGroup({ value, items, label, coarse = 'default', onValueCh
         );
         const control = item.disabled ? (
           <button
+            // The same role as its neighbours, so a screen reader counts it: "radio, 2 of 3, unavailable".
+            aria-checked={item.value === value}
             aria-describedby={item.describedBy}
             aria-disabled="true"
             aria-label={itemLabel}
-            aria-pressed={item.value === value}
             className={itemClassName}
             data-disabled=""
             {...{ [GLIDE_TARGET_ATTRIBUTE]: item.value }}
             data-state={item.value === value ? 'on' : 'off'}
             onClick={(event) => event.preventDefault()}
+            role="radio"
             tabIndex={removed ? tabIndex : undefined}
             type="button"
           >

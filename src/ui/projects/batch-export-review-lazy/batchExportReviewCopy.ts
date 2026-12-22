@@ -6,7 +6,7 @@ import type {
   BatchExportNamingPattern,
 } from '@/lib/library/batchExportSettings';
 import type { FolderTemplateError, NameTemplateError, NameTemplateToken } from '@/lib/library/batchExportNameTemplate';
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 
 interface DimensionBucket {
   readonly width: number;
@@ -254,7 +254,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
     : `${matched} matched · ${unmatched} will use photo names`,
   csvSkuCoverage: (matched: number, unmatched: number) => matched === 0
     ? noSkuMatches(unmatched)
-    : `${matched} of ${countNoun(matched + unmatched, 'photo')} matched to a SKU or handle.`,
+    : `${countText(matched)} of ${countNoun(matched + unmatched, 'photo')} matched to a SKU or handle.`,
   includeExportListLabel: 'Also write a list (CSV) of what was exported',
   includeExportListHelp: 'Includes file name, SKU, and pixel size.',
   includeExportAuditLabel: 'Also write an export audit (CSV)',

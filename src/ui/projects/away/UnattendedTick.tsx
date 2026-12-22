@@ -39,6 +39,8 @@ export function UnattendedTick({ folderName, on, busy, failed = false, onChange,
         description={COPY.promise}
         label={busy ? <>{label}{SAVING_MARK}</> : label}
         onChange={(event) => { if (!busy && on !== null) onChange(event.currentTarget.checked); }}
+        // The label often wraps: the box stays on its first line, and the promise below never touches its last.
+        rowClassName="min-h-8 !items-start py-2 [@media(pointer:coarse)]:min-h-11"
       />
       {failed ? <p role="alert" className="flex items-center gap-1.5 pl-6 text-[11px] leading-4 text-primary">
         <ProjectLineGlyph kind="alert" className="text-danger" />{COPY.saveFailed}

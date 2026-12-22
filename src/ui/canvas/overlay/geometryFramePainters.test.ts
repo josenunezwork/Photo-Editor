@@ -54,6 +54,20 @@ describe('crop frame', () => {
   });
 });
 
+it('draws the chosen overlay, and the levelling grid while the photo turns whatever was chosen', () => {
+  for (const [overlay, lines] of [['thirds', 4], ['grid', 10], ['golden', 4], ['diagonal', 4], ['none', 0]] as const) {
+    const still = recordingContext();
+    drawCropGrid(still.context, box, 'rest', overlay);
+    expect(still.context.moveTo, overlay).toHaveBeenCalledTimes(lines);
+    const turning = recordingContext();
+    drawCropGrid(turning.context, box, 'turning', overlay);
+    expect(turning.context.moveTo, overlay).toHaveBeenCalledTimes(16);
+  }
+  const { context } = recordingContext();
+  drawCropGrid(context, { h: 100, w: 300, x: 0, y: 0 }, 'rest', 'diagonal');
+  expect(vi.mocked(context.lineTo).mock.calls).toEqual([[100, 100], [100, 0], [200, 100], [200, 0]]);
+});
+
 it('draws thirds, and a finer grid while the photo turns', () => {
   for (const [mode, lines] of [['rest', 4], ['dragging', 4], ['turning', 16]] as const) {
     const { context } = recordingContext();

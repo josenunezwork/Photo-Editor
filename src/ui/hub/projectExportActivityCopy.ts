@@ -1,5 +1,5 @@
 import type { ProjectExportActivityDelivery, ProjectExportReceipt, ProjectExportReceiptStatus } from '@/lib/library/projectExportActivity';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 
 const WEB_DELIVERY: Record<ProjectExportActivityDelivery, string> = {
@@ -43,7 +43,7 @@ export const PROJECT_EXPORT_ACTIVITY_COPY = {
     const desktop = savesGoStraightToDownloads();
     const deliveryLabel = desktop ? DESKTOP_DELIVERY[delivery] : WEB_DELIVERY[delivery];
     const doneLabel = desktop ? DESKTOP_DONE[delivery] : WEB_DONE[delivery];
-    const ofTotal = `${requested.toString()} of ${countNoun(total, 'photo')}`;
+    const ofTotal = `${countText(requested)} of ${countNoun(total, 'photo')}`;
     switch (status) {
       case 'complete': return `${deliveryLabel} · ${countNoun(total, 'photo')}`;
       case 'partial': return `${deliveryLabel} · ${ofTotal}`;

@@ -1,3 +1,4 @@
+import { countText } from '@/lib/shell/copyFormat';
 import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { ProjectHoldGlyphFamily } from './projectHoldGlyphs';
 
@@ -38,8 +39,8 @@ export const PROJECT_GRID_COPY = {
   refresh: 'Names saved. Reopen the project to refresh the grid.',
   conflict: 'These photos changed. Reopen Rename to review the current names.',
   quickLook: 'Quick Look', previewUnavailable: 'A larger preview is unavailable. Open the saved source to grant file access.',
-  quickLookPosition: (position: number, total: number) => `${position.toString()} of ${total.toString()}`,
-  quickLookSelectedPosition: (position: number, total: number) => `${position.toString()} of ${total.toString()} selected`,
+  quickLookPosition: (position: number, total: number) => `${countText(position)} of ${countText(total)}`,
+  quickLookSelectedPosition: (position: number, total: number) => `${countText(position)} of ${countText(total)} selected`,
   quickLookClose: 'Close',
   quickLookPrevious: 'Previous photo',
   quickLookNext: 'Next photo',

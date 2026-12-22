@@ -5,8 +5,8 @@ import { clsx } from 'clsx';
 import type { HistogramData } from '@/model/Histogram';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 
-import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
-import { EffectNumberInput, formatNumber, resetEffectParameter } from '@/ui/panels/properties/ParameterSliderControls';
+import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
+import { EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter, withUnit } from '@/ui/panels/properties/ParameterSliderControls';
 
 export interface HistogramThresholdTrackProps {
   label: string;
@@ -22,6 +22,8 @@ export interface HistogramThresholdTrackProps {
   /** Called on every live tick, after the gesture preview accepted it. */
   onChange?: (value: number) => void;
   suffix?: string;
+  /** The threshold is a share: the figure reads and types as a percentage, the gesture still writes the stored value. */
+  percent?: boolean;
 }
 
 const VIEW_W = 256;
@@ -59,7 +61,7 @@ function HistogramShape({ path, tone }: { path: string; tone: 'dark' | 'light' }
  * Threshold control drawn over the luminance histogram: shadows below the value render dark, highlights above render
  * light. Drag anywhere to move it; the readout types (math allowed) and scrubs.
  */
-export function HistogramThresholdTrack({ label, value, min, max, step, defaultValue, histogram, createGesture, onChange, suffix }: HistogramThresholdTrackProps) {
+export function HistogramThresholdTrack({ label, value, min, max, step, defaultValue, histogram, createGesture, onChange, suffix, percent = false }: HistogramThresholdTrackProps) {
   const reduced = usePrefersReducedMotion();
   const trackRef = useRef<HTMLDivElement>(null);
   const live = useRef({ handle: null as EffectGesture<number> | null, refused: false, value, keys: new Set<string>(), pointer: null as number | null,
@@ -69,7 +71,12 @@ export function HistogramThresholdTrack({ label, value, min, max, step, defaultV
   const path = useMemo(() => histogramAreaPath(histogram), [histogram]);
   const span = max - min;
   const fraction = span > 0 ? Math.min(1, Math.max(0, (value - min) / span)) : 0;
-  const text = formatNumber(value, step) + (suffix ? ' ' + suffix : '');
+  const scale = percent ? 100 : 1;
+  const unit = percent ? '%' : suffix;
+  const shown = (raw: number) => Number((raw * scale).toFixed(6));
+  const stored = (next: number) => Number((next / scale).toFixed(6));
+  const shownGesture = mapEffectGesture(createGesture, stored);
+  const text = withUnit(formatNumber(shown(value), shown(step)), unit);
 
   useEffect(() => { if (live.current.handle === null) live.current.value = value; }, [value]);
   useEffect(() => () => { const handle = live.current.handle; live.current.handle = null; handle?.cancel(); }, []);
@@ -135,12 +142,11 @@ export function HistogramThresholdTrack({ label, value, min, max, step, defaultV
 
   return <div className="space-y-1" data-motion={reduced ? 'still' : 'eased'}>
     <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
-      <span>{label}</span>
-      <span className="flex min-w-0 items-center gap-0.5">
-        <EffectNumberInput createGesture={createGesture} inline label={label + ' value'} max={max} min={min} step={step} value={value}
-          onSet={next => { const handle = createGesture(); if (handle?.preview(next)) { handle.commit(); onChange?.(next); } }} />
-        {suffix ? <span aria-hidden="true" className="text-muted">{suffix}</span> : null}
-      </span>
+      <EffectParameterLabel createGesture={shownGesture} defaultValue={defaultValue === undefined ? undefined : shown(defaultValue)} label={label}
+        scrub={{ min: shown(min), max: shown(max), step: shown(step) }} value={shown(value)} />
+      <EffectNumberInput createGesture={shownGesture} flush inline label={label + ' value'} max={shown(max)} min={shown(min)} step={shown(step)}
+        unit={unit} value={shown(value)}
+        onSet={next => { const handle = createGesture(); if (handle?.preview(stored(next))) { handle.commit(); onChange?.(stored(next)); } }} />
     </div>
     <div ref={trackRef} aria-label={label} aria-orientation="horizontal" aria-valuemax={max} aria-valuemin={min} aria-valuenow={value} aria-valuetext={text}
       className={clsx('focus-ring relative h-12 w-full touch-none select-none overflow-hidden rounded-floating bg-inset [@media(pointer:coarse)]:h-14',

@@ -28,6 +28,7 @@ const CANVAS_KEY_LISTENERS: Record<string, string> = {
   'hooks/useCanvasKeyboardInteraction.ts#onKeyDownCapture': FENCED,
   'hooks/useCanvasKeyboardInteraction.ts#onKeyDown': FENCED,
   'hooks/useInlineTextBox.ts#onKeyDown': FENCED,
+  'hooks/useCanvasDraftSteps.ts#onKeyDown': FENCED,
   'useAdjustmentBeforePeek.ts#down': FENCED,
   'canvasContextMenu.ts#stop': 'stops waiting to mark an area for Ask; changes nothing',
   'SelectionRefinementMount.tsx#switchView': 'acts only on targets inside #canvas-workspace, which is inert behind the Hub',

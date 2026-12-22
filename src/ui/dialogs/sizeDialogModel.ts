@@ -1,9 +1,10 @@
 import { formatBytes, formatDpi } from '@/lib/document/documentStats';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { arrowText, dimensionText, numberText } from '@/lib/shell/copyFormat';
+import type { FrameSize } from '@/lib/document/canvasFrame';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 
-/** The pure half of Image Size, Canvas Size and Content-Aware Scale: units, typed entries and the edge sentence. */
+/** The pure half of Image Size, Canvas Size and Content-Aware Scale: units, typed entries and what the new size comes to. */
 
 export type SizeUnit = 'px' | '%' | 'in';
 
@@ -47,11 +48,7 @@ export function readSizeEntry(text: string, current: number, unit: SizeUnit, per
   return value === null ? null : Number((value * ratio).toFixed(6));
 }
 
-export interface SizeSummaryFact {
-  label: string;
-  tone: 'muted' | 'warn';
-  value?: string;
-}
+export interface SizeSummaryFact { label: string; value: string }
 
 /** Bytes of the flat 8-bit picture: what the size costs before a file format compresses it. */
 function uncompressedText(width: number, height: number): string {
@@ -63,65 +60,39 @@ export function sizeResultFacts(source: SizeSource, width: number, height: numbe
   const after = uncompressedText(width, height);
   const dpi = Math.max(1, source.dpi);
   return [
-    { label: 'Uncompressed', tone: 'muted', value: before === after ? after : arrowText(before, after) },
+    { label: 'Uncompressed', value: before === after ? after : arrowText(before, after) },
     {
       label: 'Print size',
-      tone: 'muted',
       value: `${dimensionText(numberText(width / dpi), numberText(height / dpi), '')} in at ${formatDpi(source.dpi)} px/in`,
     },
   ];
 }
 
-export const ANCHOR_FACTORS: Record<CanvasAnchor, { x: number; y: number }> = {
-  'top-left': { x: 0, y: 0 },
-  top: { x: 0.5, y: 0 },
-  'top-right': { x: 1, y: 0 },
-  left: { x: 0, y: 0.5 },
-  center: { x: 0.5, y: 0.5 },
-  right: { x: 1, y: 0.5 },
-  'bottom-left': { x: 0, y: 1 },
-  bottom: { x: 0.5, y: 1 },
-  'bottom-right': { x: 1, y: 1 },
-};
-
-function sidesText(sides: ReadonlyArray<{ name: string; px: number }>): string {
-  const byAmount = new Map<number, string[]>();
-  for (const side of sides) {
-    byAmount.set(side.px, [...(byAmount.get(side.px) ?? []), side.name]);
-  }
-  return [...byAmount].map(([px, names]) => numberText(px) + ' px ' + (
-    names.length === 4 ? 'on every side'
-      : names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]!
-        : names[0]!
-  )).join(', ');
+/** How the new size compares: "50%", or "50% × 75%" when the sides scale apart. */
+export function scaleText(source: FrameSize, target: FrameSize): string {
+  const percent = (to: number, from: number): string => {
+    const value = (to / Math.max(1, from)) * 100;
+    // Below 1% a whole number would read "0%", as if nothing were left.
+    return (value >= 1 ? Math.round(value) : Math.max(0.1, Math.round(value * 10) / 10)).toString() + '%';
+  };
+  const across = percent(target.width, source.width);
+  const down = percent(target.height, source.height);
+  return across === down ? across : dimensionText(across, down, '');
 }
 
 /**
- * What a Canvas Size change does to each edge: "Adds 160 px left and right", "Cuts 100 px bottom". Rounds the shift the
- * way `planDocumentGeometry` does, so an odd pixel is named on the side it lands on. Empty when nothing changes.
+ * A size with one side set to `px`. A `ratio` (width over height) carries the other side along; when that one would
+ * pass `maxPx` it stops there and pulls the set side back, and `held` is true so the dialog can say why.
  */
-export function canvasEdgeLines(
-  source: { height: number; width: number },
-  target: { height: number; width: number },
-  anchor: CanvasAnchor,
-): string[] {
-  const factor = ANCHOR_FACTORS[anchor];
-  const across = target.width - source.width;
-  const down = target.height - source.height;
-  const left = Math.round(across * factor.x);
-  const top = Math.round(down * factor.y);
-  const sides = [
-    { name: 'left', px: left },
-    { name: 'right', px: across - left },
-    { name: 'top', px: top },
-    { name: 'bottom', px: down - top },
-  ];
-  const added = sides.filter((side) => side.px > 0);
-  const cut = sides.filter((side) => side.px < 0).map((side) => ({ ...side, px: -side.px }));
-  return [
-    ...(added.length > 0 ? ['Adds ' + sidesText(added)] : []),
-    ...(cut.length > 0 ? ['Cuts ' + sidesText(cut)] : []),
-  ];
+export function sizeWithSide(size: FrameSize, axis: keyof FrameSize, px: number, ratio: number | null, maxPx: number): { held: boolean; size: FrameSize } {
+  const side = Math.min(maxPx, Math.max(1, Math.round(px)));
+  if (ratio === null) return { held: false, size: { ...size, [axis]: side } };
+  const across = axis === 'width' ? 1 / ratio : ratio;
+  const other = Math.round(side * across);
+  const held = other > maxPx;
+  const sides = held ? { other: maxPx, side: Math.round(maxPx / across) } : { other, side };
+  const kept = { other: Math.max(1, sides.other), side: Math.max(1, sides.side) };
+  return { held, size: axis === 'width' ? { height: kept.other, width: kept.side } : { height: kept.side, width: kept.other } };
 }
 
 const ANCHOR_ROWS: readonly CanvasAnchor[] = [
@@ -142,7 +113,7 @@ export function anchorAfterKey(anchor: CanvasAnchor, key: string): CanvasAnchor 
 }
 
 /** What Image Size does to the pixels. There is one method each way, so the dialog says it rather than asking. */
-export function resampleSentence(source: { height: number; width: number }, target: { height: number; width: number }): string | null {
+export function resampleSentence(source: FrameSize, target: FrameSize): string | null {
   if (target.width > source.width || target.height > source.height) return 'Enlarging can’t add detail, so the photo may look softer.';
   if (target.width < source.width || target.height < source.height) return 'Every pixel is averaged in, so fine lines and small text stay clean.';
   return null;

@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 import { basename, dirname, relative, resolve, sep } from 'node:path';
 import { argv as nodeArgv, env as nodeEnv } from 'node:process';
 import { defineConfig, type Plugin, type PreviewServer, type ViteDevServer } from 'vite';
+import { HEAD_SCRIPTS } from './scripts/offline-plan';
 import { deriveCacheVersion, offlinePreloadPlugin, stampServiceWorker, standalonePrecachePaths } from './scripts/sw-build';
 import {
   isAgentRunOnDemandChunkName,
@@ -298,6 +299,7 @@ function hostedArtifactPostBuild() {
       // emitted path so its deliberate on-demand exclusion is testable.
       const agentRunPaths = emittedFiles(resolve(dist, 'agent-lazy'));
       const optionalRoots = {
+        headScripts: HEAD_SCRIPTS,
         lut: emittedFiles(resolve(dist, 'lut-lazy')),
         provenance: emittedFiles(resolve(dist, 'provenance-lazy')),
         performance: emittedFiles(resolve(dist, 'performance-lazy')),
@@ -822,6 +824,11 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/selection/subjectSelectionCopy.ts' },
   // Measures lines with text.ts for the store's text edits; a shared shell chunk would import text.ts back from editor-core.
   { chunk: 'editor-core', match: 'exact', path: 'src/lib/text/textLinePlace.ts' },
+  // One frame around several layers: the store's edit and the geometry it reads, beside the layer and text code they call.
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/layer/layerSetTransform.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/state/layerSetTransform.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/state/textUniformScale.ts' },
+  { chunk: 'editor-core', match: 'exact', path: 'src/lib/vector/rectCorners.ts' },
   ...EXPORT_DIALOG_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'export-dialog' as const, match: 'exact' as const, path })),
   // Layered Export opens only from File > Export Layered, after a click, behind the same
   // retryable seat as Export; its copy stays precached because useDocumentIO reads it.
@@ -1066,6 +1073,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/selection-refinement-lazy/' },
   // w-precachetrim: read only by the refinement preview above; unpinned it was its own install-precached chunk.
   { chunk: 'selection-refinement', match: 'exact', path: 'src/engine/gl/selectionRefinementPreview.ts' },
+  // Quick Selection and Transform Selection open at their first use too; fetched while idle, they stay out of the install.
+  { chunk: 'selection-refinement', match: 'prefix', path: 'src/tools/select/quickSelect/' },
+  { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/transform-selection-lazy/' },
+  { chunk: 'selection-refinement', match: 'exact', path: 'src/lib/selection/transformSelection.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/historyRecorderCopy.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/HistoryRecorderDetails.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/useHistoryRecorderRange.ts' },
@@ -1074,7 +1085,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The Layer > Mask command dialogs open only from a menu request, behind retryable seats.
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/MaskCommandDialog.tsx' },
   { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/dialogs/LayerMaskReviewDialogHost.tsx' },
+  { chunk: 'mask-reuse', match: 'exact', path: 'src/ui/canvas/overlay/MaskViewNotice.tsx' },
   { chunk: 'gradient-ramp', match: 'prefix', path: 'src/ui/panels/gradient-ramp-lazy/' },
+  { chunk: 'gradient-ramp', match: 'exact', path: 'src/ui/layout/GradientStopHandles.tsx' },
   { chunk: 'library-source-recovery', match: 'prefix', modes: ['hosted'], path: 'src/ui/projects/source-recovery-lazy/' },
   { chunk: 'export-comparison', match: 'prefix', path: 'src/ui/dialogs/export-comparison-lazy/' },
   // Export and review share the deferred ledger read. A CSV request never needs the review UI.
@@ -1188,6 +1201,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/ObjectModelNeedLine.tsx' },
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/ObjectModelRunLine.tsx' },
   { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/objectModelNeed.ts' },
+  // Asked only by the look proposal and a run of a look, both in this chunk: apart, each was installed with nothing offline to run it.
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/plainPhotoCheck.ts' },
+  { chunk: 'project-methods', match: 'exact', path: 'src/ui/projects/away/usePlainPhotoCheck.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/library/projectPhotoBrandRaster.ts' },
   { chunk: 'project-methods', match: 'exact', path: 'src/lib/library/projectPhotoPrepSubject.ts' },
   // Idle prep can start on the grid without downloading the Look dialog.
@@ -1361,8 +1377,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/hooks/useRealUnmount.ts',
     'src/ui/dialogs/accounts/sandboxCopy.ts',
     'src/lib/platform/desktopDragOut.ts',
-    'src/lib/security/imageWorkerOrigin.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-leaf', match: 'exact', path })),
+  // The agentic build's object selector (samSelectionClient.ts, local-segmentation) reads it too, and must not load Ask's
+  // chunk for one address: there Rollup leaves it in a small shared chunk.
+  { chunk: 'agent-leaf', match: 'exact', modes: ['standalone', 'hosted'], path: 'src/lib/security/imageWorkerOrigin.ts' },
   // A precache orphan whose only importer is the provenance inspector.
   { chunk: 'pixel-provenance-inspector', match: 'exact', path: 'src/ui/canvas/overlay/pixelProvenanceCopy.ts' },
   // u-raredialogs: MenuBar's About, Preferences and editor-handoff fallback load on first open. They left the
@@ -1466,6 +1484,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // `lazy(() => import('./editor-coach-lazy/EditorGuardSurface'))` — after a
   // committed editor edit, so nothing here is warmed at install.
   { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/EditorGuardSurface.tsx' },
+  { chunk: 'editor-coach', match: 'exact', path: 'src/ui/projects/SampleTourHint.tsx' },
   { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/EditorGuardLine.tsx' },
   { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/EditorGuardLine.copy.ts' },
   { chunk: 'editor-coach', match: 'exact', path: 'src/ui/canvas/editor-coach-lazy/useEditorGuardController.ts' },
@@ -1786,11 +1805,16 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     // put the image task in the set chunk's static closure.
     'src/ui/automation/agentRun/generalImage/generalImageSendCardKeys.ts',
     'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts',
+    // The task entry's "Undone." line (agent-run) offers Keep Again through it; on the generalImage/ prefix it closed
+    // agent-run -> agent-image-task -> agent-run, and Ask could not load in the agentic build.
+    'src/ui/automation/agentRun/generalImage/useGeneralImageKeepAgain.ts',
     'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts',
     'src/lib/automation/generalImage/candidateOptions.ts',
     'src/lib/automation/generalImage/glassContentsIntent.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'agent-run', match: 'exact', path })),
   { chunk: 'agent-image-task', match: 'prefix', path: 'src/ui/automation/agentRun/generalImage/' },
+  // Only the image task's result over the photo draws through it; unpinned it is an install-precached chunk of its own.
+  { chunk: 'agent-image-task', match: 'exact', path: 'src/engine/gl/screenPresent.ts' },
   // The Jobs ledger and command grammar decode synchronously. Their execution paths import these chunks on demand.
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodApplyParallel.ts' },
   { chunk: 'project-method', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodBatchPool.ts' },
@@ -2369,6 +2393,7 @@ export const SHARED_LAZY_WASM_SPECS: readonly SharedLazyWasmSpec[] = [
   { sourcePath: 'native/png-wasm/png_encoder.wasm', outputRoot: 'assets' },
   { sourcePath: 'native/colour-wasm/icc_transform.wasm', outputRoot: HEIC_DECODER_ROOT },
   { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', outputRoot: HEIC_DECODER_ROOT },
+  { sourcePath: 'native/raw-wasm/raw_decoder.wasm', outputRoot: HEIC_DECODER_ROOT },
 ];
 
 export interface SharedLazyWasmBuildState {
@@ -2599,6 +2624,10 @@ export default defineConfig(({ command }) => {
     // transports are dead-code-eliminated rather than merely unreachable — the
     // dist inspector then proves no provider endpoint string survived.
     __AGENTIC_PROVIDERS__: JSON.stringify(agentRunFlags.__AGENTIC_PROVIDERS__),
+    // CI sets the hosted flag to '' to pin the offline build. Left to Vite it ships as `''.trim()…`, which the minifier
+    // does not fold, so the hosted gate and its SDK stay in the artifact; `undefined?.trim()…` folds away. Only the
+    // empty string: an unset flag may still come from .env.production.local, which only Vite reads.
+    ...(command === 'build' && process.env.VITE_HOSTED_ACCESS_ENABLED === '' ? { 'import.meta.env.VITE_HOSTED_ACCESS_ENABLED': 'undefined' } : {}),
   },
   server: {
     // Script runs never need file watching; `null` is Vite's documented way to switch the watcher off.

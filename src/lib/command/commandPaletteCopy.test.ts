@@ -79,7 +79,7 @@ describe('commandPaletteSharedNeed', () => {
     menuCommandsCopy.openOrCreateDocument,
     'Open or create a document before merging layers',
     'Open or create a document to select an object',
-    'Open a document before configuring export dimensions.',
+    'Open or create a document before configuring export dimensions.',
   ])('reads "%s" as waiting on a document', (reason) => {
     expect(commandPaletteSharedNeed(reason)).toBe('document');
   });

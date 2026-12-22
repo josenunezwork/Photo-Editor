@@ -204,6 +204,10 @@ const branchExpectations = {
     present: () => screen.getByRole('button', { name: 'Preview' }),
     absent: () => screen.queryByLabelText('Magnetic lasso edge source'),
   },
+  quickSelect: {
+    present: () => screen.getByLabelText('Quick selection edge source'),
+    absent: () => screen.queryByRole('button', { name: 'Preview' }),
+  },
   crop: {
     present: () => screen.getByRole('combobox', { name: 'Crop aspect ratio' }),
     absent: () => screen.queryByLabelText('Shape kind'),
@@ -313,6 +317,7 @@ const expectedBranchFamily = {
   lasso: 'selection',
   magneticLasso: 'selection',
   wand: 'selection',
+  quickSelect: 'selection',
   crop: 'crop',
   brush: 'paint',
   pencil: 'paint',
@@ -1297,6 +1302,11 @@ describe('paint controls', () => {
       expect(useEditorStore.getState().toolOptions.brushTipId).toBe(tips[1]!.id);
       await user.keyboard('{Enter}');
       expect(useEditorStore.getState().toolOptions.brushTipId).toBe(tips[2]!.id);
+      // The pick closes the list over the photo and hands focus back to its button.
+      const trigger = screen.getByRole('button', { name: brushTipTriggerName(tips[2]!.name) });
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: toolOptionsBarCopy.brushTipsHeading })).toBeNull());
+      expect(document.activeElement).toBe(trigger);
+      await user.click(trigger);
       await user.keyboard('{Home}{ArrowUp}');
       expect(document.activeElement).toBe(row('Round'));
     } finally {
@@ -1324,6 +1334,7 @@ describe('paint controls', () => {
       renderReadyBar('brush');
       await clickEnabled(user, brushTipTriggerName());
       await clickEnabled(user, firstStored.name);
+      await clickEnabled(user, brushTipTriggerName());
       await clickEnabled(user, secondStored.name);
       expect(decode.mock.calls.map(([stored]) => stored.id)).toEqual([firstStored.id, secondStored.id]);
 
@@ -1584,7 +1595,8 @@ describe('preset and specialist controls', () => {
     expect((trigger as HTMLButtonElement).disabled).toBe(false);
     await user.click(trigger);
     expect(screen.getByLabelText(toolOptionsBarCopy.gradientStopColor(1))).not.toBeNull();
-    expect(screen.getByRole('slider', { name: toolOptionsBarCopy.gradientStopPosition(2) })).not.toBeNull();
+    // The handles load with the first gradient edited.
+    expect(await screen.findByRole('slider', { name: toolOptionsBarCopy.gradientStopPosition(2) })).not.toBeNull();
     expect(screen.getByLabelText(toolOptionsBarCopy.gradientStopOpacity(3))).not.toBeNull();
     expect(screen.getAllByRole('button', { name: /Delete gradient stop \d/ })).toHaveLength(3);
 
@@ -1677,7 +1689,7 @@ describe('preset and specialist controls', () => {
     expect(useEditorStore.getState().toolOptions.gradientStops.find((stop) => stop.id === deletedStop.id)?.color).toBe(deletedColor);
 
     // The stop position is the shared Slider now: End moves the thumb to the top of the track.
-    screen.getByRole('slider', { name: toolOptionsBarCopy.gradientStopPosition(ordinalFor(editedStop.id)) }).focus();
+    (await screen.findByRole('slider', { name: toolOptionsBarCopy.gradientStopPosition(ordinalFor(editedStop.id)) })).focus();
     await user.keyboard('{End}');
     expect(ordinalFor(editedStop.id)).toBeGreaterThan(ordinalFor(deletedStop.id));
 
@@ -2573,7 +2585,7 @@ describe('the brush-tip picker says which tip is chosen', () => {
       expect(useEditorStore.getState().toolOptions.brushTipId).toBe(firstTip?.id);
       // The name follows the selection, so the control can be addressed by what
       // it now shows.
-      expect(screen.getByRole('button', { name: brushTipTriggerName(firstTip?.name ?? '') })).not.toBeNull();
+      await user.click(screen.getByRole('button', { name: brushTipTriggerName(firstTip?.name ?? '') }));
       expect(screen.getByRole('button', { name: 'Round' }).getAttribute('aria-pressed')).toBe('false');
       expect(
         screen.getByRole('button', { name: firstTip?.name ?? '' }).getAttribute('aria-pressed'),

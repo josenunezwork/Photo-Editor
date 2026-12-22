@@ -24,11 +24,11 @@ npm run catalogue:fix -- --report /catalogue/review/report.json --out /catalogue
 
 By default `catalogue:consistency` scans PNG and JPEG files (ignoring dotfiles). Pass
 `--include-webp` to include WebP files alongside PNG and JPEG, or `--formats all` to include PNG,
-JPEG, WebP, HEIC/HEIF and DNG originals; the selected format mode is recorded in `report.json` so
+JPEG, WebP, HEIC/HEIF and camera RAW (DNG, NEF, ARW) originals; the selected format mode is recorded in `report.json` so
 `catalogue:fix --report` reads the same files. Pass `--dry-run` to `catalogue:consistency` or
 `catalogue:fix --report` to check inputs, symlinks and paths and print matched and skipped file
 counts as JSON without decoding images or creating `--out`. `--hero` also decodes PNG, JPEG, WebP,
-HEIC/HEIF, DNG and profiled CMYK originals.
+HEIC/HEIF, camera RAW and profiled CMYK originals.
 
 `catalogue:tone` reads PNG and JPEG files and checks input paths, `--assume-srgb` and unsupported
 photo extensions before starting Chromium; WebP, HEIC and other listed formats still fail per file. Pass `--dry-run` to list supported files,
