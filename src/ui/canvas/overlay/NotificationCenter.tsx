@@ -189,6 +189,12 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const errorCount = history.filter((notification) => notification.tone === 'error').length;
+  const newestErrorId = history.reduce((newest, item) => (item.tone === 'error' ? Math.max(newest, item.id) : newest), 0);
+  // The dot marks errors nobody has looked at. Ids only rise, so the newest one seen covers the rest.
+  const [seenErrorId, setSeenErrorId] = useState(0);
+  useEffect(() => {
+    if (open) setSeenErrorId((seen) => Math.max(seen, newestErrorId));
+  }, [newestErrorId, open]);
   const live = liveNotificationSlice(notificationsForDocument(active, activeDocumentId));
   const stackRef = useRef<HTMLDivElement | null>(null);
   const [pointerInStack, setPointerInStack] = useState(false);
@@ -444,7 +450,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                 <Bell className="h-3.5 w-3.5" />
               </span>
               {live.hidden > 0 ? <span aria-hidden="true" className="numeric absolute -right-1 -top-1 min-w-4 rounded-full bg-accent-surface px-1 text-center text-[11px] font-semibold leading-4 text-primary">{live.hidden}</span> : null}
-              {errorCount > 0 && live.hidden === 0 ? <span aria-hidden="true" className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-danger" /> : null}
+              {newestErrorId > seenErrorId && live.hidden === 0 ? <span aria-hidden="true" data-unseen-error="true" className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-danger" /> : null}
             </button>
           </Tooltip>
         </div>

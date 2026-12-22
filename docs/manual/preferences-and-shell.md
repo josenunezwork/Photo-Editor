@@ -353,7 +353,7 @@ something in the history** — on a fresh session with no messages yet, there is
 
 Its tooltip is *Review recent editor notifications* and its accessible name counts what is inside,
 e.g. *Recent notifications, 7 total, 2 errors*. A small red dot appears on the bell when the history
-contains at least one error.
+contains an error you have not seen; opening the panel clears it.
 
 Activating it opens a panel headed **Recent notifications**, newest first, each row showing a
 tone icon, the message, and a relative age — **Just now**, then *3 minutes ago*, *2 hours ago*, *1 day ago*.

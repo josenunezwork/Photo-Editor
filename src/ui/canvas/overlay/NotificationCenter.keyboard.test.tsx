@@ -300,6 +300,24 @@ describe('Notification Center keyboard access and export', () => {
   });
 });
 
+describe('Notification Center error dot', () => {
+  it('marks an error until the panel has been opened, and again for the next one', async () => {
+    const user = userEvent.setup();
+    const first = notification();
+    const view = render(center([first]));
+    const dot = () => view.container.querySelector('[data-unseen-error]');
+    expect(dot()).not.toBeNull();
+    await user.click(screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' }));
+    expect(dot()).toBeNull();
+    await user.keyboard('{Escape}');
+    expect(dot()).toBeNull();
+    // The spoken count still tells the whole history.
+    expect(screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' })).toBeTruthy();
+    view.rerender(center([first, { ...notification(), id: 2 }]));
+    expect(dot()).not.toBeNull();
+  });
+});
+
 describe('Notification Center drawer surface', () => {
   it('opens on the dialog surface with a tile header and a count subtitle', async () => {
     const user = userEvent.setup();
