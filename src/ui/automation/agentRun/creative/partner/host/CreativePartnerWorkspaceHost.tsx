@@ -1054,6 +1054,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     refresh();
     return channel.subscribe(refresh);
   }, [session]);
+  const [findingProduct, setFindingProduct] = useState(false);
+  useEffect(() => {
+    const channel = session?.subjectBackground?.findingProduct;
+    if (!channel) { setFindingProduct(false); return; }
+    const refresh = () => { setFindingProduct(channel.get()); };
+    refresh();
+    return channel.subscribe(refresh);
+  }, [session]);
 
   // MAGIC1 A1 item 1 — at most one render-only audition of a starting point's draft. Sequence numbers make a late
   // resolution harmless: an audition that arrives after it was ended (or replaced) is cleared at once. Keep stays
@@ -3057,7 +3065,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
       </div> : null}
       {documentWorkspace.batchControls}
       <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
-        acknowledged={acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: COPY.firstRequestWorking, onStop: stopFirstRequest } : null} checkingPhoto={checking && currentDocumentName !== null}
+        acknowledged={acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null} checkingPhoto={checking && currentDocumentName !== null} findingProduct={findingProduct}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import { flushSync } from 'react-dom';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
@@ -202,6 +202,28 @@ interface ExportPreviewState {
 
 const EXPORT_PREVIEW_MAX_EDGE = 960;
 const EXPORT_PREVIEW_DETAIL_THRESHOLD = 2048;
+/** Drags the 1:1 preview inside its scrolling frame; a finger already scrolls it natively. */
+function startPreviewPan(event: ReactPointerEvent<HTMLImageElement>): void {
+  const image = event.currentTarget;
+  const frame = image.closest<HTMLElement>('[data-export-preview-frame]');
+  if (!frame || event.button !== 0 || event.pointerType === 'touch') return;
+  const from = { x: event.clientX + frame.scrollLeft, y: event.clientY + frame.scrollTop };
+  const move = (next: PointerEvent) => {
+    if (next.pointerId !== event.pointerId) return;
+    frame.scrollLeft = from.x - next.clientX;
+    frame.scrollTop = from.y - next.clientY;
+  };
+  const end = (next: PointerEvent) => {
+    if (next.pointerId !== event.pointerId) return;
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', end);
+    window.removeEventListener('pointercancel', end);
+  };
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', end);
+  window.addEventListener('pointercancel', end);
+}
+
 /** A large 16-bit TIFF is pictured small; Actual pixels shows this centre region of it, read at document scale. */
 const DEEP_REGION_WIDTH = 640;
 const DEEP_REGION_HEIGHT = 400;
@@ -1766,16 +1788,17 @@ export function ExportDialog({
   const previewImage = (
     // A viewport no taller than 760 px (1280 × 720) gives the frame 22vh so the whole preview card, its
     // encoded size included, stays above the footer under the preset row; taller viewports keep 28vh.
-    <div className={clsx('relative h-[min(340px,34vh)] min-h-[180px] max-h-[min(340px,34vh)] shrink-0 overflow-hidden rounded-floating p-5 shadow-[inset_0_0_0_1px_var(--hairline)] [@media(max-height:760px)]:h-[22vh] [@media(max-height:760px)]:min-h-[150px] [@media(max-height:760px)]:max-h-[22vh]',
+    <div className={clsx('relative h-[min(340px,34vh)] min-h-[180px] max-h-[min(340px,34vh)] shrink-0 rounded-floating p-5 shadow-[inset_0_0_0_1px_var(--hairline)] [@media(max-height:760px)]:h-[22vh] [@media(max-height:760px)]:min-h-[150px] [@media(max-height:760px)]:max-h-[22vh]',
       previewAt100 ? 'overflow-auto' : 'overflow-hidden')} data-export-preview-frame="true" style={backdropStyle}
       aria-label={canScrollPreview ? EXPORT_FLOW_COPY.actualPixels : undefined}
       role={canScrollPreview ? 'region' : undefined} tabIndex={canScrollPreview ? 0 : undefined}>
       {previewUrl ? <div className={clsx(!previewAt100 && 'absolute inset-5 flex items-center justify-center')}>
         <img
           alt={showNativeRegion ? EXPORT_FLOW_COPY.samplePreview : showDeepRegion ? DEEP_REGION_LABEL : (documentName ?? 'Document') + ' ' + previewAssetLabel.toLocaleLowerCase()}
-          className={clsx('rounded-sm shadow-xl shadow-black/25 transition-opacity', previewAt100 ? 'max-w-none' : 'max-h-full max-w-full object-contain',
+          className={clsx('rounded-sm shadow-xl shadow-black/25 transition-opacity', previewAt100 ? 'max-w-none cursor-grab active:cursor-grabbing' : 'max-h-full max-w-full object-contain',
             previewUpdating && 'opacity-60')}
           draggable={false}
+          onPointerDown={previewAt100 ? startPreviewPan : undefined}
           decoding="async"
           data-export-preview-updating={previewUpdating || undefined}
           src={previewUrl}
