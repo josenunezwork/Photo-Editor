@@ -3375,9 +3375,19 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // Grid tiles are memoized and call back through this host, refreshed after every commit, so a tile re-renders
   // only when its own photo, selection or chrome changes.
   const gridTileHost = useRef<ProjectGridTileHost | null>(null);
+  const tileClicked = useRef(false);
+  const strayDouble = useRef(false);
   useLayoutEffect(() => {
     gridTileHost.current = {
       activate: (ref, event) => {
+        // A double-click on a hub card opens the project on its first click. The second lands on whatever photo is
+        // now under the pointer: it neither selects that photo nor, through the dblclick that follows at once, opens it.
+        if (event.detail > 1 && !tileClicked.current) {
+          strayDouble.current = true;
+          window.setTimeout(() => { strayDouble.current = false; }, 0);
+          return;
+        }
+        tileClicked.current = true;
         if (working) return;
         // Safari leaves focus where it was when a button is clicked, and the arrow keys would then start elsewhere.
         if (document.activeElement !== event.currentTarget) event.currentTarget.focus({ preventScroll: true });
@@ -3385,7 +3395,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         else if (event.ctrlKey || event.metaKey || selection.enabled) selection.toggle(ref.id);
         else selection.selectOnly(ref.id);
       },
-      open: openGridPhoto,
+      open: (ref, opener) => { if (!strayDouble.current) openGridPhoto(ref, opener); },
       keyDown: grid.keyDown,
       focus: grid.focus,
       blur: grid.blur,
