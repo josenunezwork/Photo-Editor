@@ -13,6 +13,7 @@ import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { GuideSnapTarget } from '@/lib/shell/guideSnap';
 import type { GuideOrientation } from '@/model/Guide';
+import type { SnapLine } from '@/lib/layer/layerSnapLines';
 import type { PointShape, RectShape, Selection, SelectionBounds } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
@@ -26,6 +27,7 @@ import type { PixelBuffer } from '@/lib/export/encode';
 import type { CanvasContextPoint } from '@/ui/canvas/canvasContextMenu';
 
 import type { LocalPoint, RectDragKind, TransformCorners } from '@/ui/canvas/geometry/rectTransform';
+import type { StrokeAxisLock } from '@/ui/canvas/hooks/gestureGeometry';
 
 /** Session state is owned by the interaction hooks, not the CanvasView shell. */
 export interface PanState {
@@ -50,6 +52,8 @@ export interface PinchGesture {
 export interface StrokeSession {
   /** A straight segment admits its endpoint on press and ignores later movement. */
   straightSegment?: boolean;
+  /** Shift held during the drag: the straight line the stroke is kept on. */
+  axisLock?: StrokeAxisLock | null;
   /** Mouse/pen basic paint participates in endpoint ownership; touch stays native. */
   straightPaintPointer?: boolean;
   pointerId: number;
@@ -250,6 +254,21 @@ export interface MoveSession {
   start: LocalPoint;
   offset: LocalPoint;
   offsets: Record<string, LocalPoint>;
+  /** What the drag can line up with, read once at its first move. */
+  snapLines?: readonly SnapLine[];
+  /** The moved layers' outlines where the press found them. */
+  outlines?: readonly (readonly LocalPoint[])[];
+  /** Absent until the pointer has really travelled. Replaced, never mutated: the overlay repaints on its identity. */
+  marks?: MoveMarks;
+}
+
+/** What the overlay draws for a Move drag in flight. */
+export interface MoveMarks {
+  readonly delta: LocalPoint;
+  readonly outlines: readonly (readonly LocalPoint[])[];
+  readonly lines: readonly SnapLine[];
+  readonly text: string;
+  readonly pointer: LocalPoint;
 }
 
 export interface LayerPickerState {

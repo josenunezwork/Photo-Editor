@@ -1,4 +1,4 @@
-# ADR 0316 — The look model downloads only on the person's yes, and its worker holds that rule
+# ADR 0319 — The look model downloads only on the person's yes, and its worker holds that rule
 
 Status: accepted (lane mb-s11-q6, 2026-12-22; written at review). Narrows the first-use download in
 [ADR 0157](0157-on-device-object-segmentation.md). Decided by the lane under the owner's delegation of product choices.

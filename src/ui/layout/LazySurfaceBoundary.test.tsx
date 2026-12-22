@@ -70,7 +70,7 @@ describe('retryable lazy surfaces', () => {
     render(<LazySurfaceBoundary name="Export" onRetry={Surface.retry} reload={reload}><Suspense fallback={null}><Surface /></Suspense></LazySurfaceBoundary>);
     fireEvent.click(await screen.findByRole('button', { name: COPY.retry }));
     const button = await screen.findByRole('button', { name: COPY.unsafeReload });
-    expect(screen.getByText(COPY.loss)).toBeTruthy();
+    expect(await screen.findByText(COPY.loss)).toBeTruthy();
     expect(reload).not.toHaveBeenCalled();
     expect(load).toHaveBeenCalledTimes(2);
     fireEvent.click(button);

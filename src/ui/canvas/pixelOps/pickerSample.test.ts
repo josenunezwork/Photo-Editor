@@ -280,8 +280,15 @@ describe('bounded Color Picker wiring', () => {
     const fallback = runPickerSource.slice(boundary);
     expect(fallback).toContain('readLayerPixelsSrgb');
     expect(fallback).toContain("report?.(EDITOR_ERROR.sample, 'error')");
-    // The hover swatch refuses the whole-layer fallback before it starts.
-    expect(fallback.indexOf('if (!fullReadback) return null;')).toBeGreaterThan(-1);
-    expect(fallback.indexOf('if (!fullReadback) return null;')).toBeLessThan(fallback.indexOf('readLayerPixelsSrgb'));
+  });
+
+  it('keeps the loupe off the full-layer readback, including on a quad layer', () => {
+    const start = interactionSource.indexOf('const pickerSurfacePoint = useCallback(');
+    const loupeSource = interactionSource.slice(start, interactionSource.indexOf('const runPicker = useCallback('));
+    expect(start).toBeGreaterThan(0);
+    expect(loupeSource).toContain('if (!layer || layer.quad) return null;');
+    expect(loupeSource).toContain('readLayerRegionPixelsSrgbAsync');
+    expect(loupeSource).not.toContain('readLayerPixelsSrgb');
+    expect(loupeSource).not.toContain('captureCompositeRectSample');
   });
 });

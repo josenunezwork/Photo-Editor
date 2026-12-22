@@ -78,6 +78,7 @@ describe('Apply Recorded Steps', () => {
     expect(screen.queryByText(COPY.noOwnSteps)).toBeNull();
     expect(screen.queryByText('photo-1', { exact: true })).toBeNull();
     expect(screen.queryByRole('button', { name: /Plan With AI|Treatment|Canary|Full Project Request/u })).toBeNull();
+    expect(screen.getByText('Nothing is opened or changed until you apply the steps.')).toBeTruthy();
     expect(onSubmit).not.toHaveBeenCalled();
     chooseSelectOption(screen.getByRole('combobox'), /^Older Steps/u);
     fireEvent.click(screen.getByRole('button', { name: APPLY.action(1) }));

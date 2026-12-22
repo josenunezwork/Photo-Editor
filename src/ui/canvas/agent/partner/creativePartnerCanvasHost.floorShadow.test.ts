@@ -7,6 +7,7 @@ import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/creative/partner/area/askAreaState';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
+import { waitForState } from '@/test/waitForState';
 import { createCreativePartnerCanvasSessionV1 } from './creativePartnerCanvasHost';
 
 const subjectCutout = vi.hoisted(() => ({ compute: vi.fn() }));
@@ -79,7 +80,7 @@ async function ask(shaded: boolean) {
   return { document, async fills(text: string): Promise<AdjustmentNode[]> {
     shown = null;
     expect(session.client.dispatch({ type: 'submit', text, context: session.client.getView().inputContext }).code).toBe('accepted');
-    await vi.waitFor(() => { expect(shown).not.toBeNull(); expect(session.client.getView().publicationReview).not.toBeNull(); }, { timeout: 10_000 });
+    await waitForState(() => { expect(shown).not.toBeNull(); expect(session.client.getView().publicationReview).not.toBeNull(); }, { timeout: 10_000 });
     return shown!.layers.flatMap(layer => layer.effects).filter(effect => effect.type === 'color-fill');
   } };
 }

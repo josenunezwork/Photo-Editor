@@ -43,6 +43,17 @@ function productSources(directory: string, collected: string[] = []): string[] {
 
 const PRODUCT_SOURCES = productSources(resolve(process.cwd(), 'src'));
 
+const sourceTexts = new Map<string, string>();
+/** Several rules read every product file; each file is read from disk once. */
+function sourceText(path: string): string {
+  let text = sourceTexts.get(path);
+  if (text === undefined) {
+    text = readFileSync(path, 'utf8');
+    sourceTexts.set(path, text);
+  }
+  return text;
+}
+
 /** Any one of these in a footer action's `className` satisfies the 44px floor. */
 const FLOOR_MARKERS = [
   'DIALOG_ACTION_HEIGHT_CLASS',
@@ -59,6 +70,23 @@ function jsxTagName(node: JsxNode): string {
   return (ts.isJsxElement(node) ? node.openingElement.tagName : node.tagName).getText();
 }
 
+const declarationsBySource = new WeakMap<ts.SourceFile, ReadonlyMap<string, ts.Expression>>();
+/** Collected once per file: `resolvedClassName` asks for every element, and each collection walks the whole file. */
+function variableInitializers(source: ts.SourceFile): ReadonlyMap<string, ts.Expression> {
+  const known = declarationsBySource.get(source);
+  if (known) return known;
+  const declarations = new Map<string, ts.Expression>();
+  const collect = (current: ts.Node): void => {
+    if (ts.isVariableDeclaration(current) && ts.isIdentifier(current.name) && current.initializer) {
+      declarations.set(current.name.text, current.initializer);
+    }
+    ts.forEachChild(current, collect);
+  };
+  collect(source);
+  declarationsBySource.set(source, declarations);
+  return declarations;
+}
+
 function resolvedClassName(node: JsxNode, source: ts.SourceFile): string | null {
   const attributes = ts.isJsxElement(node) ? node.openingElement.attributes : node.attributes;
   const classAttribute = attributes.properties.find((attribute) => (
@@ -66,14 +94,7 @@ function resolvedClassName(node: JsxNode, source: ts.SourceFile): string | null 
   ));
   if (!classAttribute || !ts.isJsxAttribute(classAttribute) || !classAttribute.initializer) return null;
 
-  const declarations = new Map<string, ts.Expression>();
-  const collectDeclarations = (current: ts.Node): void => {
-    if (ts.isVariableDeclaration(current) && ts.isIdentifier(current.name) && current.initializer) {
-      declarations.set(current.name.text, current.initializer);
-    }
-    ts.forEachChild(current, collectDeclarations);
-  };
-  collectDeclarations(source);
+  const declarations = variableInitializers(source);
 
   const resolve = (expression: ts.Expression, seen: ReadonlySet<string>): string | null => {
     if (ts.isStringLiteralLike(expression) || ts.isNoSubstitutionTemplateLiteral(expression)) {
@@ -118,7 +139,7 @@ function footerActionsWithoutTheFloor(): string[] {
       continue;
     }
 
-    const text = readFileSync(path, 'utf8');
+    const text = sourceText(path);
     // A file with no footer constant renders no dialog footer; skipping it keeps
     // this pass to the dozen or so files that actually do.
     if (!FOOTER_MARKERS.some((marker) => text.includes(marker))) {
@@ -174,14 +195,14 @@ describe('dialog layout classes', () => {
   it('fades every dialog backdrop: no Dialog.Overlay is a bare, instant bg-black/55', () => {
     expect(DIALOG_OVERLAY_CLASS).toContain('data-[state=open]:animate-fade-in');
     expect(DIALOG_OVERLAY_CLASS).toContain('data-[state=closed]:animate-fade-out');
-    const instant = productSources(resolve(__dirname, '../..')).filter((path) =>
-      /Overlay className="[^"]*bg-black\/55(?![^"]*animate-fade-in)[^"]*"/u.test(readFileSync(path, 'utf8')));
+    const instant = PRODUCT_SOURCES.filter((path) =>
+      /Overlay className="[^"]*bg-black\/55(?![^"]*animate-fade-in)[^"]*"/u.test(sourceText(path)));
     expect(instant.map((path) => relative(resolve(__dirname, '../..'), path))).toEqual([]);
   });
 
   it('types the scrim once: no Overlay spells the shared 55% scrim by hand', () => {
-    const typed = productSources(resolve(__dirname, '../..')).filter((path) =>
-      /Overlay\s+className="fixed inset-0 z-50 bg-black\/55[ "]/u.test(readFileSync(path, 'utf8')));
+    const typed = PRODUCT_SOURCES.filter((path) =>
+      /Overlay\s+className="fixed inset-0 z-50 bg-black\/55[ "]/u.test(sourceText(path)));
     expect(typed.map((path) => relative(resolve(__dirname, '../..'), path))).toEqual([]);
   });
 
@@ -246,7 +267,7 @@ describe('dialog layout classes', () => {
     // `className="… ${DIALOG_ACTION_HEIGHT_CLASS} …"` type-checks, lints and
     // builds, then ships the literal `${DIALOG_A…}` as a CSS class name. Only a
     // reader of the source catches it, so this is that reader.
-    const offenders = PRODUCT_SOURCES.filter((path) => /className="[^"]*\$\{/u.test(readFileSync(path, 'utf8')));
+    const offenders = PRODUCT_SOURCES.filter((path) => /className="[^"]*\$\{/u.test(sourceText(path)));
 
     expect(offenders.map((path) => relative(process.cwd(), path))).toEqual([]);
   });

@@ -5,7 +5,6 @@ import {
   guidePositionText,
   hudPanelWidth,
   lineMeasureText,
-  pickedColorDetailText,
   rotationAngleText,
 } from './canvasHudText';
 import { transformMeasurement } from './CanvasView';
@@ -13,17 +12,6 @@ import { transformMeasurement } from './CanvasView';
 const deg = (value: number) => value * Math.PI / 180;
 
 describe('canvas HUD text', () => {
-  it('spells the Eyedropper detail in plain words', () => {
-    expect(pickedColorDetailText({ target: 'foreground', source: 'layer', sampleSize: 1 })).toBe('Foreground · this layer · 1 px');
-    expect(pickedColorDetailText({ target: 'background', source: 'merged', sampleSize: 5 })).toBe('Background · all layers · 5×5 px');
-    expect(pickedColorDetailText({ target: 'foreground', source: 'merged', sampleSize: 3 })).toBe('Foreground · all layers · 3×3 px');
-  });
-
-  it('never uses the old short codes', () => {
-    const text = pickedColorDetailText({ target: 'foreground', source: 'layer', sampleSize: 1 });
-    expect(text).not.toMatch(/\bFG\b|\bBG\b|Point/);
-  });
-
   it('reads a line as length and slope, and a dragged anchor as its place on the photo', () => {
     expect(lineMeasureText(30, -30)).toBe('42 px · 45.0°');
     expect(lineMeasureText(50, 0)).toBe('50 px · 0.0°');

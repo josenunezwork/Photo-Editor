@@ -491,7 +491,7 @@ pinned model downloads: IS-Net for cutouts (about 176 MB) and the SAM 2.1 model 
 **Brush** marks (about 97 MB). Each is fetched only after you press **Download** for that model, or on an earlier yes
 to it you have not taken back; a yes to one is not a yes to the other. Each request carries no photo or project data,
 and the file is verified and cached on the device. See [ADR 0157](../adr/0157-on-device-object-segmentation.md),
-[ADR 0316](../adr/0316-the-look-model-downloads-only-on-the-person-s-yes.md) and
+[ADR 0319](../adr/0319-the-look-model-downloads-only-on-the-person-s-yes.md) and
 [ADR 0317](../adr/0317-ask-s-object-finder-asks-before-it-downloads-its-model.md).
 
 The model behind Point and Brush is downloaded only after you press **Download**. The first mark that needs it asks:

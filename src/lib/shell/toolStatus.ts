@@ -157,7 +157,7 @@ export interface PickerLayerSampleWarningMeta {
   tooltip: string;
 }
 
-export type PickerLayerSampleAvailability = 'available' | 'locked' | 'missing';
+export type PickerLayerSampleAvailability = 'available' | 'missing';
 
 export type TextStyleToggleField = 'bold' | 'italic' | 'underline' | 'strikethrough';
 
@@ -1044,24 +1044,13 @@ export function pickerLayerSampleWarningMeta(
     return null;
   }
 
-  if (availability === 'locked') {
-    return {
-      actionAriaLabel: 'Switch Color Picker source to Merged composite',
-      actionLabel: 'Use Merged',
-      actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
-      ariaLabel: 'Color picker layer sampling is unavailable because the active raster layer is locked',
-      label: 'Layer sample locked',
-      tooltip: 'Unlock the active raster layer, choose another raster layer, or switch the Color Picker source back to Merged',
-    };
-  }
-
   return {
-    actionAriaLabel: 'Switch Color Picker source to Merged composite',
-    actionLabel: 'Use Merged',
-    actionTooltip: 'Switch the Color Picker source to the visible merged composite.',
-    ariaLabel: 'Color picker layer sampling is unavailable because no active raster layer is selected',
-    label: 'Layer sample unavailable',
-    tooltip: 'Select an active raster layer, or switch the Color Picker source back to Merged',
+    actionAriaLabel: 'Use All layers for the Color Picker',
+    actionLabel: 'Use All layers',
+    actionTooltip: 'Sample the photo as you see it',
+    ariaLabel: 'Nothing to sample: the selected layer has no pixels',
+    label: 'No pixel layer selected',
+    tooltip: 'Select a pixel layer, or switch Sample to All layers',
   };
 }
 

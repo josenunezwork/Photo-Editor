@@ -72,6 +72,14 @@ describe('Layers row context menu words', () => {
     }
   });
 
+  it('offers Copy Pixels after Duplicate for one layer, and says why an adjustment layer cannot', () => {
+    expect(menuFor(pixels).slice(0, 3).map((item) => item.label)).toEqual(['Rename', 'Duplicate', 'Copy Pixels']);
+    expect(menuFor(pixels)[2]).toMatchObject({ action: 'copy-pixels', disabled: false });
+    expect(menuFor(adjustment)[2]).toMatchObject({ disabled: true, disabledReason: 'Adjustment layers have no pixels' });
+    const document = createDocument({ activeLayerId: pixels.id, id: 'd', layers: [plate, pixels], name: 'W', width: 100, height: 80 });
+    expect(flatten(layerContextMenuItems(document, pixels, false, true, 2, false)).some((item) => item.action === 'copy-pixels')).toBe(false);
+  });
+
   it.each(cases)('uses plain direction words and no jargon for a %s', (_name, layer) => {
     const labels = flatten(menuFor(layer)).map((item) => item.label);
     expect(labels.length).toBeGreaterThan(20);

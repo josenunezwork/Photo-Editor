@@ -41,7 +41,7 @@ import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
 import { nearestShownPhoto, type ProductFamilyFocusPort } from '@/ui/projects/projectTileSpot';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
 import { PROJECT_BUSY_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
-import { Checkbox, Tooltip } from '@/ui/primitives';
+import { CHECKBOX_ON_PHOTO_CLASS, Checkbox, Tooltip } from '@/ui/primitives';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import { customFamilyForPair, groupProductFamilies, newProductForPhotos, type ProductFamiliesProjection, type ProductFamilyGroup } from './productFamilies';
@@ -54,6 +54,18 @@ import { buildProductFamilyLayout, selectProductFamilyRows, productFamilyRevealO
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
 type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => void;
+
+// SECTION MAP (ADR 0068 — deliberately large; do not split for size)
+//   1. Inputs and Tile Helpers     — The grid’s inputs, drag helpers, and the memoised tile.
+//   2. Shapes, Drag and Fold State — Shape scans, drag state, and folded groups.
+//   3. Window, Layout and Reveal   — Which rows are mounted, scrolling to a photo, and focus.
+//   4. Product Changes             — Saving, undoing, moving, pairing and naming products; dropping photos.
+//   5. Tiles                       — Tile keys, one photo’s tile and its menu.
+//   6. Rows and Groups             — The rows of a group and the rendered grid.
+// Search for "── N." to jump. Readers that parse this file as text: `productFamilyCopy.test.ts`.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// ── 1. Inputs and Tile Helpers ───────────────────────────────────────────────────────────────────
 
 const FAMILY_DRAG_MIME = 'application/x-gimpshop-family-photo';
 export interface ProjectProductFamiliesGridProps {
@@ -162,6 +174,8 @@ const ProductFamilyTile = memo(function ProductFamilyTile({ draw, ...tile }: Fam
 }) {
   return draw.current(tile);
 });
+
+// ── 2. Shapes, Drag and Fold State ───────────────────────────────────────────────────────────────
 
 export function ProjectProductFamiliesGrid({
   projectId,
@@ -272,7 +286,7 @@ export function ProjectProductFamiliesGrid({
   const undonePhotoIdRef = useRef<string | null>(null);
   const pendingFocusPhotoIdRef = useRef<string | null>(null);
   const newProductIds = useRef<readonly string[] | null>(null);
-  const menuAction = useRef<{ photoId: string; kind: 'open' | 'rename' } | null>(null);
+  const menuAction = useRef<{ photoId: string; kind: 'open' | 'rename' | 'quickLook' } | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
   const newestChange = useProjectChanges(projectId)[0];
@@ -380,6 +394,8 @@ export function ProjectProductFamiliesGrid({
   type BodyGeometry = { top: number; width: number; tileHeight: number; gap: number };
   type Geometry = { key: string; bodies: ReadonlyMap<string, BodyGeometry>; viewport: ProductFamilyViewport | null };
   const [geometry, setGeometry] = useState<Geometry>({ key: geometryKey, bodies: new Map(), viewport: null });
+  // ── 3. Window, Layout and Reveal ───────────────────────────────────────────────────────────────
+
   const geometryRef = useRef(geometry);
   const paneRef = useRef<HTMLElement | null>(null);
   const pendingReveal = useRef<{ id: string; origin: Element | null; projectId: string; block: ScrollLogicalPosition } | null>(null);
@@ -614,6 +630,8 @@ export function ProjectProductFamiliesGrid({
     revealPhoto(focusId);
   }, [photos, projection, revealPhoto]);
 
+  // ── 4. Product Changes ─────────────────────────────────────────────────────────────────────────
+
   const writeProductFamilyUpdates = (updates: readonly DocumentProductFamilyUpdate[]) =>
     updates.length === 1
       ? setDocumentProductFamily(projectId, updates[0]!.refId, updates[0]!.productFamily)
@@ -776,6 +794,8 @@ export function ProjectProductFamiliesGrid({
     const header = statusNotice ? sectionRef.current?.closest('[data-project-detail]')?.querySelector<HTMLElement>('[data-project-sticky-top]') : null;
     if (header) setNoticeTop(header.offsetHeight + (Number.parseFloat(getComputedStyle(header).top) || 0));
   }, [statusNotice]);
+
+  // ── 5. Tiles ───────────────────────────────────────────────────────────────────────────────────
 
   const onTileKeyDown = (event: KeyboardEvent<HTMLButtonElement>, photo: LibraryDocumentRef) => {
     const key = event.key;
@@ -946,7 +966,7 @@ export function ProjectProductFamiliesGrid({
               disabled={working}
               label=""
               onChange={event => tileHost.current.onToggleCheckPhoto(photo, (event.nativeEvent as globalThis.MouseEvent).shiftKey, tileHost.current.shownPhotos)}
-              rowClassName="min-h-4"
+              rowClassName={CHECKBOX_ON_PHOTO_CLASS}
               tabIndex={accessoryTabIndex}
             />
           ) : null}
@@ -1012,6 +1032,10 @@ export function ProjectProductFamiliesGrid({
                   if (action.kind === 'rename') {
                     event.preventDefault();
                     tileHost.current.onRenamePhoto(photo);
+                  } else if (action.kind === 'quickLook') {
+                    // Opened once the menu is gone: the closing menu would take focus back behind the dialog.
+                    event.preventDefault();
+                    tileHost.current.onQuickLookPhoto(photo);
                   } else {
                     const opener = [...(sectionRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]') ?? [])]
                       .find(node => node.dataset.projectPhotoTarget === photo.id);
@@ -1040,7 +1064,7 @@ export function ProjectProductFamiliesGrid({
                 </DropdownMenu.Item></MenuReasonTip>
                 <DropdownMenu.Item
                   className={MENU_ROW_CLASS}
-                  onSelect={() => tileHost.current.onQuickLookPhoto(photo)}
+                  onSelect={() => { menuAction.current = { photoId: photo.id, kind: 'quickLook' }; }}
                 >
                   {PROJECT_GRID_COPY.quickLook}
                 </DropdownMenu.Item>
@@ -1122,6 +1146,8 @@ export function ProjectProductFamiliesGrid({
   };
   const drawTile = useRef(renderVariantTile);
   drawTile.current = renderVariantTile;
+
+  // ── 6. Rows and Groups ─────────────────────────────────────────────────────────────────────────
 
   const renderRows = (id: string, members: readonly LibraryDocumentRef[], familyId: string | null) => (
     <div data-product-family-body={id} className="relative gap-2" style={{ height: layout.heights.get(id) ?? 0, overflowAnchor: 'none' }}>

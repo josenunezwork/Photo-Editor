@@ -95,6 +95,7 @@ import { toolIcons } from './Toolbar';
 import { GHOST_OPTION_BUTTON_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { ToolGeometryControls } from './ToolGeometryControls';
+import { MoveAlignControls, MoveDistributeControls, useAlignReference } from './MoveArrangeControls';
 import { VectorAnchorGeometryHost } from './VectorAnchorGeometryHost';
 import { countNoun, roundForDisplay } from '@/lib/shell/copyFormat';
 import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
@@ -174,9 +175,8 @@ export function ToolOptionsBar() {
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const cloneCanPaint = activeTool === 'clone' && clonePaintLayerIsEligible(activeLayer, editingMask);
-  const pickerLayerSampleAvailability = activeLayer?.type === 'raster'
-    ? activeLayer.locked ? 'locked' : 'available'
-    : 'missing';
+  // A lock stops edits, not reading: the pick works on a locked layer.
+  const pickerLayerSampleAvailability = activeLayer?.type === 'raster' ? 'available' : 'missing';
   const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand';
   const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const quickMaskReroutesTool = quickMaskActive && toolHasFamily(activeTool, 'basic-paint');
@@ -188,6 +188,7 @@ export function ToolOptionsBar() {
   const drawsLine = activeTool === 'shape' && options.shapeKind === 'line';
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
+  const [alignReference, setAlignChoice] = useAlignReference();
   const askAreaHint = useAskAreaHint();
   const activeToolMeta = toolTooltipMeta(activeTool, {
     ...askAreaHint,
@@ -780,7 +781,7 @@ export function ToolOptionsBar() {
           )}
           {activeTool !== 'smudge' ? group('paint-opacity', <SliderField {...toolSliderMeta('brush-opacity')} unit="%" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />) : null}
           {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} unit="%" value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}
-          {activeTool === 'brush' ? group('paint-pressure', (
+          {activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' ? group('paint-pressure', (
             <div className="flex items-center gap-2">
               <span className="whitespace-nowrap text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{toolOptionsBarCopy.brushPressure}</span>
               <Select label={toolOptionsBarCopy.brushPressure} options={[...toolOptionsBarCopy.brushPressureModes]}
@@ -842,13 +843,15 @@ export function ToolOptionsBar() {
 
       {activeTool === 'bucket' ? (
         <>
-          <CompactNumber
-            {...compactToolNumberMeta('bucket-threshold')}
-            max={255}
-            min={0}
-            onValue={(bucketThreshold) => updateToolOptions({ bucketThreshold })}
-            value={options.bucketThreshold}
-          />
+          <div data-wand-preview-control="threshold">
+            <CompactNumber
+              {...compactToolNumberMeta('bucket-threshold')}
+              max={255}
+              min={0}
+              onValue={(bucketThreshold) => updateToolOptions({ bucketThreshold })}
+              value={options.bucketThreshold}
+            />
+          </div>
           <SliderField {...toolSliderMeta('fill-opacity')} unit="%" value={options.fillOpacity} onChange={(fillOpacity) => updateToolOptions({ fillOpacity })} />
           {group('bucket-criterion', <div className="w-[124px]">
             <Select
@@ -962,9 +965,9 @@ export function ToolOptionsBar() {
               <span className="text-[11px] text-secondary">Auto-select</span>
               <ToggleGroup
                 items={[
-                  { label: 'Off', value: 'off' },
-                  { label: 'Layer', value: 'layer' },
-                  { label: 'Group', value: 'group' },
+                  { label: 'Off', value: 'off', tooltip: toolOptionsBarCopy.moveAutoSelectTooltips.off },
+                  { label: 'Layer', value: 'layer', tooltip: toolOptionsBarCopy.moveAutoSelectTooltips.layer },
+                  { label: 'Group', value: 'group', tooltip: toolOptionsBarCopy.moveAutoSelectTooltips.group },
                 ]}
                 label="Move auto-select"
                 onValueChange={(moveAutoSelect) => updateToolOptions({ moveAutoSelect: moveAutoSelect as MoveAutoSelect })}
@@ -973,6 +976,13 @@ export function ToolOptionsBar() {
             </div>
           ) : null}
           <ToolGeometryControls layer={activeLayer} tool={activeTool} />
+          {activeTool === 'move' ? (
+            <>
+              <Separator orientation="vertical" />
+              {group('move-align', <MoveAlignControls onReferenceChange={setAlignChoice} reference={alignReference} />)}
+              {group('move-distribute', <MoveDistributeControls reference={alignReference} />)}
+            </>
+          ) : null}
         </>
       ) : null}
 

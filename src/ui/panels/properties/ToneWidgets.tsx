@@ -1,8 +1,8 @@
 import { CircleHelp, Pipette, RotateCcw } from 'lucide-react';
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type PointerEvent, type RefObject } from 'react';
 
 import { CHANNEL_LABELS } from '@/engine/ops/registry';
-import { bakeCurve, evaluateNormalizedCurve } from '@/engine/ops/curveMath';
+import { bakeCurve, evaluateNormalizedCurve, normalizedPoints } from '@/engine/ops/curveMath';
 import type {
   CurveChannel,
   CurveControlPoint,
@@ -10,10 +10,12 @@ import type {
   LevelsChannel,
   LevelsMap,
 } from '@/model/AdjustmentNode';
+import { autoContrastMap, autoLevelsMap } from '@/lib/autoEnhance';
+import { srgbToLinearChannel } from '@/lib/color/color';
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { Checkbox, Select, ToggleGroup, Tooltip } from '@/ui/primitives';
-import { EffectDraftSlider, EffectNumberInput } from './ParameterSliderControls';
+import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, resetEffectParameter } from './ParameterSliderControls';
 import { TooltipButton } from './inspectorPrimitives';
 import {
   CURVE_EDIT_COPY,
@@ -31,7 +33,8 @@ import {
 import { mapEffectGesture, type EffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import { AdjustmentDisclosure, ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
 import { LEVELS_INLINE_COPY } from './toneWidgetsCopy';
-import { formatToneLevel, storedToneValue, toneLevel, useCurvePointEditing } from './useCurvePointEditing';
+import { RANGE_ADJUSTMENT_COPY } from './rangeAdjustmentCopy';
+import { formatToneLevel, storedToneValue, TONE_LEVEL_MAX, toneLevel, useCurvePointEditing } from './useCurvePointEditing';
 import { useCurveInput } from './useCurveInput';
 import { CurvePhotoPicker } from './CurvePhotoPicker';
 
@@ -42,6 +45,20 @@ const LEVELS_GAMMA_MAX = 10;
 const LEVELS_MIN_SPAN = 1e-4;
 const LEVELS_GAMMA_T_MIN = Math.pow(0.5, LEVELS_GAMMA_MAX);
 const LEVELS_GAMMA_T_MAX = Math.pow(0.5, LEVELS_GAMMA_MIN);
+
+/** A press that travels less than this is a click or a double-click, not a drag. */
+const DRAG_SLACK_PX = 2;
+
+/** A pointer drag lands on whole 0-255 levels, so its readout is a whole number. */
+function wholeLevel(value: number): number {
+  return Math.round(clampFinite(value, 0, 1) * TONE_LEVEL_MAX) / TONE_LEVEL_MAX;
+}
+
+/** Channel choices, with the ones that no longer pass tones straight through marked like the edited ranges. */
+function toneChannelOptions(combined: string, edited: (channel: LevelsChannel) => boolean): { value: string; label: string }[] {
+  return TONE_CHANNELS.map(entry => ({ value: entry,
+    label: (entry === 'value' ? combined : CHANNEL_LABELS[entry]) + (edited(entry) ? RANGE_ADJUSTMENT_COPY.editedSuffix : '') }));
+}
 
 type LevelsMarkerField = 'lowInput' | 'gamma' | 'highInput';
 
@@ -85,6 +102,10 @@ function LevelsHistogramMarkers({ channel, createGesture, levels }: LevelsHistog
     lastValue: number;
     baseChannel: LevelsMap[LevelsChannel];
     baseLevels: LevelsMap;
+    startX: number;
+    /** Where the handle stood from the pointer when it was taken, as a fraction of the track. */
+    grab: number;
+    moved: boolean;
     retireEscape?: () => void;
   } | null>(null);
   const keyRef = useRef<{
@@ -151,8 +172,12 @@ function LevelsHistogramMarkers({ channel, createGesture, levels }: LevelsHistog
     const active = dragRef.current;
     const rect = trackRef.current?.getBoundingClientRect();
     if (!active || !rect || rect.width <= 0) return;
-    const x = clampFinite((clientX - rect.left) / rect.width, 0, 1);
-    const nextValue = computeMarkerValue(active.field, x, active.baseChannel);
+    if (!active.moved && Math.abs(clientX - active.startX) < DRAG_SLACK_PX) return;
+    active.moved = true;
+    const x = clampFinite((clientX - rect.left) / rect.width + active.grab, 0, 1);
+    const nextValue = active.field === 'gamma'
+      ? Math.round(computeMarkerValue('gamma', x, active.baseChannel) * 100) / 100
+      : computeMarkerValue(active.field, wholeLevel(x), active.baseChannel);
     if (nextValue === active.lastValue) return;
     if (!active.attempted) {
       active.attempted = true;
@@ -168,13 +193,20 @@ function LevelsHistogramMarkers({ channel, createGesture, levels }: LevelsHistog
     else active.handle = null;
   };
 
-  const onMarkerPointerDown = (field: LevelsMarkerField) => (event: PointerEvent<HTMLButtonElement>) => {
+  const onMarkerPointerDown = (pressed: LevelsMarkerField) => (event: PointerEvent<HTMLButtonElement>) => {
     if (event.button !== 0 || dragRef.current) return;
     if (keyRef.current.handle) finishKey(false);
-    event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.focus();
-    event.currentTarget.setPointerCapture?.(event.pointerId);
+    // The targets are wider than the triangles, so close handles overlap: take the one nearest the pointer.
+    const rect = trackRef.current?.getBoundingClientRect();
+    const pointerX = rect && rect.width > 0 ? (event.clientX - rect.left) / rect.width : null;
+    const distance = (entry: LevelsMarkerField) => Math.abs((pointerX ?? 0) - positions[entry]);
+    const field = pointerX === null ? pressed
+      : order.reduce((best, entry) => distance(entry) < distance(best) ? entry : best, pressed);
+    const target = (field === pressed ? null
+      : trackRef.current?.querySelector<HTMLButtonElement>(`[data-levels-marker="${field}"]`)) ?? event.currentTarget;
+    target.focus();
+    target.setPointerCapture?.(event.pointerId);
     const onEscape = (keyEvent: globalThis.KeyboardEvent) => {
       if (keyEvent.key !== 'Escape') return;
       keyEvent.preventDefault();
@@ -190,6 +222,9 @@ function LevelsHistogramMarkers({ channel, createGesture, levels }: LevelsHistog
       lastValue: current[field],
       baseChannel: current,
       baseLevels: levels,
+      startX: event.clientX,
+      grab: pointerX === null ? 0 : positions[field] - pointerX,
+      moved: false,
       retireEscape: () => window.removeEventListener('keydown', onEscape, true),
     };
     setActiveMarker(field);
@@ -265,14 +300,13 @@ function LevelsHistogramMarkers({ channel, createGesture, levels }: LevelsHistog
     if (handle?.preview({ ...levels, [channel]: { ...current, [field]: constrained } })) handle.commit();
   };
 
-  // When black and white meet, keep the handle that can still move inward on top.
+  // When black and white meet, keep the handle that can still move inward on top. By z-index, never by order:
+  // moving a held handle in the page drops the pointer mid-drag.
   const lowAboveHigh = current.lowInput >= current.highInput && current.lowInput > 0.5;
-  const order: LevelsMarkerField[] = lowAboveHigh
-    ? ['gamma', 'highInput', 'lowInput']
-    : ['gamma', 'lowInput', 'highInput'];
+  const order: LevelsMarkerField[] = ['gamma', 'lowInput', 'highInput'];
 
   return (
-    <div className="relative h-4 w-full select-none touch-none" data-levels-markers="true" ref={trackRef}>
+    <div className="relative h-6 w-full select-none touch-none" data-levels-markers="true" ref={trackRef}>
       {order.map(field => {
         const meta = LEVELS_MARKER_META[field];
         const pos = positions[field];
@@ -286,7 +320,8 @@ function LevelsHistogramMarkers({ channel, createGesture, levels }: LevelsHistog
             aria-valuemax={valueMax}
             aria-valuemin={valueMin}
             aria-valuenow={valueNow}
-            className={'focus-ring absolute top-0 flex h-4 w-3.5 -translate-x-1/2 cursor-ew-resize items-start justify-center rounded-sm bg-transparent p-0 ' + (isActive ? 'z-20' : 'z-10')}
+            aria-valuetext={String(valueNow)}
+            className={'focus-ring absolute top-0 flex h-6 w-6 -translate-x-1/2 cursor-ew-resize items-start justify-center rounded-sm bg-transparent p-0 ' + (isActive ? 'z-20' : field === 'lowInput' && lowAboveHigh ? 'z-[15]' : 'z-10')}
             data-levels-marker={field}
             key={field}
             onBlur={() => finishKey(false)}
@@ -294,6 +329,8 @@ function LevelsHistogramMarkers({ channel, createGesture, levels }: LevelsHistog
             onKeyDown={onMarkerKeyDown(field)}
             onKeyUp={onMarkerKeyUp}
             onLostPointerCapture={onMarkerPointerUp}
+            // Focus is placed by the pointer-down, which may choose a nearer handle than the one pressed.
+            onMouseDown={event => event.preventDefault()}
             onPointerCancel={onMarkerPointerCancel}
             onPointerDown={onMarkerPointerDown(field)}
             onPointerMove={onMarkerPointerMove}
@@ -302,7 +339,7 @@ function LevelsHistogramMarkers({ channel, createGesture, levels }: LevelsHistog
             style={{ left: `${(pos * 100).toFixed(3)}%` }}
             type="button"
           >
-            <svg aria-hidden="true" className="h-2.5 w-2.5 overflow-visible" viewBox="0 0 10 9">
+            <svg aria-hidden="true" className="h-3 w-3 overflow-visible" viewBox="0 0 10 9">
               <polygon
                 fill={meta.fill}
                 points="5,0.5 9.5,8.5 0.5,8.5"
@@ -336,35 +373,57 @@ export function LevelsWidget({ createGesture, histogram, levels, nodeId, onSet }
   const field = (name: 'lowInput' | 'gamma' | 'highInput' | 'lowOutput' | 'highOutput') => {
     const min = name === 'gamma' ? 0.1 : name === 'highInput' ? current.lowInput : name === 'highOutput' ? current.lowOutput : 0;
     const max = name === 'gamma' ? 10 : name === 'lowInput' ? current.highInput : name === 'lowOutput' ? current.highOutput : 1;
-    const step = name === 'gamma' ? 0.01 : 0.001;
     const label = LEVELS_INLINE_COPY.fields[name];
+    const defaultValue = name === 'gamma' || name === 'highInput' || name === 'highOutput' ? 1 : 0;
     const gesture = mapEffectGesture(createGesture, (next: number) => ({ ...levels, [channel]: { ...current, [name]: clampFinite(next, min, max) } }));
     // Gamma is a ratio; the four endpoints show and accept 0-255 levels. The final clamp above
     // stays in stored 0-1 units, so a rounded on-screen bound can never move a stored endpoint.
     const level = name !== 'gamma';
     const fieldGesture = level ? mapEffectGesture(gesture, storedToneValue) : gesture;
-    return <div className="grid grid-cols-[minmax(0,1fr)_4rem] items-end gap-x-2" key={name}>
-      <div className="min-w-0">
-        <span className="block text-[11px] text-muted">{label}</span>
-        <EffectDraftSlider createGesture={gesture} constrain={next => clampFinite(next, min, max)}
-          label={label} min={name === 'gamma' ? 0.1 : 0} max={name === 'gamma' ? 10 : 1} step={step} value={current[name]} />
+    const shown = (stored: number) => level ? toneLevel(stored) : stored;
+    const step = level ? 1 : 0.01;
+    return <div className="space-y-1" key={name}>
+      <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+        <EffectParameterLabel createGesture={fieldGesture} defaultValue={shown(defaultValue)} label={label}
+          scrub={{ min: shown(min), max: shown(max), step }} value={shown(current[name])} />
+        <EffectNumberInput exact inline createGesture={fieldGesture} label={label + ' value'}
+          min={shown(min)} max={shown(max)} step={step} value={shown(current[name])}
+          onSet={next => { const handle = fieldGesture(); if (handle?.preview(next)) handle.commit(); }} />
       </div>
-      <EffectNumberInput exact createGesture={fieldGesture} label={label + ' value'}
-        min={level ? toneLevel(min) : min} max={level ? toneLevel(max) : max} step={level ? 1 : step}
-        value={level ? toneLevel(current[name]) : current[name]}
-        onSet={next => { const handle = fieldGesture(); if (handle?.preview(next)) handle.commit(); }} />
+      {/* One arrow key press on an endpoint is one level, as on the handles above. */}
+      <EffectDraftSlider createGesture={gesture} constrain={next => clampFinite(next, min, max)}
+        label={label} min={name === 'gamma' ? 0.1 : 0} max={name === 'gamma' ? 10 : 1} step={level ? 1 / TONE_LEVEL_MAX : step}
+        value={current[name]} valueText={String(shown(current[name]))}
+        onThumbDoubleClick={() => resetEffectParameter(gesture, defaultValue, current[name])} />
     </div>;
   };
 
+  const linear = input.layer?.effects.find(node => node.id === nodeId)?.params.space === 'linear';
+  const applyAuto = () => {
+    if (!displayHistogram) return;
+    const fitted = (channel === 'value' ? autoContrastMap(displayHistogram) : autoLevelsMap(displayHistogram))[channel];
+    // The histogram counts encoded tones; a Linear Levels reads its endpoints in linear light.
+    const lowInput = linear ? srgbToLinearChannel(fitted.lowInput) : fitted.lowInput;
+    const highInput = linear ? srgbToLinearChannel(fitted.highInput) : fitted.highInput;
+    if (lowInput === current.lowInput && highInput === current.highInput) return;
+    const handle = createGesture();
+    if (handle?.preview({ ...levels, [channel]: { ...current, lowInput, highInput } })) handle.commit();
+  };
+
   return <div className="space-y-2 rounded-floating bg-panel-raised p-2" data-tone-primary="levels">
-    <div className="grid grid-cols-[72px_1fr] items-center gap-2">
+    <div className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-2">
       <span className="text-[11px] text-muted">{LEVELS_INLINE_COPY.channel}</span>
       <Select label="Levels channel" onChange={next => setChannel(next as LevelsChannel)}
-        options={TONE_CHANNELS.map(entry => ({ value: entry, label: CHANNEL_LABELS[entry] }))} value={channel} />
+        options={toneChannelOptions(CHANNEL_LABELS.value, entry => levelsChannelEdited(levels[entry]))} value={channel} />
+      <Tooltip content={displayHistogram ? LEVELS_INLINE_COPY.autoHelp : LEVELS_INLINE_COPY.autoUnavailable}>
+        <button aria-disabled={!displayHistogram} className={CURVE_GHOST_BUTTON_CLASS + (displayHistogram ? '' : ' cursor-not-allowed opacity-40')}
+          data-levels-auto="true" onClick={applyAuto} type="button">{LEVELS_INLINE_COPY.auto}</button>
+      </Tooltip>
     </div>
     <div className="space-y-0.5">
       <HistogramGraph
         channel={channel}
+        fit
         histogram={displayHistogram}
         inputRange={{ low: current.lowInput, gamma: gammaMarker, high: current.highInput }}
       />
@@ -404,7 +463,68 @@ export function LevelsWidget({ createGesture, histogram, levels, nodeId, onSet }
   </div>;
 }
 
+function levelsChannelEdited(state: LevelsMap[LevelsChannel]): boolean {
+  return state.lowInput !== 0 || state.gamma !== 1 || state.highInput !== 1 || state.lowOutput !== 0 || state.highOutput !== 1;
+}
+
 const CURVE_GHOST_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press h-7 whitespace-nowrap rounded bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11';
+
+/** Radius of the target around each curve point, in graph units (about a screen pixel each). */
+const CURVE_HIT_RADIUS = 12;
+/** A click this close to the line adds a point on the line, so adding alone does not bend the curve. */
+const CURVE_LINE_SNAP_PX = 6;
+
+function curvePointIdAt(svg: SVGSVGElement | null, points: readonly CurveControlPoint[], clientX: number, clientY: number): string | null {
+  const rect = svg?.getBoundingClientRect();
+  if (!rect || rect.width <= 0 || rect.height <= 0) return null;
+  let nearest: string | null = null;
+  let best = CURVE_HIT_RADIUS * Math.max(rect.width / 256, rect.height / 178);
+  for (const point of points) {
+    const distance = Math.hypot(rect.left + point.x * rect.width - clientX, rect.top + (1 - point.y) * rect.height - clientY);
+    if (distance < best && point.id) { best = distance; nearest = point.id; }
+  }
+  return nearest;
+}
+
+function offGraph(point: CurveControlPoint): boolean {
+  return point.x < -0.06 || point.x > 1.06 || point.y < -0.06 || point.y > 1.06;
+}
+
+function isIdentityCurve(points: readonly CurveControlPoint[]): boolean {
+  return points.length === 2 && points[0]!.x === 0 && points[0]!.y === 0 && points[1]!.x === 1 && points[1]!.y === 1;
+}
+
+/**
+ * The point count, replaced while the pointer is over the graph by input → output there. It listens on its own so a
+ * hover never redraws the graph, and only the count is announced: the points carry their own values.
+ */
+function CurveReadout({ points, selected, svgRef }: {
+  points: CurveControlPoint[]; selected: CurveControlPoint | null; svgRef: RefObject<SVGSVGElement | null>;
+}) {
+  const [pointer, setPointer] = useState<{ clientX: number; clientY: number; down: boolean } | null>(null);
+  useEffect(() => {
+    const svg = svgRef.current;
+    if (!svg) return;
+    const move = (event: globalThis.PointerEvent) => setPointer({ clientX: event.clientX, clientY: event.clientY, down: (event.buttons & 1) === 1 });
+    const leave = () => setPointer(null);
+    svg.addEventListener('pointermove', move);
+    svg.addEventListener('pointerleave', leave);
+    return () => { svg.removeEventListener('pointermove', move); svg.removeEventListener('pointerleave', leave); };
+  }, [svgRef]);
+  let readout: string | null = null;
+  const rect = pointer ? svgRef.current?.getBoundingClientRect() : undefined;
+  if (pointer && rect && rect.width > 0) {
+    const hovered = curvePointIdAt(svgRef.current, points, pointer.clientX, pointer.clientY);
+    const point = pointer.down && selected ? selected : points.find(entry => entry.id === hovered);
+    const x = wholeLevel((pointer.clientX - rect.left) / rect.width);
+    readout = point ? `${formatToneLevel(point.x)} → ${formatToneLevel(point.y)}`
+      : `${formatToneLevel(x)} → ${Math.round(evaluateNormalizedCurve(points, x) * TONE_LEVEL_MAX).toString()}`;
+  }
+  return <div className="numeric min-w-0 flex-1 whitespace-nowrap text-right text-[11px] text-secondary">
+    <div aria-atomic="true" aria-live="polite" className={readout ? 'sr-only' : undefined} role="status">{curvePointCount(points.length)}</div>
+    {readout ? <span aria-hidden="true" data-curve-readout="true">{readout}</span> : null}
+  </div>;
+}
 
 interface CurvesWidgetProps {
   nodeId?: string;
@@ -425,7 +545,15 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
   const feedbackId = useId();
   const pointHelpId = useId();
   const addedPointerPoint = useRef<string | null>(null);
-  const path = curvePath(curves[channel]);
+  /** The point under the pointer: where it and the pointer stood when it was taken. */
+  const grab = useRef<{ pointerId: number; id: string; from: CurveControlPoint; at: CurveControlPoint; clientX: number; clientY: number; moved: boolean } | null>(null);
+  /** The point the last click on empty graph added, and how often it has been pressed since. */
+  const freshPoint = useRef<{ id: string; presses: number } | null>(null);
+  /** The point that letting go here would remove. */
+  const [leavingId, setLeavingId] = useState<string | null>(null);
+  const path = useMemo(() => curvePath(curves[channel]), [curves, channel]);
+  const references = useMemo(() => TONE_CHANNELS.filter(entry => entry !== channel).map(entry => ({ entry, d: curvePath(curves[entry]) })), [curves, channel]);
+  const atIdentity = isIdentityCurve(points);
   const graphStroke = graphColorForChannel(channel);
   const atPointLimit = points.length >= 64;
   // Deleting a point unmounts whatever held focus (the point itself, or the point editor row with its Delete
@@ -459,30 +587,88 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
     return { x, y: evaluateNormalizedCurve(currentPoints, x) };
   });
 
-  const eventPoint = (event: MouseEvent<SVGSVGElement> | PointerEvent<SVGSVGElement | SVGCircleElement>): CurveControlPoint => {
+  const eventPoint = (event: PointerEvent<SVGElement>): CurveControlPoint => {
     const rect = svgRef.current?.getBoundingClientRect();
-
-    if (!rect) {
-      return { x: 0, y: 0 };
-    }
-
+    if (!rect || rect.width <= 0 || rect.height <= 0) return { x: 0, y: 0 };
     return {
       x: (event.clientX - rect.left) / rect.width,
       y: 1 - (event.clientY - rect.top) / rect.height,
     };
   };
+  const pressPoint = (event: PointerEvent<SVGCircleElement>, pressedId: string) => {
+    if (event.button !== 0) return;
+    // The targets are wider than the dots, so close points overlap: take the one nearest the pointer.
+    const id = curvePointIdAt(svgRef.current, points, event.clientX, event.clientY) ?? pressedId;
+    const from = points.find(point => point.id === id);
+    if (!from || !editing.startPointer(id, event.pointerId)) return;
+    if (freshPoint.current?.id === id) freshPoint.current.presses += 1;
+    else freshPoint.current = null;
+    grab.current = { pointerId: event.pointerId, id, from, at: eventPoint(event), clientX: event.clientX, clientY: event.clientY, moved: false };
+    const target = (id === pressedId ? null : svgRef.current?.querySelector<SVGCircleElement>(`[data-curve-point-id="${id}"]`)) ?? event.currentTarget;
+    target.focus();
+    // Capture is optional in embedded SVG implementations; the graph
+    // still receives movement and normal completion when available.
+    target.setPointerCapture?.(event.pointerId);
+    event.stopPropagation();
+  };
+  const pressGraph = (event: PointerEvent<SVGSVGElement>) => {
+    if (event.button !== 0) return;
+    const raw = eventPoint(event);
+    const x = wholeLevel(raw.x);
+    const onLine = evaluateNormalizedCurve(points, x);
+    const height = svgRef.current?.getBoundingClientRect().height ?? 0;
+    const from = { x, y: wholeLevel(Math.abs(onLine - raw.y) * height <= CURVE_LINE_SNAP_PX ? onLine : raw.y) };
+    const id = editing.addPointer(from, event.pointerId);
+    if (!id) return;
+    addedPointerPoint.current = id;
+    freshPoint.current = { id, presses: 0 };
+    grab.current = { pointerId: event.pointerId, id, from, at: raw, clientX: event.clientX, clientY: event.clientY, moved: false };
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+  };
+  const dragPoint = (event: PointerEvent<SVGSVGElement>) => {
+    const held = grab.current;
+    if (held?.pointerId !== event.pointerId) return;
+    const travelX = event.clientX - held.clientX;
+    const travelY = event.clientY - held.clientY;
+    if (!held.moved && Math.hypot(travelX, travelY) < DRAG_SLACK_PX) return;
+    held.moved = true;
+    const at = eventPoint(event);
+    const index = points.findIndex(point => point.id === held.id);
+    const interior = index > 0 && index < points.length - 1;
+    // An axis the pointer has not moved along keeps its exact value.
+    let x = Math.abs(travelX) < 1 ? held.from.x : wholeLevel(held.from.x + at.x - held.at.x);
+    const y = Math.abs(travelY) < 1 ? held.from.y : wholeLevel(held.from.y + at.y - held.at.y);
+    if (interior) {
+      // Passing a neighbour reorders the points, which moves this element in the page and drops the pointer mid-drag.
+      const low = points[index - 1]!.x + 1 / TONE_LEVEL_MAX;
+      const high = points[index + 1]!.x - 1 / TONE_LEVEL_MAX;
+      x = low <= high ? clampFinite(x, low, high) : points[index]!.x;
+    }
+    setLeavingId(interior && offGraph(at) ? held.id : null);
+    editing.movePointer(event.pointerId, { x, y });
+  };
+  const releasePoint = (event: PointerEvent<SVGSVGElement>, cancel = false) => {
+    const held = grab.current;
+    if (held?.pointerId === event.pointerId) {
+      if (!cancel && held.moved && offGraph(eventPoint(event))) editing.removePointer(event.pointerId);
+      grab.current = null;
+      setLeavingId(null);
+    }
+    editing.finishPointer(event.pointerId, cancel);
+  };
 
   return (
     // Flat: the graph is the one raised surface; Channel and preset share the row above it.
     <div className="space-y-2" data-editor-control-shortcuts="true" onKeyDownCapture={event => {
+      if (event.key === 'Escape') { grab.current = null; setLeavingId(null); }
       if (!(event.target instanceof Element && event.target.closest('[data-curve-photo-picker]'))) editing.editorKeyDown(event);
     }}>
       <div className="space-y-2" data-tone-primary="curves">
-      <div className="grid grid-cols-2 gap-2" data-curve-controls-row="true">
+      <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto] items-center gap-2" data-curve-controls-row="true">
         <Select
           label={CURVE_EDIT_COPY.channel}
           onChange={(next) => editing.changeChannel(next as CurveChannel)}
-          options={TONE_CHANNELS.map((entry) => ({ value: entry, label: entry === 'value' ? CURVE_EDIT_COPY.rgb : CHANNEL_LABELS[entry] }))}
+          options={toneChannelOptions(CURVE_EDIT_COPY.rgb, entry => !isIdentityCurve(normalizedPoints(curves[entry])))}
           value={channel}
         />
         <Select label={CURVE_EDIT_COPY.presets} value="choose"
@@ -491,30 +677,33 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
             const preset = CURVE_PRESETS.find(entry => entry.value === value);
             if (preset) editing.updatePoints(() => preset.points, null);
           }} />
+        {/* Beside the graph, not on it: a point in the corner has to stay in reach.
+          aria-disabled, not disabled, as Add point: text, shape and fill layers (and a layer still loading)
+          have no sample to pick from, and a disabled button could not be focused to learn why. */}
+        <Tooltip content={pickerAvailable ? CURVE_EDIT_COPY.picker : pickerUnavailableLabel} side="top">
+          <button ref={pickerButton} type="button" aria-pressed={picking && pickerAvailable} aria-disabled={!pickerAvailable}
+            aria-label={pickerAvailable ? CURVE_EDIT_COPY.picker : pickerUnavailableLabel}
+            className={'focus-ring grid h-7 w-7 place-items-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 '
+              + (!pickerAvailable ? 'cursor-not-allowed text-secondary opacity-40' : picking ? 'bg-accent-surface text-primary' : 'text-secondary hover:bg-hover hover:text-primary')}
+            data-curve-picker-toggle="true"
+            onClick={() => { if (pickerAvailable) setPicking(value => !value); }}><Pipette aria-hidden="true" className="h-3.5 w-3.5" /></button>
+        </Tooltip>
       </div>
       <div className="relative">
       <svg
-        className="block h-[clamp(180px,calc(22.22vh+20px),220px)] w-full touch-none rounded bg-control-fill"
+        className="block h-[clamp(180px,calc(22.22vh+20px),220px)] w-full touch-none overflow-visible rounded bg-control-fill"
         preserveAspectRatio="none"
-        onPointerDown={(event) => {
-          if (event.button !== 0) return;
-          const id = editing.addPointer(eventPoint(event), event.pointerId);
-          if (!id) return;
-          addedPointerPoint.current = id;
-          event.currentTarget.setPointerCapture?.(event.pointerId);
-        }}
-        onPointerMove={(event) => editing.movePointer(event.pointerId, eventPoint(event))}
+        onPointerDown={pressGraph}
+        onPointerMove={dragPoint}
         onPointerUp={(event) => {
-          const point = eventPoint(event);
-          if (point.x < -0.06 || point.x > 1.06 || point.y < -0.06 || point.y > 1.06) editing.removePointer(event.pointerId);
-          editing.finishPointer(event.pointerId);
+          releasePoint(event);
           if (addedPointerPoint.current) {
             svgRef.current?.querySelector<SVGCircleElement>(`[data-curve-point-id="${addedPointerPoint.current}"]`)?.focus();
             addedPointerPoint.current = null;
           }
         }}
-        onPointerCancel={(event) => editing.finishPointer(event.pointerId, true)}
-        onLostPointerCapture={(event) => editing.finishPointer(event.pointerId)}
+        onPointerCancel={(event) => releasePoint(event, true)}
+        onLostPointerCapture={(event) => { if (grab.current?.pointerId === event.pointerId) { grab.current = null; setLeavingId(null); } editing.finishPointer(event.pointerId); }}
         ref={svgRef}
         aria-label={CURVE_EDIT_COPY.editor}
         aria-describedby={feedbackId}
@@ -522,68 +711,73 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
         tabIndex={-1}
         viewBox="0 0 256 178"
       >
-        <g aria-label={CURVE_EDIT_COPY.inputHistogram} role="img"><HistogramSvg channel={channel} histogram={channel === 'alpha' ? null : (nodeId ? input.histogram : histogram)} height={178} /></g>
+        <g aria-label={CURVE_EDIT_COPY.inputHistogram} role="img"><HistogramSvg channel={channel} histogram={channel === 'alpha' ? null : (nodeId ? input.histogram : histogram)} height={178} fit /></g>
         <path d="M0 178 L256 0" stroke="var(--graph-guide)" strokeDasharray="4 4" />
-        {TONE_CHANNELS.filter(entry => entry !== channel).map(entry => (
-          <path key={entry} data-curve-reference={entry} d={curvePath(curves[entry])}
+        {references.map(({ entry, d }) => (
+          <path key={entry} data-curve-reference={entry} d={d}
             fill="none" stroke={graphColorForChannel(entry)} strokeOpacity="0.3" strokeWidth="1.4" pointerEvents="none" />
         ))}
         <path d={path} fill="none" stroke={graphStroke} strokeLinecap="round" strokeWidth="2.2" />
+        {selectedPoint ? <g data-curve-guides="true" pointerEvents="none" stroke="var(--graph-guide)" strokeDasharray="2 3">
+          <line x1={selectedPoint.x * 256} x2={selectedPoint.x * 256} y1={(1 - selectedPoint.y) * 178} y2="178" />
+          <line x1="0" x2={selectedPoint.x * 256} y1={(1 - selectedPoint.y) * 178} y2={(1 - selectedPoint.y) * 178} />
+        </g> : null}
         {points.map((point, index) => {
           // normalizedPoints always assigns an id; retain a defensive fallback
           // for older in-memory drafts while rendering.
           const pointId = point.id ?? `curve-point-${index.toString()}`;
-          return <circle
-            className="focus-ring cursor-grab fill-[var(--bg-panel-raised)] focus-visible:stroke-[var(--accent-hover)] focus-visible:stroke-[3px] active:cursor-grabbing"
-            data-curve-point-id={pointId}
-            cx={point.x * 256}
-            cy={(1 - point.y) * 178}
-            key={pointId}
-            onPointerDown={(event) => {
-              if (event.button !== 0 || !editing.startPointer(pointId, event.pointerId)) return;
-              event.currentTarget.focus();
-              // Capture is optional in embedded SVG implementations; the graph
-              // still receives movement and normal completion when available.
-              event.currentTarget.setPointerCapture?.(event.pointerId);
-              event.stopPropagation();
-            }}
-            onKeyDown={(event) => {
-              if ((event.key === 'Delete' || event.key === 'Backspace') && !event.nativeEvent.isComposing && event.keyCode !== 229) {
-                event.preventDefault();
-                deleteWithFocus(pointId);
-                return;
-              }
-              editing.pointKeyDown(event, pointId);
-            }}
-            onKeyUp={editing.pointKeyUp}
-            onBlur={() => editing.finishPoint(pointId)}
-            onClick={() => editing.selectPoint(pointId)}
-            onFocus={() => editing.selectPoint(pointId)}
-            onDoubleClick={(event) => {
-              event.stopPropagation();
-              deleteWithFocus(pointId);
-            }}
-            aria-label={curvePointLabel(index, formatToneLevel(point.x), formatToneLevel(point.y))}
-            aria-describedby={pointHelpId}
-            role="button"
-            r={pointId === selectedPoint?.id ? 6 : 5}
-            stroke={graphStroke}
-            strokeWidth="2"
-            tabIndex={0}
-          />;
+          const selected = pointId === selectedPoint?.id;
+          const endpoint = index === 0 || index === points.length - 1;
+          return <g key={pointId}>
+            <circle
+              className="peer focus-ring cursor-grab active:cursor-grabbing"
+              data-curve-point-id={pointId}
+              cx={point.x * 256}
+              cy={(1 - point.y) * 178}
+              // Focus is placed by the pointer-down, which may choose a nearer point than the one pressed.
+              onMouseDown={(event) => event.preventDefault()}
+              onPointerDown={(event) => pressPoint(event, pointId)}
+              onKeyDown={(event) => {
+                if ((event.key === 'Delete' || event.key === 'Backspace') && !event.nativeEvent.isComposing && event.keyCode !== 229) {
+                  event.preventDefault();
+                  deleteWithFocus(pointId);
+                  return;
+                }
+                editing.pointKeyDown(event, pointId);
+              }}
+              onKeyUp={editing.pointKeyUp}
+              onBlur={() => editing.finishPoint(pointId)}
+              onClick={() => editing.selectPoint(pointId)}
+              onFocus={() => editing.selectPoint(pointId)}
+              onDoubleClick={(event) => {
+                event.stopPropagation();
+                // The first click of this double-click added the point; the second must not take it away.
+                if (freshPoint.current?.id === pointId && freshPoint.current.presses === 1) return;
+                if (endpoint) editing.resetEndpoint(pointId);
+                else deleteWithFocus(pointId);
+              }}
+              aria-label={curvePointLabel(index, formatToneLevel(point.x), formatToneLevel(point.y))}
+              aria-describedby={pointHelpId}
+              role="button"
+              fill="transparent"
+              r={CURVE_HIT_RADIUS}
+              tabIndex={0}
+            />
+            <circle
+              className="pointer-events-none stroke-[2px] peer-focus-visible:stroke-[var(--accent-hover)] peer-focus-visible:stroke-[3px]"
+              cx={point.x * 256}
+              cy={(1 - point.y) * 178}
+              data-curve-point-dot={selected ? 'selected' : 'idle'}
+              data-leaving={leavingId === pointId ? '' : undefined}
+              fill={selected ? graphStroke : 'var(--bg-panel-raised)'}
+              opacity={leavingId === pointId ? 0.35 : undefined}
+              r={selected ? 6 : 4.5}
+              stroke={graphStroke}
+            />
+          </g>;
         })}
       </svg>
       <p className="sr-only" id={pointHelpId}>{CURVE_EDIT_COPY.pointHelp}</p>
-      {/* aria-disabled, not disabled, as Add point: text, shape and fill layers (and a layer still loading)
-          have no sample to pick from, and a disabled button could not be focused to learn why. */}
-      <Tooltip content={pickerAvailable ? CURVE_EDIT_COPY.picker : pickerUnavailableLabel} side="left">
-        <button ref={pickerButton} type="button" aria-pressed={picking && pickerAvailable} aria-disabled={!pickerAvailable}
-          aria-label={pickerAvailable ? CURVE_EDIT_COPY.picker : pickerUnavailableLabel}
-          className={'focus-ring absolute left-1 top-1 grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 '
-            + (!pickerAvailable ? 'cursor-not-allowed text-secondary opacity-40' : picking ? 'bg-accent-surface text-primary' : 'text-secondary hover:bg-hover hover:text-primary')}
-          data-curve-picker-toggle="true"
-          onClick={() => { if (pickerAvailable) setPicking(value => !value); }}><Pipette aria-hidden="true" className="h-3.5 w-3.5" /></button>
-      </Tooltip>
       </div>
       </div>
       {picking && input.sample && input.layer ? <CurvePhotoPicker curves={curves} editing={editing}
@@ -600,15 +794,14 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
           </button>
         </Tooltip>
         <button
-          className={CURVE_GHOST_BUTTON_CLASS}
-          onClick={() => editing.updatePoints(identityPoints, null)}
+          aria-disabled={atIdentity}
+          className={CURVE_GHOST_BUTTON_CLASS + (atIdentity ? ' cursor-not-allowed opacity-40' : '')}
+          onClick={() => { if (!atIdentity) editing.updatePoints(identityPoints, null); }}
           type="button"
         >
           {CURVE_EDIT_COPY.resetChannel}
         </button>
-        <div aria-atomic="true" aria-live="polite" className="numeric min-w-0 flex-1 text-right text-[11px] text-secondary" role="status">
-          {curvePointCount(points.length)}
-        </div>
+        <CurveReadout points={points} selected={selectedPoint} svgRef={svgRef} />
         <Tooltip content={CURVE_EDIT_COPY.help} side="left">
           <button aria-describedby={feedbackId} aria-label={CURVE_EDIT_COPY.helpLabel}
             className="focus-ring grid h-6 w-6 shrink-0 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
@@ -627,7 +820,9 @@ export function CurvesWidget({ createGesture, curves, histogram, nodeId }: Curve
               {...editing.numericProps('x', selectedPoint)}
               aria-label={CURVE_EDIT_COPY.inputLabel}
               aria-describedby={feedbackId}
-              className="focus-ring numeric h-7 w-full rounded bg-control-fill px-2 text-[11px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+              // An end point's input is fixed at 0 or 255.
+              readOnly={selectedIndex === 0 || selectedIndex === points.length - 1}
+              className="focus-ring numeric h-7 w-full rounded bg-control-fill px-2 text-[11px] text-primary read-only:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
               inputMode="decimal"
               maxLength={64}
               type="text"
@@ -722,12 +917,14 @@ export function HistogramStrip({ histogram }: { histogram: HistogramData | null 
 
 function HistogramGraph({
   channel,
+  fit = false,
   histogram,
   inputRange,
   logScale = false,
   solo = false,
 }: {
   channel: CurveChannel | LevelsChannel;
+  fit?: boolean;
   histogram: HistogramData | null;
   inputRange?: { low: number; gamma: number; high: number };
   logScale?: boolean;
@@ -739,7 +936,7 @@ function HistogramGraph({
 
   return (
     <svg className="block h-14 w-full rounded bg-control-fill" preserveAspectRatio="none" viewBox="0 0 256 56">
-      <HistogramSvg channel={channel} height={56} histogram={histogram} logScale={logScale} solo={solo} />
+      <HistogramSvg channel={channel} fit={fit} height={56} histogram={histogram} logScale={logScale} solo={solo} />
       {inputRange ? (
         <g pointerEvents="none">
           {lowX > 0 ? (
@@ -771,14 +968,32 @@ function HistogramGraph({
   );
 }
 
-function HistogramSvg({
+/**
+ * How tall a bin is drawn. Behind an editor a plain white or black background would flatten every other tone, so there
+ * `fit` leaves the two end bins out of the scale (they are cut off at the top) and draws the square root.
+ */
+type HistogramScale = 'linear' | 'log' | 'fit';
+
+function fittedHistogramMax(histogram: HistogramData): number {
+  let peak = 0;
+  for (const values of [histogram.luminance, histogram.red, histogram.green, histogram.blue]) {
+    for (let index = 1; index < values.length - 1; index += 1) peak = Math.max(peak, values[index]!);
+  }
+  // Nothing but the ends: keep a floor, so a few stray pixels are not drawn as a mountain.
+  return Math.max(peak, histogram.max / 200);
+}
+
+/** Memoized: a drag redraws the curve on every move, and its input histogram never changes under it. */
+const HistogramSvg = memo(function HistogramSvg({
   channel,
+  fit = false,
   height,
   histogram,
   logScale = false,
   solo = false,
 }: {
   channel: CurveChannel | LevelsChannel;
+  fit?: boolean;
   height: number;
   histogram: HistogramData | null;
   logScale?: boolean;
@@ -793,6 +1008,8 @@ function HistogramSvg({
     );
   }
 
+  const max = fit ? fittedHistogramMax(histogram) : histogram.max;
+  const scale: HistogramScale = fit ? 'fit' : logScale ? 'log' : 'linear';
   // Solo mode isolates one channel in its own colour; otherwise show the RGB
   // overlay with the selected channel's line on top (the curve/levels editors).
   if (solo && channel !== 'value') {
@@ -801,8 +1018,8 @@ function HistogramSvg({
 
     return (
       <>
-        <path d={histogramArea(values, histogram.max, height, logScale)} fill={graphFillForChannel(channel, 24)} />
-        <path d={histogramLine(values, histogram.max, height, logScale)} fill="none" stroke={color} strokeWidth="1.4" />
+        <path d={histogramArea(values, max, height, scale)} fill={graphFillForChannel(channel, 24)} />
+        <path d={histogramLine(values, max, height, scale)} fill="none" stroke={color} strokeWidth="1.4" />
       </>
     );
   }
@@ -811,16 +1028,16 @@ function HistogramSvg({
 
   return (
     <>
-      <path d={histogramArea(histogram.red, histogram.max, height, logScale)} fill={graphFillForChannel('red', 18)} />
-      <path d={histogramArea(histogram.green, histogram.max, height, logScale)} fill={graphFillForChannel('green', 14)} />
-      <path d={histogramArea(histogram.blue, histogram.max, height, logScale)} fill={graphFillForChannel('blue', 18)} />
-      <path d={histogramLine(histogram.red, histogram.max, height, logScale)} fill="none" stroke={graphColorForChannel('red')} strokeWidth="1" />
-      <path d={histogramLine(histogram.green, histogram.max, height, logScale)} fill="none" stroke={graphColorForChannel('green')} strokeWidth="1" />
-      <path d={histogramLine(histogram.blue, histogram.max, height, logScale)} fill="none" stroke={graphColorForChannel('blue')} strokeWidth="1" />
-      <path d={histogramLine(main, histogram.max, height, logScale)} fill="none" stroke={graphColorForChannel(channel)} strokeWidth="1.4" />
+      <path d={histogramArea(histogram.red, max, height, scale)} fill={graphFillForChannel('red', 18)} />
+      <path d={histogramArea(histogram.green, max, height, scale)} fill={graphFillForChannel('green', 14)} />
+      <path d={histogramArea(histogram.blue, max, height, scale)} fill={graphFillForChannel('blue', 18)} />
+      <path d={histogramLine(histogram.red, max, height, scale)} fill="none" stroke={graphColorForChannel('red')} strokeWidth="1" />
+      <path d={histogramLine(histogram.green, max, height, scale)} fill="none" stroke={graphColorForChannel('green')} strokeWidth="1" />
+      <path d={histogramLine(histogram.blue, max, height, scale)} fill="none" stroke={graphColorForChannel('blue')} strokeWidth="1" />
+      <path d={histogramLine(main, max, height, scale)} fill="none" stroke={graphColorForChannel(channel)} strokeWidth="1.4" />
     </>
   );
-}
+});
 
 function channelHistogram(histogram: HistogramData, channel: CurveChannel | LevelsChannel): Uint32Array {
   if (channel === 'red') return histogram.red;
@@ -829,20 +1046,21 @@ function channelHistogram(histogram: HistogramData, channel: CurveChannel | Leve
   return histogram.luminance;
 }
 
-function histogramNorm(value: number, max: number, log: boolean): number {
+function histogramNorm(value: number, max: number, scale: HistogramScale): number {
   if (max <= 0) {
     return 0;
   }
 
-  return log ? Math.log1p(value) / Math.log1p(max) : value / max;
+  if (scale === 'fit') return Math.min(1, Math.sqrt(value / max));
+  return scale === 'log' ? Math.log1p(value) / Math.log1p(max) : value / max;
 }
 
-function histogramArea(values: Uint32Array, max: number, height: number, log = false): string {
+function histogramArea(values: Uint32Array, max: number, height: number, scale: HistogramScale): string {
   const parts = ['M0 ' + height.toString()];
 
   for (let index = 0; index < values.length; index += 1) {
     const x = (index / (values.length - 1)) * 256;
-    const y = height - histogramNorm(values[index] ?? 0, max, log) * height;
+    const y = height - histogramNorm(values[index] ?? 0, max, scale) * height;
     parts.push('L' + x.toFixed(2) + ' ' + y.toFixed(2));
   }
 
@@ -850,12 +1068,12 @@ function histogramArea(values: Uint32Array, max: number, height: number, log = f
   return parts.join(' ');
 }
 
-function histogramLine(values: Uint32Array, max: number, height: number, log = false): string {
+function histogramLine(values: Uint32Array, max: number, height: number, scale: HistogramScale): string {
   const parts: string[] = [];
 
   for (let index = 0; index < values.length; index += 1) {
     const x = (index / (values.length - 1)) * 256;
-    const y = height - histogramNorm(values[index] ?? 0, max, log) * height;
+    const y = height - histogramNorm(values[index] ?? 0, max, scale) * height;
     parts.push((index === 0 ? 'M' : 'L') + x.toFixed(2) + ' ' + y.toFixed(2));
   }
 
