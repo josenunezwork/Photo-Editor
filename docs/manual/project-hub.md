@@ -627,7 +627,7 @@ Cloud backup.
 **Cmd/Ctrl+Z** takes back the last light change you made on this page, one step at a time, and
 **Shift+Cmd/Ctrl+Z** makes it again. **Edit** shows both with the change they act on, such as *Undo Rating*.
 They cover ratings, flags, photo names, the project's name, product details, product groups, and
-**Use the Original** or **Leave Out**. A change to a whole selection is one step.
+**Use the Original** or **Leave Out** pressed on this page (the full review has its own Undo). A change to a whole selection is one step.
 
 - Undo never replaces something newer. A photo changed since, in another tab or on another device, is left
   as it is and the page says so. Redo works on every photo of the step or on none.

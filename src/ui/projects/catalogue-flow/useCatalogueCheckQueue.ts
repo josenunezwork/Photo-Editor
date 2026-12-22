@@ -12,7 +12,7 @@ import { projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethod
 import { deriveProjectMethodRowFreshness, projectMethodResultRows, type ProjectMethodResultRow } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { captureGroupDecision, onePhotoDecision, groupDecisionRowKey, holdFailureReason, useProjectMethodGroupDecisions, type GroupDecisionRecord } from '@/ui/projects/project-methods-lazy/projectMethodGroupDecisions';
 import { groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from '@/ui/projects/project-methods-lazy/projectMethodNeedCheckModel';
-import { deliveryUndone, recordDeliveryStep, settleDeliveryStep } from './deliveryStep';
+import { currentPress, deliveryUndone, recordDeliveryStep, settleDeliveryStep } from './deliveryStep';
 import { projectMethodReviewIsLive, projectMethodReviewItemUnfinished } from '@/ui/projects/projectMethodReviewModel';
 
 /** `stopped` is a run a closed tab or crash left `interrupted`, which the page calls stopped, not paused. */
@@ -213,7 +213,8 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
     return decideEntries(decidable, wanted.size - decidable.length, kind);
   }, [decideEntries, entries]);
   /** The strip's and the row's own Undo: the press also leaves the project's undo order. */
-  const undo = useCallback((decisions: readonly CatalogueCheckDecision[]): number => {
+  const undo = useCallback((made: readonly CatalogueCheckDecision[]): number => {
+    const decisions = currentPress(made);
     const taken = takeBack(decisions);
     settleDeliveryStep(decisions, taken);
     return taken;
@@ -233,7 +234,7 @@ export function useCatalogueCheckQueue(project: LibraryProject, jobId: string) {
     /** The run's Look, or null while unread: the page's Smaller Result count needs its size profile. */
     lookDefinition,
     decide, decideGroup, decidePhotos, undo, beginAsk,
-    /** Whether a press was already taken back elsewhere: Cmd+Z on the page, or the other place's Undo. */
+    /** Whether a press is taken back, here, by Cmd+Z on the page or by the other place's Undo, and not redone since. */
     undone: deliveryUndone,
   };
 }

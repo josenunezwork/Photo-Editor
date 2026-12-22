@@ -284,7 +284,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   deliveryUndone: 'Choice taken back.',
   deliveryNothingToUndo: 'Nothing to undo: these photos were settled again since.',
   redone: (action: string) => `${action} done again.`,
-  redoChanged: 'Nothing redone: this changed again since.',
+  redoChanged: 'Nothing redone: something in this step changed since.',
   namesUndone: 'Earlier names restored.',
   namesNothingToUndo: 'Nothing to undo: these photos were renamed again since.',
   /** The photos an undo left alone, as the end of a sentence. */

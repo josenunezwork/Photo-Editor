@@ -334,4 +334,94 @@ describe('Use the Original and Leave It Out in the project’s undo order', () =
     expect(step()).toBe(made);
     expect(ordinals(decisions())).toEqual([0]);
   });
+
+  it('U takes back the press Redo made again, never an older one, and the line under the photos follows', async () => {
+    await begin();
+    press('l');
+    await waitFor(() => expect(step()).not.toBeNull());
+    const older = step();
+    press('o');
+    await waitFor(() => expect(step()).not.toBe(older));
+    const settled = ordinals(decisions());
+    expect(settled).toHaveLength(2);
+    const line = message();
+    await cmdZ();
+    expect(message()).toBe('');
+    await redo();
+    expect(message()).toBe(line);
+    expect(ordinals(decisions())).toEqual(settled);
+    press('u');
+    expect(decisions()!.map(record => record.kind)).toEqual(['omit']);
+    expect(step()).toBe(older);
+    // Redo after U makes the same press again; its own line about needing a check goes, and U still reaches it.
+    await redo();
+    expect(message()).toBe('');
+    expect(ordinals(decisions())).toEqual(settled);
+    press('u');
+    expect(step()).toBe(older);
+    press('u');
+    expect(decisions()).toEqual([]);
+    expect(step()).toBeNull();
+    press('u');
+    expect(decisions()).toEqual([]);
+  });
+
+  it('leaves the records of a photo removed since alone, and says it is gone', async () => {
+    await begin();
+    press('L', { shiftKey: true });
+    await waitFor(() => expect(step()).not.toBeNull());
+    act(() => useLibraryStore.setState({ projects: [{ ...project, documents: project.documents.slice(1) }] }));
+    let said = '';
+    await act(async () => { said = await undoProjectGridChange(step()!); });
+    expect(said).toBe(PROJECT_DOCUMENT_SELECTION_COPY.undoPartly(PROJECT_DOCUMENT_SELECTION_COPY.deliveryUndone, PROJECT_DOCUMENT_SELECTION_COPY.undoSkipped(0, 1)));
+    expect(ordinals(decisions())).toEqual([0]);
+    expect(newestTakenBackChange('p', 1)).toBeNull();
+  });
+
+  it.each([['removed', 'undoPhotosGone'], ['deleted', 'undoProjectDeleted']] as const)('writes nothing for a photo or project %s since', async (what, copy) => {
+    await begin(['cropped', 'overlay']);
+    press('o');
+    await waitFor(() => expect(step()).not.toBeNull());
+    act(() => useLibraryStore.setState({ projects: [what === 'removed' ? { ...project, documents: project.documents.slice(1) } : { ...project, deletedAt: 5 }] }));
+    const before = saved();
+    let said = '';
+    await act(async () => { said = await undoProjectGridChange(step()!); });
+    expect(said).toBe(PROJECT_DOCUMENT_SELECTION_COPY[copy]);
+    expect(saved()).toEqual(before);
+  });
+
+  it('keeps Redo, and writes nothing, when storage refuses it', async () => {
+    await begin();
+    press('L', { shiftKey: true });
+    await waitFor(() => expect(step()).not.toBeNull());
+    await cmdZ();
+    const before = saved();
+    const undone = newestTakenBackChange('p', 1);
+    const setItem = window.localStorage.setItem.bind(window.localStorage);
+    const spy = vi.spyOn(window.localStorage, 'setItem').mockImplementation((key: string, value: string) => {
+      if (key === decisionsKey) throw new Error('full');
+      setItem(key, value);
+    });
+    await act(async () => { await expect(redoProjectGridChange(undone!)).rejects.toThrow(); });
+    spy.mockRestore();
+    expect(saved()).toEqual(before);
+    expect(newestTakenBackChange('p', 1)).toBe(undone);
+    await redo();
+    expect(ordinals(decisions())).toEqual([0, 1, 2]);
+  });
+
+  it('U that storage refuses says so and leaves the choice to U and Cmd+Z', async () => {
+    await begin(['cropped', 'overlay']);
+    press('o');
+    await waitFor(() => expect(step()).not.toBeNull());
+    const made = step();
+    const spy = vi.spyOn(window.localStorage, 'setItem').mockImplementation(() => { throw new Error('full'); });
+    press('u');
+    spy.mockRestore();
+    expect(message()).toBe(COPY.undoNotSaved);
+    expect(step()).toBe(made);
+    press('u');
+    expect(decisions()).toEqual([]);
+    expect(step()).toBeNull();
+  });
 });
