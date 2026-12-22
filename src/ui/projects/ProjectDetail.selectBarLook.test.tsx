@@ -5,7 +5,7 @@ import { useEffect } from 'react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { writeProjectGridView } from './projectGridViewState';
-import { installProjectDetailHarness, project, renderDetail, versionedDocument } from './ProjectDetail.interactions.harness';
+import { detailTree, installProjectDetailHarness, project, renderDetail, versionedDocument } from './ProjectDetail.interactions.harness';
 
 // Selecting a photo must not move the photos: the look keeps its place, and what the selection adds sits on the floating bar.
 const mocks = vi.hoisted(() => ({ mounts: 0 }));
@@ -110,5 +110,43 @@ describe('Project page: the suggested look and the selection bar', () => {
     await waitFor(() => expect(open()).not.toBeNull());
     act(() => { fireEvent.click(document.querySelector<HTMLElement>('[data-project-photo-target="ref-2"]')!, { metaKey: true }); });
     await waitFor(() => expect(open()).toBeNull());
+  });
+
+  // jsdom has no layout, so the pin is the flow itself: every visible block before the grid, down to the filter bar's rows.
+  const flowAboveGrid = () => {
+    const pane = document.querySelector<HTMLElement>('[data-project-detail]')!;
+    const seen = (element: Element) => element.closest('[hidden], .sr-only') === null && (element.textContent !== '' || element.childElementCount > 0);
+    const blocks: string[] = [];
+    for (let node: Element = pane.querySelector('[role="grid"]')!; node !== pane; node = node.parentElement!) {
+      for (let before = node.previousElementSibling; before; before = before.previousElementSibling) {
+        if (seen(before)) blocks.push(`${before.tagName} ${before.getAttributeNames().filter(name => name.startsWith('data-')).join(' ')}`);
+      }
+    }
+    const filterRows = [...document.querySelector('[data-project-photo-query]')!.children].filter(seen).length;
+    return [...blocks, `filter rows: ${filterRows}`];
+  };
+  const photo = (id: string) => document.querySelector<HTMLElement>(`[data-project-photo-target="${id}"]`)!;
+
+  it.each([
+    ['selecting a photo', () => { fireEvent.click(photo('ref-2')); }, '[data-project-selection-bar]'],
+    ['the Picks filter', () => { fireEvent.click(screen.getByRole('button', { name: /^Picks/ })); }, '[data-doc-batch-export]'],
+    ['the Rejects filter', () => { fireEvent.click(screen.getByRole('button', { name: /^Rejects/ })); }, '[data-doc-batch-remove-rejects]'],
+  ])('%s moves the top of the grid 0 px: nothing is added or taken away above it', async (name, press, shows) => {
+    const plain = threePhotos();
+    plain.documents = [...plain.documents, { ...plain.documents[0]!, id: 'ref-4', title: 'ref-4' }];
+    writeProjectGridView('project-1', { expanded: true });
+    const { rerender } = renderDetail(plain);
+    await waitFor(() => expect(stub()).not.toBeNull());
+    // Flagged while the look shows, as in a real pass: rejects found on opening put the cull before the look.
+    rerender(detailTree({ ...plain, documents: plain.documents.map((ref, index) => ({ ...ref, flag: index < 2 ? 'pick' as const : 'reject' as const })) }));
+    const before = flowAboveGrid();
+    expect(before.length).toBeGreaterThan(2);
+    act(press);
+    await waitFor(() => expect(document.querySelector(shows)).not.toBeNull());
+    // What the action brings stands on the floating bar, never in the page above the photos.
+    expect(document.querySelector(shows)!.closest('[data-project-selection-floating]')).not.toBeNull();
+    if (name.includes('Rejects')) expect(photo('ref-1')).toBeNull();
+    expect(isHidden(stub()!)).toBe(false);
+    expect(flowAboveGrid()).toEqual(before);
   });
 });

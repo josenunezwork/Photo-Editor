@@ -178,7 +178,7 @@ function TransformSelectionBox({ barClassName, spacePressedRef, source }: Transf
     <>
       <div
         aria-label={COPY.instructions}
-        className="absolute inset-0 z-[9] touch-none overflow-hidden outline-none"
+        className="absolute inset-0 z-[9] touch-none overflow-hidden outline-none focus-visible:shadow-[inset_0_0_0_2px_var(--accent-hover)]"
         data-transform-selection="box"
         onKeyDown={onKeyDown}
         onDoubleClick={(event) => { event.stopPropagation(); if (hover.kind === 'move') apply(); }}

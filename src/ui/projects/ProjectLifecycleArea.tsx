@@ -108,7 +108,7 @@ function LifecycleUndoBar({ floating, kind, project }: { floating: boolean; kind
     {error ? <p className="text-[12px] text-primary" role="alert">{COPY.failure}</p> : null}
   </div>;
   return floating
-    ? <div className="pointer-events-none absolute inset-x-4 bottom-4 z-30 flex justify-center" data-project-lifecycle-float="true">{bar}</div>
+    ? <div className="pointer-events-none absolute inset-x-4 bottom-[max(1rem,var(--hub-notice-lift,0px))] z-[25] flex justify-center" data-project-lifecycle-float="true">{bar}</div>
     : bar;
 }
 

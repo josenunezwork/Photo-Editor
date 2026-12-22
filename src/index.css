@@ -275,6 +275,11 @@
     z-index: var(--z-notice);
   }
 
+  /* The archive and delete bar stands at the foot of the page column too, so notices stack above it. */
+  .app-chrome[data-hub-open='true']:has([data-project-lifecycle-float]) > .editor-notice-seat {
+    bottom: calc(4.25rem + var(--hub-notice-lift, 0px));
+  }
+
   /* Cull covers the page and has no rail: centre over it, above its filmstrip. */
   .app-chrome[data-hub-open='true']:has([data-cull-mode='true']) > .editor-notice-seat {
     --hub-notice-lift: 5.5rem;

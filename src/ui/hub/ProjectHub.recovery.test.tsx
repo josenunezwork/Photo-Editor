@@ -400,11 +400,13 @@ describe('the startup recovery notice on the Hub', () => {
     const fallback = await screen.findByRole('button', { name: RECOVERY_RAIL_LABEL });
     const classes = fallback.className.split(/\s+/u);
     expect(fallback.textContent).toBe('Recovery Copies…');
-    // Last in the 168 px rail column, outside the nav whose arrow keys rove the sections.
-    const column = fallback.parentElement!;
+    // At the foot of the 168 px rail column with Activity's seat under it, outside the nav whose arrow keys rove the sections.
+    const foot = fallback.parentElement!;
+    const column = foot.parentElement!;
     expect(column.className).toContain('w-[168px]');
-    expect(column.lastElementChild).toBe(fallback);
-    expect(fallback.className).toContain('mt-auto');
+    expect(column.lastElementChild).toBe(foot);
+    expect(foot.className).toContain('mt-auto');
+    expect(fallback.nextElementSibling?.getAttribute('data-hub-activity-seat')).toBe('true');
     expect(fallback.closest('nav')).toBeNull();
     expect(column.querySelector('nav')).not.toBeNull();
     expect(classes).toContain('btn-ghost');

@@ -579,8 +579,8 @@ photos go out, how many are left out, and why (*"38 photos · 4 left out: still 
 their names. After an earlier export, **Changed or new since last export** is one of the choices. The
 finished export's receipt repeats what was left out.
 
-**Batch actions.** While a filter is narrowing the grid, two actions can appear: the export button in the toolbar,
-and, with the Rejects filter on, a bar under the toolbar:
+**Batch actions.** While a filter is narrowing the grid and nothing is selected, a bar floats at the foot of the page
+with one or two actions, so the photos never move:
 
 - **Export Picks…** (with the Picks filter on) / **Export Shown…** (any other filter) —
   downloads exactly the filtered set, one file each. Stored snapshots become PNG; linked files
@@ -606,7 +606,8 @@ with a portable `.gimpshoproj` archive and with Cloud backup.
 Choose **Select**, then use tile checkboxes or **Select All** on the selection bar. While filters hide some
 photos the button reads **Select Shown** and takes only the ones on the page. Sorting and filtering
 retain the chosen set, and a suggested look above the grid stays in place. With one photo selected the bar also
-offers **Open**, the same as double-clicking it. The count tells you how many selected documents are hidden. **Reveal Hidden**
+offers **Open**, the same as double-clicking it, and while a look is suggested it offers **Leave Alone**, which keeps the
+selected photos out of that look. The count tells you how many selected documents are hidden. **Reveal Hidden**
 clears every filter without changing sort order, and **Clear Selection** removes the selection.
 Later imports are not selected automatically.
 
