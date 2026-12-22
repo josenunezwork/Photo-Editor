@@ -27,7 +27,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SHORTCUTS, TOOL_SHORTCUTS, shortcutGlyphLabel, shortcutSectionsForContext } from '@/lib/shell/keymap';
 import { TooltipProvider } from '@/ui/primitives';
 
-import { ShortcutsDialog, formatShortcutChip, isGestureShortcut } from './ShortcutsDialog';
+import { ShortcutsDialog, formatShortcutChip, isGestureShortcut, shortcutKeyParts } from './ShortcutsDialog';
 import { TRANSFORM_SHORTCUT_HELP } from './ShortcutsDialog.copy';
 
 // Radix's focus scope measures its surface; jsdom ships no ResizeObserver.
@@ -152,6 +152,33 @@ describe('ShortcutsDialog stays synced with the keymap table', () => {
   });
 });
 
+describe('ShortcutsDialog key caps', () => {
+  const keys = (chip: string) => shortcutKeyParts(chip).filter((part) => part.kind === 'key').map((part) => part.text);
+
+  it('gives each key its own cap and leaves the words around it plain', () => {
+    expect(keys('Home / End')).toEqual(['Home', 'End']);
+    expect(keys('Arrow keys / J / K')).toEqual(['Arrow keys', 'J', 'K']);
+    expect(keys('] [')).toEqual([']', '[']);
+    expect(keys('1–9, 0')).toEqual(['1–9, 0']);
+    expect(keys('K · Enter in the empty request box')).toEqual(['K', 'Enter']);
+    expect(keys('⌘-click / ⇧⌘-click mask')).toEqual(['⌘-click', '⇧⌘-click']);
+    expect(keys('Ctrl+/')).toEqual(['Ctrl+/']);
+  });
+
+  it('loses nothing: the parts of every printed chip join back into it', () => {
+    for (const row of shortcutSectionsForContext('ask').flatMap((section) => section.rows)) {
+      const chip = formatShortcutChip(row.shortcut);
+      expect(shortcutKeyParts(chip).map((part) => part.text).join('')).toBe(chip);
+    }
+  });
+
+  it('draws the caps apart in the sheet', () => {
+    const dialog = renderShortcuts();
+    const row = [...dialog.querySelectorAll('kbd')].find((node) => node.textContent === 'Home / End');
+    expect([...(row?.querySelectorAll('[data-key-cap]') ?? [])].map((cap) => cap.textContent)).toEqual(['Home', 'End']);
+  });
+});
+
 describe('ShortcutsDialog plain wording', () => {
   it('reads the search count as "N of M"', () => {
     const dialog = renderShortcuts();
@@ -186,7 +213,7 @@ describe('ShortcutsDialog plain wording', () => {
 });
 
 describe('ShortcutsDialog dialogParts visual language', () => {
-  it('renders a DialogIconTile header, uppercase flat section eyebrows, no bg-input wells, no sub-11px text, and a Done footer', async () => {
+  it('renders a DialogIconTile header, uppercase flat section eyebrows, no bg-input wells, no sub-11px text, and a Close footer', async () => {
     const user = userEvent.setup();
     const onOpenChange = vi.fn();
     render(
@@ -207,9 +234,9 @@ describe('ShortcutsDialog dialogParts visual language', () => {
       expect(heading.className).toContain('text-[11px]');
     }
 
-    const doneButton = screen.getByRole('button', { name: 'Close' });
-    expect(doneButton.className).not.toContain('bg-action');
-    await user.click(doneButton);
+    const closeButton = screen.getByRole('button', { name: 'Close' });
+    expect(closeButton.className).not.toContain('bg-action');
+    await user.click(closeButton);
     expect(onOpenChange).toHaveBeenCalledWith(false);
   });
 

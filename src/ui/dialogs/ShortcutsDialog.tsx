@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import { Keyboard, Search } from 'lucide-react';
 
@@ -30,6 +30,10 @@ const BROWSE_CONTEXT_ITEMS: readonly ToggleGroupItem[] = [
   { value: 'project', label: 'Project photos' },
 ];
 
+const KEY_CAP_CLASS =
+  'numeric inline-flex min-w-5 items-center justify-center whitespace-nowrap rounded-[5px] bg-control-fill px-1.5 py-0.5 '
+  + 'font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline),0_1px_0_var(--hairline)]';
+
 /** A pure pointer or touch gesture with no keyboard key: shown as muted plain text rather than a key chip. */
 export const isGestureShortcut = (shortcut: string) => /^(Release|Drag|Click|Double-click|Pinch)\b/.test(shortcut);
 
@@ -50,6 +54,29 @@ export function formatShortcutChip(shortcut: string, platform = currentPlatformL
   }
 
   return shortcutGlyphLabel(shortcut, platform);
+}
+
+export interface ShortcutKeyPart {
+  kind: 'key' | 'text';
+  text: string;
+}
+
+/** What a chord acts on, said in words after its cap: the mask, a thumbnail, the box Enter works in. */
+const KEY_WITH_TARGET = /^(\S+)( (?:mask|layer thumbnail|in .+))$/;
+
+/** Splits a printed chip into its caps and the words around them. The parts joined give the chip back unchanged. */
+export function shortcutKeyParts(chip: string): ShortcutKeyPart[] {
+  // A row of bare glyphs ("] [", "← →") is one cap each; "Arrow keys" is a name and stays whole.
+  const separator = chip.split(' ').every((token) => Array.from(token).length === 1) && !chip.includes(' / ')
+    ? /( )/
+    : /( \/ | · )/;
+  return chip.split(separator).flatMap((token, index): ShortcutKeyPart[] => {
+    if (index % 2 === 1) return [{ kind: 'text', text: token }];
+    const target = KEY_WITH_TARGET.exec(token);
+    return target
+      ? [{ kind: 'key', text: target[1]! }, { kind: 'text', text: target[2]! }]
+      : [{ kind: 'key', text: token }];
+  });
 }
 
 /**
@@ -175,7 +202,6 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
       <div className="space-y-1">
         {section.rows.map((row) => {
           const gesture = isGestureShortcut(row.shortcut);
-          const chipLabel = gesture ? row.shortcut : formatShortcutChip(row.shortcut);
           return (
             <div
               className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-3 py-0.5 text-[12px]"
@@ -185,24 +211,14 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
               {gesture ? (
                 <span className="text-right text-[11px] leading-4 text-muted">{row.shortcut}</span>
               ) : (
-                <kbd
-                  className={
-                    'numeric rounded-[5px] bg-control-fill px-1.5 py-0.5 ' +
-                    'text-[11px] font-medium leading-4 text-primary ' +
-                    'shadow-[inset_0_0_0_1px_var(--hairline),0_1px_0_var(--hairline)] ' +
-                    (chipLabel.length > 24
-                      ? 'inline-block max-w-[196px] text-right'
-                      : 'inline-flex items-center justify-center whitespace-nowrap')
-                  }
-                >
-                  {chipLabel.length > 24 && chipLabel.includes(' / ')
-                    ? chipLabel.split(' / ').map((part, index) => (
-                      <Fragment key={`${part}-${index.toString()}`}>
-                        {index > 0 ? ' / ' : null}
-                        <span className="whitespace-nowrap">{part}</span>
-                      </Fragment>
-                    ))
-                    : chipLabel}
+                <kbd className="flex max-w-[212px] flex-wrap items-center justify-end gap-1 font-sans text-[11px] leading-4">
+                  {shortcutKeyParts(formatShortcutChip(row.shortcut)).map((part, index) => (
+                    part.kind === 'key' ? (
+                      <span className={KEY_CAP_CLASS} data-key-cap="true" key={index}>{part.text}</span>
+                    ) : (
+                      <span className="text-muted" key={index}>{part.text}</span>
+                    )
+                  ))}
                 </kbd>
               )}
             </div>
