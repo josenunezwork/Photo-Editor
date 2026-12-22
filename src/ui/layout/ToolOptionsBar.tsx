@@ -418,11 +418,7 @@ export function ToolOptionsBar() {
       ) : null}
 
       {editingMask && !quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'bucket' || activeTool === 'gradient') ? (
-        <button className={GHOST_OPTION_BUTTON_CLASS}
-          onClick={() => useEditorStore.getState().swapColors()} type="button"
-          title={toolOptionsBarCopy.maskSwap}>
-          {foregroundColor === '#000000' ? toolOptionsBarCopy.maskHide : toolOptionsBarCopy.maskReveal}
-        </button>
+        <MaskPaintToggle black={foregroundColor === '#000000'} inverted={activeLayer?.maskProperties?.inverted === true} />
       ) : null}
 
       {isSelectionTool ? (
@@ -2334,6 +2330,29 @@ function ToolGuidePill({ content, text }: { content: string; text: string }) {
         {text}
       </div>
     </Tooltip>
+  );
+}
+
+/** Black hides and white reveals, unless the mask is inverted: then the same colours do the opposite. */
+function MaskPaintToggle({ black, inverted }: { black: boolean; inverted: boolean }) {
+  const swatch = (isBlack: boolean) => (
+    <span
+      aria-hidden="true"
+      className={'h-2.5 w-2.5 shrink-0 rounded-full ring-1 ring-inset ring-border ' + (isBlack ? 'bg-black' : 'bg-white')}
+    />
+  );
+  return (
+    <div className="shrink-0">
+      <ToggleGroup
+        items={[
+          { icon: swatch(!inverted), label: toolOptionsBarCopy.maskHide, tooltip: toolOptionsBarCopy.maskPaintTooltip('Hide', !inverted), value: 'hide' },
+          { icon: swatch(inverted), label: toolOptionsBarCopy.maskReveal, tooltip: toolOptionsBarCopy.maskPaintTooltip('Reveal', inverted), value: 'reveal' },
+        ]}
+        label={toolOptionsBarCopy.maskPaint}
+        onValueChange={() => useEditorStore.getState().swapColors()}
+        value={black !== inverted ? 'hide' : 'reveal'}
+      />
+    </div>
   );
 }
 

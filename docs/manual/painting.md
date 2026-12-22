@@ -644,7 +644,8 @@ the mask instead of the pixels.
 
 For Brush, Pencil, and Bucket Fill the mask is single-channel, so the foreground color contributes its
 **luminance**: white paints the mask in, black paints it out, mid grays give partial coverage. The
-Eraser removes mask coverage regardless of the foreground color. A Gradient placed on a mask is
+Eraser removes mask coverage regardless of the foreground color. **Hide** and **Reveal** in the options
+bar pick the color for you, and **X** swaps them; on an inverted mask white hides and black reveals. A Gradient placed on a mask is
 composited through the compositor's dedicated mask path rather than as color.
 
 Clone, Healing Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, and Liquify refuse while a mask
