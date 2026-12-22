@@ -11,7 +11,7 @@ import { Trash2 } from '@/ui/icons/startupIcons';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { clsx } from 'clsx';
 
-import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, HEAL_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
+import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_HARDNESS_MAX, HEAL_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { CropSessionOptions } from './CropSessionOptions';
 import { CROP_PRESETS } from '@/tools/cropPresets';
@@ -794,13 +794,14 @@ export function ToolOptionsBar() {
             ArrowDown on it halved the brush.
           */}
           <SliderField {...toolSliderMeta('brush-size')} eased unit="px" value={activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize} min={BRUSH_SIZE_MIN} max={activeTool === 'heal' ? options.healAutomatic === true ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
-          {/* The fixed-edge pills hold the hardness slot, so they leave with it. */}
+          {/* The fixed-edge pills hold the hardness slot, so they leave with it. Spot Healing keeps its edge between
+              80 and 95%, too narrow a range to see or to be worth a slider. */}
           {activeTool === 'pencil' && paintFixedBehavior ? group('paint-hardness',
             <FixedBehaviorPill behavior={paintFixedBehavior} />,
           ) : (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? group('paint-hardness',
             <FixedBehaviorPill behavior={toolOptionsBarCopy.tipEdgePill} />,
-          ) : group('paint-hardness',
-            <SliderField {...toolSliderMeta('brush-hardness')} unit="%" value={activeTool === 'heal' ? healEffectiveHardness(options.healHardness, options.healAutomatic === true) : options.brushHardness} {...(activeTool === 'heal' ? { max: HEAL_HARDNESS_MAX, min: options.healAutomatic === true ? HEAL_HARDNESS_MIN_AUTOMATIC : 0 } : {})} onChange={(hardness) => updateToolOptions(activeTool === 'heal' ? { healHardness: hardness } : { brushHardness: hardness })} />,
+          ) : activeTool === 'heal' && options.healAutomatic !== false ? null : group('paint-hardness',
+            <SliderField {...toolSliderMeta('brush-hardness')} unit="%" value={activeTool === 'heal' ? healEffectiveHardness(options.healHardness) : options.brushHardness} {...(activeTool === 'heal' ? { max: HEAL_HARDNESS_MAX, min: 0 } : {})} onChange={(hardness) => updateToolOptions(activeTool === 'heal' ? { healHardness: hardness } : { brushHardness: hardness })} />,
           )}
           {activeTool !== 'smudge' ? group('paint-opacity', <SliderField {...toolSliderMeta('brush-opacity')} unit="%" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />) : null}
           {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} unit="%" value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}
