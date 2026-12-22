@@ -32,7 +32,9 @@ it('Brand Kits: header tile, icon empty state, filled fields and a live swatch p
   const dialog = screen.getByRole('dialog', { name: COPY.title });
   expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
   const empty = screen.getByText(COPY.empty);
-  expect(empty.parentElement?.querySelector('.rounded-full.bg-accent-surface')).not.toBeNull();
+  // The shared empty state's shape (dialogParts.test.tsx): a plain muted icon, no accent circle behind it.
+  expect(empty.parentElement?.querySelector('svg[aria-hidden="true"]')?.getAttribute('class')).toContain('text-muted');
+  expect(empty.parentElement?.querySelector('.rounded-full')).toBeNull();
 
   fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
   const swatches = await screen.findByPlaceholderText('#ffffff, #f4f3ef');
