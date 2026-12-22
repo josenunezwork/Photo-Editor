@@ -17,7 +17,6 @@ import {
 } from '@/lib/library/batchExportSettings';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { BATCH_EXPORT_FAILURE_COPY, BatchExportRefusal, PROJECT_EXPORT_DELIVERY_COPY as DELIVERY_COPY } from '@/lib/library/batchExportCopy';
-import { newProjectExportReceiptId } from '@/lib/library/projectExportActivity';
 import { setExportWrittenNameResolver } from '@/lib/library/exportRecord/exportTee';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import { projectExportFailureMessage } from '@/ui/projects/projectDocumentBatch';
@@ -491,14 +490,15 @@ async function runPresetBatchExport(
 ): Promise<ProjectBatchExportOutcome | null> {
   const { destination, project, request } = input;
   const askedIds = presetRunPhotoIds(runs);
-  const receiptId = newProjectExportReceiptId();
-  const settledParts: SettledExportPart[] = [];
+  const settledParts: (SettledExportPart & { readonly receiptId: string })[] = [];
+  /** The id the batch's one receipt will have: that of the first preset that settled. */
+  const batchReceiptId = (settled: { readonly receiptId: string }) => recordHold.settlements?.()[0]?.receipt.id ?? settled.receiptId;
   const notePart = (index: number, single: SingleExportResult) => {
     if (!single.settled) return;
     settledParts.push({ ...single.settled, index });
     // A ZIP holds nothing until the whole archive is saved.
     if (destination.kind === 'folder' && single.settled.delivered.length > 0) {
-      input.onPartDelivered?.({ index, receiptId, via: 'folder', photoIds: single.settled.delivered });
+      input.onPartDelivered?.({ index, receiptId: batchReceiptId(single.settled), via: 'folder', photoIds: single.settled.delivered });
     }
   };
   const settled = input.onPartDelivered || input.onPartsSettled ? { settled: true } : {};
@@ -564,7 +564,7 @@ async function runPresetBatchExport(
           } else {
             archiveSaved = true;
             for (const part of settledParts) {
-              if (part.delivered.length > 0) input.onPartDelivered?.({ index: part.index, receiptId, via: 'zip', photoIds: part.delivered });
+              if (part.delivered.length > 0) input.onPartDelivered?.({ index: part.index, receiptId: batchReceiptId(part), via: 'zip', photoIds: part.delivered });
             }
           }
         } catch {
@@ -595,12 +595,12 @@ async function runPresetBatchExport(
       : [];
     if (destination.kind === 'zip') {
       if (archiveSaved) {
-        recordAggregatePresetExport(recordHold, { outcome: 'completed', merged, delivered, filesSaved: true, receiptId, ...(askedIds ? { askedIds } : {}) });
+        recordAggregatePresetExport(recordHold, { outcome: 'completed', merged, delivered, filesSaved: true, ...(askedIds ? { askedIds } : {}) });
       } else if (droppedOutcome) {
         recordDroppedArchiveReceipt(recordHold, droppedOutcome);
       }
     } else if (folderOutcome) {
-      recordAggregatePresetExport(recordHold, { outcome: folderOutcome, merged, delivered, filesSaved: true, receiptId, ...(askedIds ? { askedIds } : {}) });
+      recordAggregatePresetExport(recordHold, { outcome: folderOutcome, merged, delivered, filesSaved: true, ...(askedIds ? { askedIds } : {}) });
     }
     const summary = COPY.presets.several.summary(sequence.results, zipIssue !== null && destination.kind === 'zip');
     // A ZIP that was never downloaded wrote nothing, so it names no photo as over the limit.
