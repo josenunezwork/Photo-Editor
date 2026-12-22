@@ -1308,7 +1308,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     });
     asked = true;
   };
-  // "Open in editor" from Run Automation: the first selected photo, else the first shown one.
+  // "Open in Editor" from Run Automation: the first selected photo, else the first shown one.
   const runAutomationEditorPhoto = (visibleDocuments.find(ref => selection.ids.has(ref.id) && ref.source.kind !== 'placeholder')
     ?? visibleDocuments.find(ref => ref.source.kind !== 'placeholder')) ?? null;
   const canContinueProject = project.documents.length > 0 && hasProjectContinueHistory(project, openSession.sessions);

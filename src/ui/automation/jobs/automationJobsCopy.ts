@@ -93,7 +93,7 @@ export const AUTOMATION_JOBS_ARTIFACT_COPY = Object.freeze({
 
 export const AUTOMATION_JOBS_HISTORY_SEARCH_COPY = Object.freeze({
   label: 'Search Activity',
-  placeholder: 'Search recorded steps, Look or project name',
+  placeholder: 'Search recorded steps, look or project name',
   clear: 'Clear Search',
   noResults: 'No activity matches this search.',
 });

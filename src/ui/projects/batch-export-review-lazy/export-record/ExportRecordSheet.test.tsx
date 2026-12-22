@@ -173,7 +173,7 @@ describe('ExportRecordSheet', () => {
     expect(document.querySelector('[data-export-record-not-in-it]')).toBeNull();
   });
 
-  it('closes on Done and on Escape, returns focus to the opener, and offers no way to copy or save the list', async () => {
+  it('closes on Close and on Escape, returns focus to the opener, and offers no way to copy or save the list', async () => {
     const user = userEvent.setup();
     function Band() {
       const [open, setOpen] = useState(false);
@@ -188,9 +188,9 @@ describe('ExportRecordSheet', () => {
     await user.click(opener);
     const dialog = screen.getByRole('dialog');
     expect(within(dialog).getAllByRole('button').map(button => button.textContent || button.getAttribute('aria-label')))
-      .toEqual([expect.stringMatching(/^Close/u), 'Show', 'Done']);
+      .toEqual([expect.stringMatching(/^Close/u), 'Show', 'Close']);
     expect(dialog.querySelector('a, [download]')).toBeNull();
-    await user.click(within(dialog).getByRole('button', { name: 'Done' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Close' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     await waitFor(() => expect(document.activeElement).toBe(opener));
     await user.click(opener);

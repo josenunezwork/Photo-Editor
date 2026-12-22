@@ -9,5 +9,5 @@ export const COMMAND_LINE_RESULTS_COPY = {
   openFile: 'Open File…',
   openFileNotReady: 'Open File is not ready yet.',
   why: 'Why they stay apart: the command line and this app read a photo’s file in different ways, and this app has not measured those results. So it cannot show them here as Ready, and Keep cannot take them.',
-  done: 'Done',
+  close: 'Close',
 } as const;

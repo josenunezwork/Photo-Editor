@@ -55,5 +55,5 @@ export const EXPORT_RECORD_COPY = Object.freeze({
   more: (count: number) => `and ${count.toString()} more`,
   notInIt: (count: number) => count === 1 ? '1 photo was not in it.' : `${countNoun(count, 'photo')} were not in it.`,
   deviceOnly: 'This list is kept on this device only.',
-  done: 'Done',
+  close: 'Close',
 });

@@ -78,7 +78,7 @@ export function CommandLineResultsCard({
             ref={doneRef}
             type="button"
           >
-            {COPY.done}
+            {COPY.close}
           </button>
         </div>
       }

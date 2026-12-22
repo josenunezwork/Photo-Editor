@@ -8,7 +8,7 @@ import type { GeneralImageLiveStage } from './generalImageStageTiming';
 
 export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   setup: 'Request Setup',
-  stepConnect: 'Connect the Engine',
+  stepConnect: 'Connect Image Engine',
   stepRequest: 'Your Request',
   stepShare: 'Sharing',
   /** The one sentence before Start; every fact in it is stated in full under **What leaves this device**. */

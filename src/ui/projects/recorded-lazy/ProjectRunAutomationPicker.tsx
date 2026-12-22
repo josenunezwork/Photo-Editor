@@ -86,7 +86,7 @@ const ROW = 'focus-ring group flex min-h-8 w-full items-center gap-2 rounded px-
 /**
  * Lists saved automations; choosing one hands back its route (with the automation id) into the project's run and
  * review (ProjectRoleMethods). One the runner would hold on every photo (text or layer steps, unrepeatable steps,
- * nothing to do) is refused here with its reason and Open in editor, before any photo is read.
+ * nothing to do) is refused here with its reason and Open in Editor, before any photo is read.
  */
 export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, preselectedId = null, storage }: {
   onClose: () => void;
