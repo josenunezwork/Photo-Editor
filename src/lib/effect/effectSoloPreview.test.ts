@@ -122,11 +122,11 @@ describe('effect solo preview', () => {
     expect(createEffectSoloPreview(unsupported, target, -2)).toBeNull();
     expect(effectSoloControlMeta(duplicated.layers[1]!, target.nodeId, false)).toMatchObject({
       disabled: true,
-      ariaLabel: 'Solo preview unavailable because this effect id is duplicated',
+      ariaLabel: 'Solo preview unavailable because this adjustment is duplicated',
     });
     expect(effectSoloControlMeta(unsupported.layers[1]!, target.nodeId, false)).toMatchObject({
       disabled: true,
-      ariaLabel: 'Solo preview unavailable for this unsupported effect',
+      ariaLabel: 'Solo preview unavailable for this unsupported adjustment',
     });
     expect(createEffectSoloPreview(document, target, -1)).toBeNull();
     expect(createEffectSoloPreview(document, target, -2.5)).toBeNull();

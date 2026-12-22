@@ -592,8 +592,8 @@ The same distinction is baked into two separate operations elsewhere: **Invert**
 ### Effect opacity (Fade)
 
 Every node has its own strength control under **More settings**, shown as **Strength** (accessible
-name *Effect strength*) with a percentage
-readout, a slider, and a numeric field. It mixes the node's *input* with the node's *output*, so 0%
+name *Effect strength*) with a slider and one
+percentage you can drag or type. While the section is closed, its heading shows a strength below 100%. It mixes the node's *input* with the node's *output*, so 0%
 is a no-op and 100% is the operation at full strength. This is the Photoshop "Fade" idea applied
 per node, and it works for every operation in the catalog — any filter can be dialled back without
 touching its parameters.
@@ -622,16 +622,15 @@ restore the same reference, or use **Import 3D LUT…** to create a new LUT node
 ## Ordering, toggling, and bypassing
 
 Each row shows its original stack position, operation label and a meta line of category,
-strength, and enabled state. Select the row to open its controls above the stack. The row's eye
-bypasses only that effect and keeps its parameters. The selected editor also has **Enable Effect**
-or **Disable Effect**, so the effect remains controllable when search hides its row. Its state
-reads **Enabled in stack** or **Disabled in stack**. Changing it keeps your search and parameter
+strength when it is below 100%, and **Hidden** when it is off. Select the row to open its controls above the stack. The row's eye
+bypasses only that effect and keeps its parameters. The selected editor has the same eye
+beside its name, so the adjustment remains controllable when search hides its row. Changing it keeps your search and parameter
 editor in place. While Solo is active, the selected effect can remain visible even when disabled
 in the stored stack; exit Solo to judge the full stack.
 
 | Selected-effect control | Effect |
 | --- | --- |
-| Enable / Disable toggle | Changes the selected adjustment's stored enabled state; parameters remain available. |
+| Eye *(Hide / Show)* | Hides or shows the selected adjustment; its settings remain available. |
 | Reset to defaults *(toolbar; **Full reset** inside **Adjustment actions** for 3D LUTs)* | Restores operation defaults, including clearing a LUT reference. |
 | Up arrow *(Adjustment actions)* | Moves the adjustment one position earlier; unavailable for the first adjustment. |
 | Down arrow *(Adjustment actions)* | Moves it one position later; unavailable for the last adjustment. |
@@ -653,9 +652,9 @@ review and undo older actions.
 ### Bypassing the whole stack
 
 The eye button in the Adjustments & Filters header toggles every node on the layer at once. Its
-tooltip counts what will change: *"Bypass all 3 effect nodes on Background"*, *"Enable all 3 effect
-nodes on Background"*, or, when some are already off, *"Enable 1 effect node on Background"*. With no
-nodes it is disabled and reads *"No effect nodes to bypass on Background"*. The commands are labelled
+tooltip counts what will change: *"Hide all 3 adjustments on Background"*, *"Show all 3
+adjustments on Background"*, or, when some are already off, *"Show 1 adjustment on Background"*. With no
+adjustments it is disabled and reads *"No adjustments to hide on Background"*. The commands are labelled
 `Bypass effect stack` and `Enable effect stack`.
 
 ### Solo one node
@@ -681,10 +680,9 @@ output.
 Solo refuses in these cases, each with its own message: *"Select an effect to preview it without the
 rest of this layer effect stack"*, *"{Operation} is already the only active effect on {Layer}"*, and,
 for a stack loaded from a damaged project, *"This loaded stack contains duplicate effect ids · repair
-the stack before using Solo preview"* or *"This loaded effect is not supported by the current editor
-and cannot be soloed"*. For a disabled loaded LUT with an unavailable asset, it explains
-*"This LUT asset is missing or corrupt · import the LUT again to create a new effect before using
-Solo preview"*.
+the stack before using Solo preview"* or *"This adjustment is not available in this
+version, so it cannot be soloed"*. For a disabled loaded LUT with an unavailable asset, it explains
+*"This LUT file is missing or damaged · import the LUT again to add it as a new adjustment"*.
 
 ### Compare against no effects at all
 
@@ -901,8 +899,8 @@ those records. The full format limits are documented in `docs/CAPABILITY_MATRIX.
 
 When loading a `.gimpshop` project, a malformed node is skipped rather than aborting the whole load —
 losing one adjustment is preferable to losing the document. A node whose `type` this build does not
-recognize is kept in the stack rather than dropped, and Solo refuses it with *"This loaded effect is
-not supported by the current editor and cannot be soloed"*.
+recognize is kept in the stack rather than dropped, and Solo refuses it with *"This adjustment
+is not available in this version, so it cannot be soloed"*.
 
 ---
 

@@ -1097,7 +1097,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               onClick={() => { if (effectBrowser.admit()) setEffectStackEnabled(activeLayer.id, effectStackToggle.nextEnabled); }}
               side="bottom"
               size="sm"
-              tooltip={allEffectsUnavailable ? 'Every LUT asset in this stack is unavailable' : effectStackToggle.tooltip}
+              tooltip={allEffectsUnavailable ? 'The LUT files these adjustments need are missing' : effectStackToggle.tooltip}
             >
               <EffectStackIcon aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>

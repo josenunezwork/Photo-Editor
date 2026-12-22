@@ -39,6 +39,15 @@ function effectCountLabel(count: number): string {
   return countNoun(count, 'effect');
 }
 
+function adjustmentCountLabel(count: number): string {
+  return countNoun(count, 'adjustment');
+}
+
+/** "all 3 adjustments", but "1 adjustment". */
+function allOf(count: number): string {
+  return count > 1 ? 'all ' : '';
+}
+
 function matchesEffectPreset(preset: EffectPresetSearchPreset, normalizedQuery: string): boolean {
   if (preset.label.toLowerCase().includes(normalizedQuery)) {
     return true;
@@ -75,10 +84,16 @@ export function effectOpacityPercent(node: Pick<AdjustmentNode, 'opacity'>): num
 
 export function effectRowMetaText(node: AdjustmentNode): string {
   const definition = getOpDefinition(node.type);
-  const parts = [definition.category, effectOpacityPercent(node).toString() + '%'];
+  const parts: string[] = [definition.category];
+  const percent = effectOpacityPercent(node);
+
+  // Full strength is the ordinary case, so the row only mentions a faded adjustment.
+  if (percent !== 100) {
+    parts.push(percent.toString() + '%');
+  }
 
   if (!node.enabled) {
-    parts.push('Disabled');
+    parts.push('Hidden');
   }
 
   return parts.join(' · ');
@@ -92,41 +107,41 @@ export function effectStackToggleMeta(layerName: string, effectCount: number, en
   if (total === 0) {
     return {
       active: false,
-      ariaLabel: 'No effects to bypass on ' + layerName,
+      ariaLabel: 'No adjustments to hide on ' + layerName,
       nextEnabled: true,
-      tooltip: 'No effects to bypass on ' + layerName,
+      tooltip: 'No adjustments to hide on ' + layerName,
     };
   }
 
   if (enabled === total) {
-    const count = effectCountLabel(total);
+    const count = adjustmentCountLabel(total);
 
     return {
       active: false,
-      ariaLabel: 'Bypass ' + count + ' on ' + layerName,
+      ariaLabel: 'Hide ' + count + ' on ' + layerName,
       nextEnabled: false,
-      tooltip: 'Bypass all ' + count + ' on ' + layerName,
+      tooltip: 'Hide ' + allOf(total) + count + ' on ' + layerName,
     };
   }
 
   if (enabled === 0) {
-    const count = effectCountLabel(total);
+    const count = adjustmentCountLabel(total);
 
     return {
       active: true,
-      ariaLabel: 'Enable ' + count + ' on ' + layerName,
+      ariaLabel: 'Show ' + count + ' on ' + layerName,
       nextEnabled: true,
-      tooltip: 'Enable all ' + count + ' on ' + layerName,
+      tooltip: 'Show ' + allOf(total) + count + ' on ' + layerName,
     };
   }
 
-  const count = effectCountLabel(disabled);
+  const count = adjustmentCountLabel(disabled);
 
   return {
     active: true,
-    ariaLabel: 'Enable ' + count + ' on ' + layerName,
+    ariaLabel: 'Show ' + count + ' on ' + layerName,
     nextEnabled: true,
-    tooltip: 'Enable ' + count + ' on ' + layerName,
+    tooltip: 'Show ' + count + ' on ' + layerName,
   };
 }
 

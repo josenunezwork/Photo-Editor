@@ -37,8 +37,12 @@ describe('effectRowMetaText', () => {
     expect(effectRowMetaText(node({ opacity: 0.65 }))).toBe('Tone · 65%');
   });
 
+  it('leaves full strength unsaid', () => {
+    expect(effectRowMetaText(node())).toBe('Tone');
+  });
+
   it('makes disabled nodes explicit in the row metadata', () => {
-    expect(effectRowMetaText(node({ enabled: false }))).toBe('Tone · 100% · Disabled');
+    expect(effectRowMetaText(node({ enabled: false }))).toBe('Tone · Hidden');
   });
 });
 
@@ -46,36 +50,36 @@ describe('effectStackToggleMeta', () => {
   it('explains the disabled no-effects state', () => {
     expect(effectStackToggleMeta('Base', 0, 0)).toEqual({
       active: false,
-      ariaLabel: 'No effects to bypass on Base',
+      ariaLabel: 'No adjustments to hide on Base',
       nextEnabled: true,
-      tooltip: 'No effects to bypass on Base',
+      tooltip: 'No adjustments to hide on Base',
     });
   });
 
   it('describes bypassing all enabled effects', () => {
     expect(effectStackToggleMeta('Base', 2, 2)).toEqual({
       active: false,
-      ariaLabel: 'Bypass 2 effects on Base',
+      ariaLabel: 'Hide 2 adjustments on Base',
       nextEnabled: false,
-      tooltip: 'Bypass all 2 effects on Base',
+      tooltip: 'Hide all 2 adjustments on Base',
     });
   });
 
   it('describes enabling a fully bypassed stack', () => {
     expect(effectStackToggleMeta('Base', 1, 0)).toEqual({
       active: true,
-      ariaLabel: 'Enable 1 effect on Base',
+      ariaLabel: 'Show 1 adjustment on Base',
       nextEnabled: true,
-      tooltip: 'Enable all 1 effect on Base',
+      tooltip: 'Show 1 adjustment on Base',
     });
   });
 
   it('describes enabling only the disabled nodes in a mixed stack', () => {
     expect(effectStackToggleMeta('Base', 5, 3)).toEqual({
       active: true,
-      ariaLabel: 'Enable 2 effects on Base',
+      ariaLabel: 'Show 2 adjustments on Base',
       nextEnabled: true,
-      tooltip: 'Enable 2 effects on Base',
+      tooltip: 'Show 2 adjustments on Base',
     });
   });
 });

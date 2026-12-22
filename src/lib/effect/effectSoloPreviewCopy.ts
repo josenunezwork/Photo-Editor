@@ -1,4 +1,4 @@
 export const EFFECT_SOLO_UNAVAILABLE_LUT_COPY = {
-  ariaLabel: 'Solo preview unavailable because this LUT asset is missing or corrupt — import the LUT again to create a new effect',
-  tooltip: 'This LUT asset is missing or corrupt · import the LUT again to create a new effect before using Solo preview',
+  ariaLabel: 'Solo preview unavailable because this LUT file is missing or damaged — import the LUT again to add a new adjustment',
+  tooltip: 'This LUT file is missing or damaged · import the LUT again to add it as a new adjustment',
 } as const;

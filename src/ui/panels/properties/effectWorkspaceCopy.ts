@@ -70,15 +70,15 @@ export function effectWorkspaceActionLabel(action: 'select' | 'duplicate' | 'del
 }
 
 export function effectWorkspaceToggleLabel(label: string, enabled: boolean, unavailable: boolean): string {
-  return unavailable ? label + ' adjustment unavailable' : (enabled ? 'Disable ' : 'Enable ') + label + ' adjustment';
+  return unavailable ? label + ' adjustment unavailable' : (enabled ? 'Hide ' : 'Show ') + label + ' adjustment';
 }
 
 export function selectedEffectToggleLabel(label: string, enabled: boolean): string {
-  return (enabled ? 'Disable' : 'Enable') + ' selected “' + label + '” adjustment';
+  return (enabled ? 'Hide' : 'Show') + ' selected “' + label + '” adjustment';
 }
 
 export function selectedEffectToggleOutcomeLabel(label: string, enabled: boolean): string {
-  return (enabled ? 'Disable' : 'Enable') + ' “' + label + '” adjustment';
+  return (enabled ? 'Hide' : 'Show') + ' “' + label + '” adjustment';
 }
 
 /** "1 of 4 shown": visible only while a search filters the stack. */
