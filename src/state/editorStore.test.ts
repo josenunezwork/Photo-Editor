@@ -3202,8 +3202,8 @@ describe('editorStore colors', () => {
 
     useEditorStore.getState().resetColors();
 
-    expect(useEditorStore.getState().foregroundColor).toBe('#f2f2f4');
-    expect(useEditorStore.getState().backgroundColor).toBe('#17171a');
+    expect(useEditorStore.getState().foregroundColor).toBe('#000000');
+    expect(useEditorStore.getState().backgroundColor).toBe('#ffffff');
   });
 
   it('tracks normalized recent foreground and background colors', () => {

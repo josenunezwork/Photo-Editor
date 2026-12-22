@@ -57,7 +57,7 @@ is hidden, so a restriction left on shows even with the panel folded.
 
 ## Foreground and background colors
 
-The defaults are `#F2F2F4` (foreground) and `#17171A` (background).
+The defaults are black (foreground) and white (background).
 
 **Shortcuts**
 
@@ -67,23 +67,20 @@ The defaults are `#F2F2F4` (foreground) and `#17171A` (background).
 
 **Setting a color**
 
-The Color panel's top-left tile holds the two swatches (background behind,
-foreground in front). Click either one to make it the active edit target; the
-active target is outlined in the accent color, and the **FG** / **BG** buttons
-in the row below the tile do the same thing. Every other color control in the
+The **FG** and **BG** buttons under the spectrum choose which of the two colors you are editing. Every other color control in the
 panel — the spectrum beside the tile, and the HEX / RGB / HSV block above the
 palettes — edits whichever target is active. The heading above the HEX row reads
 **Foreground** or **Background** so you always know.
 
-- **Spectrum control.** Sits to the right of the swatch tile. The upper block is a saturation/value field over the
+- **Spectrum control.** The upper block is a saturation/value field over the
   current hue; the strip below it is the hue slider. Both take pointer drags and
   the keyboard. In the field, arrow keys move saturation (left/right) and value
   (up/down) in steps of 0.01, `Shift` makes the step 0.1, and `Home` / `End` jump
   saturation to 0 / 1. On the hue slider, arrows step 1°, `Shift` steps 10°, and
   `Home` / `End` jump to 0° / 359°.
-- **HEX field.** Accepts `#RGB` or `#RRGGBB`. `Enter` applies, `Esc` reverts. A
-  bad value turns the field red and shows *"Invalid foreground HEX. Use #RGB or
-  #RRGGBB."*
+- **HEX field.** Takes any CSS color: `#36C`, `#3366CC`, `rgb()`, `hsl()`, `lab()`, `oklch()` or a name
+  such as `tomato`. A color outside sRGB is held at its edge. `Enter` applies, `Esc` reverts. A
+  bad value turns the field red and shows *"Invalid foreground color. Try #3366CC, rgb(51 102 153) or tomato."*
 - **RGB inputs** are 0–255. **HSV inputs** are 0–360 (H), 0–100 (S), 0–100 (V).
 
 **The color picker**
@@ -92,7 +89,7 @@ Every color chip in the editor opens the same picker: the toolbar's two swatches
 and stroke, gradient stops, layer styles, effects and dialogs.
 
 - The field sets saturation and brightness, the strip sets hue, and the value can be typed as
-  **Hex**, **RGB** or **HSL**.
+  **Hex**, **RGB**, **HSL** or **Lab** (D50, as Photoshop shows it). The Hex field also takes any CSS color.
 - The two-part chip shows the color you started with beside the new one. Click the first half to go back.
 - Below the value are your **Recent** colors, your saved **Palette** and the colors of the **Brand kits** on
   this device.
@@ -217,7 +214,7 @@ does not reopen it or move focus after dismissal.
 
 ## Contrast readout
 
-Between the swatch tile and the palettes, the Color panel shows the live
+Below the palettes, the Color panel shows the live
 contrast ratio between the current foreground and background.
 
 - The ratio is computed from WCAG relative luminance. Ratings: **AAA** at 7:1 or
@@ -656,7 +653,7 @@ palette has no HEX colors. Choose or add a color and try again."*, *"That isn’
 browser reports the document is not focused, the message adds *"Click inside the
 editor and try again."*
 
-**"Invalid foreground HEX. Use #RGB or #RRGGBB."**
+**"Invalid foreground color. Try #3366CC, rgb(51 102 153) or tomato."**
 The HEX field rejects anything else. `Esc` reverts to the current color.
 
 **The status bar reads `RGB/Linear U8`.**
