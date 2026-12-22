@@ -166,7 +166,7 @@ export function resolveAgySessionReuse(option: AgySessionReuseMode | undefined, 
 
 export const AGY_CLI_HALT_COOLDOWN_MS = 60_000;
 /** Most time the start-up warm-up may take before it gives up and leaves the first turn to start agy itself. */
-export const AGY_CLI_WARMUP_TIMEOUT_MS = 30_000;
+const AGY_CLI_WARMUP_TIMEOUT_MS = 30_000;
 
 function bounded(value: number | undefined, fallback: number, min: number, max: number): number {
   if (value === undefined) return fallback;
