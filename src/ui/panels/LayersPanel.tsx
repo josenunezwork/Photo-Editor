@@ -410,7 +410,7 @@ function contextMenuItems(
 
   const allItems: LayerContextMenuItem[] = [
     { label: 'Rename', action: 'rename', shortcut: 'F2' },
-    { label: batchSelection ? 'Duplicate ' + selectedLayerCountLabel : 'Duplicate', action: 'duplicate', shortcut: SHORTCUTS.duplicateLayer },
+    { label: batchSelection ? 'Duplicate ' + selectedLayerCountLabel : 'Duplicate', action: 'duplicate' },
     {
       action: 'merge-down',
       disabled: mergeDownMeta.disabled,
@@ -1045,7 +1045,8 @@ export function LayersPanel() {
   const setActiveEditTarget = useEditorStore((state) => state.setActiveEditTarget);
   const addLayer = useEditorStore((state) => state.addLayer);
   const addGroup = useEditorStore((state) => state.addGroup);
-  const duplicateActiveLayer = useCallback(() => requestLayerDuplicate(), []);
+  // Whole layers, as Layer ▸ Duplicate Layer: Cmd+J is Layer via Copy, so neither control shows that key.
+  const duplicateActiveLayer = useCallback(() => requestLayerDuplicate(true, true), []);
   const deleteActiveLayer = useEditorStore((state) => state.deleteActiveLayer);
   const reorderLayer = useEditorStore((state) => state.reorderLayer);
   const setLayerVisibility = useEditorStore((state) => state.setLayerVisibility);
@@ -3126,7 +3127,7 @@ export function LayersPanel() {
             triggerDisabledLabel={addMaskMeta.ariaLabel}
             triggerTooltip={addMaskMeta.tooltip}
           />
-          <PanelButton disabled={!activeLayer} icon={Copy} label={duplicateLayerMeta.ariaLabel} onClick={duplicateActiveLayer} shortcut={tooltipShortcut(SHORTCUTS.duplicateLayer, Boolean(activeLayer))} tooltip={duplicateLayerMeta.tooltip} />
+          <PanelButton disabled={!activeLayer} icon={Copy} label={duplicateLayerMeta.ariaLabel} onClick={duplicateActiveLayer} tooltip={duplicateLayerMeta.tooltip} />
           {showMoveControls ? (
             // The Move Layer dialog's launcher: aria-disabled, not disabled, so its refusal stays a focusable name.
             <Tooltip

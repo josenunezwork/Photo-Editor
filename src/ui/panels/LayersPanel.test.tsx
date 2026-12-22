@@ -2146,7 +2146,9 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     fireEvent.pointerMove(screen.getByRole('button', { name: /^New layer/ }));
     expect((await screen.findByRole('tooltip')).textContent).toContain(shortcutGlyphLabel(SHORTCUTS.newLayer));
     fireEvent.pointerMove(screen.getByRole('button', { name: /^Duplicate layer/ }));
-    await waitFor(() => expect(screen.getByRole('tooltip').textContent).toContain(shortcutGlyphLabel(SHORTCUTS.duplicateLayer)));
+    await waitFor(() => expect(screen.getByRole('tooltip').textContent).toContain('Duplicate'));
+    // Cmd+J is Layer via Copy, not this button.
+    expect(screen.getByRole('tooltip').textContent).not.toContain(shortcutGlyphLabel(SHORTCUTS.duplicateLayer));
   });
 
   it('shows adjustment scope as a checkable submenu without a text tick', async () => {
