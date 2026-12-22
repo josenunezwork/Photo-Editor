@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
+import type { Guide } from '@/model/Guide';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { expectEscapeLeavesNoTrace, seedRedoStep } from '@/test/cancelledGesture';
@@ -30,7 +31,7 @@ function Canvas() {
     document: editor.document, viewport: editor.viewport, activeTool: editor.activeTool,
     activeEditTarget: editor.activeEditTarget, toolOptions: editor.toolOptions,
     foregroundColor: editor.foregroundColor, backgroundColor: editor.backgroundColor,
-    showRulers: false, showGuides: false, snapToGuides: false,
+    showRulers: editor.showRulers, showGuides: editor.showGuides, snapToGuides: editor.snapToGuides,
     openImageInDocumentTab: async () => undefined, showToast: vi.fn(), setCursor: editor.setCursor,
     beginInlineTextEdit: () => false, commitInlineTextEdit: () => ({ kind: 'settled', status: 'inactive' }),
     inlineTextEdit: null, showZoomReadout, setViewport: editor.setViewport,
@@ -66,10 +67,10 @@ function Canvas() {
   );
 }
 
-function openCanvas(activeTool: Tool) {
-  const before = createBlankDocument(400, 300);
+function openCanvas(activeTool: Tool, guides: Guide[] = []) {
+  const before = { ...createBlankDocument(400, 300), guides };
   useEditorStore.getState().setDocument(before);
-  useEditorStore.setState({ activeTool, viewport, hubOpen: false });
+  useEditorStore.setState({ activeTool, viewport, hubOpen: false, showRulers: false, showGuides: true, snapToGuides: true });
   render(<Canvas />);
   const canvas = screen.getByRole('region', { name: 'Canvas' });
   let captured = false;
@@ -404,5 +405,141 @@ describe('Move drag preview', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+const GUIDES: Guide[] = [
+  { id: 'v', orientation: 'vertical', position: 200 },
+  { id: 'h', orientation: 'horizontal', position: 150 },
+];
+
+describe('Crop and Marquee snap to guides', () => {
+  it('Crop: both corners of a new box and a dragged handle land on guides within 6 screen px', () => {
+    const { canvas } = openCanvas('crop', GUIDES);
+    drag(canvas, { x: 206, y: 146 }, { x: 300, y: 220 });
+    expect(canvas.dataset.crop).toBe('200,150,100,70');
+    drag(canvas, { x: 300, y: 220 }, { x: 340, y: 260 });
+    drag(canvas, { x: 200, y: 150 }, { x: 100, y: 60 });
+    expect(canvas.dataset.crop).toBe('100,60,240,200');
+    drag(canvas, { x: 340, y: 260 }, { x: 210, y: 141 });
+    expect(canvas.dataset.crop).toBe('100,60,100,90');
+  });
+
+  it('Crop: moving the box snaps its nearest edge and stays inside the photo', () => {
+    const { canvas } = openCanvas('crop', GUIDES);
+    drag(canvas, { x: 40, y: 20 }, { x: 120, y: 80 });
+    drag(canvas, { x: 80, y: 50 }, { x: 156, y: 116 });
+    // Right edge 196 and bottom edge 146 are 2 screen px short of the guides.
+    expect(canvas.dataset.crop).toBe('120,90,80,60');
+  });
+
+  it('Crop: a locked ratio survives the snap', () => {
+    const { canvas } = openCanvas('crop', GUIDES);
+    drag(canvas, { x: 100, y: 60 }, { x: 206, y: 100 }, { shiftKey: true });
+    expect(canvas.dataset.crop).toBe('100,60,100,100');
+  });
+
+  it('Marquee: both corners land on guides', () => {
+    const { canvas } = openCanvas('marquee', GUIDES);
+    drag(canvas, { x: 100, y: 60 }, { x: 206, y: 146 });
+    expect(selectionBounds()).toEqual({ x: 100, y: 60, w: 100, h: 90 });
+    drag(canvas, { x: 206, y: 156 }, { x: 300, y: 220 });
+    expect(selectionBounds()).toEqual({ x: 200, y: 150, w: 100, h: 70 });
+  });
+
+  it('Marquee: Space moves the snapped box by exactly the pointer movement', () => {
+    const { canvas } = openCanvas('marquee', GUIDES);
+    pointer(canvas, 'pointerdown', { x: 100, y: 60 });
+    pointer(canvas, 'pointermove', { x: 206, y: 100 });
+    act(() => { fireEvent.keyDown(window, { key: ' ', code: 'Space' }); });
+    pointer(canvas, 'pointermove', { x: 226, y: 110 });
+    pointer(canvas, 'pointerup', { x: 226, y: 110 });
+    act(() => { fireEvent.keyUp(window, { key: ' ', code: 'Space' }); });
+    expect(selectionBounds()).toEqual({ x: 120, y: 70, w: 100, h: 40 });
+  });
+
+  it('Marquee: pressing Shift without moving keeps the snap', () => {
+    const { canvas } = openCanvas('marquee', GUIDES);
+    pointer(canvas, 'pointerdown', { x: 100, y: 60 });
+    pointer(canvas, 'pointermove', { x: 206, y: 100 });
+    act(() => { fireEvent.keyDown(window, { key: 'Shift', shiftKey: true }); });
+    pointer(canvas, 'pointerup', { x: 206, y: 100 }, { shiftKey: true });
+    expect(selectionBounds()).toEqual({ x: 100, y: 60, w: 100, h: 100 });
+  });
+
+  it('Alt, Snap to Guides off, and hidden guides each leave the edge under the pointer', () => {
+    const { canvas } = openCanvas('crop', GUIDES);
+    drag(canvas, { x: 100, y: 60 }, { x: 300, y: 220 });
+    // Alt also grows a crop from its centre (200, 140): the right edge stays 3 screen px off the guide at 200.
+    drag(canvas, { x: 300, y: 220 }, { x: 206, y: 226 }, { altKey: true });
+    expect(canvas.dataset.crop).toBe('194,54,12,172');
+    act(() => { useEditorStore.setState({ snapToGuides: false }); });
+    drag(canvas, { x: 206, y: 226 }, { x: 204, y: 146 });
+    expect(canvas.dataset.crop).toBe('194,54,10,92');
+    act(() => { useEditorStore.setState({ snapToGuides: true, showGuides: false }); });
+    drag(canvas, { x: 204, y: 146 }, { x: 202, y: 146 });
+    expect(canvas.dataset.crop).toBe('194,54,8,92');
+  });
+});
+
+describe('Nudging a guide with the arrow keys', () => {
+  const position = (id: string) => useEditorStore.getState().document!.guides.find((guide) => guide.id === id)?.position;
+  const press = (key: string, shiftKey = false) => act(() => { fireEvent.keyDown(window, { key, shiftKey }); });
+  const pick = (canvas: HTMLElement, point: LocalPoint) => {
+    pointer(canvas, 'pointerdown', point);
+    pointer(canvas, 'pointerup', point);
+  };
+
+  it('folds a run into one Undo step, and a different guide starts its own', () => {
+    const { canvas } = openCanvas('move', GUIDES);
+    pick(canvas, { x: 200, y: 50 });
+    for (let i = 0; i < 5; i += 1) press('ArrowRight');
+    expect(position('v')).toBe(205);
+    expect(undoLabels()).toEqual(['Move guide']);
+
+    pick(canvas, { x: 50, y: 150 });
+    press('ArrowDown');
+    press('ArrowDown');
+    expect(position('h')).toBe(152);
+    expect(undoLabels()).toEqual(['Move guide', 'Move guide']);
+
+    act(() => { useEditorStore.getState().undo(); });
+    expect([position('v'), position('h')]).toEqual([205, 150]);
+    act(() => { useEditorStore.getState().undo(); });
+    expect(position('v')).toBe(200);
+  });
+
+  it('Undo and Redo carry a whole run, for a layer as for a guide', () => {
+    openCanvas('move', GUIDES);
+    const offset = () => activeLayerOf(useEditorStore.getState().document!)?.offset;
+    for (let i = 0; i < 3; i += 1) press('ArrowRight');
+    expect(offset()).toEqual({ x: 3, y: 0 });
+    expect(undoLabels()).toHaveLength(1);
+    act(() => { useEditorStore.getState().undo(); });
+    expect(offset()).toEqual({ x: 0, y: 0 });
+    act(() => { useEditorStore.getState().redo(); });
+    expect(offset()).toEqual({ x: 3, y: 0 });
+  });
+
+  it('starts a new run after another edit, so Undo never jumps past it', () => {
+    const { canvas } = openCanvas('move', GUIDES);
+    pick(canvas, { x: 200, y: 50 });
+    press('ArrowRight');
+    act(() => { useEditorStore.getState().addGuide('vertical', 20); });
+    press('ArrowRight');
+    act(() => { useEditorStore.getState().undo(); });
+    expect(position('v')).toBe(201);
+    expect(useEditorStore.getState().document!.guides).toHaveLength(3);
+  });
+
+  it('Shift+Arrow near an edge reaches the edge, and pressing on adds no History', () => {
+    const { canvas } = openCanvas('move', [{ id: 'v', orientation: 'vertical', position: 5 }]);
+    pick(canvas, { x: 5, y: 50 });
+    press('ArrowLeft', true);
+    expect(position('v')).toBe(0);
+    press('ArrowLeft', true);
+    expect(undoLabels()).toEqual(['Move guide']);
+    act(() => { useEditorStore.getState().undo(); });
+    expect(position('v')).toBe(5);
   });
 });

@@ -6,7 +6,7 @@ import {
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { askCompoundHandoffs } from './askEnginePrompt';
-import { askOnDeviceServesV1 } from './askOnDevice';
+import { askOnDeviceGraphV1, askOnDeviceServesV1 } from './askOnDevice';
 
 const attempt = creativeAssignmentAttemptFixtureV1();
 const photo = { source: attempt.source };
@@ -101,5 +101,11 @@ describe('compound Ask request classes', () => {
     expect(readCreativeAssignmentCompoundStepsV1('Warm it, but keep the labels unchanged')).toEqual({
       steps: ['Warm it'], unboundProtection: 'keep the labels unchanged',
     });
+  });
+
+  it.each(['darken it, but not the background', 'darken it except the background', 'make it warmer but keep the product as it is',
+    'darken it but not the label', 'darken it except the label'])('answers “%s” on the device, with no whole-photo stand-in', text => {
+    expect(askOnDeviceServesV1(text, photo)).toBe(true);
+    expect(askOnDeviceGraphV1(text, photo)).toBeNull();
   });
 });

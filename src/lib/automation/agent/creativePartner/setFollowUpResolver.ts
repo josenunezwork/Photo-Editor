@@ -148,6 +148,9 @@ function medianValue(values: readonly number[]): number {
 }
 
 function normalizeAdjustmentWords(raw: string): string {
+  // "2 is blurry" states a fault; read without its verb, "blurry" would ask for blur.
+  const corrected = photoComplaintCorrectionWords(raw);
+  if (corrected !== raw) return corrected;
   const cleaned = raw
     .replace(/^(?:is|are|looks?|feels?|seems?|came out|turned out)\s+/iu, '')
     .replace(/\s+(?:only|instead|please)$/iu, '')
@@ -504,7 +507,7 @@ export function resolveSetFollowUp(
   const subjectPredicate = /^(.+?)\s+(?:is|are|looks?|feels?|seems?|came out|turned out)\s+(.+)$/iu.exec(text);
   if (subjectPredicate) {
     targetPhrase = subjectPredicate[1]!.trim();
-    rawAdjustment = subjectPredicate[2]!.trim();
+    rawAdjustment = `is ${subjectPredicate[2]!.trim()}`;
   }
 
   if (!targetPhrase) {
