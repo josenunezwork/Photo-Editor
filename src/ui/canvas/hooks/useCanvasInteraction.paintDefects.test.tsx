@@ -2151,3 +2151,29 @@ describe('Shift with Brush: joined lines and the straight-axis lock', () => {
     canvas.done();
   });
 });
+
+describe('Bucket Fill on a layer mask', () => {
+  it('sends only the filled part, as grey, and Undo puts the mask back', () => {
+    const env = createMemoryPaintEnvironment(64, 64);
+    const layer = createRasterLayer({ id: 'photo', name: 'Photo', width: 64, height: 64, hasMask: true });
+    env.fillMaskRect(layer.id, { x: 0, y: 0, w: 64, h: 64 }, 255);
+    env.fillMaskRect(layer.id, { x: 20, y: 24, w: 6, h: 5 }, 0);
+    const doc = createDocument({ name: 'Mask fill', width: 64, height: 64, layers: [layer], activeLayerId: layer.id });
+    resetStore(doc, 'bucket');
+    useEditorStore.setState({ resourceBridge: env.bridge, activeEditTarget: { layerId: layer.id, kind: 'mask' }, foregroundColor: '#808080' });
+    const target = createElementTarget();
+    const { result, unmount } = renderHook(() => usePaintHarness({ compositor: env.compositor, containerEl: target }));
+    act(() => { result.current.interaction.onPointerDown(pointerEvent('pointerdown', 22, 26, { target })); });
+
+    expect(env.pixelOf('mask', layer.id, 22, 26)[0]).toBe(128);
+    expect(env.pixelOf('mask', layer.id, 10, 10)[0]).toBe(255);
+    expect(env.bridge.applyCoverage).not.toHaveBeenCalled();
+    const call = vi.mocked(env.bridge.applySelectionCoverage!).mock.calls[0]!;
+    expect(call[1]).toBe('mask');
+    expect(call[5]).toEqual({ x: 20, y: 24, w: 6, h: 5 });
+    expect(call[6]).toBeNull();
+    act(() => useEditorStore.getState().undo());
+    expect(env.pixelOf('mask', layer.id, 22, 26)[0]).toBe(0);
+    unmount();
+  });
+});

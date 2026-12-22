@@ -4,7 +4,7 @@ import { createRasterLayer, type Layer } from '@/model/Layer';
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import { fuzzySelect, selectByColor } from '@/tools/select/fuzzy';
 
-import { applyBucketFillToLayer, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from './bucketFillCoverage';
+import { applyBucketFillToDrawable, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from './bucketFillCoverage';
 import { coverageFromSelection, type DrawableTarget } from './coverage';
 import { coverageBytesDirtyRect } from './regionTileHistory';
 
@@ -145,12 +145,17 @@ describe('bucketFillCoverage', () => {
     const coverage = bucketFillCoverage(target, blob(WIDTH, HEIGHT, 6, 5, 3.4), null, false)!;
     const applySelectionCoverage = vi.fn(() => true);
     const color = [0.2, 0.4, 0.6, 1] as const;
-    expect(applyBucketFillToLayer({ applySelectionCoverage } as never, target, 'backup', coverage, color, 0.35)).toBe(true);
+    expect(applyBucketFillToDrawable({ applySelectionCoverage } as never, target, 'backup', coverage, color, 0.35)).toBe(true);
     expect(applySelectionCoverage).toHaveBeenCalledTimes(1);
     expect(applySelectionCoverage).toHaveBeenCalledWith(
       'sample', 'layer', 'backup', WIDTH, HEIGHT, coverage.rect, coverage.bytes, color, false, 0.35,
     );
-    expect(applyBucketFillToLayer({} as never, target, 'backup', coverage, color, 1)).toBe(false);
-    expect(applyBucketFillToLayer(null, target, 'backup', coverage, color, 1)).toBe(false);
+    const mask = { ...target, kind: 'mask' as const };
+    expect(applyBucketFillToDrawable({ applySelectionCoverage } as never, mask, 'backup', coverage, color, 1)).toBe(true);
+    expect(applySelectionCoverage).toHaveBeenLastCalledWith(
+      'sample', 'mask', 'backup', WIDTH, HEIGHT, coverage.rect, coverage.bytes, color, false, 1,
+    );
+    expect(applyBucketFillToDrawable({} as never, target, 'backup', coverage, color, 1)).toBe(false);
+    expect(applyBucketFillToDrawable(null, target, 'backup', coverage, color, 1)).toBe(false);
   });
 });

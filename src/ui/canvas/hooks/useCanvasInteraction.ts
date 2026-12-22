@@ -204,7 +204,7 @@ import {
   type LocalPoint,
   type TransformCorners,
 } from '@/ui/canvas/geometry/rectTransform';
-import { applyBucketFillToLayer, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
+import { applyBucketFillToDrawable, bucketFillCoverage, bucketFillCoverageToFullBytes, bucketFillCoverageToRectBytes } from '@/ui/canvas/pixelOps/bucketFillCoverage';
 import { computeBucketFillRegion } from '@/ui/canvas/pixelOps/bucketFillRegion';
 import {
   eraseCoverageForTarget,
@@ -4341,17 +4341,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
       const backupId = createId('bucket-backup');
       copyTarget(target, backupId);
-      // A layer composites only the filled rectangle from the backup, sampling
-      // one coverage byte per pixel. A mask keeps the whole-drawable pass: its
-      // region pass skips one rounding step and would not give the same mask bytes.
-      let appliedAsRegion = false;
-      if (target.kind === 'layer') {
-        appliedAsRegion = applyBucketFillToLayer(
-          useEditorStore.getState().resourceBridge, target, backupId, coverage,
-          rgbaToLinearTuple(hexToRgba(foregroundColor)), toolOptions.fillOpacity / 100,
-        );
-        if (appliedAsRegion) dirtyRef.current = true;
-        else applyCoverageRegion(target, backupId, coverage.rect, bucketFillCoverageToRectBytes(coverage), false, 'normal', toolOptions.fillOpacity / 100);
+      // Only the filled rectangle is composited from the backup, sampling one
+      // coverage byte per pixel. If that is refused, a mask takes the
+      // whole-drawable pass: the RGBA region pass skips one of its rounding steps.
+      const fill = hexToRgba(foregroundColor);
+      const gray = lumaSrgb(fill);
+      const appliedAsRegion = applyBucketFillToDrawable(
+        useEditorStore.getState().resourceBridge, target, backupId, coverage,
+        target.kind === 'mask' ? [gray, gray, gray, 1] : rgbaToLinearTuple(fill), toolOptions.fillOpacity / 100,
+      );
+      if (appliedAsRegion) {
+        dirtyRef.current = true;
+      } else if (target.kind === 'layer') {
+        applyCoverageRegion(target, backupId, coverage.rect, bucketFillCoverageToRectBytes(coverage), false, 'normal', toolOptions.fillOpacity / 100);
       } else {
         applyCoverage(target, bucketFillCoverageToFullBytes(coverage, target.width, target.height), false, 'normal', toolOptions.fillOpacity / 100);
       }
