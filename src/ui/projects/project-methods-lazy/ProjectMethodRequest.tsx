@@ -635,7 +635,7 @@ export function ProjectMethodRequest({ settings, engineBusy, startingTrial = fal
     </div>
   </div>;
   return <section aria-labelledby="project-methods-request" className="grid min-w-0 gap-6">
-    <h3 className={footerHost ? 'focus-ring sr-only' : 'focus-ring rounded text-sm font-semibold text-primary'} data-project-method-step-heading id="project-methods-request" ref={settingsTitle} tabIndex={-1}>{showLogoSettings ? COPY.handTitle : COPY.requestTitle}</h3>
+    <h3 className={footerHost ? 'focus-ring sr-only' : 'focus-ring rounded text-[15px] font-semibold leading-5 text-primary'} data-project-method-step-heading id="project-methods-request" ref={settingsTitle} tabIndex={-1}>{showLogoSettings ? COPY.handTitle : COPY.requestTitle}</h3>
     {inFooter ? null : sampleCheckStatus ? <p className="text-[12px] text-secondary" data-project-method-sample-readiness="true" id={marginMeasuringId} role="status">{sampleCheckStatus}</p> : null}
     {footerPortal}
     {canWrite ? [
