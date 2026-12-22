@@ -47,6 +47,14 @@ export async function objectModelOnDevice(): Promise<boolean> {
 let allowedThisVisit = false;
 /** Stops the download the person's click started; null once it has ended, or when nobody here clicked. */
 let stopPersonDownload = null as (() => void) | null;
+/**
+ * After a Cancel, until the download settles: `stopping` while the worker lets it go, then `goes-on` when it has not,
+ * because other work had joined it.
+ */
+let cancelled: 'no' | 'stopping' | 'goes-on' = 'no';
+let endCancelWatch = null as (() => void) | null;
+/** Long enough for the worker to report a stopped download, so the line does not claim other work for a moment. */
+export const OBJECT_MODEL_CANCEL_SETTLE_MS = 1_000;
 const choiceListeners = new Set<() => void>();
 const choiceChanged = () => { for (const listener of [...choiceListeners]) listener(); };
 function subscribeChoice(listener: () => void): () => void {
@@ -60,6 +68,18 @@ function storedYes(): boolean {
   } catch {
     return false;
   }
+}
+
+function watchCancelled(): void {
+  cancelled = 'stopping';
+  const timer = setTimeout(() => { cancelled = 'goes-on'; choiceChanged(); }, OBJECT_MODEL_CANCEL_SETTLE_MS);
+  const unsubscribe = subscribeObjectModelDownloadSettlement(() => { endCancelWatch?.(); choiceChanged(); });
+  endCancelWatch = () => {
+    clearTimeout(timer);
+    unsubscribe();
+    cancelled = 'no';
+    endCancelWatch = null;
+  };
 }
 
 /** Whether the person said yes to the download on this device. Storage that cannot be read counts as no. */
@@ -95,8 +115,9 @@ function rememberYes(): void {
 }
 
 /**
- * The person's Cancel or Not Now: takes the yes back, so nothing downloads the model until they are asked and click
- * again, and stops the download their click started. A download that a running job has already joined goes on for it.
+ * The person's Cancel or Not Now: takes the yes back, so no look's run or suggestion downloads the model until they are
+ * asked and click again, and stops the download their click started. A download that other work has already joined goes
+ * on for it, and `goesOn` says so. Ask and a sample try never read this yes: each loads the model on the person's own press.
  */
 export function withdrawObjectModelDownload(): void {
   allowedThisVisit = false;
@@ -107,7 +128,11 @@ export function withdrawObjectModelDownload(): void {
   }
   const stop = stopPersonDownload;
   stopPersonDownload = null;
-  stop?.();
+  if (stop) {
+    stop();
+    endCancelWatch?.();
+    watchCancelled();
+  }
   choiceChanged();
 }
 
@@ -118,6 +143,7 @@ export function withdrawObjectModelDownload(): void {
  */
 export function allowObjectModelDownload(): () => void {
   rememberYes();
+  endCancelWatch?.();
   let stopped = false;
   let stop = null as (() => void) | null;
   void import('@/ui/canvas/segmentation-lazy/objectSegmentationClient')
@@ -162,6 +188,8 @@ export interface ObjectModelAsk {
   readonly failures: number;
   /** The running download came from the person's click and can still be cancelled. */
   readonly cancellable: boolean;
+  /** The person cancelled, but other work had joined the download, so it is still running. */
+  readonly goesOn: boolean;
   /** Wire only to the person's click. */
   download(): void;
   /** The person's Cancel or Not Now: see `withdrawObjectModelDownload`. */
@@ -178,6 +206,7 @@ export function useObjectModelAsk(): ObjectModelAsk {
   // Shared by every line on the page, so a Cancel in a dialog is a no for the page behind it too.
   const allowed = useSyncExternalStore(subscribeChoice, objectModelAllowed, () => false);
   const stoppable = useSyncExternalStore(subscribeChoice, () => stopPersonDownload !== null, () => false);
+  const afterCancel = useSyncExternalStore(subscribeChoice, () => cancelled, () => 'no' as const);
   const [attempt, setAttempt] = useState<'idle' | 'started' | 'failed'>('idle');
   const [offline, setOffline] = useState(false);
   const [failures, setFailures] = useState(0);
@@ -235,8 +264,10 @@ export function useObjectModelAsk(): ObjectModelAsk {
     megabytes: objectModelMegabytes(),
     progress,
     failures,
-    ready: state === 'on-device' || state === 'downloading' || state === 'allowed',
+    // A cancelled download lets nothing new start on it by itself, or that work would keep it alive.
+    ready: state === 'on-device' || (state === 'downloading' && afterCancel === 'no') || state === 'allowed',
     cancellable: state === 'downloading' && stoppable,
+    goesOn: state === 'downloading' && afterCancel === 'goes-on',
     download() {
       reported.current = false;
       attemptAfterSeq.current = currentObjectModelDownloadSettlement()?.seq ?? 0;

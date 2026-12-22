@@ -340,7 +340,11 @@ it('starts a download asked for right after a cancelled or failed one only once 
   fetchPageObjectModelEarly();
   // Posted now it would join the stopped load and end with it, leaving the page on 0%.
   expect(kinds()).toEqual(['warm', 'warm-stop']);
+  // The stopped one's end is not told as the new one's failure.
+  const { currentObjectModelDownloadSettlement } = await import('@/lib/segmentation/objectModelDownload');
+  const settled = currentObjectModelDownloadSettlement();
   say({ kind: 'model-download', progress: null, outcome: 'failed' });
+  expect(currentObjectModelDownloadSettlement()).toBe(settled);
   say({ kind: 'warm-settled' });
   expect(kinds()).toEqual(['warm', 'warm-stop', 'warm']);
   // A try that failed on its own is let go the same way before Try Again.
