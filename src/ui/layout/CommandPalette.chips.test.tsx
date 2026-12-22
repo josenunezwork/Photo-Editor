@@ -339,6 +339,7 @@ describe('CommandPalette row meta', () => {
 
   it.each([
     [menuCommandsCopy.openOrCreateDocument, 'Dimmed commands need an open document.'],
+    ['Open or create a document before merging layers', 'Dimmed commands need an open document.'],
     [menuCommandsCopy.returnToEditor, 'Dimmed commands work in the editor.'],
   ])('says the hub reason %s once, on a 28 px line under the search field, not on each row', (reason, line) => {
     const deadA: PaletteCommand = { disabledReason: reason, enabled: false, group: 'File', id: 'file.dead-a', run: vi.fn(), title: 'Dead Command A' };

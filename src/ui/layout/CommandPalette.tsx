@@ -13,10 +13,10 @@ import {
   commandPaletteDisplayTitle,
   commandPaletteFavoriteCommandAriaLabel,
   commandPaletteHiddenReasonLine,
+  commandPaletteSharedNeed,
   commandPaletteSharedReasonLine,
 } from '@/lib/command/commandPaletteCopy';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
-import { menuCommandsCopy } from '@/lib/shell/menuCommandsCopy';
 import { ASK_ENTRY_COPY, askDraftOfferAriaLabel, commandSearchDescription, commandSearchPlaceholder } from '@/lib/shell/askEntryCopy';
 import {
   COMMAND_PALETTE_AGENT_OFFER_ROW_ID,
@@ -190,11 +190,14 @@ export function CommandPalette({
   );
   // Opened with nothing typed and no group chosen, where commands wait on a document or the editor (the Project
   // Hub), the list holds only what runs here; the reason line counts the rest, and any typed word finds them.
-  // "Open or create a document first" counts only with no document: a few editor rows say it with one open, and
+  // A document reason counts only with no document: a few editor rows say it with one open, and
   // hiding every unavailable editor row behind a sentence that is not true there would be wrong.
   const homeHiddenReason = query.trim().length === 0 && groupFilter === null
     ? rankedMatches.map((match) => commandPaletteDisabledReasonLabel(match.command))
-      .find((reason) => commandPaletteSharedReasonLine(reason) !== null && (!hasDocument || reason !== menuCommandsCopy.openOrCreateDocument)) ?? null
+      .find((reason) => {
+        const need = commandPaletteSharedNeed(reason);
+        return need !== null && (!hasDocument || need !== 'document');
+      }) ?? null
     : null;
   const fullRankedMatches = useMemo(
     () => homeHiddenReason !== null ? rankedMatches.filter((match) => match.command.enabled) : rankedMatches,

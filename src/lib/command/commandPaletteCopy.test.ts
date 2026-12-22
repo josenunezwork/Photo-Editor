@@ -11,6 +11,7 @@ import {
   commandPaletteFavoriteCommandAriaLabel,
   commandPaletteFooterHintLabel,
   commandPaletteHiddenReasonLine,
+  commandPaletteSharedNeed,
 } from './commandPaletteCopy';
 
 function command(overrides: Partial<PaletteCommand> = {}): PaletteCommand {
@@ -88,5 +89,23 @@ describe('commandPaletteHiddenReasonLine', () => {
     expect(commandPaletteHiddenReasonLine(450, menuCommandsCopy.openOrCreateDocument)).toBe('450 more commands need an open document. Type to find one.');
     expect(commandPaletteHiddenReasonLine(1, menuCommandsCopy.openOrCreateDocument)).toBe('1 more command needs an open document. Type to find one.');
     expect(commandPaletteHiddenReasonLine(12, menuCommandsCopy.returnToEditor)).toBe('12 more commands work in the editor. Type to find one.');
+  });
+});
+
+describe('commandPaletteSharedNeed', () => {
+  it.each([
+    menuCommandsCopy.openOrCreateDocument,
+    'Open or create a document before merging layers',
+    'Open or create a document to select an object',
+    'Open a document before configuring export dimensions.',
+  ])('reads "%s" as waiting on a document', (reason) => {
+    expect(commandPaletteSharedNeed(reason)).toBe('document');
+  });
+
+  it('tells the editor reason apart and leaves a layer or selection reason to its own row', () => {
+    expect(commandPaletteSharedNeed(menuCommandsCopy.returnToEditor)).toBe('editor');
+    expect(commandPaletteSharedNeed('Select a layer first')).toBeNull();
+    expect(commandPaletteSharedNeed('Close a document before opening another.')).toBeNull();
+    expect(commandPaletteSharedNeed(null)).toBeNull();
   });
 });

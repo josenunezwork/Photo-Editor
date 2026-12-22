@@ -28,25 +28,30 @@ export function commandPaletteDisplayTitle(command: { readonly title: string }):
     : command.title;
 }
 
-/**
- * On the hub every unavailable row gives one of these two reasons. The palette
- * says it once, on a line under the search field, instead of a chip per row; the
- * row keeps the reason in its tooltip, its accessible name and the footer.
- */
-export const COMMAND_PALETTE_SHARED_REASON_LINES: Readonly<Record<string, string>> = {
-  [menuCommandsCopy.openOrCreateDocument]: 'Dimmed commands need an open document.',
-  [menuCommandsCopy.returnToEditor]: 'Dimmed commands work in the editor.',
-};
+/** Commands name the missing document in their own words: "… first", "… before merging layers", "… to select an object". */
+const NEEDS_DOCUMENT = /^Open (?:or create )?a document (?:first|before|to)\b/u;
 
+/** What a row waits on when it is something the whole list shares: an open document, or a return to the editor. */
+export function commandPaletteSharedNeed(reason: string | null): 'document' | 'editor' | null {
+  if (reason === null) return null;
+  if (reason === menuCommandsCopy.returnToEditor) return 'editor';
+  return NEEDS_DOCUMENT.test(reason) ? 'document' : null;
+}
+
+/**
+ * On the hub every unavailable row waits on one of these two things. The palette
+ * says it once, on a line under the search field, instead of beside each row; the
+ * row keeps its own reason in its tooltip, its accessible name and the footer.
+ */
 export function commandPaletteSharedReasonLine(reason: string | null): string | null {
-  return reason !== null && Object.hasOwn(COMMAND_PALETTE_SHARED_REASON_LINES, reason)
-    ? COMMAND_PALETTE_SHARED_REASON_LINES[reason] ?? null
-    : null;
+  const need = commandPaletteSharedNeed(reason);
+  if (need === null) return null;
+  return need === 'document' ? 'Dimmed commands need an open document.' : 'Dimmed commands work in the editor.';
 }
 
 /** The reason line when the palette opens with nothing typed and lists only what runs; `count` is the rows left out. */
 export function commandPaletteHiddenReasonLine(count: number, reason: string): string {
-  const what = reason === menuCommandsCopy.returnToEditor
+  const what = commandPaletteSharedNeed(reason) === 'editor'
     ? (count === 1 ? 'works in the editor' : 'work in the editor')
     : (count === 1 ? 'needs an open document' : 'need an open document');
   return `${countNoun(count, 'more command')} ${what}. Type to find one.`;
