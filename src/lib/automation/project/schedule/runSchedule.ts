@@ -88,8 +88,11 @@ function writeRunSchedule(storage: ScheduleStorage | null, list: readonly Schedu
   }
 }
 
-/** What a run start gave. `busy`: a run for that project is already reading photos. */
-export type ScheduledRunStartResult = 'started' | 'busy' | 'failed';
+/**
+ * What a run start gave. `busy`: a run for that project is already reading photos. `cancelled`: the person withdrew it
+ * before it was submitted; the entry goes, as with Cancel Run, and no outcome is reported.
+ */
+export type ScheduledRunStartResult = 'started' | 'busy' | 'cancelled' | 'failed';
 
 export interface RunSchedulerDeps {
   readonly storage: ScheduleStorage | null;
@@ -184,6 +187,7 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
     } finally {
       try { release?.(); } catch { /* A hold the shell already dropped has nothing left to release. */ }
     }
+    if (result === 'cancelled') { save(readRunSchedule(deps.storage).filter(stored => stored.id !== entry.id)); return; }
     const outcome = result === 'started' ? 'started' : 'not-started';
     patch(entry.id, outcome);
     report(entry, outcome);
