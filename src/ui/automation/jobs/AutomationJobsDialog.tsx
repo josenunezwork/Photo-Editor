@@ -914,7 +914,6 @@ function JobRow({
   scopeProjects,
   scopeRevalidationStatus,
   compactLook = false,
-  primaryReview = false,
   earlier = false,
 }: {
   controlPending: AutomationJobControlKind | null;
@@ -953,7 +952,6 @@ function JobRow({
   scopeProjects: readonly LibraryProject[] | null;
   scopeRevalidationStatus: MissionScopeRevalidationStatus;
   compactLook?: boolean;
-  primaryReview?: boolean;
   /** An older run folded under a newer one of the same work: its time tells it apart, so its time is its heading. */
   earlier?: boolean;
 }) {
@@ -1191,6 +1189,7 @@ function JobRow({
     modelActivity,
     copyModelActivity,
   };
+  const needsYou = !isRunningLook && (statCounts?.needsCheck ?? 0) > 0;
   const compactSummary = activityLookRunSummary(job.status, statCounts);
   // The compact row's More: after the actions on a running Look, before them otherwise.
   const moreDetails = (
@@ -1418,18 +1417,15 @@ function JobRow({
         </span>}
       </div>
       <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <p className="min-w-0 flex-1 truncate text-[12px] leading-4 text-secondary tabular-nums">
+        <p className={`min-w-0 flex-1 truncate text-[12px] leading-4 tabular-nums ${needsYou ? 'text-primary' : 'text-secondary'}`}>
+          {needsYou ? <span aria-hidden="true" className="mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-warn align-middle" data-activity-needs-you /> : null}
           {isRunningLook ? progressLabel : compactSummary}
         </p>
         {isRunningLook ? null : moreDetails}
         <div className="flex shrink-0 items-center gap-1.5" aria-label="Activity actions" role="group">
           {project?.available && onOpenProject ? (
             <button
-              className={
-                primaryReview
-                  ? 'btn btn-solid focus-ring mo-press inline-flex min-h-7 items-center rounded border border-action-border bg-action px-3 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11'
-                  : 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11'
-              }
+              className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
               onClick={() => onOpenProject(project.id, job.id)}
               type="button"
             >
@@ -2008,12 +2004,6 @@ export function AutomationJobsDialog({
   const [historyQuery, setHistoryQuery] = useState('');
   const exactTargetRequestToken = exactTarget?.requestToken ?? null;
   const historyJobs = sections.find((section) => section.id === 'history')?.jobs ?? [];
-  const primaryReviewJobId = groupActivityHistory(historyJobs).map((group) => group.latest).find((candidate) => {
-    if (candidate.plan.kind !== 'project-method-v1') return false;
-    if ((automationJobStatCounts(candidate)?.needsCheck ?? 0) <= 0) return false;
-    const candidateProject = automationJobProjectIdentity(candidate, projects);
-    return Boolean(candidateProject?.available && onOpenProject);
-  })?.id ?? null;
   const visibleHistoryJobs = filterAutomationJobsHistory(
     historyJobs,
     exactTargetRequestToken === null ? historyQuery : '',
@@ -3141,7 +3131,7 @@ export function AutomationJobsDialog({
       };
     });
 
-  const renderJobRow = (job: AutomationJobRecord, options: Pick<ComponentProps<typeof JobRow>, 'compactLook' | 'earlier' | 'primaryReview' | 'queuePosition'>) => (
+  const renderJobRow = (job: AutomationJobRecord, options: Pick<ComponentProps<typeof JobRow>, 'compactLook' | 'earlier' | 'queuePosition'>) => (
     <JobRow
       controlPending={controlOutcomes.pendingFor(job.id)}
       controlOutcome={controlOutcomes.outcomeFor(job.id)}
@@ -3182,10 +3172,7 @@ export function AutomationJobsDialog({
       {...options}
     />
   );
-  const historyRowOptions = (job: AutomationJobRecord) => ({
-    compactLook: job.plan.kind === 'project-method-v1',
-    primaryReview: job.id === primaryReviewJobId,
-  });
+  const historyRowOptions = (job: AutomationJobRecord) => ({ compactLook: job.plan.kind === 'project-method-v1' });
 
   return (
     <>

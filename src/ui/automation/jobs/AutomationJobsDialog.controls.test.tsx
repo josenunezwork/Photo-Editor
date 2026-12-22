@@ -293,7 +293,7 @@ it('uses desktop 28/32 px rhythm on Activity action buttons and Cancel instead o
   }
 });
 
-it('renders finished Look runs as compact rows with non-zero counts and one primary Review action', async () => {
+it('renders finished Look runs as compact rows with non-zero counts, one quiet Review each, and a dot where photos need you', async () => {
   const base = await seed('look-base');
   const project: LibraryProject = { id: 'project-1', name: 'Catalogue', createdAt: 1, updatedAt: 1, documents: [] };
   const makeLook = (
@@ -370,11 +370,12 @@ it('renders finished Look runs as compact rows with non-zero counts and one prim
   const mainReview = within(mainRow).getByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults });
   const olderReview = within(olderRow).getByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults });
 
-  expect(cleanReview.className).toContain('bg-button-fill');
-  expect(cleanReview.className).not.toContain('bg-action');
-  expect(mainReview.className).toContain('bg-action');
-  expect(olderReview.className).toContain('bg-button-fill');
-  expect(olderReview.className).not.toContain('bg-action');
+  for (const review of [cleanReview, mainReview, olderReview]) {
+    expect(review.className).toContain('bg-button-fill');
+    expect(review.className).not.toContain('bg-action');
+  }
+  expect([deletedRow, cleanRow, mainRow, olderRow].map(element => element.querySelector('[data-activity-needs-you]') !== null))
+    .toEqual([true, false, true, true]);
 
   fireEvent.click(mainReview);
   expect(onOpenProject).toHaveBeenCalledWith('project-1', 'look-needs-1');
