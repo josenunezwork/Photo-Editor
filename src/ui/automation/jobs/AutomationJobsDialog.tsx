@@ -1,3 +1,4 @@
+import { WaitRows } from '@/ui/primitives/Waiting';
 import { automationJobOutcomeLabel, automationJobHasSkippedPhotos, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { formatBytes } from '@/lib/document/documentStats';
@@ -145,13 +146,13 @@ import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 const AutomationJobTargetResults = retryableSurface(async () => {
   const module = await import('@/ui/automation/jobs/target-review-lazy/AutomationJobTargetResultsPanel');
   return { default: module.AutomationJobTargetResults };
-}, AUTOMATION_JOB_TARGET_RESULTS_COPY.title);
+}, AUTOMATION_JOB_TARGET_RESULTS_COPY.title, 'dialog', { frameClass: 'fixed inset-0 z-50 flex flex-col overflow-hidden bg-elevated text-primary outline-none', rows: 12 });
 
 // The recovery checkpoint journal and its deletion review load when a checkpoint review opens (ADR 0148).
 const InteractiveRunCheckpointReview = retryableSurface(async () => {
   const module = await import('@/ui/automation/jobs/job-history-lazy/InteractiveRunCheckpointReviewPanel');
   return { default: module.InteractiveRunCheckpointReview };
-}, INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.title);
+}, INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY.title, 'dialog', { widthClass: 'w-[min(800px,calc(100vw-48px))]', rows: 6 });
 
 const ProjectSeriesReview = retryableSurface(async () => {
   const module = await import('@/ui/automation/agentRun/project/ProjectSeriesReview');
@@ -1649,7 +1650,7 @@ function JobRowMoreDetails({
               aria-expanded={seriesReviewOpen} onClick={onToggleSeriesReview}>
               {AUTOMATION_JOB_SERIES_COPY.review}
             </button>
-            {seriesReviewOpen ? <Suspense fallback={<p role="status" className="mt-2 text-[12px] text-secondary">{AUTOMATION_JOB_SERIES_COPY.loading}</p>}>
+            {seriesReviewOpen ? <Suspense fallback={<WaitRows className="mt-2" name="the series review" rows={3} status={AUTOMATION_JOB_SERIES_COPY.loading} />}>
               <ProjectSeriesReview jobId={job.id} loadItems={loadSeriesItems} readProject={readSeriesProject} onDecision={decideSeries} />
               {job.plan.kind === 'creative-series-adaptation-v1' && job.status === 'interrupted' && job.lease === null
                 ? <ProjectSeriesContinuationPanel loadRemaining={loadRemainingSeries} /> : null}

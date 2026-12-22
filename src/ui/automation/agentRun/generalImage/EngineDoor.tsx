@@ -1,3 +1,4 @@
+import { AccountsDialogWait } from '@/ui/dialogs/accounts/AccountsDialogWait';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode, type Ref } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import * as Popover from '@radix-ui/react-popover';
@@ -267,7 +268,7 @@ export function EngineDoorBody({ phase: phaseOverride, working = false, onConnec
     </div> : setupLines && accounts && action.kind !== 'open-accounts'
       ? <button type="button" className={quiet} onClick={() => setAccountsOpen(true)}>{DESKTOP_ENGINE_COPY.setUpAccounts}</button> : null}
     {!view.on ? <p className="border-t border-border pt-2" data-engine-door-device="true">{COPY.withoutEngine}</p> : null}
-    {accountsOpen ? <Suspense fallback={null}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
+    {accountsOpen ? <Suspense fallback={<AccountsDialogWait onClose={() => setAccountsOpen(false)} />}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
       if (next) return;
       setAccountsOpen(false);
       void desktopEngineStart.refreshSetup();

@@ -1,3 +1,5 @@
+import { WaitBlock, WaitLine } from '@/ui/primitives/Waiting';
+import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { useAskStageFit } from './useAskStageFit';
@@ -109,7 +111,6 @@ import {
   APP_SHELL_HISTORY_COPY,
   HISTORY_ANNOUNCEMENT_REPEAT_MARK,
 } from '@/ui/layout/appShellHistoryCopy';
-import { BusyMark } from '@/ui/primitives/BusyMark';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Runtime and Chrome Boundaries — Automation, editor chrome, Agent Run, and Studio stay behind deliberate load seams.
@@ -257,7 +258,7 @@ const AgentWorkspaceShell = __AGENT_RUNS__
   : null;
 const CreativeStudioRoot = retryableSurface(async () => ({
   default: (await import('@/ui/creativeStudio/CreativeStudioRoot')).CreativeStudioRoot,
-}), 'Creative Studio');
+}), 'Creative Studio', 'dialog', false);
 
 // ── 2. Recovery and Isolation Primitives ──────────────────────────────────────
 
@@ -450,12 +451,13 @@ export function AgentWorkspaceLoadingSurface({
           </IconButton>
         </Tooltip>
       </header>
-      <div
-        className="flex min-h-0 flex-1 items-center justify-center gap-2 p-6 text-[12px] text-secondary"
-        role="status"
-      >
-        <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
-        {`Loading ${loadingName}…`}
+      {/* A conversation: words above, the box to type in along the bottom. */}
+      <div className="flex min-h-0 flex-1 flex-col p-3">
+        <div aria-hidden="true" className="wait-quiet flex min-h-0 flex-1 flex-col gap-3">
+          <WaitBlock className="h-4 w-3/4" /><WaitBlock className="h-4 w-1/2" index={1} />
+          <WaitBlock className="mt-auto h-24 shrink-0 !rounded-lg" index={2} />
+        </div>
+        <WaitLine className="mt-2" long={WAITING_COPY.longLoad(loadingName)} status={WAITING_COPY.loading(loadingName)} />
       </div>
     </div>
   );
@@ -473,7 +475,7 @@ export function CreativeStudioLoadingSurface({ onClose }: { onClose: () => void 
   return (
     <div
       aria-busy="true"
-      className="fixed inset-0 z-50 flex flex-col bg-app"
+      className="wait-quiet fixed inset-0 z-50 flex flex-col bg-app"
       data-creative-studio-loading="true"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
@@ -496,12 +498,12 @@ export function CreativeStudioLoadingSurface({ onClose }: { onClose: () => void 
           </IconButton>
         </Tooltip>
       </header>
-      <div
-        className="flex min-h-0 flex-1 items-center justify-center gap-2 p-6 text-[12px] text-secondary"
-        role="status"
-      >
-        <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
-        Loading Creative Studio…
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div aria-hidden="true" className="flex min-h-0 flex-1">
+          <div className="hidden w-52 shrink-0 space-y-2 bg-panel p-3 sm:block"><WaitBlock className="h-8" /><WaitBlock className="h-8" index={1} /><WaitBlock className="h-8" index={2} /></div>
+          <div className="min-w-0 flex-1 p-6"><WaitBlock className="h-5 w-56" /><WaitBlock className="mt-4 h-64" index={1} /></div>
+        </div>
+        <WaitLine className="p-3" long={`${WAITING_COPY.longLoad('Creative Studio')} ${WAITING_COPY.escCancels}`} status={WAITING_COPY.loading('Creative Studio')} />
       </div>
     </div>
   );

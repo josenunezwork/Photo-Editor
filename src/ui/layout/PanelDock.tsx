@@ -1,3 +1,4 @@
+import { WaitRows } from '@/ui/primitives/Waiting';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { revealProPanelDockTarget } from './proPanelDockReveal';
 import { FullResolutionEditControls } from './FullResolutionEditControls';
@@ -121,36 +122,6 @@ const AutomationPanel = retryableSurface(async () => ({ default: (await import('
 // chunk and avoid a layout shift that could disturb the Playwright canary suite.
 const ProjectPanel = retryableSurface(async () => ({ default: (await import('@/ui/panels/ProjectPanel')).ProjectPanel }),
   'Project', 'inline');
-
-// Fallback shown while the AutomationPanel chunk loads. It matches the panel body's
-// padding/typography so there is no layout shift that could disturb screenshots or
-// selector timing in the Playwright canary suite.
-function AutomationPanelPending() {
-  return (
-    <div
-      className="space-y-3 p-3 text-[12px] text-secondary"
-      data-automation-panel-pending="true"
-    >
-      <p aria-live="polite" role="status">
-        Loading automation…
-      </p>
-    </div>
-  );
-}
-
-// Fixed-size fallback for the lazy ProjectPanel chunk; mirrors AutomationPanelPending.
-function ProjectPanelPending() {
-  return (
-    <div
-      className="space-y-3 p-3 text-[12px] text-secondary"
-      data-project-panel-pending="true"
-    >
-      <p aria-live="polite" role="status">
-        Loading projects…
-      </p>
-    </div>
-  );
-}
 
 const ESSENTIAL_PANEL_ICONS: Record<EssentialPanelDockPanelId, LucideIcon> = {
   layers: Layers,
@@ -981,7 +952,7 @@ export function PanelDock({
           title="Automation"
           workingHeight={roomHeight('automation')}
         >
-          <Suspense fallback={<AutomationPanelPending />}>
+          <Suspense fallback={<WaitRows name="automation" rows={4} />}>
             <AutomationPanel />
           </Suspense>
         </Panel>
@@ -1032,7 +1003,7 @@ export function PanelDock({
           title="Project"
           workingHeight={roomHeight('project')}
         >
-          <Suspense fallback={<ProjectPanelPending />}>
+          <Suspense fallback={<WaitRows name="projects" rows={4} rowClassName="h-10" />}>
             <ProjectPanel />
           </Suspense>
         </Panel>

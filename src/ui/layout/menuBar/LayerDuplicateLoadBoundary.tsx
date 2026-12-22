@@ -1,3 +1,4 @@
+import { WaitRows } from '@/ui/primitives/Waiting';
 import { Component, Suspense, useRef, type ReactNode } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Copy, X } from 'lucide-react';
@@ -109,7 +110,7 @@ export function LayerDuplicateLoadBoundary({ workflow, children }: { workflow: L
         </div>
         <div className={DIALOG_BODY_CLASS}>
           {visit ? <DuplicateImportBoundary onClose={close} onFailure={workflow.failLoad} visit={visit}>
-            <Suspense fallback={<p aria-atomic="true" className="text-[12px] text-secondary" role="status">{COPY.loading}</p>}>
+            <Suspense fallback={<WaitRows className="" name={COPY.title} rows={3} status={COPY.loading} />}>
               {children}
             </Suspense>
           </DuplicateImportBoundary> : null}

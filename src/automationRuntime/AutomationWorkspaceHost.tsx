@@ -1,3 +1,4 @@
+import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 
 import { Activity, BriefcaseBusiness } from 'lucide-react';
@@ -169,10 +170,12 @@ function useMinuteClock(active: boolean): number {
 
 const ProjectAutomationWorkspace = retryableSurface(async () => ({
   default: (await import('@/ui/automation/projectMission/ProjectAutomationWorkspace')).ProjectAutomationWorkspace,
-}), 'Run Recipe', 'dialog');
+}), 'Run Recipe', 'dialog', { widthClass: 'w-[min(980px,calc(100vw-48px))]', rows: 10, title: null });
 const AutomationJobsDialog = retryableSurface(async () => ({
   default: (await import('@/ui/automation/jobs/AutomationJobsDialog')).AutomationJobsDialog,
-}), 'Activity', 'dialog');
+}), 'Activity', 'dialog', {
+  frameClass: 'fixed left-1/2 top-[max(24px,calc(50dvh-400px))] z-50 flex max-h-[min(800px,calc(100dvh-48px))] w-[min(760px,calc(100vw-48px))] -translate-x-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 6,
+});
 
 type ProjectOptionsReturn = { readonly projectId: string; readonly jobId?: string };
 
@@ -503,9 +506,9 @@ export function AutomationWorkspaceHost() {
         </button>
       ) : !hubOpen && hydrationState === 'loading' ? (
         // A bare span is role=generic, where ARIA 1.2 prohibits naming, so this seat
-        // announced nothing while it loaded. Its one child is an aria-hidden pulse,
+        // announced nothing while it loaded. Its one child is an aria-hidden sheen,
         // so role=img is what the element is — and that role permits the name.
-        <span aria-label="Loading activity" className={`fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`} role="img"><span aria-hidden="true" className="h-4 w-4 rounded bg-hover animate-pulse" /></span>
+        <span aria-label="Loading activity" className={`wait-quiet fixed z-40 inline-flex h-11 w-11 items-center justify-center rounded border border-border bg-panel-raised text-muted shadow-xl shadow-black/30 ${automationJobsLauncherPositionClass(aiTreatmentVisible, hubOpen)}`} role="img"><span aria-hidden="true" className="relative h-4 w-4 overflow-hidden rounded bg-hover"><SkeletonSheen /></span></span>
       ) : null}
       {jobsOpen ? (
         <Suspense fallback={null}>

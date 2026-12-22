@@ -59,7 +59,6 @@ export const PROJECT_SAVE_DETAILS_COPY = {
   saving: 'Saving…',
   saveAs: 'Save Project As…',
   close: 'Close',
-  loadPending: 'Opening project save details…',
   loadFailure: 'Project save details could not be loaded. Opening these details did not start a save. Retry, or close this notice and reopen the details later.',
   failedRequest: 'The Save request ended without a confirmed result. Review the editor and file before saving again.',
   abbreviated: 'Long names are shortened here; the file keeps its full name.',

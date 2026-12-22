@@ -1,3 +1,6 @@
+import { DialogWait, WaitLine } from '@/ui/primitives/Waiting';
+import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
+import { CullWait } from '@/ui/projects/CullWait';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { layerTransformSize } from '@/lib/layer/layerQuad';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
@@ -574,7 +577,7 @@ interface SamSelectionFirstUseProps {
 
 function SamSelectionFirstUse(props: SamSelectionFirstUseProps): ReactNode {
   const Host = useMemo(() => retryableSurface<SamSelectionFirstUseProps>(() => __AGENTIC_PROVIDERS__ ? import('./segmentation-lazy/SamSelectionHost').then((module) => ({ default: module.SamSelectionHost })) : Promise.resolve({ default: () => null }), 'Local Selection', 'inline'), []);
-  return <Suspense fallback={null}><Host {...props} onLoadClose={props.onClose} /></Suspense>;
+  return <Suspense fallback={<DialogWait name="object selection" shape={{ title: null }} onClose={props.onClose} />}><Host {...props} onLoadClose={props.onClose} /></Suspense>;
 }
 
 function LocalSegmentationFirstUse(props: LocalSegmentationFirstUseProps): ReactNode {
@@ -583,7 +586,7 @@ function LocalSegmentationFirstUse(props: LocalSegmentationFirstUseProps): React
   const Host = useMemo(() => retryableSurface(async () => ({ default: (await import('./segmentation-lazy/LocalSegmentationSelectionHost')).LocalSegmentationSelectionHost }), 'Local Selection', 'inline'), [attempt]);
   return (
     <LocalSegmentationFirstUseBoundary onDismiss={props.onClose} onRetry={() => setAttempt((value) => value + 1)} resetKey={attempt}>
-      <Suspense fallback={null}><Host {...props} onLoadClose={props.onClose} /></Suspense>
+      <Suspense fallback={<DialogWait name="local selection" shape={{ widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 6, title: null }} onClose={props.onClose} />}><Host {...props} onLoadClose={props.onClose} /></Suspense>
     </LocalSegmentationFirstUseBoundary>
   );
 }
@@ -659,9 +662,9 @@ type OptionalCanvasSurface = ComponentType<Record<string, never>>;
 const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (await import('./overlay/InlineTextEditorPlane')).InlineTextEditorPlane }), 'Text Editor', 'inline');
 const ProjectArchiveResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectArchiveResultDialog')).ProjectArchiveResultDialog }), 'Project Archive', 'inline');
 const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'inline');
-const RecoveryReviewDialog = retryableSurface(async () => ({ default: (await import('./overlay/RecoveryReviewDialog')).RecoveryReviewDialog }), 'Recovery Review');
-const MatchColorDialog = retryableSurface(async () => ({ default: (await import('./overlay/MatchColorDialog')).MatchColorDialog }), MATCH_COLOR_COPY.title);
-const BackgroundReplacementDialog = retryableSurface(async () => ({ default: (await import('./overlay/BackgroundReplacementDialog')).BackgroundReplacementDialog }), BACKGROUND_REPLACEMENT_COPY.title);
+const RecoveryReviewDialog = retryableSurface(async () => ({ default: (await import('./overlay/RecoveryReviewDialog')).RecoveryReviewDialog }), 'Recovery Review', 'dialog', { title: RECOVERY_REVIEW_COPY.label, rows: 4 });
+const MatchColorDialog = retryableSurface(async () => ({ default: (await import('./overlay/MatchColorDialog')).MatchColorDialog }), MATCH_COLOR_COPY.title, 'dialog', { widthClass: 'w-[min(400px,calc(100vw-24px))]', rows: 5 });
+const BackgroundReplacementDialog = retryableSurface(async () => ({ default: (await import('./overlay/BackgroundReplacementDialog')).BackgroundReplacementDialog }), BACKGROUND_REPLACEMENT_COPY.title, 'dialog', { widthClass: 'w-[min(400px,calc(100vw-24px))]', rows: 5 });
 const ProjectsSection = retryableSurface(async () => ({ default: (await import('@/ui/hub/ProjectsSection')).ProjectsSection }), 'Projects', 'inline');
 const CropActionStrip = retryableSurface(async () => ({ default: (await import('./overlay/CropActionStrip')).CropActionStrip }), 'Crop', 'inline');
 const SelectionRefinementMount = retryableSurface(async () => ({ default: (await import('./SelectionRefinementMount')).SelectionRefinementMount }), 'Selection Refinement', 'inline');
@@ -11357,7 +11360,7 @@ export function CanvasView() {
             result={pixelProvenanceResult}
           />
         ) : (
-          <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel-raised'} role="status">
+          <div className={EDITOR_NOTICE_CLASS + ' wait-quiet border-border bg-panel-raised'} role="status">
             Loading pixel provenance inspector…
           </div>
         )
@@ -11373,9 +11376,10 @@ export function CanvasView() {
         </div>
       ) : null}
       {busyLabel ? (
-        <div className={EDITOR_NOTICE_CLASS + ' border-border bg-panel font-medium'}>
+        <div className={EDITOR_NOTICE_CLASS + ' wait-quiet border-border bg-panel font-medium'}>
           <span aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span>
           <span className={EDITOR_NOTICE_MESSAGE_CLASS}>{busyWorkAnnouncement(busyLabel)}</span>
+          <WaitLine long={WAITING_COPY.longWork} />
           {/* Only work that cooperates with Cancel exposes the control. */}
           {cancellableBusyWork && cancellableBusyWork.label === busyLabel ? (
             <button
@@ -11888,7 +11892,7 @@ export function CanvasView() {
         />
       ) : null}
       {archiveImportResult && archiveImportResult.added > 0 ? (
-        <Suspense fallback={null}><ProjectArchiveResultDialogLazy
+        <Suspense fallback={<DialogWait name="the import result" shape={{ widthClass: 'w-[min(32rem,calc(100vw-2rem))]', title: null }} onClose={() => setArchiveImportResult(null)} />}><ProjectArchiveResultDialogLazy
           actionLabel="Open Local Project"
           excluded={archiveImportResult.skipped}
           included={archiveImportResult.addedDocuments}
@@ -11949,7 +11953,7 @@ export function CanvasView() {
           title="Delete Empty Project"
         />
       ) : null}
-      {recoveryReview.open ? <Suspense fallback={<Dialog open title={RECOVERY_REVIEW_COPY.label} onOpenChange={open => { if (!open) recoveryReview.close(); }}><p role="status">{RECOVERY_REVIEW_COPY.loading}</p></Dialog>}><RecoveryReviewDialog open phase={recoveryReview.phase} rows={recoveryReview.rows}
+      {recoveryReview.open ? <Suspense fallback={null}><RecoveryReviewDialog open phase={recoveryReview.phase} rows={recoveryReview.rows}
         restoreBatch={recoveryReview.restoreBatch} onStopRestore={recoveryReview.stopRestore}
         inventory={recoveryReview.inventory} onRefresh={recoveryReview.refresh}
         notice={recoveryReview.notice} onClose={recoveryReview.close} onRestore={recoveryReview.restore}
@@ -12289,7 +12293,7 @@ export function CanvasView() {
             <button className="btn btn-ghost focus-ring mo-press ml-2 rounded px-1 font-medium text-secondary hover:bg-button-fill" onClick={() => useLibraryStore.getState().closeCull()} type="button">Back to Project</button>
           </div>
         </div>
-      ) : CullMode ? <CullMode /> : <div aria-live="polite" className="sr-only">Loading Cull…</div>
+      ) : CullMode ? <CullMode /> : <CullWait onClose={() => useLibraryStore.getState().closeCull()} />
     ) : null}
   </>;
 }

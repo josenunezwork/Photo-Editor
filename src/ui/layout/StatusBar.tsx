@@ -1,3 +1,4 @@
+import { DialogWait } from '@/ui/primitives/Waiting';
 import { Component, Suspense, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Brush, Layers, MemoryStick, Move, SquareDashed, type LucideIcon } from 'lucide-react';
 
@@ -45,15 +46,13 @@ const loadProjectSaveDetails = async () => ({
   default: (await import('@/ui/dialogs/ProjectSaveDetailsDialog')).ProjectSaveDetailsDialog,
 });
 
-function SaveDetailsLoadNotice({ failed, onClose, onRetry }: { failed: boolean; onClose: () => void; onRetry?: () => void }) {
+function SaveDetailsLoadNotice({ onClose, onRetry }: { onClose: () => void; onRetry: () => void }) {
   return <Dialog open={true} onOpenChange={(open) => { if (!open) onClose(); }} title={SAVE_COPY.title}>
-    <p role={failed ? 'alert' : 'status'} className="text-[12px] leading-5 text-primary">
-      {failed ? SAVE_COPY.loadFailure : SAVE_COPY.loadPending}
-    </p>
+    <p role="alert" className="text-[12px] leading-5 text-primary">{SAVE_COPY.loadFailure}</p>
     <div className="mt-4 flex justify-end gap-2">
-      {onRetry ? <button type="button" className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover" onClick={onRetry}>
+      <button type="button" className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover" onClick={onRetry}>
         {LAZY_SURFACE_COPY.retry}
-      </button> : null}
+      </button>
       <button type="button" className="btn btn-quiet focus-ring mo-press min-h-8 rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover" onClick={onClose}>
         {SAVE_COPY.close}
       </button>
@@ -75,7 +74,7 @@ class SaveDetailsLoadBoundary extends Component<{ children: ReactNode; onClose: 
   render(): ReactNode {
     if (!this.state.failed) return this.props.children;
     if (!isModulePreloadError(this.state.error)) throw this.state.error;
-    return <SaveDetailsLoadNotice failed={true} onClose={this.props.onClose} onRetry={this.retry} />;
+    return <SaveDetailsLoadNotice onClose={this.props.onClose} onRetry={this.retry} />;
   }
 }
 
@@ -113,7 +112,7 @@ function SaveDetailsEntry({ meta, className, savedProjectName, linked }: {
       </button>
     </Tooltip>
     {currentVisit && visit && Details ? <SaveDetailsLoadBoundary onClose={close} onRetry={() => Details.retry()}>
-      <Suspense fallback={<SaveDetailsLoadNotice failed={false} onClose={close} />}>
+      <Suspense fallback={<DialogWait name={SAVE_COPY.title} shape={{ widthClass: 'w-[min(460px,calc(100vw-32px))]', rows: 4 }} onClose={close} />}>
         <Details visit={visit} onClose={close} savepointLabel={projectSavePresentationText(meta.ariaLabel)} savedProjectName={savedProjectName} />
       </Suspense>
     </SaveDetailsLoadBoundary> : null}
