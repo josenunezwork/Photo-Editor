@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { useEffect, type ReactNode } from 'react';
 
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -146,6 +146,43 @@ describe('LayersPanel file drop wording and extra-file notice', () => {
     expect(showToast).toHaveBeenCalledWith(layersPanelExtraDroppedFilesMessage(3, 'place'), 'info');
     expect(showToast.mock.calls[0]?.[0]).toContain('1 of 3');
     expect(showToast.mock.calls[0]?.[0]).toContain('2 files left out');
+  });
+
+  it.each([
+    ['poster.gimpshop', ''],
+    ['poster.ora', 'image/openraster'],
+    ['poster.psd', 'image/vnd.adobe.photoshop'],
+    ['poster.psb', ''],
+  ])('opens a dropped %s in its own tab while a document is open', (name, type) => {
+    const openFileByMode = vi.fn().mockResolvedValue({ opened: true });
+    const showToast = vi.fn();
+    renderPanel({ openFileByMode, showToast });
+
+    const project = new File(['project'], name, { type });
+    fireEvent.drop(dropTarget(), { dataTransfer: fileDropTransfer([project, pngFile('extra.png')]) });
+
+    expect(openFileByMode).toHaveBeenCalledExactlyOnceWith(project, 'open');
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(layersPanelExtraDroppedFilesMessage(2, 'open'), 'info');
+  });
+
+  it('passes on the dropped file\'s own handle, asked for before the drop event ends', async () => {
+    const openFileByMode = vi.fn().mockResolvedValue({ opened: true });
+    renderPanel({ openFileByMode, showToast: vi.fn() });
+
+    const project = new File(['project'], 'poster.gimpshop');
+    const notesHandle = { kind: 'file', name: 'notes.txt' };
+    const projectHandle = { kind: 'file', name: 'poster.gimpshop' };
+    const item = (handle: object) => ({ kind: 'file', getAsFileSystemHandle: vi.fn().mockResolvedValue(handle) });
+    const items = [item(notesHandle), item(projectHandle)];
+    fireEvent.drop(dropTarget(), { dataTransfer: { ...fileDropTransfer([textFile('notes.txt'), project]), items } });
+
+    expect(items[1]!.getAsFileSystemHandle).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(openFileByMode).toHaveBeenCalledTimes(1));
+    expect(openFileByMode.mock.calls[0]).toEqual([project, 'open', undefined, projectHandle]);
+
+    openFileByMode.mockClear();
+    fireEvent.drop(dropTarget(), { dataTransfer: { ...fileDropTransfer([textFile('notes.txt'), project]), items: [items[0]] } });
+    expect(openFileByMode).toHaveBeenCalledExactlyOnceWith(project, 'open');
   });
 
   it('uses Opened wording when multiple PNGs are dropped with no document open', () => {

@@ -51,6 +51,7 @@ import {
 
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
+import { getHandleFromDataTransferItem } from '@/lib/platform/fsAccess';
 import { isGimpshopProjectFile, isOpenRasterFile } from '@/lib/project/projectFileKinds';
 import { groupCollapseActionMeta } from '@/lib/shell/groupCollapse';
 import { layerClipboardPayload, type LayerClipboardFormat } from '@/lib/layer/layerCss';
@@ -1880,8 +1881,20 @@ export function LayersPanel() {
     const firstFile = openableFiles[0] ?? null;
 
     if (firstFile) {
-      const mode = document ? 'place' : 'open';
-      void actions?.openFileByMode(firstFile, mode);
+      const opensAsDocument = isGimpshopProjectFile(firstFile) || isOpenRasterFile(firstFile) || isPhotoshopDropCandidate(firstFile);
+      const mode = document && !opensAsDocument ? 'place' : 'open';
+      // Ask for the handle now: drop items are emptied once this handler returns. A handle from another file
+      // would make Save overwrite that file, so it is used only when items and files line up one to one.
+      const files = Array.from(event.dataTransfer.files);
+      const items = Array.from(event.dataTransfer.items ?? []).filter((item) => item.kind === 'file');
+      const item = items.length === files.length ? items[files.indexOf(firstFile)] : undefined;
+      if (item) {
+        void getHandleFromDataTransferItem(item).then((handle) => (
+          actions?.openFileByMode(firstFile, mode, undefined, handle?.kind === 'file' ? handle : undefined)
+        ));
+      } else {
+        void actions?.openFileByMode(firstFile, mode);
+      }
       if (openableFiles.length > 1) {
         actions?.showToast(layersPanelExtraDroppedFilesMessage(openableFiles.length, mode), 'info');
       }
