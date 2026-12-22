@@ -805,12 +805,7 @@ export function ToolOptionsBar() {
       {activeTool === 'liquify' ? (
         <>
           <ToggleGroup
-            items={[
-              { value: 'push', label: 'Push', tooltip: 'Shove pixels in the drag direction' },
-              { value: 'grow', label: 'Grow', tooltip: 'Bulge pixels outward from the brush center' },
-              { value: 'shrink', label: 'Shrink', tooltip: 'Pinch pixels inward toward the brush center' },
-              { value: 'twirl', label: 'Twirl', tooltip: 'Swirl pixels around the brush center' },
-            ]}
+            items={toolOptionsBarCopy.liquifyModes()}
             label="Liquify mode"
             onValueChange={(value) => updateToolOptions({ liquifyMode: value as LiquifyMode })}
             value={options.liquifyMode}

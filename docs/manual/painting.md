@@ -589,10 +589,10 @@ not compound.
 Liquify (`Shift+L`) warps the active raster layer. Tool hint: *"Drag to warp pixels; choose Push, Grow,
 Shrink, or Twirl and adjust size and strength."*
 
-- **Push** — *Shove pixels in the drag direction.*
-- **Grow** — *Bulge pixels outward from the brush center.*
-- **Shrink** — *Pinch pixels inward toward the brush center.*
-- **Twirl** — *Swirl pixels around the brush center.*
+- **Push** — pushes pixels along the drag.
+- **Grow** — swells pixels out from the brush center. Hold Alt (Option on a Mac) as you press to shrink.
+- **Shrink** — pinches pixels in to the brush center. Hold Alt to grow.
+- **Twirl** — turns pixels counterclockwise. Hold Alt to turn clockwise.
 - **Size** (10–512, default 120) — *Diameter of the liquify brush, in pixels.*
 - **Strength** (1–100, default 50) — *How strongly each pass warps the pixels.*
 
@@ -601,8 +601,7 @@ GPU samples back at full resolution, so the cost does not grow with document siz
 Size — the Brush's Size slider does not affect it — and it draws the brush ring with no inner falloff
 ring.
 
-The guide pill reads, for example, `Liquify · Push · size 120 · force 50%`, and its tooltip states the
-rule that matters: **the whole drag is one undo step**. It commits as **Liquify**.
+**The whole drag is one undo step**, recorded as **Liquify**. Esc during a drag puts the pixels back.
 
 ---
 

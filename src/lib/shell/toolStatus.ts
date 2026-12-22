@@ -1,5 +1,5 @@
 import { layerTransformPosition, layerVisibleBoxSize } from '@/lib/layer/layerQuad';
-import type { DodgeBurnRange, LiquifyMode, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+import type { DodgeBurnRange, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
 import type { Layer } from '@/model/Layer';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
@@ -850,17 +850,6 @@ const DODGE_BURN_RANGE_LABELS: Record<DodgeBurnRange, string> = {
   shadows: 'Shadows',
   midtones: 'Midtones',
   highlights: 'Highlights',
-};
-
-/**
- * The Liquify warp modes, in the words their own ToggleGroup renders. Exported
- * because the guide pill is assembled in `ToolOptionsBar.tsx`, not here.
- */
-export const LIQUIFY_MODE_LABELS: Record<LiquifyMode, string> = {
-  push: 'Push',
-  grow: 'Grow',
-  shrink: 'Shrink',
-  twirl: 'Twirl',
 };
 
 // ── 5. Paint Status Chips ────────────────────────────────────────────────────

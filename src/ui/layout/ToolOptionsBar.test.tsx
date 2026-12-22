@@ -2347,6 +2347,17 @@ it('choosing Square by hand and running its command prepare the same frame witho
 });
 
 describe('options bar copy reads as plain words', () => {
+  it('says what Alt does to each Liquify mode that has an opposite, in the platform\'s key name', () => {
+    const tips = (platform: string) => Object.fromEntries(toolOptionsBarCopy.liquifyModes(platform).map((mode) => [mode.value, mode.tooltip]));
+    expect(tips('MacIntel')).toEqual({
+      push: 'Push pixels along the drag',
+      grow: 'Swell pixels out from the brush center; hold Option to shrink',
+      shrink: 'Pinch pixels in to the brush center; hold Option to grow',
+      twirl: 'Turn pixels counterclockwise; hold Option to turn clockwise',
+    });
+    expect(tips('Win32').grow).toContain('hold Alt');
+  });
+
   const SINGLE_PHRASE_TOOLTIPS = [
     toolOptionsBarCopy.blurSharpenRateTooltip,
     toolOptionsBarCopy.smudgeRateTooltip,
