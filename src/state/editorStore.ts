@@ -668,6 +668,7 @@ export interface AutomationIsolationQuarantine {
 export interface DocumentRevertResources {
   /** The saved copy's stored selections; undefined keeps the current ones (its format does not hold any). */
   readonly savedSelections?: readonly SavedSelection[];
+  /** What the edited layers hold; History bills at most the room it has left (see `commitDocumentRevert`). */
   readonly memoryBytes: number;
   /** Frees one layer of the edited photo, once Undo can no longer reach it. */
   readonly disposeBeforeLayer: (layerId: string) => void;
@@ -3595,6 +3596,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       },
     };
     savedSelectionHistory.register(command, before.id, beforeEntries, afterEntries);
+    // The step is billed only up to the room left, so its layers never push the earlier steps out of History. What it
+    // cannot shed, its selections, may still not fit: then it refuses here, before anything changes.
+    command.retainedSelectionBuffers = documentPairSelectionBuffers(before, after);
+    const { undoStack, maxMemoryBytes } = get().history;
+    const stackBytes = (memoryBytes: number, spilled?: ReadonlySet<Command>) =>
+      estimateRetainedMemory([...undoStack, { ...command, memoryBytes }], [], spilled);
+    const spillable = new Set(undoStack.filter((step) => step.spill?.canSpill()));
+    command.memoryBytes = Math.max(0, Math.min(resources.memoryBytes, maxMemoryBytes - stackBytes(0)));
+    if (undoStack.length > 0 && stackBytes(0, spillable) > maxMemoryBytes) {
+      releaseDocumentSwapCommand(command);
+      return { status: 'too-large' };
+    }
     if (!savedSelectionHistory.plan(get().savedSelections, before.id, afterEntries, savedSelectionRetentionSources(), command)) {
       releaseDocumentSwapCommand(command);
       return { status: 'too-large' };

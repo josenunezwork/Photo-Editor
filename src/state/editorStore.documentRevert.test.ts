@@ -138,6 +138,21 @@ describe('Revert to Saved as one History step', () => {
     expect(pixels.has(edited)).toBe(true);
   });
 
+  it('refuses, before changing anything, when its selections would push an earlier step out of History', () => {
+    openEditedPhoto();
+    const { document, history } = store();
+    const mask = createSelectionFromMask(4, 2, new Float32Array(8).fill(1));
+    useEditorStore.setState({ history: { ...history, maxMemoryBytes: 16 } });
+    const full = store().history;
+    expect(revert({ ...reloadedCopy(document!), selection: mask }).status).toBe('too-large');
+    expect(store().document).toBe(document);
+    expect(store().history).toBe(full);
+    // Its layers alone are billed only up to the room left, so they push nothing out.
+    expect(revert(reloadedCopy(document!), { memoryBytes: 1_000 }).status).toBe('committed');
+    expect(store().history.undoStack).toHaveLength(full.undoStack.length + 1);
+    expect(store().history.estimatedMemoryBytes).toBe(16);
+  });
+
   it('changes nothing when the photo is no longer the one that was reloaded', () => {
     const id = openEditedPhoto();
     const planned = store().document!;
