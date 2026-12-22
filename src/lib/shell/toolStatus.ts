@@ -420,13 +420,13 @@ export function marqueeStyleToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Normal marquee style',
-      label: 'Normal',
+      label: 'Drag',
       tooltip: 'Drag to draw the selection; the aspect ratio preset constrains the drag',
       value: 'normal',
     },
     {
       ariaLabel: 'Fixed size marquee style',
-      label: 'Fixed',
+      label: 'Fixed size',
       tooltip: 'Click to place a selection with the Width and Height set in this bar',
       value: 'fixed-size',
     },
@@ -655,7 +655,7 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Use fixed clone source',
-      label: 'Fixed',
+      label: 'Same spot',
       tooltip: 'Each clone stroke starts from the original ' + altKeyLabel() + '-click source point',
       value: 'fixed',
     },
@@ -901,7 +901,7 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
   }
 
   if (activeTool === 'clone') {
-    parts.push(options.cloneAligned ? 'Aligned' : 'Fixed');
+    parts.push(options.cloneAligned ? 'Aligned' : 'Same spot');
     parts.push(options.cloneSampleMerged ? 'All layers' : 'This layer');
   }
 

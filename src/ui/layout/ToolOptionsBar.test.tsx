@@ -1197,7 +1197,7 @@ describe('paint controls', () => {
       expect(screen.getByText(toolOptionsBarCopy.tipEdgePill.label)).not.toBeNull();
 
       await user.keyboard('{Escape}');
-      await clickEnabled(user, 'Follow');
+      await clickEnabled(user, 'Follows stroke');
       expect(useEditorStore.getState().toolOptions.eraserTipFollowDirection).toBe(true);
       expect(useEditorStore.getState().toolOptions.brushTipFollowDirection).toBe(false);
     } finally {

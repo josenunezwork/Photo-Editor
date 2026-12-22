@@ -194,7 +194,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 | Smooth (smoothing) | 0 | 0–100 |
 | Brush tip / Eraser tip | Round (default) | — |
 | Tip angle | 0° | 0–360 |
-| Tip rotation | Fixed | Fixed / Follow |
+| Tip rotation | Fixed angle | Fixed angle / Follows stroke |
 | Symmetry | Off | Off / Vertical / Horizontal / Both Axes / Radial |
 | Radial segments (`Seg`) | 6 | 2–16 |
 | Radial style | Rotations | Rotations / Mirrored |
@@ -297,7 +297,7 @@ active.
 When any tip other than Round is selected, two extra controls appear:
 
 - **Angle** (0–360) — *Rotate the image tip around its center.*
-- **Fixed / Follow** — *Keep the selected brush tip angle fixed* or *Rotate the brush tip to follow
+- **Fixed angle / Follows stroke** — *Keep the selected brush tip angle fixed* or *Rotate the brush tip to follow
   stroke direction.*
 
 Brush and Eraser remember **separate** tip, angle, and rotation choices, so you can paint with a

@@ -2097,7 +2097,7 @@ function BrushTipPicker({
       {activeId ? (
         <>
           <SliderField ariaLabel="Brush tip angle" defaultValue={0} label="Angle" max={360} min={0} onChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipAngle: value } : { brushTipAngle: value })} tooltip="Rotate the image tip around its center" value={angle} />
-          <ToggleGroup items={[{ value: 'fixed', label: 'Fixed', tooltip: 'Keep the selected brush tip angle fixed' }, { value: 'follow', label: 'Follow', tooltip: 'Rotate the brush tip to follow stroke direction' }]} label="Brush tip rotation" onValueChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipFollowDirection: value === 'follow' } : { brushTipFollowDirection: value === 'follow' })} value={followsDirection ? 'follow' : 'fixed'} />
+          <ToggleGroup items={[{ value: 'fixed', label: 'Fixed angle', tooltip: 'Keep the selected brush tip angle fixed' }, { value: 'follow', label: 'Follows stroke', tooltip: 'Rotate the brush tip to follow stroke direction' }]} label="Brush tip rotation" onValueChange={(value) => updateToolOptions(activeTool === 'eraser' ? { eraserTipFollowDirection: value === 'follow' } : { brushTipFollowDirection: value === 'follow' })} value={followsDirection ? 'follow' : 'fixed'} />
         </>
       ) : null}
       {pendingDeleteId !== null ? (

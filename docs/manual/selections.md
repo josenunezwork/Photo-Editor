@@ -77,7 +77,7 @@ Modifiers while dragging:
 **Ratio** presets are **Free**, **Square**, **4:3**, **3:2**, and **16:9**. They only apply in
 **Normal** style.
 
-**Fixed** style (the **Normal / Fixed** toggle) replaces dragging with placement: set **W** and
+**Fixed size** style (the **Drag / Fixed size** toggle) replaces dragging with placement: set **W** and
 **H** (1–16384 px each, default 200 × 200), then click to drop a rectangle of exactly that size,
 clamped inside the canvas. You can keep dragging to reposition the same-size box before releasing.
 
