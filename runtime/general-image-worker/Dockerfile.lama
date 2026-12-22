@@ -1,4 +1,4 @@
-ARG TOOLKIT_IMAGE=gimpshop/general-image-worker:experimental-toolkit-v2
+ARG TOOLKIT_IMAGE=gimpshop/general-image-worker:1
 FROM ${TOOLKIT_IMAGE}
 
 USER root

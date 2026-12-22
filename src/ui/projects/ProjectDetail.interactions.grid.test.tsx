@@ -579,7 +579,9 @@ describe('photo manager grid', () => {
     const inspector = await screen.findByRole('region', { name: PROJECT_SELECTION_INSPECTOR_COPY.title });
     expect(document.activeElement).toBe(inspector);
     await user.tab();
-    expect(document.activeElement).toBe(within(inspector).getByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.previous }));
+    // One page: no page buttons, so Tab goes straight to the first photo's Exclude.
+    expect(within(inspector).queryByRole('button', { name: PROJECT_SELECTION_INSPECTOR_COPY.previous })).toBeNull();
+    expect(document.activeElement).toBe(within(inspector).getAllByRole('button')[0]);
   });
 
   it.each([1, 3])('seats Ask beside the project grid with exactly %i selected photos', (count) => {

@@ -123,7 +123,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   longEdgePresets: {
     full: 'Full size',
     '4096': '4096 px long edge',
-    '2048': '2048 px long edge (web & catalogue)',
+    '2048': '2048 px long edge (web & catalog)',
     '1600': '1600 px long edge',
     '1080': '1080 px long edge',
     custom: 'Custom long edge…',

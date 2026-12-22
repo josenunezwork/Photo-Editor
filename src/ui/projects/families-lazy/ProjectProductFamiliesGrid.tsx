@@ -38,7 +38,7 @@ import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
 import { nearestShownPhoto, type ProductFamilyFocusPort } from '@/ui/projects/projectTileSpot';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
 import { PROJECT_BUSY_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
-import { Checkbox, Tooltip } from '@/ui/primitives';
+import { CHECKBOX_ON_PHOTO_CLASS, Checkbox, Tooltip } from '@/ui/primitives';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import { customFamilyForPair, groupProductFamilies, type ProductFamiliesProjection } from './productFamilies';
@@ -246,7 +246,7 @@ export function ProjectProductFamiliesGrid({
   /** The photo the last Undo put back; its button goes a commit later and hands focus there. */
   const undonePhotoIdRef = useRef<string | null>(null);
   const pendingFocusPhotoIdRef = useRef<string | null>(null);
-  const menuAction = useRef<{ photoId: string; kind: 'open' | 'rename' } | null>(null);
+  const menuAction = useRef<{ photoId: string; kind: 'open' | 'rename' | 'quickLook' } | null>(null);
   const sectionRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
   const newestChange = useProjectChanges(projectId)[0];
@@ -808,7 +808,7 @@ export function ProjectProductFamiliesGrid({
               disabled={working}
               label=""
               onChange={event => tileHost.current.onToggleCheckPhoto(photo, (event.nativeEvent as globalThis.MouseEvent).shiftKey, tileHost.current.orderedPhotos)}
-              rowClassName="min-h-4"
+              rowClassName={CHECKBOX_ON_PHOTO_CLASS}
               tabIndex={accessoryTabIndex}
             />
           ) : null}
@@ -865,6 +865,10 @@ export function ProjectProductFamiliesGrid({
                   if (action.kind === 'rename') {
                     event.preventDefault();
                     tileHost.current.onRenamePhoto(photo);
+                  } else if (action.kind === 'quickLook') {
+                    // Opened once the menu is gone: the closing menu would take focus back behind the dialog.
+                    event.preventDefault();
+                    tileHost.current.onQuickLookPhoto(photo);
                   } else {
                     const opener = [...(sectionRef.current?.querySelectorAll<HTMLButtonElement>('[data-project-photo-target]') ?? [])]
                       .find(node => node.dataset.projectPhotoTarget === photo.id);
@@ -889,7 +893,7 @@ export function ProjectProductFamiliesGrid({
                 </DropdownMenu.Item>
                 <DropdownMenu.Item
                   className={MENU_ITEM_CLASS}
-                  onSelect={() => tileHost.current.onQuickLookPhoto(photo)}
+                  onSelect={() => { menuAction.current = { photoId: photo.id, kind: 'quickLook' }; }}
                 >
                   {PROJECT_GRID_COPY.quickLook}
                 </DropdownMenu.Item>
