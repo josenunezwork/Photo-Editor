@@ -8,6 +8,7 @@ import type { HealStrokeDabs, HealStrokeSpacing, HealStrokeTiles } from '@/ui/ca
 import type { HealStrokePixels } from '@/ui/canvas/pixelOps/healStrokePixels';
 import type { CloneSourceTileCache } from '@/ui/canvas/pixelOps/cloneSourceTileCache';
 import type { Layer, TextContent } from '@/model/Layer';
+import type { TextInputSelection } from '@/lib/text/textInputSplice';
 import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { GuideOrientation } from '@/model/Guide';
@@ -266,6 +267,8 @@ export interface InlineTextEditState {
   draft: string;
   layerId: string;
   original: string;
+  /** The caret of the step Undo or Redo last landed on; a new object asks the input to apply it. */
+  restoreSelection?: TextInputSelection;
   splices: readonly TextSplice[];
 }
 
@@ -293,6 +296,8 @@ export interface RectDragSession {
   kind: RectDragKind;
   start: LocalPoint;
   baseRect: RectShape;
+  /** Crop redraw only: the straighten angle of the box being replaced, so an abandoned redraw gives it back. */
+  baseAngle?: number;
 }
 
 interface RectInteraction {
@@ -300,8 +305,8 @@ interface RectInteraction {
   angle?: number;
   constrain?: boolean;
   drawHorizon?: boolean;
-  /** baseAngle is the straighten angle before this line, which Escape puts back. */
-  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number };
+  /** baseAngle is the straighten angle before this line, which Escape puts back; angle is what releasing the line sets. */
+  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number; angle: number };
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;
