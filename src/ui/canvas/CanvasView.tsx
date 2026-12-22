@@ -14,6 +14,10 @@ import { afterImagePaint } from '@/lib/image/afterImagePaint';
 import { useSubjectSelectionCommand } from './hooks/useSubjectSelectionCommand';
 import { useNotificationLifetimes } from './hooks/useNotificationLifetimes';
 import { showDocumentEditSuccess } from './documentEditNotifications';
+import { canvasFillCompanion, withGeometryCompanion, type GeometryCompanion } from './geometryCompanion';
+import { TRIM_COPY } from './trimCopy';
+import type { CanvasFillRequest } from '@/lib/document/canvasFrame';
+import type { TrimRect } from '@/lib/document/trimScan';
 import { announceAreaWhenAskIsReady, announceAskArea, CANVAS_ASK_COMMAND_ID, CANVAS_CONTEXT_COPY, canvasContextGroups } from './canvasContextMenu';
 import { isCanvasToolTarget, useCanvasPointerBoundary } from './hooks/useCanvasPointerBoundary';
 import { activeUnlockedRasterLayer } from './hooks/toolPressBlock';
@@ -9336,6 +9340,7 @@ export function CanvasView() {
     fitViewportOnAspectChange = false,
     // A caller that names the History step (an Ask Keep) says the outcome itself, so no success toast is shown.
     historyLabel?: string,
+    companion?: GeometryCompanion,
   ): Promise<DocumentCommitWitness | undefined> => {
     const operation = Object.freeze({ ...operationInput }) as DocumentGeometryOperation;
     const fitViewportOnSizeChange = operation.kind === 'scale-image' || operation.kind === 'crop';
@@ -9394,7 +9399,7 @@ export function CanvasView() {
             return;
           }
           const { executeBoundedGeometry } = await import('./boundedGeometryTransaction');
-          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, fitViewportOnAspectChange, historyLabel,
+          return await executeBoundedGeometry({ runtime, precision: renderPrecision, plan: planned, afterTransform, companion, fitViewportOnAspectChange, historyLabel,
             currentRuntime: () => compositorRef.current,
             isEditing: sourceDocumentEditIsActive,
             pauseRendering: paused => {
@@ -9446,7 +9451,7 @@ export function CanvasView() {
         showToast(geometryEditRendererUnavailableMessage, 'error');
         return;
       }
-      const prepared = useEditorStore.getState();
+      const prepared = withGeometryCompanion(useEditorStore.getState(), companion);
       if (prepared.document !== beforeDocument || prepared.history !== initial.history || prepared.resourceBridge !== bridge
         || compositorRef.current !== runtime || runtime.isContextLost() || sourceDocumentEditIsActive()) {
         showToast(geometryEditDocumentChangedMessage, 'error');
@@ -9635,6 +9640,17 @@ export function CanvasView() {
     },
     [executeManualDocumentGeometry, resizeCanvasInStore],
   );
+
+  const resizeCanvasWithFill = useCallback(({ width, height, anchor, color }: CanvasFillRequest) => {
+    const companion = canvasFillCompanion(color);
+    void executeManualDocumentGeometry({ kind: 'resize-canvas', width, height, anchor }, companion.attach, false, undefined, companion)
+      .then(witness => { if (!witness) companion.discard(); });
+  }, [executeManualDocumentGeometry]);
+
+  const trimCanvas = useCallback((rect: TrimRect) => {
+    void executeManualDocumentGeometry({ kind: 'crop', ...rect }, undefined, false, TRIM_COPY.title)
+      .then(witness => { if (witness) showDocumentEditSuccess(showToast, TRIM_COPY.applied, witness); });
+  }, [executeManualDocumentGeometry, showToast]);
 
   const scaleImage = useCallback(
     ({ width, height }: SizeRequest) => {
@@ -10978,6 +10994,8 @@ export function CanvasView() {
       cutPixelsToClipboard,
       pasteImageFromClipboard,
       resizeCanvas: resizeCanvasAction,
+      resizeCanvasWithFill,
+      trimCanvas,
       scaleImage,
       contentAwareScale,
       contentAwareFill,

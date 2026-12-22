@@ -724,6 +724,13 @@
             "sideEffect": "destructive"
           },
           {
+            "label": "Trim…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
+          },
+          {
             "label": "-"
           },
           {
@@ -3592,6 +3599,13 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "Trim…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
           },
           {
             "label": "-"
@@ -6468,6 +6482,12 @@
             "disabled": true,
             "disabledReason": "Make a selection first (M)",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "Trim…",
+            "disabled": false,
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
           },
           {
             "label": "-"

@@ -52,7 +52,8 @@ adjustment layers cannot carry one.
 | Canvas Size… | Image ▸ Canvas Size… | `Cmd/Ctrl+Alt+C` | `Canvas Size`, or `resize`, `extend`, `border`, `padding` |
 | Flip Horizontal / Vertical (document) | Image ▸ Flip Horizontal / Flip Vertical | — | `Flip`, or `mirror`, `reflect` |
 | Rotate 90° Right / Left / 180° (document) | Image ▸ Rotate 90° Right / Rotate 90° Left / Rotate 180° | — | `Rotate 90`, `Rotate 180`, or `turn`, `orientation` |
-| Crop to Selection | Image ▸ Crop to Selection | — | `Crop to Selection`, or `trim`, `frame`, `selected area` |
+| Crop to Selection | Image ▸ Crop to Selection | — | `Crop to Selection`, or `frame`, `selected area` |
+| Trim… | Image ▸ Trim… | — | `Trim`, or `autocrop`, `remove empty border` |
 | Fit / Fill / Crop Layer, Reset Layer Transform, layer flips and quarter turns | Layer ▸ Transform ▸ … | — | `Fit Layer to Canvas`, `Fill Layer to Selection`, `Crop Layer to Canvas`, `Reset Layer Transform`, `Rotate Layer 90° Left` / `Right` (also found as `Rotate Layer 90° CCW` / `CW`), `Flip Layer Horizontal`, … |
 | Center / Align / Snap layer | Layer ▸ Align & Snap ▸ … | — | `Center Layer in Canvas`, `Align Layer Left`, `Align Layer to Selection Bottom`, `Snap Layer to Canvas Top Left`, `Snap Layer to Selection Center Right`, … |
 
@@ -62,7 +63,7 @@ to the same command.
 
 Many of these commands also carry a stable semantic id used by the automation bridge — for example
 `editor.image.image-size`, `editor.image.canvas-size`, `editor.image.content-aware-scale`,
-`editor.image.crop-to-selection`, `editor.edit.free-transform`, `editor.layer.fit-layer-to-canvas`,
+`editor.image.crop-to-selection`, `editor.image.trim`, `editor.edit.free-transform`, `editor.layer.fit-layer-to-canvas`,
 `editor.layer.crop-layer-to-selection`, `editor.layer.reset-layer-transform`. Commands classified
 `destructive` or `external` require an explicit confirmation flag from an automation caller; in the
 user interface they behave as described below.
@@ -385,6 +386,29 @@ through the same commit path — layer pixels outside the new canvas are preserv
 
 ---
 
+## Trim
+
+**Menu:** Image ▸ Trim… Action button: **Trim**.
+
+Trim removes the empty border around a photo. The dialog shows the frame that would be left, dims what
+would go, and gives the new size as you change the settings.
+
+- **Based on** decides what counts as empty: **Transparent pixels**, or anything that matches the
+  **Top-left color** or the **Bottom-right color** of the photo. It opens on transparent pixels when the
+  photo has a see-through border, otherwise on the top-left color.
+- **Sides** chooses which of the four sides may move.
+- **Tolerance** (0 to 100) is how far a pixel may be from the border color and still count as border.
+  Raise it for a noisy or softly shaded backdrop.
+- **Leave margin** keeps that many pixels of the border. It stops at the photo's edge; Trim never adds
+  canvas.
+
+When there is nothing to remove, or the whole photo matches, the dialog says so and **Trim** is
+unavailable. On apply (history label **Trim**), a toast reads *Trim applied.* It is one Undo step, and
+like Crop it changes the frame only: layer pixels outside the new canvas are preserved. The photo is
+read on this device.
+
+---
+
 ## Canvas Size
 
 **Menu:** Image ▸ Canvas Size… Action button: **Resize Canvas**.
@@ -396,15 +420,28 @@ field, not while you are still typing, and the committed value is clamped into t
 minimum and maximum. **Escape** inside a field you are editing puts it back to its committed value
 and leaves the dialog open; a second **Escape** closes the dialog.
 
-- **Width** and **Height** fields, minimum 1, maximum 16384.
+- **Canvas size** sets the new **Width** and **Height**, minimum 1, maximum 16384 or the largest size this
+  device can draw. The link button keeps the photo's proportions; it starts off.
+- **Add margin** sets how much to add **Left and right** and **Top and bottom**. The two stay equal while
+  the link button is on. An anchored edge gets no margin, so anchor **Bottom** adds space above and
+  beside a product but not under it.
+- **px** and **%** switch the unit. A percent size is of the current width or height; a percent margin is
+  of the longer side, so equal percents give equal margins.
+- **Shape** extends the shorter side to **Square**, **4:5** or **16:9**. It never crops, and it can follow a
+  margin: add 200 px, then choose Square.
+- **New space** appears when the canvas grows: **Transparent**, **White**, **Background** (the Background
+  color), or **Edge color**, the most typical color along the edges that grow, read on this device. A
+  color goes on its own locked layer, **Canvas Fill**, under the photo, so see-through areas of the
+  photo show it too. Hide or delete that layer to take the color away later.
 - A 3×3 **Anchor** pad (Top left, Top, Top right, Left, Center, Right, Bottom left, Bottom, Bottom
   right). The default is **Center**. The anchor decides where the existing content sits inside the new
   frame.
-- A **New size** summary line, for example
-  `1600 × 1000 px → 1920 × 1080 px · +320 W, +80 H · Anchor Center`. It appears only when the values
-  would change the size; while both still match the document, no line is shown.
+- A small picture of the photo in its new frame, with the new size and what each side gains or loses, for
+  example `1600 × 1000 → 2000 × 1400 px` and `Adds 200 px on every side`. A size that cuts into the
+  photo is marked with a warning.
 
-On apply (history label **Canvas size**), a toast reads *Canvas size applied.* Ordinary
+On apply (history label **Canvas size**), a toast reads *Canvas size applied.* One Undo takes back the
+size and the color together. Ordinary
 layers keep their pixels and shift by the anchor offset; group and adjustment layers are re-fitted to
 the new document size. Guides shift with the content. An active selection is dropped if its dimensions
 no longer match the document.
@@ -500,7 +537,7 @@ layer into one raster layer as a single undoable step and is described under
 
 ## What travels with a geometry change
 
-| | Crop / Crop to Selection | Canvas Size | Image Size | Content-Aware Scale | Document flip | Document rotate 90° |
+| | Crop / Crop to Selection / Trim | Canvas Size | Image Size | Content-Aware Scale | Document flip | Document rotate 90° |
 | --- | --- | --- | --- | --- | --- | --- |
 | Layer pixels | preserved (offsets shift) | preserved (offsets shift) | resampled | replaced by one flattened layer | mirrored | rotated |
 | Layer masks | preserved | preserved | resampled | replaced | mirrored | rotated |
