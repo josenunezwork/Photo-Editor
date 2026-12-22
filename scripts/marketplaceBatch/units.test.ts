@@ -1,5 +1,6 @@
 import { spawn } from 'node:child_process';
 import jpeg from 'jpeg-js';
+import { PNG } from 'pngjs';
 import { JPEG_WASM_ENCODER_NAME } from './jpegWasmEncoder';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -100,7 +101,7 @@ describe('marketplace batch decoding', () => {
     expect(png.ok && png.source.alphaInput).toBe(true);
     const opaque = decodeSource(encodeRgba8Png({ width: 4, height: 4, data: solid(4, 4, [1, 2, 3]) }));
     expect(opaque.ok && opaque.source.alphaInput).toBe(false);
-    const sixteen = encodeRgba8Png({ width: 4, height: 4, data: solid(4, 4, [1, 2, 3]) }).slice(); sixteen[24] = 16;
+    const sixteen = PNG.sync.write({ width: 4, height: 4, data: Buffer.alloc(4 * 4 * 8, 1) } as PNG, { bitDepth: 16 });
     expect(decodeSource(sixteen)).toEqual({ ok: false, reason: expect.stringMatching(/^16-bit-unsupported/) });
     const jpg = new Uint8Array(jpeg.encode({ width: 8, height: 8, data: solid(8, 8, [200, 100, 50]) }, 90).data);
     const frame = jpegFrameInfo(jpg)!;

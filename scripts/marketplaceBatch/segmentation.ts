@@ -4,7 +4,6 @@
 import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
-import { PNG } from 'pngjs';
 
 import { deltaE2000Srgb8 } from '@/lib/automation/agent/agentColorDifference';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
@@ -12,6 +11,7 @@ import { labelComponents, maskSanity, type MaskSanity, type SegmentationStatus }
 import { SAM31_VERSION, type Sam31InteractivePrompts, type Sam31Request, type Sam31Response } from '@/lib/segmentation/sam31Protocol';
 import { downscaleForSam } from '@/lib/segmentation/localSamRaster';
 import { cleanProductComponents, preserveProductInteriors, retainProductSource, separatePlainProduct, type ProductSeparation, type SubjectPolicy, type HolePolicy } from '@/lib/marketplace/productSeparation';
+import { readPng } from './sourceGuard';
 
 export { downscaleForSam };
 
@@ -198,7 +198,7 @@ export function encodeMaskPng(mask: Uint8Array, width: number, height: number): 
 export async function readMaskPng(path: string, width: number, height: number): Promise<Uint8Array | null> {
   let bytes: Buffer;
   try { bytes = await readFile(path); } catch { return null; }
-  const png = PNG.sync.read(bytes);
+  const png = readPng(bytes);
   if (png.width !== width || png.height !== height) throw new Error('mask ' + path + ' is ' + png.width + 'x' + png.height + ', source is ' + width + 'x' + height);
   const out = new Uint8Array(width * height);
   for (let i = 0; i < out.length; i++) out[i] = png.data[i * 4]!;
