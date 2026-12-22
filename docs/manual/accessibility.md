@@ -502,7 +502,7 @@ touch screen cannot give.
 
 **The canvas says when it is working.** While a named job runs — a whole-layer filter, a geometry
 command, a heavy adjustment — the canvas workspace carries `aria-busy="true"` and a polite live
-region announces the job by name, for example *Denoise (Non-Local Means)…*. The region is mounted
+region announces the job by name, for example *Denoise…*. The region is mounted
 empty and always present rather than created together with its text, which is what makes a screen
 reader read it; it empties and `aria-busy` returns to `false` when the job ends.
 
