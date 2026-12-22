@@ -48,7 +48,7 @@ type ParkedRequest = Pick<TaskOpenRequest, 'goal' | 'deviceCannot' | 'restored'>
 type TaskRequest = TaskOpenRequest & Readonly<{ key: string; express: boolean; confirm?: boolean }>;
 
 /** A gesture owns the optional import, preserving Ask if the task code cannot load. */
-export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onOpenEngineDoor, onKept, onExportKept, exportKeptEnabled = false, renderQuickVersion, expressRequest = null, openRequest = null, continueRequest = null, undoAnswered = false }: Omit<HostProps, 'continueGoal' | 'onContinueDeclined' | 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'deviceCannot' | 'restored' | 'autoStartLocalUpscale' | 'localFrameCapture' | 'onLocalUpscaleChange'> & Readonly<{ onOpenChange?: (open: boolean, onDevice?: true, unsent?: GeneralImageUnsentRequest) => void; onKept?: (result: Extract<GeneralImageTaskCompletion, { outcome: 'kept' }>) => void;
+export function GeneralImageTaskEntry({ initialGoal, actions, projectId, projects, onOpenChange, onTryOnDevice, onOpenEngineDoor, onKept, onExportKept, exportKeptEnabled = false, renderQuickVersion, expressRequest = null, openRequest = null, continueRequest = null, undoAnswered = false, replyHasPrimary = false }: Omit<HostProps, 'continueGoal' | 'onContinueDeclined' | 'onClose' | 'onComplete' | 'express' | 'revealAddress' | 'confirmFromAsk' | 'reviewBeforeSend' | 'deviceCannot' | 'restored' | 'autoStartLocalUpscale' | 'localFrameCapture' | 'onLocalUpscaleChange'> & Readonly<{ onOpenChange?: (open: boolean, onDevice?: true, unsent?: GeneralImageUnsentRequest) => void; onKept?: (result: Extract<GeneralImageTaskCompletion, { outcome: 'kept' }>) => void;
   /**
    * The next step after a kept result, as Ask's own kept row offers it: opens the editor's Export. The host reads the
    * command when it is pressed; a throw or rejection says Export could not open. Shown only with `exportKeptEnabled`.
@@ -63,6 +63,8 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   continueRequest?: Readonly<{ id: number; goal: string; send?: false }> | null;
   /** Ask's thread already answered a typed Undo of this Keep, so a second "Undone." line here would repeat it. */
   undoAnswered?: boolean;
+  /** Ask's reply already shows a filled button, so the reconnect card's one action is drawn as a plain one. */
+  replyHasPrimary?: boolean;
   /** A first request sent from Ask's own box while a setup is remembered; a new `id` is a new request. */
   expressRequest?: Readonly<{ id: number; goal: string }> | null;
   /**
@@ -305,12 +307,12 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     {completion.outcome === 'kept' && !completionUndone && exportFailed ? <span data-general-image-export-failed="true" className="text-primary">{COPY.exportKeptUnavailable}</span> : null}
   </p> : null;
   const host = Host && !scopeChanged ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host continueGoal={continueGoal} onContinueDeclined={goal => { openFreshRequest(`declined-${++declineSequence.current}`, goal, true); }} key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} localFrameCapture={request?.localFrameCapture} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} deviceCannot={request?.deviceCannot === true} restored={request?.restored} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onOpenEngineDoor={onOpenEngineDoor} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; opener.current = null; onOpenChange?.(false); dropHost(); onTryOnDevice(goalText); } : undefined} onClose={unsent => { restoreFocus.current = true; askRoot.current = task.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? askRoot.current; if (unsent) onOpenChange?.(false, undefined, unsent); else onOpenChange?.(false); dropHost(); }} /></div> : null;
-  return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section ref={launchSection} className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
+  return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section ref={launchSection} className={`grid gap-1 border-b border-ask-muted pb-3${needsReconnect ? ' pt-2' : ''}`} aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
     {setup && !needsReconnect && !reconnecting ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}
     {failed ? <p role="status" className="text-[12px] leading-5 text-secondary">{COPY.panelLoadFailed}</p> : null}
     {parked?.goal ? <p className="break-words text-[12px] leading-5 text-primary">{SETUP_COPY.requestQuote(parked.goal)}</p> : null}
-    {reconnecting || needsReconnect ? <GeneralImageReconnect phase={connection.phase} reconnecting={reconnecting} onReconnect={reconnectEngine} /> : <div className="flex flex-wrap gap-2">
+    {reconnecting || needsReconnect ? <GeneralImageReconnect phase={connection.phase} reconnecting={reconnecting} quiet={replyHasPrimary} onReconnect={reconnectEngine} /> : <div className="flex flex-wrap gap-2">
       {setup || offered ? <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open()}>{setup ? COPY.engineOptions : COPY.launch}</button>
         : <button ref={launch} type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => open(null)}>{ENGINE_DOOR_COPY.entry}</button>}
       {setup ? <button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => void generalImageConnection.disconnect()}>{COPY.engineDisconnect}</button> : null}

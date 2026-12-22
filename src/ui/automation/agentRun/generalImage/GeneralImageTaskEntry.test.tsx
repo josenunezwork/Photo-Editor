@@ -10,6 +10,7 @@ import { GENERAL_IMAGE_CANVAS_RESULT_COPY as RESULT_COPY } from './generalImageC
 import { GeneralImageTaskEntry } from './GeneralImageTaskEntry';
 import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY } from './generalImageSetupCopy';
+import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { ENGINE_DOOR_COPY } from './engineDoorCopy';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 import type { EngineConnection } from './generalImageConnection';
@@ -174,6 +175,16 @@ describe('GeneralImageTaskEntry (ASK2)', () => {
     const host = await screen.findByTestId('task-host');
     expect(host.dataset).toMatchObject({ restored: 'logo.png', express: 'false', confirm: 'true' });
     expect(host.querySelector('textarea')!.value).toBe('Edited words');
+  });
+
+  it('draws Reconnect filled on its own, and plain beside a reply that has the filled button', () => {
+    setConnection({ phase: 'interrupted', worker: null, needsReconnect: true });
+    const { rerender } = render(<GeneralImageTaskEntry {...base} />);
+    const reconnect = () => screen.getByRole('button', { name: SETUP_COPY.engineReconnect });
+    expect(reconnect().className).toContain(ASK_PRIMARY_CLASS);
+    rerender(<GeneralImageTaskEntry {...base} replyHasPrimary />);
+    expect(reconnect().className).toContain(ASK_CONTROL_CLASS);
+    expect(reconnect().className).not.toContain(ASK_PRIMARY_CLASS);
   });
 
   it.each([false, true])('returns focus to Ask after idle reconnect if focus stayed on the retry: %s', async moved => {
