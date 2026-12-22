@@ -360,6 +360,11 @@ export interface LayerRowMetaTextOptions {
    * `false` to keep the words.
    */
   omitIconWords?: boolean;
+  /**
+   * Return '' for a layer with nothing unusual to say, instead of naming its blend mode, so the Layers row can leave
+   * the line out. The status bar always prints a value and does not pass this.
+   */
+  allowEmpty?: boolean;
 }
 
 export function layerRowMetaText(
@@ -455,7 +460,7 @@ export function layerRowMetaText(
     parts.push(layerColorLabelName(layer.colorLabel));
   }
 
-  if (parts.length === 0) {
+  if (parts.length === 0 && options?.allowEmpty !== true) {
     // Only reachable under `omitDefaults`, where an ordinary raster layer has
     // nothing unusual left to say; name the blend mode rather than draw a
     // blank 10px line.

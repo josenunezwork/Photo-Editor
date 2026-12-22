@@ -3447,7 +3447,7 @@ const LayerRow = memo(function LayerRow({
   // eye on one of its descendants promises pixels that are never drawn. The
   // closed-eye case already reads correctly, so only an open eye is annotated.
   const blockedByGroup = layer.visible && blockingGroupName !== null;
-  const rowMeta = layerRowMetaText(layer, groupChildCount, { blockedByGroup, omitDefaults: true, omitLabeledColor: true });
+  const rowMeta = layerRowMetaText(layer, groupChildCount, { allowEmpty: true, blockedByGroup, omitDefaults: true, omitLabeledColor: true });
   const rowMetaTooltip = layerRowMetaTooltip(layer, groupChildCount, { blockedByGroup });
   const visibilityMeta = layerVisibilityActionMeta(layer, { blockedByGroupName: blockedByGroup ? blockingGroupName : null });
   const batchVisibilityMeta = batchVisibilityCount > 1
@@ -3459,7 +3459,8 @@ const LayerRow = memo(function LayerRow({
   const targetMeta = layerTargetActionMeta(layer, pixelActive);
   const maskMeta = layerMaskActionMeta(layer, maskActive);
   const editTargetLabel = maskActive ? LAYER_MASK_TARGET_COPY.editingMask
-    : pixelActive && layer.type === 'raster' ? LAYER_MASK_TARGET_COPY.editingPixels : null;
+    // Only a masked layer has two things to paint on; elsewhere the word would repeat the selection.
+    : pixelActive && layer.hasMask && layer.type === 'raster' ? LAYER_MASK_TARGET_COPY.editingPixels : null;
 
   return (
     <ContextMenu.Root>
@@ -3693,7 +3694,7 @@ const LayerRow = memo(function LayerRow({
                 </Tooltip>
               </div>
             )}
-            <Tooltip content={rowMetaTooltip} side="left">
+            {editTargetLabel || rowMeta ? <Tooltip content={rowMetaTooltip} side="left">
               {/*
                 `text-muted` composites to 2.69:1 on an active row's
                 `bg-accent-muted` and 3.09:1 on a multi-selected row's
@@ -3704,11 +3705,11 @@ const LayerRow = memo(function LayerRow({
               */}
               <div className={clsx('-mr-2 truncate pl-1 text-[11px] leading-[14px]', !active && !selected && 'text-secondary')}>
                 {editTargetLabel ? (
-                  <><span className="font-medium">{editTargetLabel}</span><span aria-hidden="true">{' · '}</span></>
+                  <><span className="font-medium">{editTargetLabel}</span>{rowMeta ? <span aria-hidden="true">{' · '}</span> : null}</>
                 ) : null}
                 {rowMeta}
               </div>
-            </Tooltip>
+            </Tooltip> : null}
           </div>
           <span className="grid place-items-center" role="gridcell">
             {layer.hasMask ? (

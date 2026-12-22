@@ -522,16 +522,18 @@ describe('LayersPanel document and row presentation', () => {
     // as a 4px stripe named `Color label Red`, and the word was the one token a
     // reader could take in without reading text.
     expect(within(row('Background Plate')).queryByText('100% · Normal')).toBeNull();
-    const plainMeta = within(row('Background Plate')).getByText('Normal');
-    expect(within(row('Hero Glow')).getByText('42% · Multiply · Mask off')).toBeTruthy();
+    // An ordinary layer has no second line at all, so its name sits centred against the thumbnail.
+    expect(within(row('Background Plate')).queryByText('Normal')).toBeNull();
+    const heroMeta = within(row('Hero Glow')).getByText('42% · Multiply · Mask off');
 
-    fireEvent.pointerMove(plainMeta);
+    fireEvent.pointerMove(heroMeta);
     const tooltip = await screen.findByRole('tooltip');
-    expect(tooltip.textContent).toContain('Raster layer: 100% · Normal.');
+    expect(tooltip.textContent).toContain('Raster layer: 42% · Multiply · Mask off · Red.');
   });
 
   it('lets the row meta line clear AA on active, selected and resting rows', () => {
     const fixture = installStandardDocument();
+    useEditorStore.getState().setLayerBlendMode(fixture.base.id, 'multiply', false);
     renderPanel();
 
     function metaClassName(layerName: string): string {
@@ -1681,7 +1683,8 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     const copyRow = within(row(copy.name));
     const { backdrop, editingMask, editingPixels, fromSelection } = LAYER_MASK_TARGET_COPY;
-    expect(copyRow.getByText(editingPixels)).toBeTruthy();
+    // One thing to paint on, so nothing to say; the label arrives with the mask.
+    expect(copyRow.queryByText(editingPixels)).toBeNull();
     expect(screen.queryByRole('button', { name: fromSelection })).toBeNull();
     act(() => state().setSelectionDirect(createSelectionFromMask(2, 1, new Float32Array([1, 0]))));
     const before = state().document;
@@ -1701,7 +1704,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     act(() => state().undo());
     expect(deleteMask).toHaveBeenCalledWith(copy.id);
     expect(state().document).toBe(before);
-    expect(copyRow.getByText(editingPixels)).toBeTruthy();
+    expect(copyRow.queryByText(editingPixels)).toBeNull();
     expect(screen.queryByText(backdrop)).toBeNull();
     act(() => state().redo());
 
