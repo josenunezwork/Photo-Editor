@@ -198,6 +198,17 @@ describe('anchored lasso completion', () => {
     expect(chord()).toBe(true);
   });
 
+  it.each(['lasso', 'magneticLasso'] as const)('drops an unfinished %s trace when the photo changes, so Undo is the new photo\'s', (tool) => {
+    const { canvas } = openEditor(tool);
+    corners.slice(0, 3).forEach((point) => click(canvas, point));
+    expect(canvas.dataset.vertices).toBe('3');
+    act(() => useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Next photo')));
+    expect(canvas.dataset.vertices).toBe('0');
+    expect(fireEvent.keyDown(document.activeElement!, { key: 'z', metaKey: true })).toBe(true);
+    click(canvas, corners[0]);
+    expect(canvas.dataset.vertices).toBe('1');
+  });
+
   it('uses the final double-click as one polygon vertex, even when the pointer shifts', () => {
     const { canvas } = openEditor();
     const priorSelection = rasterizePolygon([{ x: 60, y: 60 }, { x: 90, y: 60 }, { x: 60, y: 90 }], { width: 100, height: 100 });

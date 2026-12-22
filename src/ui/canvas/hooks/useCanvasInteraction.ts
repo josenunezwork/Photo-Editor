@@ -5694,10 +5694,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // Switching tools or documents abandons an unfinished boundary rather than
   // leaving stale anchors floating over unrelated pixels.
   useEffect(() => {
-    if (activeTool === 'magneticLasso' && document) {
-      return;
-    }
-
     releaseMagneticSession();
     setInteraction((current) => (current?.type === 'magneticLasso' ? null : current));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
@@ -5980,10 +5976,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // Abandons an unfinished path on a tool or document switch, exactly as the
   // magnetic-lasso effect above abandons an unfinished boundary.
   useEffect(() => {
-    if (activeTool === 'pen' && document) {
-      return;
-    }
-
     setInteraction((current) => (current?.type === 'pen' ? null : current));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
   }, [activeTool, document?.id, setInteraction]);
