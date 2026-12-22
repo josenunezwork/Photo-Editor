@@ -27,7 +27,7 @@ import { getProjectDocumentLink, useProjectDocumentLinkStore } from '@/ui/projec
 import { readProjectGridScrollTop, writeProjectGridScrollTop } from '@/ui/projects/projectGridScrollState';
 import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 import type { MatchRange } from '@/lib/command/commandPaletteCore';
-import { HUB_SEARCH_PAGE_SIZE, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
+import { HUB_SEARCH_PAGE_SIZE, hubSearchResultGroup, hubSearchResultId, searchLibraryPage, type HubSearchKind, type HubSearchResult } from '@/lib/library/hubSearch';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { openAskEntry, openHubProjectAskEntry } from '@/lib/shell/askEntryRouting';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
@@ -358,10 +358,10 @@ export function ProjectHub(props: ProjectHubProps) {
       searchResultLimit,
     ), [searchableProjects, props.recentPreview, query, searchKind, searchResultLimit]);
   const { total: matchTotal, kindTotals } = searchPage;
-  const projectResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'project' && !result.notesOnly), [searchPage]);
-  const notesResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'project' && result.notesOnly), [searchPage]);
-  const documentResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'document'), [searchPage]);
-  const recentResults = useMemo(() => searchPage.results.filter((result) => result.kind === 'recent'), [searchPage]);
+  const projectResults = useMemo(() => searchPage.results.filter((result) => hubSearchResultGroup(result) === 'project'), [searchPage]);
+  const notesResults = useMemo(() => searchPage.results.filter((result) => hubSearchResultGroup(result) === 'notes'), [searchPage]);
+  const documentResults = useMemo(() => searchPage.results.filter((result) => hubSearchResultGroup(result) === 'document'), [searchPage]);
+  const recentResults = useMemo(() => searchPage.results.filter((result) => hubSearchResultGroup(result) === 'recent'), [searchPage]);
   const orderedResults = useMemo(
     () => [...projectResults, ...documentResults, ...recentResults, ...notesResults],
     [projectResults, documentResults, recentResults, notesResults],
@@ -373,7 +373,7 @@ export function ProjectHub(props: ProjectHubProps) {
   // State updates from a store render after the current event. Keep every
   // lookup/ARIA coordinate valid in that render, then reconcile state below.
   const activeResultIndex = clampSearchResultIndex(activeIndex, orderedResultCount);
-  const allMatchTotal = kindTotals.project + kindTotals.document + kindTotals.recent;
+  const allMatchTotal = kindTotals.project + kindTotals.document + kindTotals.recent + kindTotals.notes;
   const searchActive = searchPopoverOpen && !!trimmedQuery;
   // A kind chip filtered out every match while other kinds still hold some:
   // say so and offer the rest, rather than the false "No matches".
@@ -1037,17 +1037,18 @@ export function ProjectHub(props: ProjectHubProps) {
                  space that `aria-activedescendant` and `activeIndex` share.
                  `data-hub-search-results` stays on the listbox — two e2e specs
                  scope assertions to it. */
-              <div className="absolute right-0 top-full z-40 mt-1 w-[min(22rem,calc(100vw-2rem))] rounded-floating bg-elevated text-primary [box-shadow:var(--shadow-dialog)]">
+              <div className="absolute right-0 top-full z-40 mt-1 w-[min(26rem,calc(100vw-2rem))] rounded-floating bg-elevated text-primary [box-shadow:var(--shadow-dialog)]">
                 {/* The chips earn their row only when they can reach something hidden:
                     more matches than shown, or a narrowed kind to step back from.
                     Empty kinds drop out (the active one stays) so one line holds them. */}
                 {allMatchTotal > orderedResultCount || searchKind !== 'all' ? (
-                <div aria-label={PROJECT_HUB_SEARCH_COPY.kindLabel} className="flex flex-nowrap gap-1 border-b border-border px-2 py-1.5" role="group">
+                <div aria-label={PROJECT_HUB_SEARCH_COPY.kindLabel} className="flex flex-nowrap gap-1 max-sm:overflow-x-auto border-b border-border px-2 py-1.5" role="group">
                   {([
                     ['all', PROJECT_HUB_SEARCH_COPY.kindAll, allMatchTotal],
                     ['project', PROJECT_HUB_SEARCH_COPY.kindProject, kindTotals.project],
                     ['document', PROJECT_HUB_SEARCH_COPY.kindDocument, kindTotals.document],
                     ['recent', PROJECT_HUB_SEARCH_COPY.kindRecent, kindTotals.recent],
+                    ['notes', PROJECT_HUB_SEARCH_COPY.kindNotes, kindTotals.notes],
                   ] as const).filter(([kind, , total]) => total > 0 || searchKind === kind).map(([kind, label, total]) => (
                     <button
                       aria-pressed={searchKind === kind}
@@ -1113,7 +1114,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {notesResults.length ? (
                         <div aria-label={PROJECT_HUB_SEARCH_COPY.notesGroup} role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                          <div className={`px-3 pb-1 pt-1.5 ${DIALOG_SECTION_LABEL_CLASS}`}>
                             {PROJECT_HUB_SEARCH_COPY.notesGroup}
                           </div>
                           {notesResults.map(renderSearchRow)}

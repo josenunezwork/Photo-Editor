@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { searchLibrary, searchLibraryPage } from './hubSearch';
+import { hubSearchResultGroup, searchLibrary, searchLibraryPage, type HubSearchKind } from './hubSearch';
 import type { RecentFileEntry } from '@/lib/recent/recent';
 import type { LibraryDocumentRef, LibraryProject } from './types';
 
@@ -218,8 +218,8 @@ describe('searchLibraryPage', () => {
 
   it('returns a zero total for an empty query', () => {
     const projects = [project({ id: 'p1', name: 'Sunset' })];
-    expect(searchLibraryPage(projects, '')).toEqual({ results: [], total: 0, kindTotals: { project: 0, document: 0, recent: 0 } });
-    expect(searchLibraryPage(projects, '   ')).toEqual({ results: [], total: 0, kindTotals: { project: 0, document: 0, recent: 0 } });
+    expect(searchLibraryPage(projects, '')).toEqual({ results: [], total: 0, kindTotals: { project: 0, document: 0, recent: 0, notes: 0 } });
+    expect(searchLibraryPage(projects, '   ')).toEqual({ results: [], total: 0, kindTotals: { project: 0, document: 0, recent: 0, notes: 0 } });
   });
 
   it('filters the complete ranked corpus before applying the page cap', () => {
@@ -233,7 +233,7 @@ describe('searchLibraryPage', () => {
     expect(page.results).toHaveLength(20);
     expect(page.results.every((result) => result.kind === 'document')).toBe(true);
     expect(page.total).toBe(25);
-    expect(page.kindTotals).toEqual({ project: 25, document: 25, recent: 0 });
+    expect(page.kindTotals).toEqual({ project: 25, document: 25, recent: 0, notes: 0 });
   });
 
   it('returns a larger requested page without changing the full match total', () => {
@@ -277,5 +277,97 @@ describe('searchLibraryPage', () => {
       title: 'IMG_0042',
     });
     expect(bySku[0]?.snippet).toContain('61362GY-A');
+  });
+});
+
+describe('searchLibraryPage group totals', () => {
+  const projects = [
+    ...Array.from({ length: 25 }, (_, i) => project({ id: `n${i}`, name: `Client ${i}`, notes: 'harbor reshoot', updatedAt: 9_000 })),
+    project({ id: 'h', name: 'Harbor', documents: [doc({ title: 'Harbor front' }), doc({ title: 'Harbor back' })] }),
+  ];
+  const entries = [recent('harbor.png', 'image', 1)];
+
+  it('counts for every kind exactly the rows its group holds, and the kinds add up to All', () => {
+    const page = searchLibraryPage(projects, 'harbor', entries);
+    expect(page.kindTotals).toEqual({ project: 1, document: 2, recent: 1, notes: 25 });
+    expect(page.total).toBe(29);
+    for (const kind of ['project', 'document', 'recent', 'notes'] satisfies HubSearchKind[]) {
+      const narrowed = searchLibraryPage(projects, 'harbor', entries, kind, 100);
+      expect(narrowed.results).toHaveLength(page.kindTotals[kind]);
+      expect(narrowed.results.every((result) => hubSearchResultGroup(result) === kind)).toBe(true);
+    }
+  });
+
+  it('cuts the page in the order the groups are listed, so notes never push out a name hit', () => {
+    const { results } = searchLibraryPage(projects, 'harbor', entries);
+    expect(results.slice(0, 4).map(hubSearchResultGroup)).toEqual(['project', 'document', 'document', 'recent']);
+    expect(results.slice(4).every((result) => hubSearchResultGroup(result) === 'notes')).toBe(true);
+  });
+});
+
+describe('searchLibrary as a person types', () => {
+  const titles = (projects: LibraryProject[], query: string, entries: RecentFileEntry[] = []) =>
+    searchLibrary(projects, query, entries).map((result) => result.title);
+
+  it('finds the words in any order and as prefixes, highlighting each', () => {
+    const projects = [project({ id: 'p', name: 'Red metal lockers', documents: [doc({ title: 'front_harbor.jpg' })] })];
+    const [hit] = searchLibrary(projects, 'lock red');
+    expect(hit).toMatchObject({ title: 'Red metal lockers', titleRanges: [[0, 3], [10, 14]] });
+    expect(titles(projects, 'harbor fr')).toEqual(['front_harbor.jpg']);
+    expect(titles(projects, 'lock blue')).toEqual([]);
+    expect(titles(projects, 'ockers red')).toEqual([]);
+  });
+
+  it('ranks the whole name first, then the words in the order typed', () => {
+    expect(titles([
+      project({ id: 'a', name: 'Lockers summer', updatedAt: 9_000 }),
+      project({ id: 'b', name: 'Summer lockers 2025', updatedAt: 8_000 }),
+      project({ id: 'c', name: 'Summer lockers', updatedAt: 1_000 }),
+    ], 'summer lockers')).toEqual(['Summer lockers', 'Summer lockers 2025', 'Lockers summer']);
+  });
+
+  it('lists a project in use before an equal archived one', () => {
+    expect(titles([
+      project({ id: 'old', name: 'Winter 25', updatedAt: 9_000, archivedAt: 9_000 }),
+      project({ id: 'now', name: 'Winter catalogue', updatedAt: 1_000 }),
+    ], 'winter')).toEqual(['Winter catalogue', 'Winter 25']);
+  });
+
+  it('finds notes by the text typed, not by initials scattered through the prose', () => {
+    const projects = [project({ id: 'p', name: 'Zed', notes: 'Call about returns.\nReshoot the lockers' })];
+    expect(titles(projects, 'car')).toEqual([]);
+    expect(titles(projects, 'returns. reshoot')).toEqual(['Zed']);
+    const [hit] = searchLibrary(projects, 'lockers reshoot');
+    expect(hit!.snippetRanges!.map(([start, end]) => hit!.snippet!.slice(start, end))).toEqual(['Reshoot', 'lockers']);
+  });
+
+  it('finds names typed without their accents or the spaces macOS puts in them', () => {
+    const decomposed = 'Cafe\u0301 menu';
+    const [hit] = searchLibrary([project({ id: 'p', name: decomposed })], 'caf\u00e9');
+    expect(hit!.titleRanges.map(([start, end]) => decomposed.slice(start, end))).toEqual(['Cafe\u0301']);
+    expect(titles([project({ id: 'p', name: 'Caf\u00e9 menu' })], 'cafe menu')).toEqual(['Caf\u00e9 menu']);
+    expect(titles([], '3.04 PM', [recent('Shot 3.04\u202fPM.png', 'image', 1)])).toHaveLength(1);
+  });
+
+  const library = [
+    project({ id: 'h', name: 'Harbor', documents: [doc({ title: 'IMG_1' })] }),
+    project({ id: 'z', name: 'Zed', notes: 'a project for later', documents: [doc({ title: 'Harbor front' })] }),
+    project({ id: 'arch', name: 'Old', archivedAt: 1, documents: [doc({ title: 'Hidden' })] }),
+  ];
+
+  it('treats a kind word beside other words as naming the kind', () => {
+    expect(titles(library, 'harbor project')).toEqual(['Harbor']);
+    expect(titles(library, 'harbor photos')).toEqual(['Harbor front', 'IMG_1']);
+    expect(titles([], 'final export', [recent('final.webp', 'export', 1), recent('final.png', 'image', 2)])).toEqual(['final.webp']);
+  });
+
+  it('lists the whole kind for its word alone, once per project, unless something is so named', () => {
+    expect(titles(library, 'photos')).toEqual(['IMG_1', 'Harbor front']);
+    expect(searchLibraryPage(library, 'project').kindTotals).toEqual({ project: 3, document: 0, recent: 0, notes: 0 });
+    expect(titles(library, 'project').at(-1)).toBe('Old');
+    expect(titles(library, 'phot')).toEqual([]);
+    const named = [...library, project({ id: 'x', name: 'Big', documents: [doc({ title: 'Project shot' })] })];
+    expect(titles(named, 'project')).toEqual(['Project shot', 'Zed']);
+    expect(titles([], 'photo', [recent('a.png', 'image', 1), recent('b.webp', 'export', 2)])).toEqual(['a.png']);
   });
 });
