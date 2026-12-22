@@ -399,6 +399,8 @@ describe('Ask series mount and saved Activity', () => {
     const heading = await screen.findByRole('heading', { name: /Saved Series/ });
     expect(savedRecords.list).toHaveBeenCalledWith('project-1');
     const card = heading.closest('article')!;
+    // Run cards come before Review a Series, so what finished is the first thing in the tab.
+    expect(card.compareDocumentPosition(screen.getByRole('button', { name: HOST_COPY.reviewSeries })) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     fireEvent.click(within(card).getByRole('button', { name: new RegExp(`^${ACTIVITY_COPY.openReview} ${heading.textContent}$`) }));
     expect(await screen.findByText(SERIES_COPY.recoveryScope)).toBeTruthy();
     expect(document.querySelector('[data-ask-saved-series-review="true"]')).not.toBeNull();

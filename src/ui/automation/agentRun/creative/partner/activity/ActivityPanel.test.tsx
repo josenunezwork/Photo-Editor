@@ -19,7 +19,7 @@ describe('Activity controlled navigation', () => {
     fireEvent.click(within(screen.getAllByRole('article')[0]!).getByRole('button', { name: new RegExp(`^${COPY.openReview} attention$`) }));
     expect(onOpenReview).toHaveBeenCalledWith({ kind: 'job', id: 'attention' });
     expect(screen.queryByRole('button', { name: new RegExp(`^${COPY.stop} (attention|current|parked|completed)$`) })).toBeNull();
-    expect(screen.getByText(COPY.history)).toBeTruthy();
+    expect(screen.queryByText(COPY.history)).toBeNull();
   });
   it('drops its own title and inset inside Ask, which already shows the Activity heading', () => {
     const rendered = render(<ActivityPanel embedded cards={[card('parked')]} onOpenReview={vi.fn()} />);
@@ -37,5 +37,7 @@ describe('Activity controlled navigation', () => {
     expect(onStop).toHaveBeenCalledWith({ kind: 'job', id: 'current' });
     rendered.rerender(<ActivityPanel cards={[]} onOpenReview={vi.fn()} />);
     expect(screen.getByText(COPY.empty)).toBeTruthy();
+    // The explanation sits directly above the empty line and only when there is nothing to show.
+    expect(screen.getByText(COPY.history).nextElementSibling).toBe(screen.getByText(COPY.empty));
   });
 });
