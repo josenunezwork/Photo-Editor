@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { arrowText, countNoun, dimensionText, gridText, shortenName, signedPercentText } from './copyFormat';
+import { arrowText, countNoun, countText, dimensionText, gridText, shortenName, signedPercentText } from './copyFormat';
 
 describe('dimensionText', () => {
   it('spells a dimension with the Unicode multiplication sign and the px unit', () => {
@@ -21,7 +21,7 @@ describe('dimensionText', () => {
     expect(dimensionText(-4, 8, '')).toBe('-4 × 8');
   });
 
-  it('takes two already-formatted sides, for the percent pair imageScaleSummary renders', () => {
+  it('takes two already-formatted sides, for the percent pair scaleText renders', () => {
     expect(dimensionText('50%', '50%', '')).toBe('50% × 50%');
   });
 
@@ -105,5 +105,13 @@ describe('shortenName', () => {
 describe('signedPercentText', () => {
   it('signs a change and joins the percent sign, with nothing on zero', () => {
     expect([26, -12, 0].map(signedPercentText)).toEqual(['+26%', '−12%', '0%']);
+  });
+});
+
+describe('countText', () => {
+  it('groups a count that stands without its noun', () => {
+    expect([0, 1, 999, 12_000, 1_234_567].map(countText)).toEqual(['0', '1', '999', '12,000', '1,234,567']);
+    expect(countText(-3)).toBe('0');
+    expect(countText(Number.NaN)).toBe('0');
   });
 });

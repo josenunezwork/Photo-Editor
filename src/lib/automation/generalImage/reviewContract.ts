@@ -184,6 +184,7 @@ export interface BuildReviewPromptOptions {
   readonly packedCropPairs?: boolean;
   /** `false` builds main's pre-diet request (size comparisons only); the runtime never sets it. */
   readonly previewDiet?: boolean;
+  readonly goalParts?: readonly Readonly<{ layerId: string; quote: string }>[];
 }
 
 /**
@@ -385,6 +386,10 @@ export function buildReviewPromptPayload(
     'Calibration discipline: Do NOT invent hypothetical flaws on clean edits—natural shading, original camera grain, pre-existing source imperfections, and requested colour/tone changes are PASS. Conversely, do NOT overlook localized 1:1 defects (2–4 px halos/fringes, faint ghost outlines, jagged handle edges, unrecolored pockets, blurry upscaled features) just because the overview looks acceptable.',
     'Use aspect w for mask/boundary/halo/spill/placement faults, o for ghost/texture/speckle/blur/blending faults, or i for wrong target/colour/direction or missed clauses.',
     ...(intentLines.length > 0 ? ['Layer intent:', ...intentLines] : []),
+    ...(options.goalParts?.length ? [
+      'Requested parts, in the person’s words. Decide yes or no for each: is it visibly done on overview-after? For every no, return a finding on its layer with d="iif", s="j", a=1 and a note naming the part.',
+      ...options.goalParts.map(part => `- [${part.layerId}] "${part.quote}"`),
+    ] : []),
     ...(checkLines.length > 0 ? ['Open checks:', ...checkLines] : []),
     ...(overview.measurements?.length ? ['Device measurements (visual quality still requires review):', ...overview.measurements] : []),
     ...(cropLines.length > 0 ? ['Attached native crops:', ...cropLines] : []),
@@ -1252,6 +1257,8 @@ export interface ReviewDraftOptions {
   readonly hasReference?: boolean;
   readonly cannotMeet?: boolean;
   readonly binaryFallback?: boolean;
+  /** Request parts a planned intent claims (goalCoverage.ts); the critic answers each one in this same turn. */
+  readonly goalParts?: BuildReviewPromptOptions['goalParts'];
 }
 
 /**
@@ -1273,6 +1280,7 @@ export async function reviewDraft(
     checks: options.checks,
     hasReference: options.hasReference,
     packedCropPairs: options.packedCropPairs,
+    goalParts: options.goalParts,
   });
 
   const allowedLayerIds = [

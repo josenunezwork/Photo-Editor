@@ -171,6 +171,7 @@ export const builtinStages: StageRegistry = {
               markSize: context.markSize ?? null,
             });
           } catch (error) {
+            if (environmentError(error)) throw error;
             throw new StageFailure('marketplace', message(error), { source: basename(source) });
           }
 

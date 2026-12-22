@@ -29,6 +29,9 @@
 /og-image.svg
   Cache-Control: public, max-age=86400, must-revalidate
 
+/theme.js
+  Cache-Control: public, max-age=86400, must-revalidate
+
 /manifest.webmanifest
   Cache-Control: public, max-age=86400, must-revalidate
 

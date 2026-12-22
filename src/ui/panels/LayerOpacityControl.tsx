@@ -1,12 +1,18 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { clsx } from 'clsx';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
+import { isScrubGesture } from '@/lib/shell/scrub';
 import { documentHistoryShortcut } from '@/lib/shell/shortcutBoundaries';
 import { useEditorStore } from '@/state/editorStore';
-import { ScrubValue, Slider } from '@/ui/primitives';
+import { DraftNumberInput, ScrubValue, Slider } from '@/ui/primitives';
+import { clampNoticeText } from '@/ui/primitives/clampNotice';
 import { useLayerOpacityGesture, type LayerOpacityGesture } from './useLayerOpacityGesture';
 
 const STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp']);
+
+/** A second click this soon after the first is the double-click that resets, not a click in the field. */
+const DOUBLE_CLICK_MS = 500;
 
 interface LayerOpacityControlProps {
   layerId: string | null;
@@ -14,13 +20,29 @@ interface LayerOpacityControlProps {
   mixed: boolean;
   label: string;
   tooltip: string;
+  /** Says why a typed number was moved to 0% or 100%. */
+  onNotice?: (text: string) => void;
 }
 
-export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: LayerOpacityControlProps) {
+export function LayerOpacityControl({ layerId, value, mixed, label, tooltip, onNotice }: LayerOpacityControlProps) {
   const createGesture = useLayerOpacityGesture(layerId);
   const gesture = useRef<{ handle: LayerOpacityGesture | null; keys: Set<string>; pointer: number | null; attempted: boolean; refused: boolean; generation: number;
     scrub: { pointer: number; handle: LayerOpacityGesture | null } | null }>(
     { handle: null, keys: new Set(), pointer: null, attempted: false, refused: false, generation: 0, scrub: null });
+  // The layer the figure is being typed for; another layer becoming active closes the field without its number.
+  const [typingFor, setTypingFor] = useState<string | null>(null);
+  const typing = layerId !== null && typingFor === layerId;
+  const readoutPress = useRef({ x: 0, openedAt: 0 });
+  const thumbHost = useRef<HTMLDivElement>(null);
+  const leaveField = () => {
+    setTypingFor(null);
+    // After the field has settled: focus leaving it early would commit what Escape is dropping.
+    queueMicrotask(() => thumbHost.current?.querySelector<HTMLElement>('[role="slider"]')?.focus());
+  };
+  const setOpacity = (next: number) => {
+    const handle = createGesture();
+    if (handle?.preview(next)) handle.commit();
+  };
   useLayoutEffect(() => {
     const lifetime = gesture.current;
     const unsubscribe = useEditorStore.subscribe((state, previous) => {
@@ -71,6 +93,7 @@ export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: L
     className={clsx('flex h-8 items-center gap-2 rounded px-1 transition-colors duration-150 ease-pro',
       !layerId && 'cursor-default')}
     onPointerDownCapture={event => {
+      readoutPress.current.x = event.clientX;
       if (event.button === 0 && !gesture.current.scrub && event.target instanceof Element
         && event.target.closest('[data-scrub-readout]')) {
         gesture.current.scrub = { pointer: event.pointerId, handle: createGesture() };
@@ -79,9 +102,14 @@ export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: L
     onPointerUpCapture={event => { if (gesture.current.scrub?.pointer === event.pointerId) gesture.current.scrub = null; }}
     onPointerCancelCapture={event => { if (gesture.current.scrub?.pointer === event.pointerId) gesture.current.scrub = null; }}
     onLostPointerCapture={event => { if (gesture.current.scrub?.pointer === event.pointerId) gesture.current.scrub = null; }}>
-    <div className="min-w-0 flex-1"
+    <div className="min-w-0 flex-1" ref={thumbHost}
       onKeyDownCapture={event => {
         if (event.defaultPrevented || event.nativeEvent.isComposing) return;
+        if (layerId && /^[0-9]$/.test(event.key) && !event.metaKey && !event.ctrlKey && !event.altKey && gesture.current.keys.size === 0) {
+          // The field takes focus before the browser types the digit, so the digit lands in it and replaces the figure.
+          flushSync(() => setTypingFor(layerId));
+          return;
+        }
         if (event.key === 'Escape' && (gesture.current.handle || gesture.current.refused)) {
           event.preventDefault(); event.stopPropagation(); finish(true); return;
         }
@@ -143,9 +171,27 @@ export function LayerOpacityControl({ layerId, value, mixed, label, tooltip }: L
           else if (gesture.current.keys.size === 0) finish();
         }} />
     </div>
-    <ScrubValue createGesture={() => gesture.current.scrub ? gesture.current.scrub.handle : createGesture()} className="w-10 text-right text-[12px]"
+    {typing ? (
+      <div className="relative h-6 w-10 shrink-0" onDoubleClick={event => {
+        if (event.timeStamp - readoutPress.current.openedAt > DOUBLE_CLICK_MS) return;
+        setTypingFor(null);
+        setOpacity(100);
+      }}>
+        <div className="absolute right-0 top-0">
+          <DraftNumberInput aria-label={label} autoFocus className="!w-12" label="" math max={100} min={0} mixed={mixed}
+            onBlur={() => setTypingFor(null)} onCommit={setOpacity}
+            onClamp={(typed, kept) => onNotice?.(clampNoticeText('Opacity', typed, kept, '%'))}
+            onEnterCommit={leaveField} onKeyDown={event => { if (event.key === 'Escape') leaveField(); }}
+            unit="%" value={Math.round(value)} variant="inline" />
+        </div>
+      </div>
+    ) : <span className="contents" onClick={event => {
+      if (!layerId || isScrubGesture(event.clientX - readoutPress.current.x, 0)) return;
+      readoutPress.current.openedAt = event.timeStamp;
+      setTypingFor(layerId);
+    }}><ScrubValue createGesture={() => gesture.current.scrub ? gesture.current.scrub.handle : createGesture()} className="w-10 text-right text-[12px]"
       defaultValue={mixed ? undefined : 100} disabled={!layerId}
       format={next => layerId ? mixed ? LAYER_OPACITY_DRAFT_COPY.mixed : Math.round(next).toString() : '--'}
-      label={label} max={100} min={0} pointerOnly step={1} suffix={layerId && !mixed ? '%' : ''} value={value} />
+      label={label} max={100} min={0} pointerOnly step={1} suffix={layerId && !mixed ? '%' : ''} value={value} /></span>}
   </div>;
 }

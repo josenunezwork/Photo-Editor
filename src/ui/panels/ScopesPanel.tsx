@@ -23,6 +23,7 @@ const WAVEFORM_WIDTH = 256;
 const WAVEFORM_HEIGHT = 168;
 const VECTORSCOPE_SIZE = 200;
 const SAMPLE_MAX_EDGE = 256;
+const SCOPE_LEVELS = ['100', '75', '50', '25', '0'];
 
 const MODE_ITEMS: ToggleGroupItem[] = [
   { value: 'waveform', label: 'Waveform', tooltip: 'Brightness, column by column' },
@@ -162,8 +163,16 @@ export function ScopesPanel() {
         value={mode}
       />
       {/* Kept mounted while there is nothing to measure, so the next good sample has a canvas to draw on. */}
-      <div className={noSample ? 'hidden' : 'overflow-hidden rounded bg-canvas'}>
+      <div className={noSample ? 'hidden' : 'flex gap-1'}>
+        {/* Level names in line with the graticule, on the modes whose height is a level. */}
+        {mode === 'vectorscope' ? null : (
+          <div aria-hidden="true" className="numeric flex w-5 shrink-0 flex-col justify-between text-right text-[11px] leading-none text-muted">
+            {SCOPE_LEVELS.map((level) => <span key={level}>{level}</span>)}
+          </div>
+        )}
+        <div className="min-w-0 flex-1 overflow-hidden rounded bg-canvas">
         <canvas aria-label={MODE_CAPTIONS[mode]} className="block h-auto w-full" ref={canvasRef} role="img" />
+        </div>
       </div>
       {noSample
         ? <DockPanelEmpty body={FIRST_RUN_EMPTY_COPY.scopesNothingBody} icon={Activity} title={FIRST_RUN_EMPTY_COPY.scopesNothingTitle} />

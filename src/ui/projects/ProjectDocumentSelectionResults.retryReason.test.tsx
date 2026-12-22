@@ -127,3 +127,14 @@ it('keeps Retry plainly disabled while busy', () => {
   render(<ProjectDocumentSelectionResults {...base} busy result={resultOf('unconfirmed')} retryAvailable />);
   expect((screen.getByRole('button', { name: COPY.retry }) as HTMLButtonElement).disabled).toBe(true);
 });
+
+it('says one reason once when it stopped every photo', () => {
+  const full = 'Storage is full.';
+  const base3 = operationResultOf({ kind: 'export', scope: 'all' } as ProjectDocumentBatchOperation, 'unconfirmed', 'skipped', 'skipped');
+  const reasons = [full, full, 'The file could not be read.'];
+  render(<ProjectDocumentSelectionResults {...base} retryAvailable
+    result={{ ...base3, outcomes: base3.outcomes.map((entry, index) => ({ ...entry, reason: reasons[index] })) }} />);
+  expect(screen.getAllByText(full)).toHaveLength(1);
+  expect(screen.getByText('The file could not be read.')).toBeTruthy();
+  expect(screen.getByRole('list', { name: COPY.targets }).querySelectorAll('li')).toHaveLength(3);
+});

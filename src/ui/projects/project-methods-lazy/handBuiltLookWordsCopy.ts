@@ -23,7 +23,7 @@ export const HAND_BUILT_LOOK_WORDS_COPY = {
   lightestGrey: 'That is already the lightest gray.',
   darkestGrey: 'That is already the darkest gray.',
   transparent: 'A see-through background is not possible: the look needs a solid color such as white.',
-  sizeEdge: 'Each side can be from 1 to 16384 px.',
+  sizeEdge: 'Each side can be from 1 to 16,384 px.',
   sizeArea: 'That size is too large to make on this device.',
   photoSizeUnknown: "The photos' own size is not known yet.",
   replaceLogos: 'Replacing logos needs a logo file; Change… has that.',

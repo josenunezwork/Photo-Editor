@@ -43,14 +43,18 @@ describe('PROJECT_METHODS_COPY percent formatting', () => {
   });
 });
 
+it('keeps the missing-download sentence true after the download and where no Download button shows', () => {
+  expect(COPY.sampleNeedsModel).toBe('Finding the product in this photo needs a one-time download that wasn’t on this device. Once it is downloaded, try again.');
+});
+
 describe('projectMethodReasonText refusal sentences', () => {
   const SPECIFIC_REFUSAL_CASES: readonly (readonly [string, string])[] = [
     ['logo-residual', 'Part of the corner logo remained after cleanup.'],
     ['split-subject', 'The product outline split into separate pieces.'],
     ['implausible-subject-size', 'The product outline is too small or too large to trust.'],
-    ['local-object-model-unavailable', 'The on-device object model wasn’t ready for this photo.'],
+    ['local-object-model-unavailable', 'The on-device product finder wasn’t ready for this photo.'],
     ['local-segmenter-unavailable', 'The on-device outline helper couldn’t run on this photo.'],
-    ['subject-evidence-unavailable', 'The product couldn’t be separated from its background.'],
+    ['subject-evidence-unavailable', 'The product could not be separated from its background.'],
     ['admitted-matte-required', 'This look needed a clean product outline before changing the background.'],
     ['comparable-tone-evidence-unavailable', 'Couldn’t read this photo’s lighting reliably enough to match the look.'],
     ['reference-white-point-unavailable', 'Couldn’t read a usable white balance from the saved lighting reference.'],

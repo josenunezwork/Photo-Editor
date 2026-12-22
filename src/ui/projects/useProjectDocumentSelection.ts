@@ -18,7 +18,7 @@ import { lastProjectTileSpot, projectTileTarget } from './projectTileSpot';
 import { projectTriageFlagging } from './projectTriageActions';
 import type { ProductFamilyUndoPort } from './useProjectGridUndo';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
-import { captureProjectDocumentTargets, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, projectExportFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
+import { captureProjectDocumentTargets, isCleanMarkResult, isRetryableProjectDocumentOutcome, projectDocumentFailureMessage, projectExportFailureMessage, runProjectDocumentBatch, type ProjectDocumentBatchOperation,
   type ProjectDocumentBatchResult, type ProjectDocumentOutcome, type ProjectDocumentTarget } from './projectDocumentBatch';
 
 export type ProjectSelectionExport = (refs: readonly LibraryDocumentRef[], reservation: ProjectExportReservation,
@@ -51,7 +51,13 @@ export function sampleProjectPhotoIds(
 }
 
 interface BatchOwner { projectId: string; active: boolean; }
-interface SelectionWorkPorts { claim: () => boolean; release: () => void; busy: () => boolean; families?: RefObject<ProductFamilyUndoPort>; }
+interface SelectionWorkPorts {
+  /** `quick` work is a single mark or Undo: the page takes it without showing itself busy unless it runs long. */
+  claim: (quick?: boolean) => boolean;
+  release: () => void;
+  busy: () => boolean;
+  families?: RefObject<ProductFamilyUndoPort>;
+}
 
 function isLibraryDetail(projectId: string, library: ReturnType<typeof useLibraryStore.getState>): boolean {
   return library.hubSection === 'projects'
@@ -141,6 +147,9 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   }, []);
   const newestChange = useProjectChanges(projectId)[0];
   const undoable = resultChange !== null && newestChange === resultChange ? resultChange : null;
+  // A clean result is there for its Undo. Once a later change takes that away the photos already show the rest, so the
+  // line goes instead of standing over the grid as old news; taking the later change back brings it back.
+  const outdated = resultChange !== null && undoable === null && result !== null && isCleanMarkResult(result);
   const markNoticeSeq = useRef(0);
   // `newest` is the change left on top by the undo: the notice goes once another change is saved.
   const [markNotice, setMarkNotice] = useState<{ id: number; projectId: string; message: string; createdAt: number; newest: ProjectChange | null } | null>(null);
@@ -245,8 +254,8 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     attempt.active = false;
     return false;
   };
-  const reserveWork = () => {
-    if (!mounted.current || owner.current || !isProjectDetail(projectId) || !ports.current.claim()) return null;
+  const claimWork = (quick: boolean) => {
+    if (!mounted.current || owner.current || !isProjectDetail(projectId) || !ports.current.claim(quick)) return null;
     const attempt: BatchOwner = { projectId, active: true };
     owner.current = attempt;
     return {
@@ -259,6 +268,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
       },
     };
   };
+  const reserveWork = () => claimWork(false);
   /**
    * The page's one reservation for writes that take the project's turn: ratings, flags and Undo. They share it, because
    * the turns already order them; one reservation each would refuse a press made while another is being saved.
@@ -266,7 +276,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
   const reserveTurn = () => {
     let shared = turnWork.current;
     if (!shared?.request.current()) {
-      const request = reserveWork();
+      const request = claimWork(true);
       if (!request) return null;
       shared = turnWork.current = { request, users: 0 };
     }
@@ -639,7 +649,7 @@ export function useProjectDocumentSelection(projectId: string, documents: readon
     clearMarkNotice: (id?: number) => setMarkNotice(current => (id === undefined || current?.id === id) ? null : current),
     removal: removal?.projectId === projectId ? removal : null,
     removing,
-    result: result?.projectId === projectId ? result : null,
+    result: result?.projectId === projectId && !outdated ? result : null,
     progress: progress?.projectId === projectId ? progress : null,
   };
 }

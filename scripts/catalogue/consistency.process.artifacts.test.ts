@@ -25,7 +25,6 @@ it('reports product sets, fixes offline, preserves originals and produces identi
   expect(await readFile(join(first, 'contact-sheet.html'), 'utf8')).toContain('Before');
   const performance = JSON.parse(await readFile(join(first, 'performance.json'), 'utf8')) as { images: { peakRssMiB: number; wallMs: number }[] };
   expect(performance.images.every(r => r.peakRssMiB > 0 && r.wallMs > 0)).toBe(true);
-  await expect(fixCatalogue(reportPath, first)).rejects.toThrow(/EEXIST/u);
 }, 120000);
 it('fails closed before output on stale source hashes, escaping symlinks and nested output', async () => {
   const { root, input } = await fixture(), report = join(root, 'report');

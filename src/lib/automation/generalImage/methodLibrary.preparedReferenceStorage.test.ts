@@ -112,6 +112,6 @@ describe('prepared-reference storage-only rollback reader', () => {
     const referenceWitness = { ...prepared.evidence.preparation!.referenceWitness, slotName: 'different-slot' };
     const evidence = { ...prepared.evidence, preparation: { ...prepared.evidence.preparation!, referenceWitness, referenceWitnessDigest: await digestGeneralImageMethodReferenceWitness(referenceWitness) } };
     await put({ ...prepared, evidence, evidenceDigest: await evidenceHash(prepared.version, evidence) });
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject({ status: 'ready', unreadableMethodIds: ['reference-method'], methods: [], evidence: [], selectedEvidence: [], readOnlyHistory: [] });
   });
 });

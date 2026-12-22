@@ -24,7 +24,7 @@ describe('hex field draft', () => {
     expect(screen.queryByRole('alert')).toBeNull();
     expect(hex.getAttribute('aria-invalid')).toBeNull();
     fireEvent.keyDown(hex, { key: 'Enter' });
-    expect(screen.getByRole('alert').textContent).toBe('Type a hex color such as #3366cc.');
+    expect(screen.getByRole('alert').textContent).toBe('Type a color such as #3366cc, rgb(51 102 153) or tomato.');
     expect(hex.getAttribute('aria-invalid')).toBe('true');
     fireEvent.change(hex, { target: { value: '#336' } });
     expect(screen.queryByRole('alert')).toBeNull();

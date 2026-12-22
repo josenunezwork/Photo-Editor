@@ -49,7 +49,6 @@ import { NewGuideDialog } from './NewGuideDialog';
 import { NEW_GUIDE_ERROR_COPY } from './newGuideDialogCopy';
 import { SelectionAdjustDialog } from './SelectionAdjustDialog';
 import { SELECTION_REFINEMENT_COPY } from '@/ui/canvas/selectionRefinementCopy';
-import { SizeOnlyDialog } from './SizeOnlyDialog';
 
 
 afterEach(cleanup);
@@ -77,15 +76,19 @@ describe('size fields', () => {
     const onHeightChange = vi.fn(overrides.onHeightChange);
 
     renderDialog(
-      <SizeOnlyDialog
-        actionLabel="Resize"
+      <DocumentSizeDialog
+        actionLabel="Create"
+        dpi={72}
+        fill="white"
         height={768}
+        onFillChange={vi.fn()}
         onHeightChange={onHeightChange}
         onOpenChange={vi.fn()}
         onSubmit={vi.fn()}
         onWidthChange={onWidthChange}
         open
-        title="Canvas Size"
+        setDpi={vi.fn()}
+        title="New Canvas"
         width={1024}
       />,
     );
@@ -267,13 +270,14 @@ describe('new guide position', () => {
 });
 
 describe('Enter and Escape in a dialog number field', () => {
-  function CanvasSizeHost({ onSubmit }: { onSubmit: (size: { height: number; width: number }) => void }) {
+  function NewCanvasHost({ onSubmit }: { onSubmit: (size: { height: number; width: number }) => void }) {
     const [width, setWidth] = useState(1000);
     const [height, setHeight] = useState(1000);
 
     return (
-      <SizeOnlyDialog actionLabel="Apply" height={height} onHeightChange={setHeight} onOpenChange={vi.fn()}
-        onSubmit={() => onSubmit({ height, width })} onWidthChange={setWidth} open title="Canvas Size" width={width} />
+      <DocumentSizeDialog actionLabel="Create" dpi={72} fill="white" height={height} onFillChange={vi.fn()} onHeightChange={setHeight}
+        onOpenChange={vi.fn()} onSubmit={() => onSubmit({ height, width })} onWidthChange={setWidth} open setDpi={vi.fn()}
+        title="New Canvas" width={width} />
     );
   }
 
@@ -281,10 +285,10 @@ describe('Enter and Escape in a dialog number field', () => {
     return screen.getByRole('dialog', { name }).contains(document.activeElement);
   }
 
-  it('applies Canvas Size with the typed width on Enter, and focus stays in the dialog', async () => {
+  it('applies New Canvas with the typed width on Enter, and focus stays in the dialog', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
-    renderDialog(<CanvasSizeHost onSubmit={onSubmit} />);
+    renderDialog(<NewCanvasHost onSubmit={onSubmit} />);
     const width = field('Width in pixels');
 
     await user.clear(width);
@@ -292,13 +296,13 @@ describe('Enter and Escape in a dialog number field', () => {
 
     expect(onSubmit).toHaveBeenCalledExactlyOnceWith({ height: 1000, width: 1200 });
     expect(document.activeElement).toBe(width);
-    expect(focusInsideDialog('Canvas Size')).toBe(true);
+    expect(focusInsideDialog('New Canvas')).toBe(true);
   });
 
   it('applies the committed size on Enter when nothing was typed', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
-    renderDialog(<CanvasSizeHost onSubmit={onSubmit} />);
+    renderDialog(<NewCanvasHost onSubmit={onSubmit} />);
 
     await user.click(field('Height in pixels'));
     await user.keyboard('{Enter}');
@@ -309,7 +313,7 @@ describe('Enter and Escape in a dialog number field', () => {
   it('restores an empty draft without applying the previous size', async () => {
     const user = userEvent.setup();
     const onSubmit = vi.fn();
-    renderDialog(<CanvasSizeHost onSubmit={onSubmit} />);
+    renderDialog(<NewCanvasHost onSubmit={onSubmit} />);
     const width = field('Width in pixels');
 
     await user.clear(width);

@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { layerContentBounds, layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
-import { createBlankDocument, updateLayer } from '@/model/Document';
-import { activeLayerOf, createTextContent, type Layer } from '@/model/Layer';
+import { createBlankDocument, createDocument, updateLayer } from '@/model/Document';
+import { activeLayerOf, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import {
   quadCentroid, rotateAround, transformCorners, transformRotateHandles, type LocalPoint,
@@ -491,5 +491,78 @@ describe('Free Transform on a shape in a document-sized layer', () => {
     pointer(canvas, 'pointerup', { x: 100, y: 80 });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(useEditorStore.getState().document).toEqual(before);
+  });
+});
+
+describe('Free Transform on a group', () => {
+  afterEach(() => {
+    cleanup();
+    useEditorStore.getState().setDocument(null);
+  });
+  const part = (id: string, x: number, y: number, more: Partial<Layer> = {}): Layer => ({
+    ...createRasterLayer({ id, name: id, width: 40, height: 40, offset: { x, y } }), parentId: 'set', ...more,
+  });
+  // The frame runs from 40, 40 to 160, 140; the locked layer is outside it.
+  function openGroup() {
+    const opened = openCanvas();
+    const layers = [part('a', 40, 40), part('b', 120, 100), part('fixed', 0, 0, { locked: true }),
+      createGroupLayer({ id: 'set', name: 'set', width: 200, height: 200 })];
+    const before = createDocument({ id: 'set-photo', name: 'Set', width: 200, height: 200, layers, activeLayerId: 'set' });
+    act(() => useEditorStore.getState().setDocument(before));
+    act(() => useEditorStore.setState({ activeTool: 'transform', viewport }));
+    return { canvas: opened.canvas, before: useEditorStore.getState().document! };
+  }
+  const places = () => useEditorStore.getState().document!.layers.slice(0, 3)
+    .map(({ offset, size }) => [offset.x, offset.y, size.w, size.h].map((value) => Math.round(value * 1e6) / 1e6));
+
+  it('scales every unlocked layer and the space between them from one corner, in one step', () => {
+    const { canvas, before } = openGroup();
+    pointer(canvas, 'pointerdown', { x: 160, y: 140 });
+    expect(canvas.dataset.transform).toBe('corner');
+    pointer(canvas, 'pointermove', { x: 100, y: 90 });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    pointer(canvas, 'pointerup', { x: 100, y: 90 });
+    expect(places()).toEqual([[40, 40, 20, 20], [80, 70, 20, 20], [0, 0, 40, 40]]);
+    expectOneCommandAndUndo(before);
+  });
+
+  it('frees the proportions while Shift is held, as for one layer', () => {
+    const { canvas, before } = openGroup();
+    pointer(canvas, 'pointerdown', { x: 160, y: 140 });
+    pointer(canvas, 'pointermove', { x: 100, y: 140 }, 0, { shiftKey: true });
+    pointer(canvas, 'pointerup', { x: 100, y: 140 }, 0, { shiftKey: true });
+    expect(places()).toEqual([[40, 40, 20, 40], [80, 100, 20, 40], [0, 0, 40, 40]]);
+    expectOneCommandAndUndo(before);
+  });
+
+  it('moves the group by whole pixels from anywhere inside its frame', () => {
+    const { canvas, before } = openGroup();
+    pointer(canvas, 'pointerdown', { x: 100, y: 80 });
+    expect(canvas.dataset.transform).toBe('quad-move');
+    pointer(canvas, 'pointermove', { x: 110.4, y: 85.2 });
+    pointer(canvas, 'pointerup', { x: 110.4, y: 85.2 });
+    expect(places()).toEqual([[50, 45, 40, 40], [130, 105, 40, 40], [0, 0, 40, 40]]);
+    expectOneCommandAndUndo(before);
+  });
+
+  it('puts everything back on Escape and records nothing', () => {
+    const { canvas, before } = openGroup();
+    pointer(canvas, 'pointerdown', { x: 160, y: 140 });
+    pointer(canvas, 'pointermove', { x: 100, y: 90 });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(canvas.dataset.transform).toBeUndefined();
+    pointer(canvas, 'pointerup', { x: 100, y: 90 });
+    expect(useEditorStore.getState().document).toEqual(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('gives several selected layers one frame too', () => {
+    const { canvas } = openGroup();
+    act(() => useEditorStore.getState().setLayerSelection(['a', 'b'], 'b'));
+    pointer(canvas, 'pointerdown', { x: 160, y: 140 });
+    pointer(canvas, 'pointermove', { x: 100, y: 90 });
+    pointer(canvas, 'pointerup', { x: 100, y: 90 });
+    expect(places()).toEqual([[40, 40, 20, 20], [80, 70, 20, 20], [0, 0, 40, 40]]);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(['a', 'b']);
   });
 });

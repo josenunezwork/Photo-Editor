@@ -1,5 +1,5 @@
 import type { ProjectExportDeliveryKind } from '@/lib/library/batchExport';
-import { countNoun, shortenName } from '@/lib/shell/copyFormat';
+import { countNoun, countText, shortenName } from '@/lib/shell/copyFormat';
 import { timeLeftText } from '@/lib/shell/timeFormat';
 import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { isExportFinishing, type ExportFinishing, type ExportPace } from './projectBatchExportPace';
@@ -57,7 +57,7 @@ export const PROJECT_BATCH_EXPORT_COPY = {
   unconfirmedZipDetail: 'Export stopped without a complete result. The ZIP was not saved; try again.',
   scope: (name: string, scope: string, total: number) => `“${name}” · ${scope} · ${countNoun(total, 'photo')}`,
   progress: (done: number, total: number, requested: number, title?: string) =>
-    `${done.toString()} of ${countNoun(total, 'photo')} processed · ${countNoun(requested, 'photo')} sent${title ? ` · Preparing “${title}”…` : ''}`,
+    `${countText(done)} of ${countNoun(total, 'photo')} processed · ${countNoun(requested, 'photo')} sent${title ? ` · Preparing “${title}”…` : ''}`,
   /**
    * Only the clauses that are not zero, and no place: the same line is drawn for Downloads, folder and ZIP exports.
    * Failed and never-reached photos share one word, "not exported"; the noun is said once, on the first clause.
@@ -66,19 +66,19 @@ export const PROJECT_BATCH_EXPORT_COPY = {
     const notExported = failed + unrequested;
     const clauses = [
       requested > 0 ? `${countNoun(requested, 'photo')} exported` : '',
-      notExported > 0 ? `${requested > 0 ? notExported.toString() : countNoun(notExported, 'photo')} not exported` : '',
+      notExported > 0 ? `${requested > 0 ? countText(notExported) : countNoun(notExported, 'photo')} not exported` : '',
     ].filter(Boolean);
     return (clauses.length > 0 ? clauses.join(' · ') : 'No photos exported') + '.';
   },
   deliveryProgress: (done: number, total: number, title?: string) =>
-    `${done} of ${countNoun(total, 'photo')} processed${title ? ` · Preparing “${shortenName(title, 24)}”…` : ''}`,
+    `${countText(done)} of ${countNoun(total, 'photo')} processed${title ? ` · Preparing “${shortenName(title, 24)}”…` : ''}`,
   /** Running line, full and compact: count, then pace or the estimating note; the title only in the full variant. */
   runningLine: (done: number, total: number, pace: ExportPace | ExportFinishing | null | undefined, title?: string) =>
     isExportFinishing(pace) ? `All ${countNoun(total, 'photo')} prepared · ${pace.finishing === 'zip' ? 'saving the ZIP…' : 'finishing the folder…'}`
-    : `${done} of ${countNoun(total, 'photo')} · ${pace && !isExportFinishing(pace) ? exportPaceText(pace) : EXPORT_ESTIMATING}${title ? ` · ${exportPreparing(title)}` : ''}`,
+    : `${countText(done)} of ${countNoun(total, 'photo')} · ${pace && !isExportFinishing(pace) ? exportPaceText(pace) : EXPORT_ESTIMATING}${title ? ` · ${exportPreparing(title)}` : ''}`,
   /** The photo being prepared, drawn as its own muted line under the running count. */
   preparing: exportPreparing,
-  stoppingLine: (done: number, total: number) => `${done} of ${countNoun(total, 'photo')}`,
+  stoppingLine: (done: number, total: number) => `${countText(done)} of ${countNoun(total, 'photo')}`,
   estimating: EXPORT_ESTIMATING,
   requestsSent: (requested: number) => `${countNoun(requested, 'photo')} sent so far.`,
   deliveryNotice: (folderName?: string) =>

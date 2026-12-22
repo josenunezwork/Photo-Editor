@@ -1,0 +1,28 @@
+{
+  "$schema": "drive-scenario-v1",
+  "name": "failure-ask-offline",
+  "description": "Ask offline with the engine out of reach: the engine’s panel cannot load, and Try Again opens it once back online.",
+  "engine": "stand-in",
+  "steps": [
+    { "step": "seed", "seed": "openImage", "file": "samples/scene.png" },
+    { "step": "goto", "screen": "editor", "workspace": "pro", "ask": "closed" },
+    { "step": "idle", "timeoutMs": 120000 },
+    { "step": "clearToasts" },
+    { "step": "goto", "screen": "editor", "ask": "open" },
+    { "step": "wait", "anchor": "ask-composer" },
+    { "step": "pause", "ms": 1500 },
+    { "step": "fault", "fault": "engine-stopped" },
+    { "step": "fault", "fault": "offline" },
+    { "step": "click", "anchor": "ask-composer" },
+    { "step": "type", "text": "Remove the hill on the left" },
+    { "step": "pause", "ms": 500 },
+    { "step": "click", "anchor": "ask-send" },
+    { "step": "wait", "text": "The image panel didn", "timeoutMs": 30000 },
+    { "step": "pause", "ms": 500 },
+    { "step": "views", "name": "offline" },
+    { "step": "fault", "fault": "offline", "off": true },
+    { "step": "click", "role": "button", "name": "Try Again", "exact": false },
+    { "step": "wait", "text": "Image Engine connection lost", "timeoutMs": 30000 },
+    { "step": "shot", "name": "back-online" }
+  ]
+}

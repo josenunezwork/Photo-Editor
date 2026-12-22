@@ -89,6 +89,8 @@ export type HotFolderStatus =
     readonly waiting: number;
     /** Changed files waiting for the person's answer before they are read. */
     readonly asking: number;
+    /** Records in the saved ledger that could not be read: their files are left alone. Absent when there are none. */
+    readonly unreadable?: number;
   };
 
 /** What adding one photo to the project gave. */
@@ -278,7 +280,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         if (isWaiting(entry)) waiting += 1;
       }
     }
-    return { queued, done, failed, notStarted, removed, waiting, asking: asking.size };
+    const unreadable = Object.keys(ledger.unreadable ?? {}).length;
+    return { queued, done, failed, notStarted, removed, waiting, asking: asking.size, ...(unreadable ? { unreadable } : {}) };
   };
   const status = (): HotFolderStatus => {
     if (!started) return { kind: 'off' };

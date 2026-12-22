@@ -5,7 +5,6 @@ import { getOpDefinition, HUE_RANGE_LABELS } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { TooltipProvider } from '@/ui/primitives';
-import { ADJUSTMENT_DISCLOSURE_COPY } from './AdjustmentDisclosure';
 import { RANGE_ADJUSTMENT_COPY as COPY } from './rangeAdjustmentCopy';
 import { RangeAdjustmentEditor, rangeAdjustmentLayout, rangeSelectorOptions } from './RangeAdjustmentEditor';
 
@@ -46,13 +45,12 @@ describe('rangeSelectorOptions', () => {
 });
 
 describe('RangeAdjustmentEditor', () => {
-  it('shows one shared-settings heading and keeps the group names bare', () => {
+  it('shows the effect-wide setting without a second disclosure and keeps the group names bare', () => {
     const node = hueSaturationNode(params => { (params.saturation as number[])[0] = 0.3; });
     render(<TooltipProvider><RangeAdjustmentEditor admit={() => true} createGesture={() => () => null} histogram={null}
       isComposing={() => false} layout={layoutFor(node)} node={node} setParam={() => {}} /></TooltipProvider>);
-    fireEvent.click(screen.getByRole('button', { name: ADJUSTMENT_DISCLOSURE_COPY.range }));
-    expect(screen.getAllByText(ADJUSTMENT_DISCLOSURE_COPY.range)).toHaveLength(1);
     const shared = screen.getByRole('group', { name: COPY.effectWide });
+    expect(within(shared).getByRole('slider', { name: 'Overlap' })).toBeTruthy();
     expect(within(shared).queryByText(COPY.effectWide)).toBeNull();
     expect(screen.getByRole('group', { name: HUE_RANGE_LABELS[0] })).toBeTruthy();
     expect(screen.getAllByText(COPY.colorRange).length).toBeGreaterThan(0);
@@ -96,15 +94,15 @@ describe('Hue/Saturation readouts', () => {
     expect((screen.getByRole('spinbutton', { name: 'Saturation ranges ' + label + ' value' }) as HTMLInputElement).value).toBe('50');
   });
 
-  it('keeps Color Balance on its raw scale', () => {
+  it('reads Color Balance in percent', () => {
     const params: Record<string, unknown> = {};
     for (const spec of getOpDefinition('color-balance').params) params[spec.name] = Array.isArray(spec.defaultValue) ? [...spec.defaultValue] : spec.defaultValue;
     (params.cyanRed as number[])[0] = 0.25;
     const node = { id: 'node-2', type: 'color-balance', enabled: true, params } as unknown as AdjustmentNode;
     render(<TooltipProvider><RangeAdjustmentEditor admit={() => true} createGesture={() => () => null} histogram={null}
       isComposing={() => false} layout={layoutFor(node)} node={node} setParam={() => {}} /></TooltipProvider>);
-    expect(screen.getAllByRole('slider')[0]!.getAttribute('aria-valuetext')).toBe('0.25');
-    expect((screen.getAllByRole('spinbutton')[0] as HTMLInputElement).value).toBe('0.25');
+    expect(screen.getAllByRole('slider')[0]!.getAttribute('aria-valuetext')).toBe('25%');
+    expect((screen.getAllByRole('spinbutton')[0] as HTMLInputElement).value).toBe('25');
     expect(document.querySelectorAll('[data-color-balance-axis] [data-slider-origin]')).toHaveLength(3);
   });
 });

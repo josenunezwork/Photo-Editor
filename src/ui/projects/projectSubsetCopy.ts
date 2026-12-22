@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countText, countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_SUBSET_COPY = {
   launch: 'Create Project from Selected…',
@@ -21,7 +21,7 @@ export const PROJECT_SUBSET_COPY = {
   factNotBackup: 'This is not a separate backup',
   create: 'Create Project',
   createWithCount: (count: number) =>
-    count > 0 ? `Create Project (${count.toString()})` : 'Create Project',
+    count > 0 ? `Create Project (${countText(count)})` : 'Create Project',
   open: 'Open Project',
   cancel: 'Cancel',
   close: 'Close',

@@ -39,7 +39,7 @@ export function ProjectMethodFixLearn({ project, jobId, rows, readyPhotoIds, bus
     <h4 className="text-[13px] font-semibold text-primary" id="method-review-fix-learn">{TEACH_COPY.fixesHeading}</h4>
     {groups.map(group => <div className="flex flex-wrap items-center gap-2" data-project-method-fix-group={group.groupKey} key={group.groupKey}>
       <span className="text-[12px] text-primary">{TEACH_COPY.fixesGroupSummary(group.rows.length, group.title)}</span>
-      <button aria-disabled={!enoughPhotos || undefined} className={`${BUTTON}${!enoughPhotos ? ' cursor-not-allowed opacity-50' : ''}`}
+      <button aria-disabled={!enoughPhotos || undefined} className={`${BUTTON}${!enoughPhotos ? ' cursor-not-allowed opacity-dim' : ''}`}
         data-project-method-group-action="teach-from-fixes" disabled={busy}
         onClick={event => { if (!busy && enoughPhotos) onTeach(group, readyPhotoIds.filter(photoId => !fixedPhotoIds.has(photoId)), event.currentTarget); }}
         title={enoughPhotos ? undefined : TEACH_COPY.teachStepNeedsPhotosHint} type="button">

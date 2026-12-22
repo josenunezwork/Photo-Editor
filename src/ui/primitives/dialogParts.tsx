@@ -133,7 +133,7 @@ export function DialogChoiceCards<T extends string>({
               aria-disabled={choice.disabled || undefined}
               className={
                 'relative flex min-w-0 flex-col items-start gap-1 rounded-floating p-3 text-left ' + choiceCard(selected) +
-                (choice.disabled ? ' cursor-not-allowed opacity-40 active:scale-100' : '')
+                (choice.disabled ? ' cursor-not-allowed opacity-dim active:scale-100' : '')
               }
               key={choice.value}
               onClick={() => {

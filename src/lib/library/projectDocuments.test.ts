@@ -57,6 +57,7 @@ import {
   withProjectSnapshotDeletionQueue,
 } from './projectDocuments';
 import { loadSnapshotFittedComposite } from './projectSnapshotCompositeRead';
+import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import type { LibraryDocumentRef } from './types';
 
 function solidBuffer(width: number, height: number, seed: number): PixelBuffer {
@@ -166,7 +167,7 @@ describe('projectSnapshotBudgetError', () => {
   });
 
   it('rejects a single snapshot larger than the per-record cap', () => {
-    expect(projectSnapshotBudgetError(MAX_PROJECT_SNAPSHOT_RECORD_BYTES + 1, 0)).toMatch(/per-record/);
+    expect(projectSnapshotBudgetError(MAX_PROJECT_SNAPSHOT_RECORD_BYTES + 1, 0)).toBe(PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE);
   });
 
   it('rejects a snapshot that overflows the aggregate cap', () => {
@@ -177,7 +178,7 @@ describe('projectSnapshotBudgetError', () => {
   });
 
   it('rejects a non-finite estimate', () => {
-    expect(projectSnapshotBudgetError(Number.POSITIVE_INFINITY, 0)).toMatch(/per-record/);
+    expect(projectSnapshotBudgetError(Number.POSITIVE_INFINITY, 0)).toBe(PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE);
   });
 });
 

@@ -11,7 +11,7 @@ export const MENU_SURFACE_CLASS = 'z-dialog max-h-[var(--radix-popper-available-
 // `group` lets a row dim its label and chord while a reason written in the row keeps full contrast: dimming the whole
 // row left the explanation the least legible thing in the menu (2.74:1).
 // The highlight is translucent: in Dark `bg-hover` is the menu's own colour, so a highlighted row showed no fill at all.
-export const MENU_ROW_CLASS = 'focus-ring group flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded-inner px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[highlighted]:bg-control-fill-hover data-[highlighted]:text-primary [@media(pointer:coarse)]:min-h-11';
+export const MENU_ROW_CLASS = 'focus-ring group flex min-h-7 cursor-default select-none items-center justify-between gap-4 rounded-inner px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[disabled]:cursor-not-allowed data-[highlighted]:bg-control-fill-hover data-[highlighted]:text-primary data-[state=open]:bg-control-fill-hover data-[state=open]:text-primary [@media(pointer:coarse)]:min-h-11';
 
 // The same row with the danger hue. The label uses `--ai-error-raised`, the text-grade danger (4.71:1
 // on the dark raised menu, 6.2:1 on light; plain `--danger` is 3.4:1 on dark), over a
@@ -22,10 +22,10 @@ export const MENU_ROW_DANGER_CLASS = MENU_ROW_CLASS
   .replace('data-[highlighted]:text-primary', 'data-[highlighted]:text-ai-error-raised');
 
 /** On the label and the chord of a row, which dim when the row is unavailable. */
-export const MENU_ROW_DIM_CLASS = 'group-data-[disabled]:opacity-55';
+export const MENU_ROW_DIM_CLASS = 'group-data-[disabled]:opacity-dim';
 
 /** On the whole row instead, where no reason is written inside it. */
-export const MENU_ROW_DIM_ALL_CLASS = 'data-[disabled]:opacity-55';
+export const MENU_ROW_DIM_ALL_CLASS = 'data-[disabled]:opacity-dim';
 
 /** For a row that leads with an icon: the icon and the label sit together at the start. */
 export const MENU_ROW_ICON_CLASS = '!justify-start !gap-2';
