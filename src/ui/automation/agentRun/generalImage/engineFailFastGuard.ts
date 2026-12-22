@@ -18,12 +18,6 @@ export const ENGINE_FAIL_FAST = { failures: 3, windowMs: 10 * 60_000, pauseMs: 6
  */
 const PROVIDER_CAUSES: ReadonlySet<GeneralImageModelRefusalCause> = new Set(['provider-quota', 'provider-rate-limited', 'provider-auth', 'provider-unavailable', 'model-replaced']);
 
-export const ENGINE_FAIL_FAST_COPY = {
-  paused: 'The image engine keeps failing, so Ask stopped sending to it. Check its connection, or try again in a minute.',
-  /** The held request is still on screen when the pause lifts; the same Open in engine stays beside it. */
-  available: 'The image engine is available again.',
-} as const;
-
 export type EngineFailFastState = Readonly<{ failures: readonly number[]; paused: boolean }>;
 export type EngineFailFastEvent = Readonly<{ kind: 'failure'; at: number }> | Readonly<{ kind: 'success' }> | Readonly<{ kind: 'clear' }>;
 

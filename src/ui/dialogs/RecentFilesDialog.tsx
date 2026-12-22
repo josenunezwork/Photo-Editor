@@ -9,7 +9,7 @@
 
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-import { Clock, FileUp, FolderOpen, Search } from 'lucide-react';
+import { Clock, FileUp, FolderOpen } from 'lucide-react';
 
 import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { recentAssetId } from '@/lib/library/libraryDb';
@@ -226,9 +226,9 @@ export function RecentFilesDialog({
       tone="tool"
     >
       <div className="space-y-3">
-        {fsAccess ? null : (
+        {fsAccess || entries.length === 0 ? null : (
           <div className="rounded-floating bg-control-fill px-3 py-2 text-[12px] leading-5 text-secondary">
-            Your browser asks you to choose a file again before the editor can read it.
+            This browser needs you to choose a file again to open it.
           </div>
         )}
         {/* The primitive, not a hand-rolled copy of it: it owns the frame, the
@@ -334,8 +334,12 @@ export function RecentFilesDialog({
                         {entry.name}
                       </span>
                       <span className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-muted">
-                        <span className="shrink-0">{recentFileKindLabel(entry.kind)}</span>
-                        <span aria-hidden="true">·</span>
+                        {entry.kind === 'image' ? null : (
+                          <>
+                            <span className="shrink-0">{recentFileKindLabel(entry.kind)}</span>
+                            <span aria-hidden="true">·</span>
+                          </>
+                        )}
                         {fullTime ? (
                           <Tooltip content={fullTime} side="bottom">
                             <time className="numeric shrink-0" dateTime={isoTime}>{relativeTime}</time>
@@ -441,7 +445,7 @@ function RecentFilesEmptyStateView({
           </button>
         ) : undefined
       }
-      icon={state.kind === 'clear-search' ? Search : Clock}
+      spot={state.kind === 'clear-search' ? 'searchMiss' : 'recents'}
       message={state.body}
     />
   );

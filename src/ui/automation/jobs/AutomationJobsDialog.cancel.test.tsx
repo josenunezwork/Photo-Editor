@@ -23,6 +23,7 @@ import { ACTIVITY_COPY } from './automationJobsCopy';
 import { AutomationJobsDialog } from './AutomationJobsDialog';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY as CONTROL_COPY, automationJobControlAnnouncement } from './automationJobControlOutcomeCopy';
 import { automationJobsArtifactPageSummary } from './automationJobsCopy';
+import { STORED_TEXT_WITHHELD } from './storedRunReason';
 import { automationJobDisplayName, AUTOMATION_JOB_LATE_CANCEL_COPY } from './automationJobsViewModel';
 
 const requestJobControl = vi.fn<
@@ -137,13 +138,30 @@ function openArtifacts(): void {
   fireEvent.click(document.querySelector('[data-automation-artifact-heading]')!);
 }
 
-it('does not show a stored exception as the reason for a failed job', async () => {
+it('does not give a stored exception as the reason a run failed, and keeps it closed under Details', async () => {
   useAutomationJobsStore.setState({ jobs: [batch('failed', 'RAW_PRIVATE_PATH 409')] });
   render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
   await screen.findByText(ACTIVITY_COPY.more);
   fireEvent.click(screen.getByText(ACTIVITY_COPY.more));
-  expect(document.body.textContent).not.toContain('RAW_PRIVATE_PATH 409');
   expect(screen.getByText(ACTIVITY_COPY.jobFailed)).toBeTruthy();
+  const saved = screen.getByText(/RAW_PRIVATE_PATH 409/u);
+  expect(saved.closest('details')?.open).toBe(false);
+  expect(saved.closest('details')?.querySelector('summary')?.textContent).toBe('Details');
+});
+
+it('keeps a stored exception that names a personal folder off screen, Details included', async () => {
+  useAutomationJobsStore.setState({ jobs: [batch('failed', 'ENOENT /Users/alice/private-shop/a.png')] });
+  render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+  await screen.findByText(ACTIVITY_COPY.more);
+  expect(document.body.textContent).not.toContain('private-shop');
+  expect(screen.getByText(STORED_TEXT_WITHHELD).closest('details')?.open).toBe(false);
+});
+
+it('says in plain words why a run failed', async () => {
+  useAutomationJobsStore.setState({ jobs: [batch('failed', 'The automation job lease was lost.')] });
+  render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
+  expect(await screen.findByText('This tab lost its hold on the run, so the run stopped. Some photos may already be done. Open the project to check.')).toBeTruthy();
+  expect(document.body.textContent).not.toContain('lease');
 });
 
 describe('cancelling a live batch', () => {

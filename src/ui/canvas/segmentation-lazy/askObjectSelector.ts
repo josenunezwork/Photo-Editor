@@ -43,8 +43,10 @@ export type AskObjectSelection = { readonly ok: true; readonly mask: Float32Arra
 
 let declined = false;
 
-/** The person cancelled the first-use download: this session keeps the quick pick and never asks again. */
+/** The person cancelled the first-use download: the quick pick answers until they ask for the download again. */
 export function declineAskObjectSelector(): void { declined = true; }
+/** They asked for the download question again. */
+export function resumeAskObjectSelector(): void { declined = false; }
 export function askObjectSelectorDeclined(): boolean { return declined; }
 /** For tests. */
 export function resetAskObjectSelectorForTests(): void { declined = false; }
@@ -57,7 +59,8 @@ export function askObjectSelectorWorkSize(docWidth: number, docHeight: number): 
 
 /**
  * The object under a Point click or a Brush stroke as a feathered document-sized mask (0..1), or the reason there is
- * none. The first use downloads the model (progress through `onProgress`); aborting `signal` stops it.
+ * none (`not-allowed` when the model is not here and the person has not said yes to its download). With their yes the
+ * first use downloads it (progress through `onProgress`); aborting `signal` stops it.
  */
 export async function selectAskObject(options: AskObjectSelectionOptions): Promise<AskObjectSelection> {
   if (declined || options.signal.aborted) return { ok: false, reason: 'cancelled' };
@@ -173,7 +176,7 @@ export async function refineAskObject(options: AskObjectRefineOptions): Promise<
 
 /**
  * Encodes the photo ahead of the first mark, only when the model is already on this device: this function never
- * starts a download (the Ask tools' own prefetch, on hover, focus or arming, does). Returns whether it encoded.
+ * starts a download. Returns whether it encoded.
  */
 export async function warmAskObjectSelector(options: { sampleKey: string; read: () => PixelBuffer | null; signal: AbortSignal; client?: Pick<PromptSegmentationClient, 'isCached' | 'encode'> }): Promise<boolean> {
   if (declined || options.signal.aborted) return false;

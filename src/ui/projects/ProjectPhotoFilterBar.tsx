@@ -1,16 +1,23 @@
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
-import { ChevronDown, ChevronRight, Search, SlidersHorizontal } from 'lucide-react';
+import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
+import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import { Select } from '@/ui/primitives';
+import { FoldMotion } from '@/ui/primitives/layoutMotion';
+import { BUTTON_CHIP } from '@/ui/primitives/buttonStyles';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import {
   PROJECT_PHOTO_TITLE_LIMIT, type ProjectPhotoCameraOption, type ProjectPhotoDateError,
   type ProjectPhotoFlag, type ProjectPhotoLookStateFilter, type ProjectPhotoQuery, type ProjectPhotoRating,
   type ProjectPhotoShape, type ProjectPhotoSize,
 } from './projectPhotoQueryModel';
 import {
-  PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoFilterSummary, projectPhotoMinimumRating, projectPhotoShownCount,
+  PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoMinimumRating, projectPhotoShownCount,
 } from './projectPhotoQueryCopy';
+import { FindFieldKeyCap, PAGE_FIND_FIELD } from './findField';
+import type { ProjectGridToolsLayout } from './useProjectTitleRow';
 import { ProjectSourceFilterFields } from './ProjectSourceFilterFields';
 import { ProjectPhotoQuickFilters } from './ProjectPhotoQuickFilters';
+import { PROJECT_PHOTO_QUICK_FILTERS, projectPhotoActiveFilters, projectPhotoQuickFilterPressed } from './projectPhotoActiveFilters';
 import type { ProjectSourceInventory } from './projectSourceDiscoveryModel';
 import { isProjectDetailDisclosureFocused, registerProjectDetailEscapeLayer } from './projectDetailEscape';
 import { PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
@@ -40,9 +47,12 @@ const CAPTURE_OPTIONS = [
   { value: 'any', label: COPY.anyCapture }, { value: 'known', label: COPY.knownCapture },
   { value: 'unknown', label: COPY.unknownCapture },
 ];
-const FIELD_CLASS = 'control-field focus-ring h-7 min-w-0 w-full rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
+const FIELD_CLASS = TEXT_FIELD_CLASS.panel;
 /** The search field in the grid toolbar: the same quiet filled well as SearchInput, lined up with Back and the photos. */
-const SEARCH_CLASS = 'control-field focus-ring h-7 w-full min-w-0 rounded bg-control-fill pl-8 pr-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11';
+const SEARCH_CLASS = 'peer ' + TEXT_FIELD_CLASS.panel + ' pl-8 pr-2 placeholder-shown:pr-7';
+
+/** A filter that is on: the pressed quick chip's look, with the × that ends it. */
+const ACTIVE_CHIP = `${BUTTON_CHIP} max-w-[260px]`;
 
 function hasActiveMoreFilters(query: ProjectPhotoQuery): boolean {
   return query.flag === 'unflagged'
@@ -53,23 +63,6 @@ function hasActiveMoreFilters(query: ProjectPhotoQuery): boolean {
     || query.source !== 'any'
     || query.structure !== 'any'
     || query.versions !== 'any';
-}
-
-/** Number of active filters hidden inside the collapsed Filters drawer (excludes always-visible quick chips). */
-export function activeNonTitleFilterCount(query: ProjectPhotoQuery): number {
-  let count = 0;
-  if (query.size !== 'any' && query.size !== 'under-1000') count += 1;
-  if (query.shape !== 'any') count += 1;
-  if (query.lookState !== 'any' && query.lookState !== 'needs-check') count += 1;
-  if (query.flag === 'unflagged') count += 1;
-  if (typeof query.rating === 'number' && query.rating !== 4) count += 1;
-  if (query.camera !== 'any') count += 1;
-  if (query.capture !== 'any') count += 1;
-  if (query.from !== '' || query.fromInvalid || query.to !== '' || query.toInvalid) count += 1;
-  if (query.source !== 'any') count += 1;
-  if (query.structure !== 'any') count += 1;
-  if (query.versions !== 'any') count += 1;
-  return count;
 }
 
 interface ProjectPhotoFilterBarProps {
@@ -83,17 +76,23 @@ interface ProjectPhotoFilterBarProps {
   shown: number;
   total: number;
   photosOnly: boolean;
+  /** How many photos a query would show; the quick chips print it. */
+  countPhotos: (query: ProjectPhotoQuery) => number;
   titleInputRef: RefObject<HTMLInputElement>;
   onChange: (patch: Partial<ProjectPhotoQuery>) => void;
   onClear: () => void;
   onExpandedChange: (expanded: boolean) => void;
-  stackGridControls?: boolean;
+  /** Enter or Down in the search field: move to the first photo shown. */
+  onGoToPhotos?: () => void;
+  /** `compact` shortens the search box and the gaps so one row holds them all. */
+  gridControls?: ProjectGridToolsLayout;
   /** Grid controls share the row so there is more room for the photos. */
   children?: ReactNode;
 }
 
-export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, sourceInventory, shown, total, photosOnly,
-  titleInputRef, onChange, onClear, onExpandedChange, stackGridControls, children }: ProjectPhotoFilterBarProps) {
+export function ProjectPhotoFilterBar({ query, active, expanded, dateError, resetVersion, cameraOptions, sourceInventory, shown, total, photosOnly, countPhotos,
+  titleInputRef, onChange, onClear, onExpandedChange, onGoToPhotos, gridControls = 'roomy', children }: ProjectPhotoFilterBarProps) {
+  const titleId = useId();
   const disclosureId = useId();
   const disclosureRef = useRef<HTMLButtonElement>(null);
   const advancedId = useId();
@@ -105,10 +104,11 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
   }
   const dateHelpId = useId();
   const dateErrorId = useId();
-  const summary = projectPhotoFilterSummary(query);
   const count = projectPhotoShownCount(shown, total);
-  const activeFilterCount = activeNonTitleFilterCount(query);
-  const summaryShown = summary !== '' && activeFilterCount > 0;
+  // The search field shows its own words, and the open drawer shows its own pressed chips.
+  const quickKeys = new Set(expanded ? PROJECT_PHOTO_QUICK_FILTERS.filter(filter => projectPhotoQuickFilterPressed(query, filter))
+    .flatMap(filter => Object.keys(filter.on)) : []);
+  const activeChips = projectPhotoActiveFilters(query).filter(filter => filter.key !== 'title' && !quickKeys.has(filter.key));
   const lookStateOptions = query.lookState === 'left-alone'
     ? [...LOOK_STATE_OPTIONS, { value: 'left-alone', label: COPY.leftAloneLook }]
     : query.lookState === 'usual-choice'
@@ -127,37 +127,44 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       return true;
     }, () => disclosureRef.current);
   }, [expanded, onExpandedChange]);
+  const barRef = useRef<HTMLDivElement>(null);
+  const filtersRef = useRef<HTMLDivElement>(null);
   const changeFrom = (event: FormEvent<HTMLInputElement>) => onChange({ from: event.currentTarget.value, fromInvalid: !event.currentTarget.validity.valid });
   const changeTo = (event: FormEvent<HTMLInputElement>) => onChange({ to: event.currentTarget.value, toInvalid: !event.currentTarget.validity.valid });
   return (
-    <div className="min-w-0 space-y-2" data-project-photo-query="true">
+    <div className="min-w-0 space-y-2" data-project-photo-query="true" ref={barRef}>
+      <FoldMotion of={barRef} open={expanded} />
       {/* Always free to wrap: the row's width is the pane's, not the window's, so with Ask open beside the page a
           one-line row ran off the edge ("Select Photos" cut to "Sele") while the title row above still fitted. */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2" data-project-grid-toolbar="true">
-        <label className="relative w-[240px] min-w-[160px] shrink">
+      <div className={`flex flex-wrap items-center gap-y-2 ${gridControls === 'compact' ? 'gap-x-2' : 'gap-x-4'}`} data-project-grid-toolbar="true">
+        <div className={`relative ${gridControls === 'compact' ? 'min-w-[112px] max-w-[240px] flex-1 basis-[112px]' : 'w-[240px] min-w-[160px] shrink'}`}>
           <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
-          <span className="sr-only">{COPY.titleLabel}</span>
-          <input className={SEARCH_CLASS} data-project-photo-title="true" maxLength={PROJECT_PHOTO_TITLE_LIMIT}
+          <label className="sr-only" htmlFor={titleId}>{COPY.titleLabel}</label>
+          <input {...PAGE_FIND_FIELD} aria-keyshortcuts="/" className={SEARCH_CLASS} data-project-photo-title="true" id={titleId} maxLength={PROJECT_PHOTO_TITLE_LIMIT}
             onChange={event => onChange({ title: event.currentTarget.value })}
             onKeyDown={event => {
+              const composing = event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
+              // With a modifier, Down moves or extends the caret as in any text field.
+              const plain = !event.shiftKey && !event.metaKey && !event.ctrlKey && !event.altKey;
+              if ((event.key === 'Enter' || event.key === 'ArrowDown') && plain && !composing && shown > 0 && onGoToPhotos) {
+                event.preventDefault();
+                onGoToPhotos();
+              }
               if (event.key !== 'Escape') return;
-              if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) { event.stopPropagation(); return; }
-              if (query.title) { event.preventDefault(); event.stopPropagation(); onChange({ title: '' }); }
+              event.stopPropagation();
+              if (composing) return;
+              // As in the Hub's search: the first Escape clears, the next leaves the field. It never leaves the project.
+              event.preventDefault();
+              if (query.title) onChange({ title: '' });
+              else event.currentTarget.blur();
             }}
             placeholder={photosOnly ? COPY.photoTitlePlaceholder : COPY.titlePlaceholder} ref={titleInputRef} type="text" value={query.title} />
-        </label>
+          {query.title ? null : <FindFieldKeyCap />}
+        </div>
         <div className="flex shrink-0 items-center gap-1">
           <button aria-controls={disclosureId} aria-expanded={expanded} className={PROJECT_TOOLBAR_GHOST}
             data-project-photo-disclosure="true" onClick={() => onExpandedChange(!expanded)} ref={disclosureRef} type="button">
             <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.filters}
-            {!expanded && activeFilterCount > 0 ? (
-              <span
-                className="numeric inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent-surface px-1 text-[11px] font-medium leading-none text-primary"
-                data-project-photo-filter-count="true"
-              >
-                {activeFilterCount}
-              </span>
-            ) : null}
             {expanded ? <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 text-muted" /> : <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 text-muted" />}
           </button>
           {/* With nothing shown, the empty message below carries the one Clear Filters button. */}
@@ -168,15 +175,13 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             {count}
           </p>
         </div>
-        {children ? <div className={stackGridControls ? 'flex basis-full flex-wrap items-center gap-x-4 gap-y-2' : 'contents'}>{children}</div> : null}
+        {children ? <div className={gridControls === 'stacked' ? 'flex basis-full flex-wrap items-center gap-x-4 gap-y-2' : 'contents'}>{children}</div> : null}
       </div>
-      {summaryShown ? <p className="break-words text-[11px] text-secondary" data-project-photo-summary="true">{summary}</p> : null}
       {dateError ? <p className="rounded border border-danger bg-danger-surface px-2 py-1.5 text-[12px] text-primary"
         id={dateErrorId} role="alert">{dateError === 'inverted' ? COPY.invertedDates : COPY.invalidDates(photosOnly)}</p> : null}
-      {/* The summary line already names every pressed chip, so the pressed-chip row is drawn only without it. */}
-      {expanded || summaryShown ? null : <ProjectPhotoQuickFilters onChange={onChange} pressedOnly query={query} />}
-      <div hidden={!expanded} id={disclosureId}>
-        <ProjectPhotoQuickFilters onChange={onChange} query={query} />
+      <div hidden={!expanded} id={disclosureId} ref={filtersRef}>
+        <FoldMotion of={filtersRef} open={advanced} />
+        {expanded ? <ProjectPhotoQuickFilters count={countPhotos} onChange={onChange} query={query} /> : null}
         <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2">
           <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.size}:</span>
             <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.size} options={SIZE_OPTIONS}
@@ -187,8 +192,6 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
           <div className="flex min-w-0 items-center gap-2"><span className="shrink-0 text-[11px] text-secondary">{COPY.lookState}:</span>
             <Select className="w-[168px] [@media(pointer:coarse)]:min-h-11" label={COPY.lookState} options={lookStateOptions}
               onChange={value => onChange({ lookState: value as ProjectPhotoLookStateFilter })} value={query.lookState} /></div>
-        </div>
-        <div className="mt-2 flex flex-wrap items-center gap-2">
           <button aria-controls={advancedId} aria-expanded={advanced} className={PROJECT_TOOLBAR_GHOST}
             onClick={() => setAdvanced(!advanced)} type="button">
             {COPY.moreFilters}
@@ -230,6 +233,20 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
           </div>
         </div>
       </div>
+      {/* Below the drawer, so turning a filter on never moves the control just pressed. */}
+      {activeChips.length > 0 ? <div aria-label={COPY.activeFilters} className="flex flex-wrap items-center gap-1.5" data-project-photo-active-filters="true" role="group">
+        {activeChips.map(filter => <button aria-label={COPY.clearOne(filter.label)} className={ACTIVE_CHIP} key={filter.key}
+          onClick={event => {
+            // The chip goes with its filter, so focus moves on before it does.
+            const chip = event.currentTarget;
+            const next = chip.nextElementSibling ?? chip.previousElementSibling;
+            if (next instanceof HTMLElement) next.focus();
+            else titleInputRef.current?.focus();
+            onChange(filter.clear);
+          }} title={COPY.clearOne(filter.label)} type="button">
+          <span className="truncate">{filter.label}</span><X aria-hidden="true" className="h-3 w-3 shrink-0 text-secondary" />
+        </button>)}
+      </div> : null}
     </div>
   );
 }

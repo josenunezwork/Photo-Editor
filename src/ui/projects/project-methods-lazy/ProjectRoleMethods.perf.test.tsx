@@ -355,9 +355,9 @@ describe('progress is flushed in batches and at the end', () => {
     const runButton = await screen.findByRole('button', { name: RUN_COPY.recipeRun });
     useSimulatedClock();
     fireEvent.click(runButton);
-    await pumpUntil(() => screen.queryByText(/^Checking photo [1-9]\d* of 300/) !== null);
+    await pumpUntil(() => screen.queryByText(/^Checked [1-9]\d* of 300/) !== null);
     await pumpFor(500);
-    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeCancel }));
+    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeStop }));
     await pumpUntil(() => screen.queryByText(/^Stopped after \d+ of 300 photos\./) !== null);
     const stopped = screen.getByText(/^Stopped after \d+ of 300 photos\./);
     const done = Number(/after (\d+) of/.exec(stopped.textContent ?? '')?.[1]);
@@ -519,7 +519,7 @@ describe('Card 5: off-main people checks, WebP object-URL thumbnails, and 300-ro
       expect(revoked).toHaveLength(0);
 
       // Rerun: every first-run blob URL is revoked immediately; 4 fresh URLs are created.
-      fireEvent.click(runBtn);
+      fireEvent.click(screen.getByRole('button', { name: COPY.runAgain }));
       await waitFor(() => expect(created.length).toBe(8), { timeout: 10_000 });
       for (const u of firstRunUrls) expect(revoked).toContain(u);
       const secondRunUrls = created.slice(4);

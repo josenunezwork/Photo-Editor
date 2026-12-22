@@ -1,8 +1,10 @@
 import { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Eye } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Eye, Info } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { useBeforeKeyPeek, useBeforePress } from '@/ui/hooks/useBeforePress';
+import { BeforePill, BEFORE_COPY } from '@/ui/primitives/beforeCompare';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { isTextEntryTarget } from '@/lib/shell/shortcutBoundaries';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
@@ -15,12 +17,22 @@ const ShortcutsDialog = retryableSurface(
   async () => ({ default: (await import('@/ui/dialogs/ShortcutsDialog')).ShortcutsDialog }),
   'Keyboard Shortcuts',
   'dialog',
+  { widthClass: 'w-[min(720px,calc(100vw-24px))]', rows: 10 },
+);
+
+const PhotoInfoDialog = retryableSurface(
+  async () => ({ default: (await import('@/ui/dialogs/info/PhotoInfoDialog')).PhotoInfoDialog }),
+  'Photo Info', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 8 },
 );
 
 export interface ProjectQuickLookProps {
   readonly photo: LibraryDocumentRef;
   readonly index: number;
   readonly count: number;
+  /** The photos walked are the selected ones, not every shown photo. */
+  readonly ofSelection?: boolean;
+  /** The photo's look state in the grid's own word, shown in Photo Info. */
+  readonly status?: string | null;
   readonly onNavigate: (key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown') => void;
   readonly onClose: () => void;
 }
@@ -34,8 +46,9 @@ interface Comparison {
   error?: string;
 }
 
-export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: ProjectQuickLookProps) {
+export function ProjectQuickLook({ photo, index, count, ofSelection = false, status: lookStatus = null, onNavigate, onClose }: ProjectQuickLookProps) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const [infoOpen, setInfoOpen] = useState(false);
   const [loaded, setLoaded] = useState<{ photoId: string; url: string | null; unavailable: boolean } | null>(null);
   useEffect(() => {
     let active = true;
@@ -60,6 +73,7 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
     };
   }, [photo]);
 
+  const closeInfo = useCallback(() => setInfoOpen(false), []);
   const canCompare = earlierVersionCount(photo) > 0;
   const [comparison, setComparison] = useState<Comparison>({ photoId: photo.id, requested: false });
   if (comparison.photoId !== photo.id) {
@@ -75,14 +89,17 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
     if (!node && beforeToggle.current === document.activeElement) closeButton.current?.focus();
     beforeToggle.current = node;
   }, []);
-  const toggleBefore = useCallback(() => {
+  const showBefore = useCallback((requested: boolean) => {
     setComparison(current => {
-      const requested = !current.requested;
+      // Letting go of a hold whose read already failed must not clear the reason it failed.
+      if (current.requested === requested) return current;
       // Reuse the same read if someone switches back to After while the original is loading.
       const reading = current.reading || (requested && !current.image);
       return { ...current, requested, reading, error: undefined };
     });
   }, []);
+  const beforePress = useBeforePress({ showing: beforeRequested, onChange: showBefore });
+  const beginBeforePeek = useBeforeKeyPeek();
 
   useEffect(() => {
     if (!readingBefore) return;
@@ -119,12 +136,16 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
 
   useEffect(() => {
     const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      // The keyboard sheet over Quick Look owns every key, its search field included.
-      if (shortcutsOpen || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
+      // The keyboard sheet or Photo Info over Quick Look owns every key, a search field included.
+      if (shortcutsOpen || infoOpen || event.isComposing || event.keyCode === 229 || event.altKey || event.ctrlKey || event.metaKey) return;
       if (event.key === '?' && !isTextEntryTarget(event.target)) {
         event.preventDefault();
         event.stopPropagation();
         setShortcutsOpen(true);
+      } else if (event.key === 'i' || event.key === 'I') {
+        event.preventDefault();
+        event.stopPropagation();
+        if (!event.repeat) setInfoOpen(true);
       } else if (
         event.key === 'ArrowLeft'
         || event.key === 'ArrowRight'
@@ -143,12 +164,14 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
       } else if (canCompare && event.key.toLowerCase() === 'b') {
         event.preventDefault();
         event.stopPropagation();
-        if (!event.repeat) toggleBefore();
+        if (event.repeat) return;
+        beginBeforePeek(beforeRequested ? null : () => showBefore(false));
+        showBefore(!beforeRequested);
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
     return () => window.removeEventListener('keydown', onKeyDown, true);
-  }, [canCompare, onClose, onNavigate, shortcutsOpen, toggleBefore]);
+  }, [beforeRequested, beginBeforePeek, canCompare, infoOpen, onClose, onNavigate, shortcutsOpen, showBefore]);
 
   const currentLoaded = loaded?.photoId === photo.id ? loaded : null;
   const stored = useLibraryThumbnailSource(photo.thumbnail);
@@ -161,21 +184,26 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
   const footer = (
     <div className="flex w-full flex-wrap items-center justify-between gap-2">
       <div className="flex items-center gap-2">
-        {canCompare ? <button
+        {canCompare ? <Tooltip content={beforeRequested ? BEFORE_COPY.backTip : BEFORE_COPY.tip} shortcut="B" side="top"><button
           aria-keyshortcuts="B"
           aria-pressed={beforeRequested}
           className={`${DIALOG_CANCEL_BUTTON_CLASS} inline-flex items-center whitespace-nowrap bg-control-fill hover:bg-control-fill-hover aria-pressed:bg-active aria-pressed:text-primary`}
-          onClick={toggleBefore}
+          {...beforePress}
           ref={setBeforeToggle}
           type="button"
         >
-          {COPY.quickLookShowBefore}
-        </button> : null}
+          {COPY.quickLookBefore}
+        </button></Tooltip> : null}
+        <Tooltip content="Photo Info" shortcut="I" side="top">
+          <button aria-keyshortcuts="I" aria-label="Photo Info" className={ICON_GHOST} onClick={() => setInfoOpen(true)} type="button">
+            <Info aria-hidden="true" className="h-4 w-4" />
+          </button>
+        </Tooltip>
       </div>
       <span className="hidden min-w-0 truncate text-[11px] text-muted sm:inline">{canCompare ? COPY.quickLookCompareHint : COPY.quickLookHint}</span>
       <div className="flex items-center gap-1">
         <span className="numeric px-1 text-[12px] text-secondary" data-quick-look-counter="true">
-          {COPY.quickLookPosition(index + 1, count)}
+          {ofSelection ? COPY.quickLookSelectedPosition(index + 1, count) : COPY.quickLookPosition(index + 1, count)}
         </span>
         <Tooltip content={COPY.quickLookPrevious} shortcut="←" side="top">
           <button
@@ -232,12 +260,12 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
           role="img"
           width={beforeImage.width}
         /> : source ? <img alt={photo.title} className="h-full w-full object-contain" src={source} /> : null}
-        <span className={versionLabel ? 'pointer-events-none absolute left-3 top-3 rounded-full bg-elevated px-2.5 py-1 text-[12px] font-medium text-primary shadow-[0_1px_4px_rgba(0,0,0,0.25)]' : 'sr-only'} role="status">
-          {versionLabel}
-        </span>
+        {versionLabel ? <BeforePill className="left-2 top-2" side={beforeImage ? 'before' : 'after'} /> : null}
+        <span className="sr-only" data-quick-look-version="true" role="status">{versionLabel}</span>
       </div>
       <p className={status ? 'mt-2 text-[12px] text-secondary' : 'sr-only'} role="status">{status}</p>
       {shortcutsOpen ? <Suspense fallback={null}><ShortcutsDialog context="quicklook" onOpenChange={setShortcutsOpen} open /></Suspense> : null}
+      {infoOpen ? <Suspense fallback={null}><PhotoInfoDialog onClose={closeInfo} photo={photo} status={lookStatus} /></Suspense> : null}
     </Dialog>
   );
 }

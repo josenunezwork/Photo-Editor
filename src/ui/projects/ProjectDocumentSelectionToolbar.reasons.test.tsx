@@ -40,7 +40,7 @@ describe('the Select toggle', () => {
 });
 
 describe('selection bar refusal reasons', () => {
-  it('shows only a hint and More when Select is on and nothing is selected', () => {
+  it('shows only a hint, Select All and More when Select is on and nothing is selected', () => {
     const { container } = view(0);
     expect(container.querySelector('[data-project-selection-hint="true"]')?.textContent).toBe(COPY.clickToSelect);
     for (const key of ['export', 'ask', 'clear', 'count', 'hairline']) {
@@ -48,7 +48,8 @@ describe('selection bar refusal reasons', () => {
     }
     expect(control(container, 'more')).toBeTruthy();
     const hint = container.querySelector('[data-project-selection-hint="true"]')!;
-    expect(hint.nextElementSibling).toBe(control(container, 'more'));
+    expect(hint.nextElementSibling).toBe(control(container, 'select-shown'));
+    expect(control(container, 'select-shown').nextElementSibling).toBe(control(container, 'more'));
   });
   it('says the editor is still opening when Export cannot run yet', () => {
     const { container } = view(2, false);
@@ -57,6 +58,32 @@ describe('selection bar refusal reasons', () => {
     expect(description(exportButton)).toBe(PROJECT_EDITOR_NOT_READY_REFUSAL);
     expect(exportButton.getAttribute('title')).toBe(PROJECT_EDITOR_NOT_READY_REFUSAL);
     expect(control(container, 'ask').getAttribute('aria-disabled')).toBeNull();
+  });
+  it('makes Export the solid button where this build has no Ask', () => {
+    const noop = vi.fn();
+    const { container } = render(<ProjectDocumentSelectionToolbar enabled total={2} hidden={0} shown={5} busy={false} canExport triggerRef={createRef()}
+      isCurrentView={() => true} inspecting={false} inspectionId="i" inspectionTriggerRef={createRef()} onInspect={noop} onClear={noop} onExport={noop}
+      onSelectShown={noop} onReveal={noop} onCull={noop} onCreateProject={noop} onAddToProject={noop} onOpenSelected={noop}
+      onRemove={noop} onRating={noop} onFlag={noop} onRename={noop} />);
+    expect([...container.querySelectorAll('.bg-ask-action, .bg-action')]).toEqual([control(container, 'export')]);
+  });
+  it('says why Select All has nothing left to take', async () => {
+    const noop = vi.fn();
+    const onSelectShown = vi.fn();
+    const bar = (total: number, hidden: number, shown: number) => <ProjectDocumentSelectionToolbar enabled total={total} hidden={hidden} shown={shown} busy={false} canExport
+      triggerRef={createRef()} isCurrentView={() => true} inspecting={false} inspectionId="i" inspectionTriggerRef={createRef()} onInspect={noop} onClear={noop} onExport={noop}
+      onSelectShown={onSelectShown} onReveal={noop} onCull={noop} onCreateProject={noop} onAddToProject={noop} onOpenSelected={noop}
+      onRemove={noop} onRating={noop} onFlag={noop} onRename={noop} />;
+    const { container, rerender } = render(bar(5, 0, 5));
+    const button = control(container, 'select-shown');
+    expect(description(button)).toBe(COPY.allShownSelected);
+    await userEvent.setup().click(button);
+    expect(onSelectShown).not.toHaveBeenCalled();
+    // Selected photos the filters hide do not count towards the ones on the page.
+    rerender(bar(5, 2, 5));
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+    await userEvent.setup().click(button);
+    expect(onSelectShown).toHaveBeenCalledOnce();
   });
   it('leaves live controls without a reason', () => {
     const { container } = view(2);

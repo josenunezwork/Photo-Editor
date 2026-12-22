@@ -103,7 +103,7 @@ it.each([false, true])('uses the live ledger for kept-only export (captured a Ke
   expect(screen.getByRole('button', { name: COPY.confirm(2) })).toBeTruthy();
   await user.click(scope);
   await user.click(await screen.findByRole('option', { name: COPY.scopeOption(scopes.kept, 1) }));
-  expect(screen.getByText(COPY.scopeAppearance(1, 0))).toBeTruthy();
+  expect(screen.getByText('1 photo · 2 left out: 1 ready but not kept, 1 not chosen')).toBeTruthy();
   if (capturedKept) {
     act(() => useAutomationJobsStore.setState({ jobs: [] }));
     expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.confirm(0) }).disabled).toBe(true);

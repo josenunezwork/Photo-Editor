@@ -55,7 +55,7 @@ describe('catalogueStage: ready drafts still being measured at full size', () =>
   it('does not read a full-size count on a live run', () => {
     const model = catalogueStage({ ...base, waiting: live, run: { ...run(1), done: 3, total: 11 } });
     expect(model.stage).toBe('running');
-    expect(model.headline).toBe(COPY.runCount(3, 11));
+    expect(model.headline).toBe(COPY.runLive(3, 11));
   });
 });
 

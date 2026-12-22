@@ -7,6 +7,7 @@ import {
   automationJobTargetResultsMatchingPage,
   serializeAutomationJobTargetResultsSnapshotCsv,
 } from '@/ui/automation/jobs/automationJobTargetResults';
+import { automationJobTargetResultShownReason } from '@/ui/automation/jobs/automationJobTargetResultsCopy';
 
 export type TargetReviewFilter = 'all' | 'needs-review' | 'pending' | 'running' | 'succeeded'
   | 'skipped' | 'uncertain' | 'unavailable';
@@ -32,7 +33,8 @@ export function createTargetReviewPredicate(criteria: TargetReviewCriteria): (ro
           : row.evidence === 'matched' && row.status === filter);
     if (!filterMatches) return false;
     return query.length === 0 || row.name.toLocaleLowerCase().includes(query)
-      || (row.reason?.toLocaleLowerCase().includes(query) ?? false);
+      || (row.reason !== null && (row.reason.toLocaleLowerCase().includes(query)
+        || automationJobTargetResultShownReason(row).text.toLocaleLowerCase().includes(query)));
   };
 }
 

@@ -105,6 +105,7 @@ import {
 import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchFailureMessage, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
+import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import { contrastRatio, TEXT_CONTRAST_FLOOR } from '@/lib/platform/appearance';
 import {
   CanvasActionsProvider,
@@ -113,6 +114,7 @@ import {
 } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
+import { passTime, skippableClock } from '@/test/skippableClock';
 
 
 type ExportDialogProps = ComponentProps<typeof ExportDialog>;
@@ -787,7 +789,7 @@ describe('ExportDialog', () => {
     expect(saveLastExportPreset({ ...rememberedJpeg, size: { kind: 'scale', value: 8 } })).toBe(true);
     try {
       const { onSubmit } = renderExportDialog({ documentWidth: 2_000, documentHeight: 1_341, expandOptions: false });
-      expect(exportTargetValidationError(2_000, 1_341, 8)).toContain('RGBA memory');
+      expect(exportTargetValidationError(2_000, 1_341, 8)).toContain('too large for this device');
       const width = Number(sizeField(EXPORT_WORKSPACE_COPY.width).value), height = Number(sizeField(EXPORT_WORKSPACE_COPY.height).value);
       expect(width).toBeGreaterThan(14_000);
       expect(screen.getByRole('region', { name: 'Live export preview' }).textContent).toContain(dimensionText(width, height));
@@ -2523,6 +2525,27 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     }
   });
 
+  it('offers Show in Finder after a single export only where the app can show the file', async () => {
+    const user = userEvent.setup({ delay: null });
+    const reveal = vi.fn(async () => undefined);
+    installPlatformHost({ ...webPlatformHost, files: { reveal } } as unknown as Parameters<typeof installPlatformHost>[0]);
+    try {
+      const onSubmit = vi.fn(requestDownloads);
+      renderExportDialog({ onSubmit });
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await screen.findByRole('button', { name: RECEIPT_COPY.done });
+      await user.click(screen.getByRole('button', { name: 'Show in Finder' }));
+      expect(reveal).toHaveBeenCalledExactlyOnceWith({ name: onSubmit.mock.calls[0]![0].targets[0]!.fileName });
+    } finally {
+      cleanup();
+      installPlatformHost(webPlatformHost);
+    }
+    renderExportDialog({ onSubmit: vi.fn(requestDownloads) });
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await screen.findByRole('button', { name: RECEIPT_COPY.done });
+    expect(screen.queryByRole('button', { name: 'Show in Finder' })).toBeNull();
+  });
+
   it('keeps the terminal primary seat, refuses implicit submit and requires a fresh export gesture', async () => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
@@ -3374,6 +3397,18 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
       expect(request!.scope).toBe('document');
       expect(request!.maxEdge).toBeGreaterThanOrEqual(Math.max(request!.rect!.width, request!.rect!.height));
     }
+    // The frame scrolls (a leftover overflow-hidden once won over overflow-auto), and a drag pans it until release.
+    const frame = document.querySelector<HTMLElement>('[data-export-preview-frame]')!;
+    expect(frame.className.split(' ')).toContain('overflow-auto');
+    expect(frame.className.split(' ')).not.toContain('overflow-hidden');
+    // jsdom's pointer events carry no coordinates, so mouse events stand in under the pointer names.
+    const pointer = (type: string, x: number, y: number) => new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+    fireEvent(shown, pointer('pointerdown', 300, 200));
+    fireEvent(window, pointer('pointermove', 180, 150));
+    expect([frame.scrollLeft, frame.scrollTop]).toEqual([120, 50]);
+    fireEvent(window, pointer('pointerup', 180, 150));
+    fireEvent(window, pointer('pointermove', 0, 0));
+    expect([frame.scrollLeft, frame.scrollTop]).toEqual([120, 50]);
     // Fit goes back to the whole picture.
     await user.click(screen.getByRole('radio', { name: EXPORT_FLOW_COPY.fit }));
     expect(document.querySelector('[data-export-preview-frame] img')?.getAttribute('src')).toBe(createSnapshot().dataUrl);
@@ -3388,6 +3423,7 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
   });
 
   it('shows one tooltip at a time at the bit-depth control when 16-bit locks the size field', async () => {
+    skippableClock();
     const user = userEvent.setup({ delay: null });
     saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'tiff', quality: 0.82,
       background: 'white', metadataPolicy: 'strip-location', size: { kind: 'full' } });
@@ -3395,7 +3431,7 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
     // Export opens with the size field focused.
     expect(document.activeElement).toBe(screen.getByRole('spinbutton', { name: EXPORT_FLOW_COPY.longEdge }));
     await user.click(screen.getByRole('radio', { name: '16-bit' }));
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await passTime(400);
     const tooltips = screen.queryAllByRole('tooltip').map((tooltip) => tooltip.textContent ?? '');
     expect(tooltips.filter((text) => text.includes(EXPORT_WORKSPACE_COPY.deepNative))).toEqual([]);
     expect(tooltips.length).toBeLessThanOrEqual(1);

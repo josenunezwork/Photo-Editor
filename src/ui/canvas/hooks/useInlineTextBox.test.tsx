@@ -1,18 +1,19 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, renderHook } from '@testing-library/react';
+import { cleanup, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { useEditorStore } from '@/state/editorStore';
+import { InlineTextInput } from '@/ui/canvas/overlay/InlineTextInput';
 import { applyTextDraftMutation, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 
 import type { InlineTextEditState } from './interactionTypes';
-import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus } from './useInlineTextBox';
+import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextStylePublication } from './useInlineTextBox';
 
 beforeEach(() => {
   useEditorStore.setState({ resourceBridge: null });
   useEditorStore.getState().newDocument(320, 180, 'transparent');
 });
-afterEach(() => { cleanup(); vi.restoreAllMocks(); });
+afterEach(() => { cleanup(); document.body.replaceChildren(); vi.restoreAllMocks(); });
 
 function harness() {
   const editRef = { current: null as InlineTextEditState | null };
@@ -102,6 +103,8 @@ it('applies Bold, Italic, Align, and Font to a live inline draft at once without
 });
 
 it('syncs foregroundColor changes to a live inline draft without writing History and dedupes matching changeLayout + setForegroundColor into one draft frame', () => {
+  let now = 1000;
+  vi.spyOn(performance, 'now').mockImplementation(() => now);
   const context = harness();
   context.result.current.beginPlacement({ x: 10, y: 20, w: 160, h: 60 }, true);
   const before = useEditorStore.getState();
@@ -115,6 +118,7 @@ it('syncs foregroundColor changes to a live inline draft without writing History
   expect(useEditorStore.getState().history).toBe(before.history);
 
   // Calling changeLayout followed by setForegroundColor (as ToolOptionsBar does) pushes only one draft frame.
+  now += 1000;
   const pastBeforeBarPick = context.sessionRef.current!.past.length;
   context.result.current.changeLayout({ color: '#cc2200' });
   useEditorStore.getState().setForegroundColor('#cc2200');
@@ -252,5 +256,158 @@ describe('box resize drags', () => {
     now += 16; context.result.current.changeLayout({ boxWidth: 150 });
     expect(pastAt()).toBe(4);
     expect(undoTextDraft(context.sessionRef.current!).current.currentText).toMatchObject({ boxWidth: 130, fontSize: 30 });
+  });
+
+  it('records one step for a scrubbed size, one for a dragged color, and one for each Bold press', () => {
+    let now = 1000;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const context = harness();
+    context.result.current.beginPlacement({ x: 10, y: 10, w: 0, h: 0 }, false);
+    const past = () => context.sessionRef.current!.past.length;
+    for (let size = 50; size < 90; size += 1) { now += 16; context.result.current.changeLayout({ fontSize: size }); }
+    expect(past()).toBe(1);
+    for (const color of ['#112233', '#223344', '#334455']) { now += 16; context.result.current.changeLayout({ color }); }
+    expect(past()).toBe(2);
+    const { bold } = context.sessionRef.current!.current.currentText;
+    now += 16; context.result.current.changeLayout({ bold: !bold });
+    now += 16; context.result.current.changeLayout({ bold });
+    expect(past()).toBe(4);
+  });
+
+  it('moves an open edit as one draft step, commits it with the text in one History entry, and undoes both together', () => {
+    const context = harness();
+    context.result.current.beginPlacement({ x: 10, y: 10, w: 0, h: 0 }, false);
+    context.result.current.changeLayout({ x: 30, y: 10 }, 'start');
+    context.result.current.changeLayout({ x: 60, y: 44 }, 'move');
+    expect(context.sessionRef.current!.past).toHaveLength(1);
+    expect(commitInlineTextPlacement(context.editRef.current!, context.sessionRef.current!.current.currentText)).toBe('committed');
+    const layer = useEditorStore.getState().document!.layers.find(candidate => candidate.text)!;
+    expect(layer.text).toMatchObject({ x: 60, y: 44 });
+    const placed = useEditorStore.getState();
+    const commit = (x: number) => placed.commitTextSplices(layer.id, {
+      baseContent: layer.text!.content, baseRevision: placed.document!.revision, documentId: placed.document!.id,
+      expectedDocument: placed.document!, finalContent: layer.text!.content, layout: { ...layer.text!, x }, splices: [],
+    });
+    expect(commit(60)).toBe('unchanged');
+    expect(commit(90)).toBe('committed');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(placed.history.undoStack.length + 1);
+    expect(useEditorStore.getState().document!.layers.find(candidate => candidate.text)!.text).toMatchObject({ x: 90, y: 44 });
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers.find(candidate => candidate.text)!.text!.x).toBe(60);
+  });
+});
+
+it('turns Bold and Italic on and off from the keyboard, in the draft and in the options for new text', () => {
+  const context = harness();
+  context.result.current.beginPlacement({ x: 10, y: 10, w: 0, h: 0 }, false);
+  const { bold, italic } = context.editRef.current!.currentText;
+  function Input() {
+    return <InlineTextInput ariaLabel="Edit" inputRef={{ current: null }} onCancel={() => undefined} onCommit={() => undefined}
+      onInputMutation={() => ({ ok: true })} onToggleStyle={context.result.current.toggleStyle} origin={{ x: 0, y: 0 }} value="Sale">{null}</InlineTextInput>;
+  }
+  render(<Input />);
+  const input = screen.getByRole('textbox', { name: 'Edit' });
+  expect(fireEvent.keyDown(input, { key: 'b', metaKey: true })).toBe(false);
+  expect(fireEvent.keyDown(input, { key: 'i', ctrlKey: true })).toBe(false);
+  expect(context.editRef.current!.currentText).toMatchObject({ bold: !bold, fontWeight: bold ? 400 : 700, italic: !italic });
+  expect(useEditorStore.getState().toolOptions).toMatchObject({ textBold: !bold, textItalic: !italic });
+  expect(context.sessionRef.current!.past).toHaveLength(2);
+  expect(fireEvent.keyDown(input, { key: 'b' })).toBe(true);
+  fireEvent.keyDown(input, { key: 'b', metaKey: true });
+  fireEvent.keyDown(input, { key: 'i', metaKey: true });
+  expect(context.editRef.current!.currentText).toMatchObject({ bold, italic });
+});
+
+describe('styling the selected letters', () => {
+  function selectionHarness(content: string) {
+    const editRef = { current: null as InlineTextEditState | null };
+    const sessionRef = { current: null as TextDraftSession | null };
+    const input = document.createElement('textarea');
+    document.body.append(input);
+    const inputRef = { current: input as HTMLTextAreaElement | null };
+    const { result } = renderHook(() => useInlineTextBox({ editRef, inputRef, sessionRef, setEdit: edit => { editRef.current = edit; } }));
+    useEditorStore.setState({ toolOptions: { ...useEditorStore.getState().toolOptions, textBold: false, textContent: content, textItalic: false } });
+    result.current.beginPlacement({ x: 10, y: 10, w: 0, h: 0 }, false);
+    input.value = content;
+    const text = () => editRef.current!.currentText;
+    return { editRef, input, result, sessionRef, text };
+  }
+
+  it('gives Bold, size and color to the selected letters only, one draft step each, and Undo brings the selection back', () => {
+    const { input, result, sessionRef, text } = selectionHarness('Big sale');
+    const { fontSize, color } = text();
+    input.setSelectionRange(0, 3);
+    result.current.toggleStyle('bold');
+    result.current.changeLayout({ fontSize: 90 });
+    useEditorStore.getState().setForegroundColor('#cc2211');
+    expect(text()).toMatchObject({ bold: false, color, fontSize, fontWeight: 400 });
+    expect(text().runs).toEqual([{ start: 0, end: 3, style: { bold: true, color: '#cc2211', fontSize: 90, fontWeight: 700 } }]);
+    expect(sessionRef.current!.past).toHaveLength(3);
+    input.setSelectionRange(5, 5);
+    const undone = undoTextDraft(sessionRef.current!);
+    expect(undone.current.selection).toMatchObject({ start: 0, end: 3 });
+    expect(undone.current.currentText.runs?.[0]?.style.color).toBeUndefined();
+  });
+
+  it('turns a half-bold selection all bold first, and with only a caret styles every letter', () => {
+    const { input, result, text } = selectionHarness('Big sale');
+    input.setSelectionRange(0, 3);
+    result.current.toggleStyle('bold');
+    input.setSelectionRange(0, 6);
+    result.current.toggleStyle('bold');
+    expect(text().runs).toEqual([{ start: 0, end: 6, style: { bold: true, fontWeight: 700 } }]);
+    input.setSelectionRange(2, 2);
+    result.current.toggleStyle('bold');
+    expect(text()).toMatchObject({ bold: true, fontWeight: 700 });
+    expect(text().runs).toBeUndefined();
+    result.current.toggleStyle('bold');
+    expect(text()).toMatchObject({ bold: false, fontWeight: 400 });
+  });
+
+  it('keeps box and alignment changes on the whole text while letters are selected', () => {
+    const { input, result, text } = selectionHarness('Big sale');
+    input.setSelectionRange(0, 3);
+    result.current.changeLayout({ align: 'right', boxWidth: 80, italic: true });
+    expect(text()).toMatchObject({ align: 'right', boxWidth: 80, italic: false, runs: [{ start: 0, end: 3, style: { italic: true } }] });
+  });
+
+  it('places new text with its styled letters, and commits later ones with the typing as one Undo step', () => {
+    const { editRef, input, result, sessionRef, text } = selectionHarness('Big sale');
+    input.setSelectionRange(0, 3);
+    result.current.changeLayout({ color: '#cc2200' });
+    expect(commitInlineTextPlacement(editRef.current!, sessionRef.current!.current.currentText)).toBe('committed');
+    const placed = useEditorStore.getState();
+    const layer = placed.document!.layers.find(candidate => candidate.text)!;
+    expect(layer.text!.runs).toEqual(text().runs);
+
+    const live = () => useEditorStore.getState().document!.layers.find(candidate => candidate.id === layer.id)!.text!;
+    const commit = (runs: typeof layer.text | null, content: string) => {
+      const { document: current } = useEditorStore.getState();
+      return useEditorStore.getState().commitTextSplices(layer.id, {
+        baseContent: 'Big sale', baseRevision: current!.revision, documentId: current!.id, expectedDocument: current!,
+        finalContent: content, runs: runs?.runs ?? null, splices: content === 'Big sale' ? [] : [{ start: 8, end: 8, insert: '!' }],
+      });
+    };
+    expect(commit({ ...layer.text!, runs: [{ start: 4, end: 9, style: { fontSize: 60 } }] }, 'Big sale!')).toBe('committed');
+    expect(live()).toMatchObject({ content: 'Big sale!', runs: [{ start: 4, end: 9, style: { fontSize: 60 } }] });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(placed.history.undoStack.length + 1);
+    useEditorStore.getState().undo();
+    expect(live()).toBe(layer.text);
+    expect(commit(null, 'Big sale')).toBe('committed');
+    expect(live().runs).toBeUndefined();
+  });
+
+  it('publishes which letters are selected as the selection moves', () => {
+    const { editRef, input } = selectionHarness('Big sale');
+    const publish = vi.fn();
+    input.setSelectionRange(0, 3);
+    const inputRef = { current: input as HTMLTextAreaElement | null };
+    const { rerender } = renderHook(({ edit }) => useInlineTextStylePublication({ edit, inputRef, publish }), { initialProps: { edit: editRef.current } });
+    expect(publish).toHaveBeenLastCalledWith(editRef.current!.currentText, { layerId: editRef.current!.layerId, range: { start: 0, end: 3 } });
+    input.setSelectionRange(4, 4);
+    document.dispatchEvent(new Event('selectionchange'));
+    expect(publish).toHaveBeenLastCalledWith(editRef.current!.currentText, { layerId: editRef.current!.layerId, range: null });
+    rerender({ edit: null });
+    expect(publish).toHaveBeenLastCalledWith(null);
   });
 });

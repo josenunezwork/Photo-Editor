@@ -14,10 +14,9 @@ import { AutomationJobCoordinatorProvider } from '@/automationRuntime/Automation
  * Neither renders UI: the coordinator is a context/channel host and the bridge
  * publishes `window.gimpshopAutomation`, a manifest element, a readiness
  * attribute, and a DOM-event gateway. So the subtree can be a sibling of the
- * app rather than an ancestor, and `AppShell` mounts it unconditionally and
- * immediately behind a null-fallback `Suspense`. Queued jobs still resume on a
- * plain page load with no automation surface opened — the deferral is a chunk
- * boundary, not a behaviour change.
+ * app rather than an ancestor, and `AppShell` mounts it on every visit, just
+ * after the first screen is drawn, behind a null-fallback `Suspense`. Queued
+ * jobs still resume on a plain page load with no automation surface opened.
  */
 export function AutomationRoot() {
   return (

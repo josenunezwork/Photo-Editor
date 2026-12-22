@@ -67,6 +67,7 @@ import { isAskAreaPointPick, noteAskAreaPointPick, useAskAreaShownMask } from '.
 import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
 import { bindAskAreaLinkSection } from './askAreaLink';
 import { provideAskAreaContextMarker } from './askAreaMenu';
+import { readAskAreaFinderQuestion } from './askAreaFinderQuestion';
 import {
   cancelAskAreaBrushObjectResolution,
   isAskAreaBrushStroke,
@@ -90,7 +91,6 @@ const MAX_WASH_EDGE = 1536;
 const QUIET_STROKE_OPACITY = 0.4;
 /** A selection's wash is feathered at this size; the canvas scales it to the photo frame. */
 const SELECTION_WASH_EDGE = 1024;
-const DEFAULT_ASK_RGB: readonly [number, number, number] = [255, 122, 80];
 /** The outline's outer tone. */
 const MARK_HALO_RGB_VALUES: readonly [number, number, number] = [18, 18, 24];
 
@@ -371,32 +371,6 @@ export function paintAskMark(targets: readonly PaintAskMarkTarget[], displayedMa
   for (const { context, image } of ready) context.putImageData(image, 0, 0);
 }
 
-/** The Ask accent from a CSS colour string (hex or rgb), or the default accent. */
-export function parseCssColorRgb(raw: string): readonly [number, number, number] {
-  const trimmed = raw.trim();
-  const hex6 = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(trimmed);
-  if (hex6) {
-    return [parseInt(hex6[1]!, 16), parseInt(hex6[2]!, 16), parseInt(hex6[3]!, 16)];
-  }
-  const hex3 = /^#([0-9a-f])([0-9a-f])([0-9a-f])$/i.exec(trimmed);
-  if (hex3) {
-    return [
-      parseInt(hex3[1]! + hex3[1]!, 16),
-      parseInt(hex3[2]! + hex3[2]!, 16),
-      parseInt(hex3[3]! + hex3[3]!, 16),
-    ];
-  }
-  const rgbMatch = /^rgba?\(\s*(\d+)\s*[,\s]\s*(\d+)\s*[,\s]\s*(\d+)/i.exec(trimmed);
-  if (rgbMatch) {
-    return [
-      Math.min(255, Number(rgbMatch[1])),
-      Math.min(255, Number(rgbMatch[2])),
-      Math.min(255, Number(rgbMatch[3])),
-    ];
-  }
-  return DEFAULT_ASK_RGB;
-}
-
 // ── 3. Mark motion ──────────────────────────────────────────────────
 /** Mark line width on screen, in CSS pixels, for each tone of the contour. */
 const MARK_LINE_SCREEN_PX = 1.75;
@@ -599,6 +573,8 @@ export function AskAreaCanvasOverlay({
     height: number;
   } | null>(null);
   const pickAbortRef = useRef<AbortController | null>(null);
+  /** The photo revision the running Point pick was clicked on, and whether Point was armed for it. */
+  const pickForRef = useRef<{ readonly documentId: string; readonly revision: number; readonly armed: boolean } | null>(null);
   /** The box arrow keys move while the marking surface has keyboard focus; null until the first arrow key. */
   const [keyboardRect, setKeyboardRect] = useState<AskAreaKeyboardRect | null>(null);
 
@@ -623,6 +599,16 @@ export function AskAreaCanvasOverlay({
       setAskAreaToolMode('idle');
     }
   }, [active, area.toolMode, suppressed]);
+
+  // A click whose photo changed, or whose Point was turned off, can no longer mark anything. It must not keep the
+  // download question open: Download there would fetch the model for a mark that never comes.
+  const pickDocumentId = openDocument?.id ?? null;
+  const pickRevision = openDocument?.revision ?? -1;
+  useEffect(() => {
+    const pick = pickForRef.current;
+    if (!pick || !pickAbortRef.current || readAskAreaFinderQuestion() !== 'ask') return;
+    if (pick.documentId !== pickDocumentId || pick.revision !== pickRevision || (pick.armed && area.toolMode === 'idle')) pickAbortRef.current.abort();
+  }, [area.toolMode, pickDocumentId, pickRevision]);
 
   // The Brush ring's screen radius; `[` and `]` resize it while Brush is on (askAreaBrushSize.ts).
   const brushScreenRadiusPx = useAskAreaBrushScreenRadius(area.toolMode === 'brush', area.pendingRequest !== null);
@@ -681,7 +667,8 @@ export function AskAreaCanvasOverlay({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [area.finding, area.hasArea, liveMode]);
 
-  // Entering Point or Brush starts the object finder on its way (chunk and model, once per session; askAreaSegmentation.ts)
+  // Entering Point or Brush starts the object finder on its way (once per session, and with no download unless the person
+  // has said yes to it; askAreaSegmentation.ts)
   // and, once it is on this device, encodes the photo ahead of the first mark. Hover in live mode never prefetches it.
   const warmKey = area.toolMode !== 'idle' && openDocument && sampleMergedPixels
     && typeof navigator !== 'undefined' && 'gpu' in navigator
@@ -819,7 +806,13 @@ export function AskAreaCanvasOverlay({
     };
     // Shown as soon as it is found; its outline settles a moment later, once it was read again up close.
     void resolveAskAreaBrushObject(brushMark, abort.signal, show).then(show);
-    return () => abort.abort();
+    return () => {
+      abort.abort();
+      // A stroke that is gone (cleared, or its photo closed) must not leave the download question behind it. A stroke
+      // that is only covered keeps it: a request may be waiting on the same answer.
+      const doc = useEditorStore.getState().document;
+      if (!doc || resolveActiveAskArea(doc).featheredMask !== brushMark) cancelAskAreaBrushObjectResolution();
+    };
   }, [brushMark, previewsObject]);
   const findingObject = brushMark !== null && previewsObject && resolvingMark === brushMark;
   const objectMask = brushMark && previewsObject && resolvedObject?.mark === brushMark ? resolvedObject.object : null;
@@ -1009,6 +1002,7 @@ export function AskAreaCanvasOverlay({
     cancelAskAreaRefinement();
     const abort = new AbortController();
     pickAbortRef.current = abort;
+    pickForRef.current = { documentId: binding.documentId, revision: binding.revision, armed: startedInToolMode !== 'idle' };
     setFindingAt(pt);
     setQuickPick(null);
     setAskAreaFinding(true);

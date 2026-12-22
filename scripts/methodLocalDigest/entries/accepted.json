@@ -570,7 +570,7 @@
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodBrowserSubject.ts",
       "row": "a4a62896136e2ed37d510ce3cbeed4f6994d42530da32a4e7d4b6ace3932690d",
-      "accepted": "a4a62896136e2ed37d510ce3cbeed4f6994d42530da32a4e7d4b6ace3932690d"
+      "accepted": "b82d9be877fe068dad8079de1b35b0bbe35e3acc5cedd7a5fd20d590c772f48c"
     },
     {
       "file": "src/ui/projects/project-methods-lazy/projectMethodFlow.ts",
@@ -955,7 +955,7 @@
     {
       "file": "src/lib/shell/copyFormat.ts",
       "row": "5afa00e6fdc2fe00f8087e731834d5c457c2aaf515f7ad45b7a360ab6d56cbe9",
-      "accepted": "5afa00e6fdc2fe00f8087e731834d5c457c2aaf515f7ad45b7a360ab6d56cbe9"
+      "accepted": "3754cab2a2313eafc2ab2dfc6645de3c07347908622af278339eb20fbf0310c8"
     },
     {
       "file": "src/model/Selection.ts",
@@ -970,7 +970,7 @@
     {
       "file": "src/lib/automation/agent/creativePartner/setFramingCopy.ts",
       "row": "82459da36edb1a4de8a0842188f047b185e1def0e8d145bf708290aa6035287d",
-      "accepted": "82459da36edb1a4de8a0842188f047b185e1def0e8d145bf708290aa6035287d"
+      "accepted": "a333415d3f2585d11beb7ba0e6180f67fec653f19fde98159799cc6a2cef3f4c"
     },
     {
       "file": "src/lib/automation/generalImage/perceptualBracket.ts",
@@ -980,12 +980,12 @@
     {
       "file": "src/engine/ops/registry.ts",
       "row": "fcc99303029d5a1a67c35df65f4902405a674bef3e8383e9213a7a30215faf9e",
-      "accepted": "4bdd1580c192d75b08e8d2ebae2ee395c4b5ca038d968f3fb0a4b6c3775279dc"
+      "accepted": "403f056d6b52e828419bff3f394125d54f36d2807200662141169f4c26087578"
     },
     {
       "file": "src/engine/ops/presets.ts",
       "row": "9a688701d0a11a0f51d0cdf3103249e880a8834c6ffba2f333c7df9851f005c4",
-      "accepted": "9a688701d0a11a0f51d0cdf3103249e880a8834c6ffba2f333c7df9851f005c4"
+      "accepted": "3f4ca1dabd4dceb7713551d548fe62bf10e6921cc3acd78bc42703a357225c20"
     },
     {
       "file": "src/lib/automation/generalImage/generalImageLimits.ts",
@@ -1015,7 +1015,7 @@
     {
       "file": "src/lib/automation/generalImage/sources/opSource.ts",
       "row": "4134ed3bcfa177ccd31376f53cffadbc95e799a848a37044f78aec70ebf96728",
-      "accepted": "4134ed3bcfa177ccd31376f53cffadbc95e799a848a37044f78aec70ebf96728"
+      "accepted": "a62e8880fa52cc07b1562e9b5e7d7b0b9d9895ff898522a15284f367d7680b8d"
     },
     {
       "file": "src/lib/automation/generalImage/sources/assetSource.ts",
@@ -1055,7 +1055,7 @@
     {
       "file": "src/lib/automation/generalImage/sceneModelBuilder.ts",
       "row": "13cc6c8279ee8f1e20542c07cc2fb6275612e49d562031c0641326ebef94ef46",
-      "accepted": "13cc6c8279ee8f1e20542c07cc2fb6275612e49d562031c0641326ebef94ef46"
+      "accepted": "bd9e26e8acb0b7c9f9f3df9435ecfec7587de7f9fd3f8af7e43e5dce8a79e628"
     },
     {
       "file": "src/lib/automation/generalImage/sceneModelAnalysis.ts",
@@ -1170,7 +1170,7 @@
     {
       "file": "src/lib/automation/generalImage/localFrameRunner.ts",
       "row": "5349c6925a0be62045dac5f6808826d183f92e9f37adfc755641e17571bbd639",
-      "accepted": "5349c6925a0be62045dac5f6808826d183f92e9f37adfc755641e17571bbd639"
+      "accepted": "360743eb415bea217f36ee427659c42aed3b1a22574fe2a16c7b48fdc2c0245c"
     },
     {
       "file": "src/lib/automation/generalImage/assetPlacement.ts",
@@ -1185,7 +1185,7 @@
     {
       "file": "src/lib/selection/subjectBackgroundColours.ts",
       "row": "f76b6372c08b11835837e77038e02ec6f6f146fdbb477440b0d2504a74a7cd78",
-      "accepted": "f76b6372c08b11835837e77038e02ec6f6f146fdbb477440b0d2504a74a7cd78"
+      "accepted": "8a2d6adc09463319369b860610f31c1ca8960297227aa0d209a03c27394bd11f"
     },
     {
       "file": "src/lib/selection/areaMaskFeather.ts",

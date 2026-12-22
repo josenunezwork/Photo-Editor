@@ -135,3 +135,28 @@ it('reads only projects with saved looks in IndexedDB and omits soft-deleted pro
   expect(looks.map(look => look.projectId)).toEqual(['with-look']);
   expect(readSpy.mock.calls.map(call => call[0])).toEqual(['with-look']);
 });
+
+it('shows only the latest version\'s sample picture: a newer version without one has none, not the older version\'s', async () => {
+  const version = await handBuiltMethodVersion({
+    name: 'Studio White',
+    request: 'Studio White',
+    margin: 0.1,
+    background: '#ffffff',
+    shadow: 'remove',
+    size: { width: 32, height: 32 },
+  });
+  const { proof } = await sampleTestProof(version);
+  const olderPicture = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+  vi.spyOn(libraryDb, 'readProjectLookLabels').mockResolvedValue(new Map([
+    ['other', [{ methodId: version.methodId, name: 'Studio White', stale: false }]],
+  ]));
+  const older = { version, proof, stale: false, samplePreviewDataUrl: olderPicture };
+  const read = vi.spyOn(methodFlow, 'readSavedProjectMethods');
+  const pictureOf = async (versions: (typeof older | Omit<typeof older, 'samplePreviewDataUrl'>)[]) => {
+    read.mockResolvedValueOnce({ methods: [{ methodId: version.methodId, name: 'Studio White', versions }] });
+    return (await readOtherProjectMethods('', [project('other')])).map(look => look.samplePreviewDataUrl);
+  };
+
+  expect(await pictureOf([older])).toEqual([olderPicture]);
+  expect(await pictureOf([older, { version, proof, stale: false }])).toEqual([null]);
+});

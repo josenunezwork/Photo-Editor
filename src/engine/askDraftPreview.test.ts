@@ -55,6 +55,31 @@ describe('Ask preview graph', () => {
     expect(scaleAskDraftDocument(document, scale).layers[0]?.size).toEqual({ w: 2449 * scale, h: 1633 * scale });
   });
 
+  it('sizes the filters of an enlarged layer to the texture the on-screen draft keeps for it', () => {
+    const draftOf = (size: { w: number; h: number }, wholePixelLayers = true) => {
+      const logo = createRasterLayer({ name: 'logo', width: 400, height: 400, offset: { x: 100, y: 100 } });
+      logo.size = size;
+      logo.effects = [
+        { ...createAdjustmentNode('gaussian-blur'), params: { stdDevX: 20, stdDevY: 20 } },
+        { ...createAdjustmentNode('high-pass'), params: { radius: 16 } },
+      ];
+      const document = createDocument({ name: 'placed', width: 4000, height: 3000, layers: [logo] });
+      const window = { scale: 0.25, x: 0, y: 0, width: 1000, height: 750, fullWidth: 1000, fullHeight: 750, cropped: false };
+      const layer = windowAskDraftDocument(document, window, undefined, wholePixelLayers).layers[0]!;
+      return { source: layer.sourceSize, blur: layer.effects[0]!.params, radius: layer.effects[1]!.params.radius };
+    };
+    // The draft keeps all 400 texels, so the filter is the settled one.
+    expect(draftOf({ w: 1600, h: 1600 })).toEqual({ source: { w: 400, h: 400 }, blur: { stdDevX: 20, stdDevY: 20 }, radius: 16 });
+    expect(draftOf({ w: 1200, h: 1200 })).toEqual({ source: { w: 300, h: 300 }, blur: { stdDevX: 15, stdDevY: 15 }, radius: 12 });
+    // Stretched one way only: each axis follows its own texture.
+    expect(draftOf({ w: 1600, h: 400 })).toEqual({ source: { w: 400, h: 100 }, blur: { stdDevX: 20, stdDevY: 5 }, radius: 8 });
+    // At or below its own size the draft scale is the texture scale, as before.
+    expect(draftOf({ w: 400, h: 400 })).toEqual({ source: { w: 100, h: 100 }, blur: { stdDevX: 5, stdDevY: 5 }, radius: 4 });
+    expect(draftOf({ w: 200, h: 200 }).blur).toEqual({ stdDevX: 5, stdDevY: 5 });
+    // Measured callers build the texture at the draft scale whatever the layer's size, so their filters keep it.
+    expect(draftOf({ w: 1600, h: 1600 }, false).blur).toEqual({ stdDevX: 5, stdDevY: 5 });
+  });
+
   it('retains selected-area coverage in the scaled graph without modifying the selection', () => {
     const document = createDocument({ name: 'selection', width: 4, height: 4 });
     document.selection = { id: 'selection', width: 4, height: 4,

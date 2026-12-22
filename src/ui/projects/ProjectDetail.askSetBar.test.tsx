@@ -102,7 +102,7 @@ describe('Project page: Ask drafts on the grid', () => {
     const { publication, calls } = drafts([1, 3]);
     act(() => publishAskSetGrid(publication));
     await waitFor(() => expect(keepButton()).not.toBeNull());
-    expect(keepButton().textContent).toBe('Keep 2 Ticked');
+    expect(keepButton().textContent).toBe('Keep 2 Selected');
     fireEvent.click(keepButton());
     expect(calls).toEqual(['keep']);
   });

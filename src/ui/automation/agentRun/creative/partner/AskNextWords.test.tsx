@@ -232,6 +232,21 @@ describe('AskNextWords kept in this tab', () => {
     expect(screen.getByRole('button', { name: ASK_NEXT_WORDS_COPY.exportPhoto })).toBeTruthy();
   });
 
+  it('leads with where the turn ran, on the same one line', () => {
+    const route = 'On this device · nothing sent';
+    const { container, rerender } = render(<AskNextWords {...props({ turnId: 'session:1', onExport: vi.fn(), routeLine: route })} />);
+    const lines = () => [...container.querySelectorAll('p')].map(line => line.textContent);
+    expect(lines()).toEqual(['On this device · nothing sent · kept in this tab only']);
+    // A project's save sentence joins it the same way.
+    const offer = { label: 'Save', onPress: vi.fn() };
+    rerender(<AskNextWords {...props({ turnId: 'session:1', onExport: vi.fn(), exportQuiet: true, routeLine: route,
+      offers: { save: { sentence: 'Kept on this photo.', save: offer, saveAndNext: null } } })} />);
+    expect(lines()).toEqual(['On this device · nothing sent · Kept on this photo.']);
+    // Where the turn ran is said even when the row has nothing to offer.
+    rerender(<AskNextWords {...props({ turnId: 'session:1', graph: null, onExport: undefined, routeLine: route })} />);
+    expect(lines()).toEqual([route]);
+  });
+
   it('never says kept in this tab on a project photo, after Discard, or without Export, and saves the once for the first shown', () => {
     render(<AskNextWords {...props({ turnId: 'session:1', onExport: vi.fn(), exportQuiet: true })} />);
     cleanup();

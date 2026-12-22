@@ -29,15 +29,15 @@ describe('Ask draft offer', () => {
 });
 
 describe('MAGIC2 P1: where a served request sits', () => {
-  const served = (text: string) => ({ served: true as const, text, reply: 'Warmer, +48 %' });
+  const served = (text: string) => ({ served: true as const, text, reply: 'Warmer, +48%' });
   const unserved = (text: string) => ({ served: false as const, text });
   const match = (title: string, extra: Partial<PaletteCommandMatch> = {}): PaletteCommandMatch => ({
     command: { id: title, title, group: 'Image', enabled: true, run: () => {} }, recent: false, score: 1, ranges: [], ...extra,
   });
 
   it('offers a served request, even one word, unless a command title matches it', () => {
-    expect(commandPaletteAskOffer('make it warmer', [], served)).toEqual({ goal: 'make it warmer', served: true, reply: 'Warmer, +48 %' });
-    expect(commandPaletteAskOffer('brighter', [], served)).toEqual({ goal: 'brighter', served: true, reply: 'Warmer, +48 %' });
+    expect(commandPaletteAskOffer('make it warmer', [], served)).toEqual({ goal: 'make it warmer', served: true, reply: 'Warmer, +48%' });
+    expect(commandPaletteAskOffer('brighter', [], served)).toEqual({ goal: 'brighter', served: true, reply: 'Warmer, +48%' });
     expect(commandPaletteAskOffer('blur', [match('Gaussian Blur', { ranges: [[9, 13]] })], served)).toBeNull();
     // An unserved single word is an ordinary search, as before.
     expect(commandPaletteAskOffer('marketplace', [], unserved)).toBeNull();
@@ -49,7 +49,7 @@ describe('MAGIC2 P1: where a served request sits', () => {
   });
 
   it('is first, second after a command that names the words, and last when unserved or paged', () => {
-    const offer = { goal: 'more contrast', served: true as const, reply: 'More contrast, +15 %' };
+    const offer = { goal: 'more contrast', served: true as const, reply: 'More contrast, +15%' };
     expect(commandPaletteAskOfferIndex(offer, [], 60)).toBe(0);
     expect(commandPaletteAskOfferIndex(offer, [match('Copy Contrast Summary', { matchHint: { kind: 'keyword', label: 'contrast' } })], 60)).toBe(0);
     expect(commandPaletteAskOfferIndex(offer, [match('More Contrast Pro', { ranges: [[0, 13]] }), match('Other')], 60)).toBe(1);
@@ -61,8 +61,8 @@ describe('MAGIC2 P1: where a served request sits', () => {
 
   it('builds the served row on the same synthetic id, titled by the reply line', () => {
     const open = vi.fn();
-    const row = commandPaletteAskRequestMatch('Warmer, +48 %', open);
-    expect(row.command).toMatchObject({ id: COMMAND_PALETTE_AGENT_OFFER_ROW_ID, title: 'Warmer, +48 %', group: 'Ask', humanOnly: true });
+    const row = commandPaletteAskRequestMatch('Warmer, +48%', open);
+    expect(row.command).toMatchObject({ id: COMMAND_PALETTE_AGENT_OFFER_ROW_ID, title: 'Warmer, +48%', group: 'Ask', humanOnly: true });
     expect(open).not.toHaveBeenCalled();
   });
 });

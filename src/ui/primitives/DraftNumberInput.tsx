@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent } from 'react';
 import { flushSync } from 'react-dom';
 
 import { isInsideOpenModalLayer } from '@/lib/shell/focusLayer';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { scrubMultiplier } from '@/lib/shell/scrub';
 
+import { clampRangeText } from './clampNotice';
 import { resolveNumericDraft } from './draftInput';
 import { NumberInput, type NumberInputProps } from './NumberInput';
 
@@ -24,8 +25,12 @@ export interface DraftNumberInputProps extends Omit<NumberInputProps, 'expressio
    * Enter submits.
    */
   onClamp?: (typed: number, committed: number) => void;
+  /** The things this field sets differ: it shows "—" until a number is typed, and any number typed is a change. */
+  mixed?: boolean;
   onCommit: (value: number) => void;
   onEnterCommit?: (value: number) => void;
+  /** Reads a `math` field's text in place of plain arithmetic, for a field that also takes units ("50%", "8 in"). */
+  readEntry?: (text: string, current: number) => number | null;
   value: number;
 }
 
@@ -69,8 +74,15 @@ function clampToFieldBounds(value: number, min: NumberInputProps['min'], max: Nu
  * With no draft held the field always shows the value's canonical text, so
  * "05" over 5 reads "5" after blur and Escape (see the layout effect below).
  */
-export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommit, value, inputRef, ...rest }: DraftNumberInputProps) {
+export function DraftNumberInput({ math = false, mixed = false, onClamp, onCommit, onEnterCommit, readEntry = evaluateNumberExpression, value, inputRef, ...rest }: DraftNumberInputProps) {
   const [draft, setDraft] = useState<string | null>(null);
+  // What a typed number is compared with; NaN equals nothing, so over mixed values even the shown first one commits.
+  const current = mixed ? Number.NaN : value;
+  // The last typed number that was out of range. The caller prints its own reason where its layout has room; this one
+  // is tied to the field, so a screen reader hears it on the field too. Gone once the field moves on.
+  const [clamp, setClamp] = useState<{ typed: number; kept: number } | null>(null);
+  const clampId = useId();
+  const clampShown = clamp !== null && draft === null && clamp.kept === value ? clamp : null;
   const cancelledRef = useRef(false);
   const selectOnPointerUpRef = useRef(false);
   const fieldRef = useRef<HTMLInputElement | null>(null);
@@ -88,7 +100,7 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
   useLayoutEffect(() => {
     const field = fieldRef.current;
     if (draft !== null || !field || !Number.isFinite(value)) return;
-    const canonical = String(value);
+    const canonical = mixed ? '' : String(value);
     if (field.value !== canonical) field.value = canonical;
   });
 
@@ -105,10 +117,11 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
   // The number a typed draft stands for: arithmetic in a `math` field, a plain number otherwise. Null when the
   // edit should be skipped (not started, blank, unreadable, unchanged).
   const resolveDraft = (text: string | null): number | null => {
-    if (!math) return resolveNumericDraft(text, value);
+    if (!math) return resolveNumericDraft(text, current);
     if (text === null) return null;
-    const result = evaluateNumberExpression(text, value);
-    return result === null || result === value ? null : result;
+    const result = readEntry(text, current);
+    // "*2" over mixed values has no one number to double.
+    return result === null || !Number.isFinite(result) || result === current ? null : result;
   };
 
   const commitDraft = () => {
@@ -117,22 +130,25 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
     if (next === null) {
       return;
     }
+    setClamp(null);
 
     const clamped = clampToFieldBounds(next, rest.min, rest.max);
     // The resolver already skips a no-op edit; clamping can create a second one
     // (clearing a width whose minimum is its current value), so skip that too
     // rather than spending a history entry on nothing.
-    if (clamped !== value) {
+    if (clamped !== current) {
       onCommit(clamped);
     }
     // After the commit, so a caller that clears its reason on every commit
     // still ends up showing this one.
     if (clamped !== next) {
+      setClamp({ typed: next, kept: clamped });
       onClamp?.(next, clamped);
     }
   };
 
-  const handleBlur = () => {
+  const handleBlur = (event: FocusEvent<HTMLInputElement>) => {
+    rest.onBlur?.(event);
     if (cancelledRef.current) {
       cancelledRef.current = false;
       setDraft(null);
@@ -142,25 +158,30 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
     commitDraft();
   };
 
-  // Shift steps ten times as far and Alt a tenth, the same as a label drag. A native number input already steps
-  // on a plain arrow, so only a modified arrow (or any arrow in a text-typed `math` field) is taken over here.
+  // Shift steps ten times as far and Alt a tenth, the same as a label drag. The plain arrow is taken over too: the
+  // browser's own step snaps to the grid from `min`, so 2.5 went to 3 with an arrow and to 12.5 with Shift.
   const stepWithArrow = (event: KeyboardEvent<HTMLInputElement>): void => {
     const field = event.currentTarget;
     const multiplier = scrubMultiplier({ alt: event.altKey, shift: event.shiftKey });
     const step = Number(field.step);
-    const base = math ? evaluateNumberExpression(field.value, value) : (field.value.trim() === '' ? null : Number(field.value));
+    const base = math ? readEntry(field.value, value) : (field.value.trim() === '' ? null : Number(field.value));
     const from = base !== null && Number.isFinite(base) ? base : value;
     const direction = event.key === 'ArrowUp' ? 1 : -1;
     const amount = (step > 0 && Number.isFinite(step) ? step : 1) * multiplier;
     const next = clampToFieldBounds(Number((from + direction * amount).toFixed(6)), rest.min, rest.max);
     event.preventDefault();
+    // At a bound with nothing typed there is no edit to hold.
+    if (draft === null && next === current) return;
     setDraft(String(next));
   };
 
   const handleKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+    // Only the caller's own claim counts: a dialog has already prevented the Escape it leaves to this draft.
+    const claimedBefore = event.defaultPrevented;
+    rest.onKeyDown?.(event);
+    if (!claimedBefore && event.defaultPrevented) return;
     if ((event.key === 'ArrowUp' || event.key === 'ArrowDown') && !rest.disabled && !rest.readOnly
-      && !event.nativeEvent.isComposing && (math || event.shiftKey || event.altKey)
-      && !event.ctrlKey && !event.metaKey) {
+      && !event.nativeEvent.isComposing && !event.ctrlKey && !event.metaKey) {
       stepWithArrow(event);
       return;
     }
@@ -170,7 +191,7 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
     const field = event.currentTarget;
     const inModal = isInsideOpenModalLayer(field);
     if (event.key === 'Enter') {
-      const entered = math ? (evaluateNumberExpression(field.value, value) ?? Number.NaN) : field.valueAsNumber;
+      const entered = math ? (readEntry(field.value, value) ?? Number.NaN) : field.valueAsNumber;
       if (!onEnterCommit && inModal && field.form?.querySelector('[data-dialog-form-submit]')) {
         // Render the typed value before native submission reads the form.
         // An unfinished draft restores the field without applying the dialog.
@@ -203,13 +224,17 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
   };
 
   const labelReset = rest.labelReset;
+  const described = [rest['aria-describedby'], clampShown ? clampId : undefined].filter(Boolean).join(' ') || undefined;
 
   return (
+    <>
     <NumberInput
       scrub
       {...rest}
       // The reset replaces a half-typed figure, which would otherwise commit over it on blur.
       labelReset={labelReset && { ...labelReset, onReset: () => { setDraft(null); labelReset.onReset(); } }}
+      // Absent rather than undefined: an explicit undefined would erase the open tooltip's own description.
+      {...(described ? { 'aria-describedby': described } : null)}
       expression={math}
       inputRef={setFieldRef}
       data-draft-active={draft === null ? undefined : 'true'}
@@ -229,7 +254,10 @@ export function DraftNumberInput({ math = false, onClamp, onCommit, onEnterCommi
         event.preventDefault();
       }}
       onKeyDown={handleKeyDown}
-      value={draft ?? value}
+      {...(mixed && draft === null ? { 'aria-valuetext': 'Mixed', placeholder: '—' } : null)}
+      value={draft ?? (mixed ? '' : value)}
     />
+    {clampShown ? <span hidden id={clampId}>{clampRangeText(clampShown.typed, clampShown.kept)}</span> : null}
+    </>
   );
 }
