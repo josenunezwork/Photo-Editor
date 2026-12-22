@@ -137,8 +137,9 @@ function RailLiveLine({ line, still }: Readonly<{ line: Readonly<{ key: string; 
 function GeneralImageStepRail({ view, paused, body }: Readonly<{ view: GeneralImageTaskView; paused: boolean; body: boolean }>) {
   const track = generalImageStepTrack(view, Date.now());
   const journalLine = useLiveLine(view);
-  // In Ask's opened row the row above already says the running sentence; saying it again here would say it twice.
-  return <RailSteps track={track} paused={paused} journalLine={body ? null : journalLine} />;
+  // In Ask's opened row the row above already says the running sentence and keeps the one clock and the one moving mark;
+  // saying the sentence, its seconds or a second loop here would say each twice.
+  return <RailSteps track={track} paused={paused} journalLine={body ? null : journalLine} stillGlyph={body} />;
 }
 
 /**
@@ -174,7 +175,7 @@ function RailDoneMark({ still, drawn }: Readonly<{ still: boolean; drawn: boolea
   </svg>;
 }
 
-function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImageStepTrack | null; paused: boolean; journalLine: Readonly<{ key: string; text: string }> | null }>) {
+function RailSteps({ track, paused, journalLine, stillGlyph = false }: Readonly<{ track: GeneralImageStepTrack | null; paused: boolean; journalLine: Readonly<{ key: string; text: string }> | null; stillGlyph?: boolean }>) {
   const still = usePrefersReducedMotion();
   // A step ticks itself in only when it finishes while the rail is on screen, not when the rail first mounts finished.
   const mounted = useRef(false);
@@ -197,7 +198,7 @@ function RailSteps({ track, paused, journalLine }: Readonly<{ track: GeneralImag
         <span aria-hidden="true" className="relative flex h-4 w-4 items-center justify-center">
           {status === 'done' ? <RailDoneMark still={still} drawn={mounted.current} />
             : <span data-general-image-rail-mark={status === 'todo' ? 'todo' : undefined} className="relative flex items-center justify-center">
-              <GeneralImagePhaseGlyph step={step} status={status} paused={paused} still={still} />
+              <GeneralImagePhaseGlyph step={step} status={status} paused={paused} still={still || stillGlyph} />
               {/* Mounting a lit energy mark is what lights the top-bar Ask button, so one stays here unseen. */}
               {status === 'live' ? <span className="pointer-events-none absolute opacity-0"><EnergyMark view={askEnergyForPanelStage(paused ? 'paused' : 'working')} /></span> : null}
             </span>}
