@@ -1524,7 +1524,7 @@ export function CullMode() {
         <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-hairline sm:block" />
 
         <div className="flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5 max-[479px]:order-4" role="group" aria-label={CULL_FLAG_GROUP} data-cull-flag="true">
-          <Tooltip content="Flag as pick (P)" side="bottom">
+          <Tooltip content="Flag as pick (P)" letterKeys side="bottom">
             <button
               aria-disabled={headerControlsBlocked}
               aria-label="Flag as pick"
@@ -1544,7 +1544,7 @@ export function CullMode() {
               Pick
             </button>
           </Tooltip>
-          <Tooltip content="Flag as reject (X)" side="bottom">
+          <Tooltip content="Flag as reject (X)" letterKeys side="bottom">
             <button
               aria-disabled={headerControlsBlocked}
               aria-label="Flag as reject"
@@ -1569,7 +1569,7 @@ export function CullMode() {
         {desktop ? (
           <div className="flex shrink-0 items-center gap-0.5">
             {count > 1 ? (
-              <Tooltip content={CULL_COMPARE_HINT} side="bottom">
+              <Tooltip content={CULL_COMPARE_HINT} letterKeys side="bottom">
                 <IconButton
                   active={comparison !== null}
                   activeMarkOutside
@@ -1586,7 +1586,7 @@ export function CullMode() {
               </Tooltip>
             ) : null}
 
-            <Tooltip content={CULL_LOCK_ZOOM_HINT} side="bottom">
+            <Tooltip content={CULL_LOCK_ZOOM_HINT} letterKeys side="bottom">
               <IconButton
                 active={zoomLocked}
                 activeMarkOutside

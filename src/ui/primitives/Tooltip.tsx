@@ -2,11 +2,17 @@ import { createContext, useContext, useLayoutEffect, useState, type ComponentPro
 
 import * as TooltipPrimitive from '@radix-ui/react-tooltip';
 
+import { shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+
+import { splitTooltipShortcut } from './tooltipShortcut';
+
 interface TooltipProps {
   children: ReactNode;
   content: ReactNode;
-  /** Optional keyboard shortcut, shown as a chip after the text (for example "Ctrl+Z"). */
+  /** Optional keyboard shortcut, shown as a chip after the text (for example "Ctrl+Z"). Text ending in "(Esc)" or "(Cmd+Z)" gets the same chip. */
   shortcut?: string;
+  /** The text may end in a one-letter key, "Keep (K)". Never set it on text ending in a name a person typed. */
+  letterKeys?: boolean;
   side?: 'top' | 'right' | 'bottom' | 'left';
   /** Controlled state, for a caller that must veto an open (see Dialog's close button). */
   open?: boolean;
@@ -34,7 +40,10 @@ export function Tooltip(props: TooltipProps) {
   return useContext(ProviderPresent) ? <TooltipRoot {...props} /> : <TooltipProvider><TooltipRoot {...props} /></TooltipProvider>;
 }
 
-function TooltipRoot({ children, content, onOpenChange, open, shortcut, side = 'right' }: TooltipProps) {
+function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open, shortcut, side = 'right' }: TooltipProps) {
+  const written = !shortcut && typeof content === 'string' ? splitTooltipShortcut(content, letterKeys) : null;
+  const words = written?.text ?? content;
+  const keys = written ? shortcutGlyphLabel(written.shortcut) : shortcut;
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
   const [internalOpen, setInternalOpen] = useState(false);
   const [menuExpanded, setMenuExpanded] = useState(false);
@@ -71,15 +80,17 @@ function TooltipRoot({ children, content, onOpenChange, open, shortcut, side = '
         <TooltipPrimitive.Content
           data-gimpshop-tooltip="true"
           className="pointer-events-none z-50 origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1.5 text-[11px] text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=instant-open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          // The spoken description keeps the sentence as written, not the words and chip run together.
+          aria-label={written ? content as string : undefined}
           side={side}
           sideOffset={8}
           // Radix gives content an inline pointer-events value inside a modal menu.
           style={{ pointerEvents: 'none' }}
         >
-          {shortcut ? (
+          {keys ? (
             <span className="flex items-center gap-2">
-              <span>{content}</span>
-              <kbd className="rounded border border-border px-1 font-sans text-[10px] leading-4 text-muted" data-tooltip-shortcut="true">{shortcut}</kbd>
+              <span className="min-w-0">{words}</span>{' '}
+              <kbd className="shrink-0 whitespace-nowrap rounded border border-border px-1 font-sans text-[10px] leading-4 text-muted" data-tooltip-shortcut="true">{keys}</kbd>
             </span>
           ) : content}
           <TooltipPrimitive.Arrow className="fill-panel-raised" />

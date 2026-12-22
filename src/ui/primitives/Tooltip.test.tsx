@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-libra
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { TOOLTIP_GROUP_WINDOW_MS, Tooltip, TooltipProvider } from './Tooltip';
+import { splitTooltipShortcut } from './tooltipShortcut';
 
 afterEach(cleanup);
 const CONTENT = 'Tooltip detail';
@@ -116,5 +117,23 @@ describe('Tooltip delay grouping, focus and shortcut chip', () => {
     cleanup();
     render(<TooltipProvider><Tooltip content="Undo" open><button type="button">Trigger</button></Tooltip></TooltipProvider>);
     expect(document.querySelector('kbd')).toBeNull();
+  });
+
+  it('turns a key written at the end of the text into the same chip and still says the whole sentence', () => {
+    render(<TooltipProvider><Tooltip content="Apply crop (Enter)" open><button type="button">Trigger</button></Tooltip></TooltipProvider>);
+    const bubble = document.querySelector('[data-gimpshop-tooltip]');
+    expect(bubble?.querySelector('kbd[data-tooltip-shortcut]')?.textContent).toBe('Enter');
+    expect(bubble?.querySelector('span')?.firstElementChild?.textContent).toBe('Apply crop');
+    expect(screen.getByRole('tooltip').textContent).toBe('Apply crop (Enter)');
+  });
+
+  it('reads a one-letter key only where the caller says so, never out of a layer name', () => {
+    expect(splitTooltipShortcut('Delete layer Shirt (M)')).toBeNull();
+    expect(splitTooltipShortcut('Keep (K)', true)).toEqual({ text: 'Keep', shortcut: 'K' });
+    expect(splitTooltipShortcut('Keep (K or Enter)', true)).toEqual({ text: 'Keep', shortcut: 'K or Enter' });
+    expect(splitTooltipShortcut('Ideas (3)', true)).toBeNull();
+    expect(splitTooltipShortcut('Zoom in (Cmd++)')).toEqual({ text: 'Zoom in', shortcut: 'Cmd++' });
+    expect(splitTooltipShortcut('Next (⇧⌘])')).toEqual({ text: 'Next', shortcut: '⇧⌘]' });
+    expect(splitTooltipShortcut('Hide layer (Option-click: show only this layer)')).toBeNull();
   });
 });
