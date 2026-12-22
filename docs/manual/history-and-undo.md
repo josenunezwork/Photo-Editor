@@ -263,8 +263,8 @@ The list is replaced by an empty state titled **No matching history**, with the 
 states match “blur”. Clear search to return to the full timeline.* and a **Clear search** button
 that resets the search and the kind filter together.
 
-With no document open, the empty state is titled **No photo open**: *Open a photo. Your edits will
-appear here so you can go back.*
+With no document open, the empty state is titled **No photo open**: *Your edits appear here so you
+can go back.* It has no button; the canvas is where you open a photo.
 
 ---
 

@@ -1,4 +1,5 @@
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
+import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { readDeviceMemoryGb } from '@/lib/platform/deviceMemoryBudget';
 export { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
@@ -1069,7 +1070,7 @@ export function historyPanelEmptyState({
 }): HistoryPanelEmptyState | null {
   if (!hasDocument) {
     return {
-      body: 'Open a photo. Your edits will appear here so you can go back.',
+      body: FIRST_RUN_EMPTY_COPY.historyPurpose,
       kind: 'no-document',
       title: 'No photo open',
     };

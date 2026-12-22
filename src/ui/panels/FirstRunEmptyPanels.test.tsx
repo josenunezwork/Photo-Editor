@@ -31,22 +31,30 @@ afterEach(() => { cleanup(); vi.restoreAllMocks(); useEditorStore.getState().set
 
 describe('empty editor panels', () => {
   it.each([['layers', <LayersPanel />, COPY.layersPhotoBody], ['history', <HistoryPanel />, COPY.historyPurpose]] as const)(
-    '%s explains its purpose and opens the existing photo picker', async (_name, panel, purpose) => {
-      const open = show(panel);
+    '%s explains its purpose and leaves the opening to the canvas', (_name, panel, purpose) => {
+      show(panel);
       expect(screen.getByText(purpose)).toBeTruthy();
-      const button = await screen.findByRole('button', { name: COPY.openPhoto });
-      fireEvent.click(button);
-      expect(open).toHaveBeenCalledOnce();
+      expect(screen.queryByRole('button', { name: COPY.openPhoto })).toBeNull();
       expect(useEditorStore.getState().document).toBeNull();
     },
   );
+  it('Adjust with no photo says what appears there and has no buttons', () => {
+    show(<PropertiesPanel />);
+    expect(screen.getByText('Light, color and effects for the open photo appear here.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.openPhoto })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Try a sample' })).toBeNull();
+  });
+  it('the three no-photo bodies read exactly as designed', () => {
+    expect(COPY.layersPhotoBody).toBe('Layers let you edit parts of a photo separately.');
+    expect(COPY.historyPurpose).toBe('Your edits appear here so you can go back.');
+  });
   it('explains how to reach layer settings when nothing is selected', () => {
     useEditorStore.getState().setDocument(createBlankDocument(16, 12));
     useEditorStore.setState({ activeLayerId: null });
     show(<PropertiesPanel />);
     expect(screen.getByText(COPY.propertiesLayerTitle)).toBeTruthy();
     expect(screen.getByText(COPY.propertiesLayerBody)).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Add layer' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Add Layer' })).toBeTruthy();
   });
   it('invites a first edit, opens Ask without writing history, and retires the invitation after an edit', async () => {
     const openAsk = vi.spyOn(askRouting, 'openAskEntry').mockReturnValue(true);

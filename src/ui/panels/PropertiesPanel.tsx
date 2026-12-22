@@ -858,7 +858,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <SlidersHorizontal aria-hidden="true" className="mx-auto mb-2 h-5 w-5 text-muted" />
           <div className="text-[12px] font-medium text-secondary">{state.title}</div>
           <div className="mx-auto mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.body}</div>
-          <div className="mt-3 flex flex-wrap justify-center gap-1.5">
+          {state.actions.length > 0 ? <div className="mt-3 flex flex-wrap justify-center gap-1.5">
             {state.actions.map((action, index) => (
               <button
                 className={`btn focus-ring mo-press inline-flex h-7 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro ${index === 0 ? 'btn-solid bg-action text-on-action hover:bg-action-hover' : 'btn-quiet bg-button-fill text-primary hover:bg-button-fill-hover'}`}
@@ -872,7 +872,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 {action.label}
               </button>
             ))}
-          </div>
+          </div> : null}
         </div>
         {layoutFramesLead ? null : layoutFrames}
       </div>

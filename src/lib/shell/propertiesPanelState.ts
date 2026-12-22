@@ -21,10 +21,7 @@ export interface PropertiesPanelEmptyState {
 export function propertiesPanelEmptyState(hasDocument: boolean): PropertiesPanelEmptyState {
   if (!hasDocument) {
     return {
-      actions: [
-        { kind: 'open-file', label: 'Open File…' },
-        { kind: 'try-sample', label: 'Try a sample' },
-      ],
+      actions: [],
       body: COPY.propertiesPhotoBody,
       kind: 'open-document',
       title: COPY.propertiesPhotoTitle,
@@ -33,7 +30,7 @@ export function propertiesPanelEmptyState(hasDocument: boolean): PropertiesPanel
 
   return {
     actions: [
-      { kind: 'add-layer', label: 'Add layer' },
+      { kind: 'add-layer', label: 'Add Layer' },
       { kind: 'add-curves', label: 'Add Curves' },
     ],
     body: COPY.propertiesLayerBody,

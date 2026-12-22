@@ -225,7 +225,7 @@ describe('history timeline filtering', () => {
 describe('history panel empty state', () => {
   it('explains the document requirement before a timeline exists', () => {
     expect(historyPanelEmptyState({ filtering: false, hasDocument: false })).toEqual({
-      body: 'Open a photo. Your edits will appear here so you can go back.',
+      body: 'Your edits appear here so you can go back.',
       kind: 'no-document',
       title: 'No photo open',
     });
