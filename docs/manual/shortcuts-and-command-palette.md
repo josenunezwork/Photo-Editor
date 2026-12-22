@@ -390,6 +390,7 @@ These bare keys apply while focus is inside the document tab strip:
 | --- | --- |
 | Switch to the previous or next document tab (wraps) | ← / → |
 | Switch to the first or last document tab | Home / End |
+| Move the focused document tab left or right | Shift+← / Shift+→ |
 | Close the focused document tab | Delete / Backspace |
 
 ### Search Commands
