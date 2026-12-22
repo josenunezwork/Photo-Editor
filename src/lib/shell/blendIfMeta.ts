@@ -102,11 +102,3 @@ export function blendIfTrackGradient(channel: BlendIfChannel): string {
 
   return `linear-gradient(to right, rgb(0 0 0), ${high})`;
 }
-
-/**
- * One coalesce key per layer, band, and gesture start. Every write inside one drag shares it so the
- * history collapses to a single entry; a new gesture gets a new key and therefore a new entry.
- */
-export function blendIfCoalesceKey(layerId: string, band: BlendIfBand, gestureId: number): string {
-  return `blend-if:${layerId}:${band}:${gestureId.toString()}`;
-}

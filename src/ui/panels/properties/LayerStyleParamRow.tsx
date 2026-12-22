@@ -1,15 +1,12 @@
 import { useCallback, useRef, useState } from 'react';
 
-import { layerStyleParamCoalesceKey } from '@/lib/layer/layerStyleMeta';
 import { layerStyleSliderRange } from '@/lib/shell/propertiesPanelState';
-import type { Document } from '@/model/Document';
-import { createId } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
-import type { LayerStyleCommitOptions } from '@/state/slices/layerStyleSlice';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 
 import { ADJUSTMENT_CONTROL_COPY as COPY } from './adjustmentControlCopy';
 import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter, sliderOrigin } from './ParameterSliderControls';
+import { createLayerPropertyGesture } from './layerPropertyGesture';
 import type { EffectGesture } from './useEffectDraftGesture';
 
 interface LayerStyleNumberSpec {
@@ -31,7 +28,7 @@ interface LayerStyleSliderControlProps {
   styleId: string;
   value: number;
   defaultValue?: number;
-  onSet: (value: number, options?: LayerStyleCommitOptions) => void;
+  onSet: (value: number) => void;
 }
 
 /** A layer-style number, drawn and driven as an adjustment row: one figure to drag or type, a name that drags and resets. */
@@ -47,47 +44,26 @@ export function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styl
   const { min, max } = heldRange.current = layerStyleSliderRange(toDisplay(spec.min ?? 0), toDisplay(spec.max ?? 100), value, heldRange.current);
   const defaultValue = storedDefault === undefined ? undefined : toDisplay(storedDefault);
   const suffix = spec.suffix?.trim();
-  // Owner changes remount this control, so its first drag must not reuse the previous mount's :1 key.
-  const [instanceId] = useState(() => createId('style-gesture'));
-  const runId = useRef(0);
   const [clampNotice, setClampNotice] = useState(null as string | null);
 
-  /**
-   * Style parameters have no store draft: each preview writes under one coalesce key, so a drag is one History entry
-   * that undoes to the document from before it. A run joins its entry only while that entry tops History and the
-   * document is the one it last wrote; after any other edit it starts again from the current document.
-   */
+  /** A drag previews live and writes one History entry when it ends; Escape puts the start value back and writes none. */
   const createGesture = (): EffectGesture<number> | null => {
     if (!admitEdit()) return null;
+    const layerId = useEditorStore.getState().activeLayerId;
+    if (!layerId) return null;
     const start = value;
     let last = value;
-    let run: { key: string; undoDocument: Document; written: Document | null } | null = null;
-    const ownsTop = () => {
-      const state = useEditorStore.getState();
-      return run !== null && state.document === run.written && state.history.undoStack.at(-1)?.coalesceKey === run.key;
-    };
-    const cancel = () => {
-      if (ownsTop()) useEditorStore.getState().undo();
-      run = null;
-      return true;
-    };
+    const run = createLayerPropertyGesture(layerId, { kind: 'style', styleId, param: spec.name });
     return {
       preview: (next) => {
         if (next === last) return true;
-        const document = useEditorStore.getState().document;
-        if (!document) return false;
-        if (run === null || !ownsTop()) {
-          runId.current += 1;
-          run = { key: layerStyleParamCoalesceKey(styleId, spec.name, runId.current) + ':' + instanceId, undoDocument: document, written: null };
-        }
-        setStored(toStored(next), { coalesceKey: run.key, undoDocument: run.undoDocument });
-        run.written = useEditorStore.getState().document;
+        if (!run.preview(toStored(next))) return false;
         last = next;
         return true;
       },
       // Ending where it began is not an edit, so it leaves no entry.
-      commit: () => (last === start ? cancel() : true),
-      cancel,
+      commit: () => (last === start ? run.cancel() : run.commit()),
+      cancel: run.cancel,
     };
   };
 

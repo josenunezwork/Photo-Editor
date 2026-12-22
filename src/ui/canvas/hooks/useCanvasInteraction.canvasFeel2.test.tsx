@@ -7,6 +7,7 @@ import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { rasterizeRectangle } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import { expectEscapeLeavesNoTrace, seedRedoStep } from '@/test/cancelledGesture';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
@@ -123,6 +124,23 @@ afterEach(() => {
 });
 
 describe('Crop Escape', () => {
+  it.each([
+    ['resizing', { x: 300, y: 220 }],
+    ['moving', { x: 200, y: 140 }],
+  ])('leaves the box, the document and History as they were when %s is cancelled', (_name, start) => {
+    const { canvas } = openCanvas('crop');
+    seedRedoStep();
+    drag(canvas, { x: 100, y: 60 }, { x: 300, y: 220 });
+    const box = canvas.dataset.crop;
+    expect(box).toBe('100,60,200,160');
+    expectEscapeLeavesNoTrace({
+      drag: () => { pointer(canvas, 'pointerdown', start); pointer(canvas, 'pointermove', { x: start.x + 40, y: start.y + 30 }); },
+      isLive: () => canvas.dataset.crop !== box,
+      release: () => { pointer(canvas, 'pointermove', { x: start.x + 60, y: start.y + 40 }); pointer(canvas, 'pointerup', { x: start.x + 60, y: start.y + 40 }); },
+    });
+    expect(canvas.dataset.crop).toBe(box);
+  });
+
   it('cancels a handle drag and keeps the box; a second Escape discards the box', () => {
     const { canvas } = openCanvas('crop');
     drag(canvas, { x: 100, y: 60 }, { x: 300, y: 220 });

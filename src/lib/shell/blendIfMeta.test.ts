@@ -3,7 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_BLEND_IF, OPEN_BLEND_IF_RANGE, type BlendIf } from '@/model/Layer';
 
 import {
-  blendIfCoalesceKey,
   blendIfPairIsSplit,
   blendIfRangeToStops,
   blendIfStopAriaLabel,
@@ -76,15 +75,5 @@ describe('labels and gradient', () => {
     expect(blendIfTrackGradient('gray')).toContain('rgb(255 255 255)');
     expect(blendIfTrackGradient('red')).toContain('rgb(255 0 0)');
     expect(blendIfTrackGradient('blue')).toContain('rgb(0 0 255)');
-  });
-});
-
-describe('blendIfCoalesceKey', () => {
-  it('is stable within a gesture and distinct across gestures, bands, and layers', () => {
-    expect(blendIfCoalesceKey('a', 'thisLayer', 1)).toBe(blendIfCoalesceKey('a', 'thisLayer', 1));
-    // A new gesture must not merge into the previous drag's history entry.
-    expect(blendIfCoalesceKey('a', 'thisLayer', 1)).not.toBe(blendIfCoalesceKey('a', 'thisLayer', 2));
-    expect(blendIfCoalesceKey('a', 'thisLayer', 1)).not.toBe(blendIfCoalesceKey('a', 'underlying', 1));
-    expect(blendIfCoalesceKey('a', 'thisLayer', 1)).not.toBe(blendIfCoalesceKey('b', 'thisLayer', 1));
   });
 });

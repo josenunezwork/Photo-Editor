@@ -1,9 +1,8 @@
-import { useCallback, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useCallback, useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 
 import * as SliderPrimitive from '@radix-ui/react-slider';
 
 import {
-  blendIfCoalesceKey,
   blendIfStopAriaLabel,
   blendIfTrackGradient,
   BLEND_IF_BANDS,
@@ -22,12 +21,12 @@ import {
   type BlendIfChannel,
   type Layer,
 } from '@/model/Layer';
-import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { Select } from '@/ui/primitives/Select';
 import { BlendIfReviewLauncher } from './BlendIfReviewLauncher';
+import { createLayerPropertyGesture } from './layerPropertyGesture';
 
 const CHANNEL_OPTIONS = BLEND_IF_CHANNELS.map((channel) => ({
   value: channel,
@@ -58,18 +57,32 @@ function BlendIfBandTrack({
   band,
   channel,
   layer,
+  onCancel,
   onChange,
-  onCommit,
+  onCommit: commitRun,
 }: {
   band: BlendIfBand;
   channel: BlendIfChannel;
   layer: Layer;
+  onCancel: () => void;
   onChange: (band: BlendIfBand, stops: readonly number[]) => void;
   onCommit: () => void;
 }) {
   const range = layer.blendIf?.[band] ?? OPEN_BLEND_IF_RANGE;
   const stops = blendIfRangeToStops(range);
   const pointerGesture = useRef<BlendIfPointerGesture | null>(null);
+  // `live`: this band has a preview to cancel. `escaped`: Escape ended it while the pointer or key is still
+  // down, so the rest of that press changes nothing.
+  const slide = useRef({ live: false, escaped: false, pointerDown: false });
+  const onSlide = (next: readonly number[]) => {
+    if (slide.current.escaped) return;
+    slide.current.live = true;
+    onChange(band, next);
+  };
+  const onCommit = useCallback(() => {
+    slide.current.live = false;
+    commitRun();
+  }, [commitRun]);
   // The stop whose value bubble shows: the one being dragged, else the keyboard-focused one.
   const [dragging, setDragging] = useState<number | null>(null);
   const [focused, setFocused] = useState<number | null>(null);
@@ -85,6 +98,21 @@ function BlendIfBandTrack({
     setClamped(kept === Math.round(typed) ? null
       : { index, kept, text: clampNoticeText(blendIfStopAriaLabel(band, index), typed, kept) });
   };
+
+  useEffect(() => {
+    // On the window: Radix can replace the focused thumb mid-drag, and Escape would then miss the track.
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || !slide.current.live) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      slide.current.live = false;
+      slide.current.escaped = true;
+      setDragging(null);
+      onCancel();
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [onCancel]);
 
   const endPointerGesture = useCallback((event: ReactPointerEvent<HTMLDivElement>) => {
     const gesture = pointerGesture.current;
@@ -108,6 +136,10 @@ function BlendIfBandTrack({
     }
     onCommit();
   }, [onCommit]);
+  const releasePointer = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!pointerGesture.current || pointerGesture.current.pointerId === event.pointerId) slide.current.pointerDown = false;
+    endPointerGesture(event);
+  };
 
   return (
     <div className="space-y-2">
@@ -120,6 +152,11 @@ function BlendIfBandTrack({
         max={255}
         min={0}
         minStepsBetweenThumbs={0}
+        onBlur={(event) => {
+          // A key released after focus left the track never reaches it, so leaving ends the nudge.
+          if (!slide.current.pointerDown && !event.currentTarget.contains(event.relatedTarget)) onCommit();
+        }}
+        onKeyDownCapture={(event) => { if (!event.repeat) slide.current.escaped = false; }}
         onKeyUp={(event) => {
           // Radix can replace the controlled thumb after onValueChange, which detaches the element
           // the keyup would otherwise land on. Commit from the surviving root so a keyboard nudge
@@ -128,15 +165,18 @@ function BlendIfBandTrack({
             onCommit();
           }
         }}
-        onValueChange={(next) => onChange(band, next)}
+        onValueChange={onSlide}
         onValueCommit={onCommit}
-        onLostPointerCaptureCapture={endPointerGesture}
-        onPointerCancelCapture={endPointerGesture}
+        onLostPointerCaptureCapture={releasePointer}
+        onPointerCancelCapture={releasePointer}
         onPointerDownCapture={(event) => {
           if (pointerGesture.current && pointerGesture.current.pointerId !== event.pointerId) {
             event.preventDefault();
             event.stopPropagation();
+            return;
           }
+          slide.current.pointerDown = true;
+          slide.current.escaped = false;
         }}
         onPointerMoveCapture={(event) => {
           const gesture = pointerGesture.current;
@@ -167,9 +207,9 @@ function BlendIfBandTrack({
           pointerGesture.current = { ...gesture, lastValue: candidate };
           const next = [...gesture.stops];
           next[gesture.index] = candidate;
-          onChange(band, next);
+          onSlide(next);
         }}
-        onPointerUpCapture={endPointerGesture}
+        onPointerUpCapture={releasePointer}
         step={1}
         value={[...stops]}
       >
@@ -320,65 +360,34 @@ export function BlendIfWidget({ layer, active = false, documentId = null, previe
 }) {
   const sectionRef = useRef<HTMLDivElement | null>(null);
   const setLayerBlendIf = useEditorStore((state) => state.setLayerBlendIf);
-  // The document as it was when this gesture began. `runDocumentCommand` retains it as the merged
-  // command's undo target, so a whole drag collapses to one history entry that returns to the
-  // pre-drag state. Model-only edits are explicitly allowed to do this — see
-  // `DocumentMutationOptions.undoDocument`. `lastDocument` is the document the gesture's own last
-  // tick produced: if History or the document moved on without it (an Ask result or shortcut landed
-  // mid-drag), the retained pre-drag document is stale and must never become an undo target.
-  const gesture = useRef<{ key: string; undoDocument: Document; lastDocument: Document | null } | null>(null);
-  const gestureId = useRef(0);
   const blendIf = layer.blendIf ?? DEFAULT_BLEND_IF;
-
-  const write = useCallback((next: BlendIf, band: BlendIfBand | null) => {
-    if (!band) {
-      gesture.current = null;
-      setLayerBlendIf(layer.id, next);
-      return;
-    }
-
-    const state = useEditorStore.getState();
-    const document = state.document;
-
-    if (!document) {
-      gesture.current = null;
-      return;
-    }
-
-    // The same guard the canvas nudge runs carry: once another command tops the undo stack, or the
-    // document is no longer the one this gesture last wrote, end the run and start a fresh one from
-    // the current document so Undo cannot revert the interleaved edit.
-    if (gesture.current) {
-      const topKey = state.history.undoStack.at(-1)?.coalesceKey ?? null;
-      if (topKey !== gesture.current.key || document !== gesture.current.lastDocument) {
-        gesture.current = null;
-      }
-    }
-
-    if (!gesture.current) {
-      gestureId.current += 1;
-      gesture.current = {
-        key: blendIfCoalesceKey(layer.id, band, gestureId.current),
-        undoDocument: document,
-        lastDocument: null,
-      };
-    }
-
-    const run = gesture.current;
-    setLayerBlendIf(layer.id, next, {
-      coalesceKey: run.key,
-      undoDocument: run.undoDocument,
-    });
-    run.lastDocument = useEditorStore.getState().document;
-  }, [layer.id, setLayerBlendIf]);
-
-  const changeBand = useCallback((band: BlendIfBand, stops: readonly number[]) => {
-    write({ ...blendIf, [band]: stopsToBlendIfRange(stops) }, band);
-  }, [blendIf, write]);
+  // One drag or key press: previews live, one History entry when it ends, none when Escape cancels it.
+  const run = useRef<ReturnType<typeof createLayerPropertyGesture> | null>(null);
 
   const commit = useCallback(() => {
-    gesture.current = null;
+    const open = run.current;
+    run.current = null;
+    open?.commit();
   }, []);
+
+  const cancel = useCallback(() => {
+    const open = run.current;
+    run.current = null;
+    open?.cancel();
+  }, []);
+
+  // Leaving mid-gesture keeps the edit, as letting go would, and never strands an open preview.
+  useEffect(() => commit, [commit]);
+
+  const writeNow = (next: BlendIf) => {
+    commit();
+    setLayerBlendIf(layer.id, next);
+  };
+
+  const changeBand = useCallback((band: BlendIfBand, stops: readonly number[]) => {
+    run.current ??= createLayerPropertyGesture(layer.id, { kind: 'blend-if' });
+    run.current.preview({ ...blendIf, [band]: stopsToBlendIfRange(stops) });
+  }, [blendIf, layer.id]);
 
   return (
     <div className="space-y-3 p-3" ref={sectionRef}>
@@ -386,7 +395,7 @@ export function BlendIfWidget({ layer, active = false, documentId = null, previe
         <span className="text-[11px] text-secondary">Channel</span>
         <Select
           label="Blend If channel"
-          onChange={(value) => write({ ...blendIf, channel: value as BlendIfChannel }, null)}
+          onChange={(value) => writeNow({ ...blendIf, channel: value as BlendIfChannel })}
           options={CHANNEL_OPTIONS}
           value={blendIf.channel}
         />
@@ -397,6 +406,7 @@ export function BlendIfWidget({ layer, active = false, documentId = null, previe
           channel={blendIf.channel}
           key={band}
           layer={layer}
+          onCancel={cancel}
           onChange={changeBand}
           onCommit={commit}
         />
@@ -410,7 +420,7 @@ export function BlendIfWidget({ layer, active = false, documentId = null, previe
           <button
             className="btn btn-quiet focus-ring mo-press h-7 min-h-7 w-full rounded border border-transparent bg-button-fill px-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
             disabled={isDefaultBlendIf(layer.blendIf)}
-            onClick={() => write(DEFAULT_BLEND_IF, null)}
+            onClick={() => writeNow(DEFAULT_BLEND_IF)}
             type="button"
           >
             Reset
