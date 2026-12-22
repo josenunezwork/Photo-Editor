@@ -271,6 +271,10 @@ uniform vec2 uMaskSize;
 // readback, the histogram, and every export are untouched.
 uniform int uChannelMode;
 uniform vec3 uChannelMask;
+// Only for a picture laid over the canvas (screenPresent.ts); the canvas itself never sets it. 1: clear outside the
+// picture and where it is clear (premultiplied), so the canvas beneath shows. 2: clear outside the picture, drawn inside
+// exactly as the canvas draws a photo.
+uniform int uKeepAlpha;
 out vec4 outColor;
 
 ${colorManagementGLSL}
@@ -315,12 +319,17 @@ void main() {
   vec2 imagePx = (screenPx - uPan) / uZoom;
 
   if (imagePx.x < 0.0 || imagePx.y < 0.0 || imagePx.x >= uDocumentSize.x || imagePx.y >= uDocumentSize.y) {
-    outColor = vec4(uBackdropSrgb, 1.0);
+    outColor = uKeepAlpha != 0 ? vec4(0.0) : vec4(uBackdropSrgb, 1.0);
     return;
   }
 
   vec2 imageUv = vec2(imagePx.x / uDocumentSize.x, 1.0 - imagePx.y / uDocumentSize.y);
   vec4 linearColor = documentColor(imageUv);
+  if (uKeepAlpha == 1) {
+    float alpha = clamp(linearColor.a, 0.0, 1.0);
+    outColor = vec4(linear_to_srgb(clamp(linearColor.rgb, 0.0, 1.0)) * alpha, alpha);
+    return;
+  }
 
   if (uMaskView == 1 || uMaskView == 2) {
     vec3 mapped = uDocumentToMask * vec3(imagePx, 1.0);
@@ -487,11 +496,13 @@ export const paintCoverageFragmentShader = [
   '  vec3 rgb = outA > 1e-6 ? premul / outA : vec3(0.0);',
   '  return vec4(rgb, outA);',
   '}',
+  // Multiply/Screen blend only against the backdrop's opaque fraction, as gpuPaint.ts does; keep the two the same.
   'vec3 paintBlend(vec4 dst, vec4 src) {',
   '  if (dst.a <= 1e-6 || uBlendMode == 0) return src.rgb;',
-  '  if (uBlendMode == 1) return dst.rgb * src.rgb;',
-  '  if (uBlendMode == 2) return 1.0 - (1.0 - dst.rgb) * (1.0 - src.rgb);',
-  '  return src.rgb;',
+  '  vec3 blended = src.rgb;',
+  '  if (uBlendMode == 1) blended = dst.rgb * src.rgb;',
+  '  else if (uBlendMode == 2) blended = 1.0 - (1.0 - dst.rgb) * (1.0 - src.rgb);',
+  '  return mix(src.rgb, blended, clamp(dst.a, 0.0, 1.0));',
   '}',
   'vec3 rgb2hsl(vec3 c) {',
   '  float mx = max(c.r, max(c.g, c.b)); float mn = min(c.r, min(c.g, c.b));',
