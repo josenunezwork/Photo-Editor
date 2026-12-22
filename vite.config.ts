@@ -797,6 +797,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   ...WAND_SELECT_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'wand-select-host' as const, match: 'exact' as const, path })),
   ...DESKTOP_HOST_ON_DEMAND_SOURCE_PATHS.map(path => ({ chunk: 'desktop-host' as const, match: 'exact' as const, path })),
   { chunk: 'brand-kits', match: 'exact', path: 'src/ui/hub/BrandKitsDialog.tsx' },
+  // Read by Brand Kits and Project Methods, which loads brand-kits; in a shared chunk every install would fetch it unused.
+  { chunk: 'brand-kits', match: 'exact', path: 'src/ui/projects/SavedLookThumbnail.tsx' },
   // Recorded leaves that project methods (ProjectRoleMethods) import statically: the hold-reason words and the
   // Run Automation refusal. In recorded-automation / the Jobs dialog they pulled both chunks (and the image task)
   // into the methods chunk's first-use closure (1,876 of 1,500 kB on main df0c82061). Neither has a runtime import
