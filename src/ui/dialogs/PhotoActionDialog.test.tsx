@@ -306,7 +306,7 @@ describe('PhotoActionDialog', () => {
     expect(names()).toEqual(['Strength', 'Patch radius', 'Search radius']);
     cleanup();
     renderDialog('anisotropicSmooth', WHOLE_LAYER_FILTER_PARAMS.anisotropicSmooth.defaults);
-    expect(names()).toEqual(['Edge threshold', 'Step size', 'Iterations']);
+    expect(names()).toEqual(['Edge threshold', 'Step size', 'Passes']);
   });
 
   it('previews a radius key press through the dialog values and keeps the other values', () => {
