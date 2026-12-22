@@ -1784,7 +1784,7 @@ export function AskExperience(props: AskExperienceProps) {
         </div> : null}
       </div> : null}
       {/* E1-3: with a conversation the newest exchange sits directly above the composer, so the bottom gap is small. */}
-      <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? `flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain ${hasRequests ? 'px-3 pb-1 pt-3' : 'p-3'}` : 'hidden'}>
+      <div ref={conversationScrollRef} id={`${id}-body-conversation`} data-ask-conversation-scroll="true" hidden={displayBody !== 'conversation'} className={displayBody === 'conversation' ? `flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain ${hasRequests ? 'px-3 pb-3 pt-3' : 'p-3'}` : 'hidden'}>
         {!taskWorkspaceActive ? slots?.project : null}
         <div className={hasRequests ? 'mt-auto min-w-0 shrink-0' : 'contents'}>
         {/* The photo the request is about, only where Ask covers the canvas; beside the column the canvas already shows it. */}
@@ -1886,7 +1886,7 @@ export function AskExperience(props: AskExperienceProps) {
         onDraftChange({ text: draft.text, context: currentContext });
         inputRef.current?.focus({ preventScroll: true });
       }}>{ASK_COPY.useCurrentDraft}</button> : null}
-      {jobListSeated ? <div data-ask-job-list-seat="true" className={jobListOpen ? 'border-t border-border px-3 pt-2' : 'contents'}>
+      {jobListSeated ? <div data-ask-job-list-seat="true" className={jobListOpen ? `${messages.length ? 'border-t border-border ' : ''}px-3 pb-1.5 pt-2` : 'contents'}>
         <AskJobList text={draft.text} open={jobListOpen} onPick={pickJob} onPreview={previewJob} handleRef={jobListRef}
           onClose={() => { setJobListState('closed'); inputRef.current?.focus({ preventScroll: true }); }}
           onExitUp={() => inputRef.current?.focus({ preventScroll: true })}
