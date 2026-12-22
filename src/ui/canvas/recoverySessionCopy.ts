@@ -34,12 +34,12 @@ export const RECOVERY_RESTORE_BATCH_COPY = {
 export function recoveryRestoreBatchSummary(statuses: readonly RecoveryRestoreStatus[]): string {
   const counts = { waiting: 0, restoring: 0, restored: 0, skipped: 0, unconfirmed: 0, unattempted: 0 };
   for (const status of statuses) counts[status] += 1;
-  const completed = 'This batch: ' + recoveryCopies(counts.restored) + ' restored; '
-    + recoveryCopies(counts.skipped) + ' skipped; '
-    + recoveryCopies(counts.unconfirmed) + ' with restoration not confirmed';
-  return completed + (counts.waiting + counts.restoring > 0
-    ? '; ' + recoveryCopies(counts.waiting) + ' waiting; ' + recoveryCopies(counts.restoring) + ' restoring.'
-    : '; ' + recoveryCopies(counts.unattempted) + ' not attempted.');
+  // Only what happened is said; the first part names the noun and the rest lean on it.
+  const parts = ([
+    [counts.restored, 'restored'], [counts.skipped, 'skipped'], [counts.unconfirmed, 'not confirmed'],
+    [counts.restoring, 'restoring'], [counts.waiting, 'waiting'], [counts.unattempted, 'not started'],
+  ] as const).filter(([count]) => count > 0);
+  return parts.map(([count, label], index) => (index === 0 ? recoveryCopies(count) : count.toString()) + ' ' + label).join(', ') + (parts.length > 0 ? '.' : '');
 }
 
 export function recoveryRestoreOutcome(restored: number, total: number): { message: string; tone: 'error' | 'info' } {
