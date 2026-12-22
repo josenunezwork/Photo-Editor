@@ -9,12 +9,16 @@ export function useGeneralImageKeepAgain(keptUndo: Pick<ReturnType<typeof useGen
   const [problem, setProblem] = useState<string | null>(null);
   const mounted = useRef(true);
   useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const running = useRef(false);
   const { before, admit } = keptUndo;
   const run = useCallback(async (again: GeneralImageKeepAgain, onKept: (landed: Readonly<{ before: GeneralImageKeptUndoBefore; layerId: string }>) => void) => {
+    if (running.current) return;
+    running.current = true;
     setBusy(true);
     setProblem(null);
     const history = before();
     const result = await again.publish();
+    running.current = false;
     if (!mounted.current) return;
     setBusy(false);
     if (result.status === 'published') {
@@ -23,5 +27,7 @@ export function useGeneralImageKeepAgain(keptUndo: Pick<ReturnType<typeof useGen
     } else setProblem(result.status === 'stale' ? COPY.keepAgainChanged : result.status === 'uncertain' ? COPY.keepAgainUnconfirmed : COPY.keepAgainFailed);
   }, [before, admit]);
   const clear = useCallback(() => setProblem(null), []);
-  return { busy, problem, run, clear };
+  /** The result may be on the photo, so nothing beside this problem may say the photo is as it was. */
+  const unconfirmed = problem === COPY.keepAgainUnconfirmed;
+  return { busy, problem, unconfirmed, run, clear };
 }

@@ -94,7 +94,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   const askRoot = useRef<HTMLElement | null>(null);
   const completionNotice = useRef<HTMLParagraphElement>(null);
   const keptUndo = useGeneralImageKeptUndo();
-  const { run: runKeepAgain, busy: keepingAgain, problem: keepAgainProblem, clear: clearKeepAgain } = useGeneralImageKeepAgain(keptUndo);
+  const { run: runKeepAgain, busy: keepingAgain, problem: keepAgainProblem, unconfirmed: keepAgainUnconfirmed, clear: clearKeepAgain } = useGeneralImageKeepAgain(keptUndo);
   const editorDocument = useEditorStore(state => state.document);
   const projectCreatedAt = projects.find(project => project.id === projectId)?.createdAt;
   const scope = JSON.stringify([projectId, projectCreatedAt]);
@@ -238,6 +238,11 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     setHostVisible(false);
     if (result.outcome === 'discarded' || request?.localFrameCapture) { setHost(null); setRequest(null); }
   }
+  /** Closing the task drops everything it received: the drafts with its host, and the result held for Keep Again. */
+  function dropHost() {
+    setHost(null); setHostVisible(false); setRequest(null); setContinueGoal(null);
+    setCompletion(current => current?.outcome === 'kept' && current.keepAgain ? { ...current, keepAgain: undefined } : current);
+  }
   function reconnectEngine() {
     const focused = document.activeElement;
     const retryHasFocus = Boolean(focused?.closest('[data-general-image-reconnect]'));
@@ -275,8 +280,8 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   }
   // The thread that answered the Undo offers Redo beside it. Once a later edit took that Redo, Keep Again stands here alone.
   const answered = completionUndone && undoAnswered, redoLost = keepAgain !== null && !keptUndo.undone;
-  const notice = completion && !scopeChanged && (!answered || redoLost) ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
-    {completion.outcome === 'kept' ? completionUndone ? answered ? null : COPY.keptUndone : RESULT_COPY.kept : RESULT_COPY.discarded}
+  const notice = completion && !scopeChanged && (!answered || redoLost || keepAgainUnconfirmed) ? <p ref={completionNotice} role="status" data-general-image-completion={completion.outcome} className="flex items-center gap-2 px-1 py-2 text-[12px] text-secondary">
+    {completion.outcome === 'kept' ? completionUndone ? answered || keepAgainUnconfirmed ? null : COPY.keptUndone : RESULT_COPY.kept : RESULT_COPY.discarded}
     {keepAgain ? <button type="button" data-general-image-keep-again="true" className={ASK_CONTROL_CLASS} disabled={keepingAgain} onClick={keepResultAgain}>{COPY.keepAgain}</button> : null}
     {keepAgainProblem && completionUndone ? <span className="text-primary">{keepAgainProblem}</span> : null}
     {completion.outcome === 'kept' && keptUndo.available ? <><span aria-hidden="true">·</span><button type="button" className={ASK_CONTROL_CLASS} onClick={undoKept}>{RESULT_COPY.undo}</button></> : null}
@@ -284,7 +289,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     {completion.outcome === 'kept' && !completionUndone && !completion.upscale && !completion.localFrame ? <button type="button" className={ASK_CONTROL_CLASS} onClick={() => open()}>{COPY.refineKept}</button> : null}
     {completion.outcome === 'kept' && !completionUndone && exportFailed ? <span data-general-image-export-failed="true" className="text-primary">{COPY.exportKeptUnavailable}</span> : null}
   </p> : null;
-  const host = Host && !scopeChanged ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host continueGoal={continueGoal} onContinueDeclined={goal => { openFreshRequest(`declined-${++declineSequence.current}`, goal, true); }} key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} localFrameCapture={request?.localFrameCapture} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onOpenEngineDoor={onOpenEngineDoor} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); setContinueGoal(null); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); setHost(null); setHostVisible(false); setRequest(null); setContinueGoal(null); }} /></div> : null;
+  const host = Host && !scopeChanged ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host continueGoal={continueGoal} onContinueDeclined={goal => { openFreshRequest(`declined-${++declineSequence.current}`, goal, true); }} key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} localFrameCapture={request?.localFrameCapture} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onOpenEngineDoor={onOpenEngineDoor} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; onOpenChange?.(false); dropHost(); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; onOpenChange?.(false); dropHost(); }} /></div> : null;
   return <>{host}{!hostVisible ? <>{notice && conversation ? createPortal(notice, conversation) : notice}<section ref={launchSection} className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
     {setup && !needsReconnect && !reconnecting ? <p className="text-[11px] leading-4 text-secondary" data-general-image-engine-bounds="true">{COPY.engineBounds(Math.round(GENERAL_IMAGE_LIMITS.taskTimeoutMs / 60_000), generalImageMoney(setup.maxModelCostMicros, 'left'), setup.allowImageServices ? generalImageMoney(setup.maxImageCostMicros, 'left') : null)}</p> : null}

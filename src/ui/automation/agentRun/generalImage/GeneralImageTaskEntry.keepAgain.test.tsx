@@ -18,12 +18,12 @@ vi.mock('./generalImageConnection', () => ({ generalImageConnection: {
 } }));
 const keep = vi.hoisted(() => ({ again: null as unknown }));
 vi.mock('./GeneralImageTaskHost', () => ({
-  GeneralImageTaskHost: ({ onComplete }: GeneralImageTaskHostProps) => <button type="button" onClick={() => {
+  GeneralImageTaskHost: ({ onComplete, onClose }: GeneralImageTaskHostProps) => <><button type="button" onClick={onClose}>close task</button><button type="button" onClick={() => {
     const history = useEditorStore.getState().history;
     const before = { undo: [...history.undoStack], redo: [...history.redoStack] };
     useEditorStore.getState().addLayer({ name: 'Engine result' });
     onComplete?.({ outcome: 'kept', before, layerId: useEditorStore.getState().activeLayerId!, keepAgain: keep.again as GeneralImageKeepAgain });
-  }}>keep</button>,
+  }}>keep</button></>,
 }));
 
 afterEach(() => { cleanup(); useEditorStore.getState().clearHistory(); generalImageSessionSetup.clear(); });
@@ -101,6 +101,28 @@ describe('Keep Again beside an undone engine result', () => {
     expect(keepAgainButton()).toBeTruthy();
     // The thread has said "Undone." already.
     expect(screen.queryByText(COPY.keptUndone)).toBeNull();
+  });
+
+  it.each([false, true])('never says the photo is as it was once a Keep Again is unconfirmed (thread answered: %s)', async answered => {
+    const made = await kept(async () => { made.lose(); return { status: 'uncertain' }; });
+    fireEvent.click(undoButton());
+    if (answered) {
+      made.answer();
+      act(() => { useEditorStore.getState().addLayer({ name: 'Other edit' }); });
+    }
+    fireEvent.click(keepAgainButton()!);
+    expect(await screen.findByText(COPY.keepAgainUnconfirmed)).toBeTruthy();
+    expect(screen.queryByText(COPY.keptUndone, { exact: false })).toBeNull();
+    expect(keepAgainButton()).toBeNull();
+  });
+
+  it('drops the held result when the task is closed', async () => {
+    await kept();
+    fireEvent.click(screen.getByRole('button', { name: COPY.refineKept }));
+    fireEvent.click(await screen.findByRole('button', { name: 'close task' }));
+    fireEvent.click(undoButton());
+    expect(screen.getByRole('status').textContent).toContain(COPY.keptUndone);
+    expect(keepAgainButton()).toBeNull();
   });
 
   it('says why nothing was kept, and is not offered on another photo or after an unconfirmed Keep', async () => {
