@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Ban, Check, ChevronRight, CircleDot, CircleSlash, Info, Layers, Scaling, Type, type LucideIcon } from 'lucide-react';
+import { Ban, Check, ChevronRight, CircleDot, CircleSlash, Info, Layers, Play, Scaling, Type, type LucideIcon } from 'lucide-react';
 
 import type { RecordedAutomationInventory, RecordedAutomationStorageLike } from '@/lib/automation/recorded/recordedAutomationStorage';
 import { Dialog } from '@/ui/primitives';
@@ -118,7 +118,7 @@ export function ProjectRunAutomationPicker({ onClose, onOpenInEditor, onRoute, p
     </>
   );
   return (
-    <Dialog description={PROJECT_RUN_AUTOMATION_COPY.description} footer={footer} onOpenChange={(open) => { if (!open) onClose(); }} open title={PROJECT_RUN_AUTOMATION_COPY.title}>
+    <Dialog description={PROJECT_RUN_AUTOMATION_COPY.description} footer={footer} icon={Play} onOpenChange={(open) => { if (!open) onClose(); }} open title={PROJECT_RUN_AUTOMATION_COPY.title}>
       {inventory?.status === 'unreadable' ? <p className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.unreadable}</p> : null}
       {inventory?.status === 'readable' && inventory.automations.length === 0 && skipped === 0 ? <p className="p-6 text-center text-[12px] text-secondary">{PROJECT_RUN_AUTOMATION_COPY.empty}</p> : null}
       {skipped > 0 ? (

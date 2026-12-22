@@ -1,3 +1,4 @@
+import { Sparkles } from 'lucide-react';
 import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import type { Document } from '@/model/Document';
@@ -267,7 +268,7 @@ export function AskSetSheet({ look, actions, onClose }: AskSetSheetProps) {
   const preparingStatus = preparingProgress && preparingProgress.key === preparationKey && preparingProgress.total > 0
     ? `Preparing previews: ${COPY.progress(preparingProgress.done, preparingProgress.total)}…`
     : COPY.preparing;
-  return <Dialog open title={COPY.title} description={COPY.description} returnFocusFallback={askComposerForFocus} onOpenChange={open => { if (!open && !busyRef.current) { preparationAbort.current?.abort(); onClose(); } }} dismissable={!running && !adding}
+  return <Dialog open icon={Sparkles} tone="ask" title={COPY.title} description={COPY.description} returnFocusFallback={askComposerForFocus} onOpenChange={open => { if (!open && !busyRef.current) { preparationAbort.current?.abort(); onClose(); } }} dismissable={!running && !adding}
     surfaceWidthClass="w-[min(640px,calc(100vw-24px))]" footer={<>
       <p role="status" className="mr-auto text-[12px] tabular-nums text-secondary">{running ? stopping ? COPY.stoppingAfter(stopping.name) : COPY.progress(processing?.index ?? 0, previewCount, processing?.name)
         : outcomes ? summary : !ready ? preparingStatus : COPY.reviewCount(previewCount, targets.length)}</p>
