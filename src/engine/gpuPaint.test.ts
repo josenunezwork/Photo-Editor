@@ -338,7 +338,7 @@ describe('GpuPaintEvaluator stroke coverage ownership', () => {
     const { evaluator } = createEvaluator(600, 400);
     expect(evaluator.applyBrushDabs(
       'layer-1', 'layer', 'backup-1', 'stroke-1', 600, 400, { x: 256, y: 128, w: 64, h: 64 },
-      [{ x: 288, y: 160, radiusX: 32, radiusY: 32, flow: 1, hardness: 1, pencil: false }], true, [0, 0, 0, 1], 1,
+      [{ x: 288, y: 160, radiusX: 32, radiusY: 32, flow: 1, hardness: 1, pencil: false, buildUp: 0 }], true, [0, 0, 0, 1], 1,
     )).toBe(true);
     const painted = evaluator.stagingBytes();
     expect(painted).toBeGreaterThan(0);
