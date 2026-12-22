@@ -64,7 +64,7 @@ import { isAskAreaPointPick, noteAskAreaPointPick, useAskAreaShownMask } from '.
 import { AskAreaVectorEdge, RASTER_EDGE_CLIPPED, useAskAreaContourRings } from './AskAreaVectorEdge';
 import { bindAskAreaLinkSection } from './askAreaLink';
 import { provideAskAreaContextMarker } from './askAreaMenu';
-import { readAskAreaFinderQuestion } from './askAreaFinderQuestion';
+import { readAskAreaFinderQuestion, useAskAreaFinderQuestion } from './askAreaFinderQuestion';
 import {
   cancelAskAreaBrushObjectResolution,
   isAskAreaBrushStroke,
@@ -540,6 +540,7 @@ export function AskAreaCanvasOverlay({
   const [erasing, setErasing] = useState(false);
   /** Where a Point pick in flight was clicked: light travels round the mark there until the object's outline arrives. */
   const [findingAt, setFindingAt] = useState<AskAreaPoint | null>(null);
+  const finderAsking = useAskAreaFinderQuestion() === 'ask';
   /** The quick pick's answer for the pick in flight, shown dashed until the object finder's mask replaces it. */
   const [quickPick, setQuickPick] = useState<{ readonly pick: AbortController; readonly mask: Float32Array } | null>(null);
   /** Faint quick-pick outline shown after resting the pointer 120 ms on the photo in live mode. */
@@ -1575,9 +1576,10 @@ export function AskAreaCanvasOverlay({
               </g>
             ) : null}
           </svg>
-          <EnergyEdge view={FINDING_ENERGY} on="area" shape="round" style={{ inset: 'auto', borderRadius: '9999px',
+          {/* While the download question waits, nothing is being found: the ring stays, the light does not run. */}
+          {finderAsking ? null : <EnergyEdge view={FINDING_ENERGY} on="area" shape="round" style={{ inset: 'auto', borderRadius: '9999px',
             left: `${String((findingAt.x - brushRadiusDocPx) / openDocument.width * 100)}%`, top: `${String((findingAt.y - brushRadiusDocPx) / openDocument.height * 100)}%`,
-            width: `${String(brushRadiusDocPx * 2 / openDocument.width * 100)}%`, height: `${String(brushRadiusDocPx * 2 / openDocument.height * 100)}%` }} /></>
+            width: `${String(brushRadiusDocPx * 2 / openDocument.width * 100)}%`, height: `${String(brushRadiusDocPx * 2 / openDocument.height * 100)}%` }} />}</>
         ) : null}
         {interactive && area.toolMode === 'point' && cursorDoc && !passesToCanvas ? (
           <AskAreaCursor mode="point" at={cursorDoc} radiusDocPx={brushRadiusDocPx} erasing={false} zoom={viewport.zoom}
