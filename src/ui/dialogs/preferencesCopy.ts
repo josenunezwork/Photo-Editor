@@ -10,10 +10,9 @@ export const PREFERENCES_COPY = Object.freeze({
   themeFollowing: (resolved: 'dark' | 'light') =>
     resolved === 'dark' ? 'Following your system (Dark).' : 'Following your system (Light).',
   askHeading: 'Ask',
-  /** The fold for settings most people never change. */
-  advanced: 'Advanced',
   pixelGrid: 'Show pixel grid',
   pixelGridDescription: 'Visible at 800% zoom and higher.',
+  storageHeading: 'This device',
   storage: 'Storage used',
   storageDescription: 'Projects, recovery copies and app files, not exported photos.',
   /** Same words as the storage line in a project's footer. */
@@ -21,7 +20,7 @@ export const PREFERENCES_COPY = Object.freeze({
   /** Names the row Reset Workspace sits in: it resets panels, rulers and view options, not the Essentials/Pro choice. */
   layout: 'Panels and view',
   resetWorkspace: 'Reset Workspace',
-  resetWorkspaceHelp: 'Puts panels, rulers and guides back to their defaults.',
+  resetWorkspaceHelp: 'Puts panels, rulers, guides and the pixel grid back to their defaults.',
   /** Why Reset Workspace is off, shown under the row's name rather than left to a hover. */
   resetWorkspaceReason: 'Already the default layout.',
 });
