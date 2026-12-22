@@ -291,7 +291,16 @@ describe('ProjectDetail: a watched folder on the band', () => {
       return box!;
     });
     expect(tick.checked).toBe(false);
-    expect(bandEl()?.textContent).toContain('Do this by itself when photos arrive in “Shoot”.');
+    expect(bandEl()?.textContent).toContain('Run the look by itself when photos arrive in “Shoot”.');
+  });
+
+  it('offers no tick while the folder is paused, when nothing would run by itself', async () => {
+    mocks.watched = { ...watching([]), state: 'paused' };
+    project = projectOf(ids(3, 'n'));
+    mocks.waiting = { label: '3 new photos', destination: { kind: 'new-photos', methodId: 'look-1', photoIds: ids(3, 'n'), signature: 's', arrivals: true } };
+    await mount(project);
+    await waitFor(() => expect(band()).toContain('3 new photos'));
+    expect(document.querySelector('[data-unattended-tick]')).toBeNull();
   });
 
   it('names Keep and Save when the folder would save every ready photo, and Keep keeps that many', async () => {

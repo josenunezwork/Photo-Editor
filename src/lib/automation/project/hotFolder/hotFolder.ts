@@ -29,6 +29,11 @@ import {
 export const HOT_FOLDER_DEFAULT_OUTPUT = 'GIMPshop output';
 /** Quiet time after a change before the folder is listed again. A file is read only once two listings agree on it. */
 export const HOT_FOLDER_DEBOUNCE_MS = 1500;
+/**
+ * How often a folder being watched is looked at again even when nothing reported a change: the system's watcher can end
+ * without a word (an unplugged drive, a deleted folder), and "Watching" must not outlive it.
+ */
+export const HOT_FOLDER_CHECK_MS = 30_000;
 /** Most photos read and added in one pass; the rest wait for the next pass. */
 export const HOT_FOLDER_BATCH = 12;
 /** How deep the hot folder looks for photos. */
@@ -91,7 +96,7 @@ export type HotFolderAddResult =
 
 /**
  * `busy`: tried again a debounce later. `not-turned-on`: the Look may not start by itself; the photos
- * wait, queued and not submitted, with no retry until the folder changes, `recheck()` or a Resume.
+ * wait, queued and not submitted, until the folder changes, its next regular check, `recheck()` or a Resume.
  */
 export type HotFolderRunResult = 'started' | 'busy' | 'not-turned-on' | 'failed';
 
@@ -127,8 +132,11 @@ export interface HotFolderDeps {
   isIngestable(name: string): boolean;
   /** Adds the photo to the project through the existing import path. */
   addPhoto(file: File): Promise<HotFolderAddResult>;
-  /** Starts the Look on these project photos through the existing run entry. `busy`: try again later. */
-  runLook(documentIds: readonly string[]): Promise<HotFolderRunResult>;
+  /**
+   * Starts the Look on these project photos through the existing run entry. `busy`: try again later. Getting many photos
+   * ready takes a while: `watching` turns false on a pause, and nothing may be submitted after that.
+   */
+  runLook(documentIds: readonly string[], watching: () => boolean): Promise<HotFolderRunResult>;
   /** The photo's current head; `null` when it is no longer in the project. */
   photoHead(documentId: string): string | null;
   /** The kept result as a file to write, or null when it cannot be read. */
@@ -148,6 +156,8 @@ export interface HotFolderDeps {
   now?(): number;
   /** Runs `run` after `ms`; returns a cancel. Defaults to setTimeout. */
   schedule?(run: () => void, ms: number): () => void;
+  /** The same for the regular check of a quiet folder. Defaults to setTimeout. */
+  scheduleCheck?(run: () => void, ms: number): () => void;
 }
 
 export interface HotFolder {
@@ -212,10 +222,12 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   const sub = config.outputSubfolder;
   const ledgerPath = `${sub}/${HOT_FOLDER_LEDGER_FILE}`;
   const now = deps.now ?? (() => Date.now());
-  const schedule = deps.schedule ?? ((run: () => void, ms: number) => {
+  const timeout = (run: () => void, ms: number) => {
     const timer = setTimeout(run, ms);
     return () => clearTimeout(timer);
-  });
+  };
+  const schedule = deps.schedule ?? timeout;
+  const scheduleCheck = deps.scheduleCheck ?? timeout;
 
   let ledger: HotFolderLedger = emptyHotFolderLedger();
   let ledgerLoaded = false;
@@ -225,6 +237,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   let pauseReason: HotFolderPauseReason | null = null;
   let started = false;
   let cancelTimer = null as (() => void) | null;
+  let cancelCheck = null as (() => void) | null;
   let offChanged = null as (() => void) | null;
   let pass = null as Promise<void> | null;
   let again = false;
@@ -261,6 +274,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
   const stopWatching = async () => {
     cancelTimer?.();
     cancelTimer = null;
+    cancelCheck?.();
+    cancelCheck = null;
     offChanged?.();
     offChanged = null;
     await folders.unwatch({ grantId }).catch(() => undefined);
@@ -469,7 +484,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     // Wait until the drop has drained before submitting, so a multi-batch drop becomes one Look job.
     if (waiting.length > 0 && !more) {
       let result: HotFolderRunResult;
-      try { result = await deps.runLook(waiting.map(([, entry]) => entry.documentId!)); } catch { result = 'failed'; }
+      try { result = await deps.runLook(waiting.map(([, entry]) => entry.documentId!), () => running); } catch { result = 'failed'; }
       if (result === 'started') {
         // Recorded even if a pause arrived meanwhile: the Look is already running on these photos.
         for (const [path, entry] of waiting) record(path, { ...entry, submitted: true });
@@ -478,7 +493,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         if (!running) return;
         if (result === 'busy') more = true;
         // Not allowed to start by itself: the photos wait as they are, with no retry loop.
-        else if (result === 'not-turned-on') { /* Tried again on the next change, recheck() or Resume. */ }
+        else if (result === 'not-turned-on') { /* Tried again on the next change, check, recheck() or Resume. */ }
         else for (const [path, entry] of waiting) record(path, { ...entry, state: 'failed' });
       }
     }
@@ -512,6 +527,31 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
     if (passWanted) later(soon ? 0 : HOT_FOLDER_DEBOUNCE_MS);
     // A pass ends by collecting kept results itself, so a collect is only run on its own when no pass is queued.
     else if (collectWanted) void collectKept();
+  };
+
+  /**
+   * Asking to watch again does nothing while the watcher lives, starts it anew if it ended, and answers `gone` for a
+   * folder that is no longer there. The pass after it finds whatever arrived while nothing was watching.
+   */
+  const checkLater = (epoch: number) => {
+    cancelCheck?.();
+    cancelCheck = scheduleCheck(() => {
+      cancelCheck = null;
+      void (async () => {
+        if (!running || epoch !== startEpoch) return;
+        const watched = await folders.watch({ grantId });
+        // A Resume since then has its own checks.
+        if (epoch !== startEpoch) return;
+        if (!running) {
+          if (watched.ok) await folders.unwatch({ grantId }).catch(() => undefined);
+          return;
+        }
+        if (!watched.ok) { await pauseFor(reasonFor(watched.code)); return; }
+        checkLater(epoch);
+        // A pass that is running or due already looks; one sooner would break the wait between two listings.
+        if (!pass && !cancelTimer) await runPass();
+      })();
+    }, HOT_FOLDER_CHECK_MS);
   };
 
   const collectKept = async (): Promise<void> => {
@@ -549,6 +589,7 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
         // Changes inside the output subfolder (our own writes) never start a pass.
         if (change.paths.some(path => isHotFolderCandidate(path, sub, deps.isIngestable))) later(HOT_FOLDER_DEBOUNCE_MS);
       });
+      checkLater(epoch);
       report();
       // The first pass only records what is there; the second, a debounce later, reads what stayed put.
       await runPass();
@@ -558,6 +599,8 @@ export function createHotFolder(config: HotFolderConfig, deps: HotFolderDeps): H
       if (!running) return;
       running = false;
       pauseReason = 'person';
+      // Said at once: a pass still ending can take seconds, and the switch must not look dead meanwhile.
+      report();
       await stopWatching();
       await pass?.catch(() => undefined);
       report();

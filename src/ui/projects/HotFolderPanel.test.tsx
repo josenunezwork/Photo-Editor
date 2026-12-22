@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode, createRef } from 'react';
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -35,6 +35,10 @@ const fake = vi.hoisted(() => ({
   newIds: [] as string[],
   submissionPolicies: [] as unknown[],
   recheck: vi.fn(),
+  controller: new AbortController(),
+  consume: vi.fn(),
+  /** Runs while the photos of a run are being read. */
+  whileReading: async (): Promise<void> => undefined,
 }));
 vi.mock('@/lib/platform/host/platformHost', () => ({
   getPlatformHost: () => ({ folders: { pick: fake.pick } }),
@@ -53,10 +57,15 @@ vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
   readSavedProjectMethods: () => fake.read(),
   projectMethodRunSubmission: async (_project: unknown, _version: unknown, _proof: unknown, ids: readonly string[], _read: unknown, _progress: unknown, policy: unknown) => {
     fake.submissionPolicies.push(policy);
+    await fake.whileReading();
     return { submission: { ids, policy }, unreadable: [] };
   },
-  startProjectMethodRun: async (_projectId: string, _total: number, run: (progress: (done: number) => void, signal: AbortSignal) => Promise<{ jobId: string }>) =>
-    ({ state: 'submitted', ...await run(() => undefined, new AbortController().signal) }),
+  projectMethodRunStart: () => ({ state: 'reading', controller: fake.controller }),
+  consumeProjectMethodRunStart: fake.consume,
+  startProjectMethodRun: async (_projectId: string, _total: number, run: (progress: (done: number) => void, signal: AbortSignal) => Promise<{ jobId: string }>) => {
+    fake.controller = new AbortController();
+    try { return { state: 'submitted', ...await run(() => undefined, fake.controller.signal) }; } catch { return { state: fake.controller.signal.aborted ? 'stopped' : 'failed' }; }
+  },
 }));
 vi.mock('@/ui/projects/catalogue-flow/useProjectLookAuthoring', () => ({ readSource: vi.fn() }));
 vi.mock('@/lib/library/projectPhotoPrepStore', () => ({ readValidPhotoPreps: vi.fn() }));
@@ -101,6 +110,7 @@ const describedText = (element: HTMLElement): string =>
 
 afterEach(() => {
   cleanup(); fake.running = null; fake.switchOn.mockClear(); fake.pick.mockReset(); fake.recheck.mockClear();
+  fake.consume.mockClear(); fake.whileReading = async () => undefined;
   fake.projects = []; fake.newIds = []; fake.submissionPolicies = [];
   stopWatchRuntimeForTests(); fake.libraryListeners.clear(); resetReshotsForTests();
   resetProjectRecordHandleForTests(); vi.unstubAllGlobals();
@@ -112,10 +122,13 @@ function runAs(status: unknown, config: Record<string, string> = runningConfig) 
 }
 const counts = { queued: 0, done: 0, failed: 0 };
 
+/** Opens the panel from its header button; a caller naming the plain launch label opens whatever state the button shows. */
 async function openRunningPanel(label: string) {
   localStorage.clear();
   render(<HotFolderPanel project={project} />);
-  await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })); });
+  const trigger = document.querySelector<HTMLButtonElement>('[data-watch-folder-open]')!;
+  if (label !== COPY.launch) expect(trigger.textContent).toBe(label);
+  await act(async () => { fireEvent.click(trigger); });
   await act(async () => { await Promise.resolve(); });
 }
 
@@ -167,6 +180,30 @@ describe('HotFolderPanel', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFolder })); });
     expect(screen.getByRole('alert').textContent).toBe(COPY.pickFailed);
     expect(fake.switchOn).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ kind: 'paused', reason: 'gone' }, 'Missing'],
+    [{ kind: 'paused', reason: 'failed' }, 'Stopped'],
+    [{ kind: 'paused', reason: 'person' }, 'Paused'],
+    [{ kind: 'watching' }, 'Watching'],
+  ] as const)('names the state beside the folder: %o', async (status, label) => {
+    runAs({ ...status, ...counts });
+    await openRunningPanel(COPY.launch);
+    expect(within(screen.getByRole('region', { name: 'Status' })).getByText(label)).toBeTruthy();
+  });
+
+  it('offers the picker when the folder can no longer be read, as after a lost permission', async () => {
+    runAs({ kind: 'paused', reason: 'failed', ...counts });
+    await openRunningPanel(COPY.launch);
+    expect(screen.getByRole('dialog').textContent).toContain('Make sure GIMPshop can still open the folder, then resume or choose it again.');
+    expect(screen.getByRole('button', { name: COPY.chooseFolder })).toBeTruthy();
+  });
+
+  it('says kept results wait too while the person has it paused', async () => {
+    runAs({ kind: 'paused', reason: 'person', ...counts });
+    await openRunningPanel(COPY.launch);
+    expect(screen.getByRole('dialog').textContent).toContain('New photos in “Old”, and results you keep, wait until you resume.');
   });
 
   it('does not offer the picker for other pauses', async () => {
@@ -238,9 +275,11 @@ describe('HotFolderPanel', () => {
     localStorage.clear();
     saveHotFolder(localStorage, { ...runningConfig, grantId: 'a'.repeat(32) });
     render(<HotFolderPanel project={project} />);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launch })); });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launchNotWatched })); });
     await act(async () => { await Promise.resolve(); });
-    expect(screen.getByRole('button', { name: COPY.start })).toBeTruthy();
+    expect(screen.getByText(COPY.notWatched('Old'))).toBeTruthy();
+    expect(screen.queryByText(COPY.intro)).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.start }));
     expect(screen.queryByRole('button', { name: COPY.resume })).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.stop })).toBeNull();
     expect(screen.queryByText(COPY.noFolder)).toBeNull();
@@ -259,6 +298,19 @@ describe('HotFolderPanel', () => {
     const tick = screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Drop In') });
     const lookLabel = screen.getByText(COPY.look);
     expect(Boolean(lookLabel.compareDocumentPosition(tick) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+  });
+
+  it('says what happens to the next photo when the folder is not ticked and nothing waits', async () => {
+    runAs({ kind: 'watching', ...counts, waiting: 0 });
+    await openRunningPanel(COPY.launchWatching);
+    expect(await screen.findByText(UNATTENDED_COPY.folderOff('Old'))).toBeTruthy();
+    expect(screen.queryByText(UNATTENDED_COPY.folderOn('Old', 'Clean White'))).toBeNull();
+  });
+
+  it('says when changed files wait for an answer', async () => {
+    runAs({ kind: 'watching', ...counts, waiting: 0, asking: 2 });
+    await openRunningPanel(COPY.launchWatching);
+    expect(screen.getByText('2 changed files need your answer on the project page.')).toBeTruthy();
   });
 
   it('says photos wait for the person when the folder is not ticked', async () => {
@@ -311,9 +363,23 @@ describe('HotFolderPanel', () => {
     const activity = screen.getByRole('region', { name: 'Photos' });
     expect(activity.textContent).toContain('3');
     expect(activity.textContent).toContain('12');
-    for (const label of ['In queue', 'Kept and saved', 'Could not add']) expect(activity.textContent).toContain(label);
-    expect(activity.textContent).toContain('3 in queue · 12 kept and saved · 1 could not be added');
+    for (const label of ['Not saved yet', 'Kept and saved', 'Could not add']) expect(activity.textContent).toContain(label);
+    expect(activity.textContent).toContain('3 not saved yet · 12 kept and saved · 1 could not be added');
     expect(activity.textContent).toContain('1');
+  });
+
+  it('shows one quiet line instead of a row of zeros before the first photo', async () => {
+    runAs({ kind: 'watching', ...counts });
+    await openRunningPanel(COPY.launchWatching);
+    expect(screen.getByText(COPY.noPhotosYet)).toBeTruthy();
+    expect(screen.queryByText('Not saved yet')).toBeNull();
+  });
+
+  it.each(['gone', 'failed', 'ledger-damaged'])('does not claim there are no photos when the folder could not be read: %s', async (reason) => {
+    runAs({ kind: 'paused', reason, ...counts });
+    await openRunningPanel(COPY.launch);
+    expect(screen.queryByText(COPY.noPhotosYet)).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Photos' })).toBeNull();
   });
 
   it('enables Start Watching once a folder is chosen and starts watching on click', async () => {
@@ -358,6 +424,37 @@ describe('HotFolderPanel', () => {
   });
 });
 
+describe('HotFolderPanel one-click switch', () => {
+  const pause = vi.fn(async () => undefined);
+  const start = vi.fn(async () => undefined);
+  const show = (status: unknown) => {
+    localStorage.clear(); pause.mockClear(); start.mockClear();
+    fake.running = { config: runningConfig, status: () => status, start, pause };
+    render(<HotFolderPanel project={project} />);
+  };
+
+  it('pauses a watched folder from the header without opening the panel', async () => {
+    show({ kind: 'watching', ...counts });
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.pauseWatching })); });
+    expect(pause).toHaveBeenCalledTimes(1);
+    expect(start).not.toHaveBeenCalled();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('resumes one the person paused, and only on their click', async () => {
+    show({ kind: 'paused', reason: 'person', ...counts });
+    expect(start).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.resumeWatching })); });
+    expect(start).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['gone', 'too-many', 'no-output-folder', 'ledger-damaged', 'failed'] as const)('offers no switch for a folder that stopped on its own: %s', (reason) => {
+    show({ kind: 'paused', reason, ...counts });
+    expect(screen.queryByRole('button', { name: COPY.resumeWatching })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.pauseWatching })).toBeNull();
+  });
+});
+
 const events = async (type: 'autonomy-set' | 'run-started') => (await projectRecord().readEventsOfType(KEY, type)).rows;
 
 describe('HotFolderPanel tick', () => {
@@ -396,20 +493,20 @@ describe('a watched folder\'s run', () => {
   });
 
   it('starts nothing for 20 arrivals without the tick', async () => {
-    expect(await deps().runLook(ids)).toBe('not-turned-on');
+    expect(await deps().runLook(ids, () => true)).toBe('not-turned-on');
     expect(submit).toHaveBeenCalledTimes(0);
     expect(await events('run-started')).toHaveLength(0);
   });
 
   it('starts nothing when only another folder is ticked', async () => {
     await setUnattended(KEY, await watchedFolderIdentity('g2'), true);
-    expect(await deps().runLook(ids)).toBe('not-turned-on');
+    expect(await deps().runLook(ids, () => true)).toBe('not-turned-on');
     expect(submit).toHaveBeenCalledTimes(0);
   });
 
   it('with the tick, submits the 20 once as device-only drafts and records the run and its limits', async () => {
     await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
-    expect(await deps().runLook(ids)).toBe('started');
+    expect(await deps().runLook(ids, () => true)).toBe('started');
     expect(submit).toHaveBeenCalledTimes(1);
     expect((submit.mock.calls[0]?.[0] as { ids: readonly string[] }).ids).toEqual(ids);
     expect(fake.submissionPolicies).toEqual([expect.objectContaining({ browserOnly: true, reviewDrafts: true })]);
@@ -421,19 +518,36 @@ describe('a watched folder\'s run', () => {
   it('with the tick, a model check that fails starts nothing and the photos keep waiting', async () => {
     await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
     vi.mocked(lookNeedsObjectModel).mockRejectedValueOnce(new Error('the method code did not load'));
-    expect(await deps().runLook(ids)).toBe('not-turned-on');
+    expect(await deps().runLook(ids, () => true)).toBe('not-turned-on');
     expect(submit).not.toHaveBeenCalled();
     expect(objectModelOnDevice).not.toHaveBeenCalled();
+  });
+
+  it('submits nothing when the person pauses while the photos are being read, and shows no failure', async () => {
+    await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
+    let watching = true;
+    fake.whileReading = async () => { watching = false; };
+    expect(await deps().runLook(ids, () => watching)).toBe('not-turned-on');
+    expect(submit).not.toHaveBeenCalled();
+    expect(await events('run-started')).toHaveLength(0);
+    expect(fake.consume).toHaveBeenCalledWith('p1', { state: 'stopped' });
+  });
+
+  it('submits nothing when the person unticks while the photos are being read', async () => {
+    await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
+    fake.whileReading = async () => { await setUnattended(KEY, await watchedFolderIdentity('g1'), false); };
+    expect(await deps().runLook(ids, () => true)).toBe('not-turned-on');
+    expect(submit).not.toHaveBeenCalled();
   });
 
   it('runs only the photos without a result and answers started when none are new', async () => {
     await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
     fake.newIds = ids.slice(0, 5);
-    expect(await deps().runLook(ids)).toBe('started');
+    expect(await deps().runLook(ids, () => true)).toBe('started');
     expect((submit.mock.calls[0]?.[0] as { ids: readonly string[] }).ids).toEqual(ids.slice(0, 5));
     fake.newIds = [];
     submit.mockClear();
-    expect(await deps().runLook(ids)).toBe('started');
+    expect(await deps().runLook(ids, () => true)).toBe('started');
     expect(submit).not.toHaveBeenCalled();
   });
 });
@@ -544,10 +658,22 @@ describe('a watched folder\'s re-shot files and written files', () => {
       await vi.waitFor(() => expect(document.activeElement).toBe(menu));
     });
 
+    it('after a restart, shows in the header that the saved folder is not watched, and starts nothing', () => {
+      localStorage.clear();
+      saveHotFolder(localStorage, { ...runningConfig, grantId: 'a'.repeat(32) });
+      const opener: ProjectMenuOpener = { openRef: { current: null }, menuTriggerRef: createRef<HTMLButtonElement>() };
+      render(<HotFolderPanel opener={opener} project={project} />);
+      expect(screen.getByRole('button', { name: 'Folder Not Watched' })).toBeTruthy();
+      expect(fake.switchOn).not.toHaveBeenCalled();
+      localStorage.clear();
+    });
+
     it.each([
       ['watching', { kind: 'watching', ...counts }, COPY.launchWatching],
-      ['paused', { kind: 'paused', reason: 'too-many', ...counts }, COPY.launch],
-    ] as const)('keeps the header button with today’s label while %s', async (_name, status, label) => {
+      ['paused', { kind: 'paused', reason: 'person', ...counts }, 'Folder Paused'],
+      ['missing', { kind: 'paused', reason: 'gone', ...counts }, 'Folder Missing'],
+      ['stopped', { kind: 'paused', reason: 'too-many', ...counts }, 'Folder Stopped'],
+    ] as const)('names the state on the header button while %s', async (_name, status, label) => {
       runAs(status);
       renderWithMenu();
       await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })); });
