@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { Trash2 } from 'lucide-react';
 
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
@@ -37,6 +38,7 @@ export function ForgetDialog({ choice, drafts, kept, exportedNames, progress, on
       descriptionClassName="text-[13px] leading-5 text-secondary"
       dismissable={false}
       escapeDismissable={!working}
+      icon={Trash2}
       initialFocusRef={cancelRef}
       onOpenChange={open => { if (!open && !working) onCancel(); }}
       open

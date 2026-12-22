@@ -25,7 +25,7 @@ import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { ColorSwatch, Dialog, Switch, ToggleGroup, Tooltip } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { ACCOUNTS_PREFERENCE_COPY, PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFERENCES_COPY as COPY } from './preferencesCopy';
@@ -173,11 +173,11 @@ export function PreferencesDialog({
         )}
       </div>
       <button
-        className={`${DIALOG_SUBMIT_BUTTON_CLASS} shrink-0 whitespace-nowrap`}
+        className={`${DIALOG_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`}
         onClick={() => onOpenChange(false)}
         type="button"
       >
-        Done
+        Close
       </button>
     </>
   );

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as encode from '@/lib/export/encode';
 import { useLibraryStore } from '@/state/libraryStore';
+import { DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import {
   FindLargerOriginalsDialog,
@@ -26,6 +27,16 @@ describe('FindLargerOriginalsDialog', () => {
     { id: 'f2', title: '12-18-double_tier,v2.jpg', width: 320, height: 320 },
     { id: 'f3', title: '48-Surface.jpg', width: 525, height: 639 },
   ] as const;
+
+  it('uses the shared medium dialog width', () => {
+    render(
+      <TooltipProvider>
+        <FindLargerOriginalsDialog files={files} onClose={vi.fn()} open projectName="Lockers Catalogue" targetSize={{ width: 1200, height: 900 }} />
+      </TooltipProvider>,
+    );
+    const dialog = screen.getByRole('dialog', { name: COPY.findLargerOriginalsTitle });
+    expect(dialog.className).toContain(DIALOG_WIDTH_MD);
+  });
 
   it('lists all N filenames with the plain replacement sentence, copies the list, and saves a CSV', async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);

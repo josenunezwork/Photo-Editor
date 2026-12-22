@@ -36,6 +36,9 @@ import { RecordedSteerAskCard } from './RecordedSteerAskCard';
 import { RecordedTryOnPhotos } from './RecordedTryOnPhotos';
 import { RECORDED_SHEET_COPY } from './recordedSheetModel';
 
+// No footer Close button: the header X (and Escape) is the one way out, through the same discard step.
+const HEADER_CLOSE = /^Close .* dialog$/u;
+
 beforeEach(() => {
   calls.compile.length = 0; calls.pack.length = 0; calls.mint.length = 0;
   globalThis.URL.createObjectURL = vi.fn(() => 'blob:picture');
@@ -88,7 +91,7 @@ it('note: a cancelled Save to File does not count as saved, so Close still asks'
   await waitFor(() => expect(picker).toHaveBeenCalledTimes(1));
   await new Promise((resolve) => setTimeout(resolve, 0));
   expect(document.body.textContent).not.toMatch(new RegExp(RECORDED_SHEET_COPY.fileSaved, 'u'));
-  fireEvent.click(screen.getByRole('button', { name: RECORDED_SHEET_COPY.close }));
+  fireEvent.click(screen.getByRole('button', { name: HEADER_CLOSE }));
   expect(screen.getByText(RECORDED_SHEET_COPY.discardQuestion)).toBeTruthy();
   expect(closed).toBe(0);
   delete (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker;
@@ -103,7 +106,7 @@ it('note: a written Save to File counts as saved', async () => {
   fireEvent.click(screen.getByRole('button', { name: RECORDED_SHEET_COPY.saveToFile }));
   await waitFor(() => expect(document.body.textContent).toMatch(new RegExp(RECORDED_SHEET_COPY.fileSaved, 'u')));
   expect(written).toHaveLength(1);
-  fireEvent.click(screen.getByRole('button', { name: RECORDED_SHEET_COPY.close }));
+  fireEvent.click(screen.getByRole('button', { name: HEADER_CLOSE }));
   expect(closed).toBe(1);
   delete (window as unknown as { showSaveFilePicker?: unknown }).showSaveFilePicker;
 });

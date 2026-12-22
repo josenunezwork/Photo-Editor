@@ -9,7 +9,7 @@ import {
 } from '@/lib/platform/swUpdate';
 import { isDesktopAccountsHost } from '@/ui/dialogs/accounts/settingsEntry';
 import { Dialog } from '@/ui/primitives';
-import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 type CopyState = 'idle' | 'copied' | 'failed';
@@ -67,11 +67,11 @@ export function AboutDialog({ open, onOpenChange }: { open: boolean; onOpenChang
   const label = COPY_LABEL[copyState];
   const footer = (
     <button
-      className={DIALOG_SUBMIT_BUTTON_CLASS}
+      className={DIALOG_CANCEL_BUTTON_CLASS}
       onClick={() => onOpenChange(false)}
       type="button"
     >
-      Done
+      Close
     </button>
   );
 

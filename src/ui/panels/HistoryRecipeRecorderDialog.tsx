@@ -18,6 +18,7 @@ import { Dialog, Select } from '@/ui/primitives';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
+  DIALOG_WIDTH_MD,
 } from '@/ui/primitives/dialogLayout';
 import {
   DIALOG_SECTION_LABEL_CLASS,
@@ -146,7 +147,7 @@ export function HistoryRecipeRecorderDialog({ workflow }: HistoryRecipeRecorderP
       open
       scrollHint
       subtitle={dialogSubtitle}
-      surfaceWidthClass="w-[min(500px,calc(100vw-24px))]"
+      surfaceWidthClass={DIALOG_WIDTH_MD}
       title={HISTORY_RECORDER_COPY.title}
       tone={savedComplete ? 'success' : 'tool'}
     >

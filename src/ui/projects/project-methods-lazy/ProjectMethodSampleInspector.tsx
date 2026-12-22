@@ -7,6 +7,7 @@ import { PROJECT_METHOD_SAMPLE_INSPECTOR_COPY as SAMPLE_COPY } from './projectMe
 import { ChevronLeft } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives';
 import { PROJECT_TOOLBAR_GHOST } from '@/ui/projects/projectToolbarStyles';
+import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 
 const EDITABLE = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"]';
 
@@ -38,8 +39,8 @@ export function ProjectMethodSampleInspector({ title, candidate, onClose, return
   const content = useRef<HTMLDivElement>(null);
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/70 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
-      <Dialog.Content aria-describedby="method-sample-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out"
+      <Dialog.Overlay className={DIALOG_OVERLAY_CLASS} />
+      <Dialog.Content aria-describedby="method-sample-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out"
         data-gimpshop-focus-layer="true"
         data-project-method-sample-inspector="true"
         ref={content}

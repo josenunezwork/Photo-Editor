@@ -18,7 +18,7 @@ import { shortcutGestureLabel } from '@/lib/shell/shortcutLabels';
 import { SHORTCUT_CONTEXT_LABELS, detectShortcutContext, type ShortcutContext } from '@/lib/shell/shortcutContexts';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, SearchInput, ToggleGroup, type ToggleGroupItem } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogEmptyState } from '@/ui/primitives/dialogParts';
 
 import { displayShortcutSections, isDesktopAccountsHost } from './accounts/settingsEntry';
@@ -214,11 +214,11 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
 
   const footer = (
     <button
-      className={DIALOG_SUBMIT_BUTTON_CLASS}
+      className={DIALOG_CANCEL_BUTTON_CLASS}
       onClick={() => onOpenChange(false)}
       type="button"
     >
-      Done
+      Close
     </button>
   );
 

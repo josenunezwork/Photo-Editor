@@ -18,6 +18,10 @@ describe('uncertain delivery retry cancellation', () => {
     expect(confirm).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();
   });
+  it('opens with the ask-toned header tile', () => {
+    render(<TooltipProvider><CollectionRetryDialog open busy={false} fileName="new-output.png" onStop={vi.fn()} onConfirm={vi.fn()} onClose={vi.fn()} /></TooltipProvider>);
+    expect(screen.getByRole('dialog').querySelector('[data-dialog-icon-tile="ask"]')).not.toBeNull();
+  });
   it('keeps cancellation separate from write confirmation before dispatch', () => {
     const stop = vi.fn(); const close = vi.fn(); const confirm = vi.fn();
     render(<TooltipProvider><CollectionRetryDialog open busy={false} fileName="new-output.png" onStop={stop} onConfirm={confirm} onClose={close} /></TooltipProvider>);

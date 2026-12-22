@@ -6,7 +6,7 @@ import { BLEND_IF_BANDS, BLEND_IF_CHANNEL_LABEL, blendIfTrackGradient, type Blen
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { BLEND_IF_CHANNELS, type BlendIf, type BlendIfChannel, type BlendIfRange } from '@/model/Layer';
 import { BLEND_IF_RANGE_FIELDS, type BlendIfApplyResult, type BlendIfReviewOwner } from '@/ui/panels/properties/blendIfReviewOwner';
-import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS,
+import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_OVERLAY_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBMIT_BUTTON_CLASS,
   dialogSurfaceClass } from '@/ui/primitives/dialogLayout';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
@@ -98,7 +98,7 @@ export function BlendIfReview({ owner, original, available, message, onClose, on
   };
   return <DialogPrimitive.Root onOpenChange={(open) => { if (!open) onClose(); }} open>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content className={dialogSurfaceClass({ widthClass: 'w-[min(620px,calc(100vw-24px))]' })}
         data-blend-if-review={owner.token} data-gimpshop-focus-layer="true"
         onKeyDownCapture={closeTooltip.wake}

@@ -12,6 +12,7 @@ import {
   DIALOG_BODY_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_HEADER_RICH_CLASS,
+  DIALOG_OVERLAY_CLASS,
   DIALOG_RICH_TITLE_CLASS,
   DIALOG_SUBTITLE_CLASS,
   dialogSurfaceClass,
@@ -66,7 +67,7 @@ export function LayerDuplicateLoadBoundary({ workflow, children }: { workflow: L
 
   return <DialogPrimitive.Root open={!!review} onOpenChange={(open) => { if (!open) close(); }}>
     <DialogPrimitive.Portal>
-      <DialogPrimitive.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+      <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS} />
       <DialogPrimitive.Content
         aria-describedby={undefined}
         className={dialogSurfaceClass() + ' data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out'}
