@@ -451,7 +451,7 @@ id, not by menu label.
 - The automation bridge exposes `gimpshop.apply_photo_action` for one-step requests, taking a single
   `action` id.
 - The reusable-recipe lane is opened from a saved Library project in the Project Hub through
-  **Project options ▸ Apply Recorded Steps…**, which queues a durable local job to **Jobs** (and the
+  **Project options ▸ Apply Recorded Steps…**, which queues a durable local run to **Activity** (and the
   editor's Pro dock has the **Automation** panel for recipe JSON and the Agent Command inbox).
   Choosing Essentials or Pro changes what the editor discloses, not what is possible:
   Essentials reaches the same filter and photo-action commands through menus, shortcuts, and the

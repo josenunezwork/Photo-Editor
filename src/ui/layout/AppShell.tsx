@@ -1897,7 +1897,7 @@ function serviceWorkerReloadWarningBody(
     parts.push('An Ask run is still in progress. Reloading now will stop it and discard unkept results.');
   }
   if (activeBatchJob) {
-    parts.push('A batch job is still running. Reloading now will pause it.');
+    parts.push('A batch run is still in progress. Reloading now will pause it.');
   }
   return parts.join(' ');
 }

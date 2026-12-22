@@ -34,6 +34,6 @@ export function agentShiftBurndownV1(
       : STOP_COPY[snapshot.reason],
     nextStart: nextNotBeforeAt === null
       ? null
-      : `Next scheduled job starts no earlier than ${formatTime(nextNotBeforeAt)}.`,
+      : `Next scheduled run starts no earlier than ${formatTime(nextNotBeforeAt)}.`,
   };
 }

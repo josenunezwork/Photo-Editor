@@ -252,7 +252,7 @@ Model, image-service, and total allowances cover the whole collection. Collectio
 
 Reservations and conservative holds are upper estimates, not invoices. Failed or uncertain requests can retain reservations; reopening or resuming does not create a fresh allowance. The provider determines actual charges. A budget hold calls for inspecting remaining limits and retained outcomes, rather than assuming another request can run.
 
-Storage and job quotas can also pause or prevent work. Deliver retained outputs when storage is full, and review older local jobs before starting another. A quota pause, verified image result, completed file write, and successful visual edit are separate facts.
+Storage and run quotas can also pause or prevent work. Deliver retained outputs when storage is full, and review older local runs before starting another. A quota pause, verified image result, completed file write, and successful visual edit are separate facts.
 
 ## Check the workflow without a provider
 

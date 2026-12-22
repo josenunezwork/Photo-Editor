@@ -1696,7 +1696,7 @@ describe('AppShell service-worker update notice', () => {
       });
 
       const dialog = await screen.findByRole('alertdialog', { name: 'Reload to Update?' });
-      expect(dialog.textContent).toContain('A batch job is still running. Reloading now will pause it.');
+      expect(dialog.textContent).toContain('A batch run is still in progress. Reloading now will pause it.');
       expect(reload).not.toHaveBeenCalled();
 
       fireEvent.click(within(dialog).getByRole('button', { name: 'Stay' }));
