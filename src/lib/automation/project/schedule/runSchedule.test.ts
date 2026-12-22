@@ -110,6 +110,38 @@ describe('run scheduler', () => {
     expect(t.deps.start).toHaveBeenCalledTimes(1);
   });
 
+  it('catches up once for one look in one project, however many of its runs were missed', async () => {
+    const late = (id: string, hoursAgo: number, over: Partial<ScheduledRun> = {}): ScheduledRun =>
+      ({ id, projectId: 'p1', methodId: 'm1', at: T0 - hoursAgo * HOUR, runIfMissed: true, state: 'waiting', ...over });
+    const t = setup({ seed: [late('old', 48), late('newest', 2), late('middle', 24), late('other', 24, { projectId: 'p2' })] });
+    const onOutcome = vi.fn();
+    await createRunScheduler({ ...t.deps, onOutcome }).wake();
+    expect(t.log.filter(line => line.startsWith('start:'))).toEqual(['start:newest', 'start:other']);
+    expect(t.states()).toEqual(['old:missed', 'newest:started', 'middle:missed', 'other:started']);
+    expect(onOutcome).toHaveBeenCalledTimes(2);
+  });
+
+  it('starts an entry once across two tabs, and neither calls the other\'s run interrupted', async () => {
+    let finish!: () => void;
+    const reading = new Promise<void>(resolve => { finish = resolve; });
+    const t = setup({ seed: [{ id: 'a', projectId: 'p1', methodId: 'm1', at: T0, runIfMissed: false, state: 'waiting' }], result: async () => { await reading; return 'started'; } });
+    let held = false;
+    const exclusive = async (work: () => Promise<void>) => {
+      if (held) return;
+      held = true;
+      try { await work(); } finally { held = false; }
+    };
+    const [one, two] = [createRunScheduler({ ...t.deps, exclusive }), createRunScheduler({ ...t.deps, exclusive })];
+    const first = one.wake();
+    await two.wake();
+    expect(t.states()).toEqual(['a:starting']);
+    finish();
+    await first;
+    await two.wake();
+    expect(t.states()).toEqual(['a:started']);
+    expect(t.deps.start).toHaveBeenCalledTimes(1);
+  });
+
   it('does not start twice: concurrent wakes, and a second launch after a crash mid-start', async () => {
     let finish = () => undefined as void;
     const t = setup({ result: () => new Promise<ScheduledRunStartResult>((resolve) => { finish = () => resolve('started'); }) });

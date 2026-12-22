@@ -464,7 +464,8 @@ project's header.
   drafts only, and nothing is kept, sent or paid for without you.
 - **Schedule…** runs a saved look at a time you set, on photos that don’t have the look yet. You tick a box that lets the
   run start by itself; without it, nothing can be scheduled. It makes drafts only, and nothing is kept, sent or paid
-  for without you. A run starts only while the app is open; **Run when the app next opens if missed** covers the rest.
+  for without you. A run starts only while the app is open, on any screen; **Run when the app next opens if missed**
+  covers the rest. If several runs of one look were missed in one project, the look runs once and the others say *Missed*.
   **Cancel Run** removes it.
 
 ## Adding files to a project

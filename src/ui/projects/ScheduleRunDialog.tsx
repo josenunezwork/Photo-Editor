@@ -3,7 +3,7 @@ import { Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, use
 import * as Popover from '@radix-ui/react-popover';
 import { Calendar, Moon, Sunrise, TriangleAlert, X } from 'lucide-react';
 import { CalendarClock } from '@/ui/icons/moreIcons';
-import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
+import { publishedAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
   ensureRunScheduler,
   parseLocalDateTime,
@@ -47,9 +47,8 @@ import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 // The project page's "Schedule a run" (desktop app only). A person picks a saved Look and a time; the app starts
 // the run then, with the same device-only policy as a watched folder. A scheduled run is one nobody started: it needs
-// the person's tick for this project's schedule and takes only photos without the look. The scheduler outlives this
-// page, so it keeps its timer when the person goes elsewhere in the app. Nothing renders without the shell's background
-// section.
+// the person's tick for this project's schedule and takes only photos without the look. The app shell starts the
+// scheduler (`ScheduledRunsSeat`), so a run starts on any screen. Nothing renders without the shell's background section.
 
 export type SchedulePreset = 'tonight' | 'tomorrow' | 'custom';
 
@@ -63,9 +62,6 @@ const ROW_CARD_CLASS = 'flex flex-col divide-y divide-hairline rounded-floating 
 const storage = (): Storage | null => { try { return globalThis.localStorage ?? null; } catch { return null; } };
 const currentProject = (projectId: string): LibraryProject | null => useLibraryStore.getState().projects.find(p => p.id === projectId) ?? null;
 
-type Submit = ReturnType<typeof useAutomationJobCoordinator>['submitProjectMethod'];
-/** The newest coordinator's submit, so the scheduler (made once) never calls a stale one. */
-let latestSubmit = null as Submit | null;
 /** Why a schedule entry did not start, for its row. In memory only: after a relaunch the row says what the state says. */
 const refusals = new Map<string, ScheduledRunNotStartedCause>();
 const projectKey = (project: LibraryProject) => ({ projectId: project.id, projectCreatedAt: project.createdAt });
@@ -102,9 +98,13 @@ async function photosWithoutLook(project: LibraryProject, methodId: string, cont
  * Taking the tick away before the run is submitted cancels it: reading the photos can take minutes.
  */
 export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledRunStartResult> {
-  const submit = latestSubmit;
+  const submit = publishedAutomationJobCoordinator()?.submitProjectMethod;
   const due = currentProject(entry.projectId);
+  // Its record is there but this version cannot read it: not deleted.
+  if (!due && useLibraryStore.getState().closedProjects.some(closed => closed.id === entry.projectId && !closed.inTrash)) return 'project-unreadable';
   if (!due || due.deletedAt !== undefined) return 'project-deleted';
+  // Some of its photos cannot be read: nothing may write to this project, so an unattended run leaves it alone.
+  if (due.unreadablePhotos?.length) return 'project-unreadable';
   if (!submit) return 'failed';
   const identity = await scheduleIdentity(projectKey(due));
   const tick = () => readUnattendedTick(projectKey(due), identity);
@@ -195,7 +195,17 @@ function refusalLine(entry: ScheduledRun, look: string): string | null {
     : why === 'model-not-on-device' ? UNATTENDED_COPY.scheduleNeedsModel(look) : null;
 }
 
-function realScheduler(): RunScheduler | null {
+/** Pages of one browser share the schedule, so only one of them looks at the clock at a time. */
+async function onlyInThisTab(work: () => Promise<void>): Promise<void> {
+  const locks = globalThis.navigator?.locks;
+  if (!locks) return work();
+  try {
+    await locks.request(`${RUN_SCHEDULE_STORAGE_KEY}:lock`, { ifAvailable: true }, lock => (lock ? work() : undefined));
+  } catch { /* Refused: nothing starts now, and the next tick asks again. */ }
+}
+
+/** The app's scheduler, started on the first call; null without the shell's background section (every browser). */
+export function realScheduler(): RunScheduler | null {
   const host = getPlatformHost();
   const background = host.background;
   if (!background) return null;
@@ -206,6 +216,7 @@ function realScheduler(): RunScheduler | null {
     now: () => Date.now(),
     setTimer: (callback, ms) => setTimeout(callback, ms),
     clearTimer: handle => clearTimeout(handle as ReturnType<typeof setTimeout>),
+    exclusive: onlyInThisTab,
     start: startScheduledRun,
     onOutcome: (entry, state, cause) => { showNotice(entry, state, cause); },
     async hold() {
@@ -288,8 +299,6 @@ function findEnabledLooksLauncher(): HTMLButtonElement | null {
 }
 
 function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryProject; readonly opener: ProjectMenuOpener | undefined }) {
-  const coordinator = useAutomationJobCoordinator();
-  latestSubmit = coordinator.submitProjectMethod;
   const login = getPlatformHost().login;
   const entries = useSchedule(project.id);
   const unreadableRuns = useUnreadableRuns(project.id);
@@ -323,9 +332,6 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
     live.current = true;
     return () => { live.current = false; };
   }, []);
-
-  // The scheduler starts with the first project page the app shows, so a time missed while closed is judged then.
-  useEffect(() => { realScheduler(); }, []);
 
   useEffect(() => {
     if (!open) return;
