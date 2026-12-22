@@ -99,3 +99,13 @@ it('keeps strictly one primary button and no legacy bg-input buttons in Refine E
     expect(btn.className).not.toContain('border-border');
   }
 });
+
+it('says a failed preview once and stays quiet while the preview is current', () => {
+  const { publish } = renderLive({});
+  expect(screen.queryByText(COPY.previewBusy)).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe('');
+  publish({ previewBusy: true });
+  expect(screen.getByText(COPY.previewBusy)).toBeTruthy();
+  publish({ preview: null, message: COPY.previewFailed });
+  expect(screen.getAllByText(COPY.previewFailed)).toHaveLength(1);
+});

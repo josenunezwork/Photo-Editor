@@ -52,7 +52,6 @@ export interface SelectionRefinementView {
 }
 interface Visit {
   view: SelectionRefinementView;
-  outcomeSequence: number;
   claim: Claim | null;
   stop: () => void;
   drain: () => void;
@@ -234,7 +233,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     const visit: Visit = {
       view: { id: ++nextVisitId, token: {}, decision: {}, kind, radii: { feather: 12, grow: 8, shrink: 8, border: 6, smooth: 3, edge: 8 }, preview: null, previewBusy: true, applied: false, mode: 'overlay',
         ...facts(state), ready: !!claim, message: claim ? null : COPY.refused },
-      outcomeSequence: 0, claim, canvas: new WeakRef(canvas), opener: trigger instanceof HTMLElement && trigger !== globalThis.document.body
+      claim, canvas: new WeakRef(canvas), opener: trigger instanceof HTMLElement && trigger !== globalThis.document.body
         && trigger !== globalThis.document.documentElement ? new WeakRef(trigger) : null,
       openingHidden: [],
       stop: () => undefined, drain: () => undefined, stopOpening: () => undefined,
@@ -280,14 +279,16 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
   const change = useCallback((token: object, kind: RefinementKind, radius?: number) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token || visit.dispatch) return;
-    publish(visit, { ...visit.view, kind, decision: {}, preview: null, previewBusy: true, applied: false, ...(radius === undefined ? {} : {
+    // A new adjustment starts clean: the last result's line leaves, so the same words are news again when it repeats.
+    publish(visit, { ...visit.view, kind, decision: {}, preview: null, previewBusy: true, applied: false,
+      message: visit.view.ready ? null : visit.view.message, ...(radius === undefined ? {} : {
       radii: { ...visit.view.radii, [kind]: Math.min(1024, Math.max(0, Math.round(Number.isFinite(radius) ? radius : 0))) },
     }) });
   }, [publish]);
   const setArea = useCallback((token: object, area: SelectionBounds | null) => {
     const visit = visitRef.current;
     if (!visit || visit.view.token !== token || !visit.view.ready || visit.view.kind !== 'edge' || visit.dispatch) return;
-    publish(visit, { ...visit.view, area, decision: {}, preview: null, previewBusy: true, applied: false });
+    publish(visit, { ...visit.view, area, decision: {}, preview: null, previewBusy: true, applied: false, message: null });
   }, [publish]);
   const review = useCallback((token: object) => {
     const visit = visitRef.current, state = useEditorStore.getState();
@@ -305,11 +306,11 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     if (!visit || visit.view.token !== token || visit.view.decision !== decision || !visit.view.ready || visit.dispatch) return;
     if (visit.view.applied || visit.view.previewBusy || !visit.view.preview) return;
     const preview = visit.view.preview;
-    const kind = visit.view.kind, radius = visit.view.radii[kind], sequence = ++visit.outcomeSequence;
+    const kind = visit.view.kind, radius = visit.view.radii[kind];
     visit.drain();
     const claim = visit.claim, before = useEditorStore.getState(), source = before.document;
     if (!claim || !source || !exact(claim, before)) {
-      retire(visit, refinementApplyOutcomeText(sequence, kind, radius, 'retired'));
+      retire(visit, refinementApplyOutcomeText(kind, radius, 'retired'));
       return;
     }
     const label = `${COPY.operations[kind]} selection`;
@@ -358,7 +359,7 @@ export function useSelectionRefinementWorkflow(compositor?: RefObject<Compositor
     // Keep displaying the committed mask until the person stages another adjustment.
     publish(visit, { ...visit.view, ...committed, decision: {}, preview: committed?.source ?? null,
       previewBusy: !confirmed, applied: confirmed, ready: !!visit.claim,
-      message: refinementApplyOutcomeText(sequence, kind, radius, confirmed ? (threw ? 'publishedWithError' : 'published')
+      message: refinementApplyOutcomeText(kind, radius, confirmed ? (threw ? 'publishedWithError' : 'published')
         : !dispatched ? 'retired' : exact(claim, after) ? 'unchanged' : 'uncertain') });
   }, [publish, retire, watch]);
 

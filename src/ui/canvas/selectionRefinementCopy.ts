@@ -13,15 +13,12 @@ export const SELECTION_REFINEMENT_COPY = {
   retired: 'The selection changed. Review it before making another change.',
   uncertain: 'Could not confirm the change. Check History, then try again.',
   unchanged: 'Nothing changed. Review the selection, then try again.',
-  published: 'Done. Check the edge before the next change.',
   publishedWithError: 'Done, but cleanup did not finish. Check the selection and History.',
   applying: 'Applying adjustment…',
   saveFailed: 'Could not open Save Selection. Check for an open review, then try again.',
   empty: 'Empty selection: nothing will change. Use History to get an earlier one back.',
   absent: 'No selection to refine. Make or restore one first.',
   guide: 'Expected size and position',
-  preview: 'Live selection preview',
-  appliedPreview: 'Applied selection',
   previewBusy: 'Updating preview…',
   previewFailed: 'The preview could not be prepared. Try a smaller radius or another adjustment.',
   view: 'View',
@@ -55,9 +52,10 @@ export function refinementApplyBlockedReason(kind: RefinementKind, radius: numbe
   return kind === 'edge' ? SELECTION_REFINEMENT_COPY.edgeZeroRadius : SELECTION_REFINEMENT_COPY.zeroRadius;
 }
 
-export function refinementApplyOutcomeText(sequence: number, kind: RefinementKind, radius: number,
+export function refinementApplyOutcomeText(kind: RefinementKind, radius: number,
   outcome: 'published' | 'publishedWithError' | 'retired' | 'unchanged' | 'uncertain'): string {
-  return `Apply ${sequence}: ${SELECTION_REFINEMENT_COPY.operations[kind]} ${radius} px. ${SELECTION_REFINEMENT_COPY[outcome]}`;
+  const change = `${SELECTION_REFINEMENT_COPY.operations[kind]} ${radius} px`;
+  return outcome === 'published' ? `${change} applied.` : `${change}: ${SELECTION_REFINEMENT_COPY[outcome]}`;
 }
 
 export function refinementSelectionText(bounds: SelectionBounds | null, feather: number, hasSelection: boolean): string {
