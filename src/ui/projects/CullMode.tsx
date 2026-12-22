@@ -45,6 +45,7 @@ import {
   CULL_COMPARE_REFERENCE,
   CULL_COMPLETE_BACK_HINT,
   CULL_DONE_LABEL,
+  CULL_GO_TO_UNFLAGGED_LABEL,
   CULL_LOCK_ZOOM,
   CULL_LOCK_ZOOM_HINT,
   CULL_SHOW_PICKS_LABEL,
@@ -272,7 +273,7 @@ const CULL_ICON_BUTTON_CLASS =
 // Previous/Next sit in the preview's 56 px side margins, 12 px from the edge, vertically centred: 32 px round,
 // above the panes and below the closing overlay (z-20). `!` beats the size="sm" 28 px square.
 const CULL_ARROW_BUTTON_CLASS =
-  'absolute top-1/2 z-10 -translate-y-1/2 !h-8 !w-8 !rounded-full bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover [@media(pointer:coarse)]:!h-10 [@media(pointer:coarse)]:!w-10 ';
+  'absolute top-1/2 z-10 -translate-y-1/2 !h-8 !w-8 !rounded-full bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:opacity-40 [@media(pointer:coarse)]:!h-10 [@media(pointer:coarse)]:!w-10 ';
 const CULL_TOGGLE_ACTIVE_CLASS =
   'bg-accent-surface-strong text-accent hover:bg-accent-surface-strong hover:text-accent';
 
@@ -509,6 +510,8 @@ export function CullMode() {
   const pendingExitActionRef = useRef<CullExitAction | null>(null);
   const focusQueuedFailureRef = useRef(false);
   const completedRef = useRef<string | null>(null);
+  /** Whether a mark led to the end band. Reached by only moving, the last photo can still be marked under it. */
+  const endMarkedRef = useRef(false);
 
   const [optimisticMarks, setOptimisticMarks] = useState<ReadonlyMap<string, OptimisticMarkPatch>>(EMPTY_OPTIMISTIC_MARKS);
   const [slowSave, setSlowSave] = useState(false);
@@ -517,6 +520,7 @@ export function CullMode() {
   const [persistenceFailure, setPersistenceFailure] = useState<CullMarkWriteEntry | null>(null);
   const [closing, setClosing] = useState(false);
   const [completedDocumentId, setCompletedDocumentId] = useState<string | null>(null);
+  const [endMarked, setEndMarked] = useState(false);
   const [liveStatus, setLiveStatus] = useState('');
   const [liveStatusGeneration, setLiveStatusGeneration] = useState(0);
   const announcedDocumentIdRef = useRef<string | null>(current?.id ?? null);
@@ -700,6 +704,10 @@ export function CullMode() {
     const nextFocusedId = visibleDocuments[destination.focusedIndex]?.id ?? null;
 
     setResumed(false);
+    if (completedRef.current !== null) {
+      completedRef.current = null;
+      setCompletedDocumentId(null);
+    }
     selectionRef.current = next;
     focusedPhotoIdRef.current = nextFocusedId;
     currentIdRef.current = nextFocusedId;
@@ -929,7 +937,21 @@ export function CullMode() {
     completedRef.current = null;
     setCompletedDocumentId(null);
     setLiveStatus('');
-    rootRef.current?.focus();
+    // The band's buttons are going away; focus anywhere else, such as the filmstrip, stays where it is.
+    const active = document.activeElement;
+    if (!rootRef.current?.contains(active) || active?.closest('[data-cull-complete]')) rootRef.current?.focus();
+  }, []);
+
+  /** Shows the end band. Only a mark hands focus to Done: Space also moves, and one press too many must not close Cull. */
+  const showEnd = useCallback((photoId: string, marked: boolean) => {
+    const visibleDocuments = documentsRef.current;
+    const marks = computeOptimisticMarks(activeWriteRef.current, writeQueueRef.current);
+    endMarkedRef.current = marked;
+    setEndMarked(marked);
+    completedRef.current = photoId;
+    setCompletedDocumentId(photoId);
+    setLiveStatus(cullCompleteStatus(visibleDocuments.length, cullTally(visibleDocuments.map((photo) => effectiveFlag(photo, marks)))));
+    setLiveStatusGeneration((generation) => generation + 1);
   }, []);
 
   const navigate = useCallback((delta: number) => {
@@ -937,11 +959,18 @@ export function CullMode() {
     if (completedRef.current !== null) {
       // The end band stands after the last photo, so one step back is that photo.
       if (delta < 0) reenterFinalPhoto();
-      return;
+      if (delta > 0 || endMarkedRef.current) return;
     }
     const next = neighbouringSelection(selectionRef.current, delta, documentsRef.current);
-    if (next) commitSelection(next);
-  }, [commitSelection, reenterFinalPhoto, selectionBlocked]);
+    if (next) {
+      commitSelection(next);
+      return;
+    }
+    // One step past the last photo is the end band, so moving through without marking also reaches the result.
+    const { comparison, focusedIndex } = resolveCullSelection(selectionRef.current, documentsRef.current);
+    const last = documentsRef.current[focusedIndex];
+    if (delta > 0 && !comparison && last) showEnd(last.id, false);
+  }, [commitSelection, reenterFinalPhoto, selectionBlocked, showEnd]);
 
   /** Home, End and Shift+→. In Compare the pinned photo is never the target, as with the arrows. */
   const jump = useCallback((to: 'first' | 'last' | 'next-unflagged') => {
@@ -1040,7 +1069,7 @@ export function CullMode() {
     advance: boolean,
   ) => {
     const request = cullRequestRef.current;
-    if (!request || completedRef.current !== null || persistenceFailureRef.current !== null || closingRef.current) {
+    if (!request || (completedRef.current !== null && endMarkedRef.current) || persistenceFailureRef.current !== null || closingRef.current) {
       return;
     }
     const visibleDocuments = documentsRef.current;
@@ -1097,15 +1126,12 @@ export function CullMode() {
       if (next) {
         commitSelection(next);
       } else {
-        completedRef.current = target.id;
-        setCompletedDocumentId(target.id);
-        setLiveStatus(cullCompleteStatus(target.title));
-        setLiveStatusGeneration((generation) => generation + 1);
+        showEnd(target.id, true);
       }
     }
 
     void drainWriteQueue();
-  }, [commitSelection, drainWriteQueue, syncOptimisticMarks]);
+  }, [commitSelection, drainWriteQueue, showEnd, syncOptimisticMarks]);
 
   const applyRating = useCallback((value: number | null, advance: boolean) => {
     enqueueMark('rating', value, advance);
@@ -1330,7 +1356,7 @@ export function CullMode() {
         return;
       }
 
-      if (completedRef.current !== null) {
+      if (completedRef.current !== null && endMarkedRef.current) {
         // At End-of-Cull, allow the ways back to a photo (←, Home, End, Shift+→) and Cmd+Z (undo last slip); ignore marking keys.
         if (action.type === 'undo' || action.type === 'jump' || (action.type === 'navigate' && action.delta < 0)) {
           executeKeyboardAction(action);
@@ -1405,15 +1431,18 @@ export function CullMode() {
   const rating = current ? effectiveRating(current, optimisticMarks) : null;
   const flag = current ? effectiveFlag(current, optimisticMarks) : null;
   const isComplete = completedDocumentId === current?.id;
-  const headerControlsBlocked = persistenceFailure !== null || closing || isComplete;
+  const headerControlsBlocked = persistenceFailure !== null || closing || (isComplete && endMarked);
   const filmstripBlocked = persistenceFailure !== null || closing;
+  // An arrow that leads nowhere says so. In single view Next always leads somewhere: past the last photo is the end band.
+  const previousBlocked = filmstripBlocked || (!isComplete && neighbouringSelection(effectiveSelection, -1, documents) === null);
+  const nextBlocked = headerControlsBlocked || isComplete || (comparison !== null && neighbouringSelection(effectiveSelection, 1, documents) === null);
 
   // Reads optimistic + durable flags, so the header and the end band count a mark as soon as it is made.
   const tally = useMemo(() => cullTally(displayDocuments.map(documentFlag)), [displayDocuments]);
   const completeTally = cullTallySummary(tally);
 
-  // Done is the next step once every photo is sorted, so it takes focus.
-  useLayoutEffect(() => { if (isComplete) doneRef.current?.focus(); }, [isComplete]);
+  // Done is the next step after the last mark, so it takes focus.
+  useLayoutEffect(() => { if (isComplete && endMarked) doneRef.current?.focus(); }, [endMarked, isComplete]);
 
   // Setting a flag moves on exactly as P and X do; a click that clears one stays, to re-judge.
   const clickFlag = (value: 'pick' | 'reject') => {
@@ -1815,12 +1844,12 @@ export function CullMode() {
         ) : null}
         <Tooltip content={`${comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} (←)`} side="bottom">
           <IconButton
-            aria-disabled={filmstripBlocked}
+            aria-disabled={previousBlocked}
             aria-keyshortcuts="ArrowLeft"
             className={CULL_ARROW_BUTTON_CLASS + ' left-3'}
             data-cull-persistence-disabled={filmstripBlocked ? 'true' : undefined}
             label={comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO}
-            onClick={() => { if (!filmstripBlocked) navigate(-1); }}
+            onClick={() => { if (!previousBlocked) navigate(-1); }}
             size="sm"
           >
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
@@ -1828,12 +1857,12 @@ export function CullMode() {
         </Tooltip>
         <Tooltip content={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`} side="bottom">
           <IconButton
-            aria-disabled={headerControlsBlocked}
+            aria-disabled={nextBlocked}
             aria-keyshortcuts="ArrowRight"
             className={CULL_ARROW_BUTTON_CLASS + ' right-3'}
             data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
             label={comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO}
-            onClick={() => { if (!headerControlsBlocked) navigate(1); }}
+            onClick={() => { if (!nextBlocked) navigate(1); }}
             size="sm"
           >
             <ChevronRight aria-hidden="true" className="h-4 w-4" />
@@ -1854,6 +1883,11 @@ export function CullMode() {
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
+            {tally.unflagged > 0 && tally.unflagged < count ? (
+              <button className={DIALOG_CANCEL_BUTTON_CLASS} data-cull-go-unflagged="true" onClick={() => jump('next-unflagged')} type="button">
+                {CULL_GO_TO_UNFLAGGED_LABEL}
+              </button>
+            ) : null}
             {tally.rejects > 0 && projectId ? (
               <button
                 className={DIALOG_CANCEL_BUTTON_CLASS}

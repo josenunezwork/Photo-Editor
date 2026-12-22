@@ -694,7 +694,8 @@ Keys:
 Rating and flagging from the keyboard **auto-advance** so you can keep judging without
 reaching for the mouse; clearing deliberately stays put so you can re-judge. After a keyboard
 rating or pick/reject on the final photo, Cull shows its result: the picks, rejects and unflagged
-photos, with **Show Rejects in Grid**, **Show Picks in Grid** and **Done**. Press **←** to go back
+photos, with **Go to Unflagged** when some were passed by, **Show Rejects in Grid**, **Show Picks in Grid** and
+**Done**. Moving past the last photo with **→** or **Space** shows the same result. Press **←** to go back
 to the last photo and change it.
 Clicking **Pick**
 or **Reject** advances in the same way, except in Compare; clicking a flag again clears it and

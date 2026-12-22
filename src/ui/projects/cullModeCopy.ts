@@ -34,10 +34,6 @@ export function cullCurrentPhotoStatus(
   return `${cullPhotoIdentity(title, identity)} Photo ${position.toString()} of ${countNoun(total, 'photo')}.`;
 }
 
-export function cullCompleteStatus(title: string): string {
-  return `Culling complete. “${title}” is the final photo.`;
-}
-
 export type CullTally = {
   readonly picks: number;
   readonly rejects: number;
@@ -66,6 +62,11 @@ export function cullCompleteHeading(total: number, tally: CullTally): string {
   return total === 1 ? '1 photo sorted' : `All ${countNoun(total, 'photo')} sorted`;
 }
 
+/** Reads the end band out: its heading, then its counts. */
+export function cullCompleteStatus(total: number, tally: CullTally): string {
+  return `${cullCompleteHeading(total, tally)}. ${cullTallySummary(tally)}.`;
+}
+
 /** `'3 picks · 1 reject · 2 unflagged'`, leaving out parts that are zero. */
 export function cullTallySummary(tally: CullTally): string {
   const parts: string[] = [];
@@ -78,6 +79,8 @@ export function cullTallySummary(tally: CullTally): string {
 export const CULL_DONE_LABEL = 'Done';
 /** Shown at the end of Cull: the filmstrip and ← are the way back, so the band carries no button for it. */
 export const CULL_COMPLETE_BACK_HINT = '← goes back to the last photo';
+/** Stays in Cull, at the first photo passed by without a flag. */
+export const CULL_GO_TO_UNFLAGGED_LABEL = 'Go to Unflagged';
 /** Both leave Cull; the tally sentence beside them carries the counts. */
 export const CULL_SHOW_REJECTS_LABEL = 'Show Rejects in Grid';
 export const CULL_SHOW_PICKS_LABEL = 'Show Picks in Grid';
