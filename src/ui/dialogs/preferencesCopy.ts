@@ -23,7 +23,7 @@ export const PREFERENCES_COPY = Object.freeze({
 
 export const PAID_IMAGE_GENERATION_PREFERENCE_COPY = Object.freeze({
   label: 'Allow paid images',
-  description: 'Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one.',
+  description: 'Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one. With the image engine on, change the limit from Spending limits… in Ask’s Image Engine panel.',
 });
 
 export const ACCOUNTS_PREFERENCE_COPY = Object.freeze({

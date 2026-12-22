@@ -23,6 +23,9 @@ import {
 } from '@/lib/platform/appearance';
 import { TooltipProvider } from '@/ui/primitives';
 
+import { ENGINE_DOOR_COPY } from '@/ui/automation/agentRun/generalImage/engineDoorCopy';
+import { ENGINE_SPENDING_COPY } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+
 import { PreferencesDialog } from './PreferencesDialog';
 import { PAID_IMAGE_GENERATION_PREFERENCE_COPY, PREFERENCES_COPY } from './preferencesCopy';
 
@@ -107,8 +110,10 @@ describe('PreferencesDialog groups', () => {
     const paid = within(ask).getByRole('switch', { name: 'Allow paid images' });
     expect(paid).toHaveProperty('checked', true);
     expect(document.getElementById(paid.getAttribute('aria-describedby')!)?.textContent).toBe(
-      'Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one.',
+      'Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one. With the image engine on, change the limit from Spending limits… in Ask’s Image Engine panel.',
     );
+    // The sentence names the door's title and its link word for word.
+    expect(PAID_IMAGE_GENERATION_PREFERENCE_COPY.description).toContain(`${ENGINE_SPENDING_COPY.limitsLink} in Ask’s ${ENGINE_DOOR_COPY.title} panel`);
     expect(PAID_IMAGE_GENERATION_PREFERENCE_COPY.label).toBe('Allow paid images');
     expect(screen.queryByRole('switch', { name: 'Show rulers' })).toBeNull();
     expect(screen.queryByRole('switch', { name: 'Show panels' })).toBeNull();
