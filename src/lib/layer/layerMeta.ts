@@ -3,7 +3,7 @@ import { passThroughGroupEligibility } from '@/engine/groupCompositing';
 import { isSmartObjectLayer, type Layer, type LayerColorLabel } from '@/model/Layer';
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-import { getOpDefinition, hasOp } from '@/engine/ops/registry';
+import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
 
 const colorLabelNames: Record<LayerColorLabel, string> = {
   none: 'None',
@@ -127,10 +127,10 @@ function adjustmentRowName(layer: Pick<LayerMeta, 'effects'>): string | null {
   const enabled = nodes.filter((node) => node.enabled);
 
   if (enabled.length === 0) {
-    return getOpDefinition(nodes[0]!.type).label + ' off';
+    return opDisplayLabel(nodes[0]!.type) + ' off';
   }
 
-  const label = getOpDefinition(enabled[0]!.type).label;
+  const label = opDisplayLabel(enabled[0]!.type);
   return enabled.length === 1 ? label : label + ' + ' + (enabled.length - 1).toString();
 }
 

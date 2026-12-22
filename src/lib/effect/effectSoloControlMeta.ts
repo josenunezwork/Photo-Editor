@@ -1,4 +1,4 @@
-import { getOpDefinition, hasOp } from '@/engine/ops/registry';
+import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
 import type { EffectSoloControlMeta } from '@/lib/effect/effectSoloPreview';
 import { EFFECT_SOLO_UNAVAILABLE_LUT_COPY } from '@/lib/effect/effectSoloPreviewCopy';
 import type { Layer } from '@/model/Layer';
@@ -34,7 +34,7 @@ export function effectSoloControlMeta(
     };
   }
 
-  const label = getOpDefinition(node.type).label;
+  const label = opDisplayLabel(node.type);
   const bypassedEnabledCount = layer.effects.filter((effect) => effect.id !== node.id && effect.enabled).length;
 
   if (active) {

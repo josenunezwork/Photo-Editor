@@ -570,7 +570,7 @@ describe('named tone adjustments', () => {
       expect(state.document?.layers[0]?.effects).toEqual([expect.objectContaining({ type, id: state.selectedEffectId })]);
       expect(state.panelDockFocusRequest).toMatchObject({
         panel: 'properties',
-        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId: state.selectedEffectId },
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId: state.selectedEffectId, firstControl: true },
       });
       act(() => state.undo());
       expect(useEditorStore.getState().document?.layers[0]?.effects).toEqual([]);
@@ -623,7 +623,7 @@ describe('named tone adjustments', () => {
       const nodeId = afterFirst.selectedEffectId!;
       expect(afterFirst.panelDockFocusRequest).toMatchObject({
         panel: 'properties',
-        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId },
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId, firstControl: true },
       });
 
       // Collapse back to Layers, hover-preview the same item, then click it again: reopens without stacking.
@@ -639,7 +639,7 @@ describe('named tone adjustments', () => {
       expect(afterSecond.activeEssentialPanel).toBe('properties');
       expect(afterSecond.panelDockFocusRequest).toMatchObject({
         panel: 'properties',
-        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId },
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId, firstControl: true },
       });
       expect(previewRequests.at(-1)).toMatchObject({ kind: 'hide' });
     } finally {

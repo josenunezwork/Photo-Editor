@@ -70,6 +70,11 @@ function fullSizeCoverage(method: string, photo: PixelSize): WholeLayerFilterCov
   return layer?.type === 'raster' ? wholeLayerFilterCoverage(method, 'selection', layer, photo, current?.selection ?? null) : 'whole';
 }
 
+/** The largest box of a picture's own shape inside a `container-type: size` parent. */
+function fitPicture(ratio: number) {
+  return { aspectRatio: ratio, width: `min(100cqw, ${String(100 * ratio)}cqh)` };
+}
+
 const AIM_KEYS: Readonly<Record<string, readonly [number, number]>> = {
   ArrowDown: [0, 1], ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1],
 };
@@ -100,7 +105,7 @@ function LoupeAreaPicker({ aim, onAim }: { readonly aim: LoupeAim; readonly onAi
     aimAt(region.x + region.w / 2 + step[0] * region.w * share, region.y + region.h / 2 + step[1] * region.h * share);
   };
   return (
-    // The canvas letterboxes its picture; this box has the picture's own shape, so a point in it is a point in the photo.
+    // This box covers the picture exactly, so a point in it is a point in the photo.
     <div className="absolute inset-0 flex items-center justify-center" style={{ containerType: 'size' }}>
       <div
         aria-label="Area shown at 100%. Click, drag or use the arrow keys to move it."
@@ -118,7 +123,7 @@ function LoupeAreaPicker({ aim, onAim }: { readonly aim: LoupeAim; readonly onAi
         onPointerMove={(event) => { if (dragging.current === event.pointerId) aimAtPointer(event); }}
         onPointerUp={release}
         role="application"
-        style={{ aspectRatio: ratio, width: `min(100cqw, ${String(100 * ratio)}cqh)` }}
+        style={fitPicture(ratio)}
         tabIndex={0}
       >
         <span
@@ -178,6 +183,7 @@ export function PhotoActionPreviewHost({
   const latestValuesRef = useRef(values);
 
   const [hasSample, setHasSample] = useState(false);
+  const [ratio, setRatio] = useState(1);
   const [loupe, setLoupe] = useState<LoupeAim | null>(null);
   const [comparingOriginal, setComparingOriginal] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -379,6 +385,7 @@ export function PhotoActionPreviewHost({
       draftCoverage: coverageForTier(draft),
       refinedCoverage: coverageForTier(refined),
     };
+    setRatio(refined.width / refined.height);
     setHasSample(true);
     const photo = { width: sampled.sourceWidth, height: sampled.sourceHeight };
     // A photo that fits the loupe whole gains nothing from a second view.
@@ -475,19 +482,23 @@ export function PhotoActionPreviewHost({
   const main = (
     <div
       aria-busy={behind || undefined}
-      className="checkerboard relative min-w-0 flex-1 overflow-hidden rounded-floating ring-1 ring-inset ring-hairline"
+      className="relative min-w-0 flex-1 overflow-hidden rounded-floating bg-inset ring-1 ring-inset ring-hairline"
       data-photo-action-preview-container="true"
     >
-      <canvas
+      <div
+        className={`flex items-center justify-center ${loupe ? '' : 'h-[clamp(176px,30vh,272px)]'}`}
+        style={{ containerType: 'size', ...(loupe ? { height: LOUPE_HEIGHT } : {}) }}
+      ><canvas
         aria-label={`${label} live preview`}
-        className={`block w-full object-contain ${loupe ? '' : 'h-[clamp(176px,30vh,272px)]'}`}
+        // The picture's own shape, so the transparency pattern shows through the picture and never beside it.
+        className="checkerboard block"
         data-photo-action-preview="true"
         data-photo-action-preview-ready={previewState.ready ? 'true' : 'false'}
         data-photo-action-preview-seq={previewState.seq.toString()}
         data-photo-action-preview-tier={previewState.tier}
         ref={canvasRef}
-        style={loupe ? { height: LOUPE_HEIGHT } : undefined}
-      />
+        style={fitPicture(ratio)}
+      /></div>
       {loupe ? <LoupeAreaPicker aim={loupe} onAim={(center) => setLoupe({ center, photo: loupe.photo })} /> : null}
       {comparingOriginal ? <BeforePill className="left-2 top-2" /> : null}
       {previewError ? (

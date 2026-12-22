@@ -70,7 +70,7 @@ describe('InstantEffectPill keyboard limits and refusals', () => {
     expect(more.getAttribute('aria-disabled')).not.toBe('true');
 
     fireEvent.click(more);
-    expect(pill()?.textContent).toContain('Opacity 100%');
+    expect(pill()?.textContent).toContain('Strength 100%');
     const atLimit = screen.getByRole('button', { name: 'More Invert' });
     expect(atLimit.getAttribute('aria-disabled')).toBe('true');
     expect(globalThis.document.activeElement).toBe(atLimit);

@@ -214,7 +214,7 @@ export function PhotoActionLoupe({ before, center, coverage, createWorkerHost, l
   return (
     <div
       aria-busy={behind || undefined}
-      className="checkerboard relative flex shrink-0 items-center justify-center overflow-hidden rounded-floating ring-1 ring-inset ring-hairline"
+      className="relative flex shrink-0 items-center justify-center overflow-hidden rounded-floating bg-inset ring-1 ring-inset ring-hairline"
       data-photo-action-loupe="true"
       data-photo-action-loupe-shows={!frame ? 'nothing' : before || !frame.filtered ? 'original' : 'filtered'}
       style={{ height: LOUPE_HEIGHT, width: LOUPE_WIDTH }}
@@ -222,7 +222,7 @@ export function PhotoActionLoupe({ before, center, coverage, createWorkerHost, l
       <canvas
         aria-label={`${label} at 100%`}
         // One photo pixel per CSS pixel: never let layout scale it.
-        className="block max-w-none shrink-0 [image-rendering:pixelated]"
+        className="checkerboard block max-w-none shrink-0 [image-rendering:pixelated]"
         height={region.h}
         ref={canvasRef}
         role="img"

@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-import { getOpDefinition, hasOp } from '@/engine/ops/registry';
+import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
 import { getLayerAndDescendantIds, type Document } from '@/model/Document';
 import { isDefaultBlendIf, type Layer } from '@/model/Layer';
 import { clippingBaseForLayer } from '@/model/LayerClipping';
@@ -114,7 +114,7 @@ function impactFor(document: Document, group: Layer): Impact {
   const descendants = getLayerAndDescendantIds(document, group.id);
   const settings: string[] = [];
   if (group.hasMask) settings.push(COPY.mask + ' — ' + (group.maskEnabled ? COPY.enabled : COPY.disabled));
-  group.effects.forEach((effect) => settings.push(COPY.effect(hasOp(effect.type) ? getOpDefinition(effect.type).label : effect.type, effect.enabled)));
+  group.effects.forEach((effect) => settings.push(COPY.effect(hasOp(effect.type) ? opDisplayLabel(effect.type) : effect.type, effect.enabled)));
   group.styles.forEach((style) => settings.push(COPY.effect(LAYER_STYLE_LABELS[style.type] ?? style.type, style.enabled)));
   if (group.opacity !== 1) settings.push(COPY.opacity + ': ' + percentText(group.opacity));
   if (group.blendMode !== 'pass-through') settings.push(COPY.blend + ': ' + (blendModeOptionGroupsForLayerType('group').flatMap((entry) => entry.options).find((entry) => entry.value === group.blendMode)?.label ?? group.blendMode));

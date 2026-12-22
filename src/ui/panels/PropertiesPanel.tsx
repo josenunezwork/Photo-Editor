@@ -53,12 +53,7 @@ import {
 } from 'lucide-react';
 import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
 
-import {
-  getOpDefinition,
-  hasOp,
-  opDefinitionsByCategory,
-  type OpDefinition,
-} from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, opDefinitionsByCategory, type OpDefinition, opDisplayLabel } from '@/engine/ops/registry';
 import type {
   AdjustmentNode,
   AdjustmentOpType,
@@ -959,7 +954,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       if (asAdjustmentLayer || !canAddToLayer) {
         addAdjustmentLayer(op.type);
       } else {
-        effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(op.type), op.label);
+        effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(op.type), opDisplayLabel(op.type));
       }
     });
 
@@ -1414,8 +1409,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                           {category.ops.map((op) => {
                             const active = op.type === activeOpType;
                             const description = opDescription(op);
-                            const primaryLabel = adjustmentPickerPrimaryActionLabel(op.label, activeLayer.name, description, canAddToLayer);
-                            const addAdjustmentLayerLabel = adjustmentPickerNewLayerActionLabel(op.label);
+                            const primaryLabel = adjustmentPickerPrimaryActionLabel(opDisplayLabel(op.type), activeLayer.name, description, canAddToLayer);
+                            const addAdjustmentLayerLabel = adjustmentPickerNewLayerActionLabel(opDisplayLabel(op.type));
 
                             return (
                               <div
@@ -1436,7 +1431,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                                     ref={active ? activeOpButtonRef : undefined}
                                     type="button"
                                   >
-                                    <span className="block truncate text-[12px] font-medium">{op.label}</span>
+                                    <span className="block truncate text-[12px] font-medium">{opDisplayLabel(op.type)}</span>
                                     <span className="block truncate text-[11px] leading-4 text-secondary">{description}</span>
                                     {!canAddToLayer ? <span className="mt-1 block text-[11px] text-secondary">{ADJUSTMENT_PICKER_ROUTE_LABEL}</span> : null}
                                   </button>
@@ -1479,7 +1474,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           stateToggle={selectedNode ? <SelectedEffectStateControls
             eligible={selectedEffectId === selectedNode.id && activeLayer.effects.filter((node) => node.id === selectedNode.id).length === 1}
             known={hasOp(selectedNode.type)}
-            label={hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type}
+            label={hasOp(selectedNode.type) ? opDisplayLabel(selectedNode.type) : selectedNode.type}
             node={selectedNode}
             onToggle={() => effectBrowser.mutate(selectedNode.id, 'selected-toggle')}
           /> : null}
@@ -1531,7 +1526,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <>
             {/* A duplicated layer retains effect IDs; the key keeps numeric drafts with their exact owner. */}
             <div
-              aria-label={effectWorkspaceEditorLabel(hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type)}
+              aria-label={effectWorkspaceEditorLabel(hasOp(selectedNode.type) ? opDisplayLabel(selectedNode.type) : selectedNode.type)}
               className="focus-ring border-b border-border px-3 py-2"
               data-effect-editor={selectedNode.id}
               onKeyDown={(event) => {

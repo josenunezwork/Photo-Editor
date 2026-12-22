@@ -1,13 +1,13 @@
 import { getLayerStylePreset } from '@/engine/layerStylePresets';
 import { getPreset } from '@/engine/ops/presets';
-import { getOpDefinition, hasOp } from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, opDisplayLabel } from '@/engine/ops/registry';
 import { automationRecipeStepLabel } from '@/lib/automation/recipe/recipeStats';
 import type { AutomationRecipeStep } from '@/lib/automation/recipe/recipeTypes';
 
 /** One saved step in the words the editor uses for it; steps saved from History otherwise read as replay records. */
 export function recordedStepLabel(step: AutomationRecipeStep): string {
   if (step.type === 'minted-effect-add' || step.type === 'minted-adjustment-add') {
-    return hasOp(step.op) ? getOpDefinition(step.op).label : step.op;
+    return hasOp(step.op) ? opDisplayLabel(step.op) : step.op;
   }
   if (step.type === 'minted-layer-property') {
     const parts = [

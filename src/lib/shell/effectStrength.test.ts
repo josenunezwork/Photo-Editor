@@ -59,8 +59,20 @@ describe('filter strength choices', () => {
     };
     expect(text('brightness-contrast', { contrast: 0.3 })).toBe('Contrast 30%');
     expect(text('glow', { strength: 1.25 })).toBe('Strength 125%');
-    expect(text('exposure', { exposure: 0.25 })).toBe('0.25 stops');
+    expect(text('exposure', { exposure: 0.25 })).toBe('Exposure 0.25 stops');
     expect(text('tilt-shift', { blur: 14 })).toBe('Blur 14 px');
+  });
+
+  it.each([
+    ['film-grain', 'Intensity 15%'],
+    ['noise-rgb', 'Amount 20%'],
+    ['clouds', 'Amount 100%'],
+    ['comic', 'Edge 2'],
+    ['twirl', 'Angle 180°'],
+    ['gaussian-blur', 'Radius 1.5 px'],
+  ] as const)('%s reads as its panel row does: %s', (type, text) => {
+    const node = createAdjustmentNode(type);
+    expect(effectStrengthText(node, effectStrengthControl(node)!)).toBe(text);
   });
 
   it('uses opacity for operations without a meaningful strength', () => {

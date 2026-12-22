@@ -135,7 +135,7 @@ import { measureLookPhoto } from '@/lib/shell/lookPhotoAdaptationLoader';
 import { bumpResizedCanvasDocumentV1, hasCanvasSizedMaskV1 } from '@/lib/automation/agent/recipe/agentRecipeDocumentBuilders';
 import { instantiateStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
 import { instantiateOpPresetNodes, opPresetInstanceKey, type OpPreset } from '@/engine/ops/presets';
-import { createAdjustmentNode, createNewAdjustmentNode, getOpDefinition, stableParamHash } from '@/engine/ops/registry';
+import { createAdjustmentNode, createNewAdjustmentNode, stableParamHash, opDisplayLabel } from '@/engine/ops/registry';
 import type { EffectSoloTarget } from '@/lib/effect/effectSoloPreview';
 import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import type { EssentialPanelDockPanelId, PanelDockPanelId } from '@/lib/shell/panelDock';
@@ -6997,7 +6997,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       const node = createNewAdjustmentNode(type);
-      const label = getOpDefinition(type).label;
+      const label = opDisplayLabel(type);
       const after = updateLayer(before, layer.id, (current) => ({
         ...current,
         effects: [...current.effects, node],
@@ -8023,7 +8023,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const beforeEditTarget = get().activeEditTarget;
       const beforeSelectedEffectId = get().selectedEffectId;
       const node = createNewAdjustmentNode(type);
-      const label = getOpDefinition(type).label;
+      const label = opDisplayLabel(type);
       const layer = createAdjustmentLayer({
         name: label,
         width: before.width,
@@ -8075,7 +8075,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return;
       }
 
-      const label = getOpDefinition(duplicated.node.type).label;
+      const label = opDisplayLabel(duplicated.node.type);
       executeCommand({
         label: 'Duplicate ' + label,
         do: () => {
@@ -8144,7 +8144,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       retireActiveMaskPropertiesDraftToBefore();
       const before = get().document;
       const node = before ? findLayerEffect(before, layerId, nodeId) : null;
-      const label = node ? 'Reset ' + getOpDefinition(node.type).label : 'Reset effect';
+      const label = node ? 'Reset ' + opDisplayLabel(node.type) : 'Reset effect';
       if (!before) return;
       const after = resetEffectParamsValue(before, layerId, nodeId);
       runOperatorDocumentCommand(label, before, after, operatorNodeRecipeMintFromDocumentV1(after, layerId, nodeId));
