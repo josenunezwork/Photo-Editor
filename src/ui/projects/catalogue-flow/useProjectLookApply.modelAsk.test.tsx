@@ -2,6 +2,7 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
+import { OBJECT_MODEL_ALLOWED_KEY } from '@/lib/segmentation/objectModelChoice';
 import { endObjectModelVisit, ranWithoutObjectModel, setObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
 import { useProjectLookApply, type ProjectLookRunTarget } from './useProjectLookApply';
 
@@ -100,6 +101,18 @@ describe('useProjectLookApply: the model question before a run', () => {
       expect(mocks.starts).toBe(0);
       expect(hook.result.current.asksForModel).toBe(true);
     });
+
+  it('stops saying that Apply works without the download once another tab says yes', async () => {
+    const hook = mount();
+    act(() => hook.result.current.setRunTarget(target));
+    await apply(hook);
+    act(() => hook.result.current.applyWithoutModel());
+    expect(hook.result.current.appliesWithoutModel).toBe(true);
+    localStorage.setItem(OBJECT_MODEL_ALLOWED_KEY, '1');
+    act(() => { window.dispatchEvent(new StorageEvent('storage', { key: OBJECT_MODEL_ALLOWED_KEY })); });
+    expect(hook.result.current.appliesWithoutModel).toBe(false);
+    localStorage.removeItem(OBJECT_MODEL_ALLOWED_KEY);
+  });
 
   it('a Not Now on one project is not one on another, and a run with the model is not marked', async () => {
     setObjectModelNotNow('other', true);

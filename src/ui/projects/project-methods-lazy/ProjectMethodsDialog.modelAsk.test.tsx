@@ -127,3 +127,18 @@ it('says a failed download did not finish and downloads again only on Try Again'
   await vi.waitFor(() => expect(ports.fetchEarly).toHaveBeenCalledTimes(2));
   expect(ports.submit).not.toHaveBeenCalled();
 });
+
+it('Not Now after a failed download takes the earlier yes back, and the next Apply runs without downloading', async () => {
+  await pressApply();
+  fireEvent.click(button('Download'));
+  await vi.waitFor(() => expect(ports.fetchEarly).toHaveBeenCalledTimes(1));
+  expect(localStorage.getItem(YES)).toBe('1');
+  act(() => reportObjectModelDownload(null, 'failed'));
+  await screen.findByRole('button', { name: 'Try Again' });
+  fireEvent.click(button('Not Now'));
+  expect(localStorage.getItem(YES)).toBeNull();
+  fireEvent.click(button(COPY.run(5)));
+  await waitFor(() => expect(ports.submit).toHaveBeenCalledTimes(1));
+  expect(ports.fetchEarly).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem(YES)).toBeNull();
+});

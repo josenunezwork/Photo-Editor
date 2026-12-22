@@ -6,6 +6,7 @@ import { requireCurrentProjectLook } from '@/lib/automation/project/jobs/project
 import { readValidPhotoPreps } from '@/lib/library/projectPhotoPrepStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { ensureReadPermission } from '@/lib/platform/fsAccess';
+import { objectModelAllowed, subscribeObjectModelChoice } from '@/lib/segmentation/objectModelChoice';
 import { projectMethodRunSubmission, startProjectMethodRun } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { noteRunWithoutObjectModel, objectModelNotNow, setObjectModelNotNow, subscribeObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
@@ -72,6 +73,8 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
   const [modelAskedFor, setModelAskedFor] = useState<ProjectLookRunTarget | null>(null);
   const [notNowFor, setNotNowFor] = useState<ProjectLookRunTarget | null>(null);
   const notNow = useSyncExternalStore(subscribeObjectModelNotNow, () => objectModelNotNow(project.id), () => false);
+  // A yes given since (another line on the page, another tab) makes the next Apply use the model again.
+  const allowed = useSyncExternalStore(subscribeObjectModelChoice, objectModelAllowed, () => false);
   /**
    * Starts the run of `target` on `ids`. Resolves with the run-start outcome, or null when nothing was started
    * (the Look went stale, the retry is refused, or a start is already reading photos).
@@ -133,6 +136,6 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
       setModelAskedFor(null);
     },
     /** Not Now was just pressed for this target: say what Apply does now (`OBJECT_MODEL_ASK_COPY.applyWithout`). */
-    appliesWithoutModel: notNow && notNowFor !== null && notNowFor === runTarget,
+    appliesWithoutModel: notNow && !allowed && notNowFor !== null && notNowFor === runTarget,
   };
 }
