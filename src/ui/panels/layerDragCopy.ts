@@ -11,3 +11,14 @@ export function layerDragDestinationText(count: number, name: string, position: 
   const subject = count > 1 ? countNoun(count, 'layer') + ' ' : '';
   return 'Move ' + subject + (position === 'inside' ? 'into' : position) + ' “' + name + '”';
 }
+
+export function layerDragActionText(action: 'delete' | 'duplicate' | 'group', count: number, name: string): string {
+  const subject = count > 1 ? countNoun(count, 'layer') : '“' + name + '”';
+  if (action === 'group') return 'Group ' + subject;
+  // Dropping on Delete opens the same confirmation the button does.
+  return action === 'duplicate' ? 'Duplicate ' + subject : 'Delete ' + subject + '…';
+}
+
+export function layerClipLineText(name: string, baseName: string, clipped: boolean): string {
+  return clipped ? 'Release “' + name + '” from “' + baseName + '”' : 'Clip “' + name + '” to “' + baseName + '”';
+}

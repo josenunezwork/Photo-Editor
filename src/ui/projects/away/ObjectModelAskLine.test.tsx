@@ -5,7 +5,7 @@ import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownloa
 import type { ObjectModelAsk as ObjectModelAskModel } from './objectModelAsk';
 import { ObjectModelAsk, objectModelAskView } from './ObjectModelAskLine';
 import { OBJECT_MODEL_ASK_COPY as COPY } from './objectModelAskCopy';
-import { PRIMARY } from '@/ui/projects/projectButtonStyles';
+import { PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
 
 const client = vi.hoisted(() => ({ fetchEarly: vi.fn(), page: vi.fn(), warm: vi.fn() }));
 vi.mock('@/ui/canvas/segmentation-lazy/objectSegmentationClient', () => ({
@@ -178,4 +178,14 @@ it('says why a cancelled download is still running', () => {
   render(<ObjectModelAsk ask={model({ state: 'downloading', goesOn: true, progress: { loaded: 40, total: 100 } })} />);
   expect(screen.getByRole('status').textContent).toBe('The download continues because other work needs it.');
   expect(screen.queryByRole('button')).toBeNull();
+});
+
+it('takes the quiet fill beside another filled button, and still downloads on the press', () => {
+  const ask = model({});
+  render(<ObjectModelAsk ask={ask} quiet />);
+  const button = screen.getByRole('button', { name: 'Download' });
+  expect(button.className).toContain(SECONDARY);
+  expect(button.className).not.toContain(PRIMARY);
+  fireEvent.click(button);
+  expect(ask.download).toHaveBeenCalledTimes(1);
 });

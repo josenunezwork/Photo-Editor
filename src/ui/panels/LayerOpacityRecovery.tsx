@@ -116,7 +116,7 @@ export function LayerOpacityRecovery() {
   const conflict = draft?.phase === 'conflict';
   const buttonClass = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-[44px]';
   return <section data-layer-opacity-recovery="true" ref={sectionRef} tabIndex={-1}
-    className={draft ? conflict ? 'absolute inset-x-0 top-full z-30 space-y-2 rounded border border-warn-border bg-warn-surface p-2' : 'absolute inset-x-0 top-full z-30 space-y-2 rounded bg-panel p-2' : announcement.text ? 'focus-ring absolute inset-x-0 top-full z-30 rounded bg-panel p-2 text-[12px] text-secondary' : 'sr-only'}
+    className={draft ? conflict ? 'absolute inset-x-0 top-full z-page space-y-2 rounded border border-warn-border bg-warn-surface p-2' : 'absolute inset-x-0 top-full z-page space-y-2 rounded bg-panel p-2' : announcement.text ? 'focus-ring absolute inset-x-0 top-full z-page rounded bg-panel p-2 text-[12px] text-secondary' : 'sr-only'}
     aria-label={conflict ? LAYER_OPACITY_DRAFT_COPY.conflictTitle : LAYER_OPACITY_DRAFT_COPY.recoveryTitle}>
     {draft ? <>
       <h3 className={conflict ? 'text-[12px] font-medium text-primary' : 'sr-only'}>{conflict ? LAYER_OPACITY_DRAFT_COPY.conflictTitle : LAYER_OPACITY_DRAFT_COPY.activeTitle}</h3>

@@ -5,6 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
+import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { PROJECT_EDITOR_NOT_READY_REFUSAL } from './refusedProjectControlCopy';
 
 afterEach(cleanup);
@@ -37,6 +38,22 @@ describe('the Select toggle', () => {
     expect(pressed.getAttribute('title')).toBe('Stop ticking. Your selection stays.');
     expect(pressed.querySelector('span')!.getAttribute('data-reserve')).toBe(COPY.selectPhotos);
   });
+});
+
+it('offers Open on the bar only while the page says one photo can open, and hands it that press', async () => {
+  const noop = vi.fn();
+  const onOpenOne = vi.fn();
+  const bar = (total: number, open?: typeof onOpenOne) => <ProjectDocumentSelectionToolbar enabled total={total} hidden={0} busy={false} canExport triggerRef={createRef()}
+    isCurrentView={() => true} inspecting={false} inspectionId="i" inspectionTriggerRef={createRef()} onInspect={noop} onClear={noop} onExport={noop}
+    onSelectShown={noop} onReveal={noop} onCull={noop} onCreateProject={noop} onAddToProject={noop} onOpenSelected={noop} onOpenOne={open}
+    onRemove={noop} onRating={noop} onFlag={noop} onRename={noop} />;
+  const { container, rerender } = render(bar(1, onOpenOne));
+  const open = control(container, 'open-one');
+  expect(open.textContent).toBe(PROJECT_GRID_COPY.menu.open);
+  await userEvent.setup().click(open);
+  expect(onOpenOne).toHaveBeenCalledWith(open);
+  rerender(bar(2));
+  expect(control(container, 'open-one')).toBeNull();
 });
 
 describe('selection bar refusal reasons', () => {

@@ -11458,22 +11458,31 @@
         "campaign",
         "variant"
       ],
+      "parameters": [
+        {
+          "id": "headline",
+          "label": "Headline",
+          "description": "Goes at the top of every photo.",
+          "required": true,
+          "defaultValue": "New Arrival"
+        }
+      ],
       "steps": [
         {
           "type": "apply-look-preset",
-          "presetId": "teal-orange"
+          "presetId": "vivid"
         },
         {
           "type": "add-text-layer",
           "text": {
             "name": "Campaign headline",
-            "content": "Campaign headline",
+            "content": "{{headline}}",
             "position": {
-              "x": 96,
-              "y": 144
+              "x": 56,
+              "y": 44
             },
-            "fontSize": 72,
-            "color": "#ffffff",
+            "fontSize": 68,
+            "color": "#1c1c1e",
             "bold": true,
             "align": "left"
           }
@@ -11552,25 +11561,30 @@
         "cover",
         "title"
       ],
+      "parameters": [
+        {
+          "id": "title",
+          "label": "Title",
+          "description": "Goes at the top of every photo.",
+          "required": true,
+          "defaultValue": "BIG IDEA"
+        }
+      ],
       "steps": [
         {
           "type": "apply-look-preset",
-          "presetId": "dramatic"
-        },
-        {
-          "type": "apply-photo-action",
-          "action": "oil-paint"
+          "presetId": "vivid"
         },
         {
           "type": "add-text-layer",
           "text": {
             "name": "Thumbnail title",
-            "content": "BIG IDEA",
+            "content": "{{title}}",
             "position": {
-              "x": 84,
-              "y": 108
+              "x": 48,
+              "y": 40
             },
-            "fontSize": 96,
+            "fontSize": 92,
             "color": "#ffffff",
             "bold": true,
             "align": "left"
@@ -11578,7 +11592,7 @@
         },
         {
           "type": "apply-layer-style-preset",
-          "presetId": "neon"
+          "presetId": "outline"
         },
         {
           "type": "export",
@@ -11602,25 +11616,34 @@
         "watermark",
         "client"
       ],
+      "parameters": [
+        {
+          "id": "brand",
+          "label": "Brand",
+          "description": "Goes in the corner of every photo.",
+          "required": true,
+          "defaultValue": "BRAND"
+        }
+      ],
       "steps": [
         {
           "type": "add-text-layer",
           "text": {
             "name": "Watermark",
-            "content": "BRAND",
+            "content": "{{brand}}",
             "position": {
-              "x": 64,
-              "y": 64
+              "x": 48,
+              "y": 44
             },
-            "fontSize": 32,
-            "color": "#ffffff",
+            "fontSize": 40,
+            "color": "#1c1c1e",
             "bold": true,
             "align": "left"
           }
         },
         {
           "type": "apply-layer-style-preset",
-          "presetId": "soft-shadow"
+          "presetId": "sticker"
         },
         {
           "type": "export",
@@ -11651,7 +11674,7 @@
       "steps": [
         {
           "type": "apply-look-preset",
-          "presetId": "portra-soft"
+          "presetId": "matte-fade"
         },
         {
           "type": "fit-to-window"

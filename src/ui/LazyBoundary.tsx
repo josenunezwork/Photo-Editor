@@ -163,7 +163,7 @@ export class LazyBoundary extends Component<LazyBoundaryProps, LazyBoundaryState
 
     return (
       <div
-        className="fixed inset-0 z-50 flex items-center justify-center bg-app p-6 text-primary"
+        className="fixed inset-0 z-dialog flex items-center justify-center bg-app p-6 text-primary"
         data-lazy-boundary="preload-failed"
         role="alert"
       >
