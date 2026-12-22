@@ -2,7 +2,7 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_BRIEF_EDITOR_COPY = {
   /** What `mapProjectBriefRules` recognises and what Ask does with every other line. */
-  intro: 'A line here can protect two things: label colours and a white background. Ask shows every other line as a note and does not check it.',
+  intro: 'A line here can protect two things: label colors and a white background. Ask shows every other line as a note and does not check it.',
   /** The rules guard Ask's own drafts only: neither a look run nor an engine result reads them. */
   scope: 'This covers drafts Ask makes on this device. Looks and engine results are not held to these lines.',
   effects: 'What Ask Does with These',
@@ -13,7 +13,7 @@ export const PROJECT_BRIEF_EDITOR_COPY = {
   nothingProtected: 'Nothing is protected yet. To protect something, add a line under Keep such as:',
   /** Both must be lines the rule reader recognises under Keep; the editor's tests hold them to that. */
   whiteExample: 'Keep the background white',
-  labelsExample: 'Keep label colours unchanged',
+  labelsExample: 'Keep label colors unchanged',
   keepHelp: 'What should stay as it is',
   constraintsHelp: 'What to avoid or leave unchanged',
   checksHelp: 'What you will look for in the finished photo',
