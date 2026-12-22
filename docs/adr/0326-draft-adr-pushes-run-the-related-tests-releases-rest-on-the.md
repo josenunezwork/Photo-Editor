@@ -1,4 +1,4 @@
-# Draft ADR: pushes run the related tests, releases rest on the full run
+# ADR 0326 — Draft ADR: pushes run the related tests, releases rest on the full run
 
 Decided by: the CI repair lane (process decisions are delegated), 2026-12-22.
 
