@@ -198,8 +198,9 @@ describe('document geometry resources on real WebGL2', () => {
           bounded.transformSync(work);
           const gpu = differs();
           await bounded.restoreAsync(checkpoint);
-          const undone = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes).entries[0]!.mask!;
-          const undo = undone.data.reduce((count: number, value: number, i: number) => count + (value === original.entries[0]!.mask!.data[i] ? 0 : 1), 0);
+          const undone = renderer.captureAgentDocumentGeometryResources(work.beforePlan, maxBytes).entries[0]!.mask!.data, bytes = original.entries[0]!.mask!.data;
+          let undo = Math.abs(undone.length - bytes.length);
+          for (let i = 0; i < bytes.length; i++) if (undone[i] !== bytes[i]) undo += 1;
           out[name] = { cpu, gpu, compared, undo };
           renderer.dispose();
         }
