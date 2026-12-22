@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
-import { Bell, CheckCircle2, CircleAlert, Download, Info, Trash2, X } from 'lucide-react';
+import { Bell, CheckCircle2, CircleAlert, ClipboardCopy, Info, Trash2, X } from 'lucide-react';
 
 import { serializeDiagnostics } from '@/lib/platform/errorLog';
 import { notificationAgeLabel, notificationAutoDismissDelay, notificationsForDocument, type EditorNotification } from '@/lib/platform/notifications';
@@ -253,6 +253,8 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   useEffect(() => {
     if (!open) {
       setTipsArmed(false);
+      // "Copied" answers one press; reopening the panel later must not say it again.
+      setDiagnosticExportNotice((current) => (current.message ? { ...current, message: '' } : current));
       return;
     }
     if (!historyVisible) {
@@ -372,9 +374,9 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                   <span className={DIALOG_SUBTITLE_CLASS}>{countNoun(history.length, 'notification')}{errorCount > 0 ? ' · ' + countNoun(errorCount, 'error') : ''}</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1 [@media(pointer:coarse)]:ml-auto">
-                  <HeaderTip armed={tipsArmed} content="Export diagnostic details for a bug report">
-                    <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Export diagnostics" onClick={() => void exportDiagnosticDetails()} size="sm">
-                      <Download aria-hidden="true" className="h-4 w-4" />
+                  <HeaderTip armed={tipsArmed} content="Copy diagnostic details for a bug report">
+                    <IconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label="Copy diagnostics" onClick={() => void exportDiagnosticDetails()} size="sm">
+                      <ClipboardCopy aria-hidden="true" className="h-4 w-4" />
                     </IconButton>
                   </HeaderTip>
                   <HeaderTip armed={tipsArmed} content="Clear notification history">
@@ -435,7 +437,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               </div>
             </div>
           ) : null}
-          <Tooltip content="Review recent editor notifications" side="top">
+          <Tooltip content="Recent notifications" side="top">
             <button
               aria-controls={open ? panelId : undefined}
               aria-expanded={open}

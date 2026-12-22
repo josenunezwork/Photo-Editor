@@ -26,7 +26,7 @@ consumeEngineOfferFromLocation();
 // Capture otherwise-invisible failures (uncaught errors, unhandled promise
 // rejections) into a local, exportable diagnostic log before anything mounts,
 // so even a throw during the very first render is recorded. Never sends data
-// anywhere — the buffer only feeds the user-triggered "Export diagnostics" UI.
+// anywhere — the buffer only feeds the user-triggered "Copy diagnostics" UI.
 installGlobalErrorHandlers();
 startProjectTabPresence();
 

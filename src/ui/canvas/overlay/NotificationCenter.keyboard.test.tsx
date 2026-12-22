@@ -122,7 +122,7 @@ describe('Notification Center keyboard access and export', () => {
     render(center([notification()]));
     const bell = screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' });
     await user.click(bell);
-    const exportButton = screen.getByRole('button', { name: 'Export diagnostics' });
+    const exportButton = screen.getByRole('button', { name: 'Copy diagnostics' });
     exportButton.addEventListener('keydown', (event) => event.preventDefault(), { capture: true, once: true });
 
     await user.keyboard('{Escape}');
@@ -143,7 +143,7 @@ describe('Notification Center keyboard access and export', () => {
     expect(panel.id).not.toBe('');
     expect(bell.getAttribute('aria-controls')).toBe(panel.id);
     expect(bell.getAttribute('aria-expanded')).toBe('true');
-    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Export diagnostics' }));
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Copy diagnostics' }));
 
     await user.tab();
     await user.tab();
@@ -178,7 +178,7 @@ describe('Notification Center keyboard access and export', () => {
     await user.keyboard(' ');
     expect(screen.getByRole('region', { name: 'Recent notifications' }).id).toBe(panelId);
     expect(bell.getAttribute('aria-controls')).toBe(panelId);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Export diagnostics' }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Copy diagnostics' }));
   });
 
   it('keeps useful private display text local while exporting sanitized JSON', async () => {
@@ -203,6 +203,10 @@ describe('Notification Center keyboard access and export', () => {
       entryCount: 1,
       entries: [{ kind: 'notification', message: DIAGNOSTIC_MESSAGES.notification }],
     });
+    // The confirmation belongs to that press, not to the next time the panel opens.
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' }));
+    expect(screen.getByRole('status').textContent).toBe('');
   });
 
   it('reports downloaded diagnostics when clipboard access fails', async () => {
@@ -215,7 +219,7 @@ describe('Notification Center keyboard access and export', () => {
     render(center([notification()]));
 
     await user.click(screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' }));
-    await user.click(within(screen.getByRole('region', { name: 'Recent notifications' })).getByRole('button', { name: 'Export diagnostics' }));
+    await user.click(within(screen.getByRole('region', { name: 'Recent notifications' })).getByRole('button', { name: 'Copy diagnostics' }));
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Diagnostic details downloaded.'));
     expect(clipboard).toHaveBeenCalledOnce();
@@ -236,7 +240,7 @@ describe('Notification Center keyboard access and export', () => {
     render(center([notification()]));
 
     await user.click(screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' }));
-    await user.click(within(screen.getByRole('region', { name: 'Recent notifications' })).getByRole('button', { name: 'Export diagnostics' }));
+    await user.click(within(screen.getByRole('region', { name: 'Recent notifications' })).getByRole('button', { name: 'Copy diagnostics' }));
 
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe('Diagnostic details could not be exported.'));
   });
@@ -247,7 +251,7 @@ describe('Notification Center keyboard access and export', () => {
     render(center([notification()]));
 
     await user.click(screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' }));
-    const exportButton = within(screen.getByRole('region', { name: 'Recent notifications' })).getByRole('button', { name: 'Export diagnostics' });
+    const exportButton = within(screen.getByRole('region', { name: 'Recent notifications' })).getByRole('button', { name: 'Copy diagnostics' });
     await user.click(exportButton);
     const firstGeneration = screen.getByRole('status').querySelector('[data-diagnostic-export-generation]');
     await user.click(exportButton);
@@ -336,7 +340,7 @@ describe('Notification Center drawer surface', () => {
     render(center([notification()]));
     await user.click(screen.getByRole('button', { name: 'Recent notifications, 1 total, 1 error' }));
     const panel = screen.getByRole('region', { name: 'Recent notifications' });
-    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Export diagnostics' }));
+    expect(document.activeElement).toBe(within(panel).getByRole('button', { name: 'Copy diagnostics' }));
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 400)); });
     expect(screen.queryByRole('tooltip')).toBeNull();
     await user.tab();
