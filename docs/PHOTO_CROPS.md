@@ -149,9 +149,10 @@ drawing rounds outward to integer pixels. Right/bottom source-edge focal points
 are invalid; right/bottom rectangle edges may equal the source dimensions.
 
 The legal region is copied directly from the original decoded raster. The
-existing antialiased separable tent sampler runs in linear-light RGB, with radius
-`max(1, 1/scale)`, normalized only over pixels inside that region. There is no
-outside bleed, padded pixel, sibling-output resize or intermediate JPEG.
+same separable Lanczos-3 filter as normal export runs in linear-light RGB,
+stretched over `1/scale`, held within the range of the nearest source pixels and
+normalized only over pixels inside that region. There is no outside bleed, padded
+pixel, sibling-output resize or intermediate JPEG.
 The local lossless PNG writer preserves the exact output bytes. Every candidate
 fully round-trips at the exact requested dimensions with opaque alpha, and nine
 samples agree with the independent two-dimensional linear oracle to at most one
