@@ -28,7 +28,7 @@ export function catalogueCheckAdvice(kind: ProjectMethodNeedCheckGroupKind, askO
     case 'low-contrast': return `The product is too close in tone to its background to cut out. ${KEEP_OR_OUT}.`;
     case 'multiple-products': return ask(PROJECT_METHOD_FIX_COPY.ask, `${O} keeps every product in it, or ${L}.`);
     case 'outline-uncertain': return ask(PROJECT_METHOD_FIX_COPY.ask, `${O} skips the cutout, or ${L}.`);
-    case 'no-product-found': return ask(PROJECT_METHOD_FIX_COPY.ask, `${O} if it belongs in the catalogue, or ${L}.`);
+    case 'no-product-found': return ask(PROJECT_METHOD_FIX_COPY.ask, `${O} if it belongs in the catalog, or ${L}.`);
     case 'overlay-text': case 'possible-overlay-text': case 'edge-text-or-marks': case 'adjacent-text-or-marks':
       return ask('Clean it up with Ask', `${O} keeps the text and marks as they are, or ${L}.`);
     case 'person-or-animal':
@@ -81,6 +81,7 @@ export const CATALOGUE_CHECK_STRIP_COPY = {
   undone: (title: string) => `${title} needs you again.`,
   askOpened: (title: string) => `${title} is open in Ask. It leaves this list once its fix is saved.`,
   notSaved: PROJECT_METHOD_FIX_COPY.notSaved,
+  undoNotSaved: 'The choice could not be taken back on this device. Try again.',
   undoChanged: 'That decision changed since. Open the full review to see it.',
   legend: 'Keys',
   // One press for every open photo held for the same reason.

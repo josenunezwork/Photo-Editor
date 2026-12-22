@@ -18,7 +18,7 @@ export { Slider } from './Slider';
 export { ToggleGroup } from './ToggleGroup';
 export type { ToggleGroupItem } from './ToggleGroup';
 export { Tooltip, TooltipProvider } from './Tooltip';
-export { Checkbox } from './Checkbox';
+export { CHECKBOX_ON_PHOTO_CLASS, Checkbox } from './Checkbox';
 export type { CheckboxProps } from './Checkbox';
 export { TextField } from './TextField';
 export type { TextFieldProps } from './TextField';

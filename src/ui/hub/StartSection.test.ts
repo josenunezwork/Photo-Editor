@@ -226,6 +226,7 @@ describe('StartSection', () => {
     const picker = vi.fn(() => picked);
     vi.stubGlobal('showDirectoryPicker', picker);
     const { input, actions } = renderHub();
+    await vi.dynamicImportSettled();
     const queued = vi.fn(() => {
       const { hubSection, hubProjectId } = useLibraryStore.getState();
       return { hubSection, hubProjectId, count: getPendingDropProjectCount() };
@@ -252,6 +253,7 @@ describe('StartSection', () => {
     const picker = vi.fn().mockRejectedValue(Object.assign(new Error('Cancelled'), { name: 'AbortError' }));
     vi.stubGlobal('showDirectoryPicker', picker);
     const { actions } = renderHub();
+    await vi.dynamicImportSettled();
     const button = projectFolderButton();
     button.focus();
     await act(async () => fireEvent.click(button));
@@ -284,7 +286,7 @@ describe('StartSection', () => {
     expect(samples).toHaveLength(1);
     expect(within(samples[0]).getAllByRole('button').map(button => button.getAttribute('aria-label'))).toEqual([FIRST_RUN_COPY.samplePhoto, FIRST_RUN_COPY.sampleProject]);
     expect(samples[0].querySelectorAll('img')).toHaveLength(1);
-    expect(screen.queryByText(START_SECTION_COPY.sampleHeading)).toBeNull();
+    expect(screen.queryByText('Or Try a Sample')).toBeNull();
     expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
     expect(screen.queryByRole('button', { name: input.sampleMeta.ariaLabel })).toBeNull();
     const user = userEvent.setup();
@@ -314,7 +316,7 @@ describe('StartSection', () => {
     await userEvent.setup().click(disclosure());
     const panel = moreOptions(container);
     const groups = [...panel.querySelectorAll<HTMLElement>('section[aria-label]')];
-    expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Without a project', 'Catalogue tools', 'Samples']);
+    expect(groups.map((group) => group.querySelector('h3')!.textContent)).toEqual(['Projects', 'Without a project', 'Catalog tools', 'Samples']);
     const labels = (group: HTMLElement) => [...group.querySelectorAll('button')].map((button) => (button.getAttribute('aria-label') ?? button.textContent));
     expect(groups[0]!.textContent).toContain(START_SECTION_COPY.newProject);
     // Open Folder in Tabs makes no project, so it sits with the ways to start without one, not under Projects.
@@ -404,7 +406,7 @@ describe('StartSection', () => {
     localStorage.setItem(START_MORE_OPTIONS_STORAGE_KEY, 'true');
     const { input } = renderStart();
 
-    const preset = screen.getByRole('button', { name: 'Create Letter Print canvas, Letter · 8.5 × 11 in · 300 DPI · 2550 × 3300 px · Transparent background' });
+    const preset = screen.getByRole('button', { name: 'Create Letter canvas, 8.5 × 11 in · 300 DPI · 2550 × 3300 px · Transparent background' });
     expect(preset.textContent).toBe('Letter8.5 × 11 in · 300 DPI');
     await userEvent.setup().click(preset);
     expect(input.onCreateNewDocument).toHaveBeenCalledWith({ width: 2550, height: 3300, dpi: 300, fill: 'transparent' });

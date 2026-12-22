@@ -5,12 +5,14 @@ import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AskMessage } from './askPresentationTypes';
 import { useAskTurnInputsLine } from './askTurnInputs';
 import { ASK_ENGINE_TURN_COPY } from './askEngineTurnCopy';
 import { ASK_CHIP_CLASS, ASK_QUIET_ACTION_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
+import { AskStepTrack } from './AskStepTrack';
 import { AskStepStack, type AskStepHistory } from './AskStepRow';
 import { AskTurnAgain, AskTurnCopy, canCopyAskTurn } from './AskTurnActions';
 import { AskWaitingRow } from './AskWaitingRow';
@@ -36,6 +38,9 @@ import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_COPY, ASK_SUPPORT_COPY, ASK_
 function normalizeUnmetWording(text: string): string {
   return text.trim().toLowerCase().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
 }
+
+/** A request's words and a clause's wording on one footing: the clause drops "please" and the like. */
+const askOpenWords = (text: string) => normalizeUnmetWording(stripConversationalEdgesV1(text));
 
 /**
  * The clauses this assignment has not served. Steering words and served requests are never unmet items,
@@ -272,18 +277,13 @@ function useAskWorkingClock(): number | null {
 }
 
 /**
- * How far the request is, as four dots at the row's right edge: the engine's live line draws the same ones. They follow the
- * step the sentence names and never a clock, and a sentence that is not one of the four draws none. Hidden from screen
- * readers, which are told the step in words.
+ * How far the request is, at the row's right edge, on the same track as the engine's live line. It follows the step the
+ * sentence names; a sentence that is not one of the four draws none.
  */
 function AskWorkingSteps({ line }: Readonly<{ line: string }>) {
   const current = ASK_WORKING_STEPS.indexOf(line);
   if (current < 0) return null;
-  return <span data-ask-working-steps={current + 1} aria-hidden="true" className="ml-auto inline-flex shrink-0 items-center gap-1 animate-fade-in motion-reduce:animate-none">
-    {ASK_WORKING_STEPS.map((step, index) => <span key={step} data-ask-working-step={index < current ? 'done' : index === current ? 'live' : 'todo'}
-      className={`block h-1.5 rounded-full transition-[width,background-color] duration-[var(--mo-enter)] ease-pro motion-reduce:transition-none ${index < current ? 'w-1.5 bg-[var(--text-secondary)]'
-        : index === current ? 'w-3.5 bg-ask' : 'w-1.5 border border-control bg-transparent'}`} />)}
-  </span>;
+  return <span className="ml-auto inline-flex animate-fade-in motion-reduce:animate-none"><AskStepTrack count={ASK_WORKING_STEPS.length} current={current} /></span>;
 }
 
 /**
@@ -429,8 +429,9 @@ function useAskThreadGlide(root: { readonly current: HTMLElement | null }): void
     const origin = scroller ? scroller.getBoundingClientRect().top - scroller.scrollTop : 0;
     const still = motionStill();
     const next = new Map<string, AskGlidePlace>();
-    for (const row of element.querySelectorAll<HTMLElement>('[data-ask-row-id]')) {
-      const id = row.dataset.askRowId!;
+    for (const row of element.querySelectorAll<HTMLElement>('[data-ask-row-id], [data-ask-glide]')) {
+      // The engine's rows under a request glide with it, so the request never slides across the result it brought.
+      const id = row.dataset.askRowId ?? row.dataset.askGlide!;
       const previous = places.current.get(id);
       // The offset a running glide still adds, so the row's resting place and where it is seen can both be known.
       const progress = previous?.glide?.playState === 'running' ? previous.glide.effect?.getComputedTiming().progress ?? 1 : 1;
@@ -553,7 +554,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   // What stands in the reply's seat instead of Ask's own line: a question, the prompt that waits on the person, or a
   // reply a caller supplies. The working line, the outcome and the reply step aside for it.
   const seatTaken = !!question || waiting !== null || (nowReply !== null && nowReply !== undefined) || (nowTurn !== null && nowTurn !== undefined);
-  const engineTurnRow = nowTurn !== null && nowTurn !== undefined ? <li data-ask-now-turn="engine" tabIndex={-1} className="focus-ring min-w-0 rounded">{nowTurn}</li> : null;
+  const engineTurnRow = nowTurn !== null && nowTurn !== undefined ? <li data-ask-now-turn="engine" data-ask-glide="engine-turn" tabIndex={-1} className="focus-ring min-w-0 rounded">{nowTurn}</li> : null;
   // The working line hands off to the reply in place: for one swap it stays over its place, fading, while the reply
   // or outcome is said underneath. Not under reduced motion or without Web Animations (nothing would fade).
   const workingNow = working && !seatTaken ? working : null;
@@ -599,6 +600,11 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const settled = listed.slice(0, settledCount);
   const inProgress = listed.slice(settledCount);
   const latestInRecord = latestRequestAt >= 0 && latestRequestAt < settledCount;
+  // An earlier request Ask refused is still open on the next draft, so Not Done lists it with its reason and its
+  // Withdraw. While it does, the record leaves out that request's own row; the row is back once the list lets it go.
+  const openWords = new Set(unmet.map(clause => askOpenWords(clause.wording)));
+  const stackTurns = openWords.size === 0 ? settled : settled.filter(message => !(message.role === 'user' && message.replyDrafted === false
+    && !message.discarded && !message.photoIds?.length && !message.savedPhotos?.length && openWords.has(askOpenWords(message.text))));
   let requestOrdinal = 0;
   const ordinals = new Map<string, number>();
   for (const message of listed) {
@@ -653,7 +659,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     {/* Before a first request this renders nothing: the first screen is the box, and the primer
         (including that nothing changes until Keep) lives in Ask's More Options disclosure. */}
     {cleared ? <AskClearedRow line={cleared.line} focusUndo={clearPressed.current} onUndo={cleared.onUndo} /> : null}
-    <AskStepStack turns={settled} photoName={photoName} latestRef={latestInRecord ? latestRequestRef : undefined}
+    <AskStepStack turns={stackTurns} photoName={photoName} latestRef={latestInRecord ? latestRequestRef : undefined}
       onClear={onClearEarlier ? ids => { clearPressed.current = true; onClearEarlier(ids); } : undefined} keeps={keepStanding} rowAction={rowAction} history={stepHistory} details={turnDetails} next={inProgress.find(message => message.role === 'user') ?? null}
       again={reuse ? { onAgain: reuse, review: onReviewRequestReplacement !== undefined, disabledReason: requestDraftDisabledReason, reasonId: requestDraftReasonId } : null} />
     {/* The turn in progress: the person's words, whole, then Ask's reply under them. The request's number stays the
@@ -689,7 +695,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         : hasLaterOutcome && message.reply ? <div data-ask-turn-fate={fate ?? undefined} className="flex min-w-0 items-start gap-1 justify-self-stretch">
           {fate ? <AskTurnMark fate={fate} /> : null}
           <p className={`min-w-0 flex-1 whitespace-pre-wrap break-words px-1 text-left text-[13px] leading-5 ${fate === 'kept' ? 'text-primary' : 'text-secondary'}`}>{formatAskReplySentence(message.reply) ?? message.reply}</p></div> : null}
-    </li>; })}{engineRoute && latestRequestId ? <li data-ask-engine-route={engineRoute.on} className="min-w-0"><AskEngineTurnRoute on={engineRoute.on} reveal={!mountedRows.current.has(latestRequestId)} /></li> : null}{engineTurnRow}</ol> : view.brief ? <p className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{view.brief.originalText}</p> : null}
+    </li>; })}{engineRoute && latestRequestId ? <li data-ask-engine-route={engineRoute.on} data-ask-glide="engine-route" className="min-w-0"><AskEngineTurnRoute on={engineRoute.on} reveal={!mountedRows.current.has(latestRequestId)} /></li> : null}{engineTurnRow}</ol> : view.brief ? <p className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{view.brief.originalText}</p> : null}
     {question ? <AskQuestion question={question} actions={questionActions} reveal={question !== spoken0.current.question} />
       : waiting ? <AskWaitingRow sentence={waiting.sentence} onCancel={waiting.onCancel} reveal={waiting.sentence !== spoken0.current.waiting} />
       : nowReply !== null && nowReply !== undefined ? <div data-ask-now-reply="true" data-ask-thread-row="reply" className="grid min-w-0 gap-2 px-1">{nowReply}</div> : null}

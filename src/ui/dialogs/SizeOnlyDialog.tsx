@@ -1,8 +1,8 @@
 import { useEffect, useId, useRef, useState, type Ref } from 'react';
-import { Crop, Link2, Scaling, Sparkles, TriangleAlert, Unlink2 } from 'lucide-react';
+import { Crop, Link2, Scaling, TriangleAlert, Unlink2 } from 'lucide-react';
+import { Sparkles } from '@/ui/icons/startupIcons';
 
-import { formatBytes, formatDpi } from '@/lib/document/documentStats';
-import { arrowText, dimensionText, numberText } from '@/lib/shell/copyFormat';
+import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, DraftNumberInput, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
@@ -21,8 +21,11 @@ import {
   pixelsPerUnit,
   readSizeEntry,
   resampleSentence,
+  SIZE_UNIT_ITEMS,
   SIZE_UNIT_NAMES,
+  sizeResultFacts,
   type SizeSource,
+  type SizeSummaryFact,
   type SizeUnit,
 } from './sizeDialogModel';
 
@@ -38,22 +41,10 @@ const canvasAnchorOptions: Array<{ value: CanvasAnchor; label: string }> = [
   { value: 'bottom-right', label: 'Bottom right' },
 ];
 
-const SIZE_UNIT_ITEMS = [
-  { ariaLabel: 'Pixels', label: 'px', value: 'px' },
-  { ariaLabel: 'Percent', label: '%', value: '%' },
-  { ariaLabel: 'Inches', label: 'in', value: 'in' },
-];
-
 const DIALOG_SUBMIT_REASON_CLASS =
   'aria-disabled:cursor-default aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 
 const UNCHANGED_REASON = 'Change the width or height first.';
-
-interface SizeSummaryFact {
-  label: string;
-  tone: 'muted' | 'warn';
-  value?: string;
-}
 
 function formatSizeTransition(part: string): string {
   // canvasResizeSummary / imageScaleSummary repeat "px" on both sides;
@@ -112,25 +103,6 @@ function buildSizeSummaryFacts(sizeHint: string): SizeSummaryFact[] {
       tone: 'muted',
     };
   });
-}
-
-/** Bytes of the flat 8-bit picture: what the size costs before a file format compresses it. */
-function uncompressedText(width: number, height: number): string {
-  return formatBytes(width * height * 4);
-}
-
-function sizeResultFacts(source: SizeSource, width: number, height: number): SizeSummaryFact[] {
-  const before = uncompressedText(source.width, source.height);
-  const after = uncompressedText(width, height);
-  const dpi = Math.max(1, source.dpi);
-  return [
-    { label: 'Uncompressed', tone: 'muted', value: before === after ? after : arrowText(before, after) },
-    {
-      label: 'Print size',
-      tone: 'muted',
-      value: `${dimensionText(numberText(width / dpi), numberText(height / dpi), '')} in at ${formatDpi(source.dpi)} px/in`,
-    },
-  ];
 }
 
 function CanvasAnchorPreview({
@@ -393,8 +365,6 @@ export function SizeOnlyDialog({
           onSubmit();
         }}
       >
-        {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
-        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className={DIALOG_SECTION_LABEL_CLASS}>Dimensions</div>
@@ -456,10 +426,10 @@ export function SizeOnlyDialog({
                         // One tab stop for the pad; the arrow keys move the choice.
                         tabIndex={selected ? 0 : -1}
                         className={[
-                          'focus-ring grid h-6 w-6 place-items-center rounded transition-[background-color,color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.95] [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
+                          'btn focus-ring mo-press grid h-6 w-6 place-items-center rounded transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
                           selected
-                            ? 'bg-action text-on-action [&:not(:focus-visible)]:shadow-[inset_0_1px_0_rgba(255,255,255,0.22),0_1px_2px_rgba(0,0,0,0.25)]'
-                            : 'bg-transparent text-muted hover:bg-control-fill-hover hover:text-primary',
+                            ? 'btn-solid bg-action text-on-action'
+                            : 'btn-ghost bg-transparent text-muted hover:bg-button-fill hover:text-primary',
                         ].join(' ')}
                         onClick={() => onAnchorChange(option.value)}
                         type="button"
@@ -525,6 +495,8 @@ export function SizeOnlyDialog({
           </DialogDetails>
         ) : null}
         {note ? <p className="text-[12px] leading-4 text-secondary">{note}</p> : null}
+        {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
+        <button aria-hidden="true" className="sr-only" data-dialog-form-submit tabIndex={-1} type="submit" />
       </form>
     </Dialog>
   );

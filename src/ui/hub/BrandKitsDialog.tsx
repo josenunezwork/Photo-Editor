@@ -1,6 +1,8 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
+import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { Download, Palette, Trash2 } from 'lucide-react';
+import { Download, Palette } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import {
   BRAND_KIT_LIMITS,
   brandKitFileName,
@@ -19,18 +21,21 @@ import {
 import { saveTextFile } from '@/lib/export/encode';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ColorSwatch, ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 // Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
 import { ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
 // Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
 const ROW = 'grid grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 rounded-floating bg-control-fill p-3';
-const INPUT = 'focus-ring min-h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-inset aria-[invalid=true]:ring-danger';
+const INPUT = TEXT_FIELD_CLASS.dialog;
 const CHOOSE_LOOK = '__choose__';
 const KEEP_CURRENT = '__keep__';
 /** The form value each field edits. */
@@ -158,6 +163,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   // Try Again leaves the page when pressed; focus moves to the look list once it can take it.
   const focusLooksOnLoad = useRef(false);
   const list = useRef<HTMLDivElement>(null);
+  const kitList = useRef<HTMLUListElement>(null);
   const focusReturn = useRef<FocusReturn | null>(null);
   // Read by the dialog once its content has mounted: the name field when the form is open, else the
   // first kit's Edit button, else New Brand Kit…, so focus never starts on the close button.
@@ -398,7 +404,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     <div className="grid gap-1 text-[12px] text-secondary">
       <span>{COPY.lookFieldLabel}</span>
       {noLooksToPick ? <p className="text-[13px] text-primary" id={noLooksId} role="status">{COPY.noLooks}</p> : <Select
-        className="h-auto min-h-8 w-full bg-control-fill px-2.5 text-[13px] hover:bg-control-fill-hover"
+        className="h-auto min-h-8 w-full bg-control-fill text-[13px] hover:bg-control-fill-hover"
         describedBy={error?.field === 'look' ? errorId : undefined}
         disabled={busy || (looks === null && !form.editing)}
         invalid={error?.field === 'look'}
@@ -413,10 +419,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
         triggerRef={lookSelect}
         value={form.lookKey === '' ? CHOOSE_LOOK : form.lookKey}
       />}
-      {chosenLook && (chosenLook.samplePreviewDataUrl || chosenLook.settingsSummary) ? <div className="mt-1 flex min-w-0 items-center gap-2" data-brand-kit-look-preview="true">
-        {chosenLook.samplePreviewDataUrl ? <span className="flex h-12 w-12 shrink-0 items-center justify-center overflow-hidden rounded bg-inset ring-1 ring-inset ring-hairline">
-          <img alt="" className="max-h-full max-w-full object-contain" draggable={false} src={chosenLook.samplePreviewDataUrl} />
-        </span> : null}
+      {chosenLook ? <div className="mt-1 flex min-w-0 items-center gap-2" data-brand-kit-look-preview="true">
+        <SavedLookThumbnail parameters={chosenLook.proof.parameters} src={chosenLook.samplePreviewDataUrl} version={chosenLook.version} />
         <span className="min-w-0 text-[12px] leading-4 text-secondary">{chosenLook.settingsSummary}</span>
       </div> : null}
       {fieldError('look')}
@@ -445,15 +449,17 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   </form> : null;
 
   // Pinned below the scrolling body: a long list of kits never pushes the one main action out of view.
-  const footer = form ? <>
+  const footer = <>
+    {/* In the footer, so an outcome never pushes the rows down under the pointer; mounted while empty, so it is spoken when it lands. */}
+    <p className="mr-auto min-w-0 truncate text-[12px] text-secondary" role="status" title={form ? undefined : message ?? undefined}>{form ? null : message}</p>
+    {form ? <>
     {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
     <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
-    <button aria-describedby={noLooksToPick ? noLooksId : undefined} aria-disabled={busy || noLooksToPick || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
+    <button aria-describedby={noLooksToPick ? noLooksId : undefined} aria-disabled={busy || noLooksToPick || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit"><SteadyLabel busy={busy} rest={COPY.save} working={COPY.saving} /></button>
   </> : <>
-    {/* In the footer, so an outcome never pushes the rows down under the pointer. */}
-    {message ? <p className="mr-auto min-w-0 truncate text-[12px] text-secondary" role="status" title={message}>{message}</p> : null}
     <button className={BUTTON_SECONDARY_LARGE} {...addRefused} onClick={() => { if (writable && !atLimit && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
     <button className={`${DIALOG_SUBMIT_BUTTON_CLASS} shrink-0 whitespace-nowrap`} {...addRefused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
+    </>}
   </>;
 
   return <>
@@ -464,8 +470,9 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
         {atLimit && !form ? <p className="text-[12px] text-secondary" id={limitId}>{COPY.errors.tooMany(BRAND_KIT_LIMITS.maxKits)}</p> : null}
         {error && !error.field ? <p className="rounded-floating bg-danger-surface px-3 py-2 text-[12px] text-primary ring-1 ring-inset ring-danger" role="alert">{error.text}</p> : null}
         {formView ?? <div className="grid gap-3" ref={list}>
-          {state.status === 'ok' && !kits.length ? <DialogEmptyState icon={Palette} message={COPY.emptyHelp} title={COPY.empty} /> : null}
-          {kits.length ? <ul aria-label={COPY.title} className="grid gap-2">
+          {state.status === 'ok' && !kits.length ? <DialogEmptyState spot="looks" message={COPY.emptyHelp} title={COPY.empty} /> : null}
+          {kits.length ? <ul aria-label={COPY.title} className="grid gap-2" ref={kitList}>
+            <ListMotion of={kitList} order={kits.map(kit => kit.id)} />
             {kits.map(kit => <li className={ROW} data-brand-kit-id={kit.id} key={kit.id}>
               <KitTile swatches={kit.swatches} />
               <div className="grid min-w-0 gap-0.5">

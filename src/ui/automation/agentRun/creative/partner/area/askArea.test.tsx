@@ -10,6 +10,7 @@ import { AskAreaCanvasOverlay } from './AskAreaCanvasOverlay';
 import { noteAskAreaBrushStroke, noteAskAreaBrushUse } from './askAreaBrushObject';
 import { AskAreaComposerBar, AskAreaComposerTools } from './AskAreaComposerBar';
 import { ASK_AREA_COPY } from './askAreaCopy';
+import { ASK_TOOL_ON_CLASS } from '@/ui/automation/agentRun/creative/partner/askConversationStyle';
 import { pickObjectAtPoint, rasterizeRoughBrushStroke } from './askAreaSegmentation';
 import {
   beginAskAreaPendingRequest,
@@ -239,9 +240,9 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     const paintedInsideIdx = (35 * firstPainted.width + 40) * 4;
     expect([...firstPainted.data.slice(paintedInsideIdx, paintedInsideIdx + 3)]).toEqual([255, 255, 255]);
     expect(firstPainted.data[paintedInsideIdx + 3]).toBeGreaterThan(0);
-    expect(firstPainted.data[paintedInsideIdx + 3]).toBeLessThanOrEqual(12); // at most ~5 %
+    expect(firstPainted.data[paintedInsideIdx + 3]).toBeLessThanOrEqual(12); // at most ~5%
     const paintedOutsideIdx = (100 * firstPainted.width + 140) * 4;
-    expect([...firstPainted.data.slice(paintedOutsideIdx, paintedOutsideIdx + 4)]).toEqual([0, 0, 0, 64]); // a 25 % dim
+    expect([...firstPainted.data.slice(paintedOutsideIdx, paintedOutsideIdx + 4)]).toEqual([0, 0, 0, 64]); // a 25% dim
 
     // Removing the chip detaches the selection from Ask without writing History
     fireEvent.click(document.querySelector('[data-ask-area-chip] button')!);
@@ -512,8 +513,8 @@ describe('Ask area segmentation, brush, wash, and This area chip', () => {
     expect(control.className).not.toContain('var(--ask)');
     fireEvent.click(control);
     expect(control.getAttribute('aria-pressed')).toBe('true');
-    // On, it is tinted and edged in the Ask hue alone: the composer round it is coral, so the pill never adds the blue accent.
-    expect(control.className).toContain('shadow-[inset_0_0_0_1px_var(--ask)]');
+    // On, it is tinted in the Ask hue alone: the composer round it draws the outline, so the pill adds neither a second one nor the blue accent.
+    expect(control.className).toContain(ASK_TOOL_ON_CLASS);
     expect(control.className).not.toMatch(/accent/u);
     fireEvent.click(control);
   });

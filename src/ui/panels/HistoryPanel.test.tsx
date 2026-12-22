@@ -1470,6 +1470,20 @@ describe('History bookmark count at the limit', () => {
 
     const section = screen.getByRole('region', { name: HISTORY_BOOKMARKS_HEADING });
     expect(within(section).getByText('20 of 24')).toBeTruthy();
+
+    // Twenty bookmarks are one Tab stop, not forty: arrows move between them and Down does not open a menu.
+    const list = within(section).getByRole('list', { name: 'Named history bookmarks' });
+    const stops = () => [...list.querySelectorAll('button')].filter((button) => button.tabIndex === 0);
+    expect(stops().map((button) => button.dataset.historySnapshotId)).toEqual(['bm-19']);
+    act(() => stops()[0]!.focus());
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' });
+    expect((document.activeElement as HTMLElement).dataset.historySnapshotRevealId).toBe('bm-18');
+    expect(screen.queryByRole('menu')).toBeNull();
+    fireEvent.keyDown(document.activeElement!, { key: 'End' });
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    expect(stops()).toEqual([document.activeElement]);
+    expect((document.activeElement as HTMLElement).dataset.historySnapshotId).toBe('bm-0');
   });
 });
 
@@ -1584,9 +1598,8 @@ describe('the History header names why Record waits and titles its menu like the
     const record = screen.getByRole('button', { name: /^Record:/ });
     expect(record.getAttribute('aria-disabled')).toBe('true');
     expect(record.getAttribute('aria-label')).toBe('Record: ' + HISTORY_RECORD_NO_DOCUMENT_HINT);
-    // The seat looks refused, the way HistoryActionButton's refused Undo and Redo do.
-    expect(record.className).toContain('aria-disabled:opacity-40');
-    expect(record.className).toContain('aria-disabled:cursor-not-allowed');
+    // The seat looks refused: `.btn` in src/index.css draws the one disabled look from `aria-disabled`.
+    expect(record.classList).toContain('btn');
 
     fireEvent.click(record);
     // A refused click starts no recording: Record stays in its seat with the same reason.

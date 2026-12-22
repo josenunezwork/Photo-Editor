@@ -1,3 +1,4 @@
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { WaitRows } from '@/ui/primitives/Waiting';
 import type { ExportReviewedSelection } from './projectMethodGroupDecisions';
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
@@ -31,7 +32,9 @@ import { saveTextFile } from '@/lib/export/encode';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { ChevronLeft, SwatchBook, Trash2, UserCog, X } from 'lucide-react';
+import { ChevronLeft, SwatchBook, X } from 'lucide-react';
+import { UserCog } from '@/ui/icons/moreIcons';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
@@ -42,7 +45,7 @@ import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
 import { consumeProjectMethodRunStart, deleteProjectMethodVersion, projectMethodRunStart, readSavedProjectMethods, stopProjectMethodRunIntake, subscribeProjectMethodRunStarts, successorProjectMethod, type SavedProjectMethod } from './projectMethodFlow';
 import { handBuiltSettingsOf, newProjectMethodVersion, withPersonSizeChoice, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
+import { FIELD_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import {
   removeApprovedMarginMarkFromLook,
   removeCapabilityFromLook,
@@ -88,6 +91,9 @@ import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMe
 import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
 import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles';
 import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
+import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
+import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
+import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { savedLookRunTarget, useProjectLookApply } from '@/ui/projects/catalogue-flow/useProjectLookApply';
 import type { ProjectLookProposalHandoff } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
@@ -235,20 +241,11 @@ function MuchSmallerResultNotice({ photos, size, onSelect }: {
   </div> : null;
 }
 
-/** A saved look's sample result, the same 48 px square in its row and at the top of Apply. */
-function SavedLookPreview({ src }: { readonly src: string | undefined }) {
-  return src && isBoundedLocalLibraryThumbnail(src)
-    ? <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded bg-input" data-project-method-saved-preview="true">
-      <img alt="" className="max-h-full max-w-full object-contain" src={src} /></span>
-    : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded bg-input" />;
-}
-
 /** The slim bar beside a step's own count. The count next to it is the live text, so the bar adds no second announcement. */
 function StepProgressBar({ done, total, label }: { readonly done: number; readonly total: number; readonly label: string }) {
   return <div aria-label={label} aria-valuemax={total} aria-valuemin={0} aria-valuenow={done}
     className="h-1.5 w-32 overflow-hidden rounded-full bg-inset" data-project-method-step-progress="true" role="progressbar">
-    <div className="h-full rounded-full bg-accent transition-[width] duration-150 motion-reduce:transition-none"
-      style={{ width: `${Math.min(100, Math.round((done / Math.max(1, total)) * 100))}%` }} />
+    <ProgressFill percent={(done / Math.max(1, total)) * 100} />
   </div>;
 }
 
@@ -314,6 +311,18 @@ function pickGroupSamples(ids: readonly string[]): readonly string[] {
  */
 const RUN_STATUS_TARGETS = ['[data-project-method-run-status]', '[data-project-method-band]', '[data-project-methods-open]'] as const;
 
+/**
+ * Where a closed review leaves focus when the button that opened it was redrawn while it was open: the button that opens
+ * a review now, else Looks…, which brings this review back, else Back.
+ */
+function reviewReturnFocus(): HTMLElement | null {
+  for (const opener of ['[data-project-method-review-open="true"]', '[data-project-methods-open]', '[data-project-detail-back]']) {
+    const control = document.querySelector<HTMLElement>(opener);
+    if (control && !control.closest('[hidden], [inert]')) return control;
+  }
+  return null;
+}
+
 export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobId = null, repeatGoal, recipeAutomationId, reviewSection, reviewPhotoId, newPhotos, staleLookId, targetPhotoIds, makeConsistent = false, lookProposal, onLookSettings, onLooksChanged, onOpenInAsk, onOpenInEditor, onExportKept, onExportReviewed, onSelectPhotos, onReviewJob, leftAlone, onClose }: ProjectMethodsDialogProps) {
   const coordinator = useAutomationJobCoordinator();
   const start = useSyncExternalStore(subscribeProjectMethodRunStarts, () => projectMethodRunStart(project.id));
@@ -378,6 +387,9 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     brandMarksReady,
     markSet,
     livePreview,
+    previewNeed,
+    trialNeed,
+    tryWithModel,
     markScopeLabel,
     samplesScopeText,
     sampleSizeMix,
@@ -533,7 +545,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [engineReceipt, setEngineReceipt] = useState(() => ({ projectId: project.id, run: __AGENTIC_PROVIDERS__ ? readLastProjectMethodRun(project.id) : null }));
   const lastEngineRun = engineReceipt.projectId === project.id ? engineReceipt.run : null;
   const setLastEngineRun = useCallback((run: LastProjectMethodRun | null) => setEngineReceipt({ projectId: project.id, run }), [project.id]);
-  const { runTarget, setRunTarget, applyLook } = useProjectLookApply({ project, live, setMessage });
+  const { runTarget, setRunTarget, applyLook, asksForModel, dismissModelAsk } = useProjectLookApply({ project, live, setMessage });
+  const modelQuestion = useRef<HTMLDivElement | null>(null);
+  const applyButton = useRef<HTMLButtonElement | null>(null);
+  // Focus goes to the question, never to its Download: a second press of the key that pressed Apply must not say yes.
+  useEffect(() => { if (asksForModel) modelQuestion.current?.focus(); }, [asksForModel]);
   const [runScope, setRunScope] = useState<RunScope>(selectedRunIds.length ? 'selection' : 'project');
   const pendingAutoNewScope = useRef(false);
   const newPhotoIdsFor = useCallback((methodId: string): readonly string[] | undefined => {
@@ -868,6 +884,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     }
     return result;
   }, [project.id, live]);
+  // The line belongs to the try it stopped; back in the list or the samples it is over.
+  const { clear: clearTrialNeed, leave: leaveTrialNeed } = trialNeed;
+  useEffect(() => {
+    if (view === 'list' || view === 'samples') clearTrialNeed();
+    return leaveTrialNeed;
+  }, [view, clearTrialNeed, leaveTrialNeed]);
   const [removingMarginMark, setRemovingMarginMark] = useState<{ readonly methodId: string; readonly sha256: string } | null>(null);
   const [removeMarginMarkError, setRemoveMarginMarkError] = useState<{ readonly methodId: string; readonly message: string } | null>(null);
   const [updatingStep, setUpdatingStep] = useState<{ readonly methodId: string; readonly key: string; readonly capabilityId: string } | null>(null);
@@ -876,13 +898,16 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (removingMarginMark || updatingStep) return;
     setRemovingMarginMark({ methodId: method.methodId, sha256: markSha256 });
     setRemoveMarginMarkError(current => current?.methodId === method.methodId ? null : current);
+    trialNeed.clear();
+    const needToken = trialNeed.start();
     try {
       const outcome = await removeApprovedMarginMarkFromLook({
         project,
         savedMethod: method,
         markSha256,
         readSource,
-        subjectEvidence: browserProjectMethodSubjectEvidence,
+        subjectEvidence: trialNeed.watch(browserProjectMethodSubjectEvidence),
+        signal: trialNeed.signal(),
       });
       if (!live.current) return;
       if (outcome.status === 'saved' || outcome.status === 'already-set') {
@@ -895,7 +920,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         setRemoveMarginMarkError({ methodId: method.methodId, message: COPY.removeApprovedMarginMarkFailed });
       }
     } finally {
-      if (live.current) setRemovingMarginMark(null);
+      if (live.current) { setRemovingMarginMark(null); trialNeed.finish(needToken); }
     }
   };
   const updateSavedCapability = async (
@@ -907,6 +932,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     const key = mode.kind === 'toggle' ? `toggle:${capabilityId}` : `remove-cap:${capabilityId}`;
     setUpdatingStep({ methodId: method.methodId, key, capabilityId });
     setStepUpdateError(current => current?.methodId === method.methodId ? null : current);
+    trialNeed.clear();
+    const needToken = trialNeed.start();
     try {
       const outcome = mode.kind === 'toggle'
         ? await saveToggledCapabilityToLook({
@@ -915,14 +942,16 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             capabilityId,
             enabled: mode.enabled,
             readSource,
-            subjectEvidence: browserProjectMethodSubjectEvidence,
+            subjectEvidence: trialNeed.watch(browserProjectMethodSubjectEvidence),
+            signal: trialNeed.signal(),
           })
         : await removeCapabilityFromLook({
             project,
             savedMethod: method,
             capabilityId,
             readSource,
-            subjectEvidence: browserProjectMethodSubjectEvidence,
+            subjectEvidence: trialNeed.watch(browserProjectMethodSubjectEvidence),
+            signal: trialNeed.signal(),
           });
       if (!live.current) return;
       if (outcome.status === 'saved') {
@@ -965,7 +994,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         setStepUpdateError({ methodId: method.methodId, message: COPY.updateStepFailed });
       }
     } finally {
-      if (live.current) setUpdatingStep(null);
+      if (live.current) { setUpdatingStep(null); trialNeed.finish(needToken); }
     }
   };
   const reload = async () => {
@@ -1374,7 +1403,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   };
   const renameForm = (lookExists: boolean) => renaming ? <form className="grid gap-2" onSubmit={event => { event.preventDefault(); void startRename(); }}>
     <label className="grid gap-1 text-[12px] text-primary">{COPY.renameTo}
-      <input className="control-field focus-ring h-8 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover" maxLength={80} ref={focusAndSelect}
+      <input className={FIELD_CLASS.dialog} maxLength={80} ref={focusAndSelect}
         {...{ [DRAFT_ACTIVE_ATTRIBUTE]: 'true' }}
         onKeyDown={event => {
           // Esc leaves the name, not the dialog: the attribute above keeps the dialog from closing on it.
@@ -1476,7 +1505,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     </div>
     <div className="flex flex-wrap items-end gap-2">
       <label className="grid gap-1 text-[12px] text-primary">{COPY.nameLabel}
-        <input className="control-field focus-ring h-8 w-52 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover" disabled={saving} readOnly={Boolean(reproof)}
+        <input className={FIELD_CLASS.dialog + ' w-52'} disabled={saving} readOnly={Boolean(reproof)}
           maxLength={80} onChange={event => setLookName(event.currentTarget.value)} value={lookName} />
       </label>
       <button aria-describedby={saveBlocked || proofBusy ? 'project-method-save-help' : undefined} className={PRIMARY}
@@ -1516,11 +1545,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
   const runFooter = view === 'run' && runTarget && !runProgress && !runTarget.stale ? <div className="flex w-full flex-wrap items-center justify-between gap-3">
     <p className="min-w-0 flex-1 text-[11px] text-secondary">{leavesAfterApply ? COPY.runHelpOnPage : COPY.runHelp}</p>
-    {leavesAfterApply ? <button className={`${BUTTON} w-fit`} disabled={runIds.length === 0} onClick={() => void run(true)} type="button">{RUNNING_COPY.watchHere}</button> : null}
-    <button className={`${PRIMARY} w-fit`} disabled={runIds.length === 0} onClick={() => void run()} type="button">{COPY.run}</button>
+    {leavesAfterApply ? <button className={`${BUTTON} w-fit`} disabled={runIds.length === 0 || asksForModel} onClick={() => void run(true)} type="button">{RUNNING_COPY.watchHere}</button> : null}
+    <button className={`${PRIMARY} w-fit`} disabled={runIds.length === 0 || asksForModel} onClick={() => void run()} ref={applyButton} type="button">{COPY.run(runIds.length)}</button>
   </div> : undefined;
 
-  if (view === 'role') return <Dialog open icon={UserCog} title={ROLE_COPY.heading} description={ROLE_COPY.description}
+  if (view === 'role') return <Dialog open icon={UserCog} title={ROLE_COPY.heading} description={recipeAutomationId ? ROLE_COPY.recipeDescription : ROLE_COPY.description}
     initialFocusRef={stepContent} surfaceClassName={FRAME_BODY_FILL_CLASS} surfaceWidthClass={FRAME_SIZE_CLASS} onOpenChange={open => { if (!open) onClose(); }}>
     <div className="focus-ring grid gap-3 py-3" ref={stepContent} tabIndex={-1}>
       {roleReturnView ? <button className={GHOST} type="button" onClick={() => setView(roleReturnView)}>
@@ -1583,7 +1612,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       }} type="button"><ChevronLeft aria-hidden="true" className="h-4 w-4" />{noSpareSample && back === 'request' ? COPY.editLookSettings : COPY.back}</button> : null;
   return <Dialog open icon={backInTitleBar ? undefined : SwatchBook} title={makeConsistent ? PROJECT_METHODS_LAUNCH : COPY.title} subtitle={scoped || !firstScreen ? undefined : COPY.description} initialFocusRef={stepContent}
     surfaceClassName={compactFrame ? LIST_FRAME_BODY_FILL_CLASS : backInTitleBar ? `${FRAME_BODY_FILL_CLASS} ${FRAME_BODY_TIGHT_CLASS}` : FRAME_BODY_FILL_CLASS} surfaceWidthClass={compactFrame ? LIST_FRAME_SIZE_CLASS : FRAME_SIZE_CLASS} titleLeading={backInTitleBar ? backControl : undefined}
-    returnFocusFallback={reviewSection ? () => document.querySelector<HTMLButtonElement>('[data-project-detail-back]') : undefined}
+    returnFocusFallback={reviewSection ? reviewReturnFocus : undefined}
     footer={view === 'proof' ? proofFooter : view === 'review' ? <div className="w-full" ref={setReviewFooterHost} /> : view === 'request' ? <div className="w-full" ref={setRequestFooterHost} /> : view === 'run' ? runFooter : samplesFooter} dismissable={!engineBusy && !saving} showCloseButton={!engineBusy && !saving}
     onOpenChange={open => { if (!open && !engineBusy && !savingNow.current) { cancelPendingTrial(); otherReadController.current?.abort(); if (lookProposal && lookEdits.current.knobs) onLookSettings?.({ ...settings, marginSetByPerson: lookEdits.current.margin }); onClose(); } }}>
     <div className={`focus-ring grid min-w-0 grid-cols-1 gap-3 rounded ${backInTitleBar ? '' : 'py-3'} ${narrowColumn}`}
@@ -1603,6 +1632,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
       {/* Over the step, not under it: below a long list or a sample grid nobody would see it. Check says it in its footer. */}
       {message && view !== 'proof' ? <p aria-live="polite" className="text-[12px] text-primary" data-project-methods-message="true" role="status">{message}</p> : null}
+      {view === 'list' || view === 'proof' || view === 'teach-step' ? <ObjectModelNeedLine need={trialNeed}
+        onAgain={view === 'proof' ? tryWithModel : undefined} /> : null}
 
       {view === 'list' || (view === 'teach-step' && teachStepContext?.returnTo === 'list') ? <div hidden={view !== 'list'}><section aria-labelledby="project-methods-saved" className="grid gap-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -1722,7 +1753,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             ].filter(Boolean).join(' · ');
             return <li className="group grid gap-2 rounded bg-panel-raised p-3" data-project-method-saved={method.methodId} key={method.methodId}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <SavedLookPreview src={latest.samplePreviewDataUrl} />
+                <SavedLookThumbnail parameters={latest.proof.parameters} src={latest.samplePreviewDataUrl} version={latest.version} />
                 <div className="min-w-[12rem] flex-1">
                   <p className="truncate text-[13px] font-medium text-primary" id={titleId}>{method.name}</p>
                   <p className="truncate text-[11px] tabular-nums text-secondary" data-project-method-saved-meta="true">
@@ -1848,7 +1879,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
               </span> : null}
               {/* Clear sits inside the field, so typing never moves the toolbar. */}
               <div className="relative w-[280px] max-w-full">
-              <input aria-label={FIND_COPY.label} autoComplete="off" className="control-field focus-ring h-8 w-full rounded bg-control-fill pl-2 pr-8 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover"
+              <input aria-label={FIND_COPY.label} autoComplete="off" className={TEXT_FIELD_CLASS.dialog + ' pl-2 pr-8'}
                 id="project-method-sample-find" onChange={event => setSampleQuery(event.target.value)} placeholder={FIND_COPY.placeholder}
                 {...(sampleQuery ? { [DRAFT_ACTIVE_ATTRIBUTE]: 'true' } : {})}
                 onKeyDown={event => {
@@ -2029,7 +2060,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
           setEngineBusy(false);
           void tryVersion(next, previews.map(preview => preview.refId), readConfirmedProjectMethodSource(previews, readSource), result.spend);
         }} />
-      {liveStageShown ? <ProjectMethodLiveStage disabled={engineBusy} documents={documentById} preview={livePreview} samples={samples} settings={settings} /> : null}
+      {liveStageShown ? <ProjectMethodLiveStage modelNeed={previewNeed} disabled={engineBusy} documents={documentById} preview={livePreview} samples={samples} settings={settings} /> : null}
       </div> : null}
 
       {view === 'proof' ? <section aria-labelledby="project-methods-proof" className={SECTION}>
@@ -2117,7 +2148,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         {runTarget ? <>
           {/* The look reads as its row in Saved Looks does, so it is plainly the one that was chosen there. */}
           <div className="flex min-w-0 items-center gap-3" data-project-method-run-look="true">
-            <SavedLookPreview src={runEntry?.samplePreviewDataUrl} />
+            <SavedLookThumbnail parameters={runTarget.proof.parameters} src={runEntry?.samplePreviewDataUrl} version={runTarget.version} />
             <div className="min-w-0">
               <p className="truncate text-[13px] font-medium text-primary" title={runTarget.version.definition.name}>{runTarget.version.definition.name}</p>
               <p className="truncate text-[11px] tabular-nums text-secondary">{[
@@ -2155,6 +2186,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 onValueChange={next => { pendingAutoNewScope.current = false; setRunScope(next as RunScope); }}
                 options={runScopeOptions.map(({ scope, label }) => ({ value: scope, label }))} />
             </div> : null}
+          {/* In the step, away from Apply: a double click there must not land on Download. */}
+          {asksForModel ? <div className="focus-ring rounded" data-project-method-model-question="true" ref={modelQuestion} tabIndex={-1}>
+            <ObjectModelAsk onReady={dismissModelAsk}
+              onNotNow={() => { dismissModelAsk(); window.setTimeout(() => applyButton.current?.focus()); }} />
+          </div> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
             ? runTarget?.retryPhotoId
               ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId)
@@ -2273,6 +2309,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             readSource={readSource}
             readyPhotoIds={teachStepContext.readyPhotoIds}
             savedMethod={teachStepContext.savedMethod}
+            modelNeed={trialNeed}
             subjectEvidence={browserProjectMethodSubjectEvidence}
           />
         </Suspense>

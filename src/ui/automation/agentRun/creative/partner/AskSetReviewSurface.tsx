@@ -1,6 +1,7 @@
 import { AlignVerticalJustifyCenter, ArrowDownToLine, ArrowUpToLine, ChevronLeft, ChevronRight, X } from 'lucide-react';
 import * as Popover from '@radix-ui/react-popover';
 import { lazy, memo, Suspense, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject, type ReactNode, type RefObject } from 'react';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useBeforePress } from '@/ui/hooks/useBeforePress';
 import { useScrollViewportPan } from '@/ui/hooks/useScrollViewportPan';
 import { BEFORE_COPY, BeforePill } from '@/ui/primitives/beforeCompare';
@@ -12,7 +13,8 @@ import { ASK_ARIA_KEYS, askKeyAction, askKeyEndsBefore, askKeyTitle } from '@/li
 import { shortenName } from '@/lib/shell/copyFormat';
 import { GeneralImageConnectionStatus } from '@/ui/automation/agentRun/generalImage/GeneralImageConnectionStatus';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
-import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { ignoreHeldKeyUntilRelease } from '@/ui/automation/agentRun/generalImage/generalImageSendCardKeys';
+import { ENGINE_CONNECTION_COPY, ENGINE_CONNECTION_STATES, engineProviderNames, type EngineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
 import { generalImageMoney } from '@/ui/automation/agentRun/generalImage/generalImageMoney';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { busyRefusal, BUSY_REFUSED_CLASS } from '@/ui/primitives/busyRefusal';
@@ -20,16 +22,20 @@ import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { trapModalTabKey } from '@/ui/primitives/modalFocusTrap';
 import { Select } from '@/ui/primitives/Select';
+import { ASK_BARE_TICK_PATH, askGlyphStrokeWidth } from '@/ui/primitives/askSpark';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { useObjectModelDownload } from '@/ui/projects/catalogue-flow/useObjectModelDownload';
 import { ASK_SET_GRID_COPY } from '@/ui/projects/askSetGridCopy';
 import { askSetProgress, askSetTileRuns, canKeepSetTile, countAskSetOutcomes, isReadySetDraft, needsSetProductChoice, type AskSetTileRun } from './askSetProgress';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from './askCopy';
-import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_GHOST_WRAPPING } from '@/ui/primitives/buttonStyles';
+import { BUTTON_DANGER, BUTTON_GHOST, BUTTON_GHOST_WRAPPING, BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { ASK_HEADER_ICON_CLASS } from './AskHeader';
 import { AskTip } from './AskTip';
+import { AskSetEnginePhotoChoice, type AskSetEnginePhoto } from './AskSetEnginePhotoChoice';
 import { ASK_SET_COMPARE_COPY, ASK_SET_COPY, ASK_SET_HEADER_COPY } from './askSetCopy';
 import { ASK_SET_REVIEW_COPY as COPY, askSetEngineWords, isSendableToEngine } from './askSetReviewCopy';
 import { ASK_SET_PROJECT_LOOK_COPY as LOOK_COPY } from './askSetProjectLookCopy';
@@ -48,18 +54,29 @@ import {
   shouldWindowAskSetGrid,
   type AskSetGridViewport,
 } from './askSetGridWindow';
+import { useAskSetReviewLeave } from './useAskSetReviewLeave';
 import type {
   AskSetInspectionView,
   AskSetResolvedScope,
   AskSetSessionView,
   AskSetTileView,
 } from './useAskSetController';
+import { DialogEmptyState } from '@/ui/primitives/dialogParts';
+
+/** In Ask's column the cost strip is capped and scrolls; a send card opening in it would hide its own Send and Cancel. */
+const scrollStripToEnd = (card: HTMLElement | null) => {
+  const strip = card?.closest<HTMLElement>('[data-ask-set-engine-cost]');
+  if (strip) strip.scrollTop = strip.scrollHeight;
+};
 
 export interface AskSetEngineCostSummary {
   readonly connectionState: EngineConnectionState;
   readonly perPhotoCostMicros: number | null;
   readonly spendingLimitMicros: number | null;
-  readonly onOpenEngine: (words: string) => void;
+  /** `photoId` is the project photo the person chose here for the request; without it the opener settles which one. */
+  readonly onOpenEngine: (words: string, photoId?: string) => void;
+  /** Read on the press: true when the opener cannot tell which one of several photos the request is for. */
+  readonly needsPhotoChoice?: () => boolean;
   readonly recipients?: string;
   readonly sharePreviews?: boolean;
   readonly imageServiceEnabled?: boolean;
@@ -192,6 +209,16 @@ const AskSetProjectLookSave = retryableSurface(() => import('./AskSetProjectLook
 
 type ReviewMode = 'results' | 'compare';
 
+/** Kept, with a tick that draws itself once when `draw` is set. The word carries the state. */
+function KeptBadge({ draw }: Readonly<{ draw: boolean }>) {
+  return <span data-ask-set-kept={draw ? 'drawn' : 'settled'} className="inline-flex shrink-0 items-center gap-1 rounded bg-ask-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
+    <svg width="12" height="12" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth={askGlyphStrokeWidth(12)} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d={ASK_BARE_TICK_PATH} pathLength={1} className={draw ? 'mo-tick' : undefined} />
+    </svg>
+    {COPY.keptBadge}
+  </span>;
+}
+
 /** Maps a click to normalized photo coordinates, honouring object-contain letterboxing; null outside or before decode. */
 function photoPointFromClick(img: HTMLImageElement | null, clientX: number, clientY: number): PhotoPoint | null {
   if (!img) return null;
@@ -243,9 +270,9 @@ function isCompactSetRow(tile: AskSetTileView): boolean {
 /** The 100% view's 28 px icon controls; a refused browse step goes flat and muted via `.btn` while keeping focus. */
 const INSPECT_ICON_CLASS = `${ASK_HEADER_ICON_CLASS}`;
 /** Segments of the Top/Center/Bottom jump strip: 24 px buttons in a 2 px track match the header's 28 px height. */
-const INSPECT_SEGMENT_CLASS = 'control-segment focus-ring inline-flex h-6 w-6 shrink-0 cursor-pointer items-center justify-center rounded-[6px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+const INSPECT_SEGMENT_CLASS = `${BUTTON_SEGMENT} w-6 !px-0`;
 /** Matches the draft bar's Before toggle: ghost at rest, tinted while pressed. */
-const INSPECT_BEFORE_CLASS = `${BUTTON_GHOST_WRAPPING} aria-pressed:bg-accent-surface aria-pressed:text-primary aria-pressed:hover:bg-accent-surface`;
+const INSPECT_BEFORE_CLASS = `${BUTTON_GHOST_WRAPPING} aria-pressed:bg-accent-surface-strong aria-pressed:text-primary aria-pressed:hover:bg-accent-surface-strong`;
 
 /** The photo after `index` (wrapping, never `index` itself) that the 100% view can open and still offers Keep. */
 function nextToKeep(tiles: readonly AskSetTileView[], index: number): AskSetTileView | undefined {
@@ -442,7 +469,7 @@ function InspectionOverlay({
         <div
           role="group"
           aria-label={COPY.inspectRegions}
-          className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5"
+          className={SEGMENT_TRACK}
         >
           <AskTip content={COPY.inspectTop}><button type="button" className={INSPECT_SEGMENT_CLASS} aria-label={COPY.inspectTop}
             onClick={() => jumpToRegion('top')}><ArrowUpToLine size={16} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip>
@@ -477,7 +504,7 @@ function InspectionOverlay({
               className={`${ASK_PRIMARY_CLASS} ${BUSY_REFUSED_CLASS}`}
               {...busyRefusal(keepRefused, () => keepFromView(tile.id))}
             >
-              {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
+              <SteadyLabel busy={tile.busyAction === 'keeping'} rest={keepLabel} working={COPY.keepingOne} />
             </button></AskTip>
           ) : tile && !inspection.loading && (tile.status === 'kept' || tile.skipped) ? (
             <span data-ask-set-inspection-state="true"
@@ -636,6 +663,8 @@ const SetTileCard = memo(function SetTileCard({
   const articleRef = useRef<HTMLElement>(null);
   const beforeImageRef = useRef<HTMLImageElement>(null);
   const skipLockReasonId = useId();
+  // A photo already kept when its tile appears shows a settled tick; only one kept while on screen draws it.
+  const [openWhenShown] = useState(tile.status !== 'kept');
   const [loadedBeforeUrl, setLoadedBeforeUrl] = useState<string | null>(null);
   useEffect(() => {
     const img = beforeImageRef.current;
@@ -765,9 +794,7 @@ const SetTileCard = memo(function SetTileCard({
           {tile.name}
         </span>
         {tile.status === 'kept' ? (
-          <span className="shrink-0 rounded bg-ask-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
-            {COPY.keptBadge}
-          </span>
+          <KeptBadge draw={openWhenShown} />
         ) : null}
         {ready ? (
           <Checkbox
@@ -787,7 +814,7 @@ const SetTileCard = memo(function SetTileCard({
             onClick={() => onUndo(tile.id)}
             className={`${BUTTON_GHOST_WRAPPING} shrink-0`}
           >
-            {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
+            <SteadyLabel busy={tile.busyAction === 'undoing'} rest={COPY.undoOne} working={COPY.undoingOne} />
           </button>
         )}
         {/* No visible Keep on a row (the header keeps ticked ones), but K on a focused row still keeps it: the
@@ -847,9 +874,7 @@ const SetTileCard = memo(function SetTileCard({
             {reviewLabel}
           </span>
         ) : tile.status === 'kept' ? (
-          <span className="shrink-0 rounded bg-ask-muted px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary">
-            {COPY.keptBadge}
-          </span>
+          <KeptBadge draw={openWhenShown} />
         ) : tile.status === 'undone' ? (
           <span className="shrink-0 rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-4 text-secondary">
             {COPY.undoneBadge}
@@ -964,7 +989,7 @@ const SetTileCard = memo(function SetTileCard({
                   onEnginePreviewPresented?.(tile.id, tile.afterUrl, tile.enginePreviewCandidateId);
                 }
               }}
-              className="h-full w-full object-contain"
+              className="mo-reveal h-full w-full object-contain"
             />
           ) : null}
           <span className="pointer-events-none absolute bottom-1 left-1 rounded bg-panel px-1.5 py-0.5 text-[11px] font-medium leading-4 text-primary shadow-sm">
@@ -1018,7 +1043,7 @@ const SetTileCard = memo(function SetTileCard({
             if (typeof answer === 'string' && answer.trim()) onAnswerEngineQuestion(tile.id, engineQuestion, answer.trim());
           }}>
             <input name="answer" aria-label={COPY.engineAnswerLabel} required maxLength={4000}
-              className="control-field focus-ring h-7 min-w-0 flex-1 rounded bg-control-fill px-2 text-[12px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover" />
+              className={FIELD_CLASS.panel + ' flex-1'} />
             <button type="submit" className={ASK_CONTROL_CLASS}>{COPY.engineSendAnswer}</button>
           </form>
         </div>
@@ -1033,7 +1058,7 @@ const SetTileCard = memo(function SetTileCard({
             onClick={() => onUndo(tile.id)}
             className={BUTTON_GHOST_WRAPPING}
           >
-            {tile.busyAction === 'undoing' ? COPY.undoingOne : COPY.undoOne}
+            <SteadyLabel busy={tile.busyAction === 'undoing'} rest={COPY.undoOne} working={COPY.undoingOne} />
           </button>
         ) : tile.status === 'undone' ? null : !tile.isReferenceSource ? (
           <>
@@ -1059,7 +1084,7 @@ const SetTileCard = memo(function SetTileCard({
               onClick={() => onKeep(tile.id)}
               className={tile.engineDraft ? ASK_PRIMARY_CLASS : ASK_CONTROL_CLASS}
             >
-              {tile.busyAction === 'keeping' ? COPY.keepingOne : keepLabel}
+              <SteadyLabel busy={tile.busyAction === 'keeping'} rest={keepLabel} working={COPY.keepingOne} />
             </button></span> : null}
             {sendableToEngine && canSendToEngine && onSendToEngine ? <button
               type="button"
@@ -1547,6 +1572,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [mode, setMode] = useState<ReviewMode>('results');
   const [setupOpen, setSetupOpen] = useState(false);
   const [confirmEngine, setConfirmEngine] = useState(false);
+  const [choosingPhoto, setChoosingPhoto] = useState(false);
   const [confirmClose, setConfirmClose] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [lookOffer, setLookOffer] = useState<AskSetProjectLookOffer | null>(null);
@@ -1719,12 +1745,16 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     if (optionsOpen && (!shown || inspectionOpen || confirmClose || !showOptions)) setOptionsOpen(false);
   }, [optionsOpen, shown, inspectionOpen, confirmClose, showOptions]);
 
+  const escapeRef = useRef<(() => void) | null>(null);
+  const leave = useAskSetReviewLeave({ shown, surface: surfaceRef, escape: escapeRef, onClose });
   if (!shown || !view.intent || !counts) return null;
 
   const headerStatus = askSetHeaderStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
   const progressShare = view.keepingAll
     ? view.keepProgress && view.keepProgress.total > 0 ? view.keepProgress.done / view.keepProgress.total : null
     : view.preparing && view.tiles.length > 0 ? view.preparedCount / view.tiles.length : null;
+  // The strip under the header opens with what these photos need and how, so the header only speaks the same line.
+  const engineStripSays = headerStatus.full === COPY.waitingForEngine(counts.withEngine) && !groupCard && Boolean(engineWords) && !view.engineStarted;
   const waitingForTiles = view.preparing && counts.total === 0;
   const keepAllCount = counts.eligible;
   // Stopped and not-sent photos wait for the engine, so withEngine already counts them. No unkept draft may remain
@@ -1773,7 +1803,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const requestClose = () => {
     if (view.keepingAll) return;
     if (engineWorkAtRisk) setConfirmClose(true);
-    else onClose();
+    else leave();
   };
   const hasRunEngineAbove = !groupCard
     && Boolean(engineWords)
@@ -1787,6 +1817,36 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     setConfirmEngine(false);
     (runEngineButton.current ?? surfaceRef.current)?.focus({ preventScroll: true });
   };
+
+  // What the open button would send for: the queued photos, or the included ones while none is queued.
+  const enginePhotos: readonly AskSetEnginePhoto[] = view.tiles
+    .filter(t => !t.skipped && (!engineQueueUsed || t.status === 'needs-engine' && !t.engineDraft && !t.engineTaskOpen))
+    .flatMap(t => t.projectRefId ? [{ refId: t.projectRefId, name: t.name, ordinal: t.ordinal }] : []);
+  const choosingShown = choosingPhoto && !groupCard && Boolean(engineWords) && !view.engineStarted && !nothingToRun
+    && canReviewEngine && !hasRunEngineAbove && !view.preparing && !view.keepingAll && enginePhotos.length > 0;
+  const openEngineFor = (words: string, photoId?: string) => { setChoosingPhoto(false); if (photoId === undefined) engineCost?.onOpenEngine(words); else engineCost?.onOpenEngine(words, photoId); };
+  const pressOpenEngine = (words: string) => {
+    if (choosingShown || !engineCost?.needsPhotoChoice?.() || enginePhotos.length === 0) openEngineFor(words);
+    else if (enginePhotos.length === 1) openEngineFor(words, enginePhotos[0]!.refId);
+    else setChoosingPhoto(true);
+  };
+  const cancelChoosingPhoto = () => {
+    setChoosingPhoto(false);
+    (reviewEngineButton.current ?? surfaceRef.current)?.focus({ preventScroll: true });
+  };
+
+  // Esc backs out of an open send confirmation or photo choice first; it never closes the review from under it.
+  const escapeReview = () => {
+    if (view.inspection || confirmClose || optionsOpen || view.keepingAll) return;
+    // The key may still be down when focus lands on the opener, where its repeats would clear or stop something else.
+    ignoreHeldKeyUntilRelease();
+    if (confirmShown) cancelConfirmEngine();
+    else if (choosingShown) cancelChoosingPhoto();
+    // Closing drops the drafts, and Escape is often only a way out of the box: it asks first. Close Review says what it does.
+    else if (counts.drafts > 0) setConfirmClose(true);
+    else requestClose();
+  };
+  escapeRef.current = escapeReview;
 
   const surface = (
     <section
@@ -1819,9 +1879,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         } else if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
-          // Esc backs out of the open send confirmation first; it never closes the review from under it.
-          if (confirmShown) cancelConfirmEngine();
-          else requestClose();
+          escapeReview();
         }
       }}
       onPointerDown={event => event.stopPropagation()}
@@ -1840,9 +1898,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <p className="min-w-0 break-words text-[12px] text-secondary" data-ask-set-target="true"
               data-ask-set-photo-count={waitingForTiles ? undefined : 'true'}>{scopeLine}</p>
           </div>
-          {headerStatus.line === headerStatus.full
+          {headerStatus.line === headerStatus.full && !engineStripSays
             ? <p role="status" className="mt-0.5 text-[11px] leading-4 text-secondary">{headerStatus.full}</p>
-            : !headerStatus.line || allKept
+            : !headerStatus.line || allKept || engineStripSays
               // The scope line above already says "12 kept", and an empty set has nothing to count: spoken only.
               ? <p role="status" className="sr-only">{headerStatus.full}</p>
               : (
@@ -1866,7 +1924,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             queueMicrotask(() => { if (left.isConnected && !left.matches(':disabled')) toolbarFocused.current = false; });
           }}
           className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1.5">
-          {!inline && view.tiles.length > 0 && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className="control-segmented inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5">
+          {!inline && view.tiles.length > 0 && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? <div role="group" aria-label={ASK_SET_COMPARE_COPY.modeLabel} data-ask-set-mode={mode} className={SEGMENT_TRACK}>
             {(['results', 'compare'] as const).map(option => (
               <button
                 key={option}
@@ -1878,7 +1936,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   }
                   setMode(option);
                 }}
-                className={`focus-ring inline-flex h-6 items-center justify-center rounded-[6px] px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${mode === option ? 'bg-elevated text-primary shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)]' : 'text-secondary hover:bg-control-fill-hover hover:text-primary'}`}
+                className={BUTTON_SEGMENT}
               >
                 {ASK_SET_COMPARE_COPY[option]}
               </button>
@@ -1914,7 +1972,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   aria-label={COPY.reviewOptions}
                   data-automation-workspace-host="true"
                   data-ask-set-options-popover="true"
-                  className="z-50 grid w-64 max-w-[calc(100vw-24px)] gap-3 rounded-floating border border-border bg-elevated p-3 text-[12px] text-primary [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+                  className="z-50 grid w-64 max-w-[calc(100vw-24px)] gap-3 rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
                 >
                   {showScopeSelect ? (
                     <div className="grid gap-1">
@@ -2011,11 +2069,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           </AskTip>
         </div>
         {progressShare !== null ? (
-          <div data-ask-set-progress="true" className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 bg-input" aria-hidden="true">
-            <div
-              className="h-full bg-ask transition-[width] duration-[var(--motion-base)] ease-pro"
-              style={{ width: `${Math.round(Math.min(1, progressShare) * 100)}%` }}
-            />
+          <div data-ask-set-progress="true" className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 overflow-hidden bg-input" aria-hidden="true">
+            <ProgressFill percent={progressShare * 100} tone="bg-ask" />
           </div>
         ) : null}
       </header>
@@ -2048,8 +2103,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
                   ? COPY.engineEstimateUnavailable
                   : COPY.engineCost(activeEnginePhotos, formattedEngineCost)}
               </p>
-              {/* Cost and limit sit together before the choice; the send confirmation repeats the limit because consent is given there. */}
-              {engineCost && engineCost.spendingLimitMicros !== null
+              {/* Cost and limit sit together before the choice; the open send confirmation says the limit itself, where consent is given. */}
+              {engineCost && engineCost.spendingLimitMicros !== null && !confirmShown
                 ? <p className="text-[11px] text-secondary">{COPY.engineLimit(generalImageMoney(engineCost.spendingLimitMicros))}</p> : null}
               {overEngineBudget ? (
                 <p className="text-[11px] font-medium text-primary">{onStartEngine && engineCost?.consentKey ? COPY.engineSetOverBudget : COPY.engineOverBudget}</p>
@@ -2062,9 +2117,11 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             <button
               ref={reviewEngineButton}
               type="button"
+              data-ask-set-open-engine="true"
               className={ASK_CONTROL_CLASS}
               disabled={view.keepingAll || view.preparing}
-              onClick={() => engineCost.onOpenEngine(engineWords)}
+              aria-expanded={choosingShown ? true : undefined}
+              onClick={() => { if (choosingShown) cancelChoosingPhoto(); else pressOpenEngine(engineWords); }}
             >
               {COPY.openEngineButton}
             </button>
@@ -2075,8 +2132,10 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
               {setupOpen ? ENGINE_CONNECTION_COPY.hideSetup : ENGINE_CONNECTION_COPY.showSetup}
             </button>
           ) : null}
-          {!groupCard && confirmEngine && engineCost?.recipients && engineCost.spendingLimitMicros !== null ? <div className="w-full grid gap-1" role="group" aria-label={COPY.runEngine}>
-            <p>{COPY.engineRecipient(engineCost.recipients)}</p>
+          {choosingShown && engineWords ? <div ref={scrollStripToEnd} className="w-full"><AskSetEnginePhotoChoice photos={enginePhotos}
+            onChoose={refId => openEngineFor(engineWords, refId)} onCancel={cancelChoosingPhoto} /></div> : null}
+          {!groupCard && confirmEngine && engineCost?.recipients && engineCost.spendingLimitMicros !== null ? <div ref={scrollStripToEnd} className="w-full grid gap-1" role="group" aria-label={COPY.runEngine}>
+            <p>{COPY.engineRecipient(engineProviderNames(engineCost.recipients))}</p>
             <p>{engineCost.sharePreviews ? COPY.enginePreviewSharing : COPY.engineNoPreviewSharing}</p>
             {engineCost.imageServiceEnabled ? <p>{COPY.engineImageSharing}</p> : null}
             <p>{COPY.engineLimit(generalImageMoney(engineCost.spendingLimitMicros))}</p>
@@ -2099,7 +2158,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3"
       >
         {waitingForTiles ? null : view.tiles.length === 0 ? (
-          <p data-ask-set-empty="true" className="grid h-full place-content-center p-6 text-center text-[12px] text-secondary">{ASK_SET_COPY.empty}</p>
+          <div data-ask-set-empty="true" className="grid h-full place-content-center"><DialogEmptyState message={ASK_SET_COPY.empty} spot="photoSet" /></div>
         ) : !inline && mode === 'compare' && !awaitingEngineDrafts && !view.tiles.some(tile => tile.engineDraft) ? (
           <Suspense fallback={<p role="status" className="p-6 text-center text-[12px] text-secondary">{ASK_SET_COMPARE_COPY.loading}</p>}>
             <AskSetCompareView tiles={view.tiles} disabled={view.keepingAll} onInspect={handleInspectTile100} />
@@ -2166,14 +2225,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
       open={confirmClose}
       onOpenChange={setConfirmClose}
       title={COPY.closeGuardTitle}
-      description={COPY.closeGuardBody({ sending: engineSending, unkeptCount: unkeptEngineDraftCount, keptCount: counts.kept })}
+      description={COPY.closeGuardBody({ sending: engineSending, unkeptCount: unkeptEngineDraftCount, draftCount: counts.drafts, keptCount: counts.kept })}
       initialFocusRef={closeCancelRef}
     >
       <div className="mt-4 flex flex-wrap justify-end gap-2">
         <button ref={closeCancelRef} type="button" className={ASK_CONTROL_CLASS}
           onClick={() => setConfirmClose(false)}>{COPY.closeGuardCancel}</button>
         <button type="button" className={BUTTON_DANGER}
-          onClick={() => { setConfirmClose(false); onClose(); }}>{COPY.closeGuardConfirm}</button>
+          onClick={() => { setConfirmClose(false); leave(); }}>{COPY.closeGuardConfirm}</button>
       </div>
     </Dialog>
   </>;

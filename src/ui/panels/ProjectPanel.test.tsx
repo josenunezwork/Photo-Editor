@@ -462,13 +462,14 @@ describe('ProjectPanel', () => {
 
     await user.click(screen.getByRole('button', { name: 'Remove Hero retouch.psd from Campaign' }));
     const removeSnapshot = screen.getByRole('alertdialog', { name: 'Remove Photo' });
-    expect(removeSnapshot.textContent).toContain(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody('Hero retouch.psd', { name: 'Campaign' }));
+    expect(removeSnapshot.textContent).toContain(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(snapshot, { name: 'Campaign' }));
     await user.click(within(removeSnapshot).getByRole('button', { name: 'Remove Photo' }));
     expect(removeDocumentFromProject).toHaveBeenCalledWith('project-1', 'snapshot-ref');
 
     await user.click(screen.getByRole('button', { name: 'Remove Linked source.png from Campaign' }));
     const removeHandle = screen.getByRole('alertdialog', { name: 'Remove Photo' });
-    expect(removeHandle.textContent).toContain(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody('Linked source.png', { name: 'Campaign' }));
+    expect(removeHandle.textContent).toContain(PROJECT_DOCUMENT_SELECTION_COPY.removeOneBody(handle, { name: 'Campaign' }));
+    expect(removeHandle.textContent).toContain('The linked file stays on your device.');
     await user.click(within(removeHandle).getByRole('button', { name: 'Remove Photo' }));
     expect(removeDocumentFromProject).toHaveBeenCalledWith('project-1', 'handle-ref');
   });

@@ -4,7 +4,7 @@ import type { DocumentTabSession } from '@/lib/document/documentTabs';
 import { matchesProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { getProjectDocumentLink } from './projectDocumentLinkage';
 import { documentTabHasUnsavedWork, readProjectCollectionSaveReceipt } from './projectCollectionSaveState';
-import { linkedProjectPhoto } from './projectDocumentLinkState';
+import { linkedProjectPhoto, projectDocumentsAtOpen } from './projectDocumentLinkState';
 
 export function projectUnsavedPhotoIds(project: LibraryProject, tabs: readonly DocumentTabSession[], activeTabId: string | null, live: Document | null, liveDirty: boolean): ReadonlySet<string> {
   const unsaved = new Set<string>();
@@ -48,6 +48,9 @@ const LOCAL_TAB_PREVIEW_PNG = /^data:image\/png;base64,[A-Za-z0-9+/]+={0,2}$/u;
 
 export function projectSessionHasUnsavedEdit(ref: LibraryDocumentRef, session: ReturnType<typeof projectEditorSession>): boolean {
   if (!session) return false;
+  // Revert to Saved puts the saved version back under a later revision, so the count alone would call it edited.
+  const opened = projectDocumentsAtOpen.get(session.document);
+  if (opened?.head && matchesProjectPhotoHead(ref, opened.head)) return false;
   const link = getProjectDocumentLink(session.document.id);
   const savedRevision = link?.head && !matchesProjectPhotoHead(ref, link.head) ? session.revisionAtOpen : ref.revisionAtAdd;
   return session.document.revision !== (savedRevision ?? session.revisionAtOpen ?? session.document.revision);

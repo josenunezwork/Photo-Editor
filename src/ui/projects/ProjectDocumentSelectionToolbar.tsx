@@ -8,11 +8,14 @@ import { AskMark } from '@/ui/primitives/AskMark';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogDetails } from '@/ui/primitives/dialogParts';
-import { MenuReasonTip } from '@/ui/primitives/menuParts';
+import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
+import { MenuKeys, MenuReasonTip } from '@/ui/primitives/menuParts';
+import { ExitMotion } from '@/ui/primitives/layoutMotion';
 import {
   MENU_GROUP_LABEL_CLASS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_CLASS, MENU_SEPARATOR_CLASS,
   MENU_SURFACE_CLASS, REFUSED_ROW_PROPS, SUBMENU_PLACEMENT,
 } from '@/ui/primitives/menuStyles';
+import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { useSubmenu } from '@/ui/primitives/useSubmenu';
 import { matchPhotosFromList } from './projectPhotoQueryModel';
 import { PROJECT_SUBSET_COPY } from './projectSubsetCopy';
@@ -118,6 +121,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   const suppressCloseFocusRef = useRef(false);
   const methodsReasonId = useId();
   const openReasonId = useId();
+  const countId = useId();
   const unavailable = busy || total === 0;
   const busyTitle = busy && total > 0 ? COPY.busyWaiting : undefined;
   // One refusal per control, shown as its tooltip and read as its description. Busy keeps the
@@ -137,7 +141,11 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   const needsMorePhotos = total > 0 && total < 3;
   // While busy the menu is shut, so a row in an open menu is refused only for want of a selection.
   const noneSelected = selectionRefusal ? selectFirstId : undefined;
-  if (!enabled && total === 0 && !inspecting && !listOpen) return null;
+  const barRef = useRef<HTMLDivElement>(null);
+  const shownBar = enabled || total > 0 || inspecting || listOpen;
+  // Keyed, so it is the same instance with and without the bar beside it.
+  const exit = <ExitMotion key="exit" of={barRef} shown={shownBar} />;
+  if (!shownBar) return <>{exit}</>;
   const runInlineAction = (action: () => void) => {
     setActionsOpen(false);
     action();
@@ -160,17 +168,17 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   // Nothing chosen yet: the bar is one hint and More, not a row of refused controls.
   const awaitingSelection = enabled && total === 0 && !inspecting;
   // The inset leaves room for the bar when revealing a photo. Cancel it for focus inside the bar itself.
-  return <div className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] animate-slide-up-fade [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
-    <section aria-label={COPY.select} className="floating-material flex min-h-10 flex-wrap items-center gap-1 rounded-floating px-1.5 py-1 shadow-[0_8px_24px_var(--shadow-floating)]" data-project-selection-bar="true">
+  return <>{exit}<div ref={barRef} className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] animate-slide-up-fade [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
+    <section aria-label={COPY.select} className="floating-material flex min-h-10 flex-wrap items-center gap-1 rounded-floating px-1.5 py-1 shadow-floating" data-project-selection-bar="true">
       {active && awaitingSelection ? <span className="px-2 text-[12px] text-secondary" data-project-selection-hint="true">{COPY.clickToSelect}</span> : null}
       {active && !awaitingSelection ? clearButton : null}
-      {total > 0 || inspecting ? <button aria-controls={inspectionId} aria-expanded={inspecting} aria-label={PROJECT_SELECTION_INSPECTOR_COPY.title}
+      {total > 0 || inspecting ? <button aria-controls={inspectionId} aria-expanded={inspecting} aria-describedby={countId} aria-label={PROJECT_SELECTION_INSPECTOR_COPY.title}
         className={SECONDARY_LIFTED + ' aria-expanded:bg-accent-surface'} data-project-selection-review="true"
         onClick={event => {
           if (inspecting && total === 0 && isCurrentView() && event.currentTarget.ownerDocument.activeElement === event.currentTarget) triggerRef.current?.focus();
           onInspect();
         }} ref={inspectionTriggerRef} type="button">
-        <span aria-live="polite" aria-atomic="true" className="numeric" data-project-selection-count="true">{COPY.selected(total, hidden)}</span>
+        <span className="numeric" id={countId} data-project-selection-count="true">{COPY.selected(total, hidden)}</span>
         <ChevronUp aria-hidden="true" className={'h-3.5 w-3.5 transition-transform duration-150 ease-pro motion-reduce:transition-none' + (inspecting ? ' rotate-180' : '')} />
       </button> : null}
       {active && !awaitingSelection ? <>
@@ -210,6 +218,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
               <DropdownMenu.Label className={MENU_GROUP_LABEL_CLASS}>{COPY.groupSelection}</DropdownMenu.Label>
               {onInvertSelection ? <SelectionMenuRow data-project-selection-invert="true" disabled={busy} reason={shown === 0 ? COPY.noneShown : undefined} onSelect={() => runInlineAction(onInvertSelection)}>
                 <RowLabel>{SELECTION_TOOLS_COPY.invert}</RowLabel>
+                <MenuKeys keys={SHORTCUTS.selectInvert} />
               </SelectionMenuRow> : null}
               {onSelectSample ? <SelectionMenuRow data-project-selection-sample="true" disabled={busy} reason={shown === 0 ? COPY.noneShown : undefined} onSelect={() => runInlineAction(onSelectSample)}>
                 <RowLabel>{SELECTION_TOOLS_COPY.selectSample}</RowLabel>
@@ -310,7 +319,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
         }}
       />
     ) : null}
-  </div>;
+  </div></>;
 }
 
 function SelectFromListDialog({ busy, documents, onClose, onSelect }: {
@@ -356,7 +365,7 @@ function SelectFromListDialog({ busy, documents, onClose, onSelect }: {
         <label className="block">
           <span className="text-[12px] text-primary">{SELECTION_TOOLS_COPY.listFieldLabel}</span>
           <textarea
-            className="control-field focus-ring mt-1 min-h-32 w-full rounded bg-control-fill p-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover"
+            className={TEXT_AREA_CLASS.panel + ' mt-1 min-h-32'}
             data-project-selection-list-input="true"
             onChange={event => setText(event.currentTarget.value)}
             placeholder={SELECTION_TOOLS_COPY.listPlaceholder}

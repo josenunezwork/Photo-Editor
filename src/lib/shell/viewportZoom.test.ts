@@ -80,13 +80,24 @@ describe('parseZoomPercentInput', () => {
 });
 
 describe('nextZoomPercent', () => {
-  it('steps zoom percentages by the editor zoom factor', () => {
-    expect(nextZoomPercent(1, 'in')).toBe(120);
-    expect(nextZoomPercent(1, 'out')).toBe(83);
+  it('walks even stops, and a step out undoes a step in', () => {
+    const stops = [100];
+    while (stops.at(-1)! < 6400) stops.push(nextZoomPercent(stops.at(-1)! / 100, 'in'));
+    expect(stops).toEqual([100, 150, 200, 300, 400, 600, 800, 1200, 1600, 2400, 3200, 4800, 6400]);
+    for (let index = stops.length - 1; index > 0; index -= 1) {
+      expect(nextZoomPercent(stops[index]! / 100, 'out')).toBe(stops[index - 1]);
+    }
+    expect(nextZoomPercent(1, 'out')).toBe(67);
+  });
+
+  it('skips a stop too close to feel, but never 100%', () => {
+    expect(nextZoomPercent(0.48, 'in')).toBe(67);
+    expect(nextZoomPercent(0.52, 'out')).toBe(33);
+    expect(nextZoomPercent(0.98, 'in')).toBe(100);
+    expect(nextZoomPercent(1.02, 'out')).toBe(100);
   });
 
   it('stops on 100% instead of stepping over it', () => {
-    // 84 × 1.2 rounds to 101 and 115 ÷ 1.2 to 96: after a few steps down, no step up ever showed real pixels.
     expect(nextZoomPercent(0.84, 'in')).toBe(100);
     expect(nextZoomPercent(1.15, 'out')).toBe(100);
   });
@@ -97,8 +108,6 @@ describe('nextZoomPercent', () => {
   });
 
   it('always moves at least one whole percent while there is range left', () => {
-    // 2% × 1.2 rounds back to 2%, and 3% ÷ 1.2 rounds back to 3%: the keys and the
-    // steppers went dead at the bottom of the range.
     expect(nextZoomPercent(0.02, 'in')).toBe(3);
     expect(nextZoomPercent(0.03, 'out')).toBe(2);
     expect(nextZoomPercent(0.024, 'in')).toBe(3);
@@ -117,8 +126,8 @@ describe('nextZoomPercent', () => {
   });
 
   it('falls back to actual size when the current zoom is not finite', () => {
-    expect(nextZoomPercent(Number.NaN, 'in')).toBe(120);
-    expect(nextZoomPercent(Number.POSITIVE_INFINITY, 'out')).toBe(83);
+    expect(nextZoomPercent(Number.NaN, 'in')).toBe(150);
+    expect(nextZoomPercent(Number.POSITIVE_INFINITY, 'out')).toBe(67);
   });
 });
 

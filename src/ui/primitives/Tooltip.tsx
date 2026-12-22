@@ -34,11 +34,24 @@ export const TOOLTIP_GROUP_WINDOW_MS = 600;
  * lazily mounted surface) wraps itself in a local one rather than throwing, so no caller has to carry its own.
  */
 export function TooltipProvider(props: ComponentProps<typeof TooltipPrimitive.Provider>) {
+  // An Escape belongs to the app it was pressed in, not to the next one mounted.
+  useEffect(() => () => { escapedAt = -Infinity; }, []);
   return <ProviderPresent.Provider value><TooltipPrimitive.Provider skipDelayDuration={TOOLTIP_GROUP_WINDOW_MS} {...props} /></ProviderPresent.Provider>;
 }
 
 function hasExpandedMenu(trigger: HTMLElement | null): boolean {
   return trigger?.getAttribute('aria-haspopup') === 'menu' && trigger.getAttribute('aria-expanded') === 'true';
+}
+
+/** Long enough for a panel Escape closed to leave and hand focus back. */
+const HANDED_BACK_MS = 1000;
+/** When Escape was last pressed on a focused control, on the event clock; any other key or pointer press since clears it. */
+let escapedAt = -Infinity;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', event => {
+    escapedAt = event.key === 'Escape' && document.activeElement !== document.body ? event.timeStamp : -Infinity;
+  }, true);
+  window.addEventListener('pointerdown', () => { escapedAt = -Infinity; }, true);
 }
 
 /**
@@ -58,7 +71,8 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
   const written = !shortcut && typeof content === 'string' ? splitTooltipShortcut(content, letterKeys) : null;
   const silent = content === null || content === undefined || content === '' || content === false;
   const words = written?.text ?? content;
-  const keys = written ? shortcutGlyphLabel(written.shortcut) : shortcut;
+  const chord = written?.shortcut ?? shortcut;
+  const keys = chord ? shortcutGlyphLabel(chord) : undefined;
   const [trigger, setTrigger] = useState<HTMLElement | null>(null);
   // Read at open time: a panel focused as it mounts opens before Radix holds this render's callback.
   const triggerNow = useRef<HTMLElement | null>(null);
@@ -110,14 +124,16 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
         asChild
         // A menu focuses the row under the pointer, and focus opens a tooltip at once: sweeping down a menu would flash
         // every reason. Preventing Radix's focus handler leaves the hovered row to the ordinary delay.
-        onFocus={(event) => { if (inMenu && event.currentTarget.matches(':hover')) event.preventDefault(); }}
+        // The same for the focus a panel closed with Escape hands back: the browser calls that `:focus-visible` too, and
+        // the bubble would cover the controls beside the button.
+        onFocus={(event) => { if (event.timeStamp - escapedAt < HANDED_BACK_MS || (inMenu && event.currentTarget.matches(':hover'))) event.preventDefault(); }}
         ref={attachTrigger}
       >{children}</TooltipPrimitive.Trigger>
       {/* In a menu it leaves without the exit animation, which would keep the layer, and the Escape, for its length. */}
       {inMenu && !shown ? null : <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           data-gimpshop-tooltip="true"
-          className="pointer-events-none z-50 max-w-[280px] text-pretty break-words origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-floating border border-border bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-lg shadow-black/30 data-[state=delayed-open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="pointer-events-none z-50 max-w-[280px] text-pretty break-words origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-inner border border-hairline bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-floating data-[state=delayed-open]:animate-pop-in data-[state=closed]:animate-pop-out"
           // The spoken description keeps the sentence as written, not the words and chip run together.
           aria-label={written ? content as string : undefined}
           side={side}
@@ -129,7 +145,7 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
           {keys ? (
             <span className="flex items-center gap-2">
               <span className="min-w-0">{words}</span>{' '}
-              <kbd className="shrink-0 whitespace-nowrap rounded border border-border px-1 font-sans text-[11px] leading-4 text-muted" data-tooltip-shortcut="true">{keys}</kbd>
+              <kbd className="shrink-0 whitespace-nowrap rounded-sm border border-hairline px-1 font-sans text-[11px] leading-4 text-muted" data-tooltip-shortcut="true">{keys}</kbd>
             </span>
           ) : content}
         </TooltipPrimitive.Content>

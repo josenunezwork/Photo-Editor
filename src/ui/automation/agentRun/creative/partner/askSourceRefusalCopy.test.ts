@@ -19,7 +19,7 @@ describe('Ask source refusal', () => {
   it('explains draft and photo capacity in plain words without saying "resource limit" or "quick edits"', () => {
     expect(ASK_REFUSAL_COPY.capacity).not.toMatch(/resource limit/i);
     expect(ASK_REFUSAL_COPY.capacity).toMatch(/Keep this draft first/i);
-    expect(askSourceRefusalCopy({ reason: 'capacity' })).toBe('This photo is too large to edit on this device.');
+    expect(askSourceRefusalCopy({ reason: 'capacity' })).toBe('This photo is too large to edit on this device. Make it smaller with Image Size, then ask again.');
     for (const layerReason of ['layer-count', 'layer-topology', 'geometry', 'effect-count', 'effect-type', 'effect-parameters'] as const) {
       const result = askSourceRefusalCopy({ reason: 'unsupported', source: 'layered', layers: 3, layerReason });
       expect(result, layerReason).not.toMatch(/quick edits|cannot/i);

@@ -12,6 +12,7 @@ import { activeLayerOf, findLayerById } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { isSelectionTool } from '@/lib/selection/selectionInteraction';
+import { glideViewportChange } from './viewportGlide';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
 import { repeatLastFilter } from './repeatLastFilter';
@@ -20,7 +21,7 @@ import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effect
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { toolDefinition, toolHasFamily, toolIdForKey } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
-import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
 import {
   commandChordSurvivesBoundary,
   documentHistoryShortcut,
@@ -347,7 +348,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           }
 
           if (event.key === '+') {
-            stepViewportZoomAtCenter(useEditorStore.getState, 'in');
+            glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, 'in'));
             event.preventDefault();
             return;
           }
@@ -457,7 +458,7 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         // Filter ▸ Repeat. With a document open the chord never reaches the browser's Find bar.
         if (key === 'f') {
           if (hasDocument) {
-            if (admitEdit()) repeatLastFilter(actions?.showToast);
+            if (admitEdit()) repeatLastFilter(actions);
             event.preventDefault();
           }
           return;
@@ -550,25 +551,25 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
         }
 
         if (event.key === '0') {
-          actions?.fitToWindow();
+          if (actions) glideViewportChange(useEditorStore.getState, actions.fitToWindow);
           event.preventDefault();
           return;
         }
 
         if (event.key === '1') {
-          actions?.actualSize();
+          if (actions) glideViewportChange(useEditorStore.getState, actions.actualSize);
           event.preventDefault();
           return;
         }
 
         if (event.key === '+' || event.key === '=') {
-          stepViewportZoomAtCenter(useEditorStore.getState, 'in');
+          glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, 'in'));
           event.preventDefault();
           return;
         }
 
         if (event.key === '-') {
-          stepViewportZoomAtCenter(useEditorStore.getState, 'out');
+          glideViewportChange(useEditorStore.getState, () => stepViewportZoomAtCenter(useEditorStore.getState, 'out'));
           event.preventDefault();
           return;
         }
@@ -843,6 +844,8 @@ export function clampBrushSize(value: number, tool?: ToolId, automatic = false):
 }
 
 export function brushSizeStep(size: number): number {
+  if (size >= 500) return 50;
+  if (size >= 200) return 20;
   if (size >= 96) return 10;
   if (size >= 32) return 5;
   return 1;
@@ -1046,11 +1049,7 @@ export function brushKeyPatch(
   }
   const { direction } = adjustment;
   if (adjustment.kind === 'hardness') {
-    // Only where the options bar shows a hardness slider: Liquify has none, Pencil's
-    // edge is locked hard, and a brush/eraser tip brings its own edge.
-    const noHardness = activeTool === 'liquify' || activeTool === 'pencil'
-      || (activeTool === 'brush' && options.brushTipId !== null) || (activeTool === 'eraser' && options.eraserTipId !== null);
-    return noHardness ? null : brushHardnessKeyPatch(activeTool, options, direction);
+    return brushHasHardness(activeTool, options) ? brushHardnessKeyPatch(activeTool, options, direction) : null;
   }
   if (activeTool === 'liquify') {
     const next = Math.round(options.liquifySize + direction * brushSizeStep(options.liquifySize));

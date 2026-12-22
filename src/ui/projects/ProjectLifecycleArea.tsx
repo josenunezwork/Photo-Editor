@@ -1,16 +1,22 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
+import { foldSearchText } from '@/lib/library/searchFold';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { Archive, FolderKanban, Trash2, X } from 'lucide-react';
+import { FolderKanban, Search, X } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 import { ConfirmDialog, Tooltip } from '@/ui/primitives';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
+import { BUTTON_SEGMENT, SEGMENT_TRACK } from '@/ui/primitives/buttonStyles';
+import { Spot } from '@/ui/primitives/Spot';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { formatBytes } from '@/lib/document/documentStats';
 import { PROJECT_PERMANENT_DELETE_FACTS } from './projectDeleteCopy';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
+import { FindFieldKeyCap, PAGE_FIND_FIELD } from './findField';
 import { DANGER_GHOST, ICON_GHOST, SECONDARY } from './projectButtonStyles';
 import { pickCoverThumbnails, projectLocalStorageBytes } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
@@ -98,14 +104,14 @@ function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; pro
   </div>;
 }
 
-/** The current view reads as selected: the app's selected-surface fill, primary ink and a semibold label; unselected hover changes ink only so only the current view is filled. */
-export const LIFECYCLE_SEGMENT_CLASS = 'focus-ring inline-flex h-6 items-center whitespace-nowrap rounded-[6px] px-3 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:text-primary aria-[current=page]:bg-elevated aria-[current=page]:text-primary aria-[current=page]:shadow-[0_1px_2px_rgba(0,0,0,0.2),0_0_0_0.5px_rgba(0,0,0,0.1)] [@media(pointer:coarse)]:h-9';
+/** More rows than fit a 1280 by 720 window: from here a list gets its own search field. */
+const FIND_FROM_ROWS = 8;
 
 /** The scope switch: one segmented control, the current view marked with `aria-current`. */
 export function ProjectLifecycleNavigation({ view, onChange }: { view: ProjectLifecycleView; onChange: (view: ProjectLifecycleView) => void }) {
-  return <nav aria-label={COPY.views} className="inline-flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5" data-project-scope>
+  return <nav aria-label={COPY.views} className={SEGMENT_TRACK} data-project-scope>
     {(['active', 'archived', 'deleted'] as const).map(value => <button aria-current={value === view ? 'page' : undefined}
-      className={LIFECYCLE_SEGMENT_CLASS} key={value}
+      className={BUTTON_SEGMENT} key={value}
       onClick={() => onChange(value)} type="button">{COPY[value]}</button>)}
   </nav>;
 }
@@ -113,10 +119,23 @@ export function ProjectLifecycleNavigation({ view, onChange }: { view: ProjectLi
 export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<ProjectLifecycleView, 'active'>; searchHitId?: string }) {
   const projects = useLibraryStore(state => state.projects);
   const [target, setTarget] = useState<LibraryProject | null>(null);
-  const [busy, setBusy] = useState(false);
+  // Restores run one after another; pressing another row's Restore meanwhile waits its turn instead of doing nothing.
+  const pending = useRef<ReadonlySet<string>>(new Set());
+  const [pendingIds, setPendingIds] = useState(pending.current);
+  const lastRestore = useRef(Promise.resolve());
   const [error, setError] = useState(false);
   // The one just archived or deleted is the one a person comes here for.
-  const shown = projectsInView(projects, view).sort((a, b) => sortTime(b, view) - sortTime(a, view));
+  const inView = useMemo(() => projectsInView(projects, view).sort((a, b) => sortTime(b, view) - sortTime(a, view)), [projects, view]);
+  const [find, setFind] = useState('');
+  const findField = useRef<HTMLInputElement>(null);
+  // A field on a handful of rows only adds noise; it stays while it narrows the list, even as rows leave.
+  const findOffered = inView.length > FIND_FROM_ROWS || (find !== '' && inView.length > 0);
+  const shown = useMemo(() => {
+    const words = foldSearchText(find).split(' ').filter(Boolean);
+    // A project the Hub's search led here shows whatever was typed before.
+    return words.length === 0 ? inView : inView.filter(project => project.id === searchHitId
+      || words.every(word => foldSearchText(project.name).includes(word)));
+  }, [find, inView, searchHitId]);
   // Every row's buttons share their words, so each is described by its project's name.
   const rowId = useId();
   const searchHit = useRef<HTMLLIElement>(null);
@@ -126,7 +145,8 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   const focusAfter = useRef<{ id: string | null } | null>(null);
   const deleteNeighbour = useRef<string | null>(null);
   const viewEpoch = useRef(0);
-  useEffect(() => { viewEpoch.current += 1; setRestored(null); }, [view]);
+  // Leaving counts too: the hub unmounts this list on a view change, and a Restore still waiting its turn must not run then.
+  useEffect(() => { setRestored(null); return () => { viewEpoch.current += 1; }; }, [view]);
   useLayoutEffect(() => {
     const want = focusAfter.current;
     if (!want || !restored) return;
@@ -138,17 +158,36 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     searchHit.current?.focus({ preventScroll: true });
     searchHit.current?.scrollIntoView?.({ block: 'nearest' });
   }, [searchHitId]);
+  const markPending = (id: string, waiting: boolean) => {
+    const next = new Set(pending.current);
+    if (waiting) next.add(id); else next.delete(id);
+    pending.current = next;
+    setPendingIds(next);
+  };
   const restore = async (id: string) => {
-    if (busy) return;
-    setBusy(true); setError(false); setRestored(null);
+    if (pending.current.has(id)) return;
+    // A failure or notice from the restore this one waits for stays until a fresh start.
+    if (pending.current.size === 0) { setError(false); setRestored(null); }
+    markPending(id, true);
     const epoch = viewEpoch.current;
     const index = shown.findIndex(item => item.id === id);
-    const name = shown[index]?.name ?? '';
-    const toArchived = view === 'deleted' && shown[index]?.archivedAt !== undefined;
+    const pressed = shown[index];
+    const name = pressed?.name ?? '';
+    const toArchived = view === 'deleted' && pressed?.archivedAt !== undefined;
     const row = Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === id);
     const focusInside = !!row && row.contains(document.activeElement);
     const neighbour = (shown[index + 1] ?? shown[index - 1])?.id ?? null;
+    const before = lastRestore.current;
+    let settle!: () => void;
+    lastRestore.current = new Promise<void>(resolve => { settle = resolve; });
     try {
+      if (pending.current.size > 1) {
+        await before;
+        if (viewEpoch.current !== epoch) return;
+        // Only the archive or deletion the person pressed on: not a row since gone, or archived or deleted again.
+        const now = projectsInView(useLibraryStore.getState().projects, view).find(item => item.id === id);
+        if (!pressed || now?.createdAt !== pressed.createdAt || lifecycleTime(now, view) !== lifecycleTime(pressed, view)) return;
+      }
       const result = view === 'deleted'
         ? await useLibraryStore.getState().restoreDeletedProject(id)
         : await useLibraryStore.getState().archiveProject(id, false);
@@ -157,7 +196,10 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
         const done = result === undefined || result.status === 'changed' || (result.status === 'no-op'
           && result.project.deletedAt === undefined && (view === 'deleted' || result.project.archivedAt === undefined));
         if (done) {
-          focusAfter.current = focusInside ? { id: neighbour } : null;
+          const active = document.activeElement;
+          // Not when the person has since moved on, for example to the next row's Restore.
+          const focusStill = active === null || active === document.body || !!row?.contains(active);
+          focusAfter.current = focusInside && focusStill ? { id: neighbour } : null;
           setRestored({ name, view, toArchived });
         } else {
           setError(true);
@@ -167,7 +209,7 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
       setError(true);
       refocusIfLost(Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === id)?.querySelector<HTMLElement>('button'));
     }
-    finally { setBusy(false); }
+    finally { markPending(id, false); settle(); }
   };
   const permanentDeleteFocusFallback = () => {
     const neighbourId = deleteNeighbour.current;
@@ -178,13 +220,36 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
       ?? document.querySelector<HTMLElement>('[data-project-scope] button[aria-current="page"]')
       ?? document.querySelector<HTMLElement>('[data-project-scope] button');
   };
-  return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-label={COPY[view]} ref={section}>
+  return <section className="min-h-0 flex-1 overflow-y-auto px-4 pb-6 pt-2" aria-busy={pendingIds.size > 0} aria-label={COPY[view]} data-activity-clearance="true" ref={section}>
     {restored ? <p className="mt-1 text-[12px] text-secondary outline-none" data-project-lifecycle-restored ref={notice} role="status" tabIndex={-1}>
       {restored.toArchived ? COPY.restoredArchivedNotice(restored.name) : restored.view === 'deleted' ? COPY.restoredNotice(restored.name) : COPY.unarchivedNotice(restored.name)}</p> : null}
-    {shown.length > 0 ? <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
+    {inView.length > 0 ? <p className="max-w-2xl text-[12px] text-secondary">{view === 'deleted' ? COPY.retained : COPY.archivedDescription}</p> : null}
     {error ? <p role="alert" className="mt-3 text-[12px] text-primary">{COPY.failure}</p> : null}
-    {shown.length === 0 ? <HubEmptyState description={view === 'deleted' ? COPY.emptyDeletedDescription : COPY.emptyArchivedDescription}
-      icon={view === 'deleted' ? Trash2 : Archive} title={view === 'deleted' ? COPY.emptyDeleted : COPY.emptyArchived}
+    {findOffered ? <div className="mt-4 flex items-center gap-3">
+      <label className="relative w-[240px]">
+        <Search aria-hidden="true" className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted" />
+        <input {...PAGE_FIND_FIELD} aria-keyshortcuts="/" aria-label={COPY.find(view)} autoComplete="off"
+          className={TEXT_FIELD_CLASS.panel + ' peer pl-8 pr-2 placeholder-shown:pr-7'}
+          data-lifecycle-find={view} onChange={event => setFind(event.currentTarget.value)}
+          onKeyDown={event => {
+            if (event.key !== 'Escape') return;
+            event.stopPropagation();
+            if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+            event.preventDefault();
+            if (find) setFind(''); else event.currentTarget.blur();
+          }}
+          placeholder={COPY.findPlaceholder} ref={findField} type="text" value={find} />
+        {find ? null : <FindFieldKeyCap />}
+      </label>
+      <p aria-atomic="true" aria-live="polite" className={shown.length < inView.length ? 'numeric text-[11px] text-secondary' : 'sr-only'} data-lifecycle-find-count>
+        {shown.length < inView.length ? COPY.findCount(shown.length, inView.length) : ''}</p>
+    </div> : null}
+    {inView.length > 0 && shown.length === 0 ? <div className="flex max-w-3xl flex-col items-center px-6 py-16 text-center text-[13px] text-secondary" data-lifecycle-find-empty>
+      <Spot className="mb-4 text-secondary" name="searchMiss" size={120} />
+      <p className="max-w-md break-words">{COPY.findEmpty(view, find.trim())}</p>
+      <button className={`${SECONDARY} mt-4`} onClick={() => { findField.current?.focus(); setFind(''); }} type="button">{COPY.findClear}</button>
+    </div> : shown.length === 0 ? <HubEmptyState description={view === 'deleted' ? COPY.emptyDeletedDescription : COPY.emptyArchivedDescription}
+      spot={view === 'deleted' ? 'deleted' : 'archive'} title={view === 'deleted' ? COPY.emptyDeleted : COPY.emptyArchived}
       wrapperProps={{ 'data-lifecycle-empty': view }} /> :
       <ul className="mt-5 max-w-3xl space-y-3">{shown.map(project => <li className="focus-ring flex flex-wrap items-center gap-3 rounded-floating bg-panel-raised p-3"
         data-project-archive-search-hit={project.id === searchHitId ? true : undefined}
@@ -206,9 +271,9 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
           </div>
           <p className="numeric text-[12px] text-secondary" data-project-row-meta={project.id} title={exactTimeTitle(lifecycleTime(project, view))}>{lifecycleRowMeta(project, view)}</p>
         </div>
-        <button aria-describedby={`${rowId}-${project.id}`} aria-disabled={busy} className={SECONDARY} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
-        {view === 'deleted' ? <button aria-describedby={`${rowId}-${project.id}`} aria-disabled={busy} className={DANGER_GHOST} onClick={() => {
-          if (busy) return;
+        <button aria-describedby={`${rowId}-${project.id}`} aria-disabled={pendingIds.has(project.id)} className={SECONDARY} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
+        {view === 'deleted' ? <button aria-describedby={`${rowId}-${project.id}`} aria-disabled={pendingIds.has(project.id)} className={DANGER_GHOST} onClick={() => {
+          if (pendingIds.has(project.id)) return;
           const index = shown.findIndex(item => item.id === project.id);
           deleteNeighbour.current = (shown[index + 1] ?? shown[index - 1])?.id ?? null;
           setTarget(project);

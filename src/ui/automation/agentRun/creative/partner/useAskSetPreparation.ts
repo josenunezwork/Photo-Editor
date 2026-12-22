@@ -1,3 +1,4 @@
+import { needsConnection } from '@/lib/segmentation/modelStart';
 import type { SubjectCutoutMethod } from '@/lib/selection/subjectMask';
 import { readAskSetBindingFacts } from './scope/askScopeFacts';
 import { bindAskSet } from './scope/askSetScope';
@@ -252,13 +253,15 @@ interface AskSetPreparationNeeds {
   readonly haltSetChanges: (turnRunning: boolean) => void;
   readonly endNewSetWindow: () => void;
   readonly captureReply: () => AskSetReplyHandler | undefined;
+  /** Answers the request whose drafts are on screen, for what becomes of them when the set closes; null while there are none. */
+  readonly setReplyRef: MutableRefObject<AskSetReplyHandler | null>;
   readonly boundProjectId: () => string | null;
   readonly bindingRef: MutableRefObject<AskSetBinding | null>;
   readonly beginSetLifecycleEvent: (event: 'stop' | 'close' | 'retire' | 'prepare') => void;
 }
 
 export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
-  const { internalMapRef, isTileFrozen, commitTiles, judgementOf, readWorkingPixelsForTarget, frozenToneSamplesRef, followUpLogRef, makePngUrl, draftNote, settleJudgement, isCurrentPrep, tilesRef, setScope, setProjectId, setPreparedCount, setOpen, setIntent, setFirstPreviewMs, setAllPreviewsMs, scopeRef, referenceProfileRef, prepGenerationRef, prepContextRef, prepAbortRef, pendingReferenceRef, pendingEngineReplyRef, newSetPendingRef, keptRecordsRef, followUpTurnRef, chosenScopeRef, setSample, bindingBeforeNewSetRef, actionsRef, tearDownReplacedSet, stopEngineWork, settleAt, markPreparing, markDraftNotUpdated, haltSetChanges, endNewSetWindow, captureReply, boundProjectId, bindingRef, beginSetLifecycleEvent } = needs;
+  const { setReplyRef, internalMapRef, isTileFrozen, commitTiles, judgementOf, readWorkingPixelsForTarget, frozenToneSamplesRef, followUpLogRef, makePngUrl, draftNote, settleJudgement, isCurrentPrep, tilesRef, setScope, setProjectId, setPreparedCount, setOpen, setIntent, setFirstPreviewMs, setAllPreviewsMs, scopeRef, referenceProfileRef, prepGenerationRef, prepContextRef, prepAbortRef, pendingReferenceRef, pendingEngineReplyRef, newSetPendingRef, keptRecordsRef, followUpTurnRef, chosenScopeRef, setSample, bindingBeforeNewSetRef, actionsRef, tearDownReplacedSet, stopEngineWork, settleAt, markPreparing, markDraftNotUpdated, haltSetChanges, endNewSetWindow, captureReply, boundProjectId, bindingRef, beginSetLifecycleEvent } = needs;
   /**
    * The set-level blur check, applied once when the set's median settles (the run's settle pass, or the first Retry
    * after a Stop that came before it): every ready photo not kept is judged against the median. It sets only isBlurry
@@ -333,6 +336,8 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       let hasFace = false;
       /** What the cut itself found, before any override: what the photo shows when the click does not land again. */
       let cutHasFace = false;
+      /** The product finder could not load without a connection, so nothing is known about this photo's product. */
+      let finderOffline = false;
       let cutSeed = cutoutSeed;
 
       if (segmentationMod && !cutoutSeed) {
@@ -349,8 +354,9 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
             hasFace = click.hasFace;
             cutoutSeed = { ...cutoutSeed, hasFace: click.hasFace };
           }
-        } catch {
+        } catch (error) {
           if (signal.aborted) return 'aborted' as const;
+          finderOffline = needsConnection(error);
         }
       }
 
@@ -413,7 +419,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       const kind = filteredBySubject || isRefSource ? 'set-aside' as const
         : !pointLanded && (scene || chooseProduct) ? 'choose' as const : 'draft' as const;
       return { working, cutoutSeed, hasFace, analyzed, toneSample, pointLanded, isProductCutout, choosableFace, filteredBySubject,
-        isRefSource, scene, kind };
+        isRefSource, scene, finderOffline, kind };
     },
     [readWorkingPixelsForTarget],
   );
@@ -460,7 +466,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       try {
         const read = await analyzeSetTarget(entry, ctx, inputs, signal, mode, chosen);
         if (read === 'aborted') return 'aborted';
-        const { working, cutoutSeed, hasFace, analyzed, pointLanded, isProductCutout, choosableFace, isRefSource, scene } = read;
+        const { working, cutoutSeed, hasFace, analyzed, pointLanded, isProductCutout, choosableFace, isRefSource, scene, finderOffline } = read;
         internal.sourceStamp = working.sourceStamp;
         internal.workingWidth = working.width;
         internal.workingHeight = working.height;
@@ -510,7 +516,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
 
         if (read.kind === 'choose') {
           const pointable = !scene && analyzed.plainBackdrop;
-          const note = !pointable ? COPY.noteScenePhoto : choosableFace ? COPY.noteChooseProductFace : COPY.noteChooseProduct;
+          const note = finderOffline ? COPY.noteFinderOffline : !pointable ? hasFace ? COPY.noteScenePerson : COPY.noteScenePhoto : choosableFace ? COPY.noteChooseProductFace : COPY.noteChooseProduct;
           internal.defaultNote = note;
           internal.cutout = null;
           patchTile(entry.id, prev => ({
@@ -1126,9 +1132,10 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
           settleJudgement(ctx, { toneTarget: carriedTone.target, toneSettled: true });
         }
         markPreparing(false);
+        setReplyRef.current = null;
         if (engineOnly && unkeptTargetCount > 0) {
           pendingEngineReplyRef.current = reply;
-          reply(COPY.replyNeedsEngine, false);
+          reply(COPY.replyNeedsEngine(unkeptTargetCount), false);
         }
         return;
       }
@@ -1141,6 +1148,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       }
 
       replyPending = true;
+      setReplyRef.current = reply;
       reply?.(COPY.preparingProgress(0, rawTargets.length), true);
 
       const inputs = await loadInputs(abort.signal);
@@ -1240,7 +1248,7 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
       reply?.(onGrid ? ASK_SET_GRID_COPY.panelLine(outcomes.drafts, outcomes.total - outcomes.kept, activeCompiled.summaryLabel)
         : COPY.replyPreparedSet(outcomes, toneSummary), outcomes.drafts > 0);
     },
-    [beginSetLifecycleEvent, bindingRef, boundProjectId, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isCurrentPrep, isTileFrozen, judgeSetBlur, judgementOf,
+    [setReplyRef, beginSetLifecycleEvent, bindingRef, boundProjectId, captureReply, commitTiles, endNewSetWindow, freezeSetTone, haltSetChanges, isCurrentPrep, isTileFrozen, judgeSetBlur, judgementOf,
       makePngUrl, markDraftNotUpdated, markPreparing, prepareSetTile, readWorkingPixelsForTarget, settleAt, settleJudgement, stopEngineWork, tearDownReplacedSet, actionsRef, bindingBeforeNewSetRef, chosenScopeRef, followUpTurnRef, frozenToneSamplesRef, internalMapRef, keptRecordsRef, newSetPendingRef, pendingEngineReplyRef, pendingReferenceRef, prepAbortRef, prepContextRef, prepGenerationRef, followUpLogRef, referenceProfileRef, scopeRef, setAllPreviewsMs, setFirstPreviewMs, setIntent, setOpen, setPreparedCount, setProjectId, setSample, setScope, tilesRef],
   );
   return { prepareSetTile, settleRetryJudgement, runPreparation };

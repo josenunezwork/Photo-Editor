@@ -573,7 +573,7 @@ describe('TextLayerDialog', () => {
 
       await user.click(screen.getByRole('button', { name: 'Font: Sans (Inter)' }));
       expect(queryLocalFonts).not.toHaveBeenCalled();
-      await user.click(screen.getByRole('button', { name: 'Load local fonts' }));
+      await user.click(screen.getByRole('button', { name: 'Load Installed Fonts' }));
       expect(await screen.findByRole('option', { name: /Use Catalog Display/ })).toBeTruthy();
       expect(queryLocalFonts).toHaveBeenCalledTimes(1);
 
@@ -590,7 +590,7 @@ describe('TextLayerDialog', () => {
       renderDialog(secondProps);
       await user.click(screen.getByRole('button', { name: 'Font: Sans (Inter)' }));
       expect(screen.getByRole('option', { name: /Use Catalog Display/ })).toBeTruthy();
-      expect(screen.queryByRole('button', { name: 'Load local fonts' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Load Installed Fonts' })).toBeNull();
       expect(queryLocalFonts).toHaveBeenCalledTimes(1);
     } finally {
       if (originalQueryLocalFonts === undefined) {

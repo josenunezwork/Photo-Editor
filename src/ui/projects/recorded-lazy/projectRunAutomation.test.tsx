@@ -61,6 +61,10 @@ describe('project Run Automation… routing', () => {
     render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={storageWith([])} />);
     expect(await screen.findByText(PROJECT_RUN_AUTOMATION_COPY.empty)).toBeTruthy();
     cleanup();
+    // The project screen draws the same line in the shared empty state.
+    render(<ProjectRunAutomationPicker emptyView={(message) => <div data-testid="empty-view">{message}</div>} onClose={() => undefined} onRoute={() => undefined} storage={storageWith([])} />);
+    expect((await screen.findByTestId('empty-view')).textContent).toBe(PROJECT_RUN_AUTOMATION_COPY.empty);
+    cleanup();
     // A stored value that is not a list at all is the only "cannot be read" case now.
     const notAList = { getItem: (key: string) => (key === RECORDED_AUTOMATIONS_STORAGE_KEY ? '{"bad":true}' : null), setItem: vi.fn(), removeItem: vi.fn() };
     render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={() => undefined} storage={notAList} />);
@@ -125,6 +129,15 @@ describe('project Run Automation… routing', () => {
     expect(onRoute).toHaveBeenCalledWith({ route: 'role-method', repeatGoal: 'Brighten', automationId: 'r1' });
     expect(screen.queryByRole('status')).toBeNull();
     expect(screen.queryByText(/can't be opened in this version/)).toBeNull();
+  });
+
+  it('each row says how many steps it has, or that it cannot run on a project, before it is chosen', async () => {
+    const resize = { ...roleOnly, id: 'c1', name: 'Square canvas', steps: [{ id: 's2', say: 'Resize the canvas', from: { historyIndex: 1, producer: 'operator-resize-canvas' }, kind: 'document', literal: { type: 'resize-canvas', width: 800, height: 800, anchor: 'center' }, binding: { kind: 'literal' }, status: 'decided' }] } as unknown as RecordedAutomationV1;
+    render(<ProjectRunAutomationPicker onClose={() => undefined} onRoute={vi.fn()} storage={storageWith([resize, roleOnly])} />);
+    const describedBy = (button: HTMLElement) => document.getElementById(button.getAttribute('aria-describedby')!)!.textContent;
+    expect(describedBy(await screen.findByRole('button', { name: 'Square canvas' }))).toBe(PROJECT_RUN_AUTOMATION_COPY.cannotRun);
+    expect(describedBy(screen.getByRole('button', { name: 'Brighten' }))).toBe('1 step');
+    expect(screen.queryByRole('status')).toBeNull();
   });
 
   it('counts skipped rows in plain words', () => {

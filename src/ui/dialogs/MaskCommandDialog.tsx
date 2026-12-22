@@ -1,4 +1,5 @@
-import { ArrowRight, Contrast, Copy, Feather, Layers, SquareDashed, TriangleAlert } from 'lucide-react';
+import { ArrowRight, Copy, Feather, Layers, SquareDashed, TriangleAlert } from 'lucide-react';
+import { Contrast } from '@/ui/icons/moreIcons';
 import { useId, useRef, useState, type CSSProperties } from 'react';
 import { shortenName } from '@/lib/shell/copyFormat';
 import type { Layer } from '@/model/Layer';
@@ -345,6 +346,7 @@ export function MaskCommandDialog({ request }: { request: MaskCommandRequest }) 
                     step={1}
                     unit={unit}
                     value={value}
+                    flush
                     variant="inline"
                   />
                 </div>

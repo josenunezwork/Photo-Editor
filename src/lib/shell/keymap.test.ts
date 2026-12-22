@@ -465,6 +465,14 @@ describe('editorKeymapAllowedInHub', () => {
     expect(editorKeymapAllowedInHub(evt({ key: 'F1' }))).toBe(true);
   });
 
+  it('never lets Undo or Redo pressed on a project page reach the photo open behind it', () => {
+    for (const command of [{ metaKey: true }, { ctrlKey: true }]) {
+      expect(editorKeymapAllowedInHub(evt({ key: 'z', ...command }), true)).toBe(false);
+      expect(editorKeymapAllowedInHub(evt({ key: 'z', shiftKey: true, ...command }), true)).toBe(false);
+    }
+    expect(editorKeymapAllowedInHub(evt({ key: 'y', ctrlKey: true }), true)).toBe(false);
+  });
+
   it('allows Save only for a project photo still open behind the hub', () => {
     expect(editorKeymapAllowedInHub(evt({ key: 's', metaKey: true }), true)).toBe(true);
     expect(editorKeymapAllowedInHub(evt({ key: 's', ctrlKey: true }), true)).toBe(true);

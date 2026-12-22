@@ -104,6 +104,8 @@ describe('LiteRT production loader formatting', () => {
     expect([...parseHeaderRules(withoutIsolation(headers))]).toEqual(kept);
     expect(withoutIsolation(headers)).not.toMatch(/Embedder|\n\n\n/);
     expect(withoutIsolation(headers)).toContain('/assets/*\n  Cache-Control: public, max-age=31536000, immutable\n\n/icon.svg\n');
+    const stepOne = headers.replace('/icon.svg\n', '/worker-lazy/*\n  Cross-Origin-Embedder-Policy: require-corp\n\n/icon.svg\n');
+    expect(withoutIsolation(stepOne)).toBe(withoutIsolation(headers));
     const outDir = await mkdtemp(resolve(tmpdir(), 'litert-hosted-'));
     const before = process.env.VITE_HOSTED_ACCESS_ENABLED;
     try {
@@ -120,7 +122,7 @@ describe('LiteRT production loader formatting', () => {
     }
   });
 
-  it('fails a standalone build that emits a folder _headers does not cover', async () => {
+  it('fails a standalone build whose _headers sends the isolation header twice', async () => {
     const outDir = await mkdtemp(resolve(tmpdir(), 'litert-folders-'));
     const before = process.env.VITE_HOSTED_ACCESS_ENABLED;
     try {
@@ -128,8 +130,9 @@ describe('LiteRT production loader formatting', () => {
       await stage(outDir);
       await writeFile(resolve(outDir, '_headers'), await readFile(resolve(root, 'public/_headers'), 'utf8'));
       await run(minifyLiteRtRuntime(), outDir);
-      await mkdir(resolve(outDir, 'later-lazy'));
-      await expect(run(minifyLiteRtRuntime(), outDir)).rejects.toThrow('on /later-lazy/*, a folder this build emits');
+      const headers = await readFile(resolve(outDir, '_headers'), 'utf8');
+      await writeFile(resolve(outDir, '_headers'), `${headers}\n/litert-wasm/*\n  Cross-Origin-Embedder-Policy: require-corp\n`);
+      await expect(run(minifyLiteRtRuntime(), outDir)).rejects.toThrow('must not repeat Cross-Origin-Embedder-Policy on /litert-wasm/*');
     } finally {
       if (before === undefined) delete process.env.VITE_HOSTED_ACCESS_ENABLED; else process.env.VITE_HOSTED_ACCESS_ENABLED = before;
       await rm(outDir, { recursive: true, force: true });
@@ -148,6 +151,10 @@ describe('LiteRT production loader formatting', () => {
     const hook = plugin.writeBundle;
     if (typeof hook !== 'function') throw new Error('Expected writeBundle hook');
     await hook.call({} as ThisParameterType<typeof hook>, { dir } as Parameters<typeof hook>[0], {});
+    // A build closes the bundle next; the shipped `_headers` is checked there.
+    const close = plugin.closeBundle;
+    if (!close || typeof close === 'function') throw new Error('Expected an ordered closeBundle hook');
+    await close.handler.call({} as ThisParameterType<typeof close.handler>);
   };
 
   it('uses the directory Vite wrote to, not a config-time one, and tolerates a re-run', async () => {

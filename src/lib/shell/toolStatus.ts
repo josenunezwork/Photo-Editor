@@ -11,7 +11,7 @@ import { rasterizeVectorLayerDisabledReason } from '@/lib/shell/propertiesPanelS
 import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { vectorSelectionSummary, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { dimensionText, gridText, shortenName } from './copyFormat';
-import { SHORTCUTS } from './shortcutLabels';
+import { altKeyName, SHORTCUTS, shortcutGlyphLabel } from './shortcutLabels';
 import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from './toolSizeLimits';
 
 export { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN };
@@ -260,7 +260,7 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
     ariaLabel: 'Brush hardness',
     defaultValue: 80,
     label: 'Hardness',
-    tooltip: 'How crisp the edge is (' + SHORTCUTS.brushHardnessDown + ' and ' + SHORTCUTS.brushHardnessUp + ')',
+    tooltip: 'How crisp the edge is (' + shortcutGlyphLabel(SHORTCUTS.brushHardnessDown) + ' and ' + shortcutGlyphLabel(SHORTCUTS.brushHardnessUp) + ')',
   },
   'brush-opacity': {
     ariaLabel: 'Brush opacity',
@@ -272,7 +272,7 @@ const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
     ariaLabel: 'Brush size',
     defaultValue: 48,
     label: 'Size',
-    tooltip: 'Brush width in pixels (' + SHORTCUTS.brushSizeDown + ' and ' + SHORTCUTS.brushSizeUp + ')',
+    tooltip: 'Brush width in pixels (' + SHORTCUTS.brushSizeDown + ' and ' + SHORTCUTS.brushSizeUp + ', or Ctrl+' + altKeyName() + '-drag on the photo)',
   },
   'brush-smoothing': {
     ariaLabel: 'Brush smoothing',
@@ -613,7 +613,7 @@ export function gradientReverseToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Reverse gradient direction',
       label: 'Reverse',
-      tooltip: 'Swap the gradient start and end colors for the next drag',
+      tooltip: 'Swap the start and end colors',
       value: 'on',
     },
   ];
@@ -636,16 +636,18 @@ export function gradientDitherToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
+export function cloneAlignmentToggleItems(tool: 'clone' | 'heal' = 'clone'): ToolToggleOptionMeta[] {
+  // The visible label leads the name, so voice control finds it.
+  const noun = tool === 'heal' ? 'healing ' : '';
   return [
     {
-      ariaLabel: 'Use fixed clone source',
+      ariaLabel: `Same spot ${noun}source`,
       label: 'Same spot',
       tooltip: 'Every stroke copies from the source you set',
       value: 'fixed',
     },
     {
-      ariaLabel: 'Use aligned clone source',
+      ariaLabel: `Aligned ${noun}source`,
       label: 'Aligned',
       tooltip: 'The source follows the brush from one stroke to the next',
       value: 'aligned',
@@ -653,20 +655,19 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-/** All layers / This layer sample source (All layers first, as in Wand, Bucket Fill, Magnetic Lasso and Picker), shared by Clone and Healing; `tool` picks the verb. */
-export function cloneSampleSourceToggleItems(tool: 'clone' | 'heal' = 'clone'): ToolToggleOptionMeta[] {
-  const verb = tool === 'heal' ? 'Heal' : 'Clone';
+/** All layers / This layer sample source (All layers first, as in Wand, Bucket Fill, Magnetic Lasso and Picker), shared by Clone and Healing. */
+export function cloneSampleSourceToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
-      ariaLabel: verb + ' from the merged visible image',
+      ariaLabel: 'Sample all layers',
       label: 'All layers',
-      tooltip: verb + ' from everything you see',
+      tooltip: 'Sample everything you see',
       value: 'merged',
     },
     {
-      ariaLabel: verb + ' from the active layer',
+      ariaLabel: 'Sample this layer',
       label: 'This layer',
-      tooltip: verb + ' from the active layer only',
+      tooltip: 'Sample the active layer only',
       value: 'layer',
     },
   ];
@@ -869,12 +870,10 @@ export function paintToolStatusText(activeTool: ToolId, options: PaintToolOption
     parts.unshift('Smudge', 'Rate ' + roundedPercent(options.smudgeRate ?? 50));
   }
 
-  // Heal shared clone's branch and inherited two readouts it does not have: the
-  // alignment toggle the Heal bar never renders, and the Flow and Spacing the
-  // Heal bar hides. Its own branch keeps the sample source, which heal really
-  // reads before it looks for a bounded source.
+  // Heal has no Flow or Spacing, and only Sampled healing has a source to align.
   if (activeTool === 'heal') {
     parts.splice(3, 2);
+    if (options.healAutomatic === false) parts.push(options.cloneAligned ? 'Aligned' : 'Same spot');
     parts.push(options.cloneSampleMerged ? 'All layers' : 'This layer');
   }
 

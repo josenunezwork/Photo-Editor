@@ -389,7 +389,7 @@ describe('mounted model route capture and evidence seams', () => {
       await f.submit(text);
       await f.approveSharing(index);
       await waitForState(() => expect(f.allowance()).toMatchObject({ requestsSpent: index + 1, modelAttemptsSpent: index + 1 }));
-      // The held reference keeps it here until released.
+      // The attempt is charged while the draft still renders; the held reference then keeps it at 'evaluating'.
       await waitForState(() => expect(f.session.client.getView().execution).toBe('evaluating'));
       releaseReference();
       // Charging an attempt precedes reference capture and evaluation; only the terminal decision permits the next submit.

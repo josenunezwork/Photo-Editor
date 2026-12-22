@@ -100,6 +100,7 @@
     "engine:draft-choice": "vite-node scripts/engine-eval/draftChoiceEval.ts --dump \"$HOME/.gimpshop-tools/engine-captures/dev/choicebank\" --allow-incomplete",
     "engine:replay-ab": "vite-node --script scripts/engine-eval/replayAb.ts",
     "engine:doctor": "node scripts/engine-launch.mjs --doctor",
+    "engine:setup-fill": "vite-node --script scripts/generalImageWorker/setupFill.ts",
     "standin:engine": "vite-node scripts/standin/engine.ts",
     "flow:group": "vite-node scripts/standin/run.ts",
     "dev:engine": "VITE_AGENTIC_BUILD=true node node_modules/vite/bin/vite.js --host 127.0.0.1",
@@ -205,5 +206,10 @@
     "typescript-eslint": "^8.67.0",
     "vite": "^6.4.3",
     "vitest": "^3.2.7"
+  },
+  "overrides": {
+    "jsdom": {
+      "parse5": "8.1.1"
+    }
   }
 }

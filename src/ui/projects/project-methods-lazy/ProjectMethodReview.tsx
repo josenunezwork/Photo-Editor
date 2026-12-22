@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentPropsWithoutRef, type FocusEvent, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Check, CircleMinus } from 'lucide-react';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useLibraryThumbnailVisibility } from '@/ui/projects/LibraryThumbnailImage';
 import { automationJobsDatabase, type AutomationJobControlAction } from '@/lib/automation/project/jobs/database';
 import { keepProjectMethodResults, reconcileProjectMethodKeep, reconcileProjectMethodUndo, undoProjectMethodResult, type ProjectMethodKeepOutcome,
@@ -77,6 +78,7 @@ import { ProjectMethodRunningView, runningHoldReasons } from './ProjectMethodRun
 import { RUN_NOW_DONE_SLOTS } from './ProjectMethodRunningNow';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { useLibraryStore } from '@/state/libraryStore';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ProjectMethodUndoAllDialog, type ProjectMethodUndoAllPhase } from './ProjectMethodUndoAll';
 import { PROJECT_METHOD_REVIEW_COPY as REVIEW_COPY } from './projectMethodReviewCopy';
 import { unusualReadyOrdinals } from './projectMethodReadyLens';
@@ -104,6 +106,8 @@ import {
 import { ProjectMethodReviewShortcuts } from './ProjectMethodReviewShortcuts';
 import { ProjectMethodReviewMoreMenu, REVIEW_SEGMENT, REVIEW_SEGMENTS, type ProjectMethodReviewMoreItem } from './ProjectMethodReviewMoreMenu';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { ObjectModelNeedLine } from '@/ui/projects/away/ObjectModelNeedLine';
+import { useObjectModelNeed } from '@/ui/projects/away/objectModelNeed';
 import { resolveAndRecordChoice } from '@/ui/projects/remember/catalogueResolveGroup';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
@@ -904,6 +908,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     readonly savedName?: string;
     readonly savedVersion?: number;
   } | null>(null);
+  const modelNeed = useObjectModelNeed();
   const groupResolveAbort = useRef<AbortController | null>(null);
   const smallerResultsNotice = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -1752,6 +1757,9 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     const controller = new AbortController();
     groupResolveAbort.current = controller;
     setGroupResolveNotice(null);
+    modelNeed.clear();
+    const needToken = modelNeed.start();
+    const subjectEvidence = modelNeed.watch(browserProjectMethodSubjectEvidence);
     setActivity({ kind: 'group-resolve', override, done: 0, total: ordinals.length });
     const readSource = (proj: LibraryProject, id: string) => readProjectMethodSource(proj, id, { ensureReadPermission });
     const onProgress = (done: number, total: number) => setActivity({ kind: 'group-resolve', override, done, total });
@@ -1759,7 +1767,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       if (override === 'keep-size' || override === 'smaller-result') {
         // A plain choice is the person's: it reaches the project record for the photos it made a draft for.
         const outcome = await resolveAndRecordChoice({ project, jobId, choice: override, ordinals, rows, signal: controller.signal, onProgress }, {
-          resolve: resolveNeedCheckGroupInReview, database: automationJobsDatabase, readSource, subjectEvidence: browserProjectMethodSubjectEvidence,
+          resolve: resolveNeedCheckGroupInReview, database: automationJobsDatabase, readSource, subjectEvidence,
           listItems: id => automationJobsDatabase.listItems(id), refresh: () => Promise.resolve(),
         });
         if (!controller.signal.aborted) {
@@ -1774,7 +1782,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         project,
         database: automationJobsDatabase,
         readSource,
-        subjectEvidence: browserProjectMethodSubjectEvidence,
+        subjectEvidence,
         signal: controller.signal,
         onProgress,
       });
@@ -1787,6 +1795,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       }
     } finally {
       if (groupResolveAbort.current === controller) groupResolveAbort.current = null;
+      if (!controller.signal.aborted) modelNeed.finish(needToken);
       await refresh(true);
       await useAutomationJobsStore.getState().refresh().catch(() => undefined);
       setActivity(null);
@@ -1826,6 +1835,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
   const saveMarginTextToLook = async () => {
     if (busy || !savedMethod || !isMarginTextReviewOverride(groupResolveNotice?.override)) return;
     setActivity({ kind: 'save-look' });
+    modelNeed.clear();
+    const needToken = modelNeed.start();
     setGroupResolveNotice(current => current ? { ...current, saveState: 'saving' } : current);
     try {
       const persistedMarkSet = await automationJobsDatabase.readProjectMethodMarkSetJson?.(jobId).catch(() => null);
@@ -1835,7 +1846,8 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         savedMethod,
         approvedMarks: groupResolveNotice.override.marginText.marks,
         readSource: (proj, id) => readProjectMethodSource(proj, id, { ensureReadPermission }),
-        subjectEvidence: browserProjectMethodSubjectEvidence,
+        subjectEvidence: modelNeed.watch(browserProjectMethodSubjectEvidence),
+        signal: modelNeed.signal(),
         markSet: markSet ?? undefined,
       });
       if (outcome.status === 'saved') {
@@ -1854,6 +1866,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
     } catch {
       setGroupResolveNotice(current => current ? { ...current, saveState: 'failed' } : current);
     } finally {
+      modelNeed.finish(needToken);
       setActivity(null);
     }
   };
@@ -2620,7 +2633,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       {runBanner ? <div className="ml-auto flex flex-wrap items-center gap-2">
         {storageHeld && storageRelease.offer ? <button className={BUTTON} data-project-method-free-stopped-runs="true"
           disabled={busy || storageRelease.offer.pending} onClick={storageRelease.offer.onFree} title={RELEASE_COPY.freeHelp} type="button">
-          {storageRelease.offer.pending ? RELEASE_COPY.freeing : RELEASE_COPY.free(storageRelease.offer.bytes, storageRelease.offer.runs)}
+          <SteadyLabel busy={storageRelease.offer.pending} rest={RELEASE_COPY.free(storageRelease.offer.bytes, storageRelease.offer.runs)} working={RELEASE_COPY.freeing} />
         </button> : null}
         {runControlMode ? <button className={PRIMARY} disabled={runControl.pending !== null}
           onClick={event => requestRunControl(runControlMode, event.currentTarget)} ref={runControlButton} type="button">
@@ -2656,6 +2669,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       </p>
     ) : null}
     {noSharedLogoLearned ? <p className="text-[12px] text-secondary" data-project-method-no-shared-logo="true" role="status">{COPY.reviewNoSharedLogoLearned}</p> : null}
+    <ObjectModelNeedLine need={modelNeed} />
     {groupResolveNotice ? (
       <div className="scroll-mt-16 flex flex-wrap items-center gap-2 rounded bg-panel-raised px-3 py-2 text-[12px]" data-project-method-group-resolve-banner="true" role="status"
         ref={smallerResultsNotice} tabIndex={groupResolveNotice.override === 'smaller-result' ? -1 : undefined}>
@@ -2780,7 +2794,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
       <div className="flex w-full min-w-0 items-center gap-3">
       {/* Stop Run opens the row and stays mounted across Pause, so a person who moved focus to it keeps it when the run settles. */}
       {job && (live || paused) ? <button className={DANGER_GHOST} data-project-method-run-cancel="true" disabled={cancelling}
-        onClick={event => requestRunControl('cancel', event.currentTarget)} type="button">{cancelling ? CONTROL_COPY.cancelling : CONTROL_COPY.cancelRun}</button> : null}
+        onClick={event => requestRunControl('cancel', event.currentTarget)} type="button"><SteadyLabel busy={cancelling} rest={CONTROL_COPY.cancelRun} working={CONTROL_COPY.cancelling} /></button> : null}
       <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
         {activity ? <div className="flex flex-wrap items-center gap-2" data-project-method-activity={activity.kind}>
           <span className="text-[12px] tabular-nums text-secondary" role="status">{activity.kind === 'undo'
@@ -2805,11 +2819,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
               data-project-method-keep-progress="true"
               role="progressbar"
             >
-              <div
-                className="h-full rounded-full bg-ask transition-[width] duration-150"
-                data-energy-progress="known"
-                style={{ width: `${Math.min(100, Math.round((activity.done / Math.max(1, activity.total)) * 100))}%` }}
-              />
+              <ProgressFill data-energy-progress="known" percent={(activity.done / Math.max(1, activity.total)) * 100} tone="bg-ask" />
             </div>
             <button
               className={BUTTON}

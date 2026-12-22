@@ -5,6 +5,7 @@ import type { VectorShapeKind } from '@/model/VectorContent';
 import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerDocumentCorners, type LayerGeometry } from '@/lib/layer/layerTransform';
 import { constrainedRectFromPoints, type RectResizeHandle } from '@/lib/rect';
+import { resizeCursorClass, rotateCursorClass } from '@/ui/canvas/cursors/cursorDirection';
 
 export interface LocalPoint {
   x: number;
@@ -151,11 +152,9 @@ export interface TransformHandle {
 
 // Screen-pixel slop. A press this close to a handle grabs it at any zoom, so
 // the 7 px squares never have to be hit exactly.
-const CORNER_HIT_RADIUS = 11;
-const EDGE_HIT_RADIUS = 10;
+export const TRANSFORM_HIT_RADIUS = { corner: 11, edge: 10, rotate: 12 } as const;
 /** The whole side stretches, not only its midpoint diamond. */
 const EDGE_LINE_HIT_DISTANCE = 6;
-const ROTATE_HIT_RADIUS = 12;
 const ROTATE_HANDLE_DISTANCE = 24;
 const ROTATE_FALLBACK_RADIUS = 44;
 
@@ -233,7 +232,7 @@ function distanceToSegment(point: LocalPoint, a: LocalPoint, b: LocalPoint): num
  * fallback is the pre-quad behavior, preserved.
  */
 export function hitTransformHandle(corners: TransformCorners, point: LocalPoint, zoom: number): TransformHandle | null {
-  const cornerRadius = scaled(CORNER_HIT_RADIUS, zoom);
+  const cornerRadius = scaled(TRANSFORM_HIT_RADIUS.corner, zoom);
 
   for (let index = 0; index < 4; index += 1) {
     const corner = corners[index] as LocalPoint;
@@ -243,7 +242,7 @@ export function hitTransformHandle(corners: TransformCorners, point: LocalPoint,
     }
   }
 
-  const edgeRadius = scaled(EDGE_HIT_RADIUS, zoom);
+  const edgeRadius = scaled(TRANSFORM_HIT_RADIUS.edge, zoom);
   const midpoints = transformEdgeMidpoints(corners);
 
   for (let index = 0; index < 4; index += 1) {
@@ -254,7 +253,7 @@ export function hitTransformHandle(corners: TransformCorners, point: LocalPoint,
     }
   }
 
-  const rotateRadius = scaled(ROTATE_HIT_RADIUS, zoom);
+  const rotateRadius = scaled(TRANSFORM_HIT_RADIUS.rotate, zoom);
   const rotateHandles = transformRotateHandles(corners, zoom);
 
   for (let index = 0; index < 4; index += 1) {
@@ -337,37 +336,52 @@ export function cornersRotated(corners: TransformCorners, center: LocalPoint, an
   return mapCorners(corners, (corner) => rotateAround(corner, center, angle));
 }
 
-const RESIZE_CURSOR_BY_OCTANT = ['cursor-crop-ew', 'cursor-crop-nwse', 'cursor-crop-ns', 'cursor-crop-nesw'] as const;
+function unit(from: LocalPoint, to: LocalPoint): LocalPoint {
+  const length = Math.max(1e-6, Math.hypot(to.x - from.x, to.y - from.y));
+  return { x: (to.x - from.x) / length, y: (to.y - from.y) / length };
+}
+
+/**
+ * The way a handle faces, in radians: a side's own normal, or the line that halves a corner. Measured from the
+ * edges, not from the box's middle, so a long thin photo still gets a diagonal arrow on its corners.
+ */
+function handleDirection(corners: TransformCorners, kind: 'corner' | 'edge', index: number): number {
+  const at = corners[index % 4]!;
+  const next = corners[(index + 1) % 4]!;
+  if (kind === 'edge') {
+    const along = unit(at, next);
+    return Math.atan2(-along.x, along.y);
+  }
+  const a = unit(corners[(index + 3) % 4]!, at);
+  const b = unit(next, at);
+  return Math.atan2(a.y + b.y, a.x + b.x);
+}
+
+const UPRIGHT: TransformCorners = [{ x: 0, y: 0 }, { x: 1, y: 0 }, { x: 1, y: 1 }, { x: 0, y: 1 }];
 
 /**
  * The cursor that names what a press on `handle` would do. With `corners` the
- * resize arrow follows the handle's real direction from the centre, so a
- * rotated or flipped photo does not show an arrow pointing across its side.
+ * arrows follow the handle's real direction, so a rotated photo does not show
+ * an arrow pointing across its side.
  */
 export function cursorClassForTransformHandle(handle: TransformHandle | null, corners?: TransformCorners): string | null {
   switch (handle?.kind) {
     case 'corner':
-    case 'edge': {
-      if (corners) {
-        const center = quadCentroid(corners);
-        const at = handle.kind === 'corner' ? corners[handle.index % 4]! : transformEdgeMidpoints(corners)[handle.index % 4]!;
-        const dx = at.x - center.x;
-        const dy = at.y - center.y;
-        if (Math.hypot(dx, dy) > 1e-6) {
-          const octant = Math.round(Math.atan2(dy, dx) / (Math.PI / 4));
-          return RESIZE_CURSOR_BY_OCTANT[((octant % 4) + 4) % 4]!;
-        }
-      }
-      if (handle.kind === 'corner') return handle.index === 0 || handle.index === 2 ? 'cursor-crop-nwse' : 'cursor-crop-nesw';
-      return handle.index === 0 || handle.index === 2 ? 'cursor-crop-ns' : 'cursor-crop-ew';
-    }
+    case 'edge':
+      return resizeCursorClass(handleDirection(corners ?? UPRIGHT, handle.kind, handle.index));
     case 'rotate':
-      return 'cursor-transform-rotate';
+      return corners ? turningCursorClass(corners, corners[handle.index % 4]!) : 'cursor-transform-rotate';
     case 'body':
       return 'cursor-crop-move';
     default:
       return null;
   }
+}
+
+/** The turning arrow wrapped round the box where the pointer is, so it keeps facing the middle through a drag. */
+export function turningCursorClass(corners: TransformCorners, pointer: LocalPoint): string {
+  const center = quadCentroid(corners);
+  return rotateCursorClass(Math.atan2(pointer.y - center.y, pointer.x - center.x));
 }
 
 export function snappedRotation(angle: number, shiftKey: boolean): number {
@@ -397,7 +411,7 @@ export function rectHasArea(rect: RectShape): boolean {
   return rect.w >= 1 && rect.h >= 1;
 }
 
-const CROP_RESIZE_HANDLES: RectResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
+export const CROP_RESIZE_HANDLES: RectResizeHandle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w'];
 
 export function cropHandlePoint(rect: RectShape, handle: RectResizeHandle): LocalPoint {
   const centerX = rect.x + rect.w * 0.5;
@@ -450,12 +464,28 @@ export function hitCropTarget(rect: RectShape, point: LocalPoint, zoom: number):
   return null;
 }
 
-export function isCropResizeHandle(kind: RectDragKind): kind is RectResizeHandle {
-  return kind !== 'draw' && kind !== 'move';
+/** Screen px round a corner, outside the box, where a drag turns the photo: about where Free Transform turns a layer. */
+const CROP_TURN_RADIUS = 26;
+
+/**
+ * Whether a press that hit no part of the crop box turns the photo: just outside a corner, or anywhere off the photo.
+ * Elsewhere on the photo it draws a new box.
+ */
+export function cropPressTurns(rect: RectShape, point: LocalPoint, zoom: number, size: { width: number; height: number }): boolean {
+  if (point.x < 0 || point.y < 0 || point.x >= size.width || point.y >= size.height) return true;
+  const radius = scaled(CROP_TURN_RADIUS, zoom);
+  return (['nw', 'ne', 'se', 'sw'] as const).some((corner) => {
+    const at = cropHandlePoint(rect, corner);
+    return Math.hypot(point.x - at.x, point.y - at.y) <= radius;
+  });
 }
 
-export function cropCursorClass(target: RectDragKind | null): string | null {
+export type CropHoverTarget = RectDragKind | 'turn';
+
+export function cropCursorClass(target: CropHoverTarget | null): string | null {
   switch (target) {
+    case 'turn':
+      return 'cursor-transform-rotate';
     case 'move':
       return 'cursor-crop-move';
     case 'n':

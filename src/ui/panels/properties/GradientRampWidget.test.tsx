@@ -196,6 +196,16 @@ describe('GradientRampWidget handles on the ramp', () => {
     expect(onSet).not.toHaveBeenCalled();
   });
 
+  it('moves a stop by the pointer’s travel when it is held off-centre', () => {
+    renderWidget(ramp(3));
+    stubTrack();
+    const handle = handleOf('stop-1');
+    fireEvent.pointerDown(handle, { button: 0, clientX: 105, clientY: 20, pointerId: 3 });
+    fireEvent.pointerMove(handle, { clientX: 107, clientY: 20, pointerId: 3 });
+    expect(handle.getAttribute('aria-valuenow')).toBe('51');
+    fireEvent.pointerUp(handle, { clientX: 107, clientY: 20, pointerId: 3 });
+  });
+
   it('drags a stop along the ramp and writes once on release', () => {
     const onSet = renderWidget(ramp(3));
     stubTrack();

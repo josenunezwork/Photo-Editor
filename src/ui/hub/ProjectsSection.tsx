@@ -1,3 +1,5 @@
+import { ListMotion } from '@/ui/primitives/layoutMotion';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { ProjectPageWait } from '@/ui/projects/ProjectWait';
 import { ProjectDeletionNotice, ProjectLifecycleNavigation, ProjectLifecycleList } from '@/ui/projects/ProjectLifecycleArea';
@@ -9,7 +11,7 @@ import { GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButto
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-import { Cloud, FolderInput, FolderKanban, FolderPlus, HardDrive } from 'lucide-react';
+import { Cloud, FolderInput, FolderPlus, HardDrive } from 'lucide-react';
 
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -59,6 +61,8 @@ import {
 } from './projectsSectionCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { inferGridColumnsFromContainer, nextGridIndex } from '@/lib/shell/gridRoving';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import type { ProjectShowPhotosRequest } from '@/ui/projects/useProjectNewPhotos';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
@@ -84,6 +88,7 @@ import { useReportHubProjectsCount } from './hubProjectsCountContext';
 import { projectHubAnchorProject, projectHubRestoreScrollTop, projectHubTopAnchor, readProjectHubBrowseState, rememberProjectHubBrowseState } from './projectHubBrowseState';
 import { SpokenProgress } from '@/ui/projects/ProgressStatus';
 import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportSettlement } from '@/ui/projects/projectImportResultModel';
+import { Spot } from '@/ui/primitives/Spot';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Status, sort and drop helpers — Colour-filter reconciliation, status rollups, sort order and file-drop landing.
@@ -189,8 +194,10 @@ export function filterProjectsByStatus(
 const PROJECT_SORT_OPTIONS: { value: ProjectSortOrder; label: string }[] = [
   { value: 'needs-you', label: PROJECTS_SECTION_COPY.sortNeedsYou },
   { value: 'updated', label: PROJECTS_SECTION_COPY.sortUpdated },
+  { value: 'opened', label: PROJECTS_SECTION_COPY.sortOpened },
   { value: 'name', label: PROJECTS_SECTION_COPY.sortName },
   { value: 'created', label: PROJECTS_SECTION_COPY.sortCreated },
+  { value: 'count', label: PROJECTS_SECTION_COPY.sortCount },
   { value: 'size', label: PROJECTS_SECTION_COPY.sortSize },
 ];
 
@@ -314,8 +321,7 @@ function DropLandingRail({ done, total }: { done: number; total: number }) {
     <span aria-hidden="true" className="flex min-w-0 max-w-[420px] flex-1 items-center gap-3">
       <span className="relative h-[3px] min-w-16 flex-1 overflow-hidden rounded-full bg-border"
         data-done={done} data-hub-drop-rail="true" data-total={total}>
-        <span className="absolute inset-y-0 left-0 rounded-full bg-accent transition-[width] duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"
-          style={{ width: `${(fraction * 100).toFixed(2)}%` }} />
+        <ProgressFill percent={fraction * 100} />
       </span>
       <span className="numeric shrink-0 text-secondary">{START_SECTION_COPY.dropProjectCount(done, total)}</span>
     </span>
@@ -1434,14 +1440,14 @@ export function ProjectsSection() {
           </div>
           <button
             aria-busy={creation.pending}
-            className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-transparent px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:h-11"
+            className="btn btn-ghost focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-transparent px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:h-11"
             data-project-create="true"
             disabled={creation.busy}
             onClick={event => creation.begin(event.currentTarget)}
             type="button"
           >
             <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
+            <SteadyLabel busy={creation.pending} rest={PROJECTS_SECTION_COPY.newProject} working={PROJECT_CREATE_COPY.creating} />
           </button>
           {importFolderButton}
           <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" data-project-header-divider="true" />
@@ -1453,7 +1459,7 @@ export function ProjectsSection() {
             <Tooltip content={LIBRARY_STORAGE_COPY.keepTooltip} side="bottom">
               <button
                 aria-label={LIBRARY_STORAGE_COPY.keepLabel}
-                className="focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                className={BUTTON_ICON}
                 data-project-keep-on-device="true"
                 onClick={keepOnDevice}
                 type="button"
@@ -1614,7 +1620,7 @@ export function ProjectsSection() {
           />
         </Suspense>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-project-list-scroll="true"
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-activity-clearance="true" data-project-list-scroll="true"
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
           <div className="flex min-h-full flex-col">
           {!hasNothing && !landingInFlight && projects.length <= 3 ? (
@@ -1640,10 +1646,10 @@ export function ProjectsSection() {
                       <button
                         aria-pressed={active}
                         className={
-                          'focus-ring inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 ' +
+                          'btn btn-ghost focus-ring mo-press inline-flex h-6 items-center gap-1.5 rounded-full px-2.5 text-[12px] font-medium [@media(pointer:coarse)]:h-10 transition-colors duration-150 ease-pro ' +
                           (active
-                            ? 'bg-accent-surface text-primary'
-                            : 'bg-transparent text-secondary hover:bg-hover hover:text-primary')
+                            ? 'bg-accent-surface-strong text-primary'
+                            : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary')
                         }
                         data-project-status-chip={kind}
                         key={kind}
@@ -1715,7 +1721,7 @@ export function ProjectsSection() {
               <HubEmptyState
                 description={PROJECTS_SECTION_COPY.emptyDescription}
                 extraActions={<HubSampleProject beforeRequest={() => selectHubProject(null)} variant="button" />}
-                icon={FolderKanban}
+                spot="projectFolder"
                 primary={hasDirectoryPicker
                   ? {
                       'aria-busy': importingFolder || undefined,
@@ -1742,6 +1748,7 @@ export function ProjectsSection() {
                   role="list"
                   style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))' }}
                 >
+                  <ListMotion of={projectGridRef} order={visibleProjects.map((project) => project.id)} />
                   {visibleProjects.map((project) => (
                     <ProjectCard
                       duplicateBusy={duplicate.busy}
@@ -1773,7 +1780,8 @@ export function ProjectsSection() {
                 </div>
               ) : projects.length > 0 ? (
                 <div className="flex flex-col items-center p-6 text-center text-[12px] text-secondary" data-project-filter-empty="true">
-                  <p>{colorFilterActive || statusFilterActive
+                  <Spot name="searchMiss" />
+                  <p className="mt-3">{colorFilterActive || statusFilterActive
                     ? PROJECTS_SECTION_COPY.filteredEmpty(
                       usedColorTags.filter((tag) => colorFilter.has(tag)),
                       HUB_PROJECT_ROLLUP_KINDS.filter((kind) => statusFilter.has(kind)),

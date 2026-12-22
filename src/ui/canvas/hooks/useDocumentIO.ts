@@ -2,6 +2,7 @@ import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAsse
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { withoutRepeatedDepthNote } from '@/lib/image/depthNoteOnce';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { loadPhotoshop, PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
@@ -39,7 +40,7 @@ import {
   type RecoveryCheckpointWitness,
 } from '@/lib/platform/sessionRecovery';
 import { recordDiagnostic } from '@/lib/platform/errorLog';
-import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
+import { operationNotificationPolicy, quietNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
 import {
   ensureReadPermission,
   ensureReadWritePermission,
@@ -79,7 +80,7 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
-import { reportLostMasks, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
+import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
 import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
@@ -143,7 +144,7 @@ import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceS
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
-import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshot/snapshotLayerHydration';
+import { ensureSnapshotMaskLayerResource, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
 import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
@@ -157,6 +158,7 @@ import {
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
+import { recordSavedRevertFile } from './savedRevertSource';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
 import {
   recoveryCleanupFailureMessage,
@@ -547,6 +549,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const showInstalledDocumentToast = useCallback<ShowNotification>((message, tone = 'info', action, details, policy) => {
     showToast(message, tone, action, details, policy ?? operationNotificationPolicy(useEditorStore.getState().document?.id ?? null, tone));
   }, [showToast]);
+  // The photo on the canvas is the confirmation of an open; this is for the panel and a screen reader.
+  const noteOpened = useCallback((message: string) => {
+    showToast(message, 'success', undefined, undefined, quietNotificationPolicy(useEditorStore.getState().document?.id ?? null));
+  }, [showToast]);
   const reportRecoveryCleanupFailure = useCallback((retry: (() => void) | null) => {
     showToast(recoveryCleanupFailureMessage(), 'error', retry ? {
       label: recoveryCleanupRetryLabel,
@@ -648,6 +654,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // handle only after this replacement succeeds.
       documentFileHandlesRef.current.delete(activeDocumentTabIdRef.current);
       documentFileHandleDocumentsRef.current.delete(activeDocumentTabIdRef.current);
+      // Before publication, so the menu's first read of this document already knows its file. A tab that opens
+      // unsaved (a recovery copy) was read from a file the person never saved.
+      const opened = options?.reopenSource;
+      recordSavedRevertFile(nextDocument.id, opened && 'file' in opened && !options?.dirty ? opened : null);
       setDocument(nextDocument, options);
       dirtyRef.current = true;
       // Kept in memory only, until a checkpoint covers the document (CanvasView prunes there).
@@ -774,8 +784,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
           if (resized) options.onOpenedSmallerCopy?.(file.name);
-          if (warning) {
-            showToast(warning, 'info', undefined, undefined, resized
+          const notice = withoutRepeatedDepthNote(warning);
+          if (notice) {
+            showToast(notice, 'info', undefined, undefined, resized
               ? { subject: { kind: 'document', documentId: nextDocument.id }, ending: { kind: 'dismissed' } }
               : operationNotificationPolicy(nextDocument.id, 'info'));
           }
@@ -871,11 +882,12 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         deferredPublication.push(() => { rememberRecentFile(file.name, 'image'); });
         deferredPublication.push(() => { captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken); });
       }
-      if (warning) deferredPublication.push(() => { showToast(warning, 'info'); });
-      else if (options.pasted && placement.scale < 1) {
-        const percent = Math.max(1, Math.floor(placement.scale * 100));
-        deferredPublication.push(() => { showToast(CLIPBOARD_PASTE_COPY.scaled(percent), 'info'); });
-      }
+      const scaledPercent = options.pasted && placement.scale < 1 ? Math.max(1, Math.floor(placement.scale * 100)) : null;
+      if (warning || scaledPercent !== null) deferredPublication.push(() => {
+        const notice = withoutRepeatedDepthNote(warning);
+        if (notice) showToast(notice, 'info');
+        else if (scaledPercent !== null) showToast(CLIPBOARD_PASTE_COPY.scaled(scaledPercent), 'info');
+      });
       let commitWitness: ReturnType<typeof commitDocumentChange>;
       try {
         commitWitness = commitDocumentChange(
@@ -1054,7 +1066,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'project');
             captureRecentAssetRef.current(file.name, 'project', runtimeOptions.recentCaptureToken);
           }
-          if (runtimeOptions.announce !== false) showInstalledDocumentToast('Opened ' + file.name, 'success');
+          if (runtimeOptions.announce !== false) noteOpened('Opened ' + file.name);
         });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
@@ -1065,7 +1077,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, tabTransitionRef, showInstalledDocumentToast],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, tabTransitionRef, noteOpened],
   );
 
   const openOpenRaster = useCallback(
@@ -1204,22 +1216,25 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const nextDocument = runtimeProject.document;
 
       for (const layer of nextDocument.layers) {
-        if (layer.type !== 'raster') {
+        if (layer.type !== 'raster' && !layer.hasMask) {
           continue;
         }
 
         const sourceSize = layerSourceSize(layer);
         const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-        const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
 
-        if (!asset) {
-          throw new Error(`PSD layer "${layer.name}" is missing its decoded pixel asset.`);
-        }
+        if (layer.type === 'raster') {
+          const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
 
-        assertLayerAssetFitsTextureLimit(layer, asset, compositor.caps.maxTextureSize);
+          if (!asset) {
+            throw new Error(`PSD layer "${layer.name}" is missing its decoded pixel asset.`);
+          }
 
-        if (asset.width !== sourceSize.w || asset.height !== sourceSize.h) {
-          throw new Error(`PSD layer "${layer.name}" source dimensions do not match its decoded pixels.`);
+          assertLayerAssetFitsTextureLimit(layer, asset, compositor.caps.maxTextureSize);
+
+          if (asset.width !== sourceSize.w || asset.height !== sourceSize.h) {
+            throw new Error(`PSD layer "${layer.name}" source dimensions do not match its decoded pixels.`);
+          }
         }
 
         const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
@@ -1241,11 +1256,18 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
       try {
         for (const layer of nextDocument.layers) {
+          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
+          const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
+
           if (layer.type !== 'raster') {
+            if (mask) {
+              createdResourceIds.add(layer.id);
+              ensureSnapshotMaskLayerResource(compositor.resources, layer);
+              compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, mask.data);
+            }
             continue;
           }
 
-          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
           const asset = sourceLayerId ? project.layerAssets[sourceLayerId] : undefined;
 
           if (!asset) {
@@ -1254,7 +1276,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
           createdResourceIds.add(layer.id);
           compositor.uploadPixelsToLayer(layer.id, asset.width, asset.height, asset.data);
-          const mask = sourceLayerId ? project.maskAssets[sourceLayerId] : undefined;
 
           if (mask) {
             compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, mask.data);
@@ -1278,11 +1299,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (warningSummary) {
           showInstalledDocumentToast(`Opened ${file.name} · ${warningSummary}`, 'info', undefined, warningDetails);
         } else {
-          showInstalledDocumentToast(`Opened ${file.name}`, 'success');
+          noteOpened(`Opened ${file.name}`);
         }
       });
     },
-    [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, tabTransitionRef, showInstalledDocumentToast],
+    [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, tabTransitionRef, noteOpened, showInstalledDocumentToast],
   );
 
   const createNewDocument = useCallback(
@@ -1358,7 +1379,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
   const createSample = useCallback(async (
     transitionToken?: DocumentTransitionToken,
-    options?: { awaitFullHydration?: boolean },
   ) => {
     const compositor = compositorRef.current;
 
@@ -1398,7 +1418,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       : sample.document;
 
     setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'sample' } });
-    showInstalledDocumentToast('Opened the sample document', 'success');
+    noteOpened('Opened the sample document');
 
     if (hasRemainder) {
       const hydrateRemainder = () => {
@@ -1489,7 +1509,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         dirtyRef.current = true;
         onSampleLayersHydrated?.();
       };
-      if (!options?.awaitFullHydration && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
         window.requestAnimationFrame(() => {
           window.requestAnimationFrame(() => {
             window.setTimeout(hydrateRemainder, 50);
@@ -1500,7 +1520,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
     }
     return true;
-  }, [compositorRef, confirmDiscardIfNeeded, dirtyRef, onSampleLayersHydrated, setLoadedDocument, showInstalledDocumentToast, tabTransitionRef]);
+  }, [compositorRef, confirmDiscardIfNeeded, dirtyRef, onSampleLayersHydrated, setLoadedDocument, noteOpened, tabTransitionRef]);
 
   const storageCloseRef = useRef<(tabId: string) => void>(() => {});
   const refreshPagedTabBytes = useCallback(async () => {
@@ -2338,9 +2358,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     });
   }, [createNewDocument, runAsNewDocumentTab]);
 
-  const createSampleInTab = useCallback(async (options?: { awaitFullHydration?: boolean }): Promise<boolean> => (
+  const createSampleInTab = useCallback(async (): Promise<boolean> => (
     runAsNewDocumentTab('Layered sample', async (transitionToken) => {
-      await createSample(transitionToken, options);
+      await createSample(transitionToken);
     })
   ), [createSample, runAsNewDocumentTab]);
 
@@ -2420,7 +2440,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             } }
             : { disposition: 'unconfirmed', code: 'failure' };
         } catch { /* Optional evidence cannot interrupt native publication. */ }
-        showInstalledDocumentToast(`Switched to ${targetTab.title}`, 'info');
         parkTabId = currentTabId;
       } catch (error) {
         observationError = error;
@@ -2451,10 +2470,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showInstalledDocumentToast, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
-  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string, storagePressure = false,
-    leavingEditor = false): Promise<
+  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string, storagePressure = false): Promise<
     | { action: 'cancel' | 'discard' }
     | { action: 'save-to-project'; document: EditorDocument; link: ProjectDocumentLink }
     | { action: 'save-copy'; tabId: string; document: EditorDocument }
@@ -2520,7 +2538,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         canSwitchToSave: !copyRequired && Boolean(switchSaveDocument && switchSaveHandle),
         canSaveCopy: Boolean(saveDocument || switchSaveDocument),
         saveToProject: link ? projectName || 'Project' : undefined,
-        leavingEditor,
+        saveFileName: saveDocument && saveHandle ? projectSavePresentationText(saveHandle.name, 256) : undefined,
         feedback: feedback ?? (detachedFrom ? PROJECT_LINKED_COPY.photoRemoved(detachedFrom) : undefined),
         copyRequired,
         storagePressure,
@@ -3277,6 +3295,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
         saveStage = 'create-writable';
         await writeFileHandle(writableHandle, archive);
+        // The file the tab was opened from no longer holds those bytes: Revert goes back to these, or to nothing.
+        let written: File | null = null;
+        try { written = await writableHandle.getFile(); } catch { /* The save itself landed; only Revert loses its source. */ }
+        recordSavedRevertFile(currentDocument.id, written?.size === archive.byteLength ? { kind: 'project', file: written } : null);
         deliveredFileName = fileName;
         delivery = 'on-disk';
       } else {
@@ -3349,6 +3371,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             ? `Saved to ${fileName} · on disk`
             : projectSaveDownloadedCopy(fileName), 'success');
           reportLostMasks(stored, 'saved', showToast);
+          refusalReason = savedWithoutMasksReason(stored);
           editorComplete = true;
           return true;
         } else {
@@ -4436,43 +4459,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
       try {
         assertDocumentFitsTextureLimit(header.document, compositor.caps.maxTextureSize);
-        // Resource loading is intentionally serial. A large layered document
-        // keeps only one tile-assembled RGBA buffer live while it is uploaded.
-        for (const layer of runtimeDocument.layers) {
-          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-          const sourceSize = layerSourceSize(layer);
-          if (layer.type === 'raster') {
-            const sourceResourceId = sourceLayerId ? header.layerSourceResourceIds.get(sourceLayerId) : undefined;
-            if (!sourceResourceId) {
-              throw new Error(`Library snapshot is corrupt: raster layer “${layer.name}” has no source resource.`);
-            }
-            const source = await loadProjectDocumentSnapshotResource(tileDocumentId, sourceResourceId);
-            if (!source) {
-              throw new Error(`Library snapshot is corrupt: source pixels for “${layer.name}” are unavailable.`);
-            }
-            assertSnapshotResourcePixels(source, sourceSize.w, sourceSize.h, `source for “${layer.name}”`);
-            compositor.uploadPixelsToLayer(layer.id, source.width, source.height, source.data);
-            createdResourceIds.add(layer.id);
-          } else if (ensureSnapshotMaskLayerResource(compositor.resources, layer)) {
-            // Masks belong to every layer kind, but groups and adjustments have
-            // no raster source upload to allocate their ResourceManager entry.
-            // Allocate the backing source texture before upload, exactly as
-            // tiled crash recovery does for a mask-only layer.
-            createdResourceIds.add(layer.id);
-          }
-
-          if (!layer.hasMask) continue;
-          const maskResourceId = sourceLayerId ? header.layerMaskResourceIds.get(sourceLayerId) : undefined;
-          if (!maskResourceId) {
-            throw new Error(`Library snapshot is corrupt: layer mask for “${layer.name}” is unavailable.`);
-          }
-          const mask = await loadProjectDocumentSnapshotResource(tileDocumentId, maskResourceId);
-          if (!mask) {
-            throw new Error(`Library snapshot is corrupt: layer mask for “${layer.name}” is unavailable.`);
-          }
-          assertSnapshotResourcePixels(mask, sourceSize.w, sourceSize.h, `mask for “${layer.name}”`);
-          compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, snapshotRgbaToMask(mask.data, mask.width, mask.height));
-        }
+        await uploadSnapshotLayers(compositor, header, { ...runtimeProject, document: runtimeDocument },
+          (resourceId) => loadProjectDocumentSnapshotResource(tileDocumentId, resourceId),
+          { assertSize: assertSnapshotResourcePixels, toMask: snapshotRgbaToMask },
+          (layerId) => { createdResourceIds.add(layerId); });
 
         if (runtimeDocument.selection) {
           if (

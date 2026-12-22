@@ -82,6 +82,7 @@ const TEMPLATE_SAMPLES: Readonly<Record<string, { readonly delegatesStateLabel?:
   historyShowRecordingTabLabel: { sample: () => [historyPanelCopy.historyShowRecordingTabLabel('Beach walk')] },
   historySnapshotCreatedToast: { sample: () => [historyPanelCopy.historySnapshotCreatedToast('Sky tone')] },
   historySnapshotDeletedToast: { sample: () => [historyPanelCopy.historySnapshotDeletedToast('Sky tone')] },
+  historySnapshotJumpedToast: { sample: () => [historyPanelCopy.historySnapshotJumpedToast('Sky tone')] },
   historySnapshotLimitLabel: {
     sample: () => [historyPanelCopy.historySnapshotLimitLabel(20), historyPanelCopy.historySnapshotLimitLabel(24)],
   },

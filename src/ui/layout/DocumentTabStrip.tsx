@@ -10,8 +10,10 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { Tooltip } from '@/ui/primitives';
+import { ListMotion } from '@/ui/primitives/layoutMotion';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
+import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
 import { getProjectDocumentLink, linkedProjectPhoto, useProjectDocumentLinkStore } from '@/ui/projects/projectDocumentLinkState';
 
@@ -88,12 +90,14 @@ export function DocumentTabStrip() {
   const [operationRevision, setOperationRevision] = useState(0);
   const [overflow, setOverflow] = useState<TabOverflow>(NO_TAB_OVERFLOW);
   const tabRefs = useRef(new Map<string, HTMLButtonElement>());
+  const tabRowRef = useRef<HTMLDivElement | null>(null);
   const tabViewportRef = useRef<HTMLDivElement | null>(null);
   const activeTabIdRef = useRef(activeTabId);
   const tabsRef = useRef(tabs);
   const operationInFlightRef = useRef(false);
   const focusAfterOperationRef = useRef(false);
   const operationFocusOriginRef = useRef<HTMLElement | null>(null);
+  const keyboardOperationRef = useRef(false);
   const mountedRef = useRef(true);
   const transitionBusy = busy || operationPending;
   const newTabUnavailable = !actions || transitionBusy || !actions.canAddDocumentTab;
@@ -187,7 +191,9 @@ export function DocumentTabStrip() {
       ? focusedElement.closest('[role="alertdialog"], [role="dialog"]') : null;
     const focusIsInClosingDialog = focusedDialog?.getAttribute('data-state') === 'closed';
     const mayRestoreFocus = focusedElement === focusOrigin
-      || (focusedElement === globalThis.document.body && !focusOrigin?.isConnected)
+      // Disabling the tab during a switch drops its focus to the page, where the next arrow key would
+      // move the layer. After a mouse click the page keeps the keys, so canvas shortcuts work at once.
+      || (focusedElement === globalThis.document.body && (!focusOrigin?.isConnected || keyboardOperationRef.current))
       // Radix moves focus into a close-confirmation dialog, then removes the
       // opener on discard. Its exit animation must not strand focus on body.
       || (!focusOrigin?.isConnected && focusIsInClosingDialog);
@@ -203,6 +209,7 @@ export function DocumentTabStrip() {
       target.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
     }
     focusAfterOperationRef.current = false;
+    keyboardOperationRef.current = false;
     operationFocusOriginRef.current = null;
   }, [activeTabId, operationPending, operationRevision, tabOrderKey]);
 
@@ -276,6 +283,7 @@ export function DocumentTabStrip() {
       }
 
       event.preventDefault();
+      keyboardOperationRef.current = true;
 
       if (action.type === 'activate') {
         void runStripOperation(() => recovery.run('switch', action.tabId, (observer) => actions.switchDocumentTab(action.tabId, observer)));
@@ -374,7 +382,8 @@ export function DocumentTabStrip() {
             did not directly own them and posinset/setsize need not be computed.
             The per-tab wrappers below already carry the same treatment.
           */}
-          <div className="flex h-full min-w-max" role="presentation">
+          <div className="flex h-full min-w-max" ref={tabRowRef} role="presentation">
+            <ListMotion of={tabRowRef} order={tabs.map((tab) => tab.id)} />
             {labeledDocumentTabs(tabs).map((tab) => {
           const active = tab.id === activeTabId;
           const tabDirty = tabUnsaved(tab);
@@ -404,7 +413,8 @@ export function DocumentTabStrip() {
                 aria-controls="canvas-workspace"
                 aria-label={label}
                 aria-selected={active}
-                className="focus-ring flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-[12px]"
+                // The scroll margins keep the tab's Close button and the strip's arrows clear of each other.
+                className="focus-ring scroll-ml-8 scroll-mr-14 flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-[12px]"
                 disabled={transitionBusy}
                 id={`document-tab-${tab.id}`}
                 onClick={(event) => {
@@ -453,7 +463,7 @@ export function DocumentTabStrip() {
               <button
                 aria-label={`Close ${tab.title}${tabDirty ? ', unsaved changes' : ''}`}
                 aria-disabled={transitionBusy || undefined}
-                className={`focus-ring mr-1 grid h-5 w-5 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${transitionBusy ? 'cursor-default text-[var(--button-disabled-text)]' : 'group/close text-muted hover:bg-active hover:text-primary'}`}
+                className={`btn btn-hit btn-ghost focus-ring mo-press mr-1 grid h-5 w-5 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${transitionBusy ? 'cursor-default text-[var(--button-disabled-text)]' : 'group/close text-muted hover:bg-active hover:text-primary'}`}
                 onClick={(event) => {
                   // aria-disabled, not disabled: a disabled native button opens no tooltip.
                   closeTab(tab.id, event.currentTarget);
@@ -506,7 +516,7 @@ export function DocumentTabStrip() {
       </div>
       <div className="flex shrink-0 items-center gap-0.5 border-l border-strong px-1">
         <Tooltip content={DOCUMENT_NAVIGATOR_COPY.open} side="bottom">
-          <button aria-label={DOCUMENT_NAVIGATOR_COPY.open} className="focus-ring grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+          <button aria-label={DOCUMENT_NAVIGATOR_COPY.open} className={BUTTON_ICON}
             onClick={(event) => { rememberDialogOpener(event.currentTarget); recovery.dismiss(); navigator.openDocumentNavigator(); }} type="button">
             <Files aria-hidden="true" className="h-4 w-4" />
           </button>
@@ -517,7 +527,7 @@ export function DocumentTabStrip() {
           <button
             aria-disabled={newTabUnavailable || undefined}
             aria-label={DOCUMENT_TAB_STRIP_COPY.newTabLabel}
-            className={`focus-ring grid h-7 w-7 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${newTabUnavailable ? 'cursor-default text-[var(--button-disabled-text)]' : 'text-muted hover:bg-hover hover:text-primary'}`}
+            className={`btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro ${newTabUnavailable ? 'cursor-default text-[var(--button-disabled-text)]' : 'text-secondary hover:bg-button-fill hover:text-primary'}`}
             onClick={() => {
               if (newTabUnavailable) return;
               recovery.dismiss();

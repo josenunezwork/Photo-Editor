@@ -25,6 +25,7 @@ import { Tooltip } from '@/ui/primitives';
 import { BEFORE_COPY, BEFORE_HOLD_MS } from '@/ui/primitives/beforeCompare';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { useThrottledLiveAnnouncement, type ThrottledLiveAnnouncementOptions } from '@/ui/hooks/useThrottledLiveAnnouncement';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { energyView } from '@/ui/primitives/energy';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
@@ -312,8 +313,9 @@ function BatchTrack({ batch, sweeping, tone }: Readonly<{ batch: CatalogueBatch;
           </defs>
           <g mask={`url(#${mask})`}>
             <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} style={{ fill: 'var(--border-control)' }} />
-            <rect x={0} y={0} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} data-segment="fill"
-              style={{ width: (done / total) * TRACK_WIDTH, fill: tone, transition: 'width var(--motion-base) var(--ease-out)' }} />
+            {/* Full width, slid left by what remains, as `ProgressFill` is; the frame clips it. */}
+            <rect x={0} y={0} width={TRACK_WIDTH} height={TRACK_HEIGHT} rx={TRACK_HEIGHT / 2} data-segment="fill"
+              style={{ transform: `translateX(${String((done / total - 1) * TRACK_WIDTH)}px)`, fill: tone, transition: 'transform var(--motion-base) var(--ease-out)' }} />
             {[...failed].filter(at => at < total).map(at => <rect key={at} x={(at / total) * TRACK_WIDTH} y={0} width={2} height={TRACK_HEIGHT} data-segment="failed" style={{ fill: 'var(--warn)' }} />)}
           </g>
         </>}
@@ -587,7 +589,10 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   if (batch && !split) trackTone.current = model.work ? 'var(--ask)' : 'var(--accent)';
   const exportHeld = useExportHeldUnderPointer(model.primary?.kind);
   const liveAnnouncement = useThrottledLiveAnnouncement(catalogueBandLiveInput(model, batch, split));
-  if (!catalogueBandShown(model)) return null;
+  // Beside the band and mounted without it: a live region that arrives together with its words is often not read, and
+  // the band arrives with "a run started". Both returns are a pair, so React keeps this one element.
+  const spokenLine = <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">{liveAnnouncement}</span>;
+  if (!catalogueBandShown(model)) return <>{null}{spokenLine}</>;
   const { primary } = model;
   const sections = model.details.filter(key => details[key] != null);
   // A page that wires no stop keeps the way into Review the running band had.
@@ -596,12 +601,13 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     : primary?.kind === 'keep-ready' ? primary.review.destination : primary?.kind === 'look-through' ? primary.keep.review.destination : primary?.kind === 'stop' ? primary.view.destination : null;
   const isNewPhotos = waitingDestination?.kind === 'new-photos';
   const exportKind = primary?.kind === 'export' || primary?.kind === 'export-changed';
-  // A settling Keep's Stop is refused but stays focusable: Export arrives in the seat a keyboard Keep left focus on.
-  const refused = (exportKind && exportHeld.held) || (primary?.kind === 'stop-keep' && primary.settling === true);
   const disabled = primary?.kind === 'stop' ? primary.disabled && !runView
     : primary?.kind === 'stop-import' || primary?.kind === 'stop-export' ? primary.disabled
     : primary?.kind === 'stop-keep' ? primary.disabled && !primary.settling : (exportKind || primary?.kind === 'keep-ready' || primary?.kind === 'look-through') && primaryDisabledReason !== null;
   const primaryDisabled = primaryDisabledReason !== null;
+  // Refused, never natively disabled: Stop is pressed from the keyboard, and a native one would drop focus to the page
+  // while it stops. A settling Keep's Stop stays for the same reason: Export arrives in its seat.
+  const refused = disabled || (exportKind && exportHeld.held) || (primary?.kind === 'stop-keep' && primary.settling === true);
   const stopKind = primary?.kind === 'stop' || primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep';
   // The page holds export and keep while it is busy; say why, in the tooltip and the name.
   const heldReason = !stopKind && disabled ? primaryDisabledReason : null;
@@ -627,8 +633,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     aria-label={refusedProjectControlName(COPY.exportNowLabel(quickLabel, quickSplit ? `${quickSplit} · ${quick.summary}` : quick.summary), primaryDisabledReason)}
     data-catalogue-band-primary={primary.kind}
     data-catalogue-band-quick-export="true"
-    disabled={primaryDisabled}
-    {...busyRefusal(exportHeld.held, () => handlers.onQuickExport?.())}>{quickLabel}</button></Tooltip>
+    {...busyRefusal(primaryDisabled || exportHeld.held, () => handlers.onQuickExport?.())}>{quickLabel}</button></Tooltip>
     // The tooltip is for the reason a held button gives; with none it would only repeat the label under the pointer.
     : primary ? <Tooltip content={heldReason} open={heldReason === null ? false : undefined} side="top"><button type="button" className={fill}
     aria-label={refusedProjectControlName(primary.kind === 'export-changed' ? primary.ariaLabel : runView ? PROJECT_CARD_COPY.viewWaiting : primary.label, heldReason)}
@@ -637,8 +642,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
     data-project-method-review-open={(primary.kind === 'waiting' || runView) && waitingDestination?.kind === 'review' ? 'true' : undefined}
     data-project-export-changed={primary.kind === 'export-changed' ? 'true' : undefined}
     data-ingest-stop={primary.kind === 'stop-import' ? 'true' : undefined}
-    disabled={disabled}
-    // The Keep button's quiet hint is a native tooltip: a Radix one over a button the page may hold would never open.
+    // The Keep button's quiet hint is a native tooltip: the Radix one is kept for the reason a held button gives.
     title={primary.kind === 'stop-import' ? primary.title : primary.kind === 'keep-ready' ? primary.hint : undefined}
     aria-disabled={refused ? 'true' : undefined}
     onClick={primary.kind === 'waiting' && primary.waiting.reviewBatches ? undefined : event => {
@@ -669,10 +673,9 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
       type="button"
       className={GHOST}
       data-catalogue-band-pause-run="true"
-      disabled={primary.disabled || primary.pausing === true}
-      onClick={event => handlers.onPauseRun?.(primary.jobId, event.currentTarget)}
+      {...busyRefusal(primary.disabled || primary.pausing === true, event => handlers.onPauseRun?.(primary.jobId, event.currentTarget))}
     >
-      {primary.pausing ? COPY.pausingRun : COPY.pauseRun}
+      <SteadyLabel busy={primary.pausing} rest={COPY.pauseRun} working={COPY.pausingRun} />
     </button>
   ) : null;
   // After a changed spot check Keep is still one press away, beside Look Through the Rest and quieter than it.
@@ -725,8 +728,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
             title={quick.summary}>{quick.summary}</span>
           <Tooltip content={primaryDisabledReason ?? COPY.exportChangeLabel} side="top">
             <button type="button" aria-label={refusedProjectControlName(COPY.exportChangeLabel, primaryDisabledReason)} className={GHOST}
-              data-catalogue-band-export-change="true" disabled={primaryDisabled}
-              onClick={primary?.kind === 'export-changed' ? handlers.onExportChanged : handlers.onExport}>{COPY.exportChange}</button>
+              data-catalogue-band-export-change="true"
+              {...busyRefusal(primaryDisabled, primary?.kind === 'export-changed' ? handlers.onExportChanged : handlers.onExport)}>{COPY.exportChange}</button>
           </Tooltip>
         </> : null}
         {before ? <CatalogueBeforeButton before={before} /> : null}
@@ -747,7 +750,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
           <Popover.Portal>
             <Popover.Content align="end" sideOffset={4} collisionPadding={12}
               aria-label={COPY.detailsLabel}
-              className="z-50 max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(460px,calc(100vw-24px))] origin-[var(--radix-popover-content-transform-origin)] overflow-auto rounded-floating bg-elevated py-1 text-[12px] text-primary floating-material [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+              className="z-50 max-h-[min(480px,var(--radix-popover-content-available-height))] w-[min(460px,calc(100vw-24px))] origin-[var(--radix-popover-content-transform-origin)] overflow-auto rounded-floating border border-hairline bg-elevated py-1 text-[12px] text-primary floating-material shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
               data-catalogue-band-details-panel="true">
               {sections.map(key => <div key={key} className="flex items-start gap-2 px-3 py-2" data-catalogue-band-detail={key}>
                 {DETAIL_DOT[key] ? <span aria-hidden="true" className={`mt-1.5 size-2 shrink-0 rounded-full ${DETAIL_DOT[key]}`} /> : null}
@@ -763,7 +766,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   </>;
   // Lines the page mounts under the row (away work's questions and notes) share the band's panel; without them the band is the one row.
   const column = below != null;
-  return (
+  return <>
     <section aria-label={`${COPY.region}: ${line}`} tabIndex={-1}
       className={column ? 'focus-ring mt-2 flex w-full min-w-0 flex-col rounded-panel bg-panel text-[13px] text-primary'
         : 'focus-ring mt-2 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary'}
@@ -775,7 +778,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
         <div className="flex min-h-9 w-full min-w-0 items-center gap-2 pl-3 pr-1">{row}</div>
         <div data-catalogue-band-below="true" className="mo-reveal flex min-w-0 flex-col gap-1 pb-2 pl-3 pr-1">{below}</div>
       </> : row}
-      <span aria-atomic="true" aria-live="polite" className="sr-only" role="status">{liveAnnouncement}</span>
     </section>
-  );
+    {spokenLine}
+  </>;
 }

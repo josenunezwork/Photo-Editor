@@ -3,7 +3,7 @@ import { creativeAssignmentParseRefusalV1, recordCreativeAssignmentRefusalV1 } f
 import { isContactShadowV1 } from '@/lib/automation/agent/creativePartner/regions/contactShadowIntent';
 import { checkCreativePartnerProductDraftV1, shopEditsInGraphV1 } from './creativePartnerProductDraft';
 import { askMarkedAreaBoundsV1 } from './askMarkedAreaBounds';
-import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
+import { PRODUCT_DRAFT_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/host/askProjectContext';
@@ -147,6 +147,10 @@ export interface CreativePartnerCanvasProgressiveChannelV1 {
   get(): CreativePartnerProgressiveDisplayV1 | null;
   subscribe(listener: () => void): () => void;
 }
+
+/** How long a request on a light backdrop waits for the product cutout, and when its progress says so. */
+const LIGHT_CUTOUT_WAIT_MS = 5000;
+const FINDING_PRODUCT_AFTER_MS = 1000;
 
 export interface CreativePartnerCanvasSessionWithProgressiveV1 extends CreativePartnerCanvasSessionV1 {
   readonly progressive: CreativePartnerCanvasProgressiveChannelV1;
@@ -341,6 +345,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let invalidationAvailable: boolean | null = null;
   let publishing = false;
   let productDraftFailure: string | null = null;
+  let refusalCause: AskRefusalCause | null = null;
   let publicationAbort: AbortController | null = null;
   let admission = 0;
   let preparingReview = false;
@@ -380,7 +385,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   const lookStatistics = (snapshot: PhotoSnapshot) => {
     const whole = snapshot.whole;
     if (!whole) return null;
-    const cutout = subjectBackground?.peekWorking() ?? null;
+    const cutout = peekCutout();
     const alpha = cutout?.alpha ?? null;
     const cached = lookStatisticsCache.get(whole);
     if (cached && cached.alpha === alpha) return cached.statistics;
@@ -521,8 +526,12 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     heldProtection = null; proposed = null; protectionFailure = null; notifyProtection();
   };
   const keptGraph = () => native && environmentCurrent() ? native.readOnlyKeptGraph() : null;
-  const blockedByBrief = (graph: CreativeAssignmentGraphV1, rules = mapProjectBriefRules(currentAskProject()?.brief)) =>
-    projectBriefGraphBlock(rules, graph, { subjectRegionId: lightBackgroundRegion?.regionId ?? null, backgroundRegionIds, paleBackgroundRegionIds, kept: keptGraph()?.draft.graph ?? null });
+  /** Whether the project's instructions block this graph; a block is remembered so the answer names it. */
+  const blockedByBrief = (graph: CreativeAssignmentGraphV1, rules = mapProjectBriefRules(currentAskProject()?.brief)) => {
+    const block = projectBriefGraphBlock(rules, graph, { subjectRegionId: lightBackgroundRegion?.regionId ?? null, backgroundRegionIds, paleBackgroundRegionIds, kept: keptGraph()?.draft.graph ?? null });
+    if (block) refusalCause = 'project';
+    return block;
+  };
   const isReviewedProtectionRegion = (region: CreativeAssignmentRegionV1) =>
     region.regionId !== lightBackgroundRegion?.regionId
     && region.provenance !== 'local-match'
@@ -753,6 +762,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       // Statistics are read once, and only by the routes that use them (sky relocation, plain wording).
       let sampling: ReturnType<typeof photoStatistics.get> | null = null;
       const readSample = () => request.attempt.origin === 'local' ? sampling ??= photoStatistics.get(signal) : null;
+      if (request.attempt.origin === 'local') await settleLightCutout(readSample()!, signal);
+      if (signal.aborted) return refused('cancelled');
       const draftScope = readDraftScopeFollowUpV1(request.text, request.attempt.origin);
       const baseGraph = keptGraph()?.draft.graph ?? null;
       const liveDoc = bound?.document ?? read()?.document ?? null;
@@ -764,6 +775,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           productDraftFailure = PRODUCT_DRAFT_COPY.invalidFrame;
           return refused('needs-clarification');
         }
+        if (hasMarkedAskArea) refusalCause = 'marked-area';
         if (hasMarkedAskArea || request.scope.kind !== 'whole-photo') return refused('unsupported');
         const local = interpretCreativeAssignmentLocallyV1({ ...request, stepOffset });
         const edits = local.code === 'interpreted' && shopEditsInGraphV1(local.graph);
@@ -1131,6 +1143,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             if ((preparation.subjectNeedsPick() && !preparation.getFailure()) || preparation.getRefusalReason() === 'more-than-one-product') {
               return needsAreaInterpretation();
             }
+            refusalCause = preparation.missingProductCause();
             return refused('unsupported');
           }
           if (!working.sourceAlphaCutout && !findSolidSubjectBackdropV1(request.graph)) {
@@ -1139,6 +1152,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             const border = sample?.sample ? cutoutBorderStatistics(sample.sample) : null;
             const sweep = !border && sample?.sample ? estimateStudioSweepField(sample.sample) : null;
             if (!border && !sweep) {
+              refusalCause = 'busy-background';
               return refused('unsupported');
             }
           }
@@ -1467,7 +1481,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         let subjectBounds: CreativeAssignmentSubjectBoundsV1 | null = null;
         // Subject placement only matters to a crop or a crop draft's follow-up; other requests skip the mask scan.
         if (request.attempt.origin === 'local' && (editWords.some(words => readCropIntentV1(words) !== null || readProductCropIntentV1(words) !== null) || findWholePhotoCropV1(request.graph) !== null)) {
-          const cachedCutout = subjectBackground?.peekWorking() ?? null;
+          const cachedCutout = peekCutout();
           if (cachedCutout) {
             subjectBounds = subjectBoundsFromAlphaMaskV1(
               cachedCutout.alpha, cachedCutout.width, cachedCutout.height,
@@ -1485,7 +1499,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           }
           const source = request.attempt.source;
           const key = cropSourceKey(source);
-          const reliableCutout = subjectBackground?.peekWorking(true) ?? null;
+          const reliableCutout = peekCutout(true);
           const alphaBounds = sample && sample.source.document.layers.length === 1
             ? subjectBoundsFromRgbaAlphaV1(sample.sample, source) : null;
           const reliableBounds = reliableCutout && (reliableCutout.sourceAlphaCutout
@@ -1566,8 +1580,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               // A look asked alone keeps the flood's own mask, plus any faces it missed that are certain. Said with a crop or
               // turn, the look keeps to the product only where the mask holds it whole, and otherwise lies on the whole
               // photo, as before. A brief that keeps the backdrop white keeps the flood by tone.
-              const decided = briefWhite ? null : lightBackgroundProductMaskV1(pixels, reference, subjectBackground?.peekWorking());
-              const working = !decided ? lightBackgroundSubjectMask(pixels, reference, subjectBackground?.peekWorking())
+              const decided = briefWhite ? null : lightBackgroundProductMaskV1(pixels, reference, peekCutout());
+              const working = !decided ? lightBackgroundSubjectMask(pixels, reference, peekCutout())
                 : framing && !decided.whole ? null : decided.mask;
               const alpha8 = working ? expandLightBackgroundMask(working, request.attempt.source.width, request.attempt.source.height, sample.source.document.selection) : null;
               if (working && alpha8 && alpha8.some(value => value > 0) && alpha8.some(value => value === 0)) {
@@ -1601,6 +1615,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       const briefWhite = projectRules.protectWhiteBackground;
       if (briefWhite) automaticProtectionOff = false;
       productDraftFailure = null;
+      refusalCause = null;
       subjectBackground?.clearFailure();
       if (signal.aborted) return refused('cancelled');
       await yieldForLargePhotoPaint(request.attempt.source.width * request.attempt.source.height);
@@ -1636,6 +1651,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         interpreted = await stages.interpretPhotoStep(request, signal, briefWhite);
       }
       if (interpreted.code !== 'interpreted') return interpreted;
+      refusalCause = null;
       if (blockedByBrief(interpreted.graph, projectRules)) return refused('unsupported');
       const budgetInfo = 'clauseBudgetExceeded' in interpreted && interpreted.clauseBudgetExceeded === true
         ? {
@@ -2042,9 +2058,65 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     inFlightPreparation = tracked;
     (held as { adapter: Prepared['adapter'] }).adapter = current;
   };
+  /** Prepares this photo's working cutout, once a full-size upgrade in flight has settled; the signal ends only the wait. */
+  const prepareSubjectCutout = async (signal: AbortSignal) => {
+    if (disposed || recovering || publishing || provider.controls.getView().route !== 'local') return;
+    const doc = read()?.document;
+    if (!doc) return;
+    if (fullResolutionBlockReason(doc.id) !== null) {
+      try { await awaitPendingFullResolutionUpgrade(doc.id); }
+      catch { return; }
+    }
+    if (disposed || recovering || publishing || signal.aborted || read()?.document !== doc) return;
+    await (await loadSubjectBackground()).prepareWorking(signal);
+  };
+  // On a light backdrop a look's mask and the product's statistics take in the stored cutout. A request waits for it,
+  // so the same request on the same photo always gives the same draft; past the limit, or with no cutout to be had (no
+  // model on this device, offline, no subject, a failure), that photo goes on without it, early and late alike.
+  let lightCutoutWarmed: object | null = null;
+  const lightCutoutRefused = new WeakSet<object>();
+  let findingProduct = false;
+  const findingProductListeners = new Set<() => void>();
+  const setFindingProduct = (value: boolean) => {
+    if (findingProduct === value) return;
+    findingProduct = value;
+    for (const listener of [...findingProductListeners]) listener();
+  };
+  /** Starts the cutout as soon as the prepared photo shows a light backdrop. */
+  const warmLightCutout = () => {
+    const doc = read()?.document;
+    if (!doc || lightCutoutWarmed === doc || provider.controls.getView().route !== 'local') return;
+    lightCutoutWarmed = doc;
+    void (async () => {
+      const snapshot = await photoStatistics.get(new AbortController().signal);
+      if (!snapshot || read()?.document !== doc || !analyseLightBackground(snapshot.sample)) return;
+      await prepareSubjectCutout(new AbortController().signal);
+    })().catch(() => undefined);
+  };
+  const settleLightCutout = async (sampling: ReturnType<typeof photoStatistics.get>, signal: AbortSignal) => {
+    const snapshot = await sampling;
+    const doc = read()?.document;
+    if (!snapshot || !doc || signal.aborted || lightCutoutRefused.has(doc) || !analyseLightBackground(snapshot.sample)) return;
+    if (subjectBackground?.peekWorking()) return;
+    const limit = new AbortController();
+    const end = () => limit.abort();
+    signal.addEventListener('abort', end, { once: true });
+    const timer = setTimeout(end, LIGHT_CUTOUT_WAIT_MS);
+    const hint = setTimeout(() => setFindingProduct(true), FINDING_PRODUCT_AFTER_MS);
+    try { await prepareSubjectCutout(limit.signal); }
+    catch { /* no cutout: the photo goes on without it */ }
+    finally { clearTimeout(timer); clearTimeout(hint); signal.removeEventListener('abort', end); setFindingProduct(false); }
+    if (!signal.aborted && read()?.document === doc && !subjectBackground?.peekWorking()) lightCutoutRefused.add(doc);
+  };
+  /** The stored cutout, unless this photo already went on without one. */
+  const peekCutout = (reliableProductOnly = false) => {
+    const doc = read()?.document;
+    return doc && lightCutoutRefused.has(doc) ? null : subjectBackground?.peekWorking(reliableProductOnly) ?? null;
+  };
   const schedulePreparation = () => {
     if (!preparationEnabled || disposed || recovering) return;
     photoStatistics.prepare();
+    warmLightCutout();
     if (prepared && !preparedMatches(prepared, read())) discardPrepared();
     if (preparationTimer !== null) { clearTimeout(preparationTimer); preparationTimer = null; }
     if (admitting > 0) return;
@@ -2265,22 +2337,15 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     prepareSource: () => { preparationEnabled = true; schedulePreparation(); },
     pausePreparation: () => { preparationEnabled = false; discardPrepared(); photoStatistics.invalidate(); },
     subjectBackground: {
+      getRefusalCause: () => refusalCause,
       getFailure: () => productDraftFailure ?? subjectBackground?.getFailure() ?? null,
       hasDraft: () => controller.client.getView().currentDraft?.graph.regions.some(region =>
         markedAreaAcceptanceIds.has(region.acceptanceId)
         || [...subjectBackgroundRegions.values()].some(binding => binding.acceptanceId === region.acceptanceId)) ?? false,
       prepare: async () => (await loadSubjectBackground()).prepare(),
-      warmWorking: async () => {
-        if (disposed || recovering || publishing || provider.controls.getView().route !== 'local') return;
-        const doc = read()?.document;
-        if (!doc) return;
-        if (fullResolutionBlockReason(doc.id) !== null) {
-          try { await awaitPendingFullResolutionUpgrade(doc.id); }
-          catch { return; }
-        }
-        if (disposed || recovering || publishing || read()?.document !== doc) return;
-        await (await loadSubjectBackground()).prepareWorking(new AbortController().signal);
-      },
+      warmWorking: () => prepareSubjectCutout(new AbortController().signal),
+      findingProduct: Object.freeze({ get: () => findingProduct,
+        subscribe(listener: () => void) { findingProductListeners.add(listener); return () => { findingProductListeners.delete(listener); }; } }),
       propose: async target => (await loadSubjectBackground()).propose(target),
     },
     selectedArea,
@@ -2434,7 +2499,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         dpr: job.dpr,
         signal: job.signal,
         peekPhotoStatistics: () => session.peekPhotoStatistics?.() ?? null,
-        peekSubjectCutout: () => subjectBackground?.peekWorking() ?? null,
+        peekSubjectCutout: () => peekCutout(),
         prepareSubjectCutout: async signal => {
           if (disposed || recovering || publishing || signal.aborted || provider.controls.getView().route !== 'local') {
             return null;
@@ -2467,7 +2532,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         source: { document: initial.document, renderer: initial.renderer, contentKey },
         text, longEdge, signal,
         peekPhotoStatistics: () => session.peekPhotoStatistics?.() ?? null,
-        peekSubjectCutout: () => subjectBackground?.peekWorking() ?? null,
+        peekSubjectCutout: () => peekCutout(),
         prepareSubjectCutout: async cutoutSignal => {
           if (disposed || recovering || publishing || cutoutSignal.aborted || provider.controls.getView().route !== 'local') return null;
           if (fullResolutionBlockReason(initial.document.id) !== null) {
@@ -2494,7 +2559,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       if (publishing || currentRegion || preparingReview) return refused('busy');
       const sample = !automaticProtectionOff ? photoStatistics.peek() : null;
       const reference = sample ? analyseLightBackground(sample.sample) : null;
-      const lightMask = sample && reference && !lookRequestsMood(options?.text ?? '') && !graph.operations.some(operation => operation.kind === 'vignette') ? lightBackgroundLookMaskV1(sample.sample, reference, subjectBackground?.peekWorking()) : null;
+      const lightMask = sample && reference && !lookRequestsMood(options?.text ?? '') && !graph.operations.some(operation => operation.kind === 'vignette') ? lightBackgroundLookMaskV1(sample.sample, reference, peekCutout()) : null;
       if (!native && controller.client.getView().currentDraft === null) {
         return starterAudition.show(graph, options?.presentation ?? { visualLabel: COPY.draftPreview, announceShown: '', announceCleared: '' }, lightMask);
       }

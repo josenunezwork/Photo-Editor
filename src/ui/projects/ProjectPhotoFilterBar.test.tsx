@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { createRef, useState, type RefObject } from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ProjectPhotoFilterBar } from './ProjectPhotoFilterBar';
 import { peelProjectDetailEscape } from './projectDetailEscape';
 import { projectPhotoActiveFilters, projectPhotoHidingFilter } from './projectPhotoActiveFilters';
@@ -16,7 +16,8 @@ afterEach(cleanup);
 const chip = (label: string) => screen.getByRole('button', { name: new RegExp(`^${label.replace(/[&★]/gu, '.')} \\d+$`, 'u') });
 const activeChips = (container: HTMLElement) => [...container.querySelectorAll<HTMLButtonElement>('[data-project-photo-active-filters] button')];
 
-function Filters({ photosOnly = true, shown, docs = [], initialQuery, cameraOptions = [], titleInput = createRef<HTMLInputElement>() }: {
+function Filters({ photosOnly = true, shown, docs = [], initialQuery, cameraOptions = [], onGoToPhotos, titleInput = createRef<HTMLInputElement>() }: {
+  onGoToPhotos?: () => void;
   titleInput?: RefObject<HTMLInputElement>;
   photosOnly?: boolean;
   shown?: number;
@@ -29,7 +30,7 @@ function Filters({ photosOnly = true, shown, docs = [], initialQuery, cameraOpti
   const computedShown = shown ?? (query.size === 'under-1000' || query.lookState === 'needs-check' ? 1 : 2);
   return <ProjectPhotoFilterBar active={projectPhotoQueryActive(query)} cameraOptions={cameraOptions} dateError={null} expanded={expanded}
     onChange={patch => setQuery(current => ({ ...current, ...patch }))} onClear={() => setQuery({ ...EMPTY_PROJECT_PHOTO_QUERY })}
-    countPhotos={other => filterProjectPhotos(docs, other).length} onExpandedChange={setExpanded} photosOnly={photosOnly} query={query} resetVersion={0} shown={computedShown} sourceInventory={projectSourceInventory(docs)}
+    countPhotos={other => filterProjectPhotos(docs, other).length} onExpandedChange={setExpanded} onGoToPhotos={onGoToPhotos} photosOnly={photosOnly} query={query} resetVersion={0} shown={computedShown} sourceInventory={projectSourceInventory(docs)}
     titleInputRef={titleInput} total={2} />;
 }
 
@@ -44,8 +45,11 @@ describe('compact photo filters', () => {
     expect(projectPhotoCullTooltip(true, 12)).toBe('Go through the 12 documents shown one by one: pick, reject or rate');
   });
 
-  it('explains Remove All Project Rejects in one sentence that names no other button', () => {
-    expect(COPY.removeRejectsHelp).toBe('Removes every reject in this project, including ones the filters hide.');
+  it('explains Remove All Rejected from Project in one sentence that names no other button', () => {
+    expect(COPY.removeRejects).toBe('Remove All Rejected from Project');
+    // Label in Name: the spoken name starts with the words on the button.
+    expect(COPY.removeRejectsScope.toLowerCase().startsWith(COPY.removeRejects.toLowerCase())).toBe(true);
+    expect(COPY.removeRejectsHelp).toBe('Removes everything flagged Reject from this project, including what the filters hide.');
   });
 
   it('names the project contents and shows a count only when results are missing', () => {
@@ -64,6 +68,36 @@ describe('compact photo filters', () => {
     rerender(<Filters photosOnly={false} shown={0} />);
     expect(search.getAttribute('placeholder')).toBe(COPY.titlePlaceholder);
     expect(count?.textContent).toBe(projectPhotoShownCount(0, 2));
+  });
+
+  it('goes from the search field to the photos with Enter or Down, but not with nothing shown or while composing', () => {
+    const onGoToPhotos = vi.fn();
+    const { rerender } = render(<Filters onGoToPhotos={onGoToPhotos} />);
+    const search = screen.getByRole('textbox', { name: COPY.titleLabel });
+    fireEvent.keyDown(search, { key: 'Enter' });
+    fireEvent.keyDown(search, { key: 'ArrowDown' });
+    expect(onGoToPhotos).toHaveBeenCalledTimes(2);
+    fireEvent.keyDown(search, { key: 'Enter', keyCode: 229 });
+    fireEvent.keyDown(search, { key: 'ArrowDown', shiftKey: true });
+    fireEvent.keyDown(search, { key: 'ArrowDown', metaKey: true });
+    rerender(<Filters onGoToPhotos={onGoToPhotos} shown={0} />);
+    fireEvent.keyDown(search, { key: 'Enter' });
+    expect(onGoToPhotos).toHaveBeenCalledTimes(2);
+  });
+
+  it('clears the search on the first Escape and leaves the field on the next, never the project', () => {
+    const outside = vi.fn();
+    window.addEventListener('keydown', outside);
+    render(<Filters initialQuery={{ title: 'red' }} />);
+    const search = screen.getByRole<HTMLInputElement>('textbox', { name: COPY.titleLabel });
+    search.focus();
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(search.value).toBe('');
+    expect(document.activeElement).toBe(search);
+    fireEvent.keyDown(search, { key: 'Escape' });
+    expect(document.activeElement).not.toBe(search);
+    window.removeEventListener('keydown', outside);
+    expect(outside).not.toHaveBeenCalled();
   });
 
   it('keeps the quick chips inside Filters; collapsed, the filters that are on stay named', () => {
@@ -305,20 +339,21 @@ describe('compact photo filters', () => {
 });
 
 describe('the grid toolbar row', () => {
-  const bar = (stack: boolean) => <ProjectPhotoFilterBar active={false} cameraOptions={[]} countPhotos={() => 0} dateError={null} expanded={false} onChange={() => undefined}
+  const bar = (tools: 'compact' | 'stacked') => <ProjectPhotoFilterBar active={false} cameraOptions={[]} countPhotos={() => 0} dateError={null} expanded={false} onChange={() => undefined}
     onClear={() => undefined} onExpandedChange={() => undefined} photosOnly query={{ ...EMPTY_PROJECT_PHOTO_QUERY }} resetVersion={0} shown={2}
-    sourceInventory={projectSourceInventory([])} stackGridControls={stack} titleInputRef={createRef<HTMLInputElement>()} total={2}>
+    sourceInventory={projectSourceInventory([])} gridControls={tools} titleInputRef={createRef<HTMLInputElement>()} total={2}>
     <div data-right-group="true"><button type="button">Select Photos</button></div>
   </ProjectPhotoFilterBar>;
 
   it('lets its groups wrap in a narrow pane whatever the title row above decided, so no control runs off the edge', () => {
-    const { container, rerender } = render(bar(false));
+    const { container, rerender } = render(bar('compact'));
     const row = container.querySelector<HTMLElement>('[data-project-grid-toolbar]')!;
     expect(row.classList.contains('flex-wrap')).toBe(true);
     expect(row.classList.contains('flex-nowrap')).toBe(false);
+    expect(container.querySelector('[data-project-photo-title]')!.parentElement!.className).toContain('min-w-[112px]');
     // Not stacked: the page's groups are the row's own items, so each can drop to the next line by itself.
     expect(container.querySelector('[data-right-group]')!.parentElement!.className).toBe('contents');
-    rerender(bar(true));
+    rerender(bar('stacked'));
     expect(row.classList.contains('flex-wrap')).toBe(true);
     expect(container.querySelector('[data-right-group]')!.parentElement!.classList.contains('basis-full')).toBe(true);
   });

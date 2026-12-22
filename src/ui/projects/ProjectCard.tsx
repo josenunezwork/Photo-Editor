@@ -1,8 +1,11 @@
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { WaitBlock } from '@/ui/primitives/Waiting';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, Pencil, Trash2, type LucideIcon } from 'lucide-react';
+import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, type LucideIcon } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
+import { Pencil } from '@/ui/icons/toolIcons';
 
 import { formatBytes } from '@/lib/document/documentStats';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
@@ -12,14 +15,18 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
+import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
+import { PROJECT_CHANGE_STILL_FINISHING } from './refusedProjectControlCopy';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import {
   MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_ROW_ICON_CLASS, MENU_SEPARATOR_CLASS,
   MENU_SURFACE_CLASS, REFUSED_ROW_PROPS,
 } from '@/ui/primitives/menuStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
-import { pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, type ProjectSortOrder } from './browserModel';
+import { pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, projectOpenedAt, type ProjectSortOrder } from './browserModel';
 import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
 import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
@@ -109,7 +116,7 @@ interface ProjectCardProps {
    * and never runs the waiting hook itself. Without it the card runs the hook as before.
    */
   hubStatus?: boolean;
-  /** The list's sort: Date created and Stored size put their own value on the meta line, so the order can be read. */
+  /** The list's sort: Last opened, Date created and Stored size put their own value on the meta line, so the order can be read. */
   sortedBy?: ProjectSortOrder;
   /** An accepted parent visit owns focus after the overflow menu closes. */
   onDuplicate: (id: string, name: string, opener: HTMLButtonElement | null) => boolean;
@@ -254,10 +261,7 @@ export const CARD_RENAME_COPY = {
   unchangedRefusal: 'Type a different name to rename this project.',
 } as const;
 
-const CARD_RENAME_INPUT_CLASS =
-  'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
-  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover '
-  + 'read-only:opacity-70 [@media(pointer:coarse)]:min-h-11';
+const CARD_RENAME_INPUT_CLASS = TEXT_FIELD_CLASS.dialog;
 
 const CARD_RENAME_SUBMIT_DISABLED_CLASS =
   'aria-disabled:cursor-default aria-disabled:border-transparent aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)] aria-disabled:shadow-none aria-disabled:hover:bg-[var(--button-disabled-fill)] aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
@@ -311,7 +315,7 @@ function CardRenameDialog({ name, onClose, onSave, photoCount, returnFocus }: {
         form={formId}
         type="submit"
       >
-        {saving ? PROJECT_RENAME_COPY.pending : PROJECT_RENAME_COPY.rename}
+        <SteadyLabel busy={saving} rest={PROJECT_RENAME_COPY.rename} working={PROJECT_RENAME_COPY.pending} />
       </button>
     </>
   );
@@ -438,7 +442,10 @@ export function ProjectCard({
   const cull = projectCullWaiting(summary, documentCount);
   // Only the size walk is worth keeping between renders; the relative times must stay fresh.
   const storedBytes = useMemo(() => sortedBy === 'size' ? projectLocalStorageBytes(project) : null, [project, sortedBy]);
-  const meta = sortedBy === 'created'
+  const openedAt = sortedBy === 'opened' ? projectOpenedAt(project) : null;
+  const meta = openedAt !== null
+    ? PROJECT_CARD_COPY.cardMetaOpened(documentCount, summary.allPhotos, formatRecentRelativeTime(openedAt))
+    : sortedBy === 'created'
     ? PROJECT_CARD_COPY.cardMetaCreated(documentCount, summary.allPhotos, formatRecentRelativeTime(project.createdAt))
     : sortedBy === 'size'
       ? PROJECT_CARD_COPY.cardMetaSize(documentCount, summary.allPhotos, storedBytes === null ? null : formatBytes(storedBytes))
@@ -542,10 +549,12 @@ export function ProjectCard({
   const confirmDelete = async () => {
     const library = useLibraryStore.getState();
     const current = library.projects.find((candidate) => candidate.id === project.id);
-    if (!current || current.createdAt !== menuProjectCreatedAt.current || current.deletedAt !== undefined || shownIngestPhase) {
+    if (!current || current.createdAt !== menuProjectCreatedAt.current || current.deletedAt !== undefined) {
       setDeleting(false);
       return;
     }
+    // Photos began arriving after the dialog opened; closing here would read as deleted.
+    if (shownIngestPhase) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
     const ownerDocument = wrap.current?.ownerDocument;
     const neighbourId = neighbouringCardId(wrap.current);
     await library.deleteProject(project.id);
@@ -570,7 +579,7 @@ export function ProjectCard({
       onContextMenu={handleContextMenu}
     >
       <button
-        className="focus-ring flex w-full flex-col rounded-floating text-left"
+        className="focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left"
         data-project-card={project.id}
         onClick={() => onOpen(project.id)}
         onFocus={onOpenIntent}
@@ -661,10 +670,7 @@ export function ProjectCard({
                 role="progressbar"
               >
                 <div className="h-1 w-full overflow-hidden rounded-full bg-input">
-                  <div
-                    className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
-                    style={{ width: `${progressPercent}%` }}
-                  />
+                  <ProgressFill percent={progressPercent} />
                 </div>
               </div>
               <p className="numeric mt-1 text-[11px] text-secondary" role={shownIngestPhase === 'stopping' ? 'status' : undefined}>

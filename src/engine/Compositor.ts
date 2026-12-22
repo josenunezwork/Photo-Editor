@@ -7,6 +7,7 @@ import type { CreativePartnerGpuProofV1, CreativePartnerGpuReducedNativeCaptureV
 import type { SubjectCutoutGpuRefiner } from './gl/subjectCutoutGpuRefine';
 import type { CreativePartnerTileBatchReadbackInputV1, CreativePartnerTileReadbackInputV1 } from './gl/creativePartnerTileReadback';
 import { flattenLayerTreeTopDown, type Document } from '@/model/Document';
+import { crispPan } from './crispPan';
 import { recordFrameTiming } from './gl/programDiagnostics';
 import type { IdleProgramWarmup } from './gl/idleProgramWarmup';
 import type { HistogramData } from '@/model/Histogram';
@@ -70,6 +71,7 @@ import { createGL, type GLCaps, type GLTextureFormats } from './gl/context';
 import { FboPool } from './gl/fboPool';
 import { Framebuffer } from './gl/framebuffer';
 import { CoverageTap, DraftDownsampler, draftShrinks, type DraftSourceRect } from './gl/draftDownsample';
+import { waitGpuFenceAsync } from './gl/waitGpuFence';
 import {
   DISPLAY_PYRAMID_FOOTPRINT_THRESHOLD,
   DISPLAY_PYRAMID_MIN_EDGE,
@@ -2019,9 +2021,12 @@ export class Compositor {
     sourceRect: { readonly x: number; readonly y: number; readonly width: number; readonly height: number },
   ): void {
     const framebuffer = new Framebuffer(this.gl, target, false);
+    // Texel for texel, read exactly: software GL's LINEAR mixes a trace of the neighbours in even at a texel centre.
+    const exact = Number.isInteger(sourceRect.x) && Number.isInteger(sourceRect.y)
+      && sourceRect.width === target.width && sourceRect.height === target.height;
     try {
       framebuffer.bind();
-      source.setFilter(this.gl.LINEAR);
+      source.setFilter(exact ? this.gl.NEAREST : this.gl.LINEAR);
       this.resampleProgram.use();
       source.bind(0);
       this.resampleProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
@@ -2036,9 +2041,10 @@ export class Compositor {
 
   private copyDraftTexture(source: Texture, target: Texture): void {
     const framebuffer = new Framebuffer(this.gl, target, false);
+    const exact = source.width === target.width && source.height === target.height;
     try {
       framebuffer.bind();
-      source.setFilter(this.gl.LINEAR);
+      source.setFilter(exact ? this.gl.NEAREST : this.gl.LINEAR);
       this.copyProgram.use();
       source.bind(0);
       this.copyProgram.setUniform('uSource', { kind: 'sampler2D', value: 0 });
@@ -2349,8 +2355,11 @@ export class Compositor {
       this.comparisonCaptureKey !== captureKey
       || this.comparisonCaptureSelection !== document.selection
     ) {
-      const before = this.compositeVariant(document, 'effects-bypassed');
-      this.present(before, viewport, canvasSize, document);
+      // A plain photo under its edits is its own Before. Compositing it would evict the one cached composite, so every
+      // pan or zoom frame would rebuild both sides at full size.
+      const directBefore = this.directSingleLayerSampleTexture(document, true);
+      if (directBefore) this.presentTexture(directBefore, viewport, canvasSize, document);
+      else this.present(this.compositeVariant(document, 'effects-bypassed'), viewport, canvasSize, document);
       snapshot.bind(0);
       this.gl.bindFramebuffer(this.gl.READ_FRAMEBUFFER, null);
       this.gl.copyTexSubImage2D(this.gl.TEXTURE_2D, 0, 0, 0, 0, 0, pixelWidth, pixelHeight);
@@ -2908,7 +2917,7 @@ export class Compositor {
       this.presentProgram.setUniform('uAccumulatorPremul', { kind: 'int', value: sampledPremul ? 1 : 0 });
       this.presentProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
       this.presentProgram.setUniform('uDocumentSize', [document.width, document.height]);
-      this.presentProgram.setUniform('uPan', [viewport.panX, viewport.panY]);
+      this.presentProgram.setUniform('uPan', crispPan(viewport, canvasSize.dpr));
       this.presentProgram.setUniform('uZoom', viewport.zoom);
       this.presentProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
       this.presentProgram.setUniform('uFootprint', [sampledTexture.width / (document.width * screenPixels), sampledTexture.height / (document.height * screenPixels)]);
@@ -2963,7 +2972,7 @@ export class Compositor {
     this.comparisonOverlayProgram.setUniform('uBeforeScreen', { kind: 'sampler2D', value: 0 });
     this.comparisonOverlayProgram.setUniform('uCanvasSize', [canvasSize.width, canvasSize.height]);
     this.comparisonOverlayProgram.setUniform('uDocumentSize', [document.width, document.height]);
-    this.comparisonOverlayProgram.setUniform('uPan', [viewport.panX, viewport.panY]);
+    this.comparisonOverlayProgram.setUniform('uPan', crispPan(viewport, canvasSize.dpr));
     this.comparisonOverlayProgram.setUniform('uZoom', viewport.zoom);
     this.comparisonOverlayProgram.setUniform('uDevicePixelRatio', canvasSize.dpr);
     this.comparisonOverlayProgram.setUniform('uSplit', split);
@@ -6313,9 +6322,28 @@ export class Compositor {
     ));
   }
 
-  private directSingleLayerSampleTexture(document: Document): Texture | null {
+  /** Waits, without blocking the page, for everything drawn so far; a stopped wait simply resolves. */
+  async whenGpuIdle(signal?: AbortSignal): Promise<void> {
+    const gl = this.gl;
+    if (signal?.aborted || this.disposed || this.isContextLost() || typeof gl.fenceSync !== 'function') return;
+    const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+    if (!sync) return;
+    gl.flush();
+    try {
+      await waitGpuFenceAsync(gl, sync, signal);
+    } finally {
+      gl.deleteSync(sync);
+    }
+  }
+
+  /**
+   * The photo layer's own texture when it is exactly what the composite would hold. `bypassModifiers` asks the same of
+   * the Before side, which skips adjustment layers, live effects and layer styles.
+   */
+  private directSingleLayerSampleTexture(document: Document, bypassModifiers = false): Texture | null {
     if (
-      this.cachedComposite
+      !bypassModifiers
+      && this.cachedComposite
       && this.pendingDirty === null
       && this.cachedDocumentId === document.id
       && this.cachedLayers === document.layers
@@ -6327,10 +6355,14 @@ export class Compositor {
     ) {
       return null;
     }
-    if (!this.resources || this.creativeSamplingMaskOnlyLayerId || !Array.isArray(document.layers) || document.layers.length !== 1) {
+    if (!this.resources || this.creativeSamplingMaskOnlyLayerId || !Array.isArray(document.layers)) {
       return null;
     }
-    const layer = document.layers[0]!;
+    const drawn = bypassModifiers
+      ? document.layers.filter(entry => entry.type !== 'adjustment' && entry.visible && entry.opacity > 0)
+      : document.layers;
+    if (drawn.length !== 1) return null;
+    const layer = drawn[0]!;
     if (
       layer.type !== 'raster'
       || !layer.visible
@@ -6346,8 +6378,7 @@ export class Compositor {
       || layer.offset.y !== 0
       || layer.size.w !== document.width
       || layer.size.h !== document.height
-      || layer.effects.some(effect => effect.enabled)
-      || layer.styles.some(style => style.enabled)
+      || (!bypassModifiers && (layer.effects.some(effect => effect.enabled) || layer.styles.some(style => style.enabled)))
     ) {
       return null;
     }
@@ -6436,7 +6467,8 @@ export class Compositor {
       internalFormat: kind === 'mask' ? this.gl.RGBA8 : this.formats.internalFormat,
       format: this.gl.RGBA,
       type: kind === 'mask' ? this.gl.UNSIGNED_BYTE : this.formats.type,
-      filter: this.gl.LINEAR,
+      // Only copied 1:1 into the installed texture below, so it must not be filtered.
+      filter: this.gl.NEAREST,
       wrap: this.gl.CLAMP_TO_EDGE,
     });
     try {
@@ -7634,24 +7666,35 @@ export class Compositor {
     // Preserve the destination until the candidate is byte-for-byte proven.
     // Undo resources routinely pre-exist, so an optimistic draw is not an
     // acceptable transaction boundary.
-    const rollback = new Texture(this.gl, {
-      width: destination.width,
-      height: destination.height,
-      internalFormat: destination.internalFormat,
-      format: destination.format,
-      type: destination.type,
-      filter: this.gl.NEAREST,
-      wrap: this.gl.CLAMP_TO_EDGE,
-    });
+    // Photo pixels borrow a pooled target, so stepping back and forth through a filter reuses one allocation.
+    const lease = this.pool && this.formats
+      && destination.internalFormat === this.formats.internalFormat
+      && destination.format === this.formats.format
+      && destination.type === this.formats.type
+      ? this.pool.acquire(destination.width, destination.height)
+      : null;
+    let preserved = false;
+    let rollback = lease?.texture ?? null;
     try {
+      rollback ??= new Texture(this.gl, {
+        width: destination.width,
+        height: destination.height,
+        internalFormat: destination.internalFormat,
+        format: destination.format,
+        type: destination.type,
+        filter: this.gl.NEAREST,
+        wrap: this.gl.CLAMP_TO_EDGE,
+      });
       this.copyTexture(destination, rollback);
+      preserved = true;
       this.copyTexture(source, destination);
       const matches = this.textureStorageMatches(source, destination);
       if (!matches) this.copyTexture(rollback, destination);
       return matches;
     } catch (error) {
+      // Until the first copy lands, the rollback holds blank or another pass's pixels and the destination is untouched.
       try {
-        this.copyTexture(rollback, destination);
+        if (preserved && rollback) this.copyTexture(rollback, destination);
       } catch {
         // Preserve the original failure. A context/error fault can make a GL
         // rollback impossible; the caller still fails closed and never bumps
@@ -7659,7 +7702,8 @@ export class Compositor {
       }
       throw error;
     } finally {
-      rollback.destroy();
+      if (lease) this.pool.release(lease);
+      else rollback?.destroy();
     }
   }
 

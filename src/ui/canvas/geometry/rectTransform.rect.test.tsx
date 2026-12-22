@@ -9,7 +9,6 @@ import {
   cropCursorClass,
   cropHandlePoint,
   hitCropTarget,
-  isCropResizeHandle,
   layerRect,
   normalizedRect,
   rectCenter,
@@ -150,14 +149,6 @@ describe('crop handles', () => {
     expect(hitCropTarget(rect, { x: 204, y: 125 }, 1)).toBe('e');
     expect(hitCropTarget(rect, { x: 120, y: 90 }, 1)).toBe('move');
     expect(hitCropTarget(rect, { x: 120, y: 70 }, 1)).toBeNull();
-  });
-
-  it('classifies only the eight edge and corner targets as resize handles', () => {
-    expect(isCropResizeHandle('draw')).toBe(false);
-    expect(isCropResizeHandle('move')).toBe(false);
-    for (const handle of handles) {
-      expect(isCropResizeHandle(handle)).toBe(true);
-    }
   });
 
   it('maps every crop gesture to its directional cursor', () => {

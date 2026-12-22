@@ -152,7 +152,7 @@ describe('whole-set controller', () => {
     await act(() => result.current.startSetDraft(compile('replace the background with a beach')));
     expect(result.current.view.tiles.map(tile => [tile.status, tile.afterUrl, tile.checked, tile.note]))
       .toEqual(Array.from({ length: 3 }, () => ['needs-engine', null, false, '']));
-    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.replyNeedsEngine, false, expect.any(String));
+    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.replyNeedsEngine(3), false, expect.any(String));
     await act(() => result.current.keepTile(result.current.view.tiles[0]!.id));
     expect(apply).not.toHaveBeenCalled();
     let handled: boolean | undefined;
@@ -1075,7 +1075,7 @@ it('binds Keep All to its original review and tile revision when a replacement r
   expect(apply).toHaveBeenCalledOnce();
   expect(apply.mock.calls[0]![0].label).toBe('warmer');
 
-  // While photo-1 is mid-save ticked to keep, a replacement Ask request rebuilds the same tile IDs.
+  // While photo-1 is mid-save selected to keep, a replacement Ask request rebuilds the same tile IDs.
   await act(() => result.current.startSetDraft(compile('make all photos cooler')));
   expect(result.current.view.intent?.summaryLabel).toBe('cooler');
   expect(result.current.view.tiles.every(t => t.status === 'ready')).toBe(true);

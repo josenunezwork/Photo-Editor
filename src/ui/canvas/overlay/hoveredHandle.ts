@@ -1,0 +1,59 @@
+import { layerContentCorners } from '@/lib/layer/layerContentBounds';
+import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
+import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
+import type { Document as EditorDocument } from '@/model/Document';
+import { activeLayerOf } from '@/model/Layer';
+import type { ToolId } from '@/model/toolRegistry';
+import { cropOutputRect } from '@/tools/cropGeometry';
+import type { CanvasInteraction } from '@/ui/canvas/hooks/interactionTypes';
+import { activeUnlockedRasterLayer } from '@/ui/canvas/hooks/toolPressBlock';
+import {
+  hitCropTarget,
+  hitTransformHandle,
+  rectHasArea,
+  type LocalPoint,
+  type RectDragKind,
+  type TransformHandleKind,
+} from '@/ui/canvas/geometry/rectTransform';
+
+/** The handle a press would take hold of right now, which the overlay draws a size up. */
+export type HoveredHandle =
+  | { readonly kind: Exclude<TransformHandleKind, 'body'>; readonly index: number }
+  | { readonly kind: 'crop'; readonly grip: RectDragKind }
+  | { readonly kind: 'vector'; readonly ref: VectorAnchorRef; readonly part: VectorHandleKind };
+
+/** Direct Selection's reach in screen px; the press uses the same one. */
+export const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
+
+/** The same hit tests the press and the cursor use, so the handle that lights up is the one that moves. */
+export function hoveredHandle({ activeTool, document, interaction, point, zoom }: {
+  readonly activeTool: ToolId;
+  readonly document: EditorDocument;
+  readonly interaction: CanvasInteraction | null;
+  /** The pointer in document space. */
+  readonly point: LocalPoint;
+  readonly zoom: number;
+}): HoveredHandle | null {
+  if (activeTool === 'crop') {
+    if (interaction?.type !== 'crop' || interaction.drag || interaction.drawHorizon) return null;
+    const rect = cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false);
+    const grip = rectHasArea(rect) ? hitCropTarget(rect, point, zoom) : null;
+    return grip && grip !== 'move' ? { kind: 'crop', grip } : null;
+  }
+  if (interaction) return null;
+  if (activeTool === 'directSelect') {
+    const layer = activeLayerOf(document);
+    const hit = layer?.vector
+      ? hitTestProjectedVectorAnchors(projectVectorAnchors(layer, layer.vector), point, VECTOR_GRAB_RADIUS_SCREEN_PX / zoom)
+      : null;
+    return hit && { kind: 'vector', ref: hit.ref, part: hit.kind };
+  }
+  const layer = activeTool === 'transform' ? activeUnlockedRasterLayer(document) : null;
+  const hit = layer && hitTransformHandle(layerContentCorners(layer), point, zoom);
+  return hit && hit.kind !== 'body' ? { kind: hit.kind, index: hit.index } : null;
+}
+
+/** Equal for the same handle, so the overlay repaints when the pointer changes handle and not on every move. */
+export function hoveredHandleKey(hovered: HoveredHandle | null): string {
+  return hovered ? JSON.stringify(hovered) : '';
+}

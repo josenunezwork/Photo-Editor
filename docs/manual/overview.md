@@ -160,7 +160,7 @@ converts a file.
 - the **Essentials** / **Pro** control in the top bar (its accessible name reads
   "Switch to *X* workspace. Current workspace: *Y*.");
 - **Search Commands (Cmd+K) → Use Essentials Workspace** or **Use Pro Workspace**;
-- **Edit ▸ Preferences…** under **Workspace**, which shows both options with their descriptions —
+- **Edit ▸ Preferences…** under **Workspace**, which shows the chosen option's first sentence —
   Essentials: "Shows the core tools and panels. Your photos, history and shortcuts are the same in both."; Pro: "Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both."
 
 The choice is saved locally on this device and is not embedded in project files. A browser profile
@@ -181,7 +181,7 @@ With the hub closed and a document open, the window is laid out top to bottom:
   strip scrolls horizontally while the workspace and Search Commands controls stay fixed and
   reachable, and the canvas/panel grid itself stays contained to the viewport. When the row is too
   narrow to show every menu name, arrows appear on either side of it — **Show earlier menus** and
-  **Show later menus** page the row, and each greys out when there is nothing further that way. A
+  **Show later menus** page the row, and each grays out when there is nothing further that way. A
   long menu is bounded by the space below its trigger and scrolls, rather than running past the
   bottom of the window. On the right: the **Ask** button (accessible name **Open Ask**), the hosted
   account button

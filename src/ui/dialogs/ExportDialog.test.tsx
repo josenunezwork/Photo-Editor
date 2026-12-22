@@ -105,6 +105,7 @@ import {
 import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchFailureMessage, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
+import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import { contrastRatio, TEXT_CONTRAST_FLOOR } from '@/lib/platform/appearance';
 import {
   CanvasActionsProvider,
@@ -2524,6 +2525,27 @@ describe('ExportDialog historical delivery and fresh submission', () => {
     }
   });
 
+  it('offers Show in Finder after a single export only where the app can show the file', async () => {
+    const user = userEvent.setup({ delay: null });
+    const reveal = vi.fn(async () => undefined);
+    installPlatformHost({ ...webPlatformHost, files: { reveal } } as unknown as Parameters<typeof installPlatformHost>[0]);
+    try {
+      const onSubmit = vi.fn(requestDownloads);
+      renderExportDialog({ onSubmit });
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await screen.findByRole('button', { name: RECEIPT_COPY.done });
+      await user.click(screen.getByRole('button', { name: 'Show in Finder' }));
+      expect(reveal).toHaveBeenCalledExactlyOnceWith({ name: onSubmit.mock.calls[0]![0].targets[0]!.fileName });
+    } finally {
+      cleanup();
+      installPlatformHost(webPlatformHost);
+    }
+    renderExportDialog({ onSubmit: vi.fn(requestDownloads) });
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await screen.findByRole('button', { name: RECEIPT_COPY.done });
+    expect(screen.queryByRole('button', { name: 'Show in Finder' })).toBeNull();
+  });
+
   it('keeps the terminal primary seat, refuses implicit submit and requires a fresh export gesture', async () => {
     const user = userEvent.setup({ delay: null });
     const onSubmit = vi.fn(requestDownloads);
@@ -3375,6 +3397,18 @@ describe('Export Image with 16-bit TIFF on a large photo (real-browser finds 202
       expect(request!.scope).toBe('document');
       expect(request!.maxEdge).toBeGreaterThanOrEqual(Math.max(request!.rect!.width, request!.rect!.height));
     }
+    // The frame scrolls (a leftover overflow-hidden once won over overflow-auto), and a drag pans it until release.
+    const frame = document.querySelector<HTMLElement>('[data-export-preview-frame]')!;
+    expect(frame.className.split(' ')).toContain('overflow-auto');
+    expect(frame.className.split(' ')).not.toContain('overflow-hidden');
+    // jsdom's pointer events carry no coordinates, so mouse events stand in under the pointer names.
+    const pointer = (type: string, x: number, y: number) => new MouseEvent(type, { bubbles: true, button: 0, clientX: x, clientY: y });
+    fireEvent(shown, pointer('pointerdown', 300, 200));
+    fireEvent(window, pointer('pointermove', 180, 150));
+    expect([frame.scrollLeft, frame.scrollTop]).toEqual([120, 50]);
+    fireEvent(window, pointer('pointerup', 180, 150));
+    fireEvent(window, pointer('pointermove', 0, 0));
+    expect([frame.scrollLeft, frame.scrollTop]).toEqual([120, 50]);
     // Fit goes back to the whole picture.
     await user.click(screen.getByRole('radio', { name: EXPORT_FLOW_COPY.fit }));
     expect(document.querySelector('[data-export-preview-frame] img')?.getAttribute('src')).toBe(createSnapshot().dataUrl);

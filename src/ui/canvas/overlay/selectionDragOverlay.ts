@@ -2,7 +2,8 @@ import type { PointShape, RectShape } from '@/model/Selection';
 import { selectionBoundsFromPoints } from '@/lib/selection/selectionInteraction';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import { inkCasing, inkHandleFill, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import { inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import { READOUT_FONT, READOUT_TEXT, drawHandle, drawReadoutPlate, readoutTextWidth } from '@/ui/canvas/overlay/markPainters';
 import type { MagneticLassoInteraction } from '@/ui/canvas/hooks/interactionTypes';
 
 function clampRectToBounds(
@@ -89,24 +90,36 @@ export function drawPointerSizeReadout(
   if (roundedW < 1 || roundedH < 1) {
     return;
   }
+  drawPointerReadout(context, dimensionText(roundedW, roundedH), pointerScreen, canvasSize);
+}
 
-  const label = dimensionText(roundedW, roundedH);
+/** Where a carried outline would land, in the words the status bar uses for a selection's origin. */
+export function drawSelectionCarryReadout(
+  context: CanvasRenderingContext2D,
+  origin: LocalPoint,
+  pointerScreen: LocalPoint,
+  canvasSize: { readonly width: number; readonly height: number },
+): void {
+  drawPointerReadout(context, 'x ' + origin.x.toString() + ', y ' + origin.y.toString(), pointerScreen, canvasSize);
+}
+
+function drawPointerReadout(
+  context: CanvasRenderingContext2D,
+  label: string,
+  pointerScreen: LocalPoint,
+  canvasSize: { readonly width: number; readonly height: number },
+): void {
   const padX = 6;
   const height = 20;
 
   context.save();
-  context.font = '11px Inter, system-ui, sans-serif';
+  context.font = READOUT_FONT;
   context.textBaseline = 'middle';
-  const width = Math.ceil(context.measureText(label).width) + padX * 2;
+  const width = Math.ceil(readoutTextWidth(context, label)) + padX * 2;
   const { x, y } = pointerSizeReadoutPlacement(pointerScreen, { width, height }, canvasSize);
 
-  context.setLineDash([]);
-  context.fillStyle = 'rgba(24,24,28,0.94)';
-  context.strokeStyle = 'rgba(82,86,98,0.95)';
-  context.lineWidth = 1;
-  context.fillRect(x, y, width, height);
-  context.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
-  context.fillStyle = '#f2f2f6';
+  drawReadoutPlate(context, x, y, width, height);
+  context.fillStyle = READOUT_TEXT;
   context.fillText(label, x + padX, y + height / 2);
   context.restore();
 }
@@ -270,14 +283,10 @@ export function drawLassoDragOverlay(
 
   if (mode === 'polygon') {
     const canClose = points.length >= 3 && lassoCloseTargetHit(points[0], preview, toScreen);
-    context.strokeStyle = inner;
-    context.lineWidth = 1;
-    for (let i = 0; i < points.length; i += 1) {
-      const screen = toScreen(points[i]!);
-      context.fillStyle = i === 0 && canClose ? inner : inkHandleFill(options.ink);
-      context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
-      context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
-    }
+    context.lineJoin = 'miter';
+    points.forEach((point, index) => {
+      drawHandle(context, 'anchor', toScreen(point), options.ink, index === 0 && canClose ? 'active' : 'rest');
+    });
   }
   context.restore();
 
@@ -337,6 +346,10 @@ export function drawMagneticLassoDragOverlay(
     strokePolyline(segment);
   }
 
+  // The casing stays solid under a dashed fallback, so neither state fades into the photo.
+  context.lineWidth = 2.25;
+  context.strokeStyle = halo;
+  strokePolyline(interaction.livePath);
   context.setLineDash(interaction.livePathFallback ? [4, 4] : []);
   context.lineWidth = 1.15;
   context.strokeStyle = interaction.livePathFallback ? '#a6a6b0' : inner;
@@ -348,14 +361,8 @@ export function drawMagneticLassoDragOverlay(
     && interaction.cursor
     && lassoCloseTargetHit(firstAnchor, interaction.cursor, toScreen);
 
-  context.lineWidth = 1;
   interaction.anchors.forEach((point, index) => {
-    const screen = toScreen(point);
-    const isClosingTarget = index === 0 && canClose;
-    context.fillStyle = isClosingTarget ? inner : inkHandleFill(options.ink);
-    context.strokeStyle = inner;
-    context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
-    context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
+    drawHandle(context, 'anchor', toScreen(point), options.ink, index === 0 && canClose ? 'active' : 'rest');
   });
   context.restore();
 

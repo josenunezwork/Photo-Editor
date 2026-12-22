@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
+import { altKeyName } from './shortcutLabels';
 import type { ToolOptionsState } from '@/model/EditorValueTypes';
 import type { VectorContent } from '@/model/VectorContent';
 import { createTextContent } from '@/model/Layer';
@@ -169,13 +170,13 @@ describe('toolSliderMeta', () => {
       ariaLabel: 'Brush size',
       defaultValue: 48,
       label: 'Size',
-      tooltip: 'Brush width in pixels ([ and ])',
+      tooltip: 'Brush width in pixels ([ and ], or Ctrl+' + altKeyName() + '-drag on the photo)',
     });
     expect(toolSliderMeta('brush-hardness')).toEqual({
       ariaLabel: 'Brush hardness',
       defaultValue: 80,
       label: 'Hardness',
-      tooltip: 'How crisp the edge is (Shift+[ and Shift+])',
+      tooltip: 'How crisp the edge is (⇧[ and ⇧])',
     });
   });
 
@@ -521,7 +522,7 @@ describe('gradient toggle metadata', () => {
       {
         ariaLabel: 'Reverse gradient direction',
         label: 'Reverse',
-        tooltip: 'Swap the gradient start and end colors for the next drag',
+        tooltip: 'Swap the start and end colors',
         value: 'on',
       },
     ]);
@@ -549,13 +550,13 @@ describe('clone toggle metadata', () => {
   it('explains fixed and aligned clone source behavior', () => {
     expect(cloneAlignmentToggleItems()).toEqual([
       {
-        ariaLabel: 'Use fixed clone source',
+        ariaLabel: 'Same spot source',
         label: 'Same spot',
         tooltip: 'Every stroke copies from the source you set',
         value: 'fixed',
       },
       {
-        ariaLabel: 'Use aligned clone source',
+        ariaLabel: 'Aligned source',
         label: 'Aligned',
         tooltip: 'The source follows the brush from one stroke to the next',
         value: 'aligned',
@@ -566,15 +567,15 @@ describe('clone toggle metadata', () => {
   it('distinguishes active-layer and merged clone sampling', () => {
     expect(cloneSampleSourceToggleItems()).toEqual([
       {
-        ariaLabel: 'Clone from the merged visible image',
+        ariaLabel: 'Sample all layers',
         label: 'All layers',
-        tooltip: 'Clone from everything you see',
+        tooltip: 'Sample everything you see',
         value: 'merged',
       },
       {
-        ariaLabel: 'Clone from the active layer',
+        ariaLabel: 'Sample this layer',
         label: 'This layer',
-        tooltip: 'Clone from the active layer only',
+        tooltip: 'Sample the active layer only',
         value: 'layer',
       },
     ]);

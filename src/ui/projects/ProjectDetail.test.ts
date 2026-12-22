@@ -115,7 +115,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
   });
 
   it('keeps the pinned need-you heading for screen readers only, since the band already says the count', () => {
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/<h3 className="sr-only [^"]*" data-project-result-pinned-heading="true">/u);
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/<h2 className="sr-only [^"]*" data-project-result-pinned-heading="true">/u);
   });
 
   it('says a folder scan stopped at its cap, on both the picker and the drop path', () => {
@@ -204,7 +204,7 @@ describe('ProjectDetail empty-state and culling affordances', () => {
     expect(PROJECT_DETAIL_SOURCE).toContain('const headerLooksFilled = !bandFillsPrimary && catalogueHeaderLooksFills(stageModel);');
     expect(PROJECT_DETAIL_SOURCE).toMatch(/className=\{headerLooksFilled \? HEADER_PRIMARY : HEADER_SECONDARY\}\s+data-project-methods-open="true"/u);
     // One filled primary: the band's export owns it, and the header's Export Photos… leaves while the band offers one.
-    expect(PROJECT_DETAIL_SOURCE).toMatch(/hasPhotos && !bandOffersExport \? \(\s+<Tooltip content=\{exportPhotosRefusal\}[^>]*>\s+<button\s+aria-disabled=\{exportPhotosRefusal !== null \|\| undefined\}\s+aria-label=\{refusedProjectControlName\(PROJECT_DETAIL_COPY\.exportPhotos, exportPhotosRefusal\)\}\s+className=\{HEADER_SECONDARY\}\s+data-project-export-photos/u);
+    expect(PROJECT_DETAIL_SOURCE).toMatch(/hasPhotos && !bandOffersExport && titleRow\.layout !== 'folded' \? \(\s+<Tooltip content=\{exportPhotosRefusal\}[^>]*>\s+<button\s+aria-disabled=\{exportPhotosRefusal !== null \|\| undefined\}\s+aria-label=\{refusedProjectControlName\(PROJECT_DETAIL_COPY\.exportPhotos, exportPhotosRefusal\)\}\s+className=\{HEADER_SECONDARY\}\s+data-project-export-photos/u);
     expect(PROJECT_DETAIL_SOURCE).toContain("key: 'export-photos'");
     expect(PROJECT_DETAIL_SOURCE).toMatch(/aria-disabled=\{methodsRefusal !== null/u);
     expect(PROJECT_DETAIL_SOURCE).not.toMatch(/ sm:h-[89]"/u);

@@ -380,8 +380,8 @@ describe('LayersPanel document and row presentation', () => {
     vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const top = this.hasAttribute('data-layer-search-query') ? 0
         : this.querySelector('[role="treegrid"]') && this.classList.contains('overflow-hidden') ? 128 : 0;
-      // The empty status line between the list and the footer takes no height; the closed Layer tools disclosure (28) now follows the list, so it is part of the Essentials tail.
-      const height = this.className === 'relative' ? 0 : this.tagName === 'DETAILS' ? 28 : this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
+      // The empty status line between the list and the footer takes no height; the mask controls (28) and the closed Layer tools disclosure (28) follow the list, so they are part of every tail.
+      const height = this.className === 'relative' ? 0 : this.tagName === 'DETAILS' || this.tagName === 'SUMMARY' || this.hasAttribute('data-layer-mask-slot') ? 28 : this.classList.contains('sticky') ? 38 : this.hasAttribute('data-layer-id') ? 53
         : this.hasAttribute('data-layer-search-query') ? 553
           : this.classList.contains('overflow-hidden') ? 371 : 384;
       return { x: 0, y: top, top, bottom: top + height, left: 0, right: 270, width: 270, height, toJSON: () => ({}) };
@@ -394,8 +394,8 @@ describe('LayersPanel document and row presentation', () => {
     </TooltipProvider></CanvasActionsProvider>);
     const scroll = screen.getByRole('treegrid', { name: 'Layers' }).closest<HTMLElement>('[data-layer-list-scroll]')!;
     const box = scroll.parentElement!;
-    // Essentials counts what follows the list (disclosure, footer, status), since its panel fills the dock and has slack below it; the 28 px disclosure now below the list takes the fourth row's room in this mock.
-    expect(box.style.maxHeight).toBe(workspace === 'essentials' ? '161px' : '214px');
+    // The 28 px disclosure below the list takes the fourth row's room in this mock, so the footer never covers it.
+    expect(box.style.maxHeight).toBe('161px');
     expect(scroll.style.scrollSnapType).toBe('y mandatory');
     expect(box.style.flexShrink).toBe('0');
     expect((parseFloat(box.style.maxHeight) - 2) % 53).toBe(0);
@@ -1006,7 +1006,12 @@ describe('LayersPanel selection and direct row actions', () => {
     expect(row('Group Child')).toBeTruthy();
     expect(document.activeElement).toBe(row('Retouch Group'));
 
+    // An open group's Right enters the row's controls, as on any row; Down reaches the first child.
     fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight' });
+    expect(useEditorStore.getState().activeLayerId).toBe(group.id);
+    expect(document.activeElement).toBe(within(row('Retouch Group')).getByRole('button', { name: /^Hide / }));
+    fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' });
+    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowDown' });
     expect(useEditorStore.getState().activeLayerId).toBe(child.id);
     expect(document.activeElement).toBe(row('Group Child'));
 
@@ -1022,9 +1027,10 @@ describe('LayersPanel selection and direct row actions', () => {
 
     row('Retouch Group').focus();
     fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight', shiftKey: true });
-    expect(useEditorStore.getState().activeLayerId).toBe(child.id);
-    expect(selectedIds()).toEqual(new Set([child.id]));
-    expect(document.activeElement).toBe(row('Group Child'));
+    expect(useEditorStore.getState().activeLayerId).toBe(group.id);
+    expect(selectedIds()).toEqual(new Set([group.id]));
+
+    act(() => useEditorStore.getState().setActiveLayer(child.id));
 
     fireEvent.keyDown(row('Group Child'), { key: 'ArrowLeft', shiftKey: true });
     expect(useEditorStore.getState().activeLayerId).toBe(group.id);
@@ -1484,7 +1490,7 @@ describe('LayersPanel groups, filters, and rename', () => {
 
     fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowLeft' });
     expect(layerById('layer-group').collapsed).toBe(true);
-    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowRight' });
+    fireEvent.keyDown(row('Retouch Group'), { key: 'ArrowDown' });
     expect(document.activeElement).toBe(row('Group Child'));
   });
 

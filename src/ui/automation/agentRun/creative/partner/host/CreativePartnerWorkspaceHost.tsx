@@ -7,7 +7,7 @@ import { requestProjectVersionInspection } from '@/ui/projects/projectVersionIns
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { useProjectSavedLookLabel } from '@/ui/projects/useProjectSavedLookLabel';
 import { createId } from '@/model/Layer';
-import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
+import { retainAskSetRequestReply, retainAskSetActionReply, type AskSetReplyHandler, withAskSetGridProgress } from '@/ui/automation/agentRun/creative/partner/askSetReplies';
 import { writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { recordAskPhotoKeep } from '@/lib/library/askPhotoEditMemory';
 import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
@@ -35,7 +35,7 @@ import { ASK_PROJECT_COPY, askProjectSaveLine } from './askProjectCopy';
 import type { AskProjectExportPlan } from './AskProjectExport';
 import { observeAskDocumentPageOut } from '@/lib/shell/askDocumentPaging';
 import { AskProjectSave } from './AskProjectSave';
-import { askConversationNote, askProjectNeedYouCount, useAskProjectStillHeld } from '@/ui/automation/agentRun/creative/partner/AskProjectNextStep';
+import { AskConversationNotSaved, askConversationNote, askProjectNeedYouCount, useAskProjectStillHeld } from '@/ui/automation/agentRun/creative/partner/AskProjectNextStep';
 import type { AskProjectKeptRequest } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';
 import { AskDocumentWorkspace, type AskDocumentPort, type AskDocumentPrepareOptions, type AskDocumentWorkspaceBinding } from './AskDocumentWorkspace';
 import { useAskClearedThread } from './useAskClearedThread';
@@ -72,7 +72,7 @@ import { askTurnKey } from '@/ui/automation/agentRun/creative/partner/askTurnFat
 import { askTurnWords, formatAskDraftName } from '@/ui/automation/agentRun/creative/partner/askTurnSummary';
 import { autoCorrectionKind } from '@/lib/automation/agent/creativePartner/autoCorrectionRequest';
 import { readStraightenIntentV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
-import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
+import { ASK_REFUSAL_CAUSE_COPY, SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { readSubjectBackgroundRequest } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
 import { useAskCommandCatalog } from './useAskCommandCatalog';
@@ -86,7 +86,8 @@ import type { CreativeAssignmentBriefV1, CreativeAssignmentRefusalV1, ProjectCon
 import type { CreativeAssignmentReplyV1, CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { inspectInitialLocalSubmissionV1 } from '@/ui/automation/agentRun/creative/partner/askFastPath';
 import { useAskWorkspaceDraftStore, setAskWorkspaceComposerOccupied } from '@/lib/shell/askWorkspaceDraft';
-import { hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/askEntryRouting';
+import { hubAskEnginePhotoUnchosen, hubAskPhotoTakesEngine, openHubAskPhotoForEngine } from '@/lib/shell/askEntryRouting';
+import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { commandPublishedForDocument, documentCommandHasUndoPreimage, useEditorStore, verifiedUndoCommandForDocument } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
@@ -147,6 +148,7 @@ import type { Command } from '@/state/history';
 import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
 import { useAskInitialRequest, type AskInitialRequest } from './useAskInitialRequest';
 import { afterNextPaint } from './afterNextPaint';
+import { openAskSamplePhoto } from './askSamplePhoto';
 import { useAskDraftReplacement } from './useAskDraftReplacement';
 import { AskDraftReplacementReview } from './AskDraftReplacementReview';
 import { ASK_DRAFT_REPLACEMENT_COPY } from './askDraftReplacementCopy';
@@ -475,7 +477,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
   const [kept, setKept] = useState<Readonly<{ look: KeptAskLook | null; receipt: Document | null }>>({ look: null, receipt: null });
   const [setSheetOpen, setSetSheetOpen] = useState(false);
   const setReplyBridgeRef = useRef<AskSetReplyHandler | null>(null);
-  const openSetEngineRef = useRef<((words: string) => void) | undefined>(undefined);
+  const openSetEngineRef = useRef<((words: string, photoId?: string) => void) | undefined>(undefined);
   const connection = useSyncExternalStore(generalImageTasksAvailable ? generalImageConnection.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageConnection.get : getAbsentEngineConnection);
   const engineSetup = useSyncExternalStore(generalImageTasksAvailable ? generalImageSessionSetup.subscribe : subscribeNoEngine, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue, generalImageTasksAvailable ? generalImageSessionSetup.get : getNullEngineValue);
   const setEstimate = generalImageTasksAvailable ? engineEstimate(connection.worker) : emptyEngineEstimate;
@@ -493,8 +495,9 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
       sharePreviews: engineSetup.sharePreviews,
       imageServiceEnabled: engineSetup.allowImageServices,
     } : {}),
-    onOpenEngine: (words: string) => openSetEngineRef.current?.(words),
-  }) : null, [connection.worker, engineSetup, setConnectionState, setEstimate.costMicros]);
+    onOpenEngine: (words: string, photoId?: string) => openSetEngineRef.current?.(words, photoId),
+    needsPhotoChoice: () => projectScopeId !== null && hubAskEnginePhotoUnchosen(projectScopeId),
+  }) : null, [connection.worker, engineSetup, projectScopeId, setConnectionState, setEstimate.costMicros]);
   const inlineSetReview = props.presentation === 'sheet-review' || props.presentation === 'sheet-peek';
   const [enginePanelOpen, setEnginePanelOpen] = useState(false);
   // A live set's review is drawn wherever the scope rule keeps the set, the open hub included, so its tiles, its group
@@ -529,7 +532,7 @@ export function CreativePartnerWorkspaceHost(props: CreativePartnerWorkspaceHost
 
 /** Presentation owns unsent words; the Canvas session owns all native work. */
 function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, documentWorkspace, askSetLook, projectWorkspace, askSet, setReplyBridgeRef, openSetEngineRef, onEnginePanelOpenChange }: CreativePartnerWorkspaceHostProps
-  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null; askSet: ReturnType<typeof useDeferredAskSet>['askSet']; setReplyBridgeRef: React.MutableRefObject<AskSetReplyHandler | null>; openSetEngineRef: React.MutableRefObject<((words: string) => void) | undefined>; onEnginePanelOpenChange: (open: boolean) => void }>) {
+  & Readonly<{ documentWorkspace: AskDocumentWorkspaceBinding; askSetLook: AskSetLookBinding; projectWorkspace: AskProjectWorkspaceBinding | null; askSet: ReturnType<typeof useDeferredAskSet>['askSet']; setReplyBridgeRef: React.MutableRefObject<AskSetReplyHandler | null>; openSetEngineRef: React.MutableRefObject<((words: string, photoId?: string) => void) | undefined>; onEnginePanelOpenChange: (open: boolean) => void }>) {
   const workspaceRef = useRef(documentWorkspace);
   workspaceRef.current = documentWorkspace;
   useEffect(preloadAskSurfaces, []);
@@ -650,7 +653,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   const engineColumnShown = active && presentation !== 'editor-panels' && presentation !== 'sheet-peek';
   // A paused engine request, which Activity lists under Needs You with the panel's own words.
   const [enginePausedTurn, setEnginePausedTurn] = useState<GeneralImagePausedTurn | null>(null);
-  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, onPausedTurn: setEnginePausedTurn, composerHoldsWords, columnShown: engineColumnShown }), [composerHoldsWords, engineColumnShown]);
+  const [engineStartShown, setEngineStartShown] = useState(false);
+  const engineThreadSeat = useMemo<GeneralImageThreadSeat>(() => ({ onLiveTurn: setEngineLiveTurn, onStartShown: setEngineStartShown, onPausedTurn: setEnginePausedTurn, composerHoldsWords, columnShown: engineColumnShown }), [composerHoldsWords, engineColumnShown]);
   const askAreaEngineOverlayActive = useAskAreaEngineOverlayActive();
   useEffect(() => () => onEnginePanelOpenChange(false), [onEnginePanelOpenChange]);
   const [engineSetupRequest, setEngineSetupRequest] = useState(0);
@@ -740,6 +744,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   }, [currentDocumentId, documentTabsCount, hubOpen, hubProjectId, libraryProjects, projectScopeId, scopeNavigation, selectionRevision]);
   const [documentMessages, setDocumentMessages] = useState<readonly AskMessage[]>(conversation.messages);
   const messages = projectWorkspace?.thread?.messages ?? documentMessages;
+  const gridProgress = askSet.view.open && askSet.view.onGrid && askSet.preparing ? askSet.status : null;
+  const shownMessages = useMemo(() => withAskSetGridProgress(messages, gridProgress), [messages, gridProgress]);
   const setMessages = projectWorkspace?.thread?.update ?? setDocumentMessages;
   const clearedThread = useAskClearedThread({ threadKey: projectWorkspace?.thread ? `project:${projectWorkspace.threadKey ?? ''}` : `photo:${currentDocumentId ?? ''}`, messages, setMessages });
   const requestProjectExport = (text: string) => {
@@ -820,16 +826,24 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setReplyBridgeRef.current = retainSetReply;
     return () => { if (setReplyBridgeRef.current === retainSetReply) setReplyBridgeRef.current = null; };
   }, [retainSetReply, setReplyBridgeRef]);
+  const [subjectSourceFailure, setSubjectSourceFailure] = useState<Readonly<{ document: object; message: string }> | null>(null);
   const briefRules = mapProjectBriefRules(currentAskProject()?.brief);
-  const briefRefusal = view?.refusal === 'unsupported' ? briefRules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked
+  const briefBlock = view?.refusal === 'unsupported' ? briefRules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked
     : briefRules.protectWhiteBackground ? ASK_PROJECT_COPY.whiteBlocked : null : null;
+  const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message
+    : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
+  const refusalCause = session?.subjectBackground?.getRefusalCause?.();
+  const refusalCauseLine = view?.refusal === 'unsupported' && refusalCause && refusalCause !== 'project' ? ASK_REFUSAL_CAUSE_COPY[refusalCause] : null;
+  // The project's instructions are blamed only when they stopped this request. It is answered in the same place either
+  // way, so what is offered beside the answer never depends on the cause.
+  const briefRefusal = briefBlock === null ? null : subjectFailure ?? refusalCauseLine
+    ?? (refusalCause === null ? ASK_THREAD_COPY.cannot : briefBlock);
   useEffect(() => { if (briefRefusal) retainReply(briefRefusal, false); }, [briefRefusal, retainReply, messages.length]);
   const [peekRequested, setPeekRequested] = useState(false);
   const demonstrationForeground = active && !peekRequested
     && presentation !== 'editor-panels' && presentation !== 'sheet-peek';
   const demonstrationForegroundRef = useRef(demonstrationForeground);
   demonstrationForegroundRef.current = demonstrationForeground;
-  const [subjectSourceFailure, setSubjectSourceFailure] = useState<Readonly<{ document: object; message: string }> | null>(null);
   const [reuseReplyOverride, setReuseReplyOverride] = useState<string | null>(null);
   const [failureState, setFailure] = useState<string | CancelledWrittenIntentionNotice | null>(null);
   const failure = typeof failureState === 'string' || failureState === null ? failureState : failureState.message;
@@ -1065,6 +1079,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     const channel = askProgressiveChannelV1(session);
     if (!channel) { setProgressive(null); return; }
     const refresh = () => { setProgressive(channel.get()); };
+    refresh();
+    return channel.subscribe(refresh);
+  }, [session]);
+  const [findingProduct, setFindingProduct] = useState(false);
+  useEffect(() => {
+    const channel = session?.subjectBackground?.findingProduct;
+    if (!channel) { setFindingProduct(false); return; }
+    const refresh = () => { setFindingProduct(channel.get()); };
     refresh();
     return channel.subscribe(refresh);
   }, [session]);
@@ -1477,9 +1499,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         if (stopCount.current !== stopsBefore) return false;
         if (requestText && readSubjectBackgroundRequest(requestText, 'local')) {
           setSubjectSourceFailure({ document, message: 'source' in result && result.source === 'translucent'
-            ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source === 'layered'
-              ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered : result.reason === 'capacity'
-                ? SUBJECT_BACKGROUND_REFUSAL_COPY['too-large'] : SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported });
+            ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : 'source' in result && result.source === 'layered' || result.reason !== 'unsupported'
+              ? askSourceRefusalCopy(result) : ASK_COPY.photoNotEditable });
         } else setFailure(askSourceRefusalCopy(result));
         return false;
       }
@@ -2227,7 +2248,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     publishDraft(next);
     setAskWorkspaceComposerOccupied(false);
     setFailure(null);
-    return (reply, drafted) => setMessages(current => retainAskSetRequestReply(current, requestId, reply, drafted));
+    return (reply, drafted, _actionId, _savedPhotos, closed) => setMessages(current => retainAskSetRequestReply(current, requestId, reply, drafted, closed));
   };
   // ── 4. Request Routing ───────────────────────────────────────────────────────
   const projectForTriage = () => askTriageProjectForDocument(currentDocumentId || null)
@@ -2702,11 +2723,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     onEnginePanelOpenChange(open);
     if (open) setBody('conversation');
   };
-  openSetEngineRef.current = generalImageTasksAvailable && !generalImageOpen ? text => {
+  openSetEngineRef.current = generalImageTasksAvailable && !generalImageOpen ? (text, photoId) => {
+    if (photoId !== undefined) {
+      // The hand-off below sends whatever photo is open. With no page left to open the chosen one, it would be another photo.
+      if (!projectScopeId || !openHubAskPhotoForEngine(projectScopeId, text, photoId)) setFailure(ASK_ENTRY_COPY.engineOpenFailed);
+      return;
+    }
     handOffToEngine({ sink: 'review', goal: text }, 'person');
   } : undefined;
-  const subjectFailure = subjectSourceFailure?.document === currentDocumentRevision ? subjectSourceFailure.message
-    : view?.refusal ? session?.subjectBackground?.getFailure?.() ?? null : null;
   // Until the first status reply names the worker, the line reads the last worker's timings so its minutes do not change under the person.
   const estimate = generalImageTasksAvailable ? (connection.worker === null && connection.phase === 'checking' ? lastWorkerEngineEstimate() : engineEstimate(connection.worker)) : emptyEngineEstimate;
   const activeAskArea = useActiveAskArea(currentDocumentRevision);
@@ -3073,8 +3097,8 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         </> : null}
       </div> : null}
       {documentWorkspace.batchControls}
-      <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
-        acknowledged={acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: COPY.firstRequestWorking, onStop: stopFirstRequest } : null} checkingPhoto={checking && currentDocumentName !== null}
+      <AskExperience {...askHostHooks} canReviewProject={Boolean(projectForTriage())} projectReplyOverride={briefRefusal} projectRequest={projectRequest} subjectBackgroundDraft={session?.subjectBackground?.hasDraft?.()} refusalCauseLine={refusalCauseLine} subjectBackgroundFailure={subjectFailure ?? briefRefusal} editorCommands={commandCatalog.commands} getEditorCommands={commandCatalog.getCommands} view={displayView} selectedArea={session?.selectedArea} draft={draft} onDraftChange={changeDraft} onInput={askSurfaceInput} onInputMeta={meta => { announcedMeta.current = meta; }}
+        acknowledged={acknowledged ? { id: nextAskMessageId(messages), text: acknowledged.text, line: findingProduct ? ASK_COPY.findingProduct : COPY.firstRequestWorking, onStop: stopFirstRequest } : null} checkingPhoto={checking && currentDocumentName !== null} findingProduct={findingProduct}
         onUseRequestAsDraft={useRequestAsDraft} requestDraftDisabledReason={requestDraftRefusal()}
         draftReplacement={{ hasPrevious: draftReplacement.state.previous !== null, notice: draftReplacement.state.notice,
           announcement: draftReplacement.state.noticeRevision === displayView.viewRevision ? draftReplacement.state.notice : null,
@@ -3115,7 +3139,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         onApplyLookFromOptions={setLook ? askSetLook.open : undefined}
         photo={photoPorts}
         keptUndo={askKeptUndoAvailable || undone || earlierKeepUndoable || keepRedoable ? keptUndoBinding : null} presentation={presentation} activeBody={generalImageOpen && !engineActivityShown ? 'conversation' : body} onBodyChange={navigateBody} taskWorkspaceActive={generalImageOpen} activityBesideTask={engineActivityShown}
-        onEngineFollowUp={engineFollowUp}
+        onEngineFollowUp={engineFollowUp} engineStartShown={engineStartShown}
         sendRoute={attachedImageRoute}
         engineTurn={generalImageOpen && engineLiveTurn ? { live: engineLiveTurn.live ?? null, onStop: engineLiveTurn.stop } : null}
         turnRoute={generalImageOpen ? null : deviceTurnLine}
@@ -3158,21 +3182,20 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         enginePaused={heldHandOff ? { id: heldHandOff.id, goal: heldHandOff.handOff.goal, express: reviewedHandOff(heldHandOff.handOff).sink === 'express', available: !engineAutoOpenPaused, ownsReply: heldHandOff.ownsReply, onOpen: () => openHeldHandOff(heldHandOff.id) } : null}
         onReviewDeclinedRemoval={engineOffered ? reviewDeclinedRemoval : undefined}
         onSendToEngine={generalImageTasksAvailable && engineSetup !== null && !generalImageOpen && !engineNeedsReconnect ? text => { handOffToEngine({ sink: 'express', goal: text }, 'person', draftRef.current.text.trim() === text.trim() ? 'new' : 'match'); changeDraft({ text: '', context: null }); } : undefined}
-        // The sample is a layered design; Ask's quick edits serve one layer, so the sample opened from here is flattened.
-        onTrySample={actions?.createSample ? () => { void actionsRef.current?.createSample({ awaitFullHydration: true }).then(created => { if (created) actionsRef.current?.flattenImage(); }); } : undefined}
+        onTrySample={actions?.openFileByMode ? () => { void openAskSamplePhoto(() => actionsRef.current); } : undefined}
         onReconcileSource={() => { void admitSource(); }} sourceLabel={multiplePhotos ? currentDocumentName ?? undefined : undefined}
         onReviewSavedPhoto={photo => {
           if (requestProjectVersionInspection(photo.projectId, photo.photoId)) { askSet.close(); onClose?.(); }
           else setFailure(ASK_SET_REVIEW_COPY.savedPhotoUnavailable);
         }}
-        messages={messages} composerRef={composerRef} onMarkArea={markArea}
+        messages={shownMessages} composerRef={composerRef} onMarkArea={markArea}
         slots={{ conversationNote: askConversationNote({
           // The project save line is a line of the thread, under the turn it saves, never a banner above Ask's header.
           // The project photo's save line stands in for the quiet device note while it shows: one line, not three. A
           // conversation that could not be stored is said whatever else shows.
           savedNote: <>{currentDocumentId && !projectWorkspace?.thread && photoStorageFailed ? <p data-ask-conversation-note="true" className="mt-2 text-[11px] text-secondary">{ASK_PROJECT_COPY.storageFailed}</p> : null}
             <AskProjectSave actions={actions} active={active} otherwise={currentDocumentId && !projectWorkspace?.thread && !photoStorageFailed && messages.length > 0 && keptUndo.available && !undone
-              && !documentWorkspace.storageKey ? <p data-ask-conversation-note="true" className="mt-1 px-1 text-[11px] leading-4 text-muted">{ASK_PROJECT_COPY.notSaved}</p> : null} /></>,
+              && !documentWorkspace.storageKey ? <AskConversationNotSaved /> : null} /></>,
           documentId: currentDocumentId, kept: keptUndo.available, undone, onLeave: () => { askSet.close(); onClose?.(); },
           keptRequest: keptRepeat && keptRepeat.documentId === currentDocumentId ? keptRepeat.request : null,
           onRepeat: askSet.repeatKeptFix, perPhotoCostMicros: engineSetup?.allowImageServices ? null : estimate.costMicros,

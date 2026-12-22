@@ -1,3 +1,5 @@
+import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
+
 /**
  * The one brush-size range, shared by the `[`/`]` keys and the Size slider.
  *
@@ -17,3 +19,12 @@ export const BRUSH_SIZE_MAX = 1000;
 /** Liquify's own brush range, shared by its Size slider and the `[`/`]` keys. */
 export const LIQUIFY_SIZE_MIN = 10;
 export const LIQUIFY_SIZE_MAX = 512;
+
+/** Only where the options bar shows a hardness slider: Liquify has none, Pencil's edge is locked hard, and an image tip brings its own edge. */
+export function brushHasHardness(
+  activeTool: ToolId,
+  options: Partial<Pick<ToolOptionsState, 'brushTipId' | 'eraserTipId'>>,
+): boolean {
+  return !(activeTool === 'liquify' || activeTool === 'pencil'
+    || (activeTool === 'brush' && Boolean(options.brushTipId)) || (activeTool === 'eraser' && Boolean(options.eraserTipId)));
+}

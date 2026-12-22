@@ -37,6 +37,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'close document': 'quit exit leave tab file photo image',
   'save project': 'store gimpshop archive',
   'save project as': 'save project store gimpshop archive rename',
+  'revert to saved': 'revert go back last saved version restore original discard changes start over',
   'quick export': 'fast download last format image render publish',
   'quick export png': 'save download image png render export for web publish share social fast',
   'export for web': 'save download render image png jpg jpeg webp avif tiff pdf bmp export for web publish optimize quality share social print compress',
@@ -80,6 +81,7 @@ export const COMMAND_ALIASES: Readonly<Record<string, string>> = {
   'rotate 90° ccw': 'turn orientation counterclockwise left ccw',
   'rotate 180°': 'turn upside down half turn 180 degrees',
   'content-aware scale': 'seam carving smart stretch liquid rescale protect subject',
+  trim: 'autocrop auto crop remove empty border whitespace blank edges',
   'crop to selection': 'trim cut frame crop photo framing selected area',
   'flatten image': 'merge combine collapse single',
 
@@ -531,11 +533,19 @@ for (const [title, phrases] of Object.entries(COMMAND_PHRASES)) {
   }
 }
 
+/** The titles a whole typed phrase names, the likeliest first, in the spelling `commandAliasTitle` gives. */
+export function commandPhraseTitles(query: string): readonly string[] {
+  return PHRASE_TITLES.get(normalizeCommandPhrase(query)) ?? [];
+}
+
+/** A command title as the phrase table spells it. */
+export function commandAliasTitle(title: string): string {
+  return normalizeAliasTitle(title);
+}
+
 /** Lower ranks name the photo before its individual layers, without changing command ids. */
 export function commandPhraseRank(title: string, query: string): number | null {
-  const normalizedQuery = normalizeCommandPhrase(query);
-  const titles = PHRASE_TITLES.get(normalizedQuery) ?? [];
-  const rank = titles.indexOf(normalizeAliasTitle(title));
+  const rank = commandPhraseTitles(query).indexOf(commandAliasTitle(title));
   return rank < 0 ? null : rank;
 }
 

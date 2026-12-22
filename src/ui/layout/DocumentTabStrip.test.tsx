@@ -567,6 +567,21 @@ describe('DocumentTabStrip', () => {
     expect(globalThis.document.activeElement).toBe(first);
   });
 
+  it.each([['an arrow key', true], ['a mouse click', false]] as const)('after a switch by %s drops focus to the page, returns it: %s', async (_how, byKey) => {
+    const completion = deferred();
+    renderStrip(makeActions({ switchDocumentTab: vi.fn(() => completion.promise) }));
+    const first = await screen.findByRole('tab', { name: 'First draft' });
+    first.focus();
+    if (byKey) fireEvent.keyDown(first, { key: 'ArrowRight' });
+    else fireEvent.click(screen.getByRole('tab', { name: 'Second draft, unsaved changes' }));
+    // jsdom keeps focus on a button that becomes disabled; a browser moves it to the page.
+    first.blur();
+    act(() => completion.resolve());
+
+    await waitFor(() => expect(screen.getByRole('tablist', { name: 'Open document tabs' }).getAttribute('aria-busy')).toBe('false'));
+    expect(globalThis.document.activeElement).toBe(byKey ? first : globalThis.document.body);
+  });
+
   it('keeps an externally activated tab in view without stealing current focus', async () => {
     const scrollIntoView = HTMLElement.prototype.scrollIntoView as unknown as ReturnType<typeof vi.fn>;
     const first = makeActions();
@@ -790,10 +805,9 @@ describe('DocumentTabStrip', () => {
       expect(newTab.getAttribute('aria-disabled')).toBeNull();
       expect(await tooltipText(newTab)).toContain(DOCUMENT_TAB_STRIP_COPY.newTab);
       // Both end icons share one quiet tone.
-      expect(newTab.className).toContain('text-muted');
+      expect(newTab.classList).toContain('text-secondary');
       expect(newTab.className).toContain('hover:text-primary');
-      expect(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }).className).toContain('text-muted');
-      expect(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }).className).not.toContain('text-secondary');
+      expect(screen.getByRole('button', { name: DOCUMENT_NAVIGATOR_COPY.open }).classList).toContain('text-secondary');
     });
 
     it('uses the File menu wording on the Close tooltip, with plain words for unsaved changes', async () => {

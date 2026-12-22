@@ -35,7 +35,7 @@ import { useEffectiveAskProjectScopeId } from './host/askProjectContext';
 const LookPreview = lazy(() => import('@/ui/projects/catalogue-flow/CatalogueLookProposal').then(module => ({ default: module.LookPreview })));
 
 const LOOK_CHANGE_BUTTON_CLASS =
-  'btn btn-quiet focus-ring ask-focus-ring inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted';
+  'btn btn-quiet focus-ring ask-focus-ring mo-press inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:border-ask hover:bg-ask-muted focus:border-ask focus:bg-ask-muted';
 
 /** The look proposal currently on the page, with optional 48 px Before/After wipe pixels. */
 export interface AskProjectLookOnPageView extends AskProjectLookOnPage {
@@ -303,10 +303,14 @@ export function AskSetStartingPoints({
     {lookRowSteps.length > 0 && !pageOnScreen ? <div role="group" aria-label={REST_COPY.nextStepsLabel} data-ask-project-rest-steps="true"
       onPointerEnter={exportHeld.enter} onPointerLeave={exportHeld.leave}
       className="flex flex-wrap gap-1.5">{stepButtons}</div> : null}
-
-    {/* The next step in an empty column: the shop starters, sent as the box would send their words. */}
-    {sendable && !held ? <div data-ask-set-starters="true" className="flex flex-wrap gap-1.5">
-      {ASK_SHOP_SET_STARTERS.map(starter => renderChip(starter))}
-    </div> : null}
   </div>;
+}
+
+/** The shop starters for an empty column, just above the box; each is sent as the box would send its words. */
+export function AskSetStarters({ sendable, renderChip }: Readonly<Pick<AskSetStartingPointsProps, 'sendable' | 'renderChip'>>) {
+  const { projectId, targets } = useAskSetPhotos();
+  const { answer: held } = useHeldPhotoContext(projectId, targets);
+  return sendable && !held ? <div data-ask-set-starters="true" className="flex flex-wrap gap-1.5 px-3 pb-1.5 pt-2">
+    {ASK_SHOP_SET_STARTERS.map(starter => renderChip(starter))}
+  </div> : null;
 }

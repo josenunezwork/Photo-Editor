@@ -165,13 +165,13 @@ export function AskSetScopeLine({ request, changesDrafts, sample, preparing, rem
             {photos.slice(0, LINE_THUMBNAILS).map(photo => <Thumbnail key={photo.id} photo={photo} className="h-5 w-5" />)}
           </span>}
           <span className="min-w-0 truncate">{label}</span>
-          <ChevronDown aria-hidden="true" size={12} strokeWidth={1.5} absoluteStrokeWidth className="shrink-0 text-secondary" />
+          <ChevronDown aria-hidden="true" size={12} className="shrink-0 text-secondary" />
         </button>
       </Popover.Trigger>
       <Popover.Portal>
         <Popover.Content align="start" side="top" sideOffset={6} collisionPadding={12} aria-label={COPY.title}
           data-automation-workspace-host="true" data-ask-set-scope-popover="true"
-          className="z-50 grid w-72 max-w-[calc(100vw-24px)] gap-3 rounded-floating border border-border bg-elevated p-3 text-[12px] text-primary [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out">
+          className="z-50 grid w-72 max-w-[calc(100vw-24px)] gap-3 rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out">
           {fromWords ? <p className="leading-4 text-secondary">{COPY.fromWords}</p>
             : scope !== 'tabs' && offered.length > 1 ? <div className="max-h-44 overflow-y-auto overscroll-contain">
               <RadioGroup label={COPY.choices} value={chosen} options={offered} onValueChange={choose} />

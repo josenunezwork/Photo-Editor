@@ -7,7 +7,8 @@ import {
 } from '@/lib/clipboard/clipboardImage';
 import { clipboardErrorMessage } from '@/lib/clipboard/clipboardText';
 import { copiedRegionOf, rememberCopiedRegion } from '@/lib/clipboard/pastePlacement';
-import { copyImageBlobToClipboard, encodePixelsToBlob } from '@/lib/export/encode';
+import { copyImageBlobToClipboard } from '@/lib/clipboard/clipboardImageWrite';
+import { encodePixelsToBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { selectionSourceRect } from '@/ui/canvas/pixelOps/coverage';

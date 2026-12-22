@@ -242,6 +242,8 @@ export interface AskExperienceProps {
   readonly canAdmitCurrentPhoto?: boolean;
   /** The open photo is being checked for a request already sent: it is a photo, not "no photo yet". */
   readonly checkingPhoto?: boolean;
+  /** A request on a light backdrop is still waiting for the product's cutout. */
+  readonly findingProduct?: boolean;
   /**
    * A first request the host has taken and not yet recorded in `messages`: its words (under the id the recorded
    * message will take, so they do not remount) and the working line under them. Stop returns the words to the box.
@@ -262,6 +264,8 @@ export interface AskExperienceProps {
    * instead of Ask's own input. Returns whether the engine took them; taken words leave the box.
    */
   readonly onEngineFollowUp?: (text: string) => boolean;
+  /** The engine's panel shows the card that starts its request, so the box may point at it. */
+  readonly engineStartShown?: boolean;
   /** The live displayed progressive draft, if one is on screen right now. */
   readonly progressive?: AskProgressiveDisplay | null;
   readonly messages?: readonly AskMessage[];
@@ -336,4 +340,4 @@ export type AskExperienceHostProps = AskExperienceProps & Readonly<{
   onReviewCompoundEngine?: (words: string) => void;
   onOpenCompoundUpscale?: (words: string) => void;
   engineNeedsReconnect?: boolean;
-  canReviewProject?: boolean; subjectBackgroundFailure?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; imageRouteAvailable?: boolean; /** Why the image-service starting points are not offered, as one plain line; null when they are or nothing is known. */ imageRouteNote?: string | null; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string, label: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; setReviewPreparing?: boolean; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
+  canReviewProject?: boolean; subjectBackgroundFailure?: string | null; /** What stopped a plain `unsupported` refusal, in words; it changes the sentence only. */ refusalCauseLine?: string | null; subjectBackgroundDraft?: boolean; subjectBackgroundEligible?: boolean; engineConnected?: boolean; imageRouteAvailable?: boolean; /** Why the image-service starting points are not offered, as one plain line; null when they are or nothing is known. */ imageRouteNote?: string | null; engineSetupOpen?: boolean; onOpenEngineStarter?: (text: string, label: string) => void; canAdmitProjectSet?: boolean; projectSetLabel?: string | null; projectScopeLabel?: string | null; setReviewOpen?: boolean; setReviewStatus?: string | null; setReviewPreparing?: boolean; onMakeConsistent?: () => void; hideEditorPanels?: boolean }>;
