@@ -346,7 +346,7 @@ it('renders finished Look runs as compact rows with non-zero counts and one prim
     expect(element.getAttribute('data-automation-job-compact')).toBe('true');
     expect(within(element).queryByRole('progressbar')).toBeNull();
     expect(element.textContent).not.toContain('Done:');
-    expect(element.textContent).not.toContain('Need a check');
+    expect(element.textContent).not.toContain('Need you');
     expect(element.textContent).not.toContain('9 of 9 photos');
     expect(element.textContent).not.toContain('0 Skipped');
     expect(element.textContent).not.toContain('Skipped');

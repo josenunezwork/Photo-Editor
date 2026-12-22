@@ -1064,7 +1064,7 @@ function JobRow({
   const batchStats = statCounts ? [
     { label: 'Done', value: String(statCounts.processed) },
     { label: 'Skipped', value: String(statCounts.skipped) },
-    ...(statCounts.needsCheck > 0 ? [{ label: 'Need a check', value: String(statCounts.needsCheck) }] : []),
+    ...(statCounts.needsCheck > 0 ? [{ label: 'Need you', value: String(statCounts.needsCheck) }] : []),
     ...(isLook ? [] : [{ label: 'Exported', value: String(statCounts.exported) }]),
   ] : null;
   // Notices are rows with a glyph by meaning, not tinted paragraphs; every sentence stays whole.

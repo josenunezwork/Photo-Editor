@@ -750,6 +750,11 @@ describe('automation jobs view model', () => {
     ]);
   });
 
+  it('names the sections the way Ask and the Hub do', () => {
+    expect(automationJobSections([]).map((section) => section.label))
+      .toEqual(['Needs You', 'Running', 'Queued', 'Saved', 'History']);
+  });
+
   it('moves a reviewed attention record to History without changing its original status', () => {
     const reviewed = job('failed', 30);
     reviewed.attentionReviewedAt = 40;

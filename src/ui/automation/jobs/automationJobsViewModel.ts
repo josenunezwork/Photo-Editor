@@ -42,7 +42,7 @@ export interface AutomationJobThroughput {
 
 export interface AutomationJobSection {
   id: 'attention' | 'running' | 'queued' | 'saved' | 'history';
-  label: 'Needs Attention' | 'Running' | 'Queued' | 'Saved' | 'History';
+  label: 'Needs You' | 'Running' | 'Queued' | 'Saved' | 'History';
   jobs: AutomationJobRecord[];
 }
 
@@ -902,7 +902,7 @@ export function automationJobSections(
     )
     .sort(newest);
   return [
-    { id: 'attention', label: 'Needs Attention', jobs: attention },
+    { id: 'attention', label: 'Needs You', jobs: attention },
     { id: 'running', label: 'Running', jobs: running },
     { id: 'queued', label: 'Queued', jobs: queued },
     { id: 'saved', label: 'Saved', jobs: saved },
