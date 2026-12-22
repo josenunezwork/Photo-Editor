@@ -16,6 +16,7 @@ import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/pri
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, type DialogFact } from '@/ui/primitives/dialogParts';
 
 import { COLOR_RANGE_COPY as COPY } from './colorRangeDialogCopy';
+import { selectionPreviewInk } from './selectionPreviewInk';
 
 const ROW_CLASS = 'grid grid-cols-[84px_minmax(0,1fr)] items-center gap-x-3';
 const ROW_LABEL_CLASS = 'text-[12px] text-secondary';
@@ -91,6 +92,7 @@ function renderMatchPreviewDataUrl(selection: Selection | null): string | null {
   const image = context.createImageData(PREVIEW_W, PREVIEW_H);
   const out = image.data;
   const alphaGrid = new Uint8Array(rect.w * rect.h);
+  const [red, green, blue] = selectionPreviewInk();
   let litCount = 0;
 
   for (let py = 0; py < rect.h; py += 1) {
@@ -103,9 +105,9 @@ function renderMatchPreviewDataUrl(selection: Selection | null): string | null {
       if (cov <= 0.01) continue;
       litCount += 1;
       const offset = ((rect.y + py) * PREVIEW_W + (rect.x + px)) * 4;
-      out[offset] = 59;
-      out[offset + 1] = 130;
-      out[offset + 2] = 246;
+      out[offset] = red;
+      out[offset + 1] = green;
+      out[offset + 2] = blue;
       out[offset + 3] = Math.round(cov * 155);
     }
   }
@@ -125,9 +127,9 @@ function renderMatchPreviewDataUrl(selection: Selection | null): string | null {
         || alphaGrid[idx + rect.w] === 0;
       if (!onEdge) continue;
       const offset = ((rect.y + py) * PREVIEW_W + (rect.x + px)) * 4;
-      out[offset] = 37;
-      out[offset + 1] = 99;
-      out[offset + 2] = 235;
+      out[offset] = red;
+      out[offset + 1] = green;
+      out[offset + 2] = blue;
       out[offset + 3] = 235;
     }
   }
@@ -143,9 +145,9 @@ function renderMatchPreviewDataUrl(selection: Selection | null): string | null {
         const y = cy + dy;
         if (x < 0 || y < 0 || x >= PREVIEW_W || y >= PREVIEW_H) continue;
         const offset = (y * PREVIEW_W + x) * 4;
-        out[offset] = 37;
-        out[offset + 1] = 99;
-        out[offset + 2] = 235;
+        out[offset] = red;
+        out[offset + 1] = green;
+        out[offset + 2] = blue;
         out[offset + 3] = 235;
       }
     }
