@@ -1,4 +1,4 @@
-import { inflateSync, strFromU8, type Unzipped } from 'fflate';
+import { inflateSync, strFromU8, type Unzipped, type Zippable } from 'fflate';
 
 import { byteSizeAndLimit } from '@/lib/shell/byteFormat';
 
@@ -335,6 +335,72 @@ export function assertArchiveCompressedSize(
       limit: resolved.maxCompressedBytes,
     });
   }
+}
+
+/** One entry a writer is about to pack: its unpacked size, and whether it is stored without compression. */
+export interface PlannedArchiveEntry {
+  readonly name: string;
+  readonly size: number;
+  readonly stored: boolean;
+}
+
+/** The bytes of a flat `Zippable`, without the per-entry options. */
+export function zippableBytes(files: Zippable): Record<string, Uint8Array> {
+  return Object.fromEntries(Object.entries(files).map(([name, entry]) => [name, (Array.isArray(entry) ? entry[0] : entry) as Uint8Array]));
+}
+
+/** What `assertPlannedArchiveReadable` needs to know about the entries of a flat `Zippable`. */
+export function plannedEntries(files: Zippable): PlannedArchiveEntry[] {
+  return Object.entries(zippableBytes(files)).map(([name, bytes]) => {
+    const entry = files[name]!;
+    return { name, size: bytes.byteLength, stored: Array.isArray(entry) && entry[1].level === 0 };
+  });
+}
+
+/**
+ * The writer's side of the reader's limits. Throws the `ArchiveLimitError` that opening the finished archive would
+ * throw, from sizes alone, so a writer refuses before it packs anything. The packed size is a lower bound (a
+ * compressed entry counts only its headers); `assertArchiveReadable` settles it on the finished bytes.
+ */
+export function assertPlannedArchiveReadable(
+  entries: readonly PlannedArchiveEntry[],
+  label: string,
+  limits: Partial<ArchiveLimits> = {},
+  options: Pick<LimitedUnzipOptions, 'maxEntryExpandedBytes'> = {},
+): void {
+  const resolved = resolveArchiveLimits(limits);
+  if (entries.length > resolved.maxEntries) {
+    throw new ArchiveLimitError({ actual: entries.length, code: 'entry-count-limit', label, limit: resolved.maxEntries });
+  }
+  let packed = ZIP_END_RECORD_BYTES;
+  let expanded = 0;
+  let largest: PlannedArchiveEntry | null = null;
+  for (const entry of entries) {
+    const limit = resolvedEntryLimit(entry.name, resolved.maxEntryExpandedBytes, options);
+    if (entry.size > limit) {
+      throw new ArchiveLimitError({ actual: entry.size, code: 'entry-expanded-limit', entryName: entry.name, label, limit });
+    }
+    expanded += entry.size;
+    // A local header (30) and a directory record (46), each with the name.
+    packed += 76 + 2 * entry.name.length + (entry.stored ? entry.size : 0);
+    if (!largest || entry.size > largest.size) largest = entry;
+  }
+  if (expanded > resolved.maxTotalExpandedBytes) {
+    throw new ArchiveLimitError({
+      actual: expanded, code: 'total-expanded-limit', entryName: largest?.name ?? null, label, limit: resolved.maxTotalExpandedBytes,
+    });
+  }
+  assertArchiveCompressedSize(packed, label, resolved);
+}
+
+/** Runs the reader's size and directory checks on a finished archive without unpacking anything. */
+export function assertArchiveReadable(
+  archive: Uint8Array,
+  label: string,
+  limits: Partial<ArchiveLimits> = {},
+  options: Pick<LimitedUnzipOptions, 'maxEntryExpandedBytes'> = {},
+): void {
+  limitedUnzipSync(archive, label, limits, { ...options, include: () => false });
 }
 
 /**

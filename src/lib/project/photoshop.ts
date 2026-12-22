@@ -69,6 +69,7 @@ import {
 import type { BlendMode } from '@/model/types';
 import { byteSizeAndLimit, byteSizeText } from '@/lib/shell/byteFormat';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { assertGroupNestingReadable, MAX_FILE_GROUP_NESTING } from './documentFileRefusalCopy';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Format Contracts and Capability  — Limits, warnings, assets, contexts, and blend mappings define one PSD interchange surface.
@@ -113,7 +114,7 @@ const PSD_VERSION = 1;
 /** Large Document Format: same layout with 64-bit section lengths; ag-psd reads it, so it is admitted under the PSD guards. */
 const PSB_VERSION = 2;
 const MAX_LAYER_COORDINATE = 1_000_000;
-const MAX_GROUP_NESTING_DEPTH = 64;
+const MAX_GROUP_NESTING_DEPTH = MAX_FILE_GROUP_NESTING;
 const PHOTOSHOP_EXPORT_METADATA_RESERVE_BYTES = 16 * 1024 * 1024;
 const SUPPORTED_COLOR_MODES = new Set([0, 1, 3, 4]);
 
@@ -1043,8 +1044,10 @@ export function createPhotoshopDocument({
   );
   const warnings: PhotoshopWarning[] = [];
   const numericIdByLayerId = new Map(document.layers.map((layer, index) => [layer.id, index + 1]));
+  const childrenByParent = buildExportHierarchy(document.layers, warnings);
+  assertGroupNestingReadable(childrenByParent, 'PSD');
   const context: ExportContext = {
-    childrenByParent: buildExportHierarchy(document.layers, warnings),
+    childrenByParent,
     document,
     exportedLayerIds: new Set(),
     numericIdByLayerId,

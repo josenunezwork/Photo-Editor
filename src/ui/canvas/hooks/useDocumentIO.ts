@@ -15,6 +15,7 @@ import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
 import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
 import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
+import { DocumentFileRefusal } from '@/lib/project/documentFileRefusal';
 import { FileOpenRefusal } from './fileOpenRefusal';
 import { replacementMemoryReservation } from './replaceContentsMemory';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
@@ -3389,6 +3390,8 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
     } catch (error) {
       cleanupFailureReported = true;
+      // Thrown while the archive is built, so no file was opened for writing and no download was asked for.
+      if (error instanceof DocumentFileRefusal) return refuse(error.message, 'error');
       if (error instanceof FileHandleWriteError) saveStage = error.stage;
       const name = useEditorStore.getState().savedProjectName ?? projectDownloadName(initialDocument);
       const recovery = saveStage === 'admission' || saveStage === 'prepare'
@@ -3589,7 +3592,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       });
       prepared = Object.freeze({ blob, details, warningSummary: encoded.warningSummary });
     } catch (error) {
-      preparationError = error;
+      preparationError = error instanceof DocumentFileRefusal ? new LayeredExportPreflightRefusal(error.message, 'error') : error;
     } finally {
       // Keep native admission closed while observable busy flags are released.
       if (editFenceHeld) {
