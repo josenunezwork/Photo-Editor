@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import type { CurveMap, LevelsMap } from '@/model/AdjustmentNode';
+import { AdjustmentUnavailableOnDeviceError, isCpuAdjustmentOp } from './cpuAdjustmentOps';
 import { applyAdjustmentNodeToRaster } from './layerProgramAdjustments';
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
 import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
-import { defaultLevelsMap } from '@/engine/ops/registry';
+import { createAdjustmentNode, defaultLevelsMap, OP_DEFINITIONS } from '@/engine/ops/registry';
 
 function makeGradientRaster(width: number, height: number): Raster {
   const data = new Uint8Array(width * height * 4);
@@ -158,6 +159,16 @@ describe('applyAdjustmentNodeToRaster', () => {
     expect(out.data[activePixel]!).toBeGreaterThan(source.data[activePixel]!);
   });
 
+  it('draws or refuses every editor operation, and never returns the photo unchanged for one it lacks', () => {
+    const source = makeGradientRaster(8, 8);
+    for (const { type } of OP_DEFINITIONS) {
+      const { params } = createAdjustmentNode(type);
+      const run = () => applyAdjustmentNodeToRaster(source, { x: 0, y: 0, width: 8, height: 8 }, null, { type, params });
+      if (isCpuAdjustmentOp(type)) expect(run, type).not.toThrow();
+      else expect(run, type).toThrow(AdjustmentUnavailableOnDeviceError);
+    }
+  });
+
   it('returns an exact copy when opacity is zero and rejects invalid ops or out-of-bounds ROI/matte', () => {
     const source = makeGradientRaster(8, 8);
     const fullRoi: PixelRect = { x: 0, y: 0, width: 8, height: 8 };
@@ -173,7 +184,7 @@ describe('applyAdjustmentNodeToRaster', () => {
     expect(() => applyAdjustmentNodeToRaster(source, fullRoi, null, {
       type: 'nonexistent-op' as AdjustmentNodeValue['type'],
       params: {},
-    })).toThrow(/Unsupported adjustment node type/);
+    })).toThrow(AdjustmentUnavailableOnDeviceError);
 
     expect(() => applyAdjustmentNodeToRaster(source, { x: 6, y: 0, width: 4, height: 4 }, null, {
       type: 'exposure',

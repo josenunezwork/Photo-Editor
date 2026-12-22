@@ -252,6 +252,27 @@ describe('automation:run', () => {
     expect(await access(outDir).then(() => true, () => false)).toBe(false);
   });
 
+  it('refuses an automation with an effect the batch path cannot draw, naming the step, and writes nothing', async () => {
+    const inDir = join(dir, 'effect-in');
+    const outDir = join(dir, 'effect-out');
+    await mkdir(inDir);
+    await writeFile(join(inDir, 'item.png'), photo(128, 128, 90));
+    const step = (id: string, say: string, node: { type: 'exposure' | 'tritone'; params: Record<string, number | string> }): RecordedStepV1 => ({
+      id, say, from: { historyIndex: 0, producer: 'operator-add-adjustment' }, kind: 'role-layer',
+      literal: { id, kind: 'adjust', intent: say, where: { role: 'full-frame' }, node },
+      binding: { kind: 'role', where: { role: 'full-frame' } }, status: 'decided',
+    });
+    const autoPath = await write('effect.automation.json', recordedAutomationFileTextV1({
+      schema: 'recorded-automation-v1', id: 'recorded-effect', name: 'Tritone look', createdAt: '2026-12-22T00:00:00.000Z', steer: null, constraints: [],
+      steps: [step('s1', 'Exposure on the whole photo', { type: 'exposure', params: { exposure: 0.3 } }),
+        step('s2', 'Tritone on the whole photo', { type: 'tritone', params: { shadowColor: '#102040' } })],
+    })!);
+    const logs: string[] = [];
+    const code = await runRecordedAutomation(['--automation', autoPath, '--in', inDir, '--out', outDir], line => logs.push(line));
+    expect({ code, wrote: await access(outDir).then(() => true, () => false) }).toEqual({ code: 1, wrote: false });
+    expect(logs.join(' ')).toContain('Tritone on the whole photo');
+  });
+
   it('holds over-enlarged photos as needs-a-look and writes no result PNG (F4)', async () => {
     const inDir = join(dir, 'f4-in');
     const outDir = join(dir, 'f4-out');

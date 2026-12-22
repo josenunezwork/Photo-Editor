@@ -1,0 +1,9 @@
+{
+  "lane": "mb-op-refuse",
+  "files": [
+    "src/lib/automation/generalImage/cpuAdjustmentOps.ts",
+    "src/lib/automation/generalImage/layerProgramAdjustments.ts"
+  ],
+  "kind": "equivalent",
+  "reason": "applyAdjustmentNodeToRaster now throws for the 38 operations it has no kernel for, where it returned the photo unchanged; the 24 it draws run the same code. No saved Look reaches the change: Look recipes carry no adjustment node, and the only nodes compileMethodV6ToRoleProgram emits are exposure (roleProgram.ts match-catalogue-tone and match-set-tone). Recorded automations and project role methods, which can carry the refused operations and are now held, are not keyed on this digest."
+}

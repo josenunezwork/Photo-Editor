@@ -20,6 +20,7 @@ import {
   subjectProductsV1,
   type RoleProgramCompileContext,
 } from '@/lib/automation/generalImage/roleProgram';
+import { isCpuAdjustmentOp } from '@/lib/automation/generalImage/cpuAdjustmentOps';
 import {
   ROLE_PROGRAM_LIMITS,
   ROLE_PROGRAM_SCHEMA,
@@ -82,7 +83,7 @@ export interface RecordedCompiledPlanV1 extends RecordedCompiledV1 {
 /** Why a step is held on every photo, so the sheet can name the real cause. */
 export type RecordedUnrepeatableWhyV1 =
   | 'marked' | 'thin' | 'after-frame' | 'part-after-frame' | 'after-reframe' | 'part-after-reframe' | 'protect-box'
-  | 'too-many' | 'second-reframe' | 'invalid';
+  | 'too-many' | 'second-reframe' | 'editor-only' | 'invalid';
 export type RecordedUnrepeatableV1 = Readonly<{ stepId: string; reason: RecordedHoldReasonKeyV1; why: RecordedUnrepeatableWhyV1 }>;
 
 const BASE_POLICIES: RoleProgramPolicies = { personProtection: 'fail-closed', browserFallback: 'degrade' };
@@ -169,6 +170,11 @@ export function compileRecordedV1(automation: RecordedAutomationV1): RecordedCom
     }
     switch (step.kind) {
       case 'role-layer': {
+        // Replays and runs draw on the CPU. Held here, so automations saved before this are refused too, unrewritten.
+        if (step.literal.kind === 'adjust' && !isCpuAdjustmentOp(step.literal.node.type)) {
+          hold(step.id, 'editor-only');
+          continue;
+        }
         const binding = step.binding;
         let where = step.literal.where;
         if (binding.kind === 'relative-box') {

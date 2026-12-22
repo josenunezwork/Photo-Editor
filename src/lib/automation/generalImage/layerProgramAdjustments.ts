@@ -1,10 +1,11 @@
-import { hasOp, usesEdgeSafeDetail } from '@/engine/ops/registry';
+import { usesEdgeSafeDetail } from '@/engine/ops/registry';
 import { CLARITY_EPS, clarityGuideSigma, edgeSafeDetailLinear, linearLightness } from '@/engine/ops/edgeSafeDetail';
 import { buildCurveLut } from '@/engine/ops/curveMath';
 import { readStudioLightField, studioLightFieldBounds } from '@/engine/ops/studioLightField';
 import { hexToRgba } from '@/lib/color/color';
 import { SRGB8_TO_LINEAR, encodeLinear } from '@/lib/marketplace/color';
 import type { CurveControlPoint, CurveMap, LevelsChannelState, LevelsMap } from '@/model/AdjustmentNode';
+import { AdjustmentUnavailableOnDeviceError, isCpuAdjustmentOp, type CpuAdjustmentOpType } from './cpuAdjustmentOps';
 import type { AdjustmentNodeValue, PixelRect, Raster } from './layerProgramTypes';
 import { ROLE_PROGRAM_SCHEMA } from './roleProgramTypes';
 import { padPixelRect } from './nativeRoiExecution';
@@ -734,6 +735,7 @@ interface PixelKernel {
 }
 
 function buildPixelKernel(
+  type: CpuAdjustmentOpType,
   node: AdjustmentNodeValue,
   source: Raster,
   roi: PixelRect,
@@ -741,7 +743,7 @@ function buildPixelKernel(
 ): PixelKernel {
   const RT = SRGB8_ROUNDTRIP;
   const LIN = SRGB8_TO_LINEAR;
-  switch (node.type) {
+  switch (type) {
     case 'exposure': {
       const black = numParam(node, 'blackLevel', 0);
       const gain = 2 ** numParam(node, 'exposure', 0);
@@ -1109,7 +1111,9 @@ function buildPixelKernel(
         },
       };
     }
-    default:
+    // With their map these ran as channel tables; without one they are the identity.
+    case 'curves':
+    case 'levels':
       return {
         srgb: false,
         run: (r, g, b, _rx, t) => {
@@ -1119,6 +1123,23 @@ function buildPixelKernel(
           return true;
         },
       };
+    // Always drawn before the pixel kernels, as channel tables or convolutions.
+    case 'brightness-contrast':
+    case 'color-temperature':
+    case 'invert-perceptual':
+    case 'invert-linear':
+    case 'posterize':
+    case 'color-fill':
+    case 'gaussian-blur':
+    case 'unsharp-mask':
+    case 'sharpen':
+    case 'clarity':
+      throw new AdjustmentUnavailableOnDeviceError(type);
+    default: {
+      // An operation marked drawable without a case here does not typecheck. Never return the pixels unchanged.
+      const missing: never = type;
+      throw new AdjustmentUnavailableOnDeviceError(String(missing));
+    }
   }
 }
 
@@ -1174,6 +1195,7 @@ function applyPixelKernel(
  * Pixels outside `roi` or with `alpha === 0` stay byte-identical to `source`.
  * Spatial radii are in source pixels. `spatialScale` is the raster's size over the source's size
  * (working over native for a preview, 1 at native Keep) and multiplies the Gaussian sigmas only.
+ * Throws `AdjustmentUnavailableOnDeviceError` for an operation the CPU path cannot draw.
  */
 export function applyAdjustmentNodeToRaster(
   source: Raster,
@@ -1184,9 +1206,8 @@ export function applyAdjustmentNodeToRaster(
   curveSampling?: 'editor',
   spatialScale = 1,
 ): Raster {
-  if (!hasOp(node.type)) {
-    throw new Error(`Unsupported adjustment node type: ${String(node.type)}`);
-  }
+  const { type } = node;
+  if (!isCpuAdjustmentOp(type)) throw new AdjustmentUnavailableOnDeviceError(String(type));
   const opacity = clamp01(node.opacity ?? 1);
   if (opacity <= 0) {
     return { width: source.width, height: source.height, data: source.data.slice() };
@@ -1285,5 +1306,5 @@ export function applyAdjustmentNodeToRaster(
     return applyChannelLuts(source, out, roi, alpha, opacity, channelLuts);
   }
 
-  return applyPixelKernel(source, out, roi, alpha, opacity, buildPixelKernel(node, source, roi, catalogueRevision));
+  return applyPixelKernel(source, out, roi, alpha, opacity, buildPixelKernel(type, node, source, roi, catalogueRevision));
 }
