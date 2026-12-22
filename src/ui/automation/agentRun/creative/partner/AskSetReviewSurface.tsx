@@ -1540,6 +1540,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const [lookOffer, setLookOffer] = useState<AskSetProjectLookOffer | null>(null);
   const [savedLook, setSavedLook] = useState<{ readonly intent: AskSetSessionView['intent']; readonly name: string; readonly projectId: string } | null>(null);
   const reviewEngineButton = useRef<HTMLButtonElement>(null);
+  const runEngineButton = useRef<HTMLButtonElement>(null);
   const closeCancelRef = useRef<HTMLButtonElement>(null);
   const surfaceRef = useRef<HTMLElement>(null);
   const inspectionOpenerRef = useRef<HTMLElement | null>(null);
@@ -1768,6 +1769,13 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     && !nothingToRun
     && Boolean(engineCost && canReviewEngine && onStartEngine && engineCost.spendingLimitMicros !== null && engineCost.recipients && engineCost.consentKey);
 
+  const confirmShown = !groupCard && confirmEngine && Boolean(engineCost?.recipients) && engineCost?.spendingLimitMicros !== null
+    && ((Boolean(engineWords) && !view.engineStarted) || Boolean(view.engineSpend) || Boolean(view.engineSpendUnavailable));
+  const cancelConfirmEngine = () => {
+    setConfirmEngine(false);
+    (runEngineButton.current ?? surfaceRef.current)?.focus({ preventScroll: true });
+  };
+
   const surface = (
     <section
       ref={surfaceRef}
@@ -1799,7 +1807,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         } else if (event.key === 'Escape') {
           event.preventDefault();
           event.stopPropagation();
-          requestClose();
+          // Esc backs out of the open send confirmation first; it never closes the review from under it.
+          if (confirmShown) cancelConfirmEngine();
+          else requestClose();
         }
       }}
       onPointerDown={event => event.stopPropagation()}
@@ -2035,7 +2045,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </> : null}
           </div> : null}
           {hasRunEngineAbove ? (
-            <button type="button" className={ASK_CONTROL_CLASS} disabled={view.engineRunning || view.keepingAll || view.preparing} onClick={() => setConfirmEngine(true)}>{COPY.runEngine}</button>
+            <button ref={runEngineButton} type="button" aria-expanded={confirmShown} className={ASK_CONTROL_CLASS} disabled={view.engineRunning || view.keepingAll || view.preparing} onClick={() => setConfirmEngine(true)}>{COPY.runEngine}</button>
           ) : groupCard || !engineWords || view.engineStarted || nothingToRun ? null : engineCost && canReviewEngine ? (
             <button
               ref={reviewEngineButton}
@@ -2059,7 +2069,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             {engineCost.imageServiceEnabled ? <p>{COPY.engineImageSharing}</p> : null}
             <p>{COPY.engineLimit(generalImageMoney(engineCost.spendingLimitMicros))}</p>
             <p>{COPY.engineConcurrency}</p>
-            <div className="flex gap-2"><button type="button" className={ASK_PRIMARY_CLASS} onClick={() => { setConfirmEngine(false); if (engineCost.consentKey) onStartEngine?.(engineCost.consentKey); }}>{COPY.confirmEngine}</button><button type="button" className={ASK_CONTROL_CLASS} onClick={() => setConfirmEngine(false)}>{COPY.cancelEngine}</button></div>
+            <div className="flex gap-2"><button type="button" className={ASK_PRIMARY_CLASS} onClick={() => { setConfirmEngine(false); if (engineCost.consentKey) onStartEngine?.(engineCost.consentKey); }}>{COPY.confirmEngine}</button><button type="button" className={ASK_CONTROL_CLASS} onClick={cancelConfirmEngine}>{COPY.cancelEngine}</button></div>
           </div> : null}
           {view.engineSpend ? <p className="w-full" role="status">{(engineState === 'replay' ? COPY.engineSpendStandIn : COPY.engineSpend)(generalImageMoney(view.engineSpend.heldMicros + view.engineSpend.unconfirmedMicros), generalImageMoney(view.engineSpend.settledMicros + (view.engineSpend.unmatchedMicros ?? 0)), generalImageMoney(view.engineSpend.remainingMicros))}</p> : null}
           {view.engineSpendUnavailable ? <p className="w-full" role="status">{COPY.engineSpendUnavailable}</p> : null}
