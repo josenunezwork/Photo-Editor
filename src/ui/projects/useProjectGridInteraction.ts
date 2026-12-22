@@ -5,6 +5,7 @@ import {
   isMostlySquareProject, projectGridColumns, projectGridLayout, projectGridRange, projectGridVisibleRange, readProjectGridView, writeProjectGridView,
   type ProjectGridLayout, type ProjectGridRange,
 } from './projectGridViewState';
+import { lastProjectTileSpot, projectSpotLanding, projectSpotNeighbour, projectTileSpotInFlatGrid, projectTileTarget, type ProjectTileSpot } from './projectTileSpot';
 
 interface GridPorts {
   projectId: string;
@@ -16,6 +17,8 @@ interface GridPorts {
   contentReady?: boolean;
   /** True when the grouped By Product view replaces the flat grid. */
   grouped?: boolean;
+  /** Focuses a photo in its product group, mounting its row first; false when no group holds it. */
+  focusGrouped?: (id: string, block: ScrollLogicalPosition) => boolean;
   reset?: number;
   renameOpen: boolean;
   /** Triage reasons by photo id; a row holding one is taller by the reason box. */
@@ -86,7 +89,8 @@ export function useProjectGridInteraction(ports: GridPorts) {
   const scrolledRef = useRef(false);
   const wasQuickLookId = useRef<string | null>(null);
   const wasRenameOpen = useRef(ports.renameOpen);
-  const renameOrigin = useRef<{ id: string; index: number; opener: HTMLElement | null } | null>(null);
+  const renameOrigin = useRef<{ id: string; index: number; opener: HTMLElement | null; spot: ProjectTileSpot | null } | null>(null);
+  const quickLookSpot = useRef<ProjectTileSpot | null>(null);
   if (scope.projectId !== ports.projectId) {
     const nextView = readProjectGridView(ports.projectId);
     setScope({ projectId: ports.projectId, ...nextView });
@@ -399,6 +403,29 @@ export function useProjectGridInteraction(ports: GridPorts) {
     target.scrollIntoView?.({ block });
     if (focus) target.focus({ preventScroll: true });
   };
+  /**
+   * Returns focus to a photo, in the copy the action started from: By Product draws a photo that needs the person twice,
+   * and its product group's rows are windowed. A photo that is gone hands focus to the tile beside it. False when the
+   * page has no tile to give.
+   */
+  const returnToPhoto = (id: string, spot: ProjectTileSpot | null, block: ScrollLogicalPosition): boolean => {
+    const pane = ports.pane.current;
+    if (!pane) return false;
+    const windowedIndex = indexById.get(id);
+    if (!grouped && windowedIndex !== undefined) {
+      setFocusedPhoto(id, windowedIndex);
+      reveal(windowedIndex, true, block);
+      return true;
+    }
+    const shown = allIndexById.has(id);
+    const copy = !spot ? null : shown ? projectTileTarget(pane, id, spot.region) : projectSpotNeighbour(pane, spot);
+    if (!copy && shown && grouped && ports.focusGrouped?.(id, block)) return true;
+    const target = copy ?? (shown ? projectTileTarget(pane, id) : null);
+    if (!target) return false;
+    target.scrollIntoView?.({ block });
+    target.focus({ preventScroll: true });
+    return true;
+  };
   const focusPhoto = (allIndex: number, extendRange = false) => {
     const photo = allShown[allIndex];
     if (!photo) return;
@@ -420,7 +447,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     const active = document.activeElement instanceof HTMLElement && !document.activeElement.closest('[role="menu"], [data-radix-menu-content]')
       ? document.activeElement
       : null;
-    renameOrigin.current = { id: photo.id, index: indexById.get(photo.id) ?? -1, opener: active };
+    renameOrigin.current = { id: photo.id, index: indexById.get(photo.id) ?? -1, opener: active, spot: lastProjectTileSpot(ports.pane.current, photo.id) };
     ports.rename(targets);
   };
   // Runs after every commit to keep focus on the photo it belongs to as rows mount and unmount; focus state is set
@@ -438,21 +465,7 @@ export function useProjectGridInteraction(ports: GridPorts) {
     wasRenameOpen.current = ports.renameOpen;
 
     if (previousId !== null && !quickLook) {
-      const index = indexById.get(previousId) ?? -1;
-      if (index >= 0) {
-        const photo = ports.shown[index];
-        if (photo) {
-          setFocusedPhoto(photo.id, index);
-          reveal(index, true, 'nearest');
-        }
-        return;
-      }
-      const allIndex = allIndexById.get(previousId) ?? -1;
-      if (allIndex >= 0) {
-        setFocusedPhoto(previousId, allIndex);
-        revealPhotoInPane(previousId, true, 'nearest');
-        return;
-      }
+      if (returnToPhoto(previousId, quickLookSpot.current, 'nearest')) return;
       const targetIndex = Math.min(focusedIndex.current, ports.shown.length - 1);
       const photo = ports.shown[targetIndex];
       if (photo) {
@@ -467,7 +480,10 @@ export function useProjectGridInteraction(ports: GridPorts) {
       renameOrigin.current = null;
       if (origin) {
         const nextIndex = indexById.get(origin.id) ?? -1;
-        if (nextIndex >= 0) {
+        if (grouped || nextIndex < 0) {
+          if (origin.opener?.isConnected) { origin.opener.focus({ preventScroll: true }); return; }
+          if (returnToPhoto(origin.id, origin.spot, 'nearest')) return;
+        } else {
           if (origin.opener?.isConnected && nextIndex === origin.index && nextIndex >= visibleStart && nextIndex < visibleEnd) {
             origin.opener.focus({ preventScroll: true });
           } else {
@@ -503,6 +519,12 @@ export function useProjectGridInteraction(ports: GridPorts) {
       if (id !== null && !indexById.has(id)) setFocusedPhoto(null, focusedIndex.current);
       return;
     }
+
+    // Outside the flat grid (the need-you row, the first row, By Product) the tile that stood beside it takes focus.
+    const pane = ports.pane.current;
+    const spot = lastProjectTileSpot(pane, id);
+    const beside = pane && spot && !projectTileSpotInFlatGrid(spot) ? projectSpotLanding(pane, spot) : null;
+    if (beside) { beside.focus({ preventScroll: true }); return; }
 
     const nextIndex = indexById.get(id) ?? -1;
     if (nextIndex >= 0) {
@@ -558,7 +580,10 @@ export function useProjectGridInteraction(ports: GridPorts) {
     } else if (key === ' ') {
       setFocusedPhoto(photo.id, indexById.get(photo.id) ?? index);
       if (ports.selecting) ports.toggle(photo.id);
-      else setQuickLookId(photo.id);
+      else {
+        quickLookSpot.current = lastProjectTileSpot(ports.pane.current, photo.id);
+        setQuickLookId(photo.id);
+      }
     }
     else if (key === 'Enter') ports.open(photo, event.currentTarget);
     else if (key === 'F2') beginRename(photo, ports.selected.has(photo.id) ? ports.selectedPhotos() : [photo]);
@@ -604,10 +629,12 @@ export function useProjectGridInteraction(ports: GridPorts) {
     revealPhoto,
     isRevealing: (id: string) => pendingReveal.current?.id === id,
     beginRename,
+    returnToPhoto,
     quickLook,
     quickLookIndex,
     openQuickLook: (photo: LibraryDocumentRef) => {
       if (ports.busy) return;
+      quickLookSpot.current = lastProjectTileSpot(ports.pane.current, photo.id);
       setFocusedPhoto(photo.id, indexById.get(photo.id) ?? allIndexById.get(photo.id) ?? -1);
       setQuickLookId(photo.id);
     },

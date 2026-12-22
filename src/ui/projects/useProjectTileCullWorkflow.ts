@@ -10,6 +10,7 @@ import {
   captureProjectTileCullTarget, classifyProjectTileCullResult, projectTileCullNeighbor, projectTileCullViewKey,
   type ProjectTileCullEdit, type ProjectTileCullOutcome,
 } from './projectTileCullModel';
+import { lastProjectTileSpot, projectSpotNeighbour, projectTileTarget, type ProjectTileSpot } from './projectTileSpot';
 
 interface Reservation { current: () => boolean; finish: () => void; }
 interface Ports {
@@ -34,6 +35,8 @@ interface Attempt {
   origin: WeakRef<HTMLButtonElement>;
   filter: WeakRef<HTMLInputElement> | null;
   selector: string;
+  /** The copy of the photo the edit started from; By Product draws some photos twice. */
+  spot: ProjectTileSpot | null;
   outcome: ProjectTileCullOutcome;
   change: ProjectChange | null;
   removeFocus: () => void;
@@ -44,11 +47,11 @@ function modalShown(): boolean {
   return document.querySelector('[role="dialog"]:not([data-project-doc-details]):not([data-state="closed"]):not([hidden]), [role="alertdialog"]:not([data-state="closed"]):not([hidden])') !== null;
 }
 
-function tileControl(pane: HTMLElement, id: string, selector: string): HTMLButtonElement | null {
-  const tiles = [...pane.querySelectorAll<HTMLElement>('[data-project-doc-tile]')].filter(tile => tile.dataset.projectDocTile === id);
+function tileControl(pane: HTMLElement, id: string, selector: string, spot: ProjectTileSpot | null): HTMLButtonElement | null {
   const details = [...pane.querySelectorAll<HTMLElement>('[data-project-doc-details]')].find(content => content.dataset.projectDocDetails === id);
-  return tiles.length === 1 ? details?.querySelector<HTMLButtonElement>(selector)
-    ?? tiles[0].querySelector<HTMLButtonElement>(selector) ?? tiles[0].querySelector<HTMLButtonElement>('[data-project-photo-target]') : null;
+  const target = (spot ? projectTileTarget(pane, id, spot.region) : null) ?? projectTileTarget(pane, id);
+  return details?.querySelector<HTMLButtonElement>(selector)
+    ?? target?.closest('[data-project-doc-tile]')?.querySelector<HTMLButtonElement>(selector) ?? target;
 }
 
 function revealInPane(pane: HTMLElement, control: HTMLElement): void {
@@ -109,10 +112,11 @@ export function useProjectTileCullWorkflow(bindings: Ports) {
     const { target } = attempt.outcome;
     const remaining = bindings.shown.filter(ref => ref.id === target.id);
     let destination: HTMLButtonElement | HTMLInputElement | null = null;
-    if (remaining.length === 1) destination = tileControl(pane, target.id, attempt.selector);
+    if (remaining.length === 1) destination = tileControl(pane, target.id, attempt.selector, attempt.spot);
     else if (remaining.length === 0 && attempt.outcome.status === 'changed' && attempt.outcome.excluded) {
       const neighbor = projectTileCullNeighbor(target, bindings.shown);
-      destination = neighbor ? tileControl(pane, neighbor, attempt.selector) : attempt.filter?.deref() ?? null;
+      destination = (attempt.spot ? projectSpotNeighbour(pane, attempt.spot) : null)
+        ?? (neighbor ? tileControl(pane, neighbor, attempt.selector, attempt.spot) : attempt.filter?.deref() ?? null);
     }
     if (!destination?.isConnected || destination.disabled || !pane.contains(destination)) return;
     destination.focus({ preventScroll: true });
@@ -157,6 +161,7 @@ export function useProjectTileCullWorkflow(bindings: Ports) {
       viewKey: projectTileCullViewKey(current.query, current.sort, current.reset), view: current.isCurrentView, reservation,
       origin: new WeakRef(origin), filter: current.filterRef.current ? new WeakRef(current.filterRef.current) : null,
       selector: star === null ? '[data-project-doc-flag-toggle]' : `[data-project-doc-rating-star="${star}"]`,
+      spot: lastProjectTileSpot(paneRef.current, id),
       outcome: { target, edit, status: 'pending', excluded: false }, change: null, removeFocus: () => {}, dispose: () => {} };
     owner.current = attempt;
     const claimFocus = (focusEvent: FocusEvent) => {

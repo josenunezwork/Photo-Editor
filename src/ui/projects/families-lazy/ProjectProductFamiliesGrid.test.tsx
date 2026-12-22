@@ -235,6 +235,11 @@ it('passes displayed grouped order for range selection and supports rating and f
   const tileD1 = document.querySelector<HTMLElement>('[data-project-doc-tile="d1"]')!;
   expect(tileD1.getAttribute('data-project-doc-rating')).toBe('4');
   expect(tileD1.getAttribute('data-project-doc-flag')).toBe('pick');
+  // The main grid's own badge: a small circle with the word kept for assistive tech.
+  const badge = tileD1.querySelector<HTMLElement>('[data-project-doc-flag-badge="pick"]')!;
+  expect(badge.classList).toContain('rounded-full');
+  expect(badge.querySelector('svg')).not.toBeNull();
+  expect(badge.querySelector('.sr-only')?.textContent).toBe('Pick');
 
   const secondDoorButton = document.querySelector<HTMLButtonElement>('[data-project-photo-target="d2"]')!;
   fireEvent.click(secondDoorButton, { shiftKey: true });

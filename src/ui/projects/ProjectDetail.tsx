@@ -215,6 +215,8 @@ import { PROJECT_OPEN_SESSION_COPY } from './projectOpenSessionCopy';
 import { ProjectTileCullStatus } from './ProjectTileCullStatus';
 import { useProjectTileCullWorkflow } from './useProjectTileCullWorkflow';
 import { useLostFocusLanding } from './useLostFocusLanding';
+import { lastProjectTileSpot, nearestShownPhoto, projectFocusUnclaimed, projectPageLanding, projectSpotLanding, projectTileSpot, projectTileTarget,
+  type ProductFamilyFocusPort, type ProjectTileSpot } from './projectTileSpot';
 import { useProjectDocumentOpenWorkflow } from './useProjectDocumentOpenWorkflow';
 import { useProjectRenameWorkflow } from './useProjectRenameWorkflow';
 import { handRenameFocus, ProjectRenameOutcome } from './ProjectRenameDialog';
@@ -729,12 +731,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const [notesOpen, setNotesOpen] = useState(() => getProjectNotesDraft(project.id) !== null || notesDefaultOpen(project.notes));
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [removeTarget, setRemoveTarget] = useState<LibraryDocumentRef | null>(null);
-  // The tile after (else before) the one being removed: its ✕ opener is gone once the remove lands.
-  const removeNeighbourRef = useRef<string | null>(null);
+  // The tile being removed and the ones beside it: its ✕ opener is gone once the remove lands.
+  const removeSpotRef = useRef<ProjectTileSpot | null>(null);
   const beginRemoveOne = (ref: LibraryDocumentRef) => {
-    const tiles = [...document.querySelectorAll<HTMLElement>('[data-project-detail] [data-project-doc-tile]')].map(tile => tile.dataset.projectDocTile ?? '');
-    const index = tiles.indexOf(ref.id);
-    removeNeighbourRef.current = index < 0 ? null : tiles[index + 1] ?? tiles[index - 1] ?? null;
+    const page = document.querySelector('[data-project-detail]');
+    removeSpotRef.current = lastProjectTileSpot(page, ref.id) ?? projectTileSpot(page && projectTileTarget(page, ref.id));
     setRemoveTarget(ref);
   };
   const [deleteBusy, setDeleteBusy] = useState(false);
@@ -1088,6 +1089,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const batchExport = useProjectBatchExportWorkflow('detail', project.id);
   const batchExportReview = useProjectBatchExportReview(project.id, project.name);
   const familyUndoPort = useRef<ProductFamilyUndoPort>(null);
+  const familyFocusPort = useRef<ProductFamilyFocusPort>(null);
   const selection = useProjectDocumentSelection(project.id, project.documents, {
     claim: () => {
       if (documentWorkRef.current) return false;
@@ -1214,6 +1216,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     savingMarks: () => selection.savingMarks() && !(versionInspectionBlocked || restoreTarget !== null || photoRename.open),
     select: selection.selectOnly, selecting: selection.enabled, toggle: selection.toggle, selectRange: selection.selectRange, selectedPhotos: () => captureSelectedDocuments(),
+    focusGrouped: (id, block) => familyFocusPort.current?.focusPhoto(id, block) ?? false,
     open: (ref, opener) => openGridPhoto(ref, opener),
     rename: photoRename.begin,
     rate: rateGridPhoto,
@@ -1269,15 +1272,40 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const revealGridPhoto = grid.revealPhoto;
   const photoQueryChangeRef = useRef(photoQuery.change);
   photoQueryChangeRef.current = photoQuery.change;
+  // Cull covers the page and takes its focus, and its marks can take photos out of the view: what the page looked like
+  // when it opened says which tile, or which neighbour, focus returns to.
+  const cullOriginRef = useRef<{ opener: Element | null; spot: ProjectTileSpot | null; groups: readonly (readonly string[])[] } | null>(null);
+  const cullReturn = useRef({ capture: () => undefined as void, finish: (_photoId: string | null) => undefined as void });
+  cullReturn.current = {
+    capture: () => {
+      cullOriginRef.current = { opener: document.activeElement, spot: lastProjectTileSpot(tileCull.paneRef.current),
+        groups: (grid.scope.groupByProduct ? familyFocusPort.current?.groups() : null) ?? [gridDocuments.map(ref => ref.id)] };
+    },
+    finish: photoId => {
+      const origin = cullOriginRef.current;
+      cullOriginRef.current = null;
+      const page = tileCull.paneRef.current;
+      if (!page || !selection.isCurrentView()) return;
+      if (!projectFocusUnclaimed(page)) {
+        if (photoId !== null) revealGridPhoto(photoId, 'center');
+        return;
+      }
+      const shown = new Set(gridDocuments.map(ref => ref.id));
+      const id = photoId === null || shown.has(photoId) ? photoId : nearestShownPhoto(origin?.groups ?? [], photoId, other => shown.has(other));
+      if (id !== null && grid.returnToPhoto(id, origin?.spot?.id === id ? origin.spot : null, 'center')) return;
+      if (origin?.opener instanceof HTMLElement && page.contains(origin.opener)) origin.opener.focus({ preventScroll: true });
+      if (projectFocusUnclaimed(page)) projectPageLanding(page)?.focus({ preventScroll: true });
+    },
+  };
+  useLayoutEffect(() => { if (culling) cullReturn.current.capture(); }, [culling]);
   useEffect(() => {
-    if (culling || !cullExitAction || cullExitAction.projectId !== project.id) return;
-    useLibraryStore.getState().clearCullExitAction();
-    if (cullExitAction.kind === 'filter-flag') {
-      photoQueryChangeRef.current({ flag: cullExitAction.flag });
-    } else if (cullExitAction.kind === 'reveal') {
-      revealGridPhoto(cullExitAction.photoId, 'center');
-    }
-  }, [cullExitAction, culling, project.id, revealGridPhoto]);
+    if (culling) return;
+    const exit = cullExitAction?.projectId === project.id ? cullExitAction : null;
+    if (!exit && !cullOriginRef.current) return;
+    if (exit) useLibraryStore.getState().clearCullExitAction();
+    if (exit?.kind === 'filter-flag') photoQueryChangeRef.current({ flag: exit.flag });
+    cullReturn.current.finish(exit?.kind === 'reveal' ? exit.photoId : null);
+  }, [cullExitAction, culling, project.id]);
   const groupedOrderRef = useRef<readonly LibraryDocumentRef[] | null>(null);
   const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
     || flattenedAddPending !== null || versionsPopover !== null;
@@ -4358,6 +4386,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             onUndoFocusLost={selection.focusPhotos}
             savingMarks={selection.savingMarks}
             undoPort={familyUndoPort}
+            focusPort={familyFocusPort}
             photos={visibleDocuments}
             projectId={project.id}
             selectedIds={selection.ids}
@@ -4660,8 +4689,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           }}
           open
           returnFocusFallback={() => {
-            const neighbour = removeNeighbourRef.current;
-            return (neighbour ? document.querySelector<HTMLElement>(`[data-project-detail] [data-project-doc-tile="${neighbour}"] [data-project-photo-target]`) : null)
+            const page = tileCull.paneRef.current;
+            return (page && removeSpotRef.current ? projectSpotLanding(page, removeSpotRef.current) : null)
               ?? selectionTriggerRef.current ?? addPhotosRef.current;
           }}
           title={PROJECT_DOCUMENT_SELECTION_COPY.removeOneTitle}

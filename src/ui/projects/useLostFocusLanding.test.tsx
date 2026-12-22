@@ -170,6 +170,48 @@ describe('useLostFocusLanding', () => {
     expect(document.activeElement).toBe(band);
   });
 
+  it('takes focus back from the workspace behind the page, where a dialog leaves it when its opener is gone', async () => {
+    const { root, get } = page();
+    const workspace = document.createElement('section');
+    workspace.id = 'canvas-workspace';
+    workspace.tabIndex = -1;
+    root.replaceWith(workspace);
+    workspace.append(root);
+    const layer = document.createElement('div');
+    layer.setAttribute('role', 'dialog');
+    layer.innerHTML = '<button>Cancel</button>';
+    get('[data-keep]').focus();
+    document.body.append(layer);
+    layer.querySelector('button')!.focus();
+    layer.remove();
+    workspace.focus();
+    await settle();
+    expect(document.activeElement).toBe(get('[data-keep]'));
+  });
+
+  it('leaves focus alone when a control outside the page and outside any layer goes', async () => {
+    const { outside, get } = page();
+    get('[data-keep]').focus();
+    outside.focus();
+    outside.remove();
+    await settle();
+    expect(document.activeElement).toBe(document.body);
+  });
+
+  it('falls back to Back to Projects once the band has not returned in time', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    const { root, get, band } = page();
+    const back = document.createElement('button');
+    back.setAttribute('data-project-detail-back', 'true');
+    root.append(back);
+    get('[data-keep]').focus();
+    band.remove();
+    await vi.advanceTimersByTimeAsync(LOST_FOCUS_SETTLE_MS + 20);
+    expect(document.activeElement).toBe(document.body);
+    await vi.advanceTimersByTimeAsync(LOST_FOCUS_WAIT_MS + 20);
+    expect(document.activeElement).toBe(back);
+  });
+
   it('moves nothing while focus is somewhere else, or when the page merely redraws', async () => {
     const { root, outside, get } = page();
     get('[data-put-back]').focus();
