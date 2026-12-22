@@ -1774,29 +1774,30 @@ export function ProjectsSection() {
                   >
                     {remoteProjects.map((remote) => (
                       <div
-                        className="flex flex-col overflow-hidden rounded opacity-70"
+                        className="flex flex-col"
                         data-remote-project-card={remote.id}
                         key={remote.id}
                       >
                         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-floating bg-inset">
                           {remote.status === 'readable' && remote.thumbnail ? (
-                            <img alt="" className="h-full w-full object-contain" src={remote.thumbnail} />
+                            <img alt="" className="h-full w-full object-cover" src={remote.thumbnail} />
                           ) : (
-                            <div className="grid h-full w-full place-items-center text-secondary">
+                            <div className="grid h-full w-full place-items-center text-muted">
                               <Cloud aria-hidden="true" className="h-8 w-8" />
                             </div>
                           )}
                         </div>
-                        <div className="flex min-w-0 flex-col gap-1 p-2.5">
+                        <div className="flex min-w-0 flex-col gap-1 px-1 pb-2 pt-2">
                           <div className="flex items-center gap-1.5">
                             {remote.colorTag ? (
                               <span
-                                aria-hidden="true"
+                                aria-label={`Color label ${remote.colorTag}`}
                                 className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                role="img"
                                 style={{ backgroundColor: PROJECT_COLOR_HEX[remote.colorTag] }}
                               />
                             ) : null}
-                            <span className="truncate text-[13px] font-medium text-primary">{remote.name}</span>
+                            <span className="min-w-0 truncate text-[13px] font-medium text-primary" title={remote.name}>{remote.name}</span>
                           </div>
                           <div className="numeric flex items-center justify-between gap-2 text-[11px] text-secondary">
                             <span>{remote.status === 'readable'

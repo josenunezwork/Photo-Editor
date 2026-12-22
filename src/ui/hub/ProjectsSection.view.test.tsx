@@ -535,6 +535,19 @@ describe('the Projects toolbar count', () => {
     expect(container.querySelector('[data-project-filter-row]')).toBeNull();
   });
 
+  it('draws a cloud project like a local card: full strength, same text inset, its colour named', async () => {
+    seed([]);
+    useLibraryStore.setState({ remoteProjects: [{
+      id: 'r1', name: 'Autumn', status: 'readable', documentCount: 2, thumbnail: null, colorTag: 'red', updatedAt: 1,
+    }] as never });
+    const { container } = renderSection();
+    await waitFor(() => expect(container.querySelector('[data-remote-project-card="r1"]')).not.toBeNull());
+    const card = container.querySelector('[data-remote-project-card="r1"]')!;
+    expect(card.className).not.toContain('opacity');
+    expect(screen.getByRole('img', { name: 'Color label red' })).toBeTruthy();
+    expect(screen.getByText('Autumn').getAttribute('title')).toBe('Autumn');
+  });
+
   it('names a colour chip in its tooltip, so the colour is not the only cue', async () => {
     seed([project({ id: 'p1', name: 'Yosemite', colorTag: 'red' })]);
     renderSection();
