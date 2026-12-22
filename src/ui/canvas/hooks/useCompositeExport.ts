@@ -50,6 +50,8 @@ export interface ExportPreviewPixelsRequest {
   scope: import('@/ui/canvas/CanvasActionsContext').ExportScope;
   rects?: readonly { x: number; y: number; w: number; h: number }[];
   rect?: { x: number; y: number; w: number; h: number };
+  /** With `rect`: the photo before its adjustment layers, for a color that will sit beneath them. */
+  hideAdjustmentLayers?: boolean;
 }
 
 export interface CompositeExportActions {
@@ -99,7 +101,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         const capturedRequest = captureRequest(request);
         return (await load()).runCompositeExport(capturedRequest);
       },
-      readExportPreviewPixels: async ({ document, revision, signal, scope, rect, rects }) => {
+      readExportPreviewPixels: async ({ document, revision, signal, scope, rect, rects, hideAdjustmentLayers }) => {
         const isCurrent = () => !signal.aborted && useEditorStore.getState().document === document && document.revision === revision;
         const compositor = compositorRef.current;
         if (!compositor || !isCurrent()) return null;
@@ -119,7 +121,9 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
             || rect.x < 0 || rect.y < 0 || rect.w < 1 || rect.h < 1
             || rect.x + rect.w > document.width || rect.y + rect.h > document.height) return null;
           const { readPixelOnlyDocumentOutput } = await import('@/lib/pixelOutput');
-          const pixels = await readPixelOnlyDocumentOutput('export', document, target => compositor.readCompositeRegionPixelsSrgbAsync(target, rect, signal));
+          const source = hideAdjustmentLayers && document.layers.some(layer => layer.type === 'adjustment' && layer.visible)
+            ? { ...document, layers: document.layers.map(layer => layer.type === 'adjustment' ? { ...layer, visible: false } : layer) } : document;
+          const pixels = await readPixelOnlyDocumentOutput('export', source, target => compositor.readCompositeRegionPixelsSrgbAsync(target, rect, signal));
           return isCurrent() ? pixels : null;
         }
         const { scopedExportPixelsAsync } = await import('@/ui/canvas/snapshot/exportRegions');
