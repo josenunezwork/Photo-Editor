@@ -3485,7 +3485,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   <Popover.Content
                     align="end"
                     aria-label={versionHistoryLabel(ref.title)}
-                    className="z-50 max-h-[70vh] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-floating bg-elevated p-2 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+                    collisionPadding={8}
+                    className="z-50 max-h-[min(70vh,var(--radix-popover-content-available-height))] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-floating bg-elevated p-2 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
                     data-doc-versions-popover={ref.id}
                     onCloseAutoFocus={event => { if (restoreVisitRef.current?.active || versionReview.view !== null) event.preventDefault(); }}
                     onPointerDown={(event) => event.stopPropagation()}

@@ -1666,7 +1666,8 @@ export function CullMode() {
             <Popover.Content
               align="end"
               aria-label={CULL_SHORTCUTS_LABEL}
-              className="z-50 w-[min(300px,calc(100vw-24px))] rounded-floating bg-elevated p-3.5 text-primary [box-shadow:var(--shadow-dialog)] focus:outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+              collisionPadding={8}
+              className="z-50 w-[min(300px,calc(100vw-24px))] max-h-[var(--radix-popover-content-available-height)] overflow-y-auto rounded-floating bg-elevated p-3.5 text-primary [box-shadow:var(--shadow-dialog)] focus:outline-none data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
               data-cull-key-legend="true"
               onPointerDown={(event) => event.stopPropagation()}
               sideOffset={8}
