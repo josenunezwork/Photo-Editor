@@ -11,6 +11,7 @@ import {
   exposesServerOnlySecret,
   hostedSecretScanFiles,
   validateBrowserSupabaseKey,
+  ciWorkflowWithCalls,
   validateHostedCiWorkflows,
   validateHostedProductionEnvironment,
 } from './check-hosted-readiness';
@@ -58,7 +59,7 @@ const productionEnvironment: Environment = {
   CLOUDFLARE_PAGES_PROJECT: 'gimpshop-production',
   HOSTED_APP_URL: 'https://editor.gimpshop.app',
   HOSTED_DEPLOY_SOURCE_BRANCH: 'main',
-  HOSTED_DEPLOY_SOURCE_EVENT: 'push',
+  HOSTED_DEPLOY_SOURCE_EVENT: 'schedule',
   HOSTED_DEPLOY_SOURCE_SHA: '1234567890abcdef1234567890abcdef12345678',
   HOSTED_FRESH_ORIGIN_CONFIRMED: 'true',
   SUPABASE_ACCESS_TOKEN: secretLike('sbp_', 'AbCdEfGhIjKlMnOpQrStUvWxYz0123456789'),
@@ -113,17 +114,23 @@ describe('hosted production readiness', () => {
     expect(errors.join('\n')).toContain('placeholder');
     expect(errors.join('\n')).toContain('Cloudflare test key');
     expect(errors.join('\n')).toContain('main');
-    expect(errors.join('\n')).toContain('completed main CI run');
+    expect(errors.join('\n')).toContain('completed full CI run of main');
     expect(errors.join('\n')).toContain('FRESH_ORIGIN');
   });
 });
 
 describe('hosted CI release requirements', () => {
-  const ci = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+  const read = (file: string) => readFileSync(new URL(`../${file}`, import.meta.url), 'utf8');
+  const ci = ciWorkflowWithCalls(read);
   const nightly = readFileSync(new URL('../.github/workflows/nightly.yml', import.meta.url), 'utf8');
 
   it('accepts the direct production build and unit coverage without a browser suite', () => {
     expect(validateHostedCiWorkflows(ci, nightly)).toEqual([]);
+  });
+
+  it('stops counting the gates of a workflow that CI no longer calls', () => {
+    const uncalled = ciWorkflowWithCalls(file => read(file).replace('uses: ./.github/workflows/static-checks.yml', 'uses: ./elsewhere'));
+    expect(validateHostedCiWorkflows(uncalled, nightly)).toContain('CI is missing a production release gate: npm run docs:check');
   });
 
   it('refuses a continue-on-error step in any spelling, which no release gate can sit on', () => {

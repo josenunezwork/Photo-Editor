@@ -912,7 +912,8 @@ it('defers documentation completeness while retaining truth checks in the landin
 describe('hosted gate scope', () => {
   it.each(['src/ui/hosted/HostedAccessGate.tsx', 'src/lib/hosted/api.test.ts', 'supabase/migrations/new.sql',
     'scripts/check-hosted-readiness.test.ts', 'src/lib/automation/provider/hostedAgentTransport.ts',
-    '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml'])(
+    '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml',
+    '.github/workflows/static-checks.yml', '.github/workflows/hosted-database.yml'])(
     'runs hosted readiness for changes to %s', path => {
       expect(needsHostedCheck([path])).toBe(true);
     },

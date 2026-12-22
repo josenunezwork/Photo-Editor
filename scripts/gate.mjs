@@ -108,6 +108,7 @@ const hostedCheckPaths = [
   'scripts/check-hosted-readiness', 'scripts/configure-hosted-runtime', 'scripts/inspect-hosted-dist',
   'scripts/smoke-hosted-deployment', 'scripts/smoke-hosted-functions',
   '.github/workflows/deploy.yml', '.github/workflows/ci.yml', '.github/workflows/nightly.yml',
+  '.github/workflows/static-checks.yml', '.github/workflows/hosted-database.yml',
 ];
 
 /** One classification table drives planning and Vitest exclusions. */

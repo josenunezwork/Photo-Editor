@@ -12,14 +12,16 @@ const PACKAGE_JSON = JSON.parse(readFileSync(resolve(ROOT, 'package.json'), 'utf
 };
 
 const AGENTIC_BUILD_STEP = '- name: Build the agentic artifact';
-const AGENTIC_BOUNDARIES_STEP = '- name: Check the agentic segmentation and chunk boundaries';
+const AGENTIC_BOUNDARIES_STEP = '- name: Check the agentic segmentation boundary';
 const AGENTIC_PRIVACY_STEP = 'run: npm run agentic:inspect:dist';
 
 describe('the agentic artifact gate in CI', () => {
-  it('builds the agentic artifact in its own directory after the standalone artifact checks', () => {
+  it('builds the agentic artifact in its own directory and job, where no standalone check can stop it', () => {
     const start = CI.indexOf(AGENTIC_BUILD_STEP);
-    expect(start).toBeGreaterThan(CI.indexOf('run: npm run privacy:inspect:dist'));
-    expect(start).toBeGreaterThan(CI.indexOf('run: npx vite-node scripts/check-bundle-budget.ts'));
+    const job = CI.indexOf('\n  agentic-artifact:\n');
+    expect(job).toBeGreaterThan(CI.indexOf('run: npm run privacy:inspect:dist'));
+    expect(start).toBeGreaterThan(job);
+    expect(CI.slice(job)).not.toMatch(/^ {4}needs:/mu);
     const build = CI.slice(start, CI.indexOf('- name:', start + AGENTIC_BUILD_STEP.length));
     expect(build).toContain('run: npm run build');
     expect(build).toContain('GIMPSHOP_BUILD_OUT_DIR: dist-agentic');
@@ -36,6 +38,7 @@ describe('the agentic artifact gate in CI', () => {
     const boundaryChecks = CI.slice(start, privacy);
     expect(boundaryChecks).toContain('scripts/check-segmentation-lazy-boundary.ts dist-agentic');
     expect(boundaryChecks).toContain('scripts/check-chunk-evaluation.ts dist-agentic');
+    expect(boundaryChecks).toContain('scripts/check-chunk-evaluation.ts --whole-manifest dist-agentic');
     const privacyStep = CI.slice(CI.lastIndexOf('- name:', privacy), privacy);
     expect(privacyStep).toContain('GIMPSHOP_PRIVACY_DIST: dist-agentic');
   });

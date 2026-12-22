@@ -1,0 +1,115 @@
+name: Push checks
+
+# Fast feedback on each push to main: the static checks, the unit tests the change can reach, and the hosted database
+# when its files changed. This is NOT release proof. Its verdict has its own name and no deploy workflow reads it; a
+# release needs a green run of ci.yml, which runs twice a day and on demand.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Superseded pushes are dropped while they wait: GitHub keeps the running run and only the newest pending one. The
+# running one is not cancelled, because main moves faster than a run takes and then no run would ever finish. Nothing
+# is lost with a dropped push: the next run compares with the last green one, not with the previous push.
+concurrency:
+  group: push-checks-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  scope:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      # Reads which earlier run of this workflow was green.
+      actions: read
+    outputs:
+      base: ${{ steps.scope.outputs.base }}
+      hosted: ${{ steps.scope.outputs.hosted }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      # Plain Node from the runner image: the script imports nothing outside the standard library.
+      - name: Find what changed since the last green run
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PUSH_BEFORE: ${{ github.event.before }}
+        run: node scripts/ci/pushScope.mjs
+
+  static:
+    uses: ./.github/workflows/static-checks.yml
+    with:
+      lint-cache: true
+
+  related-tests:
+    needs: scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        # The mandatory guards alone are over 40 files, so no shard is ever empty (vitest fails on an empty one).
+        shard: [1, 2]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Set up the project
+        uses: ./.github/actions/setup
+        with:
+          engine-python: 'true'
+          chromium: 'true'
+
+      - name: Unit tests the change can reach (shard ${{ matrix.shard }} of 2)
+        env:
+          BASE: ${{ needs.scope.outputs.base }}
+        run: node scripts/ci/relatedTests.mjs --base "$BASE" --shard=${{ matrix.shard }}/2
+
+      - name: Upload the related-tests report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          if-no-files-found: ignore
+          name: related-tests-${{ matrix.shard }}
+          include-hidden-files: true
+          path: |
+            .artifacts/vitest-report.json
+            .artifacts/vitest-run.log
+
+  hosted-database:
+    needs: scope
+    if: needs.scope.outputs.hosted == 'true'
+    uses: ./.github/workflows/hosted-database.yml
+
+  verdict:
+    name: push-checks
+    needs: [scope, static, related-tests, hosted-database]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job this push needed
+        uses: actions/github-script@v8
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        with:
+          script: |
+            const needs = JSON.parse(process.env.NEEDS);
+            const failures = [];
+            for (const [job, { result }] of Object.entries(needs)) {
+              if (result === 'success') continue;
+              // The only job that may be skipped, and only when the scope job said its files did not change.
+              if (job === 'hosted-database' && result === 'skipped' && needs.scope.outputs.hosted === 'false') continue;
+              failures.push(`${job}: ${result}`);
+            }
+            if (failures.length) core.setFailed(`Push checks failed: ${failures.join(', ')}`);
+            else core.notice('Push checks passed. This is not release proof: a release needs a green CI run (ci.yml).');

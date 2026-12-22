@@ -57,4 +57,14 @@ describe('cpuBudget', () => {
     expect(cpuBudgetMs(100)).toBe(160);
     expect(cpuBudgetMs(100, 2)).toBe(200);
   });
+
+  it('widens for the instrumented coverage run only, and never below the plain budget', () => {
+    vi.stubEnv('CI', 'true');
+    vi.stubEnv('TEST_CPU_BUDGET_SCALE', '3');
+    expect(cpuBudgetMs(100, 1)).toBe(300);
+    vi.stubEnv('TEST_CPU_BUDGET_SCALE', '0.1');
+    expect(cpuBudgetMs(100, 1)).toBe(100);
+    vi.stubEnv('TEST_CPU_BUDGET_SCALE', '');
+    expect(cpuBudgetMs(100, 1)).toBe(100);
+  });
 });
