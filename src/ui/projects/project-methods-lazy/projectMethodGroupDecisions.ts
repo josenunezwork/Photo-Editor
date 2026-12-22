@@ -297,11 +297,20 @@ export function decideOnePhoto(
   row: GroupDecisionRow & { readonly failure?: HoldFailure },
   kind: 'original' | 'left-out',
 ) {
+  return store.setGroupDecision(onePhotoDecision(jobId, row, kind));
+}
+
+/** What `decideOnePhoto` stores. */
+export function onePhotoDecision(
+  jobId: string,
+  row: GroupDecisionRow & { readonly failure?: HoldFailure },
+  kind: 'original' | 'left-out',
+): GroupDecisionSnapshot {
   // The photo's own hold reason, as a closed token (never the raw failure text); the group key when there is none.
   const held = row.failure ? normalizeHoldReason(holdFailureReason(row.failure)) : 'unknown';
   const reason = held === 'unknown' ? 'fix-this-photo' : held;
-  return store.setGroupDecision(captureGroupDecision(jobId, reason, kind === 'original' ? 'original' : 'omit',
-    [{ ordinal: row.ordinal, documentRefId: row.documentRefId, recordedHead: row.recordedHead }]));
+  return captureGroupDecision(jobId, reason, kind === 'original' ? 'original' : 'omit',
+    [{ ordinal: row.ordinal, documentRefId: row.documentRefId, recordedHead: row.recordedHead }]);
 }
 
 export function useProjectMethodGroupDecisions(project: Pick<LibraryProject, 'id' | 'createdAt'>, jobId: string) {

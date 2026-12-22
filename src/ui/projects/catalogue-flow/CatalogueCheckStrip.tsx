@@ -239,7 +239,9 @@ export function CatalogueCheckStrip({ project, jobId, initialRefId, onPosition, 
     else stayInPlace();
   };
   const undo = () => {
-    const decisions = made.current.pop();
+    // A press Cmd+Z already took back is not there to undo again.
+    let decisions = made.current.pop();
+    while (decisions && queue.undone(decisions)) decisions = made.current.pop();
     if (!decisions?.length) return;
     const taken = queue.undo(decisions);
     if (taken === 0) { setMessage({ text: COPY.undoChanged, alert: true }); return; }
@@ -469,7 +471,10 @@ export function CatalogueNeedYou({
   // What the record says was last sent to the image engine for this run, for the line under the row.
   const lastSend = useLastGroupSend(project, jobId);
   const [message, setMessage] = useState<{ readonly text: string; readonly alert?: true } | null>(null);
-  const [last, setLast] = useState<readonly CatalogueCheckDecision[] | null>(null);
+  const [lastMade, setLast] = useState<readonly CatalogueCheckDecision[] | null>(null);
+  // Cmd+Z took it back: its sentence and its Undo go. The queue renders again on every saved or cleared decision.
+  const lastUndone = lastMade !== null && queue.undone(lastMade);
+  const last = lastUndone ? null : lastMade;
   // Keep Own Size / Smaller Result on "Too small": one at a time; every other decision on the row waits for it.
   const [choosing, setChoosing] = useState<PageChoice | null>(null);
   const choosingNow = useRef(false);
@@ -567,7 +572,7 @@ export function CatalogueNeedYou({
       setAside={setAside} onPutBack={onPutBack} onFixSetAsideWithAsk={fixSetAsideWithAsk}
       readyCount={readyCount} renderThumb={renderThumb} renderGroupExtras={extras} />
     <GroupEngineBoardLine projectId={project.id} jobId={jobId} lastSend={lastSend} />
-    {message ? <div className="mo-reveal mt-1.5 flex min-w-0 flex-wrap items-center gap-2 px-0.5 text-[12px]" data-catalogue-need-you-message="true">
+    {message && !lastUndone ? <div className="mo-reveal mt-1.5 flex min-w-0 flex-wrap items-center gap-2 px-0.5 text-[12px]" data-catalogue-need-you-message="true">
       <p aria-atomic="true" className="min-w-0 text-secondary" role={message.alert ? 'alert' : 'status'}>{message.text}</p>
       {last?.length ? <button type="button" className={GHOST} data-catalogue-need-you-undo="true" onClick={undo}>{COPY.needYouUndo}</button> : null}
     </div> : null}
