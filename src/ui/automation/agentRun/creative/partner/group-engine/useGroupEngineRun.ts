@@ -249,8 +249,8 @@ function factsNow(
 }
 
 /**
- * A member's result still waiting for the person to open and keep it. Skipped photos and undone engine drafts count as
- * not kept: undoing an engine Keep disposes the engine draft, so there is nothing left to keep.
+ * A member's result still waiting for the person to open and keep it. Skipped photos count as not kept, and so
+ * does an 'undone' engine draft: one whose result can no longer be kept again (any other undone draft is 'ready').
  */
 function waitingToKeepTile(tile: AskSetTileView | undefined): tile is AskSetTileView {
   if (!tile || tile.skipped || tile.status === 'kept' || tile.status === 'error' || tile.status === 'undone') return false;

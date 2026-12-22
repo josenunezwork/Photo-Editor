@@ -1,19 +1,24 @@
-import { issueGeneralImageFrameKeep, verifyGeneralImageFrameKeep } from '@/lib/automation/generalImage/framing';
-import { issueGeneralImageUpscaleKeep, verifyGeneralImageUpscaleKeep } from '@/lib/automation/generalImage/upscale';
+import { rebindGeneralImageKeep, sameGeneralImageCapture, type GeneralImageKeepRequest } from '@/lib/automation/generalImage/keepAgain';
 import type {
   GeneralImageCanvasPort,
   GeneralImageCapture,
   GeneralImageCaptureOptions,
   GeneralImageDeferredResource,
-  GeneralImagePixels,
+  GeneralImagePublication,
   GeneralImageSourceBinding,
 } from '@/lib/automation/generalImage/types';
 
 type SourceTarget = Readonly<Pick<GeneralImageSourceBinding, 'documentId' | 'revision'>>;
 type WithSource = <T>(action: (canvas: GeneralImageCanvasPort, target: SourceTarget, isActive: () => boolean) => Promise<T>) => Promise<T | null>;
 
-function samePixels(a: GeneralImagePixels | undefined, b: GeneralImagePixels | undefined): boolean {
-  return a === b || Boolean(a && b && a.width === b.width && a.height === b.height && a.rgbaBase64 === b.rgbaBase64);
+export interface AskSetEngineCanvas extends GeneralImageCanvasPort {
+  /** Whether the last Keep this canvas published can be published again after its Undo. */
+  readonly canPublishAgain: () => boolean;
+  /**
+   * Publishes the last kept result again, from the pixels already received, as one new History command. Refused as
+   * `stale` unless the photo is byte for byte the one the result was made from. No worker is reached.
+   */
+  readonly publishAgain: (signal: AbortSignal) => Promise<GeneralImagePublication>;
 }
 
 export function createAskSetEngineCanvas(input: {
@@ -23,10 +28,12 @@ export function createAskSetEngineCanvas(input: {
   readonly withPreviewSource: WithSource;
   readonly withKeepTarget: WithSource;
   readonly sourceCurrent: () => Promise<boolean>;
-}): GeneralImageCanvasPort {
+}): AskSetEngineCanvas {
   const { captured, captureOptions, previewSignal, withPreviewSource, withKeepTarget, sourceCurrent } = input;
   const regions = new Map<string, GeneralImageDeferredResource>();
   const stages = new Map<string, GeneralImageDeferredResource>();
+  /** The last Keep that landed, as the task asked for it; Keep again publishes it anew once its Undo put the photo back. */
+  let kept: GeneralImageKeepRequest | null = null;
 
   const withCapture = async <T,>(
     visit: WithSource,
@@ -39,10 +46,7 @@ export function createAskSetEngineCanvas(input: {
       const current = await canvas.capture(signal, captureOptions);
       if (!current || signal.aborted || !await sourceCurrent() || !isActive()
         || current.binding.documentId !== target.documentId || current.binding.revision !== target.revision
-        || !samePixels(current.asset, captured.asset) || !samePixels(current.selectionMask, captured.selectionMask)
-        || current.canonicalRegion?.sha256 !== captured.canonicalRegion?.sha256
-        || current.areaOrigin !== captured.areaOrigin
-        || Boolean(current.canonicalRegionKey) !== Boolean(captured.canonicalRegionKey)) return null;
+        || !sameGeneralImageCapture(current, captured)) return null;
       return work(canvas, current, isActive);
     });
   };
@@ -81,7 +85,7 @@ export function createAskSetEngineCanvas(input: {
     });
   };
 
-  return {
+  const canvas: AskSetEngineCanvas = {
     capture: async () => null,
     readOperationCrop: (binding, crop, signal) => binding !== captured.binding ? Promise.resolve(null)
       : withCapture(withPreviewSource, signal, async (canvas, current, isActive) => {
@@ -118,7 +122,11 @@ export function createAskSetEngineCanvas(input: {
           try {
             if (!await sourceCurrent() || !isActive() || signal.aborted || stages.get(stagedId) !== restore) return { status: 'stale' as const };
             const publication = await canvas.publishComposition?.({ stagedId: liveStage, signal }) ?? { status: 'unavailable' as const };
-            if (publication.status === 'published' || publication.status === 'uncertain') stages.delete(stagedId);
+            if (publication.status === 'published' || publication.status === 'uncertain') {
+              stages.delete(stagedId);
+              // The newest Keep is this layered one, which cannot be repeated: an older result must not stand in for it.
+              kept = null;
+            }
             return publication;
           } finally {
             await canvas.releaseComposition?.(liveStage);
@@ -138,37 +146,20 @@ export function createAskSetEngineCanvas(input: {
           if ((request.canonicalRegionKey && !canonicalRegionKey) || !await sourceCurrent() || !isActive() || request.signal.aborted) {
             return { status: 'stale' as const };
           }
-          // Both Keep receipts are bound to the capture the draft was made from, and the host checks them against the
-          // binding it is handed. A closed project photo reopens as a new document, so its fresh capture has a new
-          // binding: forwarding a receipt unchanged makes the host refuse every framed or upscaled Keep as invalid.
-          // Each is checked against the presented capture first, then reissued for the byte-identical fresh one.
-          const receipt = request.upscaleKeep;
-          if (receipt && !verifyGeneralImageUpscaleKeep(receipt, captured.binding, captured.asset, request.pixels)) return { status: 'invalid' as const };
-          const frame = request.frameKeep;
-          if (frame && !verifyGeneralImageFrameKeep(frame, captured.binding, captured.asset, request.pixels)) return { status: 'invalid' as const };
-          // The frame receipt's generative scope names its region by the Run's key, and the host applies the scope
-          // only to the key it is handed. Keep restores the region under a new key, so the scope moves with it; a
-          // scope naming any other region is dropped, never moved, and the host then measures the region itself.
-          const rebindFrame = (keep: NonNullable<typeof frame>) => {
-            const { generativeRegionScope: scope, ...unscoped } = keep;
-            return issueGeneralImageFrameKeep({
-              ...unscoped, binding: current.binding, source: current.asset,
-              ...(scope && canonicalRegionKey && scope.canonicalRegionKey === request.canonicalRegionKey
-                ? { generativeRegionScope: Object.freeze({ canonicalRegionKey, requiresWholePhotoGrant: scope.requiresWholePhotoGrant }) } : {}),
-            });
-          };
-          return canvas.publish({
-            ...request,
-            binding: current.binding,
-            ...(request.canonicalRegionKey !== undefined ? { canonicalRegionKey } : {}),
-            ...(receipt ? { upscaleKeep: issueGeneralImageUpscaleKeep(current.binding, current.asset, request.pixels) } : {}),
-            ...(frame ? { frameKeep: rebindFrame(frame) } : {}),
-          });
+          const live = rebindGeneralImageKeep(request, captured, current, canonicalRegionKey);
+          if (!live) return { status: 'invalid' as const };
+          const publication = await canvas.publish(live);
+          if (publication.status === 'published') kept = request;
+          else if (publication.status === 'uncertain') kept = null;
+          return publication;
         });
         return result ?? { status: 'stale' };
       } catch {
         return { status: 'failed' };
       }
     },
+    canPublishAgain: () => kept !== null,
+    publishAgain: signal => kept ? canvas.publish({ ...kept, signal }) : Promise.resolve({ status: 'stale' as const }),
   };
+  return canvas;
 }

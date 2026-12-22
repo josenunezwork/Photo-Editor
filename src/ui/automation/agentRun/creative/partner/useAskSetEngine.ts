@@ -17,7 +17,7 @@ import type {
 import { generalImageSessionSetup } from '@/ui/automation/agentRun/generalImage/generalImageSessionSetup';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { askSetEngineConsentKey } from './askSetEngineConsent';
-import type { AskSetTileView, InternalTileData } from './askSetTypes';
+import type { AskSetTileSource, AskSetTileView, InternalTileData } from './askSetTypes';
 import { engineTaskIdleOnQuestion, engineTaskWorking, abortEngineRuns } from './askSetTilePure';
 import type { Document } from '@/model/Document';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
@@ -293,8 +293,8 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
           try {
             const source = await resolveLiveTileSource(internal);
             const documentId = source.kind === 'document' ? source.doc.id : null;
-            const fileHash = source.kind === 'handle' ? await sha256Bytes(new Uint8Array(await source.file.arrayBuffer())) : null;
-            const sourceCurrent = async () => {
+            const hashOf = async (read: AskSetTileSource) => read.kind === 'handle' ? await sha256Bytes(new Uint8Array(await read.file.arrayBuffer())) : null;
+            const currentCheck = (source: AskSetTileSource, sha256: string | null) => async () => {
               if (!witnessCurrent() || internalMapRef.current.get(tile.id) !== internal) return false;
               if (source.kind === 'document') {
                 const live = await resolveLiveTileSource(internal).catch(() => null);
@@ -311,8 +311,10 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
               const file = read.file;
               const digest = await sha256Bytes(new Uint8Array(await file.arrayBuffer()));
               return witnessCurrent() && internalMapRef.current.get(tile.id) === internal
-                && askSetLinkedReadUnchanged({ source: source.ref.source, file: source.file, sha256: fileHash }, { source: ref.source, file, sha256: digest });
+                && askSetLinkedReadUnchanged({ source: source.ref.source, file: source.file, sha256 }, { source: ref.source, file, sha256: digest });
             };
+            const fileHash = await hashOf(source);
+            let sourceCurrent = currentCheck(source, fileHash);
             // A visit to the photo's source, scoped to whoever owns the work: the Run's capture checks the Run
             // (current), and the task's own previews, regions, crops and stages check the task (taskCurrent), so a
             // task kept idle on its paid question through Stop still reaches its source when the person answers.
@@ -374,7 +376,7 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
                 && Boolean(workerStatus && askSetEngineConsentKey(setup, workerStatus) === consentKey);
             };
             const canvas = createAskSetEngineCanvas({
-              captured: capture, captureOptions, previewSignal: taskAbort.signal, sourceCurrent,
+              captured: capture, captureOptions, previewSignal: taskAbort.signal, sourceCurrent: () => sourceCurrent(),
               withPreviewSource: visitSourceWhile(taskCurrent),
               withKeepTarget: async callback => {
                 const liveCanvas = actionsRef.current?.generalImage;
@@ -418,6 +420,23 @@ export function useAskSetEngine(needs: AskSetEngineNeeds) {
               ...(deliveryPolicy ? { deliveryPolicy } : {}),
             });
             internal.engineController = controller;
+            internal.engineKept = undefined;
+            let sourceLost = false;
+            internal.engineRepublish = {
+              available: () => !sourceLost && canvas.canPublishAgain(),
+              refreshSource: async live => {
+                const liveHash = await hashOf(live);
+                // An edit can land between the Undo and this read. A large photo's reduced capture may not show it, so
+                // the source itself must be the one the result was made from.
+                sourceLost = !(live.kind === 'document' ? source.kind === 'document' && live.doc === source.doc
+                  : live.kind === 'snapshot' ? source.kind === 'snapshot' && live.tileDocumentId === source.tileDocumentId
+                    : source.kind === 'handle' && liveHash === fileHash);
+                if (sourceLost) return;
+                sourceCurrent = currentCheck(live, liveHash);
+                internal.engineDocumentId = live.kind === 'document' ? live.doc.id : undefined;
+              },
+              publish: canvas.publishAgain,
+            };
             internal.engineAbort = taskAbort;
             internal.engineDispatchCurrent = dispatchCurrent;
             commitTiles(existing => existing.map(item => item.id === tile.id ? { ...item, engineTaskOpen: true } : item));

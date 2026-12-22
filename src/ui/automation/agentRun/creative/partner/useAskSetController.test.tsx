@@ -1665,6 +1665,17 @@ it('inspectTile100 on an engineDraft tile encodes candidate pixels for After whi
     expect(keptInspection.beforeHeight).toBe(captureHeight);
     expect(await readBlobBytes(keptInspection.beforeUrl!)).toEqual(expectedKeptBeforePng);
     expect(await readBlobBytes(keptInspection.afterUrl!)).toEqual(expectedAfterPng);
+
+    // The undone result, and the same one kept again, are still what this view compares.
+    await act(() => result.current.undoTile(tile.id));
+    await act(() => result.current.inspectTile100(tile.id));
+    expect(await readBlobBytes(result.current.view.inspection!.beforeUrl!)).toEqual(liveBeforePng);
+    expect(await readBlobBytes(result.current.view.inspection!.afterUrl!)).toEqual(expectedAfterPng);
+    await act(() => result.current.keepTile(tile.id));
+    expect(publish).toHaveBeenCalledTimes(2);
+    await act(() => result.current.inspectTile100(tile.id));
+    expect(await readBlobBytes(result.current.view.inspection!.beforeUrl!)).toEqual(expectedKeptBeforePng);
+    expect(await readBlobBytes(result.current.view.inspection!.afterUrl!)).toEqual(expectedAfterPng);
   } finally {
     generalImageSessionSetup.clear();
   }

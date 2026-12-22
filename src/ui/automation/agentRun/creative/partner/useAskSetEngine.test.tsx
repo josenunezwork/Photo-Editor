@@ -375,12 +375,49 @@ it.each(['unchanged', 'changed', 'stopped', 'stopped-thumbnail', 'clarified', 'w
   expect(result.current.view.tiles[0]?.status).toBe('kept');
   await act(() => result.current.undoTile(tile.id));
   expect(useEditorStore.getState().document).toBe(first);
-  expect(result.current.view.tiles[0]?.status).toBe('undone');
-  // Undo ends the engine's task and its draft with it: the photo says so, and a second Keep publishes nothing.
-  expect(result.current.view.tiles[0]?.note).toBe(COPY.noteUndoneEngine);
+  // Undo ends the engine's task but not the result it returned: the photo is a draft again, never ticked for Keep All.
+  expect(result.current.view.tiles[0]).toMatchObject({ status: 'ready', checked: false, canUndo: false, note: COPY.noteUndone, afterUrl: tile.afterUrl });
+  const calls = () => [worker.propose, worker.experiment, worker.imageEdit, worker.authorizeWholePhoto].map(call => call ? vi.mocked(call).mock.calls.length : 0);
+  const sent = calls();
+  const publishedPixels = () => publish.mock.calls.map(([request]) => (request as unknown as { pixels: { rgbaBase64: string } }).pixels.rgbaBase64);
+
+  // The editor's Redo still brings the Keep back, and the draft cannot be applied on top of it.
+  act(() => useEditorStore.getState().redo());
+  expect(useEditorStore.getState().document?.name).toBe('Kept');
   await act(() => result.current.keepTile(tile.id));
   expect(publish).toHaveBeenCalledOnce();
-  expect(result.current.view.tiles[0]?.status).toBe('undone');
+  act(() => useEditorStore.getState().undo());
+  expect(useEditorStore.getState().document).toBe(first);
+
+  // Keep All passes over the undone result.
+  await act(() => result.current.keepAll());
+  expect(publish).toHaveBeenCalledOnce();
+
+  for (const round of [2, 3]) {
+    const steps = useEditorStore.getState().history.undoStack.length;
+    await act(() => Promise.all([result.current.keepTile(tile.id), result.current.keepTile(tile.id)]));
+    expect(publish).toHaveBeenCalledTimes(round);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(steps + 1);
+    expect(result.current.view.tiles[0]).toMatchObject({ status: 'kept', canUndo: true });
+    await act(() => result.current.undoTile(tile.id));
+    expect(useEditorStore.getState().document).toBe(first);
+    expect(result.current.view.tiles[0]).toMatchObject({ status: 'ready', note: COPY.noteUndone });
+  }
+  expect(new Set(publishedPixels()).size).toBe(1);
+  expect(calls()).toEqual(sent);
+
+  // The photo the result was made from is gone: nothing is written over the later edit.
+  act(() => useEditorStore.getState().commitDocumentChange('Later edit', first, { ...first, name: 'Later' }));
+  await act(() => result.current.keepTile(tile.id));
+  expect(publish).toHaveBeenCalledTimes(3);
+  expect(useEditorStore.getState().document?.name).toBe('Later');
+  expect(result.current.view.tiles[0]?.status).toBe('ready');
+
+  // Undoing that edit brings the photo back, and the result with it.
+  act(() => useEditorStore.getState().undo());
+  await act(() => result.current.keepTile(tile.id));
+  expect(publish).toHaveBeenCalledTimes(4);
+  expect(result.current.view.tiles[0]?.status).toBe('kept');
 });
 
 it('refuses to mark an engine draft keepable on a mismatched preview URL and stores the exact presented candidate bytes on Keep', async () => {

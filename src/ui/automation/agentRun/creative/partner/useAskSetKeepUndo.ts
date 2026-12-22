@@ -116,6 +116,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         || (expected !== undefined && internal.revision !== expected.tileRevision)
         || !tileView
         || !canKeepSetTile(tileView)
+        // An engine result with no way left to publish it must never fall through to the device draft's Keep.
+        || Boolean(tileView.engineDraft) && !internal.engineController && !internal.engineKept
         || internal.engineController && (internal.engineController.getSnapshot().selectedCandidateId !== internal.enginePresentedCandidateId
           || internal.engineController.getSnapshot().candidates.find(candidate => candidate.id === internal.enginePresentedCandidateId)?.pixels.rgbaBase64 !== internal.enginePresentedPixels)
       ) {
@@ -156,6 +158,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         toneAdjustment: internal.toneAdjustment?.regional || (activeIntent.backgroundFill && internal.cutout) ? internal.toneAdjustment : null,
         cutout: internal.cutout,
       };
+      const engineResult = Boolean(internal.engineController || internal.engineKept);
       let engineUndoCommand: Command | null = null;
       /** The engine published onto the target tab, but its History step could not be confirmed afterwards. */
       let engineKeptUnconfirmed = false as boolean;
@@ -165,16 +168,17 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         persist?: (document: Document, signal?: AbortSignal) => Promise<void>) => {
         engineKeptUnconfirmed = false;
         if (!mayWrite() || internal.revision !== keptRevision) throw new Error(ASK_SET_COPY.changed);
-        if (!internal.engineController) return await actions.applyAskSetFullSize!({
+        if (!engineResult) return await actions.applyAskSetFullSize!({
           ...applyRequest,
           expectedDocument: expectedDocument ?? undefined,
           ...(mutation ? { mutation } : {}),
         });
-        const task = internal.engineController.getSnapshot();
-        const selected = task.candidates.find(candidate => candidate.id === task.selectedCandidateId);
+        const engine = internal.engineController, engineKept = internal.engineKept;
+        const task = engine?.getSnapshot();
+        const selected = task?.candidates.find(candidate => candidate.id === task.selectedCandidateId);
         const target = useEditorStore.getState().document;
-        if (!selected || selected.id !== internal.enginePresentedCandidateId
-          || selected.pixels.rgbaBase64 !== internal.enginePresentedPixels
+        if (engine && (!selected || selected.id !== internal.enginePresentedCandidateId
+          || selected.pixels.rgbaBase64 !== internal.enginePresentedPixels)
           || !target || target !== expectedDocument || target.id !== expectedDocumentId
           || internal.engineDocumentId && target.id !== internal.engineDocumentId) return null;
         const previousHistory = useEditorStore.getState().history.undoStack;
@@ -191,7 +195,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           if (top && !previousHistory.includes(top)) publishedCommand = top;
         });
         try {
-          const publication = await internal.engineController.keep('human');
+          const publication = engine ? await engine.keep('human')
+            : await engineKept!.republish.publish(new AbortController().signal);
           stopWatching();
           if (write?.failure) throw write.failure.error;
           const state = useEditorStore.getState();
@@ -251,7 +256,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           }
           if (!published) throw new Error(COPY.noteSaveFailed);
           internal.undoReceipt = {
-            tabUndo: { tabId: internal.tabId, command: internal.engineController ? engineUndoCommand : useEditorStore.getState().history.undoStack.at(-1) ?? null },
+            tabUndo: { tabId: internal.tabId, command: engineResult ? engineUndoCommand : useEditorStore.getState().history.undoStack.at(-1) ?? null },
           };
           if (isStillCurrent()) {
             const nextTiles = commitTiles(current =>
@@ -362,7 +367,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           try {
             const published = await applyDraft(beforePhoto, expectedDocumentId, tentative?.options, persist);
             if (!published) throw new Error(COPY.noteSaveFailed);
-            if (!internal.engineController) await persist(published);
+            if (!engineResult) await persist(published);
             if (!saved) throw new Error(COPY.noteSaveFailed);
             return saved;
           } finally {
@@ -380,13 +385,13 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
             const source = await reviewedSource();
             const beforePhoto = source.kind === 'document' ? source.doc : existingOpen.document;
             savedRef = await persistProjectDraft(beforePhoto, existingOpen.document.id, true);
-            tabUndoReceipt = { tabId: existingOpen.tabId, command: internal.engineController ? engineUndoCommand : useEditorStore.getState().history.undoStack.at(-1) ?? null };
+            tabUndoReceipt = { tabId: existingOpen.tabId, command: engineResult ? engineUndoCommand : useEditorStore.getState().history.undoStack.at(-1) ?? null };
           } else if (beforeRef.source.kind === 'snapshot' && tileView.smallerVersionAvailable && allowSmallerVersion) {
             const { projectDocumentToFile } = await loadProjectDocuments();
             const file = await projectDocumentToFile(beforeRef);
             if (!file) throw new Error(COPY.noteSaveFailed);
             savedRef = await actions.withTransientImageDocument(file, async lease => {
-              if (internal.engineController) lease?.assertActive();
+              if (engineResult) lease?.assertActive();
               return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
             }, { allowTextureLimitResize: true });
           } else if (beforeRef.source.kind === 'snapshot') {
@@ -394,7 +399,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
             savedRef = await actions.withTransientLibrarySnapshotDocument(
               { tileDocumentId: snapshotSource.tileDocumentId, title: beforeRef.title },
               async lease => {
-                if (internal.engineController) lease?.assertActive();
+                if (engineResult) lease?.assertActive();
                 return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
               },
             );
@@ -404,7 +409,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
             savedRef = await actions.withTransientImageDocument(
               file,
               async lease => {
-                if (internal.engineController) lease?.assertActive();
+                if (engineResult) lease?.assertActive();
                 return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
               },
               { allowTextureLimitResize: Boolean(tileView.smallerVersionAvailable && allowSmallerVersion) },
@@ -482,7 +487,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           internal.originalProjectPhoto = { photo: beforeRef, ...(boundSource.kind === 'handle' ? { file: boundSource.file } : {}) };
           const mask = applyRequest.cutout;
           const lookSettings = mask?.matteConfidence === 'high' && !mask.hasFace && mask.sourceBorderContact <= METHOD_CLIPPED_CONTACT
-            && !tileView.productChosen && !tileView.smallerVersionAvailable && !internal.engineController
+            && !tileView.productChosen && !tileView.smallerVersionAvailable && !engineResult
             && !applyRequest.operations.length && !internal.steerWords.length && !hasRegionalTone(applyRequest.toneAdjustment)
             ? askSetProjectLookSettings(activeIntent, savedRef) : null;
           internal.keptProjectLook = lookSettings ?? undefined;
@@ -515,14 +520,19 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
           if (quota) actions.showToast?.(quota.message, 'error', {
             label: OPEN_PROJECTS_FOR_STORAGE, run: openProjectsForStorage,
           });
+          // A Keep again whose result could not be confirmed is never offered a third time: it may already be on the photo.
+          const spent = internal.engineKept !== undefined && !internal.engineKept.republish.available();
           const smallerVersionAvailable = sizeLimited && internal.projectId !== null;
+          const note = spent && !quota ? COPY.noteKeepUnconfirmed : message;
+          if (spent) internal.errorNote = note;
           commitTiles(current =>
             current.map(item =>
               item.id === tileId
                 ? {
                     ...item,
                     busyAction: null,
-                    note: message,
+                    note,
+                    ...(spent ? { status: 'error' as const, checked: false } : {}),
                     smallerVersionAvailable,
                     ...(smallerVersionAvailable ? { checked: false } : {}),
                   }
@@ -677,6 +687,12 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       internal.originalProjectPhoto = undefined;
       internal.keptProjectLook = undefined;
       if (internal.engineController) {
+        const task = internal.engineController.getSnapshot();
+        const keptCandidate = task.candidates.find(candidate => candidate.id === task.selectedCandidateId);
+        // The task ends here, so nothing more can be sent; the result it already returned stays keepable.
+        internal.engineKept = keptCandidate && internal.engineRepublish
+          ? { pixels: keptCandidate.pixels, source: task.source, republish: internal.engineRepublish } : undefined;
+        internal.engineRepublish = undefined;
         internal.engineController.dispose();
         engineControllersRef.current.delete(internal.engineController);
         internal.engineController = undefined;
@@ -690,22 +706,24 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       internal.revision += 1;
       keptRecordsRef.current.delete(photoRecordKey(internal));
       try {
-        internal.sourceStamp = (await resolveLiveTileSource(internal)).stamp;
+        const live = await resolveLiveTileSource(internal);
+        internal.sourceStamp = live.stamp;
+        await internal.engineKept?.republish.refreshSource(live);
       } catch {
         // Retain prior stamp when the reverted target cannot be re-queried immediately.
       }
       if (internalMapRef.current.get(tileId) === internal) {
+        const keepable = internal.engineKept?.republish.available() === true;
         commitTiles(current =>
           current.map(item =>
             item.id === tileId
               ? {
                   ...item,
-                  status: item.engineDraft ? 'undone' : 'ready',
+                  status: item.engineDraft && !keepable ? 'undone' : 'ready',
                   checked: !item.engineDraft && !item.smallerVersionAvailable && item.matteConfidence !== 'low' && !item.skipped,
                   busyAction: null,
                   canUndo: false,
-                  // The engine's draft went with its task (disposed above): the photo says so, and shows no Keep.
-                  note: item.engineDraft ? COPY.noteUndoneEngine : COPY.noteUndone,
+                  note: item.engineDraft && !keepable ? COPY.noteUndoneEngine : COPY.noteUndone,
                 }
               : item,
           ),

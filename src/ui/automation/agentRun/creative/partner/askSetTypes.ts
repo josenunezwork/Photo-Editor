@@ -5,14 +5,14 @@ import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/pho
 import type { ReferenceLookProfile } from '@/lib/automation/agent/creativePartner/referenceLookDerivation';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
-import type { LibraryProject, SnapshotFidelity } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import type { ImageToneAdjustment, ProductToneSample, ToneTarget } from '@/lib/marketplace/toneMatch';
 import type { Document } from '@/model/Document';
 import type { DocumentMutationOptions } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { AskSetWorkingCutoutSeed } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
-import type { GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImagePixels, GeneralImagePublication, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import type { AskSetProjectLookOffer, AskSetProjectLookSample, AskSetProjectLookSettings } from './askSetToProjectLook';
 import type { AskActiveScope } from './askSetProjectScope';
 export type AskSetResolvedScope = 'project' | 'selection' | 'tabs';
@@ -137,6 +137,19 @@ export interface AskSetSessionView {
   readonly projectLook?: AskSetProjectLookOffer;
 }
 
+/** A set photo's live source, as `resolveLiveTileSource` reads it. */
+export type AskSetTileSource =
+  | { readonly kind: 'document'; readonly stamp: string; readonly doc: Document }
+  | { readonly kind: 'snapshot'; readonly stamp: string; readonly project: LibraryProject; readonly ref: LibraryDocumentRef; readonly tileDocumentId: string }
+  | { readonly kind: 'handle'; readonly stamp: string; readonly project: LibraryProject; readonly ref: LibraryDocumentRef; readonly file: File; readonly byteHash: string | null };
+
+export interface AskSetEngineRepublish {
+  readonly available: () => boolean;
+  /** Points the Keep at the photo as its Undo left it, or ends it when that is not the source the result was made from. */
+  readonly refreshSource: (source: AskSetTileSource) => Promise<void>;
+  readonly publish: (signal: AbortSignal) => Promise<GeneralImagePublication>;
+}
+
 export interface InternalTileData {
   readonly id: string;
   readonly ordinal: number;
@@ -190,6 +203,13 @@ export interface InternalTileData {
     failure?: { readonly error: unknown };
   };
   engineDocumentId?: string;
+  /** The open task's way to publish its kept result again; Undo moves it to `engineKept`. */
+  engineRepublish?: AskSetEngineRepublish;
+  /**
+   * An undone engine Keep whose result can be kept again from the pixels already received. Its task is disposed, so
+   * nothing here can reach the engine; it stays through the next Keep, whose own Undo offers it once more.
+   */
+  engineKept?: Readonly<{ pixels: GeneralImagePixels; source: GeneralImageAsset | null; republish: AskSetEngineRepublish }>;
   /** The engine stopped on this photo; Retry sends it again. */
   engineFailed?: boolean;
   /** Preparing this photo on device failed; Retry prepares it again. */
