@@ -1,0 +1,6 @@
+{
+  "lane": "cx-mb-s16-d",
+  "files": ["src/lib/library/projectDocuments.ts", "src/ui/projects/project-methods-lazy/projectMethodFlow.ts"],
+  "kind": "equivalent",
+  "reason": "Wording only. projectDocuments.ts moves one refusal sentence into a shared constant; the budget checks and every write are unchanged. projectMethodFlow.ts chooses a different sentence for ProjectSampleTrial.reason after the trial has run; the trial, its receipt, its evidence and proveProjectMethod's inputs are the same objects as before, and no proof or saved Look stores that sentence."
+}
