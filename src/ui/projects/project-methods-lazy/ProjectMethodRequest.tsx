@@ -394,7 +394,7 @@ export function ProjectMethodRequest({ settings, engineBusy, startingTrial = fal
         style={{ '--energy-reach': '3px' } as CSSProperties}
         className="[&_[data-energy-ring=core]]:![--energy-ring-out:1px] [&_[data-energy-ring=core]]:![--energy-ring-width:2px] [&_[data-energy-ring=core]]:rounded-[calc(var(--radius-panel)+1px)] [&_[data-energy-ring=bloom]]:![--energy-ring-out:4px] [&_[data-energy-ring=bloom]]:![--energy-ring-width:3px] [&_[data-energy-ring=bloom]]:rounded-[calc(var(--radius-panel)+4px)]" />
       <textarea className="min-h-16 resize-none rounded-panel bg-transparent px-2 pb-9 pt-1.5 text-[12px] text-primary outline-none placeholder:text-muted disabled:cursor-default disabled:text-muted" id={requestFieldId} maxLength={500} disabled={engineBusy}
-        onChange={event => { setTypedHere(true); onSettingsChange({ ...settings, request: event.currentTarget.value }); }} placeholder={COPY.requestDefault} value={typedRequest} />
+        onChange={event => { setTypedHere(true); onSettingsChange({ ...settings, request: event.currentTarget.value }); }} placeholder={COPY.requestPlaceholder} value={typedRequest} />
       <Tooltip content={REQUEST_SEND_LABEL} side="top">
         <button aria-label={REQUEST_SEND_LABEL} className="focus-ring ask-focus-ring absolute bottom-1.5 right-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-transparent text-muted transition-[background-color,color] duration-150 ease-pro enabled:bg-ask-action enabled:text-on-ask-action enabled:hover:bg-ask-action-hover disabled:cursor-default motion-reduce:transition-none"
           data-project-method-request-send="true" disabled={engineBusy || startingTrial || tryDescription !== undefined || !typedWords}
@@ -625,7 +625,9 @@ export function ProjectMethodRequest({ settings, engineBusy, startingTrial = fal
         />
       ) : null}
     </fieldset>
-    <div className="sticky bottom-0 grid gap-3 rounded bg-panel-raised p-3" data-project-method-look-summary="true">
+    {/* `bottom-0` stops above the dialog body's 16px padding; the strip under the bar hides settings that would scroll
+        out below it. */}
+    <div className="sticky bottom-0 grid gap-3 rounded bg-panel-raised p-3 after:absolute after:inset-x-0 after:top-full after:h-4 after:bg-elevated" data-project-method-look-summary="true">
       <div className="text-[12px] text-secondary" role="status">
         {!backgroundValid ? <p id={backgroundErrorId}>{COPY.backgroundInvalid}</p> : null}
         {actionError && actionError.lookVersion === lookVersion ? <p aria-invalid="true" data-project-method-setup-error="true">{actionError.text}</p> : null}

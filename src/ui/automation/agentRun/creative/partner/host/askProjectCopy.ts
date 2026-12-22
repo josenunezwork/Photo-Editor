@@ -19,9 +19,9 @@ export const ASK_PROJECT_COPY = {
   sourceChanged: 'The project or photo changed. Send the export request again.',
   following: 'Following your project brief',
   noted: 'Noted, not checked',
-  labels: 'Label and text colours are protected: colour and tone changes are refused because labels cannot be located reliably on this device.',
+  labels: 'Label and text colors are protected: color and tone changes are refused because labels cannot be located reliably on this device.',
   white: 'White-background protection stays on. A draft is refused when the background cannot be protected on this device.',
-  briefBlocked: 'This draft conflicts with your project brief. Label and text colours must stay unchanged; colour and tone changes are refused on this device.',
+  briefBlocked: 'This draft conflicts with your project brief. Label and text colors must stay unchanged; color and tone changes are refused on this device.',
   whiteBlocked: 'This draft cannot preserve the white background on this device. Your project brief keeps white-background protection on.',
   /** The More Options row that clears the project conversation (it no longer sits at the top of the thread). */
   startFreshRow: 'Start Fresh',

@@ -192,7 +192,7 @@ describe('AskSetReviewSurface', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
 
     // Only tiles #1 and #3 are checked; tile #2 has low-confidence matte ("Needs a check") and is excluded from Keep All.
-    const keepAllButton = screen.getByRole('button', { name: 'Keep 2 Ticked' });
+    const keepAllButton = screen.getByRole('button', { name: 'Keep 2 Selected' });
     expect(keepAllButton).toBeTruthy();
 
     const tile2 = workspace.querySelector('[data-ask-set-tile="2"]') as HTMLElement;
@@ -889,7 +889,7 @@ it('renders inside the active sheet instead of portalling into an inert canvas b
         onClose={() => undefined}
       />,
     );
-    const keepAll = within(sheetHost).getByRole('button', { name: 'Keep 2 Ticked' });
+    const keepAll = within(sheetHost).getByRole('button', { name: 'Keep 2 Selected' });
     expect(keepAll.closest('[inert]')).toBeNull();
     fireEvent.click(keepAll);
     expect(onKeepAll).toHaveBeenCalledOnce();
@@ -1132,7 +1132,7 @@ describe('Close Review and Escape guard for live image engine work', () => {
     render(<AskSetReviewSurface {...surfaceProps(makeView({ hasSelection: true, projectLook }))} inline />);
     const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
     expect(within(toolbar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-      .toEqual(['Options', 'Keep 2 Ticked', ASK_SET_REVIEW_COPY.closeSurface]);
+      .toEqual(['Options', 'Keep 2 Selected', ASK_SET_REVIEW_COPY.closeSurface]);
     expect(toolbar.previousElementSibling!.className).toBe('min-w-0 flex-1');
     fireEvent.click(within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions }));
     const popover = document.querySelector('[data-ask-set-options-popover="true"]') as HTMLElement;
@@ -1165,13 +1165,13 @@ describe('Close Review and Escape guard for live image engine work', () => {
     // Header toolbar at rest: Results/Compare, Save as Look…, Options, Keep All, and icon Close Review.
     const toolbar = document.querySelector('[data-ask-set-toolbar="true"]') as HTMLElement;
     expect(within(toolbar).getByRole('button', { name: ASK_SET_COMPARE_COPY.results })).toBeTruthy();
-    expect(within(toolbar).getByRole('button', { name: 'Keep 2 Ticked' })).toBeTruthy();
+    expect(within(toolbar).getByRole('button', { name: 'Keep 2 Selected' })).toBeTruthy();
     const optionsTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.reviewOptions });
     const closeTrigger = within(toolbar).getByRole('button', { name: ASK_SET_REVIEW_COPY.closeSurface });
     expect(closeTrigger.textContent).toBe('');
     // Direction order: Results|Compare, Save as Look… and Options (ghost text buttons), Keep All (the only coral control), Close Review.
     expect(within(toolbar).getAllByRole('button').map(button => button.getAttribute('aria-label') ?? button.textContent))
-      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Save as Look…', 'Options', 'Keep 2 Ticked', ASK_SET_REVIEW_COPY.closeSurface]);
+      .toEqual([ASK_SET_COMPARE_COPY.results, ASK_SET_COMPARE_COPY.compare, 'Save as Look…', 'Options', 'Keep 2 Selected', ASK_SET_REVIEW_COPY.closeSurface]);
     expect(optionsTrigger.textContent).toBe('Options');
     expect(within(toolbar).getByRole('button', { name: 'Save as Look…' }).className).toBe(optionsTrigger.className);
     expect(toolbar.querySelectorAll('.bg-ask-action')).toHaveLength(1);
@@ -1244,7 +1244,7 @@ it('tips the review Keep with what it keeps, in the grid bar\'s own words', asyn
   render(<AskSetReviewSurface {...surfaceProps(makeView())} />);
   const keep = screen.getByRole('button', { name: ASK_SET_REVIEW_COPY.keepAll(2) });
   fireEvent.focus(keep);
-  expect((await screen.findByRole('tooltip')).textContent).toContain('Keeps the 2 ticked photos, with one Undo each.');
+  expect((await screen.findByRole('tooltip')).textContent).toContain('Keeps the 2 selected photos, with one Undo each.');
 });
 
 it('once every keepable photo is kept, the spent Keep becomes a filled Done that closes like the X', () => {

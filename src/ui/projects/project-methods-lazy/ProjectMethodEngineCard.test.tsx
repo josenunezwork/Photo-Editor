@@ -229,7 +229,7 @@ it('leads with on-device settings and lets the person try without a name when th
   connection = { ...connection, phase: 'absent' };
   await openRequest();
   expect(screen.getByRole('heading', { name: COPY.requestTitle })).toBeTruthy();
-  expect(screen.getByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('placeholder', COPY.requestDefault);
+  expect(screen.getByRole('textbox', { name: COPY.requestLabel })).toHaveProperty('placeholder', COPY.requestPlaceholder);
   expect(screen.queryByRole('textbox', { name: COPY.nameLabel })).toBeNull();
   const trySamples = screen.getByRole('button', { name: COPY.tryOnSamples });
   // Try on Samples is portaled to the dialog footer, after the engine status.
@@ -767,7 +767,7 @@ it('has one main button on the request step: the footer runs the engine, and Try
   await openRequest();
   const description = await screen.findByRole<HTMLTextAreaElement>('textbox', { name: COPY.requestLabel });
   expect(description.value).toBe('');
-  expect(description.placeholder).toBe(COPY.requestDefault);
+  expect(description.placeholder).toBe(COPY.requestPlaceholder);
   const footer = () => document.querySelector('[data-project-method-request-footer]')!;
   await screen.findAllByRole('img');
   const confirm = screen.getByRole('button', { name: COPY.engineConfirm });
@@ -795,7 +795,7 @@ it('keeps the single primary in the footer when the engine cannot write, and rea
   expect(screen.queryByRole('button', { name: COPY.engineConfirm })).toBeNull();
   fireEvent.change(screen.getByRole('textbox', { name: COPY.requestLabel }), { target: { value: 'light grey background, a bit more room, soft shadow' } });
   fireEvent.click(tryButton);
-  expect((await screen.findByText('Light grey background · more room · soft shadow')).getAttribute('role')).toBe('status');
+  expect((await screen.findByText('Light gray background · more room · soft shadow')).getAttribute('role')).toBe('status');
   // Reading the words back applies them and then tries the samples, so the Look form is gone once the Check step opens.
   // Wait for that step, go back, and read the applied settings from the form that returns.
   await screen.findByText(COPY.sampleCheckProgress(ids.length, ids.length));

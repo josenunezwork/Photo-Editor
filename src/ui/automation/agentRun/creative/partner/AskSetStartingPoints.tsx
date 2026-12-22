@@ -66,6 +66,8 @@ export interface AskSetStartingPointsProps {
   /** Kept optional for callers during transition; project Ask no longer shows a Make These Consistent tile. */
   readonly onMakeConsistent?: () => void;
   readonly renderChip: (starter: AskStarter) => ReactNode;
+  /** The Ideas rows above the box are open: they offer the same three jobs on the set's own photos, so the chips stand down. */
+  readonly ideasOpen?: boolean;
   /** The image route is open; only then is the paid Clean up text starter offered for a held text or marks photo. */
   readonly imageRouteAvailable?: boolean;
   /** Closes Ask after Back to Review has moved the hub to the photo's run. */
@@ -168,6 +170,7 @@ export function AskSetStartingPoints({
   sendable,
   onChoose,
   renderChip,
+  ideasOpen = false,
   imageRouteAvailable = false,
   onLeave,
   band: bandProp,
@@ -315,7 +318,7 @@ export function AskSetStartingPoints({
       className="flex flex-wrap gap-1.5">{stepButtons}</div> : null}
 
     {/* The next step in an empty column: the shop starters, sent as the box would send their words. */}
-    {sendable && !held ? <div data-ask-set-starters="true" className="flex flex-wrap gap-1.5">
+    {sendable && !held && !ideasOpen ? <div data-ask-set-starters="true" className="flex flex-wrap gap-1.5">
       {ASK_SHOP_SET_STARTERS.map(starter => renderChip(starter))}
     </div> : null}
   </div>;

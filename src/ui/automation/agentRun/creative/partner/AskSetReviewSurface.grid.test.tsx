@@ -88,6 +88,14 @@ it('with set drafts and a grid, no in-panel review node is rendered and the comp
   expect(replies.join(' ')).not.toMatch(/initially included|Set Draft Review/u);
 });
 
+it('Discard takes back the line that announced the drafts and says nothing was kept', async () => {
+  const { replies } = await askWarmer(true);
+  await waitFor(() => expect(askSetGridFor('project')?.tiles.filter(tile => tile.status === 'ready')).toHaveLength(6));
+  act(() => { askSetGridFor('project')!.onDiscard(); });
+  expect(replies.at(-1)).toBe('Discarded the drafts. Nothing was kept.');
+  expect(askSetGridFor('project')).toBeNull();
+});
+
 it('a grid tick reaches the set: un-ticking one leaves five for Keep All', async () => {
   await askWarmer(true);
   await waitFor(() => expect(askSetGridFor('project')?.tiles.filter(tile => tile.status === 'ready')).toHaveLength(6));

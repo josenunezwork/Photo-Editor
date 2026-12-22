@@ -38,7 +38,8 @@ async function ready() {
   fireEvent.load(await screen.findByRole('img'));
   expect((screen.getByLabelText(COPY.selectOutput('s01-source.png')) as HTMLInputElement).disabled).toBe(false);
   fireEvent.click(screen.getByRole('radio', { name: COPY.native })); fireEvent.load(screen.getByRole('img'));
-  fireEvent.click(screen.getByLabelText(COPY.selectOutput('s01-source.png')));
+  // Every copy the person asked for is selected once it is made; nothing is saved until a save button is pressed.
+  expect((screen.getByLabelText(COPY.selectOutput('s01-source.png')) as HTMLInputElement).checked).toBe(true);
 }
 it.each([true, false])('gives settled delivery primary styling with directory support %s', async directorySupported => {
   if (directorySupported) window.showDirectoryPicker = vi.fn();
@@ -111,6 +112,12 @@ it('selects settled ready outputs without inspection and preserves selection acr
   expect(screen.queryByRole('img')).toBeNull();
   // The list's bulk action shares the 32 px, 13 px dialog size with the footer's buttons.
   expect(screen.getByRole('button', { name: COPY.allReady(1) }).className).toBe(BUTTON_SECONDARY_LARGE);
+  expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByText(COPY.selected(1, 1))).toBeTruthy();
+  for (const name of [COPY.allReady(1), COPY.zip]) expect(screen.getByRole('button', { name }).getAttribute('aria-disabled')).toBe(name === COPY.zip ? null : 'true');
+  expect(createZipWorker).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.clearSelection }));
+  expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: COPY.allReady(1) }));
   expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: COPY.inspect('one.png') }));

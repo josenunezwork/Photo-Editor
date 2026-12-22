@@ -135,6 +135,28 @@ it('returns focus to the project when a section review has no connected opener',
   await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Projects' })));
 });
 
+it('returns focus to the button that opens a review now when the one pressed was redrawn', async () => {
+  const { project, method } = await catalogue();
+  const withReview = withArrivals(project, method.methodId, []);
+  function Host() {
+    const [open, setOpen] = useState(false);
+    return <TooltipProvider>
+      <button data-project-detail-back type="button">Projects</button>
+      <button data-project-methods-open type="button">Looks</button>
+      <button data-project-method-review-open="true" key={String(open)} onClick={() => setOpen(true)} type="button">Full Review</button>
+      {open ? <ProjectMethodsDialog actions={null} project={withReview} selectedIds={[]}
+        reviewJobId="previous-run" reviewSection="checks" onClose={() => setOpen(false)} /> : null}
+    </TooltipProvider>;
+  }
+
+  render(<Host />);
+  const user = userEvent.setup();
+  await user.click(screen.getByRole('button', { name: 'Full Review' }));
+  await screen.findByRole('dialog');
+  await user.keyboard('{Escape}');
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Full Review' })));
+});
+
 it.each([COPY.back, TEACH.cancel])('preserves review controls and restores the Teach opener on %s', async returnLabel => {
   const { project, method } = await catalogue();
   const withReview = withArrivals(project, method.methodId, []);
