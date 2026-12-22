@@ -96,6 +96,17 @@ export function setWordsReshapePhotos(words: string): boolean {
   return hasSetGeometry(compileDirectWords(words, { width: 1500, height: 1130 }, null, undefined, undefined, PROBE_EVIDENCE) ?? []);
 }
 
+/**
+ * Whether words do nothing but cut or turn the photo. "Crop square and warmer" also changes color, so what a crop alone
+ * may do (a project's protected colors) must not cover it; a part this device cannot read counts as more than a crop.
+ */
+export function setWordsOnlyReshapePhotos(words: string): boolean {
+  const clauses = interpretDirectWords(words, { width: 1500, height: 1130 }, null, undefined, undefined, PROBE_EVIDENCE)?.brief.clauses ?? [];
+  if (!clauses.some(clause => clause.support === 'executable' || clause.support === 'already-satisfied')) return clauses.length <= 1 && readsAsSetGeometry(words);
+  return clauses.every(clause => clause.support === 'already-satisfied'
+    || clause.support === 'executable' && (clause.operation?.kind === 'crop' || clause.operation?.kind === 'straighten'));
+}
+
 /** A photo with a clear line, so asking whether words straighten never depends on one photo. */
 const PROBE_EVIDENCE: SetPhotoGeometryEvidence = { subjectBounds: null, straighten: { confident: true, angleMillidegrees: 1000 } };
 
@@ -109,14 +120,14 @@ export interface SetPhotoGeometryEvidence {
 type Operations = readonly CreativeAssignmentOperationValueV1[];
 type SetPhotoDraftSteps = Readonly<{ words: readonly string[]; undo: readonly Operations[] }>;
 
-function compileDirectWords(
+function interpretDirectWords(
   words: string,
   size: { readonly width: number; readonly height: number },
   photoStatistics: PhotoStatistics | null,
   current?: Operations,
   lastChange?: Readonly<{ before: Operations; after: Operations; words: string }>,
   evidence: SetPhotoGeometryEvidence | null = null,
-): Operations | null {
+) {
   words = setGeometryAsOnePhoto(words);
   const complaint = photoComplaintCorrectionWords(words);
   const query = (complaint ?? words).trim();
@@ -172,16 +183,22 @@ function compileDirectWords(
         before: graph(lastChange.before), after: graph(lastChange.after), wordings: [lastChange.words],
       } } } : {}),
     });
-    if (interpreted.code !== 'interpreted' || !interpreted.brief.clauses.some(clause => clause.support === 'executable')) return null;
-    const operations = interpreted.graph.operations
-      .filter(op => op.scope.kind === 'whole-photo')
-      .map(({ instanceId: _id, scope: _scope, ...value }) => value);
-    // A crop this request starts sits on the product; one already in the draft keeps the place it was given.
-    return Object.freeze(current && hasSetGeometry(current) ? operations
-      : recenterSetCrop(operations, size, evidence?.subjectBounds ?? null, query));
+    return interpreted.code === 'interpreted' ? { brief: interpreted.brief, graph: interpreted.graph, query } : null;
   } catch {
     return null;
   }
+}
+
+function compileDirectWords(...request: Parameters<typeof interpretDirectWords>): Operations | null {
+  const [, size, , current, , evidence] = request;
+  const interpreted = interpretDirectWords(...request);
+  if (!interpreted?.brief.clauses.some(clause => clause.support === 'executable')) return null;
+  const operations = interpreted.graph.operations
+    .filter(op => op.scope.kind === 'whole-photo')
+    .map(({ instanceId: _id, scope: _scope, ...value }) => value);
+  // A crop this request starts sits on the product; one already in the draft keeps the place it was given.
+  return Object.freeze(current && hasSetGeometry(current) ? operations
+    : recenterSetCrop(operations, size, evidence?.subjectBounds ?? null, interpreted.query));
 }
 
 export interface CompileSetPhotoOperationsInput {

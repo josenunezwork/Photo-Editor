@@ -422,6 +422,40 @@ it('hands Keep the reviewed size with the crop, so it cuts what the draft showed
     operations: [expect.objectContaining({ kind: 'crop', leftPixels: 10, rightPixels: 10, topPixels: 0, bottomPixels: 0 })] }));
 });
 
+it('never records a Keep that left the photo whole, whose Undo would take back an older step', async () => {
+  storage.size = { width: 60, height: 40 };
+  storage.composite = () => new Uint8Array(60 * 40 * 4).fill(160);
+  storage.available = Infinity;
+  const opened = createBlankDocument(60, 40, 'Photo');
+  const actions = { applyAskSetFullSize: async () => opened, withTransientLibrarySnapshotDocument: async (_id: string, run: () => Promise<unknown>) => {
+    useEditorStore.getState().setDocument(opened);
+    return run();
+  } } as unknown as CanvasActions;
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('crop them all square'), undefined, vi.fn()));
+  await act(() => result.current.keepTile(result.current.view.tiles[0]!.id));
+  expect(result.current.view.tiles[0]).toMatchObject({ status: 'ready', note: COPY.noteAlreadyShape });
+  expect(result.current.view.tiles[0]!.canUndo).not.toBe(true);
+});
+
+it('checks the project’s instructions again at Keep: a color draft made before a line was added is refused, a crop is not', async () => {
+  storage.size = { width: 60, height: 40 };
+  storage.composite = () => new Uint8Array(60 * 40 * 4).fill(160);
+  storage.available = Infinity;
+  const apply = vi.fn(async () => null);
+  const actions = { applyAskSetFullSize: apply, withTransientLibrarySnapshotDocument: async (_id: string, run: () => Promise<unknown>) => run() } as unknown as CanvasActions;
+  const brief = { objective: '', keep: ['Keep label colors unchanged'], avoid: [], successChecks: [], updatedAt: 1 };
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  for (const [words, calls, note] of [['make all photos warmer', 0, ASK_PROJECT_COPY.briefBlocked], ['crop them all square', 1, COPY.noteSaveFailed]] as const) {
+    useLibraryStore.setState({ projects: [project] });
+    await act(() => result.current.startSetDraft(compile(words), undefined, vi.fn()));
+    useLibraryStore.setState({ projects: [{ ...project, brief }] });
+    await act(() => result.current.keepTile(result.current.view.tiles[0]!.id));
+    expect(apply).toHaveBeenCalledTimes(calls);
+    expect(result.current.view.tiles[0]).toMatchObject({ status: 'ready', note });
+  }
+});
+
 it('refuses a set the project’s instructions protect before a photo is read, and says what it could not check', async () => {
   const analyze = vi.spyOn(askPreparationWorkerClient, 'analyzeSetTile');
   const brief = { objective: '', keep: ['Keep label colors unchanged'], avoid: ['harsh light'], successChecks: [], updatedAt: 1 };
