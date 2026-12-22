@@ -2,7 +2,7 @@
 /**
  * The Inspector's adjustment header at its minimum width read "Adjustments 1 adjust…", and the selected
  * adjustment read "Exposure / Adjustment 1 of 1 / Exposure". The header is a title plus a count chip that never
- * truncates; the selected adjustment names itself once, "Exposure" with a "1 of 1" pill, and keeps the full position for
+ * truncates; the selected adjustment names itself once, "Exposure" (with a "1 of 2" pill only when there are several), and keeps the full position for
  * screen readers. The stack count shows only while searching, the order help is one short line.
  */
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -74,7 +74,7 @@ describe('Inspector adjustment header', () => {
 });
 
 describe('selected adjustment', () => {
-  it('names the adjustment once as "Exposure" with a "1 of 1" pill and keeps the full position in its accessible text', () => {
+  it('names the adjustment once as "Exposure", with a place pill only when there are several, and keeps the full position in its accessible text', () => {
     act(() => {
       useEditorStore.getState().newDocument(40, 30, 'transparent');
       useEditorStore.getState().addEffectToActiveLayer('exposure');
@@ -83,17 +83,21 @@ describe('selected adjustment', () => {
 
     const toolbar = document.querySelector('[data-selected-effect-toolbar]')!;
     const seen = visibleText(toolbar);
-    expect(seen).toContain('Exposure1 of 1');
+    expect(seen).toContain('Exposure');
+    expect(seen).not.toContain('1 of 1');
     expect(seen.match(/Exposure/g)).toHaveLength(1);
     // The count never wraps away from the name; a long name wraps instead of truncating.
     const title = toolbar.querySelector('[data-effect-title]')!;
     expect(title.children[0]?.className).not.toContain('truncate');
     expect(title.children[0]?.className).toContain('break-words');
-    expect(title.children[1]?.className).toContain('whitespace-nowrap');
-    expect(seen).not.toContain('Adjustment 1 of 1');
     expect(within(toolbar as HTMLElement).getByText('Adjustment 1 of 1').className).toContain('sr-only');
     // The name and its place never run together for a screen reader ("Exposure1 of 1").
     expect(toolbar.querySelector('[data-effect-title]')!.textContent).toContain('Exposure, ');
+
+    act(() => { useEditorStore.getState().addEffectToActiveLayer('levels'); });
+    const pill = document.querySelector('[data-selected-effect-toolbar] [data-effect-title]')!.children[1];
+    expect(pill?.textContent).toMatch(/^\d of 2$/);
+    expect(pill?.className).toContain('whitespace-nowrap');
   });
 
   it('shows the stack count only while searching, as "1 of 2 shown", and a short order line', () => {
