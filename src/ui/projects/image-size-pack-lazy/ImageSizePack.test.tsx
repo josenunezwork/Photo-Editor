@@ -109,7 +109,6 @@ it('selects settled ready outputs without inspection and preserves selection acr
   expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).disabled).toBe(true);
   act(() => worker.onmessage?.({ data: { generation: request.generation, done: true } } as MessageEvent<WorkerReply>));
   expect(screen.queryByRole('img')).toBeNull();
-  expect(screen.getByText(COPY.visits(false, false))).toBeTruthy();
   // The footer's secondary buttons share the 32 px, 13 px dialog size with the filled action beside them.
   expect(screen.getByRole('button', { name: COPY.allReady(1) }).className).toBe(BUTTON_SECONDARY_LARGE);
   fireEvent.click(screen.getByRole('button', { name: COPY.allReady(1) }));
@@ -319,4 +318,26 @@ it('leaves a new size unmarked until it is typed in or Prepare is tried, and kee
   expect(add.title).toBe(COPY.sizeLimit);
   fireEvent.click(add);
   expect(screen.queryByLabelText(`${COPY.name} 9`)).toBeNull();
+});
+it('groups each photo’s sizes under its name, says why one was not made, and closes a preview on a second press', async () => {
+  mount();
+  fireEvent.change(document.querySelector('input[type=file]')!, { target: { files: [new File(['x'], 'a.png'), new File(['y'], 'b.png')] } });
+  fireEvent.click(screen.getByLabelText(COPY.srgbLabel)); fireEvent.click(screen.getByRole('button', { name: COPY.prepare(1) }));
+  const bytes = new Uint8Array([7]); const hash = await hashBytes(bytes);
+  const send = (data: unknown) => act(() => worker.onmessage?.({ data } as MessageEvent<WorkerReply>));
+  send({ generation: request.generation, outcome: { id: '0:0', sourceIndex: 0, targetIndex: 0, sourceName: 'a.png', target: request.targets[0]!, state: 'ready', bytes, hash, filename: 'a-out.png' } });
+  send({ generation: request.generation, outcome: { id: '1:0', sourceIndex: 1, targetIndex: 0, sourceName: 'b.png', target: request.targets[0]!, state: 'held', reason: 'upscale-required' } });
+  send({ generation: request.generation, done: true });
+  const list = screen.getByRole('list', { name: COPY.results });
+  expect([...list.children].map(item => item.querySelector('p')!.textContent)).toEqual([`a.png${COPY.photo(0)}`, `b.png${COPY.photo(1)}`]);
+  expect(list.children[1]!.textContent).toContain(COPY.held);
+  expect(list.children[1]!.textContent).toContain('This size would enlarge the photo.');
+  expect(list.children[1]!.querySelector('button, input')).toBeNull();
+  const preview = screen.getByRole('button', { name: COPY.inspect('a-out.png') });
+  fireEvent.click(preview);
+  expect(await screen.findByRole('img')).toBeTruthy();
+  expect(preview.getAttribute('aria-pressed')).toBe('true');
+  fireEvent.click(preview);
+  expect(screen.queryByRole('img')).toBeNull();
+  expect(preview.getAttribute('aria-pressed')).toBe('false');
 });

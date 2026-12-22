@@ -5,7 +5,7 @@ import { deliverDirectory, makeIntent, type DeliveryReceipt } from '@/lib/export
 import { browserDirectory } from '@/lib/export/pngSizePack/browserDirectory';
 import { isZipReply } from '@/lib/export/pngSizePack/workerProtocol';
 import type { ImageSizePackSurfaceProps } from '@/ui/projects/ImageSizePackOwner';
-import { ImagePlus, Images, Plus, X } from 'lucide-react';
+import { Circle, ImagePlus, Images, Plus, TriangleAlert, X } from 'lucide-react';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
@@ -20,13 +20,29 @@ const toggleButton = 'btn btn-ghost focus-ring mo-press min-h-8 rounded px-3 tex
 const input = 'focus-ring mt-1 min-h-8 w-full min-w-0 rounded bg-elevated px-2 text-[13px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger [@media(pointer:coarse)]:min-h-11';
 const primary = DIALOG_SUBMIT_BUTTON_CLASS;
 
+/** A box with the target's aspect ratio, `side` px on its longer side. */
+function Shape({ width, height, side }: { width: number; height: number; side: number }) {
+  const scale = side / Math.max(width, height);
+  return <span className="block rounded-[3px] border-[1.5px] border-accent bg-accent-surface" style={{ width: Math.max(4, Math.round(width * scale)), height: Math.max(4, Math.round(height * scale)) }} />;
+}
+/**
+ * One prepared copy, drawn as its shape and named by its size. Not a picture of the output: decoding every
+ * row would hold up to 192 full-size images beside the one active preview the memory budget reserves for.
+ */
+function OutputLabel({ row, detail, reason }: { row: Outcome; detail: string; reason?: string }) {
+  return <span className="flex min-w-0 items-center gap-3">
+    <span aria-hidden="true" className={`flex h-7 w-7 shrink-0 items-center justify-center ${row.state === 'ready' ? '' : 'opacity-40'}`}><Shape width={row.target.width} height={row.target.height} side={26} /></span>
+    <span className="min-w-0"><span className="block break-words text-[12px]">{row.target.name}</span>
+      <span className="block text-[11px] tabular-nums text-muted">{COPY.dimensions(row.target.width, row.target.height)} · {detail}</span>
+      {reason ? <span className="block text-[11px] text-secondary">{reason}</span> : null}</span>
+  </span>;
+}
 /** The size's shape at a glance: a box with the target's aspect ratio and its W × H. */
 function AspectBox({ width, height }: { width: number; height: number }) {
   const valid = Number.isFinite(width) && Number.isFinite(height) && width > 0 && height > 0;
-  const scale = valid ? 44 / Math.max(width, height) : 0;
   return <div aria-hidden="true" className="flex w-14 shrink-0 flex-col items-center gap-1 pt-1">
     <div className="flex h-12 w-12 items-center justify-center">
-      {valid ? <div className="rounded-[3px] border-[1.5px] border-accent bg-accent-surface" style={{ width: Math.max(4, Math.round(width * scale)), height: Math.max(4, Math.round(height * scale)) }} />
+      {valid ? <Shape width={width} height={height} side={44} />
         : <div className="h-8 w-8 rounded-[3px] border-[1.5px] border-dashed border-hairline" />}
     </div>
     <span className="text-center text-[10px] leading-3 tabular-nums text-muted">{valid ? `${width}×${height}` : '–'}</span>
@@ -48,9 +64,9 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   const [previewHeight, setPreviewHeight] = useState(2);
   const resultsViewport = useRef<HTMLDivElement>(null);
   const previewStage = useRef<HTMLDivElement>(null);
+  const pressedPreview = useRef<HTMLElement | null>(null);
   const [mode, setMode] = useState<'fit' | 'native'>('fit');
   const [dragging, setDragging] = useState(false);
-  const [visits, setVisits] = useState<Record<string, { fit?: true; native?: true }>>({});
   const [selected, setSelected] = useState<Selection | null>(null);
   const [busy, setBusy] = useState(false);
   const [receipt, setReceipt] = useState<DeliveryReceipt | null>(null);
@@ -65,11 +81,9 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   const session = useRef<PackSession | null>(null);
 
   const active = state.outcomes.find(row => row.id === activeId && row.state === 'ready');
-  const current = useRef({ generation: state.generation, activeId, mode });
-  current.current = { generation: state.generation, activeId, mode };
   const stopDelivery = () => { if (delivery.current) delivery.current.active = false; zipWorker.current?.terminate(); zipWorker.current = null; cancelZip.current?.(); cancelZip.current = null; };
   const revoke = (clear = true) => {
-    stopDelivery(); downloadUrls.current.forEach(URL.revokeObjectURL); downloadUrls.current = []; session.current!.revoke('stopped', clear); setSelected(null); setVisits({}); setActiveId(null); setNotice('');
+    stopDelivery(); downloadUrls.current.forEach(URL.revokeObjectURL); downloadUrls.current = []; session.current!.revoke('stopped', clear); setSelected(null); setActiveId(null); setNotice('');
   };
   useLayoutEffect(() => {
     mounted.current = true;
@@ -100,6 +114,8 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   }, []);
   useLayoutEffect(() => {
     // Only an explicit inspection mounts this stage; preparation never moves focus or scroll.
+    // The list shortens beside a preview, so the pressed row is brought back into it first.
+    if (previewStage.current) pressedPreview.current?.scrollIntoView?.({ block: 'nearest' });
     previewStage.current?.scrollIntoView?.({ block: 'nearest' });
   }, [inspection, preview, previewHeight, mode]);
   useLayoutEffect(() => {
@@ -197,6 +213,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
       }
     })();
   };
+  const sources = files.map((_, index) => state.outcomes.filter(row => row.sourceIndex === index)).filter(rows => rows.length > 0);
   const done = state.outcomes.filter(row => row.state !== 'pending').length;
   // The owner's surface widens to the results layout once there is something to prepare; until then the empty
   // results column is not drawn.
@@ -243,24 +260,23 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
       </section>
       <section ref={results} tabIndex={-1} hidden={!expanded} className="min-w-0 space-y-3 outline-none md:overflow-y-auto" aria-label={COPY.preview}>
         <p className="text-secondary">{busy ? COPY.delivering : settled ? COPY.selectionReadyHint : COPY.selectionHint}</p>
-        {state.outcomes.length ? <ul aria-label={COPY.progress(done, state.outcomes.length)} className="max-h-60 space-y-1.5 overflow-y-auto pb-2">
-          {state.outcomes.map(row => <li key={row.id} className="rounded bg-control-fill p-2">
-            <p className="break-words tabular-nums">{COPY.source(row.sourceIndex, row.sourceName)} · {row.target.name} · {COPY.dimensions(row.target.width, row.target.height)} · {row.state === 'ready' ? COPY.ready : row.state === 'held' ? COPY.held : COPY.pending}</p>
-            {row.state === 'ready' ? <div className="flex flex-wrap items-center gap-2">
-<Checkbox aria-label={COPY.selectOutput(row.filename!)} checked={selectedRows.includes(row)} className="min-w-0 flex-1" disabled={locked || !ready.includes(row)} label={<span className="break-all">{row.filename}</span>} onChange={event => toggle(row, event.target.checked)} rowClassName="min-h-11" />
-              <button className={`${secondary} ${activeId === row.id ? 'bg-active' : ''}`} aria-label={COPY.inspect(row.filename!)} type="button"
+        {state.outcomes.length ? <ul data-size-pack-results="" aria-label={COPY.results} className={`space-y-2 overflow-y-auto pb-2 ${active ? 'max-h-60' : ''}`}>
+          {sources.map(rows => { const first = rows[0]!; const duplicateOf = rows.find(row => row.duplicateOf !== undefined)?.duplicateOf; return <li key={first.sourceIndex} className="rounded-floating bg-control-fill px-3 py-2">
+            <p className="flex min-w-0 items-baseline gap-2"><span className="min-w-0 break-words text-[13px] font-medium">{first.sourceName}</span><span className="shrink-0 text-[11px] tabular-nums text-muted">{COPY.photo(first.sourceIndex)}</span></p>
+            {duplicateOf !== undefined ? <p className="text-[11px] text-muted">{COPY.duplicate(duplicateOf)}</p> : null}
+            <ul className="mt-1 divide-y divide-hairline">{rows.map(row => <li key={row.id} data-size-pack-row={row.state} className="flex min-h-11 items-center gap-3 py-1">
+              {row.state === 'ready' ? <Checkbox aria-label={COPY.selectOutput(row.filename!)} checked={selectedRows.includes(row)} className="min-w-0 flex-1" disabled={locked || !ready.includes(row)} label={<OutputLabel row={row} detail={COPY.bytes(row.bytes?.length ?? 0)} />} onChange={event => toggle(row, event.target.checked)} rowClassName="min-h-9" />
+                : <div className="flex min-w-0 flex-1 items-center gap-2"><span aria-hidden="true" className="flex w-4 shrink-0 justify-center">{row.state === 'held' ? <TriangleAlert className="h-3.5 w-3.5 text-warn" /> : <Circle className="h-3 w-3 text-muted" />}</span><OutputLabel row={row} detail={row.state === 'held' ? COPY.held : COPY.pending} reason={row.reason ? heldReason(row.reason) : undefined} /></div>}
+              {row.state === 'ready' ? <button className={`${secondary} shrink-0 aria-pressed:bg-active`} aria-label={COPY.inspect(row.filename!)} aria-pressed={activeId === row.id} type="button"
                 onKeyDown={event => {
                   if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
                   event.preventDefault();
-                  const buttons = Array.from(event.currentTarget.closest('ul')!.querySelectorAll('button'));
+                  const buttons = Array.from(event.currentTarget.closest('[data-size-pack-results]')!.querySelectorAll('button'));
                   const index = buttons.indexOf(event.currentTarget);
                   buttons[(index + (event.key === 'ArrowDown' ? 1 : buttons.length - 1)) % buttons.length]?.focus();
-                }} onClick={() => { setActiveId(row.id); setMode('fit'); setInspection(n => n + 1); }}>{COPY.preview}</button>
-              <p className="w-full text-secondary">{COPY.visits(!!visits[reviewKey(row)]?.fit, !!visits[reviewKey(row)]?.native)}</p>
-            </div> : null}
-            {row.reason ? <p className="mt-1 text-secondary">{heldReason(row.reason)}</p> : null}
-            {row.duplicateOf !== undefined ? <p className="mt-1 text-secondary">{COPY.duplicate(row.duplicateOf)}</p> : null}
-          </li>)}
+                }} onClick={event => { pressedPreview.current = event.currentTarget; if (activeId === row.id) { setActiveId(null); return; } setActiveId(row.id); setMode('fit'); setInspection(n => n + 1); }}>{COPY.previewAction}</button> : null}
+            </li>)}</ul>
+          </li>; })}
         </ul> : null}
         {active && preview && preview.bytes === active.bytes ? <>
           <div className="flex flex-wrap gap-2">
@@ -271,13 +287,8 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
           <div ref={previewStage} style={{ height: previewHeight }} tabIndex={0} role="region" aria-label={COPY.preview} className={`focus-ring overflow-auto rounded bg-canvas ${mode === 'fit' ? 'flex items-center justify-center' : ''}`}>
             <img key={`${reviewKey(active)}:${mode}`} src={preview.url} alt={`${COPY.source(active.sourceIndex, active.sourceName)} · ${active.target.name}`} width={active.target.width} height={active.target.height}
               className={mode === 'fit' ? 'max-h-full max-w-full shrink-0 object-contain' : 'max-w-none'}
-              style={mode === 'native' ? { width: active.target.width, height: active.target.height } : { width: 'auto', height: 'auto' }}
-              onLoad={event => {
-                if (!event.currentTarget.isConnected || session.current?.state.generation !== state.generation || current.current.generation !== state.generation || current.current.activeId !== active.id || current.current.mode !== mode) return;
-                const key = reviewKey(active); setVisits(previous => ({ ...previous, [key]: { ...previous[key], [mode]: true } }));
-              }} />
+              style={mode === 'native' ? { width: active.target.width, height: active.target.height } : { width: 'auto', height: 'auto' }} />
           </div>
-          <p className="text-secondary">{COPY.reviewHint}</p>
         </> : null}
         {receipt ? <div role="status" className="space-y-1 break-all">
           <p>{receipt.directory}</p>
