@@ -5,6 +5,7 @@ import { createSelectionFromMask } from '@/model/Selection';
 
 import {
   selectionBoundsFootprintPercent,
+  selectionHasOutline,
   selectionHudActionLabel,
   selectionHudActionTooltip,
   selectionHudEmptySummary,
@@ -13,6 +14,14 @@ import {
 } from './selectionHud';
 
 describe('selection HUD helpers', () => {
+  it('says why a selection that never reaches half coverage draws no outline', () => {
+    const soft = createSelectionFromMask(2, 1, new Float32Array([0.3, 0.45]));
+    const firm = createSelectionFromMask(2, 1, new Float32Array([0.3, 0.5]));
+    expect(selectionHasOutline(soft)).toBe(false);
+    expect(selectionHasOutline(firm)).toBe(true);
+    expect(selectionHudSummary({ x: 0, y: 0, w: 2, h: 1 }, 0, false)).toContain('so no outline');
+  });
+
   it('summarizes selection bounds compactly', () => {
     expect(selectionHudSummary({ x: 4, y: 8, w: 120, h: 64 }, 0)).toBe('120 × 64 px');
   });

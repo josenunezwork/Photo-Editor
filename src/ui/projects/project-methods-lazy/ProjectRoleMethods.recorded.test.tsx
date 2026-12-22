@@ -67,7 +67,8 @@ describe('Run Automation… opens straight into samples', () => {
     localStorage.setItem(RECORDED_AUTOMATIONS_STORAGE_KEY, JSON.stringify([saved]));
     render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="My automation" readSource={() => Promise.reject(new Error('unused'))} />);
     expect(await screen.findByText(COPY.samples)).toBeTruthy();
-    expect(screen.getByText(COPY.saveHint)).toBeTruthy();
+    // Save waits for a sample to approve.
+    expect(screen.queryByRole('button', { name: COPY.save })).toBeNull();
     expect(screen.getByText(COPY.more)).toBeTruthy();
   });
 });

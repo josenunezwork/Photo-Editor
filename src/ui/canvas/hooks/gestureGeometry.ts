@@ -24,7 +24,7 @@ import {
 import { guideSnapTargets, type GuideSnapTarget } from '@/lib/shell/guideSnap';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX, type GuideRect } from '@/lib/shell/guides';
 import { getLayerAndDescendantIds, replaceLayers, type Document as EditorDocument } from '@/model/Document';
-import type { AspectRatioPreset } from '@/model/EditorValueTypes';
+import type { MarqueeAspectRatioPreset } from '@/model/EditorValueTypes';
 import type { Guide, GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, layerSourceSize, type Layer } from '@/model/Layer';
 import { createSelectionFromNormalizedMask, type PointShape, type RectShape, type Selection } from '@/model/Selection';
@@ -288,12 +288,10 @@ function movedLayer(layer: Layer, offset: LocalPoint, dx: number, dy: number, ma
   const moved = { ...layer, offset: { x: offset.x + dx, y: offset.y + dy } };
   return layer.quad ? { ...moved, quad: translateLayerQuad(layer.quad, dx, dy) } : moved;
 }
-export function aspectRatioPresetValue(aspectRatio: AspectRatioPreset): number | null {
-  if (aspectRatio === '1:1') return 1;
-  if (aspectRatio === '4:3') return 4 / 3;
-  if (aspectRatio === '3:2') return 3 / 2;
-  if (aspectRatio === '16:9') return 16 / 9;
-  return null;
+export function aspectRatioPresetValue(aspectRatio: MarqueeAspectRatioPreset): number | null {
+  if (aspectRatio === 'free') return null;
+  const [width, height] = aspectRatio.split(':').map(Number);
+  return width! / height!;
 }
 /** Everything a dragged guide can land on: the canvas and each visible layer, by edges and centre. */
 export function documentGuideSnapTargets(document: EditorDocument, orientation: GuideOrientation): GuideSnapTarget[] {

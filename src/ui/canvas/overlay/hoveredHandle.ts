@@ -1,5 +1,6 @@
 import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { hitTestProjectedVectorAnchors, projectVectorAnchors } from '@/lib/vector/vectorPathProjection';
+import { hitCornerGrip, rectCornerGrips } from '@/lib/vector/rectCorners';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
 import type { Document as EditorDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
@@ -20,7 +21,7 @@ import {
 export type HoveredHandle =
   | { readonly kind: Exclude<TransformHandleKind, 'body'>; readonly index: number }
   | { readonly kind: 'crop'; readonly grip: RectDragKind }
-  | { readonly kind: 'vector'; readonly ref: VectorAnchorRef; readonly part: VectorHandleKind };
+  | { readonly kind: 'vector'; readonly ref: VectorAnchorRef; readonly part: VectorHandleKind | 'radius' };
 
 /** Direct Selection's reach in screen px; the press uses the same one. */
 export const VECTOR_GRAB_RADIUS_SCREEN_PX = 7;
@@ -43,8 +44,11 @@ export function hoveredHandle({ activeTool, document, interaction, point, zoom }
   if (interaction) return null;
   if (activeTool === 'directSelect') {
     const layer = activeLayerOf(document);
+    const reach = VECTOR_GRAB_RADIUS_SCREEN_PX / zoom;
+    const grip = layer?.vector ? hitCornerGrip(rectCornerGrips(layer, layer.vector, zoom), point, reach) : null;
+    if (grip) return { kind: 'vector', ref: grip.ref, part: 'radius' };
     const hit = layer?.vector
-      ? hitTestProjectedVectorAnchors(projectVectorAnchors(layer, layer.vector), point, VECTOR_GRAB_RADIUS_SCREEN_PX / zoom)
+      ? hitTestProjectedVectorAnchors(projectVectorAnchors(layer, layer.vector), point, reach)
       : null;
     return hit && { kind: 'vector', ref: hit.ref, part: hit.kind };
   }

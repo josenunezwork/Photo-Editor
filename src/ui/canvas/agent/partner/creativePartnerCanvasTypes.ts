@@ -215,12 +215,14 @@ export interface CreativePartnerSelectedAreaControlsV1 {
 
 /**
  * MAGIC1 T — why the photo, not the request, was refused. `translucent`: transparent pixels the
- * on-device proof cannot cover. `layered`: more than the one or two plain raster layers Ask's quick
+ * on-device proof cannot cover. `nothing-visible`: several layers whose picture is empty, such as a multiply layer over
+ * nothing. `layered`: more than the one or two plain raster layers Ask's quick
  * edits can add a change to; `editableLayers` counts the text, vector, adjustment, group and smart
  * layers a flatten would destroy, and `layerReason` is the first unsupported part found.
  */
 export type CreativePartnerSourceRefusalDetailV1 =
   | Readonly<{ source: 'translucent' }>
+  | Readonly<{ source: 'nothing-visible' }>
   | Readonly<{ source: 'layered'; layers: number; editableLayers: number;
     layerReason: 'layer-count' | 'layer-topology' | 'geometry' | 'base-coverage' | 'effect-count' | 'effect-type' | 'effect-parameters' }>;
 

@@ -26,6 +26,7 @@ export interface WorkspaceSliceState {
   experienceMode: ExperienceMode;
   activeEditTarget?: { kind: 'layer' | 'mask'; layerId: string } | null;
   maskForegroundWhite: boolean;
+  quickMaskActive?: boolean;
   foregroundColor: string;
   backgroundColor: string;
   recentColors: string[];
@@ -130,17 +131,17 @@ export interface WorkspaceSlicePorts<State extends WorkspaceSliceState> {
   assertWorkspaceMutationAllowed(): void;
 }
 
-/** Mask colours are a tool palette; the normal painting palette is never overwritten. */
-export function maskPaintActive(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget'>): boolean {
-  return Boolean(state.document && state.activeEditTarget?.kind === 'mask'
-    && state.activeEditTarget.layerId === state.document.activeLayerId && activeLayerOf(state.document)?.hasMask);
+/** A layer mask or the Quick Mask is painted in black and white: a tool palette, so the painting colors are never overwritten. */
+export function maskPaintActive(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'quickMaskActive'>): boolean {
+  return Boolean(state.document && (state.quickMaskActive || state.activeEditTarget?.kind === 'mask'
+    && state.activeEditTarget.layerId === state.document.activeLayerId && activeLayerOf(state.document)?.hasMask));
 }
 
-export function paintForegroundColor(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'maskForegroundWhite' | 'foregroundColor'>): string {
+export function paintForegroundColor(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'quickMaskActive' | 'maskForegroundWhite' | 'foregroundColor'>): string {
   return maskPaintActive(state) ? state.maskForegroundWhite ? '#ffffff' : '#000000' : state.foregroundColor;
 }
 
-export function paintBackgroundColor(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'maskForegroundWhite' | 'backgroundColor'>): string {
+export function paintBackgroundColor(state: Pick<WorkspaceSliceState, 'document' | 'activeEditTarget' | 'quickMaskActive' | 'maskForegroundWhite' | 'backgroundColor'>): string {
   return maskPaintActive(state) ? state.maskForegroundWhite ? '#000000' : '#ffffff' : state.backgroundColor;
 }
 
@@ -324,7 +325,7 @@ export function createWorkspaceSlice<State extends WorkspaceSliceState>(ports: W
       assertWorkspaceMutationAllowed();
       set((state) => {
         if (scope === 'preference') persistColorPreferences(DEFAULT_COLORS);
-        else if (maskPaintActive(state)) return { maskForegroundWhite: false };
+        else if (maskPaintActive(state)) return { maskForegroundWhite: state.quickMaskActive === true };
         return DEFAULT_COLORS;
       });
     },

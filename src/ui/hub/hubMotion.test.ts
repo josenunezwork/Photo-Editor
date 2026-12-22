@@ -16,7 +16,7 @@ describe('hub motion', () => {
 
   it('brightens the sample tile over the slow token, beside its busy zoom', () => {
     const tile = read('HubSampleProject.tsx');
-    expect(tile).toContain('transition-[filter,transform,border-color] duration-[var(--motion-slow)] ease-pro group-hover:brightness-[1.04]');
+    expect(tile).toContain('transition-[filter,transform,box-shadow] duration-[var(--motion-slow)] ease-pro group-hover:brightness-[1.04]');
     expect(tile).toContain('group-data-[busy=true]:scale-[1.06]');
     expect(tile).toContain('motion-reduce:transition-none');
     expect(tile).not.toContain('duration-[1600ms]');

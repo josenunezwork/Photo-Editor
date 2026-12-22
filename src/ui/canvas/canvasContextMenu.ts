@@ -10,10 +10,18 @@ export interface CanvasContextPoint {
 export const CANVAS_ASK_COMMAND_ID = 'editor.window.agent-run';
 
 /** The photo's right-click rows: menu-bar commands by id, in the words that fit here. `null` is a rule. */
-const CANVAS_CONTEXT_ROWS: readonly (readonly [id: string, label: string] | null)[] = [
+const CANVAS_CONTEXT_ROWS: readonly (readonly [id: string, label: string, when?: 'usable'] | null)[] = [
   ['editor.select.subject', 'Select Subject'],
   ['editor.select.all', 'Select All'],
   ['editor.select.none', 'Deselect'],
+  ['editor.select.reselect', 'Reselect', 'usable'],
+  ['editor.select.invert', 'Invert Selection', 'usable'],
+  null,
+  // What to do with a selection is offered only while there is one, so the menu stays short without it.
+  ['editor.select.transform-selection', 'Transform Selection', 'usable'],
+  ['editor.select.feather', 'Feather…', 'usable'],
+  ['editor.select.refine-edge', 'Refine Edge…', 'usable'],
+  ['editor.select.save-selection', 'Save Selection…', 'usable'],
   null,
   ['editor.edit.copy-composite', 'Copy'],
   ['editor.edit.paste-place-image', 'Paste'],
@@ -34,7 +42,7 @@ export function canvasContextGroups(commands: readonly EditorCommandSource[]): C
   for (const row of CANVAS_CONTEXT_ROWS) {
     if (!row) { groups.push([]); continue; }
     const command = commands.find((candidate) => candidate.id === row[0]);
-    if (command) groups[groups.length - 1]!.push({ command, label: row[1] });
+    if (command && (row[2] !== 'usable' || command.enabled)) groups[groups.length - 1]!.push({ command, label: row[1] });
   }
   return groups.filter((group) => group.length > 0);
 }

@@ -8,6 +8,7 @@ import {
   normalizeVectorHexColor, vectorGradientKindOptions, vectorStrokeAlignOptions,
   vectorStrokeCapOptions, vectorStrokeDashFor, vectorStrokeDashLength, vectorStrokeJoinOptions,
 } from '@/lib/vector/vectorLayer';
+import { maxCornerRadius, rectPathWithRadius, roundedRectOf } from '@/lib/vector/rectCorners';
 import { anchorAt, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import type { Document } from '@/model/Document';
 import { createId, findLayerById, type Layer } from '@/model/Layer';
@@ -32,7 +33,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const [focusRequest, setFocusRequest] = useState(0);
   // Why a typed shape number, stroke width or dash became its min or max: shown under that
   // field until its next commit.
-  const [clampNotice, setClampNotice] = useState(null as { field: 'ordinal' | 'width' | 'dash'; visit: number; text: string } | null);
+  const [clampNotice, setClampNotice] = useState(null as { field: 'ordinal' | 'width' | 'dash' | 'radius'; visit: number; text: string } | null);
   const focusedRequestRef = useRef(0);
   useLayoutEffect(() => {
     if (focusedRequestRef.current === focusRequest) return;
@@ -45,6 +46,7 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const editDisabledReason = vectorSectionDisabledReason(layer);
   const { shape, apply } = target;
   const editDisabled = editDisabledReason !== null || shape === null;
+  const rect = shape ? roundedRectOf(shape.path) : null;
   const gradient = shape?.fill.gradient ?? null;
   const gradientStart = gradient?.stops[0]?.color ?? shape?.fill.color ?? '#3b82f6';
   const gradientEnd = gradient?.stops[gradient.stops.length - 1]?.color ?? '#000000';
@@ -54,9 +56,9 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
   const count = content.shapes.length;
   // The shape chooser starts a new visit on the very commit it explains, so only the style
   // fields are tied to the visit their figure was typed in.
-  const noticeFor = (field: 'ordinal' | 'width' | 'dash') =>
+  const noticeFor = (field: 'ordinal' | 'width' | 'dash' | 'radius') =>
     (clampNotice?.field === field && (field === 'ordinal' || clampNotice.visit === target.visit) ? clampNotice.text : null);
-  const clampHandler = (field: 'ordinal' | 'width' | 'dash', label: string) => (typed: number, committed: number) =>
+  const clampHandler = (field: 'ordinal' | 'width' | 'dash' | 'radius', label: string) => (typed: number, committed: number) =>
     setClampNotice({ field, visit: target.visit, text: clampNoticeText(label, typed, committed) });
   const buttonClass = 'btn btn-quiet focus-ring mo-press flex min-h-8 min-w-0 items-center justify-center gap-1 rounded border border-transparent bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 
@@ -372,6 +374,30 @@ export function VectorShapeStyleSection({ layer, selection }: { layer: Layer; se
               <ClampNotice text={noticeFor('dash')} />
 
               {customDash ? <p className="text-[11px] leading-4 text-muted">{COPY.dashScope}</p> : null}
+            </>
+          ) : null}
+
+          {rect ? (
+            <>
+              <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
+                <span className="text-[11px] text-muted">{COPY.corners}</span>
+                <DraftNumberInput
+                  disabled={editDisabled}
+                  label={COPY.cornerRadius}
+                  math
+                  unit="px"
+                  max={Math.floor(maxCornerRadius(rect))}
+                  min={0}
+                  onClamp={clampHandler('radius', COPY.cornerRadius)}
+                  onCommit={(radius) => { setClampNotice(null); apply(
+                    (target) => { target.path = rectPathWithRadius(rect, radius); },
+                    COPY.editCornerRadius,
+                  ); }}
+                  step={1}
+                  value={Math.round(rect.radius)}
+                />
+              </div>
+              <ClampNotice text={noticeFor('radius')} />
             </>
           ) : null}
       </StyleDraftRegion> : null}

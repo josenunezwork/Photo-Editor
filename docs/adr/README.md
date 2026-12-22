@@ -326,3 +326,6 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0317 | [Ask's object finder asks before it downloads its model](0317-ask-s-object-finder-asks-before-it-downloads-its-model.md) |
 | 0318 | [Flow builds up within one stroke](0318-flow-builds-up-within-one-stroke.md) |
 | 0319 | [The look model downloads only on the person's yes, and its worker holds that rule](0319-the-look-model-downloads-only-on-the-person-s-yes.md) |
+| 0320 | [Draft ADR: sharpening previews are drawn at the photo's size](0320-draft-adr-sharpening-previews-are-drawn-at-the-photo-s-size.md) |
+| 0321 | [Content-Aware Fill runs its long loops natively and searches thin selections sparsely](0321-content-aware-fill-runs-its-long-loops-natively-and-searches.md) |
+| 0322 | [Draft ADR (fin-pasteback): a followed shadow gets its light back, and stays off until nothing in it is lost](0322-draft-adr-fin-pasteback-a-followed-shadow-gets-its-light.md) |

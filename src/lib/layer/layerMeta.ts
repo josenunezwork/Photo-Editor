@@ -366,7 +366,7 @@ export function layerRowMetaText(
     }
 
     if (typeof groupChildCount === 'number') {
-      parts.push(countNoun(groupChildCount, 'child', 'children'));
+      parts.push(countNoun(groupChildCount, 'layer'));
     }
 
     if (Math.round(layer.opacity * 100) !== 100) {
