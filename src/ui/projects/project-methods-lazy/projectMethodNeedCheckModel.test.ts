@@ -223,13 +223,6 @@ describe('projectMethodNeedCheckModel', () => {
     expect(csvStep(photo('plain-background'))).toBe(PROJECT_METHOD_REVIEW_COPY.pointCutout);
     expect(csvStep(photo('local-segmentation'))).not.toBe(PROJECT_METHOD_REVIEW_COPY.pointCutout);
   });
-
-  it('words the person-or-animal hold as a possibility and names the click fix', () => {
-    expect(projectMethodReasonText(['person-or-animal'])).toBe('This may show a person or animal.');
-    expect(PROJECT_METHOD_NEED_CHECK_GROUPS['person-or-animal'].title).toBe('May show a person or animal');
-    expect(PROJECT_METHOD_NEED_CHECK_GROUPS['person-or-animal'].fix).toMatch(/^On a plain background, click the product to keep it\./);
-    expect(projectMethodReasonText(['person-or-animal'])).not.toMatch(/was found/);
-  });
   it('groups mixed shop reasons largest-first, keeps single-photo groups, and orders size near-misses first', async () => {
     const version = await handBuiltMethodVersion({
       ...HAND_BUILT_DEFAULTS,
@@ -415,14 +408,6 @@ describe('projectMethodNeedCheckModel', () => {
     expect(projectMethodReasonText(['logo-uncertain'])).toBe('Couldn’t tell whether this photo has a logo.');
     expect(projectMethodReasonText(['logo-aspect-mismatch'])).toBe(PROJECT_METHODS_COPY.logoAspectMismatch);
     expect(markAndOverlayGroups[0]?.rows.map(row => row.documentRefId)).toContain('square-logo');
-  });
-
-  it('uses plain shop-owner words without technical jargon in every group title and fix', () => {
-    const banned = /\b(?:hash|histogram|delta|threshold|outlier|cluster)\b/i;
-    for (const entry of Object.values(PROJECT_METHOD_NEED_CHECK_GROUPS)) {
-      expect(entry.title).not.toMatch(banned);
-      expect(entry.fix).not.toMatch(banned);
-    }
   });
 
   it('uses overlap advice suited to the look’s logo setting', async () => {

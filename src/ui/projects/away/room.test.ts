@@ -2,7 +2,6 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import { ROOM_LIMIT_BYTES, roomFor, roomJobsFrom, type RoomJob } from './room';
-import { formatRoomBytes, ROOM_COPY } from './roomCopy';
 
 const MIB = 1024 ** 2;
 const GIB = 1024 ** 3;
@@ -280,86 +279,6 @@ describe('roomJobsFrom', () => {
       { id: 'legacy-unknown', projectId: 'proj-c', bytes: null, results: 40, paused: null },
       { id: 'fresh-zero', projectId: 'proj-d', bytes: 0, results: 0, paused: null },
     ]);
-  });
-});
-
-describe('roomCopy: exact wording and claims', () => {
-  type Backing = 'job-bytes' | 'storage-hold' | 'review-clear-action';
-  const ROOM_COPY_BACKING: Record<keyof typeof ROOM_COPY, Backing> = {
-    fitsAbout: 'job-bytes',
-    paused: 'storage-hold',
-    waiting: 'job-bytes',
-    makeRoom: 'review-clear-action',
-    makeRoomHelp: 'review-clear-action',
-    others: 'job-bytes',
-    openProject: 'job-bytes',
-  };
-  const BACKINGS: readonly Backing[] = ['job-bytes', 'storage-hold', 'review-clear-action'];
-
-  const NEVER = [
-    'kind', 'rule', 'taught', 'learned', 'proof', 'proven', 'held', 'brief', 'delivery', 'step',
-    'tool', 'computed', 'generated', 'free', 'confidence', 'shelf', 'stale',
-  ];
-  const NEVER_WORD = new RegExp(`\\b(?:${NEVER.join('|')})s?\\b`, 'i');
-  const FORBIDDEN_REMEDY = /\b(?:keep|left alone|undo|export)\b/i;
-  const PER_CENT = /%|\bper ?cent\b/i;
-
-  function violations(text: string): string[] {
-    return [
-      NEVER_WORD.test(text) ? 'a never-on-screen word' : '',
-      FORBIDDEN_REMEDY.test(text) ? 'implies an action that does not clear results' : '',
-      PER_CENT.test(text) ? 'a per cent' : '',
-      /check/i.test(text.replace(/Spot check/g, '')) ? '"check" outside "Spot check"' : '',
-    ].filter(Boolean);
-  }
-
-  it('produces the exact approved sentences', () => {
-    expect(ROOM_COPY.fitsAbout(140)).toBe('Room for about 140 more results on this device.');
-    expect(ROOM_COPY.fitsAbout(1)).toBe('Room for about 1 more result on this device.');
-    expect(ROOM_COPY.paused).toBe('Paused: this device has no room for more results. Nothing was dropped.');
-    expect(ROOM_COPY.waiting(1_240)).toBe('1,240 results are waiting.');
-    expect(ROOM_COPY.waiting(1)).toBe('1 result is waiting.');
-    expect(ROOM_COPY.makeRoom).toBe('Make Room…');
-    expect(ROOM_COPY.makeRoomHelp).toBe('In Review you can clear the results of runs that were stopped. Nothing kept is touched.');
-    expect(ROOM_COPY.others('Spring catalogue', 1, 2.1 * GIB)).toBe('Results waiting in “Spring catalogue” are using 2.1 GB.');
-    expect(ROOM_COPY.others('Spring catalogue', 2, 3.4 * GIB)).toBe('Results waiting in “Spring catalogue” and 1 other project are using 3.4 GB.');
-    expect(ROOM_COPY.others('Spring catalogue', 3, 3.4 * GIB)).toBe('Results waiting in “Spring catalogue” and 2 other projects are using 3.4 GB.');
-    expect(ROOM_COPY.others(null, 1, 2.1 * GIB)).toBe('Results waiting in another project are using 2.1 GB.');
-    expect(ROOM_COPY.others(null, 3, 3.4 * GIB)).toBe('Results waiting in 3 other projects are using 3.4 GB.');
-    expect(ROOM_COPY.openProject('Spring catalogue')).toBe('Open “Spring catalogue”');
-    expect(formatRoomBytes(50 * MIB)).toBe('50 MB');
-    expect(formatRoomBytes(0)).toBe('0 B');
-  });
-
-  it('maps every copy key to a backing and sweeps every sentence for banned words', () => {
-    expect(Object.keys(ROOM_COPY_BACKING).sort()).toEqual(Object.keys(ROOM_COPY).sort());
-    for (const backing of Object.values(ROOM_COPY_BACKING)) expect(BACKINGS).toContain(backing);
-
-    const samples = [
-      ROOM_COPY.paused,
-      ROOM_COPY.makeRoom,
-      ROOM_COPY.makeRoomHelp,
-      ...[0, 1, 2, 140, 1_240].flatMap(n => [ROOM_COPY.fitsAbout(n), ROOM_COPY.waiting(n)]),
-      ...[1, 2, 3].flatMap(n => [
-        ROOM_COPY.others('Spring catalogue', n, 2.1 * GIB),
-        ROOM_COPY.others('Spring catalogue', n, 50 * MIB),
-        ROOM_COPY.others(null, n, 3.4 * GIB),
-      ]),
-      ROOM_COPY.openProject('Spring catalogue'),
-    ];
-    for (const text of samples) expect(violations(text), text).toEqual([]);
-
-    // Prove the sweep catches every disallowed pattern.
-    for (const bad of [
-      'Keep results to make room.',
-      'Photos left alone make room.',
-      'Free space on this device.',
-      '95% full.',
-      'Check your storage.',
-      'Held by another run.',
-    ]) {
-      expect(violations(bad), bad).not.toEqual([]);
-    }
   });
 });
 

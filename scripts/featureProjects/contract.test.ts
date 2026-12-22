@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { parseArgs } from './workflow';
+import { parseManifest } from './archive';
 const base = ['prepare', '--work', '/work', '--approval', '/approval.json', '--digest', 'a'.repeat(64), '--select', 'item:square', '--font-face', 'Arial', '--editor-sha', 'e5c23fea3afbaca3077632a70ce76536dc58b2fe', '--backend', 'metal', '--editor-url', 'http://127.0.0.1:5193', '--out', '/new'];
 const replace = (flag: string, value: string) => base.map((part, i) => base[i - 1] === flag ? value : part);
 describe('feature project closed pilot grammar', () => {
@@ -17,5 +18,21 @@ describe('feature project closed pilot grammar', () => {
     expect(() => parseArgs([...base, '--out', '/other'])).toThrow();
     expect(() => parseArgs([...base, '--publish', 'true'])).toThrow();
     expect(() => parseArgs(base.slice(0, -1))).toThrow();
+  });
+});
+
+describe('archive', () => {
+  const bytes = (text: string) => new TextEncoder().encode(text);
+  describe('closed generated manifest parsing', () => {
+    it('accepts canonical native JSON before comparison with a reconstructed document', () => {
+      expect(parseManifest(bytes(JSON.stringify({ version: 2, layers: [] }, null, 2)))).toEqual({ version: 2, layers: [] });
+    });
+    it.each(['{"version":1,"version":2}', '{"version":1,"\\u0076ersion":2}', 'null', '[]'])('refuses ambiguous or non-object JSON', value => {
+      expect(() => parseManifest(bytes(value))).toThrow();
+    });
+    it('rejects malformed UTF-8 and oversized JSON', () => {
+      expect(() => parseManifest(new Uint8Array([0xff]))).toThrow();
+      expect(() => parseManifest(new Uint8Array(1024 ** 2 + 1))).toThrow('cap');
+    });
   });
 });

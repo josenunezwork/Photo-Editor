@@ -1,9 +1,7 @@
 /**
  * Pure, React-free model helpers for the IMP8 Project Hub shell. Everything the
  * hub can decide without rendering — the fixed nav-rail section order, the
- * adaptive landing section, and the Continue-strip card projection — lives here
- * so it is exercised by node-environment vitest (see `hubModel.test.ts`) rather
- * than left to the browser pass. The React shell (`ProjectHub.tsx`) imports these
+ * adaptive landing section, and the Continue-strip card projection — lives here. The React shell (`ProjectHub.tsx`) imports these
  * and renders; it owns no branching logic that isn't reflected in this module.
  */
 

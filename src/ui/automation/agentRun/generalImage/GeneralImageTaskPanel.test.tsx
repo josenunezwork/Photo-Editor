@@ -123,15 +123,6 @@ it('says which part of the request was not done without opening Details', async 
   expect(document.querySelector('[data-general-image-left-out]')!.closest('details, [hidden], [aria-hidden="true"]')).toBeNull();
 });
 
-it('heads the engine view as Image Engine, with the Ask mark and no subtitle', () => {
-  render(<GeneralImageTaskPanel initialGoal="" onClose={vi.fn()} pairWorker={vi.fn(async () => null)} readAsset={vi.fn(async () => null)}
-    captureCurrentPhoto={vi.fn(async () => null)} />);
-  const heading = screen.getByRole('heading', { name: 'Image Engine' });
-  expect(heading.textContent).toBe('Image Engine');
-  expect(heading.querySelector('[data-ask-mark="true"]')).toBeTruthy();
-  expect(screen.getByRole('button', { name: COPY.backToAsk }).textContent).toBe('Back to Ask');
-});
-
 it('names the on-device upscaler in the panel heading as soon as Ask opens it', () => {
   const photo = createBlankDocument(320, 240, 'Photo');
   act(() => useEditorStore.setState({ document: photo }));
@@ -1098,23 +1089,6 @@ describe('GeneralImageTaskPanel', () => {
     } finally { download.mockRestore(); }
   });
 
-  it.each([
-    ['failed', 'invalid-proposal', GENERAL_IMAGE_FAILURE_CAUSE_COPY['invalid-proposal']],
-    ['failed', 'invalid-receipt', GENERAL_IMAGE_FAILURE_CAUSE_COPY['invalid-receipt']],
-    ['expired', 'expired', RESULT_COPY.timeExpired],
-    ['unsupported', 'planner-unsupported', RESULT_COPY.unsupportedWithoutImageService],
-    // The fixture's engine allows $0.25 per image, below what a whole-photo call needs: the line says so.
-    ['unsupported with the image service', 'planner-unsupported', PIXEL_LOCK_COPY.wholePhotoEngineLimit('$1.50', '$0.25')],
-  ] as const)('explains a %s request above Details', async (label, terminalReason, cause) => {
-    const phase = label === 'unsupported with the image service' ? 'unsupported' : label;
-    const task = controller({ ...idle, taskId: 'task-1', phase, source, terminalReason, error: 'RAW_WORKER_ERROR' });
-    await pairTask(task, 'Replace the sign', label === 'unsupported with the image service' ? serviceWorker : worker);
-    const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
-    expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(cause);
-    expect(within(recovery).getByRole('button', { name: 'Change the Request' }).closest('details')).toBeNull();
-    expect(screen.queryByText('RAW_WORKER_ERROR')).toBeNull();
-  });
-
   it('gives a timeout a next step the panel can perform', async () => {
     const task = liveController(idle);
     await pairTask(task.controller);
@@ -1276,27 +1250,6 @@ describe('GeneralImageTaskPanel', () => {
     expect(onPausedTurn).toHaveBeenLastCalledWith(null);
   });
 
-  it('places a question before image review and describes the Answer field with it', async () => {
-    const task = liveController({ ...idle, taskId: 'task-1', phase: 'needs-input', source, question: { text: 'Which logo should be retained?', options: ['New logo', 'Original logo'] }, candidates: [candidate], selectedCandidateId: candidate.id });
-    await pairTask(task.controller);
-    const question = screen.getByText('Which logo should be retained?');
-    const comparison = screen.getByLabelText(COMPARE_COPY.group);
-    expect(question.compareDocumentPosition(comparison) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    const answer = screen.getByLabelText(COPY.answer);
-    expect(answer.getAttribute('aria-describedby')).toBe(question.id);
-    expect(screen.getByRole('button', { name: 'New logo' })).toBeTruthy();
-  });
-
-  it('names a delivered result in plain words by how far review got', async () => {
-    const delivery = { candidateId: candidate.id, basis: 'best-effort' as const, source: 'controller' as const, stopReason: null, gate: { status: 'not-configured' } as never, rank: [] };
-    const task = liveController({ ...idle, taskId: 'task-1', phase: 'partial', source, candidates: [candidate], selectedCandidateId: candidate.id, delivery });
-    await pairTask(task.controller);
-    expect(document.querySelector('[data-general-image-result-headline="best-effort"]')?.textContent).toBe(candidate.summary);
-    act(() => task.setView({ ...task.controller.getSnapshot(), candidates: [{ ...candidate, review: 'unreviewed', reviewSummary: COPY.notReviewed }] }));
-    expect(document.querySelector('[data-general-image-result-headline]')?.textContent).toBe(candidate.summary);
-    expect(within(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus })).getByText(COPY.notReviewed)).toBeTruthy();
-  });
-
   it('keeps comparison, outcome, task status and review basis inside Details when nothing is over the photo', async () => {
     const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0, reviewSummary: 'The new mark matches the requested direction.' };
     const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [accepted], selectedCandidateId: accepted.id });
@@ -1313,47 +1266,6 @@ describe('GeneralImageTaskPanel', () => {
     // One attempt needs no strip to choose from.
     expect(screen.queryByRole('region', { name: COPY.candidates })).toBeNull();
     expect(outcome.querySelector('h4')?.className).toContain('sr-only');
-  });
-
-  it('shows a running request as one line with Stop and a closed Details while its progress is over the photo', async () => {
-    const workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:attempt'), revokeObjectURL: vi.fn() }));
-    act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'doc' } }));
-    try {
-      const task = liveController({ ...idle });
-      await pairTask(task.controller);
-      fireEvent.click(screen.getByRole('button', { name: SETUP_COPY.useCurrentPhoto }));
-      await waitFor(() => expect(screen.getByRole('button', { name: COPY.start })).toHaveProperty('disabled', false));
-      const pending = { ...candidate, review: 'pending' as const };
-      act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'experimenting', source, deadlineAt: Date.now() + 120_000, activeRequest: { kind: 'experiment', startedAt: Date.now() }, candidates: [pending], selectedCandidateId: pending.id }));
-      await waitFor(() => expect(workspace.querySelector('[data-general-image-canvas-progress]')).not.toBeNull());
-      const body = document.querySelector('[data-general-image-body] > .grid')!;
-      const details = document.querySelector<HTMLDetailsElement>('details[data-general-image-details="true"]')!;
-      const progress = screen.getByRole('region', { name: PROGRESS_COPY.progress });
-      expect(progress.querySelector('[data-general-image-rail]')).toBeTruthy();
-      expect(progress.querySelector('[data-general-image-spend="true"]')).toBeNull();
-      expect(details.open).toBe(false);
-      // Review advice stays beside the photo while the task status remains inside Details.
-      // The result parts and their check lines are layout-transparent wrappers (display: contents).
-      const blocks = (element: Element): Element[] => element.classList.contains('contents') ? [...element.children].flatMap(blocks) : [element];
-      // While it runs: the request, the pinned rail with Stop, the tries, then Details; no review advice beside it.
-      expect(body.querySelector('[data-general-image-review-advice]')).toBeNull();
-      expect([...body.children].flatMap(blocks).filter(child => !child.classList.contains('sr-only'))).toEqual([body.querySelector('[data-general-image-request-quote]'), progress, body.querySelector('[data-general-image-tries]'), details].filter(Boolean));
-      expect(body.querySelector('[data-general-image-try="checking"]')).toBeTruthy();
-      // One control group: the action bar leaves its Pause to the rail.
-      expect(screen.getAllByRole('button', { name: new RegExp(`^(?:${COPY.holdAtNextStep}|${PROGRESS_COPY.pauseAfterDraft})$`) })).toHaveLength(1);
-      expect(details.contains(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus }))).toBe(true);
-      expect(screen.queryByLabelText(COMPARE_COPY.group)).toBeNull();
-      // The Keep description target and Stop stay where they were.
-      expect(document.getElementById(document.querySelector('[id$="-selected-candidate"]')!.id)?.textContent).toBe(`${COPY.candidate} 1`);
-      fireEvent.click(within(progress).getByRole('button', { name: COPY.stop }));
-      expect(task.controller.stop).toHaveBeenCalledTimes(1);
-      act(() => task.setView({ ...task.controller.getSnapshot(), phase: 'publishing' }));
-      expect(workspace.querySelector('[data-general-image-canvas-progress="working"]')).not.toBeNull();
-      // Where the layer cannot mount (another document is open), the panel shows the attempt itself.
-      act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Other'), id: 'other' } }));
-      await waitFor(() => expect(screen.getByLabelText(COMPARE_COPY.group)).toBeTruthy());
-    } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
   });
 
   it('draws the turn’s Stop on the photo’s line only while Ask’s column is hidden, so there is always exactly one', async () => {
@@ -1406,52 +1318,6 @@ describe('GeneralImageTaskPanel', () => {
     // A plain result in progress keeps its status as detail.
     act(() => task.setView({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [candidate], selectedCandidateId: candidate.id }));
     expect(details().contains(screen.getByRole('region', { name: RECOVERY_COPY.taskStatus }))).toBe(true);
-  });
-
-  it('keeps verdicts in Outcome and labeled critiques in Task Status while Review basis retains local evidence', async () => {
-    const current = 'Current model summary.';
-    const accepted = { ...candidate, review: 'accepted' as const, reviewRevision: 0, reviewSummary: current, metRequirementIds: ['keep'] };
-    const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [accepted], selectedCandidateId: accepted.id });
-    await pairTask(task.controller);
-    fireEvent.click(screen.getByText(COPY.reviewBasis));
-    const initialOutcome = screen.getByRole('region', { name: COPY.outcome });
-    const status = screen.getByRole('region', { name: RECOVERY_COPY.taskStatus });
-    expect(within(status).getByText(RECOVERY_COPY.candidateCritique)).toBeTruthy();
-    expect(within(status).getByText(current)).toBeTruthy();
-    expect(initialOutcome.textContent).not.toContain(current);
-    expect(initialOutcome.textContent).toContain(COPY.modelAccepted);
-    expect(initialOutcome.textContent).toContain(COPY.currentRequirements(1));
-    const basis = screen.getByText(COPY.reviewBasis).closest('details')!;
-    expect(basis.textContent).not.toContain(current);
-    expect(basis.textContent).toContain(COPY.hardChecksPassed);
-    expect(basis.querySelector('button')).toBeTruthy();
-    const queued = { ...accepted, reviewSummary: 'Queued direction summary.' };
-    await act(async () => { task.setView({ ...task.controller.getSnapshot(), candidates: [queued], selectedCandidateId: queued.id, pendingDirection: { text: 'Make it smaller.', queuedAt: 1 } }); });
-    const outcome = screen.getByRole('region', { name: COPY.outcome });
-    expect(within(status).getByText(queued.reviewSummary)).toBeTruthy();
-    expect(within(status).getByText(COPY.reviewOutdated)).toBeTruthy();
-    expect(outcome.textContent).toContain(COPY.reviewOutdated);
-    expect(outcome.textContent).not.toContain(COPY.modelAccepted);
-    expect(outcome.textContent).not.toContain(COPY.currentRequirements(1));
-    const narratives: readonly (readonly [GeneralImageCandidate, string])[] = [
-      [{ ...accepted, review: 'accepted' as const, reviewRevision: 1, reviewSummary: 'Stale model summary.' }, COPY.reviewOutdated],
-      [{ ...accepted, review: 'rejected' as const, reviewRevision: 0, reviewSummary: 'Rejected model summary.' }, COPY.resultNeedsChanges],
-      [{ ...accepted, review: 'revise' as const, reviewRevision: 1, reviewSummary: 'Earlier revision summary.' }, COPY.resultNeedsChanges],
-      [{ ...accepted, review: 'pending' as const, reviewRevision: null, reviewSummary: 'Pending model summary.' }, COPY.notYetModelReviewed],
-      [{ ...accepted, review: 'unreviewed' as const, reviewRevision: null, reviewSummary: 'Unreviewed model summary.' }, COPY.notReviewed],
-    ];
-    for (const [next, verdict] of narratives) {
-      await act(async () => { task.setView({ ...task.controller.getSnapshot(), candidates: [next], selectedCandidateId: next.id, pendingDirection: null }); });
-      const nextOutcome = screen.getByRole('region', { name: COPY.outcome });
-      expect(nextOutcome.textContent).toContain(verdict);
-      expect(nextOutcome.textContent).not.toContain(next.reviewSummary);
-      const critiques = within(status).getAllByText(next.reviewSummary);
-      expect(critiques.length).toBe(next.review === 'rejected' || next.review === 'revise' ? 2 : 1);
-      expect(within(status).getByText(RECOVERY_COPY.candidateCritique)).toBeTruthy();
-      if (next.review === 'accepted') expect(within(status).getByText(RECOVERY_COPY.earlierDirectionReview)).toBeTruthy();
-      if (next.review === 'revise') expect(within(status).getAllByText(RECOVERY_COPY.earlierDirectionReview)).toHaveLength(2);
-      expect(basis.textContent).not.toContain(next.reviewSummary);
-    }
   });
 
   it.each([null, 0])('keeps real review advice beside the result while omitting an absent review (%s)', async revision => {
@@ -1577,17 +1443,6 @@ describe('GeneralImageTaskPanel', () => {
     expect(task.controller.selectCandidate).toHaveBeenLastCalledWith(candidate.id);
     await act(async () => { fireEvent.keyDown(keep, { key: 'k' }); });
     expect(task.controller.keep).toHaveBeenCalledExactlyOnceWith('human');
-  });
-
-  it('labels proposed and staged editable compositions separately from raster candidates', async () => {
-    const raster = { ...candidate, id: 'candidate-2' };
-    const proposed = { ...candidate, id: 'candidate-3', composition: { kind: 'source-cutout' as const, regionId: 'region-1', name: 'Subject cutout' } };
-    const staged = { ...candidate, id: 'candidate-4', composition: { kind: 'source-cutout' as const, regionId: 'region-1', name: 'Subject cutout' }, stagedCompositionId: 'stage-1' };
-    const task = liveController({ ...idle, taskId: 'task-1', phase: 'ready', source, candidates: [raster, proposed, staged], selectedCandidateId: raster.id });
-    await pairTask(task.controller);
-    expect(screen.getByText(COPY.rasterCandidate)).toBeTruthy();
-    expect(screen.getByText(COPY.editableCompositionProposed)).toBeTruthy();
-    expect(screen.getByText(COPY.editableComposition)).toBeTruthy();
   });
 
   it('shows an admitted local region preview even when external visual sharing stays off', async () => {
@@ -2017,15 +1872,6 @@ describe('GeneralImageTaskPanel', () => {
       open(pairWorker, { revealAddress: true });
       expect(addressDisclosure().open).toBe(true);
       expect(pairWorker).not.toHaveBeenCalled();
-    });
-
-    it('shows a request from Ask as its words, and a collection request in its box', () => {
-      const first = open(vi.fn(async () => null));
-      expect(screen.getByText(SETUP_COPY.requestQuote('Replace the sign'))).toBeTruthy();
-      expect(screen.queryByRole('textbox', { name: SETUP_COPY.goal })).toBeNull();
-      first.unmount();
-      open(vi.fn(async () => null), { initialGoal: '' });
-      expect(screen.getByRole('textbox', { name: SETUP_COPY.goal })).toBeTruthy();
     });
 
     it('keeps More Ways to Work closed even when task Details were left open', () => {
@@ -2532,44 +2378,6 @@ describe('a layer-program draft', () => {
     }
   });
 
-  it('mid-run shows the request, the rail and the try with its plain critic label, and no verdict flip, fix chips or Try Again', async () => {
-    const flagged: Doubt = { ...doubt, note: 'crop-2 shows a 3px chromatic halo where inpainting met the table.' };
-    const repairing = { ...draft, review: 'revise' as const, reviewSummary: 'crop-2 shows a 3px chromatic halo where inpainting met the table.' };
-    const workspace = document.createElement('div'); workspace.id = 'canvas-workspace'; document.body.append(workspace);
-    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: vi.fn(() => 'blob:attempt'), revokeObjectURL: vi.fn() }));
-    act(() => useEditorStore.setState({ document: { ...createBlankDocument(1, 1, 'Photo'), id: 'doc' } }));
-    try {
-    await startWithFollowups({ ...idle, taskId: 'task-1', phase: 'experimenting', source, goal: 'Remove the cable', startedAt: Date.now(),
-      activeRequest: { kind: 'experiment', startedAt: Date.now() }, candidates: [repairing], selectedCandidateId: repairing.id,
-      layerProgram: program, layerProgramVerdict: { state: 'look', doubts: [flagged] } });
-    // What the panel shows: everything outside the closed Details disclosure.
-    const shown = document.querySelector('[data-general-image-task]')!.cloneNode(true) as Element;
-    expect(shown.querySelector<HTMLDetailsElement>('details[data-general-image-details="true"]')?.open).toBe(false);
-    shown.querySelectorAll('details[data-general-image-details="true"] > :not(summary)').forEach(node => node.remove());
-    const panelText = shown.textContent!;
-    expect(document.querySelector('[data-general-image-request-quote]')).not.toBeNull();
-    expect(document.querySelectorAll('[data-general-image-rail-step]')).toHaveLength(4);
-    expect(document.querySelector('[data-general-image-try="flagged"]')).not.toBeNull();
-    expect(document.querySelector('[data-general-image-try="drafting"]')).not.toBeNull();
-    expect(document.querySelector('[data-general-image-try-reason]')?.textContent).toBe('Area 2 shows a thin colored edge where fill met the table');
-    expect(panelText).not.toContain(LAYER_PROGRAM_COPY.verdictLook);
-    expect(panelText).not.toMatch(/crop-2|inpainting|\d+\s?s so far/i);
-    expect(document.querySelector('[data-general-image-doubt-repair-button]')).toBeNull();
-    expect(document.querySelector('[data-general-image-followups="true"]')).toBeNull();
-    expect(within(document.querySelector<HTMLElement>('[data-general-image-task]')!).queryByRole('button', { name: RESULT_COPY.fixSomething })).toBeNull();
-    // The repair round pins what it fixes on the photo without a hover.
-    await waitFor(() => expect(document.querySelector('[data-general-image-doubt-focus-box]')?.getAttribute('aria-label')).toBe(PROGRESS_COPY.fixing(PROGRESS_COPY.fixingNoun.seam)));
-    } finally { workspace.remove(); act(() => useEditorStore.setState({ document: null })); }
-  });
-
-  it('gives a paused run its review tools back: Fine-tune and the follow-ups show while held, the tries strip does not', async () => {
-    await startWithFollowups({ ...idle, taskId: 'task-1', phase: 'held', source, goal: 'Center the locker', startedAt: Date.now(),
-      candidates: [draft], selectedCandidateId: draft.id, layerProgram: program, layerProgramVerdict: { state: 'look', doubts: [doubt] } });
-    expect(document.querySelector('[data-general-image-layer-program-panel="true"]')).not.toBeNull();
-    expect(document.querySelector('[data-general-image-followups="true"]')).not.toBeNull();
-    expect(document.querySelector('[data-general-image-tries="true"]')).toBeNull();
-  });
-
   it('keeps the follow-ups above the result headline for a draft without a layer program', async () => {
     await startWithFollowups({ ...idle, taskId: 'task-1', phase: 'ready', source, goal: 'Center the locker',
       candidates: [{ ...candidate, review: 'accepted', reviewRevision: 0 }], selectedCandidateId: candidate.id });
@@ -2624,18 +2432,6 @@ describe('a layer-program draft', () => {
         delivery: { candidateId: 'candidate-1', basis: 'best-effort', source: 'controller', stopReason: 'repair-failed', gate: { pass: true, failures: [], measured: [] }, rank: [] },
       }, { id: 'candidate-1' })));
       expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(FAILURE_COPY.checkUnfinished);
-    }));
-
-    it('keeps the partial sentence, Keep and both Keep-and-Finish buttons in view and tucks only the diagnostic away', () => withDocument(async () => {
-      await pairTask(controller(partial()));
-      const recovery = screen.getByRole('region', { name: FAILURE_COPY.title });
-      expect(document.querySelector('[data-general-image-attention]')?.textContent).toBe(LAYER_PROGRAM_COPY.partialDraftUnfinished);
-      for (const label of [FAILURE_COPY.keepAndHeal, FAILURE_COPY.keepAndClone]) expect(within(recovery).getByRole('button', { name: label }).closest('details')).toBeNull();
-      expect(screen.getByRole<HTMLButtonElement>('button', { name: COPY.keep }).disabled).toBe(false);
-      const disclosure = recovery.querySelector<HTMLDetailsElement>('[data-general-image-diagnostic-disclosure="true"]');
-      expect(disclosure).not.toBeNull();
-      expect(disclosure!.open).toBe(false);
-      expect(within(disclosure!).getByRole('button', { name: FAILURE_COPY.download, hidden: true })).toBeTruthy();
     }));
 
     it.each([

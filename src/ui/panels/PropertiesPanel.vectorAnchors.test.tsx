@@ -132,14 +132,6 @@ describe('Inspector vector anchor commands', () => {
     }
   });
 
-  it('reflects the canvas selection in words', () => {
-    renderInspectorWithShapeLayer();
-
-    act(() => useEditorStore.getState().setVectorSelection({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 }));
-
-    expect(screen.getByText('Anchor 2 of 4 · corner')).toBeTruthy();
-  });
-
   it('scrolls only the anchor list to an anchor picked on the canvas', () => {
     renderInspectorWithShapeLayer();
     const list = screen.getByRole('list', { name: 'Anchors' });

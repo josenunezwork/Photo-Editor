@@ -70,7 +70,7 @@ things CS4 must leave intact:
    consent, ports, or generic parameter maps. `StudioRuntimeSourceV1` is never parser-admitted or
    persistable.
 3. The public entrypoint exports parsers, digest checks, and data types only. Verified:
-   `src/lib/automation/studio/index.ts` re-exports `./contracts`, `./presets`, `./evidence`,
+   `index.ts` re-exports `./contracts`, `./presets`, `./evidence`,
    `./evidenceLadder` and nothing else.
 4. "Parsing detached data does not grant execution authority." Future integrations need their own
    ADR and an exact Canvas-owned transaction.
@@ -87,7 +87,7 @@ must not weaken:
   the identical token path a preset candidate uses, with no council-specific shortcut. Every input
   to `issueStudioCanvasExecutorV1` — runtime, candidate digest, preview digest — is locally computed
   from locally parsed artifacts and never read off a provider response.
-- `src/lib/automation/studio/index.ts` keeps its four exports. `parseCreativeLayoutV1` is added
+- `index.ts` keeps its four exports. `parseCreativeLayoutV1` is added
   (it is a parser and a data type); the compiler, render, canvasExecutor, publicationActivation and
   every provider module stay out.
 - **`src/lib/automation/studio/` continues to import nothing from `src/lib/automation/provider/`.**
@@ -654,7 +654,7 @@ CS4b:
 
 - ADR 0039 merged before the first line of provider code.
 - `grep -r "automation/provider" src/lib/automation/studio/` returns nothing.
-- `src/lib/automation/studio/index.ts` exports exactly `./contracts`, `./presets`, `./evidence`,
+- `index.ts` exports exactly `./contracts`, `./presets`, `./evidence`,
   `./evidenceLadder`, plus the new layout parser — and nothing else.
 - `src/lib/automation/studio/canvasExecutor.ts` is unmodified in the CS4 diff. This is the cleanest
   single proof that opening the grammar granted no authority.

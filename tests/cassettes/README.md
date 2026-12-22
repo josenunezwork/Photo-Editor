@@ -76,8 +76,7 @@ npm run automation:agent-eval-ladder:cassettes
 The first command must print `"classification":"replay-passed"`; the second
 must report `cassetteEvidence.classification` as `replay-passed`.
 
-In the same commit, retract all four empty-state claims or
-`scripts/provider-cassette-corpus-honesty.test.ts` will remain red:
+In the same commit, retract all four empty-state claims:
 
 - the bold expected-empty sentence near the top of this file
 - the bold ships-empty sentence in `docs/AUTOMATION.md`

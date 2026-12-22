@@ -167,7 +167,7 @@ import { DockPanelEmpty } from './DockPanelEmpty';
 //   4. Context Menu Surfaces             — Menu rendering consumes the same catalog and selected-layer closure.
 //   5. Layer Row Contracts and Rendering — Tree depth, targeting, labels, transforms, groups, and masks stay row-correlated.
 //   6. Shared Panel Button               — The panel's final compact action primitive keeps its local interaction styling.
-// Search for "── N." to jump. Readers that parse this file as text: LayersPanel.rowWidth.test.ts.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Drop Admission and Static Options ──────────────────────────────────────
@@ -3935,7 +3935,7 @@ const LayerRow = memo(function LayerRow({
             which made a clipped depth-0 row and a plain depth-1 row read alike.
             The clipping glyph beside the name already states that fact, so only
             depth is encoded here: 0/12/24/36, capped so the deepest name keeps
-            the width budget LayersPanel.rowWidth.test.ts pins.
+            its width.
           */}
           <div className={clsx('min-w-0', !shownVisible && 'opacity-50')} role="gridcell" style={{ paddingLeft: Math.min(depth, 3) * 10 }}>
             {renaming ? (
@@ -4112,7 +4112,7 @@ const LayerRow = memo(function LayerRow({
             {/*
               A row shows a lock only when the layer is locked, so it can be unlocked in place. Locking an unlocked
               layer is "Lock" in the context menu, and the `auto` track stays empty (zero width) on every other row,
-              which is the name width LayersPanel.rowWidth.test.ts pins.
+              which leaves that width to the name.
             */}
             {layer.locked ? (
               <Tooltip content={lockMeta.tooltip} side="left">

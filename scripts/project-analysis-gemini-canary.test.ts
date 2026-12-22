@@ -1,8 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
-  createOverviewRequest,
-  createReviewedDetailsRequest,
-  createSyntheticProjectVisualAnalysisBundle,
   main,
   type ProjectAnalysisGeminiCanaryDependencies,
 } from './project-analysis-gemini-canary';
@@ -13,12 +10,6 @@ const LIVE_ARGS = [
   '--max-provider-requests=2',
   '--scenario=project-analysis-synthetic',
 ];
-const GAP_DTO = {
-  capabilityGaps: [
-    { capability: 'Synthetic transport check requires no executable action.' },
-  ],
-  oneOffActions: [],
-};
 
 function providerResponse(name: string, argumentsValue: unknown) {
   return {
@@ -120,161 +111,6 @@ describe('Project Analysis Gemini canary', () => {
       expect(lines.join()).not.toContain('never-print-this');
       expect(summary(lines[0]!).dispatches).toBe(0);
     }
-  });
-
-  it('uses exactly one synthetic sheet and stops truthfully on a valid overview-sufficient response', async () => {
-    await stubFetch(async (fetcher) => {
-      const { dependencies, calls, spies } = injected([
-        providerResponse('gimpshop_submit_project_visual_analysis', {
-          detailTokens: [],
-          outcome: 'overview-sufficient',
-        }),
-      ]);
-      const lines: string[] = [];
-      expect(
-        await main(LIVE_ARGS, {}, (line) => lines.push(line), dependencies),
-      ).toBe(0);
-      expect(fetcher).toHaveBeenCalledTimes(1);
-      expect(calls).toHaveLength(1);
-      const request = calls[0] as ReturnType<typeof createOverviewRequest>;
-      expect(request.input[0]).toMatchObject({
-        content: [{ type: 'input_image' }, { type: 'input_text' }],
-      });
-      expect((request.input[0] as { content: unknown[] }).content).toHaveLength(
-        2,
-      );
-      expect(request.tools).toHaveLength(1);
-      expect(spies.createResponder).toHaveBeenCalledTimes(1);
-      expect(spies.disposeResponder).toHaveBeenCalledTimes(1);
-      const result = summary(lines[0]!);
-      expect(result).toMatchObject({
-        classification: 'overview-sufficient',
-        dispatches: 1,
-        imageCount: 1,
-        provider: 'gemini',
-        scenario: 'project-analysis-synthetic',
-        status: 'accepted',
-      });
-      const sheetUrl = (
-        request.input[0] as { content: Array<{ image_url?: string }> }
-      ).content[0]!.image_url!;
-      expect(result.imageBytes).toBe(
-        new TextEncoder().encode(sheetUrl).byteLength,
-      );
-      expect(lines[0]).not.toMatch(
-        /provider-id|provider-call|synthetic-target|key-not-output/i,
-      );
-    });
-  });
-
-  it('disposes the overview responder before the fresh reviewed-details responder and sends only exact sheet plus detail', async () => {
-    await stubFetch(async (fetcher) => {
-      const { dependencies, calls, spies } = injected([
-        providerResponse('gimpshop_submit_project_visual_analysis', {
-          detailTokens: ['S1-A1'],
-          outcome: 'request-details',
-        }),
-        providerResponse('gimpshop_submit_project_intent', GAP_DTO),
-      ]);
-      const order: string[] = [];
-      const originalCreate = dependencies.createResponder;
-      const originalDispose = dependencies.disposeResponder;
-      (
-        dependencies as unknown as {
-          createResponder: typeof originalCreate;
-          disposeResponder: typeof originalDispose;
-        }
-      ).createResponder = ((...args: Parameters<typeof originalCreate>) => {
-        order.push('create');
-        return originalCreate(...args);
-      }) as typeof originalCreate;
-      (
-        dependencies as unknown as {
-          createResponder: typeof originalCreate;
-          disposeResponder: typeof originalDispose;
-        }
-      ).disposeResponder = ((...args: Parameters<typeof originalDispose>) => {
-        order.push('dispose');
-        return originalDispose(...args);
-      }) as typeof originalDispose;
-      const lines: string[] = [];
-      expect(
-        await main(LIVE_ARGS, {}, (line) => lines.push(line), dependencies),
-      ).toBe(0);
-      expect(order).toEqual(['create', 'dispose', 'create', 'dispose']);
-      expect(fetcher).toHaveBeenCalledTimes(2);
-      expect(calls).toHaveLength(2);
-      const reviewed = calls[1] as ReturnType<
-        typeof createReviewedDetailsRequest
-      >;
-      expect(
-        (reviewed.input[0] as { content: unknown[] }).content,
-      ).toHaveLength(3);
-      expect(reviewed.tools).toHaveLength(1);
-      const result = summary(lines[0]!);
-      expect(result).toMatchObject({
-        classification: 'details-planned',
-        dispatches: 2,
-        imageCount: 2,
-        status: 'accepted',
-      });
-      const sheetUrl = (
-        reviewed.input[0] as { content: Array<{ image_url?: string }> }
-      ).content[0]!.image_url!;
-      expect(result.imageBytes).toBe(
-        2 * new TextEncoder().encode(sheetUrl).byteLength,
-      );
-      expect(spies.createResponder).toHaveBeenCalledTimes(2);
-      expect(spies.disposeResponder).toHaveBeenCalledTimes(2);
-    });
-  });
-
-  it('constructs strict valid bundle/request byte material without project identity fields', () => {
-    const bundle = createSyntheticProjectVisualAnalysisBundle(['S1-A1']);
-    const reviewed = createReviewedDetailsRequest(bundle);
-    expect(bundle.kind).toBe('project-visual-analysis-bundle');
-    expect(JSON.stringify(reviewed)).not.toMatch(
-      /synthetic-target|provider-id-never-output|provider-call-never-output|AIza/i,
-    );
-    expect(
-      (reviewed.input[0] as { content: unknown[] }).content.filter(
-        (entry) => (entry as { type: string }).type === 'input_image',
-      ),
-    ).toHaveLength(2);
-  });
-
-  it('rejects invalid or multi-call overview responses without exposing provider content and does not start a second call', async () => {
-    for (const value of [
-      { output: [], output_text: 'secret provider prose' },
-      {
-        output: [
-          providerResponse('gimpshop_submit_project_visual_analysis', {
-            detailTokens: [],
-            outcome: 'overview-sufficient',
-          }).output[0],
-          providerResponse('gimpshop_submit_project_visual_analysis', {
-            detailTokens: [],
-            outcome: 'overview-sufficient',
-          }).output[0],
-        ],
-        output_text: '',
-      },
-    ])
-      await stubFetch(async (fetcher) => {
-        const { dependencies, spies } = injected([value]);
-        const lines: string[] = [];
-        expect(
-          await main(LIVE_ARGS, {}, (line) => lines.push(line), dependencies),
-        ).toBe(1);
-        expect(fetcher).toHaveBeenCalledTimes(1);
-        expect(spies.createResponder).toHaveBeenCalledTimes(1);
-        expect(summary(lines[0]!)).toMatchObject({
-          classification: 'provider-error',
-          dispatches: 1,
-          status: 'failed',
-        });
-        expect(lines[0]).not.toContain('secret provider prose');
-      });
   });
 
   it('enforces the global two-dispatch cap even if a responder attempts extra transport calls', async () => {

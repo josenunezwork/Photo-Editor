@@ -67,7 +67,7 @@ or native qualification; all remain unrun.
 At the authorized end, run:
 
 ```sh
-npm test -- src/ui/automation/agentRun/agentProposalHumanization.test.ts src/ui/automation/agentRun/repair/AgentRepairOfferCard.test.tsx src/ui/automation/agentRun/run/AgentRunDecisionPresentation.test.tsx src/ui/automation/agentRun/AgentRunWorkspace.repair.test.tsx src/lib/automation/agent/review/agentRepairLoop.test.ts
+npm test -- agentProposalHumanization.test.ts src/ui/automation/agentRun/repair/AgentRepairOfferCard.test.tsx src/ui/automation/agentRun/run/AgentRunDecisionPresentation.test.tsx src/ui/automation/agentRun/AgentRunWorkspace.repair.test.tsx src/lib/automation/agent/review/agentRepairLoop.test.ts
 npm run verify:quick
 npm run gate
 ```

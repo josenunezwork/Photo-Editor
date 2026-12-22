@@ -48,7 +48,7 @@ limits. No execution, storage, coordinator, transport or schema changes.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/agentRun/creative/partner/activity/activityProjection.test.ts src/ui/automation/agentRun/creative/partner/context/AskContextPanel.test.tsx src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx
+npm test -- activityProjection.test.ts AskContextPanel.test.tsx src/ui/automation/agentRun/creative/partner/context/ProjectContextWorkspaceAdapter.test.tsx
 npm run verify:quick
 npm run gate
 ```
