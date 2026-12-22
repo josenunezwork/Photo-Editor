@@ -535,6 +535,13 @@ describe('the Projects toolbar count', () => {
     expect(container.querySelector('[data-project-filter-row]')).toBeNull();
   });
 
+  it('names a colour chip in its tooltip, so the colour is not the only cue', async () => {
+    seed([project({ id: 'p1', name: 'Yosemite', colorTag: 'red' })]);
+    renderSection();
+    await userEvent.hover(await screen.findByRole('button', { name: 'Filter by red' }));
+    expect((await screen.findByRole('tooltip')).textContent).toContain('Red');
+  });
+
   it('has no All pill: one Show All Projects link appears for a colour filter alone and clears it', async () => {
     seed([
       project({ id: 'p1', name: 'Yosemite', colorTag: 'red' }),

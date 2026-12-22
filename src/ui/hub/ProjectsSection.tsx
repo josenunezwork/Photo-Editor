@@ -37,7 +37,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Select, Tooltip } from '@/ui/primitives';
 import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress } from '@/ui/projects/ProjectCard';
 import type { ProjectDetailCardIngest } from '@/ui/projects/ProjectDetail';
-import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
+import { PROJECT_CARD_COPY, projectColorOptionLabel } from '@/ui/projects/projectCardCopy';
 import { useProjectDuplicateWorkflow } from '@/ui/projects/useProjectDuplicateWorkflow';
 import { ProjectDuplicateDialog } from '@/ui/projects/ProjectDuplicateDialog';
 import { useProjectCreationWorkflow } from '@/ui/projects/useProjectCreationWorkflow';
@@ -1594,7 +1594,7 @@ export function ProjectsSection() {
           <div className="flex min-h-full flex-col">
           {!hasNothing && !landingInFlight && projects.length <= 3 ? (
             <p className="flex items-center gap-1.5 pb-3 text-[12px] text-secondary" data-hub-drop-hint="true">
-              <FolderInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
+              <FolderInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
               {PROJECTS_SECTION_COPY.dropHint}
             </p>
           ) : null}
@@ -1646,26 +1646,27 @@ export function ProjectsSection() {
                   {usedColorTags.map((tag) => {
                     const active = colorFilter.has(tag);
                     return (
-                      <button
-                        aria-label={`Filter by ${tag}`}
-                        aria-pressed={active}
-                        className={
-                          'focus-ring grid h-6 w-6 place-items-center rounded-full transition-transform duration-150 ease-pro hover:scale-110 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 '
-                        }
-                        data-project-color-chip={tag}
-                        key={tag}
-                        onClick={() => toggleColorFilter(tag)}
-                        type="button"
-                      >
-                        <span
-                          aria-hidden="true"
+                      <Tooltip content={projectColorOptionLabel(tag)} key={tag} side="bottom">
+                        <button
+                          aria-label={`Filter by ${tag}`}
+                          aria-pressed={active}
                           className={
-                            'h-4 w-4 rounded-full ' +
-                            (active ? 'ring-2 ring-accent ring-offset-1 ring-offset-app' : 'ring-1 ring-inset ring-hairline')
+                            'focus-ring grid h-6 w-6 place-items-center rounded-full transition-transform duration-150 ease-pro hover:scale-110 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 '
                           }
-                          style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }}
-                        />
-                      </button>
+                          data-project-color-chip={tag}
+                          onClick={() => toggleColorFilter(tag)}
+                          type="button"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={
+                              'h-4 w-4 rounded-full ' +
+                              (active ? 'ring-2 ring-accent ring-offset-1 ring-offset-app' : 'ring-1 ring-inset ring-hairline')
+                            }
+                            style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }}
+                          />
+                        </button>
+                      </Tooltip>
                     );
                   })}
                 </div>
