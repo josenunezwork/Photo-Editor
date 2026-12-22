@@ -245,7 +245,12 @@ export function ProjectProductFamiliesGrid({
   const [scanProgress, setScanProgress] = useState<{ done: number; total: number } | null>(null);
   const [dropPinPhotoId, setDropPinPhotoId] = useState<string | null>(null);
   const [dropTargetId, setDropTargetId] = useState<string | null>(null);
-  const [statusNotice, setStatusNotice] = useState<{ error: boolean; message: string } | null>(null);
+  const [statusNotice, setStatusNotice] = useState<{
+    error: boolean;
+    message: string;
+    /** The change this line says was undone. Once Redo puts it back the line is false and goes; the page says the rest. */
+    undid?: ProjectChange;
+  } | null>(null);
   const [lastChange, setLastChange] = useState<ProjectChange | null>(null);
   const [saving, setSaving] = useState(false);
   const [focusedPhotoId, setFocusedPhotoId] = useState<string | null>(null);
@@ -313,6 +318,7 @@ export function ProjectProductFamiliesGrid({
   const sectionRef = useRef<HTMLElement | null>(null);
   const rowRefs = useRef<Map<string, HTMLElement>>(new Map());
   const newestChange = useProjectChanges(projectId)[0];
+  const shownNotice = statusNotice?.undid && statusNotice.undid === newestChange ? null : statusNotice;
   const undoable = lastChange !== null && newestChange === lastChange ? lastChange : null;
 
   useEffect(() => {
@@ -706,7 +712,7 @@ export function ProjectProductFamiliesGrid({
       if (hadFocusInside && change.changes[0]) {
         pendingFocusPhotoIdRef.current = change.changes[0].id;
       }
-      setStatusNotice({ error: false, message });
+      setStatusNotice({ error: false, message, undid: change });
     } catch {
       setStatusNotice({ error: true, message: COPY.failedCorrection });
     } finally {
@@ -1293,14 +1299,14 @@ export function ProjectProductFamiliesGrid({
         ) : null}
       </div>
 
-      {statusNotice ? (
+      {shownNotice ? (
         <div
           className="sticky z-10 flex flex-wrap items-center gap-2 rounded bg-panel px-2.5 py-1.5 text-[12px] text-secondary"
           data-product-family-notice="true"
           style={{ top: noticeTop }}
         >
-          <p role={statusNotice.error ? 'alert' : 'status'}>{statusNotice.message}</p>
-          {!statusNotice.error && undoable ? (
+          <p role={shownNotice.error ? 'alert' : 'status'}>{shownNotice.message}</p>
+          {!shownNotice.error && undoable ? (
             <Tooltip content={busyRefusal} side="top">
               <ProjectUndoButton
                 aria-label={refusedProjectControlName(COPY.undo, busyRefusal)}
