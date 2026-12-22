@@ -527,10 +527,10 @@ preset storage is unavailable, and refresh never retries a write for you.
 
 ### Running the export
 
-The footer states the count once — `1 selected file / 1 queued file · <name>`, or `N selected files /
-M queued files` — and the action button reads **Export 1 Selected File** or **Export N Selected
-Files**. In the simple form with exactly one file, the footer shows only the file name and the
-button reads **Export**. Invalid rows still count toward
+The footer says where the files go before you press — *Goes to your browser’s downloads · 2 of 3
+files*, or *Saves to Downloads · …* in the desktop app — and the action button reads **Export 1
+File** or **Export N Files**. In the simple form with exactly one file, the footer names the file
+and the button reads **Export Image**. Invalid rows still count toward
 the draft queue, and export stays unavailable until they are repaired. While encoding, the button
 reads **Encoding…** and the dialog cannot be closed.
 

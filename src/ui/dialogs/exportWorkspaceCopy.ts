@@ -109,8 +109,10 @@ export const exportSelectedFileSummary = (selected: number, queued: number, file
 const exportSimpleSingle = (simple: boolean, selected: number, queued: number) => simple && selected === 1 && queued === 1;
 export const exportPrimaryActionLabel = (simple: boolean, selected: number, queued: number) =>
   exportSimpleSingle(simple, selected, queued) ? 'Export Image' : exportSelectedActionLabel(selected);
+/** Names the place before the press; the web says where the files are headed, never that they were saved. */
 export const exportFooterSummary = (simple: boolean, selected: number, queued: number, fileName: string | null) =>
-  exportSimpleSingle(simple, selected, queued) && fileName ? fileName : exportSelectedFileSummary(selected, queued, fileName);
+  (savesGoStraightToDownloads() ? 'Saves to Downloads' : 'Goes to your browser’s downloads') + ' · '
+    + (exportSimpleSingle(simple, selected, queued) && fileName ? fileName : exportSelectedFileSummary(selected, queued, fileName));
 export const exportQueueSuffixLabel = (index: number) => 'File suffix for export size ' + (index + 1).toString();
 export const exportQueueRemoveLabel = (index: number, reason: string | null) =>
   'Remove export size ' + (index + 1).toString() + (reason ? '. ' + reason : '');

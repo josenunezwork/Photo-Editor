@@ -2658,9 +2658,8 @@ describe('Export for Web in Essentials', () => {
     expect(exportPrimaryActionLabel(true, 1, 1)).toBe('Export Image');
     expect(screen.queryByRole('button', { name: exportSelectedActionLabel(1) })).toBeNull();
     const fileName = (screen.getByRole('textbox', { name: 'File name' }) as HTMLInputElement).value;
-    expect(footerSummary()).toMatch(new RegExp('^' + fileName + '\\.png$', 'u'));
-    expect(footerSummary()).toBe(exportFooterSummary(true, 1, 1, footerSummary() ?? null));
-    expect(exportFooterSummary(true, 1, 1, 'a.png')).toBe('a.png');
+    expect(footerSummary()).toBe(exportFooterSummary(true, 1, 1, fileName + '.png'));
+    expect(exportFooterSummary(true, 1, 1, 'a.png')).toBe('Goes to your browser’s downloads · a.png');
     expect(screen.getByText('File size')).toBeTruthy();
     // PNG has no quality; JPEG does.
     expect(screen.queryByRole('slider', { name: 'Export quality' })).toBeNull();
@@ -2687,8 +2686,9 @@ describe('Export for Web in Essentials', () => {
     expect(moreOptions().getAttribute('aria-expanded')).toBe('true');
     expect(document.activeElement).toBe(moreOptions());
     // The full form keeps the counts for one file too.
-    const fileName = footerSummary()!.split(' · ')[1] ?? null;
-    expect(footerSummary()).toBe(exportSelectedFileSummary(1, 1, fileName));
+    const fileName = footerSummary()!.split(' · ')[2] ?? null;
+    expect(footerSummary()).toBe(exportFooterSummary(false, 1, 1, fileName));
+    expect(footerSummary()).toContain(exportSelectedFileSummary(1, 1, fileName));
     expect(screen.getByRole('button', { name: exportSelectedActionLabel(1) })).toBeTruthy();
     expect(screen.queryByRole('button', { name: exportPrimaryActionLabel(true, 1, 1) })).toBeNull();
     expect(screen.getByText('Export scope')).toBeTruthy();
@@ -2781,7 +2781,7 @@ describe('Export for Web in Essentials', () => {
     expect(line.textContent).toBe('Also exporting: Layer only · 2 sizes · WebP copies · size limit');
     expect(moreOptions().getAttribute('aria-describedby')).toBe(line.id);
     // More than one file: the simple form keeps the counts on the footer and the primary.
-    expect(footerSummary()).toBe(exportSelectedFileSummary(4, 4, null));
+    expect(footerSummary()).toBe(exportFooterSummary(true, 4, 4, null));
     await clickWhenEnabled(user, exportButton());
     await waitFor(() => expect(requests).toHaveLength(2));
 
