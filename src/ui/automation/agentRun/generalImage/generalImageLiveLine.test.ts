@@ -21,8 +21,8 @@ describe('the rail sentence for the running step', () => {
       draftingLocally: 'Editing on this device', waitingForService: 'Waiting for the image service', checking: 'Comparing it with your request' });
   });
 
-  it('labels the empty draft slot without repeating the rail word', () => {
-    expect(GENERAL_IMAGE_PROGRESS_COPY.tryDrafting).toBe('In progress');
+  it('labels the draft slot being made with the step\u2019s own word', () => {
+    expect(GENERAL_IMAGE_PROGRESS_COPY.tryDrafting).toBe('Drafting');
   });
 
   it.each<[Kind, string]>([

@@ -130,7 +130,7 @@ export const GENERAL_IMAGE_PROGRESS_COPY = Object.freeze({
   tryChecking: 'Checking',
   tryPassed: 'Passed',
   tryFlagged: 'Flagged',
-  tryDrafting: 'In progress',
+  tryDrafting: 'Drafting',
   tryLabel: (number: number, state: string) => `Draft ${String(number)} · ${state}`,
   pendingRequest: 'Your request',
   /** Pinned on the photo over the area a repair round is fixing, so no hover is needed to see where it works. */
