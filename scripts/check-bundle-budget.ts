@@ -184,9 +184,9 @@ export const FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES = 1_750 * KB;
 // by its own size, so the headroom is the same 398 kB / 173 kB as before it.
 export const TOTAL_WASM_RAW_BUDGET_BYTES = 28_546 * KB;
 export const TOTAL_WASM_GZIP_BUDGET_BYTES = 8_714 * KB;
-// ADR 0011's qualification candidate is not distribution-cleared. Any emitted
-// decoder artifact under raw-wasm/ therefore fails closed until a separately
-// reviewed, notice-corrected prebuilt artifact justifies non-zero budgets.
+// ADR 0011's LibRaw candidate was never distribution-cleared, so anything emitted
+// under its raw-wasm/ root still fails closed. The decoder that ships is another
+// one, listed in LAZY_WASM_MODULES as `raw-decode`.
 export const RAW_WASM_RAW_BUDGET_BYTES = 0;
 export const RAW_WASM_GZIP_BUDGET_BYTES = 0;
 // Path + digest allowlist for every WASM binary the product is permitted to
@@ -219,8 +219,8 @@ export interface LazyWasmModule {
   readonly rawBudgetBytes: number;
   readonly gzipBudgetBytes: number;
   /**
-   * ADR 0011 amendment (2026-12-15): a third-party codec used as published, with no JavaScript reference path, named
-   * in the ADR. Its own budget replaces the per-module ceilings and the shared cap, and it ships exactly once.
+   * ADR 0011 amendment (2026-12-15): a photo codec with no JavaScript reference path, named in an ADR with its licence
+   * and origin. Its own budget replaces the per-module ceilings and the shared cap, and it ships exactly once.
    */
   readonly reviewedCodec?: true;
 }
@@ -317,6 +317,17 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     sha256: 'a98b9c2ff23d49ac541a13c7b7669302c85d6fcdf05dec318a101e5448c98bc0',
     rawBudgetBytes: 220 * KB,
     gzipBudgetBytes: 100 * KB,
+  },
+  {
+    // Camera RAW (docs/adr/draft-camera-raw.md): native/raw-wasm, this repo's DNG reader and develop step plus
+    // rawloader 0.37.2 (LGPL-2.1, see its NOTICE), built from source here. 1,044,947 B raw / ~275 kB gzip, in heic-lazy/,
+    // fetched when the first RAW opens and never before (`online-once` in offline-plan.ts).
+    feature: 'raw-decode',
+    sourcePath: 'native/raw-wasm/raw_decoder.wasm',
+    sha256: '6839f9888b941b77dc84878d5ce9fdf0cd53bec650dd5720bc8e95ad9332b0b0',
+    rawBudgetBytes: 1_100 * KB,
+    gzipBudgetBytes: 290 * KB,
+    reviewedCodec: true,
   },
   {
     // High-compression MozJPEG encoder (pf-mozjpeg): @jsquash/jpeg 1.6.0 (Apache-2.0 wrapper around MozJPEG,
