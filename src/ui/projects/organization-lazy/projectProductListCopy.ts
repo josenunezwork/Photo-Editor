@@ -54,7 +54,7 @@ export function productListParseErrorMessage(reason: ProductListParseErrorReason
     case 'empty-file':
       return 'That file is empty. Choose a CSV file exported from your shop.';
     case 'file-too-large':
-      return 'That file is larger than 32 MB. Export just the products for this catalogue and try again.';
+      return 'That file is larger than 32 MB. Export just the products for this catalog and try again.';
     case 'aborted':
       return 'Stopped reading the product list.';
     case 'not-product-list':

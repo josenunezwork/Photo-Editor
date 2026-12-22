@@ -151,7 +151,7 @@ export function ProjectMethodLiveStage({ settings, samples, documents, preview, 
           <RgbaView className="max-h-full max-w-full bg-inset" fit
             label={COPY.imageLabel(title, side === 'after' ? COPY.after : COPY.before)} pixels={side === 'after' ? pixels.after : pixels.before} />
         </SettleIn> : <SkeletonSheen />}
-        {pixels ? <div className="absolute left-2 top-2">
+        {pixels ? <div className={`absolute left-2 top-2 rounded ${OVERLAY}`}>
           <ToggleGroup items={[{ value: 'before', label: COPY.before }, { value: 'after', label: COPY.after }]} label={COPY.side}
             onValueChange={next => setSide(next as 'before' | 'after')} value={side} />
         </div> : null}

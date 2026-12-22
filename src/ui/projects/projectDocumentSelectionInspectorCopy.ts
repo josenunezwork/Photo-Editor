@@ -2,8 +2,8 @@ import { countNoun } from '@/lib/shell/copyFormat';
 
 export const PROJECT_SELECTION_INSPECTOR_COPY = {
   title: 'Selected Photos',
-  description: 'Review your current selection, including documents hidden by filters. Excluding a document changes only this selection.',
-  empty: 'No documents are selected. Keep browsing to add documents to this working set.',
+  description: 'Photos hidden by filters are listed too. Excluding a photo changes only this selection.',
+  empty: 'No photos selected.',
   shown: 'Shown',
   hidden: 'Hidden by filters',
   snapshot: 'Saved photo',
@@ -18,5 +18,5 @@ export const PROJECT_SELECTION_INSPECTOR_COPY = {
   excludeLabel: (title: string, position: number) => `Exclude “${title}” from selection, item ${position.toString()}`,
   previous: 'Previous Selected',
   next: 'Next Selected',
-  page: (page: number, pages: number, total: number) => `Page ${page.toString()} of ${pages.toString()} · ${countNoun(total, 'selected document')}`,
+  page: (page: number, pages: number, total: number) => `Page ${page.toString()} of ${pages.toString()} · ${countNoun(total, 'selected photo')}`,
 } as const;

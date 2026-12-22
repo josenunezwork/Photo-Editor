@@ -3861,7 +3861,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </span> : null}
         </div>
       ) : null}
-      <div className="sticky -top-4 z-20 -mx-4 -mt-4 max-h-[55%] overflow-y-auto bg-app px-4 pb-4 pt-4" data-project-sticky-top="true">
+      <div className="sticky -top-4 z-20 -mx-4 -mt-4 max-h-[60%] overflow-y-auto bg-app px-4 pb-4 pt-4" data-project-sticky-top="true">
         <div className={`flex items-center gap-1.5 ${titleRow.layout === 'stacked' ? 'flex-wrap' : 'flex-nowrap'}`} ref={titleRow.row}>
           <Tooltip content={PROJECT_DETAIL_COPY.allProjects} side="bottom" open={backTipOpen}
             onOpenChange={next => setBackTipOpen(next && backTipWanted(detailBackRef.current))}>

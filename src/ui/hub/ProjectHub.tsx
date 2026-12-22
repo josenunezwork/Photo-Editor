@@ -700,6 +700,8 @@ export function ProjectHub(props: ProjectHubProps) {
 
   // Keep editor-to-Hub entry focus while preserving connected Hub and external controls.
   useEffect(() => {
+    // A page that has just loaded has no focus to hand over, and taking it would ring the rail before any key.
+    if (navigator.userActivation?.hasBeenActive === false) return;
     // Read the section the hub opened on directly (not via a dep) so this stays a
     // mount-only effect — refocusing on later section changes would steal focus
     // from a pane the user is working in.

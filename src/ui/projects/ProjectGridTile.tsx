@@ -5,7 +5,7 @@ import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { energyView, type EnergyTints } from '@/ui/primitives/energy';
 import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
-import { Checkbox, Tooltip } from '@/ui/primitives';
+import { CHECKBOX_ON_PHOTO_CLASS, Checkbox, Tooltip } from '@/ui/primitives';
 import { COMPARE_PILL_CLASS } from '@/ui/primitives/beforeCompare';
 import { EnergyEdge, EnergyMark } from '@/ui/primitives/energyEdge';
 import { MOTION_EASE } from '@/ui/primitives/motion';
@@ -288,7 +288,7 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
   const identity = projectPhotoCardTooltip(photo);
   const stateShown = runState === 'waiting' || runState === 'working' || lookState !== 'none';
 
-  return <div className={`relative flex min-w-0 items-center ${compact ? COMPACT_FOOTER_CLASS : 'mt-2 gap-1.5 px-1.5'} ${showProductSlot ? 'h-10' : 'h-7'}`}
+  return <div className={`relative flex min-w-0 items-center ${compact ? COMPACT_FOOTER_CLASS : 'mb-1 mt-2 gap-1.5 px-1.5'} ${showProductSlot ? 'h-10' : 'h-7'}`}
     data-project-doc-footer={photo.id}>
     <div className="min-w-0 flex-1">
       <button className="focus-ring peer block w-full rounded text-left text-[12px] font-medium leading-[15px] text-primary"
@@ -456,7 +456,7 @@ function ProjectGridTileView({
           <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} draft={draft} wipe={sawRun.current} peek={peeking || showOriginal} />
         </button>
         {selectionMode ? <Checkbox aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected} label=""
-          className="absolute left-1.5 top-1.5 z-10" rowClassName="min-h-4" disabled={working} tabIndex={accessoryTabIndex}
+          className="absolute left-1.5 top-1.5 z-10" rowClassName={CHECKBOX_ON_PHOTO_CLASS} disabled={working} tabIndex={accessoryTabIndex}
           onChange={event => call(actions => actions.check(ref, (event.nativeEvent as globalThis.MouseEvent).shiftKey))} /> : null}
         {draft && (peeking || showOriginal) ? <span className={COMPARE_PILL_CLASS + ' top-1.5 ' + (selectionMode ? 'left-7' : 'left-1.5')} data-project-doc-draft-badge="original">
           {TILE_DRAFT_COPY.original}</span> : null}
