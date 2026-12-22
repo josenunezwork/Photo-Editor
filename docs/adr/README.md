@@ -322,3 +322,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0313 | [The accent is graphite, not a choice](0313-the-accent-is-graphite-not-a-choice.md) |
 | 0314 | [A broken part of the editor fails in its own place, not as the whole app](0314-a-broken-part-of-the-editor-fails-in-its-own-place-not-as.md) |
 | 0315 | [Draft ADR — The engine offers its helpers on whatever sandbox image is installed](0315-draft-adr-the-engine-offers-its-helpers-on-whatever-sandbox.md) |
+| 0316 | [Flow builds up within one stroke](0316-flow-builds-up-within-one-stroke.md) |

@@ -337,12 +337,14 @@ Project Hub's under **Project Hub**.
 | --- | --- |
 | Hold to pan the canvas | Space+drag |
 | Constrain move to axis | Shift+drag |
-| Nudge the layer, crop or selection | Arrow keys |
+| Nudge the layer, crop, selection or focused gradient handle | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
 | Apply Free Transform | Release drag |
 | Apply a crop, path, or active transform drag | Enter |
 | Cancel a crop, path, lasso, or active transform drag | Esc |
+| Put the gradient handles away and keep the gradient | Enter / Esc |
 | Remove the last lasso point | Delete / Backspace |
+| Remove the focused gradient color stop | Delete / Backspace |
 | Delete the focused guide | Delete / Backspace |
 | Leave Zen mode | Esc |
 | Join to the last stroke with a straight line | Shift+click |
@@ -444,7 +446,7 @@ the request box from anywhere outside typing):
 | Go to the request box | / |
 | Send the request | Cmd/Ctrl+Enter |
 | Keep the draft or result | K · Enter in the empty request box |
-| Discard the draft or result; with none, leave the request box | Esc |
+| Discard the draft or result; with none, leave the request box or the Send card | Esc |
 | Hold to see Before | H |
 | Next or previous look, option or set photo | ] [ |
 | Show or hide outlines under the pointer | Cmd/Ctrl+Shift+O |
@@ -742,6 +744,9 @@ Some keys belong to whatever you have focused rather than to the app.
   10 pixels, **Delete** removes it. The canvas states this in its own instructions: *Focus a guide to
   nudge it with arrow keys, hold Shift to move 10 pixels, or press Delete to remove it. Hold Alt while
   moving a layer or a guide to turn off snapping.*
+- **A gradient handle** (on the canvas after a Gradient drag): arrow keys move it, **Shift+arrow** ten times
+  as far, **Delete** or **Backspace** removes a color stop while more than two are left, **Enter** opens its color
+  if it has one, and **Esc** puts the handles away and keeps the gradient.
 - **The Before/After divider**: arrow keys move the split by 1%, **Shift+arrow** by 10%, **Home** and
   **End** send it to the far left and far right, **Esc** leaves the comparison entirely, and
   double-clicking recentres it at 50%.

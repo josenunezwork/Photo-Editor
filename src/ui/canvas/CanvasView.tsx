@@ -462,7 +462,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { cropShadeFill, drawCropFrame, drawCropGrid, drawHorizonLine } from './overlay/geometryFramePainters';
+import { cropShadeFill, drawCropFrame, drawCropGrid, drawGradientLine, drawHorizonLine } from './overlay/geometryFramePainters';
 import { createHandleChromeYield, type HandleClaim } from './overlay/handleChromeYield';
 import { cropFrameCorners, cropHandleZones, pointerPillPlacement, pointerZone, pointZone, sizeLabelPlacement, transformHandleZones } from './overlay/handleClearance';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
@@ -687,6 +687,7 @@ type OptionalCanvasSurface = ComponentType<Record<string, never>>;
 // together until a person opens a text layer, while remaining precached for
 // cold offline document editing.
 const InlineTextEditorPlaneLazy = retryableSurface(async () => ({ default: (await import('./overlay/InlineTextEditorPlane')).InlineTextEditorPlane }), 'Text Editor', 'inline');
+const GradientLineOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/GradientLineOverlay')).GradientLineOverlay }), 'Gradient', 'inline');
 const ProjectArchiveResultDialogLazy = retryableSurface(async () => ({ default: (await import('@/ui/projects/ProjectArchiveResultDialog')).ProjectArchiveResultDialog }), 'Project Archive', 'inline');
 const AnnotationOverlayLazy = retryableSurface(async () => ({ default: (await import('./overlay/AnnotationOverlay')).AnnotationOverlay }), 'Annotations', 'corner');
 const RecoveryReviewDialog = retryableSurface(async () => ({ default: (await import('./overlay/RecoveryReviewDialog')).RecoveryReviewDialog }), 'Recovery Review', 'dialog', { title: RECOVERY_REVIEW_COPY.label, rows: 4 });
@@ -5211,19 +5212,10 @@ export function CanvasView() {
         const firstAnchor = interaction.anchors[0];
         if (closeCue && firstAnchor) drawHudPill(closeCue, toScreen(firstAnchor));
       } else if (interaction?.type === 'gradient') {
-        const start = toScreen(interaction.start);
-        const end = toScreen(interaction.current);
-        context.setLineDash([]);
-        context.lineWidth = 1;
-        context.beginPath();
-        context.moveTo(start.x, start.y);
-        context.lineTo(end.x, end.y);
-        strokeInk(context, canvasInk);
-        context.fillStyle = inkHandleFill(canvasInk);
-        for (const point of [start, end]) {
-          context.fillRect(point.x - 3, point.y - 3, 6, 6);
-          context.strokeRect(point.x - 3, point.y - 3, 6, 6);
-        }
+        drawGradientLine(context, toScreen(interaction.start), toScreen(interaction.current), canvasInk);
+        const dx = interaction.current.x - interaction.start.x;
+        const dy = interaction.current.y - interaction.start.y;
+        if (Math.hypot(dx, dy) >= 1) drawHudPill(lineMeasureText(dx, dy), toScreen(interaction.current));
       } else if (interaction?.type === 'crop') {
         const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
 
@@ -11147,6 +11139,8 @@ export function CanvasView() {
     commitCrop,
     cursorClass,
     endPointer,
+    gradientControls,
+    gradientLine,
     healEdgeReadoutRef,
     onCanvasClick,
     onCanvasContextMenu,
@@ -11708,6 +11702,19 @@ export function CanvasView() {
         instructionsVisible={!hubOpen && activeTool === 'zoom'} />
       <StraightPaintPreview preview={straightPaintGesture.preview} viewport={viewport}
         instructionsVisible={!hubOpen && drawsStraightLines(activeTool)} />
+      {document && gradientLine && !hubOpen ? (
+        <Suspense fallback={null}><GradientLineOverlayLazy
+          backgroundColor={backgroundColor}
+          controls={gradientControls}
+          foregroundColor={foregroundColor}
+          line={gradientLine}
+          onBackgroundColor={activeEditTarget?.kind === 'mask' ? undefined : (color) => setBackgroundColor(color, false)}
+          onForegroundColor={activeEditTarget?.kind === 'mask' ? undefined : (color) => setForegroundColor(color, false)}
+          onStops={(gradientStops) => useEditorStore.getState().updateToolOptions({ gradientStops })}
+          options={toolOptions}
+          viewport={viewport}
+        /></Suspense>
+      ) : null}
       {document && showAnnotations ? (
         <Suspense fallback={null}><AnnotationOverlayLazy
           annotations={document.annotations}

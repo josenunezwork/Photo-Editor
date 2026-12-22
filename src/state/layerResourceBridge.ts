@@ -254,6 +254,7 @@ export interface LayerResourceBridge {
       readonly radiusX: number;
       readonly radiusY: number;
       readonly flow: number;
+      readonly buildUp: number;
       readonly hardness: number;
       readonly pencil: boolean;
     }[],
@@ -279,6 +280,7 @@ export interface LayerResourceBridge {
       readonly radiusX: number;
       readonly radiusY: number;
       readonly flow: number;
+      readonly buildUp: number;
       readonly hardness: number;
       readonly pencil: boolean;
     }[],

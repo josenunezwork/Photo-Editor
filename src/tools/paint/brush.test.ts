@@ -238,14 +238,15 @@ describe('pending brush bounds', () => {
     expect(strokeDirtyRect(mirror)).toEqual(permanent[1]);
   });
 
-  it('does not mark a saturated hard low-flow dab pending after Float32 rounding', () => {
-    const lowFlow = options({ size: 8, flow: 35, kind: 'pencil' });
-    const primary = beginBrushStroke(48, 48, { x: 0, y: 0 }, { x: 24, y: 24, pressure: 1 }, lowFlow, null);
+  it('does not mark a saturated dab pending when nothing is left to build', () => {
+    // Pressure takes the dab to 35% while Flow 100% keeps the plain ceiling.
+    const lowFlow = options({ size: 8, flow: 100, kind: 'pencil', pressureMode: 'flow' });
+    const primary = beginBrushStroke(48, 48, { x: 0, y: 0 }, { x: 24, y: 24, pressure: 0.35 }, lowFlow, null);
     clearPendingStrokeBounds([primary]);
 
     // A sibling dabbing the same shared pixels at the same flow has no new
     // coverage to upload, even though its permanent footprint remains valid.
-    const repeated = forkBrushStroke(primary, { x: 24, y: 24, pressure: 1 }, lowFlow, null);
+    const repeated = forkBrushStroke(primary, { x: 24, y: 24, pressure: 0.35 }, lowFlow, null);
     expect(strokeDirtyRect(repeated)).not.toBeNull();
     expect(combinedPendingStrokeDirtyRect([primary, repeated])).toBeNull();
   });
@@ -263,29 +264,89 @@ describe('pending brush bounds', () => {
   });
 });
 
-describe('beginBrushStroke', () => {
-  it('keeps the no-tip analytic coverage byte-identical', () => {
-    const pinned = options({ size: 10, hardness: 80, flow: 35, spacing: 25 });
-    const stroke = beginBrushStroke(24, 24, { x: 0, y: 0 }, { x: 6, y: 8, pressure: 0.7 }, pinned, null);
-    extendBrushStroke(stroke, { x: 17, y: 15, pressure: 1 }, pinned, null);
-    let hash = 2166136261;
-    for (const byte of new Uint8Array(stroke.coverage.buffer)) {
-      hash ^= byte;
-      hash = Math.imul(hash, 16777619);
+describe('Flow build-up within one stroke', () => {
+  /** Coverage under the middle of a brush scrubbed back and forth over it without lifting. */
+  function scrub(passes: number, overrides: Partial<BrushOptions> = {}): number {
+    const brush = options({ size: 48, hardness: 80, flow: 35, spacing: 10, ...overrides });
+    const stroke = beginBrushStroke(200, 64, { x: 0, y: 0 }, { x: 40, y: 32, pressure: 1 }, brush, null);
+    for (let pass = 0; pass < passes; pass += 1) {
+      extendBrushStroke(stroke, { x: pass % 2 === 0 ? 160 : 40, y: 32, pressure: 1 }, brush, null);
     }
-    // Re-pinned when the pitch began to follow the pressure-sized dab (brush.pressureSpacing.test.ts):
-    // the 0.7 → 1 pressure ramp places its dabs closer together; the dab raster itself is unchanged.
-    expect((hash >>> 0).toString(16)).toBe('36821cf7');
+    expect(Math.max(...stroke.coverage)).toBeLessThanOrEqual(1);
+    return at(stroke, 100, 32);
+  }
+
+  // Alpha at Opacity 100%. Before build-up every row at Flow 35% read 0.35, however long the scrub.
+  it.each([
+    [1, 0.41],
+    [3, 0.56],
+    [10, 0.84],
+  ])('builds the default brush over %i passes to about %f', (passes, alpha) => {
+    expect(scrub(passes)).toBeCloseTo(alpha, 1.5);
   });
 
-  it('stamps an image tip through the unchanged monotonic flow ceiling', () => {
+  it('lays exactly the Flow with one dab, and closes on full coverage without passing it', () => {
+    const brush = options({ size: 48, flow: 35 });
+    expect(at(beginBrushStroke(64, 64, { x: 0, y: 0 }, { x: 32, y: 32, pressure: 1 }, brush, null), 32, 32)).toBeCloseTo(0.35, 5);
+    expect(scrub(60)).toBeGreaterThan(0.99);
+  });
+
+  it('builds at the same pace whatever the spacing', () => {
+    for (const passes of [1, 3, 10]) {
+      expect(Math.abs(scrub(passes, { spacing: 4 }) - scrub(passes, { spacing: 25 }))).toBeLessThan(0.05);
+    }
+  });
+
+  it('builds image tips and pencils the same way', () => {
+    const tip: BrushTip = { id: 'solid', name: 'Solid', width: 2, height: 2, mask: new Float32Array([1, 1, 1, 1]) };
+    const round = scrub(3, { hardness: 100 });
+    expect(scrub(3, { kind: 'pencil' })).toBeCloseTo(round, 2);
+    expect(scrub(3, { tip })).toBeCloseTo(round, 2);
+  });
+
+  it('gives the GPU the same rate the CPU stamps with, and none at Flow 100%', () => {
+    const dabAt = (flow: number, pressure: number) => allStrokeDabs([
+      beginBrushStroke(64, 64, { x: 0, y: 0 }, { x: 32, y: 32, pressure }, options({ flow, spacing: 10, deferCpuRaster: true }), null),
+    ])[0]!;
+    expect(dabAt(35, 1).buildUp).toBeCloseTo(1 - 0.65 ** (0.1 / 2), 10);
+    expect(dabAt(100, 1).buildUp).toBe(0);
+    expect(dabAt(100, 0.4).buildUp).toBe(0);
+  });
+});
+
+describe('beginBrushStroke', () => {
+  it('keeps the no-tip analytic coverage byte-identical', () => {
+    const hashOfStroke = (flow: number) => {
+      const pinned = options({ size: 10, hardness: 80, flow, spacing: 25 });
+      const stroke = beginBrushStroke(24, 24, { x: 0, y: 0 }, { x: 6, y: 8, pressure: 0.7 }, pinned, null);
+      extendBrushStroke(stroke, { x: 17, y: 15, pressure: 1 }, pinned, null);
+      let hash = 2166136261;
+      for (const byte of new Uint8Array(stroke.coverage.buffer)) {
+        hash ^= byte;
+        hash = Math.imul(hash, 16777619);
+      }
+      return (hash >>> 0).toString(16);
+    };
+    // Re-pinned when the pitch began to follow the pressure-sized dab (brush.pressureSpacing.test.ts):
+    // the 0.7 → 1 pressure ramp places its dabs closer together; the dab raster itself is unchanged.
+    // Flow 35% was re-pinned again when overlapping dabs began to build past the Flow; Flow 100%,
+    // pen pressure included, is pinned from before that change and must never move with it.
+    expect(hashOfStroke(35)).toBe('45270099');
+    expect(hashOfStroke(100)).toBe('84133e0e');
+  });
+
+  it('lays an image tip at the flow and only builds from there', () => {
     const tip: BrushTip = { id: 'solid', name: 'Solid', width: 2, height: 2, mask: new Float32Array([1, 1, 1, 1]) };
     const lowFlow = options({ size: 10, flow: 30, tip });
     const stroke = beginBrushStroke(21, 21, { x: 0, y: 0 }, { x: 10, y: 10, pressure: 1 }, lowFlow, null);
     const first = at(stroke, 10, 10);
     extendBrushStroke(stroke, { x: 11, y: 10, pressure: 1 }, lowFlow, null);
     expect(first).toBeCloseTo(0.3, 7);
+    // One pixel of travel is short of the next dab, so nothing has been added yet.
     expect(at(stroke, 10, 10)).toBe(first);
+    extendBrushStroke(stroke, { x: 13, y: 10, pressure: 1 }, lowFlow, null);
+    expect(at(stroke, 10, 10)).toBeGreaterThan(first);
+    expect(at(stroke, 10, 10)).toBeLessThan(0.4);
   });
 
   it('rotates image tips and can follow the stroke direction', () => {

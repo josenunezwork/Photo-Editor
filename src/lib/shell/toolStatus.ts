@@ -612,7 +612,7 @@ export function gradientReverseToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Reverse gradient direction',
       label: 'Reverse',
-      tooltip: 'Swap the gradient start and end colors for the next drag',
+      tooltip: 'Swap the start and end colors',
       value: 'on',
     },
   ];
