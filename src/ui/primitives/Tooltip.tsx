@@ -71,6 +71,8 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
   return (
     <TooltipPrimitive.Root
       delayDuration={TOOLTIP_DELAY_MS}
+      // The bubble lets the pointer through, so Radix's grace area for reaching it would only hold back the next tooltip.
+      disableHoverableContent
       onOpenChange={(next) => {
         const allowed = next && !silent && !hasExpandedMenu(trigger);
         // Held shut (open={false}), Radix reports the focus that opens but never the blur that closes, so an
