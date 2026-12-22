@@ -245,7 +245,7 @@ The structural result does not establish pixel equivalence; inspect the copy on 
 
 When the layer list is empty the panel shows **No layers yet** — "Add a raster layer or group to
 start building the stack." — with **Add layer** and **Add group** buttons. With no document open it
-shows **No photo open** — "Open or create a document to build a layer stack."
+shows **No photo open** — "Layers let you edit parts of a photo separately." (no button; the canvas is where you open a photo).
 
 You can also drop a file straight onto the layer list. While an OS file drag is over it, the list
 shows a dashed overlay reading **Drop to place as a new layer** (or **Drop to open image** when no
@@ -828,7 +828,7 @@ existing photographic code; if it cannot load, nothing changes.
 - **Lock** is the padlock button on the **Layer tools** row, **Layer ▸ Visibility & Locking ▸ Lock Layer** / **Unlock Layer**, or
   **Lock** / **Unlock** in the context menu. A locked layer cannot be painted, transformed, cropped,
   fitted, flipped, rotated, or reset; those commands report "Unlock the layer first". Tool hints say
-  things like "Select an unlocked raster layer to paint."
+  things like "Select an unlocked pixel layer to paint."
 - Both visibility and lock are set-aware: with several rows selected the row controls are named
   *Hide 3 selected layers* / *Lock 3 selected layers*, the context menu reads **Hide 3 Selected
   Layers** / **Lock 3 Selected Layers**, and the change is one history step.
@@ -1010,7 +1010,7 @@ tooltip names the modifier — enabled effects, an enabled mask, opacity below 1
 styles, or a group transform — and tells you to reset it. Removing the modifier restores
 pass-through behaviour.
 
-**Painting does nothing.** Either the layer is locked ("Select an unlocked raster layer to paint"),
+**Painting does nothing.** Either the layer is locked ("Select an unlocked pixel layer to paint."),
 or it is not a raster layer, or the edit target is the mask rather than the pixels. The status bar
 shows the current target as **Pixels**, **Mask**, or **Mask off**; click the layer thumbnail in the
 row to switch back to pixels.

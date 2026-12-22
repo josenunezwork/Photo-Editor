@@ -10,11 +10,20 @@ import { useId } from 'react';
 const DIALOG_SURFACE_BASE =
   'fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-24px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-dialog bg-elevated text-primary shadow-dialog outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out';
 
-/** The one backdrop: dims the page with the same 120 ms fade in and out for every dialog. */
+/** The one backdrop: dims and softly blurs the page with the same 120 ms fade in and out for every dialog. */
 export const DIALOG_OVERLAY_CLASS =
-  'fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out';
+  'fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out';
 
 export const DIALOG_SURFACE_WIDTH_CLASS = 'w-[min(420px,calc(100vw-24px))]';
+
+/*
+ * The wider steps, one per size class so sibling dialogs stop differing by 20 px. Round a dialog UP to the
+ * next step (440-560 -> MD, 620-720 -> LG, 760-960 -> XL); 400 px canvas-side dialogs and anything
+ * 1000 px or wider keep their own width. All keep the 12 px edge gap of the 420 default.
+ */
+export const DIALOG_WIDTH_MD = 'w-[min(560px,calc(100vw-24px))]';
+export const DIALOG_WIDTH_LG = 'w-[min(720px,calc(100vw-24px))]';
+export const DIALOG_WIDTH_XL = 'w-[min(960px,calc(100vw-24px))]';
 
 export const DIALOG_SURFACE_CLASS = `${DIALOG_SURFACE_BASE} ${DIALOG_SURFACE_WIDTH_CLASS}`;
 
@@ -38,7 +47,7 @@ export function dialogSurfaceClass({
 
 /** The header sits on the surface like the body: no grey title bar, no divider. */
 export const DIALOG_HEADER_CLASS =
-  'flex min-h-11 shrink-0 items-center justify-between px-3';
+  'flex min-h-11 shrink-0 items-center justify-between pl-4 pr-3';
 
 export const DIALOG_TITLE_CLASS =
   'min-w-0 flex-1 truncate text-[13px] font-medium';

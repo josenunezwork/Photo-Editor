@@ -4,23 +4,27 @@ import { TriangleAlert, type LucideIcon } from 'lucide-react';
 
 import { Dialog } from './Dialog';
 import { CONFIRMATION_FAILED, ConfirmDialogRefusal } from './confirmDialogCopy';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_PRIMARY_LIFT_CLASS } from './dialogLayout';
+import {
+  DIALOG_ACTION_HEIGHT_CLASS,
+  DIALOG_CANCEL_BUTTON_CLASS,
+  DIALOG_PRIMARY_LIFT_CLASS,
+  DIALOG_SUBMIT_BUTTON_CLASS,
+} from './dialogLayout';
 import { DialogChecklist, type DialogFact, type DialogTone } from './dialogParts';
 
 /** Same press feel and height as every other dialog action: 32 px on a fine pointer, 44 px on touch. */
 const CONFIRM_PRESS_CLASS =
   'mo-press transition-[color,background-color,box-shadow] duration-[var(--motion-fast)] ease-pro';
 
-/** Quiet Cancel: no border, no fill until hovered. */
-export const CONFIRM_CANCEL_BUTTON_CLASS =
-  `btn btn-ghost focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded px-3 text-[13px] font-medium text-secondary ${CONFIRM_PRESS_CLASS} hover:bg-control-fill-hover hover:text-primary`;
+/** Quiet Cancel: the one form Cancel, so a confirmation and a form dialog never drift apart. */
+export const CONFIRM_CANCEL_BUTTON_CLASS = DIALOG_CANCEL_BUTTON_CLASS;
 
 /** A destructive primary is a plain filled danger button: no border, no inset ring. */
 export const CONFIRM_DANGER_BUTTON_CLASS =
   `btn btn-solid btn-danger focus-ring-danger ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-danger-action px-3 text-[13px] font-medium text-white ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-danger-action-hover`;
 
-export const CONFIRM_ACTION_BUTTON_CLASS =
-  `btn btn-solid focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} rounded border border-action-border bg-action px-3 text-[13px] font-medium text-on-action ${DIALOG_PRIMARY_LIFT_CLASS} ${CONFIRM_PRESS_CLASS} hover:bg-action-hover`;
+/** A non-destructive primary: the one form primary, hover ring included. */
+export const CONFIRM_ACTION_BUTTON_CLASS = DIALOG_SUBMIT_BUTTON_CLASS;
 
 interface ConfirmDialogProps {
   /** The consequence sentence. With `facts` it is no longer shown, but stays the dialog's description for screen readers. */

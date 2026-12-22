@@ -293,7 +293,7 @@ Searching also accepts a key's spoken name: `escape` finds the rows the sheet pr
 `option` finds the ones it prints as **Alt**.
 
 With no match the dialog shows **No matching shortcuts** — *No shortcuts match “<query>”.* — with a
-**Clear Search** button. Close it with **Done**, **Esc**, or the **×** button.
+**Clear Search** button. Close it with **Close**, **Esc**, or the **×** button.
 
 Chords are labelled for your platform: every `Cmd` becomes `Ctrl` on non-Apple platforms (and macOS
 renders Apple modifier glyphs in the dialog chips). Assistive

@@ -112,7 +112,7 @@ number, *Tab 2*, *Tab 3*, matching its place in the editor's tab strip.
 
 **Recovery checkpoints.** At startup, waiting checkpoints are told by the one-line notice under the
 header (**Restore** · **Dismiss**). Otherwise, when a checkpoint is waiting for a tab that is not open,
-a **Review Recovery Copies** button appears there. It is hidden while the notice or the recovery
+a **Recovery Copies…** button appears at the bottom of the left rail. It is hidden while the notice or the recovery
 review itself is open and returns when you dismiss the notice or close the review with checkpoints
 still waiting.
 
@@ -234,24 +234,24 @@ Reach it by choosing **Projects** in the rail, or from the Pro **Project** panel
 the Projects browser** button, which opens the hub directly on that project.
 
 **The toolbar** sits above the grid, and only over the grid — never over a project's detail
-view, and never over the empty state. It carries the project count (*"1 project"* /
-*"N projects"*), the colour-tag filter chips, a **Sort projects** control, **Brand Kits**, **New Project…**,
-**Import Folder…** (the one filled button) and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
-Once a colour filter narrows the grid the count follows it (*"2 of 12 projects"*), and a signed-in
-account with cloud-only projects sees them named too (*"2 of 12 projects · 3 in cloud"*). A **Keep on
-This Device** button appears just before **New Project…** when this browser has not agreed to keep your
+view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the colour-tag filter chips, a **Sort** control (named *Sort projects* for screen readers), **New Project…**,
+**Import Folder…** (the one filled button), a divider, then **Brand Kits** and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
+Once a colour filter narrows the grid the count follows it (*"2 of 12"*), and a signed-in
+account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*). A **Keep on
+This Device** button appears just after **Brand Kits** when this browser has not agreed to keep your
 Library storage; pressing it asks the browser, and says what the browser answered.
 
-**Sorting** offers **Updated** (the default), **Name**, **Created**, and **Stored Size**. Updated
-and Created sort newest first; Name is case-insensitive A→Z. **Stored Size** sorts largest-first
+**Sorting** offers **Needs you first**, **Last edited** (the default when nothing is waiting), **Name**, **Date created**, and **Stored size**. Last edited
+and Date created sort newest first; Name is case-insensitive A→Z. **Stored size** sorts largest-first
 by the complete known local Library footprint: snapshot heads and retained versions are counted
 once per stored tile, with project metadata included. A legacy record whose snapshot size is not
 known sorts after measured projects rather than pretending it is zero bytes.
 
-**Colour filter chips** render only the colours actually in use across your projects, with
-an **All** chip appearing once at least one tag is in use. Picking colours narrows the grid
-to projects carrying those tags, ANDed with whatever the header search matches; **All** clears
-the colour filter. When a filter matches nothing you get *"No projects match the red color
+**Colour filter chips** render only the colours actually in use across your projects, after the
+status chips and a thin divider. Picking colours narrows the grid
+to projects carrying those tags, ANDed with whatever the header search matches; a pressed colour
+toggles off on a second click, and **Show All Projects** at the end of the row clears the status
+and colour filters together. When a filter matches nothing you get *"No projects match the red color
 tag."* (or the multi-tag / generic variant), with **Show All Projects** to clear the filter.
 If a selected colour is no longer used by any project, it is removed from the filter; any remaining
 valid colours stay selected. On a narrow window the toolbar wraps gracefully:
@@ -273,8 +273,8 @@ If completion is unconfirmed, review the projects before duplicating again: a co
 exist. A missing source is reported explicitly. An unavailable copied project keeps its historical
 result visible without opening another project with a similar name.
 
-**Creating a project.** **New Project…** (on the toolbar, in the empty
-state and in the File menu) opens the **New Project** dialog with one **Name** field, placeholder *"Name this
+**Creating a project.** **New Project…** (on the toolbar, in the File menu, and in the empty
+state when the browser has no folder picker) opens the **New Project** dialog with one **Name** field, placeholder *"Name this
 project"*. **Create** submits the trimmed name once. The dialog keeps the name visible while
 creation is pending and prevents repeat submission or dismissal. When creation finishes during the
 same Hub visit, the exact returned project opens. Leaving that visit permanently retires its
@@ -288,8 +288,8 @@ ID without creating another collection.
 **States you may see instead of the grid.** While the library loads the pane draws a skeleton of
 project cards; *"Loading projects…"* is announced to assistive technology rather than printed as a
 line that flashes and vanishes.
-With nothing at all: *"No projects yet — Drop a folder or several photos here, or use Import Folder."*
-with its buttons. The note that the browser may clear saved projects is no longer on this screen; a project's own footer carries it.
+With nothing at all: *"No projects yet — A project is a set of product photos you edit together. Drop a folder here to start one."*
+with two buttons: a solid **Import Folder…** and a quiet **Try a Sample Project** (without a folder picker, **New Project…** takes the solid place). The note that the browser may clear saved projects is no longer on this screen; a project's own footer carries it.
 
 If storage cannot be read the pane keeps its title, **Projects could not be loaded**, and names
 what happened. With browser storage switched off: *Library storage is unavailable. Enable
@@ -382,8 +382,8 @@ queue a deterministic recipe or run a recorded automation across the project, op
 ▸ Apply Recorded Steps…** or **Project options ▸ Run Automation…** (both disabled while files are still
 being added).
 
-**An empty project** shows *"Drop photos or a folder here"* with the body *"Add 3 or more photos and GIMPshop
-suggests a look: one background, size and framing for all of them. Your original files stay where they are."* and buttons to add photos or a folder;
+**An empty project** shows *"Drop photos or a folder here"* with the body *"Add 3 or more and GIMPshop
+suggests one look for all of them. Your files stay where they are."* with one solid Add Photos… button and quiet text buttons for a folder or Photos;
 this box is the one place to add (Options has no Add Photos… of its own). With 1 or 2 photos, one line
 above the grid reads *"Add 2 more photos to get a suggested look (one background, size and framing for all)."* (or *"Add 1 more photo…"*) followed
 by a quiet **Add Photos…**.
@@ -862,7 +862,7 @@ filter already showed leaves the chips where they are.
 For these Library results, focus lands on the project's title field so the destination is announced.
 A recent result follows the same reopening path as its Recents card. A same-named Library document
 and recent file remain distinct results with their context shown. A
-query with no hits reads *No matches for “…”. Check the spelling.*, and the result count is announced to
+query with no hits reads *No projects or photos match “…”.*, and the result count is announced to
 assistive technology as you type. Search is entirely in-memory and is not saved between
 sessions.
 

@@ -82,6 +82,14 @@ afterEach(() => {
 });
 
 describe('hub search keyboard recovery', () => {
+  it('gives the field 280 px at desktop widths, room for its whole placeholder', () => {
+    renderHub(sunsets(2));
+    const field = document.querySelector<HTMLInputElement>('[data-hub-search]')!;
+    expect(field.className).toContain('sm:w-[280px]');
+    expect(field.className).not.toContain('sm:w-[200px]');
+    expect(field.placeholder).toBe('Search projects and photos');
+  });
+
   it('finds archived projects when the active library is empty and selects the archived ID', () => {
     const archived = { ...sunsets(1)[0], id: 'archive', name: 'Clearance 2025', archivedAt: 3_000 };
     const deleted = { ...archived, id: 'deleted', deletedAt: 4_000 };
@@ -363,7 +371,7 @@ describe('hub search kind filter with no matches', () => {
   it('keeps the plain sentence when nothing in the library matches', async () => {
     renderHub(documentOnly());
     typeQuery('zebra');
-    expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe('No matches for “zebra”. Check the spelling.');
+    expect(document.querySelector('[data-hub-search-empty]')?.textContent).toBe('No projects or photos match “zebra”.');
     expect(PROJECT_HUB_SEARCH_COPY.placeholder).toBe('Search projects and photos');
     expect(document.querySelector<HTMLInputElement>('[data-hub-search]')?.placeholder).toBe('Search projects and photos');
     expect(document.querySelector('[data-hub-search-kind]')).toBeNull();

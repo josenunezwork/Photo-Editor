@@ -20,6 +20,7 @@ import {
 } from './interactiveRunCheckpointLabels';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import type { InteractiveRunCheckpointReviewState } from '@/ui/automation/jobs/useInteractiveRunCheckpointReview';
+import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 
 interface InteractiveRunCheckpointReviewProps {
   readonly review: InteractiveRunCheckpointReviewState | null;
@@ -66,7 +67,7 @@ export function InteractiveRunCheckpointReview({
 
   return <Dialog.Root open={review !== null} onOpenChange={(open) => { if (!open) onClose(); }}>
     <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/55 data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out" />
+      <Dialog.Overlay className={DIALOG_OVERLAY_CLASS} />
       <Dialog.Content
         className="fixed inset-0 z-50 flex max-h-[100dvh] flex-col overflow-hidden bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-dialog-in data-[state=closed]:animate-dialog-out sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[calc(100dvh-48px)] sm:w-[min(800px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-dialog"
         data-gimpshop-focus-layer="true"

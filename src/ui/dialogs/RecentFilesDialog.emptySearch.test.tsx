@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 //
-// "Clear search" in the no-match empty state unmounts itself when the list
+// "Clear Search" in the no-match empty state unmounts itself when the list
 // comes back. Focus must land in the search field, not fall to the body, so
 // the next keystroke still types into the search.
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -12,7 +12,7 @@ import { RecentFilesDialog } from './RecentFilesDialog';
 
 afterEach(cleanup);
 
-describe('Open Recent "Clear search" keeps focus in the search field', () => {
+describe('Open Recent "Clear Search" keeps focus in the search field', () => {
   it('focuses the search input, empties it and lists every entry again', () => {
     render(
       <TooltipProvider>
@@ -34,12 +34,12 @@ describe('Open Recent "Clear search" keeps focus in the search field', () => {
     fireEvent.change(search, { target: { value: 'zzz' } });
     expect(document.body.textContent).not.toContain('Beach.jpg');
 
-    const clear = screen.getByRole('button', { name: 'Clear search' });
+    const clear = screen.getByRole('button', { name: 'Clear Search' });
     clear.focus();
     expect(document.activeElement).toBe(clear);
     fireEvent.click(clear);
 
-    expect(screen.queryByRole('button', { name: 'Clear search' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Clear Search' })).toBeNull();
     expect(document.activeElement).toBe(search);
     expect(search.value).toBe('');
     expect(document.body.textContent).toContain('Beach.jpg');

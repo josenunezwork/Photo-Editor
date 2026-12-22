@@ -9,6 +9,7 @@ import { Dialog } from '@/ui/primitives/Dialog';
 import {
   DIALOG_CANCEL_BUTTON_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
+  DIALOG_WIDTH_MD,
 } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
@@ -137,7 +138,7 @@ export function FindLargerOriginalsDialog({
       onOpenChange={next => { if (!next) onClose(); }}
       open={open}
       subtitle={subtitle}
-      surfaceWidthClass="w-[min(540px,calc(100vw-32px))]"
+      surfaceWidthClass={DIALOG_WIDTH_MD}
       title={COPY.findLargerOriginalsTitle}
       tone="warn"
       footer={

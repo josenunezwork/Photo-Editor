@@ -44,7 +44,7 @@ describe('Open Recent names choosing a file again with one verb', () => {
   it('has no "pick" in the empty state', () => {
     renderDialog([]);
     const words = visibleWords();
-    expect(words).toContain('Open an image or project and it will appear here.');
+    expect(words).toContain('Photos and projects you open, save or export appear here.');
     expect(words).not.toMatch(/pick/iu);
   });
 

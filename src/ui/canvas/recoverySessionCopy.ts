@@ -70,6 +70,8 @@ export const recoveryDiscardPendingLabel = 'Deleting…';
 export const recoveryDiscardRetryLabel = 'Retry Delete';
 
 export const RECOVERY_REVIEW_LABEL = 'Review Recovery Copies';
+/** The Hub rail's entry, short enough for the 168 px rail (the File menu and dialogs keep the longer label). */
+export const RECOVERY_RAIL_LABEL = 'Recovery Copies…';
 export const RECOVERY_REVIEW_EMPTY = 'There are no recovery copies to restore.';
 /** Why File → Review Recovery Copies… is unavailable: nothing waits outside the open tabs. */
 export const RECOVERY_NONE_WAITING = 'No unsaved work from an earlier session is waiting';
@@ -156,10 +158,19 @@ export const RECOVERY_REVIEW_COPY = {
  * A browser download request can leave a recovery copy available. Restore opens the review
  * or restores a single recovery copy directly. Not Now hides the notice for this session.
  */
+const RESTORE_NOTE = 'Restore opens it in the editor; undo history starts empty.';
+
 export const RECOVERY_STARTUP_NOTICE_COPY = {
   waiting: (count: number) => 'Unsaved work on ' + countNoun(count, 'document') + ' from an earlier session.',
-  single: (name: string, age: string, newerThanSave = false) => `Unsaved work on “${name.trim() || 'Untitled'}” from ${age === 'just now' ? 'a moment ago' : age}. Restore opens it in the editor; undo history starts empty.`
+  single: (name: string, age: string, newerThanSave = false) => `Unsaved work on “${name.trim() || 'Untitled'}” from ${age === 'just now' ? 'a moment ago' : age}. ${RESTORE_NOTE}`
     + (newerThanSave ? ' ' + newerRecoveryRowCopy : ''),
+  /**
+   * The sentence the single-copy message ends with. The Hub's banner shows the message without it
+   * and moves the same statement onto Restore as `restoreHint`; the editor toast, which has no
+   * tooltip, keeps the sentence in the message.
+   */
+  restoreNote: RESTORE_NOTE,
+  restoreHint: 'Opens it in the editor. Undo history starts empty.',
   /** Several copies, some written after their document was saved. */
   newerCopies: 'Some have edits newer than the saved photo.',
   olderCopy: olderRecoveryCopy,

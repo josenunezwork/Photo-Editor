@@ -60,7 +60,7 @@ import {
 } from '@/ui/projects/refusedProjectControlCopy';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Images, Pin, Star, Trash2, Upload, X } from 'lucide-react';
+import { Archive, ChevronDown, ChevronLeft, ChevronRight, Copy, Download, ExternalLink, Flag, FolderOpen, FolderPlus, HardDrive, History, LifeBuoy, ImagePlus, Pin, Star, Trash2, Upload, X } from 'lucide-react';
 
 import { downloadBlob } from '@/lib/export/encode';
 import type { Document as EditorDocument } from '@/model/Document';
@@ -4252,7 +4252,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           </span>
           <p className="max-w-md text-[14px] font-medium text-primary">{dragActive && !ingestBusy ? PROJECT_DETAIL_COPY.dropToAdd(project.name) : EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
           <p className="mt-1 max-w-md text-[12px] text-secondary">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
-          <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+          <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
             <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
               <button
                 aria-disabled={ingestBusy || undefined}
@@ -4272,12 +4272,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <button
                   aria-disabled={ingestBusy || undefined}
                   aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.addFolder, ingestBusy ? PROJECT_DETAIL_COPY.addFolderIngestBusy : null)}
-                  className={HEADER_SECONDARY}
+                  className={TEXT_LINK}
                   data-project-ingest-add-folder="true"
                   onClick={() => { if (!ingestBusy) void handleAddFolder(); }}
                   type="button"
                 >
-                  <FolderOpen aria-hidden="true" className="h-3.5 w-3.5" />
                   {PROJECT_DETAIL_COPY.addFolder}
                 </button>
               </Tooltip>
@@ -4287,12 +4286,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <button
                   aria-disabled={ingestBusy || undefined}
                   aria-label={refusedProjectControlName(PHOTOS_IMPORT_COPY.label, ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : null)}
-                  className={HEADER_SECONDARY}
+                  className={TEXT_LINK}
                   data-project-import-photos="true"
                   onClick={(event) => { if (!ingestBusy) void handleImportFromPhotos(event.nativeEvent); }}
                   type="button"
                 >
-                  <Images aria-hidden="true" className="h-3.5 w-3.5" />
                   {PHOTOS_IMPORT_COPY.label}
                 </button>
               </Tooltip>

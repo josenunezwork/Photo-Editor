@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Pencil } from 'lucide-react';
 import { Dialog } from '@/ui/primitives';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { photoNameChanges, renameProjectPhotos, type PhotoRenameRequest } from '@/lib/library/projectPhotoNames';
@@ -74,7 +75,7 @@ function PhotoRenameDialog({ targets, busy, message, onClose, onSave }: {
 }) {
   const [pattern, setPattern] = useState(targets.length === 1 ? targets[0].title : 'Photo {n}');
   const changes = photoNameChanges(targets, pattern);
-  return <Dialog open title={targets.length === 1 ? COPY.renameOne : COPY.rename} onOpenChange={open => { if (!open) onClose(); }} dismissable={!busy}>
+  return <Dialog open icon={Pencil} title={targets.length === 1 ? COPY.renameOne : COPY.rename} onOpenChange={open => { if (!open) onClose(); }} dismissable={!busy}>
     <form onSubmit={event => { event.preventDefault(); if (changes.length && !busy) onSave(pattern); }}>
       <label className="mt-3 block text-[12px] text-primary">{targets.length === 1 ? COPY.name : COPY.pattern}
         <input autoFocus className="control-field focus-ring mt-1 h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover" maxLength={256}

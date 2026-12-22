@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 //
-// The review's footer is Not Now · Delete… · Restore. With nothing checked,
+// The review's footer is Delete… · Not Now · Restore, in that order on screen
+// and in Tab order. With nothing checked,
 // Delete… and Restore act on every offered checkpoint (the former Delete All
 // Offered… and Restore All); with rows checked they act on those rows (the
 // former Delete Selected… and Restore Selected). One offered checkpoint needs
@@ -34,9 +35,26 @@ function renderReview(rows: RecoveryReviewRow[], overrides: Partial<Parameters<t
 }
 
 describe('RecoveryReviewDialog', () => {
+  it('sets the delete action alone on the far left, with Tab order matching what is seen', () => {
+    const { dialog, footerButtons } = renderReview([row('only')]);
+    const [del, notNow, restore] = footerButtons();
+    expect(del!.textContent).toBe(deleteCopy.openAll);
+    expect(notNow!.textContent).toBe(copy.notNow);
+    expect(del!.className).toContain('mr-auto');
+    for (const button of [del, notNow, restore]) expect(button!.className).not.toMatch(/(^|\s)order-/);
+    expect(notNow!.className).not.toContain('mr-auto');
+    expect(restore!.className).not.toContain('mr-auto');
+    // DOM order is Tab order: every button in the dialog, Close first, then the footer left to right.
+    const tabbable = within(dialog).getAllByRole('button').filter((button) => !button.hasAttribute('disabled'));
+    expect(tabbable.indexOf(del!)).toBeLessThan(tabbable.indexOf(notNow!));
+    expect(tabbable.indexOf(notNow!)).toBeLessThan(tabbable.indexOf(restore!));
+    // Opening focus stays on the header's Close, not on Delete… now that it comes first in the footer.
+    expect(document.activeElement).toBe(within(dialog).getByRole('button', { name: dialogCloseMeta(copy.label).ariaLabel }));
+  });
+
   it('offers one checkpoint without selection controls and acts on it as the whole offer', () => {
     const { dialog, handlers, footerButtons } = renderReview([row('only')]);
-    expect(footerButtons().map((button) => button.textContent)).toEqual([copy.notNow, deleteCopy.openAll, 'Restore 1 Recovery Copy']);
+    expect(footerButtons().map((button) => button.textContent)).toEqual([deleteCopy.openAll, copy.notNow, 'Restore 1 Recovery Copy']);
     expect(within(dialog).queryByRole('checkbox')).toBeNull();
     expect(within(dialog).queryByRole('button', { name: copy.selectAll })).toBeNull();
     expect(within(dialog).queryByRole('button', { name: copy.clearSelection })).toBeNull();

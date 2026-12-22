@@ -186,7 +186,7 @@ describe('StatusBar', () => {
     expect(saveField.className).toContain('text-primary');
     expect(saveField.className).not.toContain('text-muted');
     expect(saveField.querySelector('span.bg-accent')?.className).toBe('mr-1.5 inline-block h-1.5 w-1.5 rounded-full bg-accent align-middle');
-    expectStatusField('Tool hint: Drag, or nudge with arrows (Shift: 10 px)');
+    expectStatusField('Tool hint: Drag, or nudge with arrows (Shift: 10 px).');
     const sizeField = expectStatusField('Image size: 20 × 10 px', '20 × 10 px');
     const sizeCell = sizeField.parentElement!.parentElement!;
     expect(sizeCell.className).toContain('min-[1024px]:inline');
@@ -472,7 +472,7 @@ describe('StatusBar', () => {
   });
 
   describe('while Ask marks the photo', () => {
-    const MOVE_HINT = 'Tool hint: Drag, or nudge with arrows (Shift: 10 px)';
+    const MOVE_HINT = 'Tool hint: Drag, or nudge with arrows (Shift: 10 px).';
 
     afterEach(() => {
       act(() => {

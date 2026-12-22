@@ -29,8 +29,8 @@ export const ACTIVITY_COPY = {
   pauseLook: 'Pause After This Photo',
   pausingLook: 'Pausing After This Photo…',
   recipeHistory: (projectName: string) => `Activity for “${projectName}”`,
-  emptyRecipeHistory: 'No activity yet for this project',
-  emptyRecipeHistoryHint: 'Looks and recipes you run in this project will appear here.',
+  emptyRecipeHistory: 'No activity in this project yet',
+  emptyRecipeHistoryHint: 'Looks you run on these photos appear here.',
   showAllProjects: 'Show All Projects',
   /** The Hub corner's line for a Look that finished in the last hour; the summary is History's own row line. */
   finishedLook: (lookName: string, summary: string) => `Look · ${lookName} · ${summary}`,
@@ -52,7 +52,11 @@ export const ACTIVITY_COPY = {
   },
 };
 
-export const AUTOMATION_JOBS_EMPTY_COPY = 'Runs you start from a project show up here.';
+export const AUTOMATION_JOBS_EMPTY_COPY = 'Looks you run on a project appear here.';
+
+export const AUTOMATION_JOBS_LOADING_COPY = 'Loading activity…';
+
+export const AUTOMATION_JOBS_EMPTY_ACTION_LABEL = 'Open Projects';
 
 export const AUTOMATION_JOBS_REFRESH_LABEL = 'Refresh Activity';
 
@@ -87,7 +91,7 @@ export const AUTOMATION_JOBS_ARTIFACT_COPY = Object.freeze({
 });
 
 export const AUTOMATION_JOBS_HISTORY_SEARCH_COPY = Object.freeze({
-  label: 'Search History',
+  label: 'Search Activity',
   placeholder: 'Search recipe, look, or project name',
   clear: 'Clear Search',
   noResults: 'No activity matches this search.',

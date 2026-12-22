@@ -8,6 +8,7 @@ import { sampleTestProof, sampleTestVersion } from '@/lib/automation/generalImag
 import { ProjectMethodSampleCard } from './ProjectMethodProof';
 import type { ProjectSampleTrial } from './projectMethodFlow';
 import { hasNativeSamplePixels, ProjectMethodSampleInspector } from './ProjectMethodSampleInspector';
+import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { visibleOutputWindow } from './projectMethodInspectorPixels';
 import { PROJECT_METHOD_INSPECTOR_COPY as COPY } from './projectMethodInspectorCopy';
 import { PROJECT_METHOD_SAMPLE_INSPECTOR_COPY as SAMPLE_COPY } from './projectMethodSampleInspectorCopy';
@@ -211,4 +212,14 @@ it('never offers or labels a deferred, undersized or refused result as 100%', ()
     cleanup();
   }
   expect(hasNativeSamplePixels(candidate())).toBe(true);
+});
+
+it('fades in like a scrim and sheet without the centring slide, on the shared dialog scrim', () => {
+  card(candidate());
+  fireEvent.click(screen.getByRole('button', { name: COPY.inspect }));
+  const sheet = document.querySelector<HTMLElement>('#method-sample-inspector-help')!.closest<HTMLElement>('[role="dialog"]')!;
+  expect(sheet.className).toContain('animate-fade-in');
+  expect(sheet.className).not.toContain('animate-dialog-in');
+  const scrim = sheet.previousElementSibling as HTMLElement;
+  expect(scrim.className).toBe(DIALOG_OVERLAY_CLASS);
 });

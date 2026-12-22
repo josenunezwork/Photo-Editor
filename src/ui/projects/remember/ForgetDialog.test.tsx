@@ -32,6 +32,11 @@ describe('ForgetDialog', () => {
     await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Cancel' })));
   });
 
+  it('marks the header with a danger tile', () => {
+    render(<ForgetDialog {...props()} />);
+    expect(screen.getByRole('alertdialog').querySelector('[data-dialog-icon-tile="danger"]')).not.toBeNull();
+  });
+
   it('leaves out lines whose count is 0, and the exported line when nothing is kept', () => {
     render(<ForgetDialog {...props({ drafts: 0, kept: 1, exportedNames: [] })} />);
     const text = screen.getByRole('alertdialog').textContent ?? '';

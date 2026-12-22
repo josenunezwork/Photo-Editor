@@ -225,7 +225,7 @@ describe('history timeline filtering', () => {
 describe('history panel empty state', () => {
   it('explains the document requirement before a timeline exists', () => {
     expect(historyPanelEmptyState({ filtering: false, hasDocument: false })).toEqual({
-      body: 'Open a photo. Your edits will appear here so you can go back.',
+      body: 'Your edits appear here so you can go back.',
       kind: 'no-document',
       title: 'No photo open',
     });
@@ -233,7 +233,7 @@ describe('history panel empty state', () => {
 
   it('offers search recovery when filtering hides every history row', () => {
     expect(historyPanelEmptyState({ filtering: true, hasDocument: true, query: '  paint  ' })).toEqual({
-      body: 'No history states match “paint”. Clear search to return to the full timeline.',
+      body: 'No history states match “paint”. Clear Search to return to the full timeline.',
       kind: 'clear-search',
       title: 'No matching history',
     });

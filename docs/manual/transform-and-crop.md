@@ -121,7 +121,7 @@ expected. Only *resizing* is superseded by the quad.
 **Tool:** Free Transform (`Cmd/Ctrl+T`, or Edit ▸ Free Transform).
 
 Free Transform targets the **active raster layer** and requires it to be unlocked. Text layers count
-as raster layers here. With no eligible layer, the tool hint reads *"Select an unlocked raster layer
+as raster layers here. With no eligible layer, the tool hint reads *"Select an unlocked pixel layer
 to transform."*
 
 A layer drawn smaller than its own pixels is drawn from an averaged copy, on screen and in the

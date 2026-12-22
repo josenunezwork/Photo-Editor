@@ -124,3 +124,11 @@ it('drops the speaker from its failures: "Couldn’t …", never "The editor cou
     : value && typeof value === 'object' ? Object.values(value).flatMap(walk) : [];
   for (const line of walk(COPY)) expect(line).not.toMatch(/The editor couldn’t/);
 });
+
+describe('empty saved-looks lines point at the next step', () => {
+  it('names New Look, the button that fills the list, and drops "on this device"', () => {
+    expect(COPY.noSaved).toBe('No saved looks yet. Choose New Look to try one on a few photos; saving it lists it here.');
+    expect(COPY.noSaved).toContain(COPY.newMethod);
+    expect(COPY.otherProjectsEmpty).toBe('No saved looks in your other projects yet.');
+  });
+});

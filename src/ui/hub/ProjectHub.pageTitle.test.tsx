@@ -115,6 +115,15 @@ describe('Project Hub header title', () => {
     const count = header.querySelector('[data-project-count]')!;
     expect(count).not.toBeNull();
     expect(count.textContent).toBe(PROJECTS_SECTION_COPY.projectCountLabel(44, 44, 0));
+    expect(count.textContent).toBe('44');
+    // Spoken as words, not as an image: the short count is hidden and its full words sit beside it.
+    expect(count.getAttribute('aria-hidden')).toBe('true');
+    expect(count.hasAttribute('role')).toBe(false);
+    expect(count.hasAttribute('aria-label')).toBe(false);
+    const spoken = count.nextElementSibling!;
+    expect(spoken.className).toBe('sr-only');
+    expect(spoken.textContent).toBe('44 projects');
+    expect(header.querySelector('[role="img"]')).toBeNull();
     expect(count.className).toContain('text-secondary');
     expect(h1.compareDocumentPosition(count) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
 

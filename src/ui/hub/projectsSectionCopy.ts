@@ -21,7 +21,7 @@ export type HubProjectRollupKind = typeof HUB_PROJECT_ROLLUP_KINDS[number];
 const STATUS_CHIP_LABELS: Readonly<Record<HubProjectRollupKind, string>> = {
   running: 'Running',
   stopped: 'Stopped',
-  review: 'Needs you',
+  review: 'To review',
   'new-photos': 'New photos',
   'stale-look': 'Look out of date',
   exported: 'Exported',
@@ -31,7 +31,7 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   title: 'Projects',
   loading: 'Loading projects…',
   emptyTitle: 'No projects yet',
-  emptyDescription: 'Drop a folder or several photos here, or use Import Folder.',
+  emptyDescription: 'A project is a set of product photos you edit together. Drop a folder here to start one.',
   newProject: 'New Project…',
   createFirst: 'New Project…',
   createFirstEmpty: 'New Project…',
@@ -50,10 +50,11 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
   },
   dropHint: 'Drop photos here to start a project, or onto a project to add to it.',
   sortNeedsYou: 'Needs you first',
-  sortUpdated: 'Updated',
+  sortLabel: 'Sort',
+  sortUpdated: 'Last edited',
   sortName: 'Name',
-  sortCreated: 'Created',
-  sortSize: 'Stored Size',
+  sortCreated: 'Date created',
+  sortSize: 'Stored size',
   statusFilterGroup: 'Filter projects by status',
   statusChipLabel: (kind: HubProjectRollupKind): string => STATUS_CHIP_LABELS[kind],
   showAll: 'Show All Projects',
@@ -103,15 +104,20 @@ export const PROJECTS_SECTION_COPY = Object.freeze({
    * colour chips that narrow the grid beneath it — "12 projects" over two cards,
    * or over "No projects match the red color tag." — and it excluded the cloud
    * cards the pane renders, so a signed-in user on a new device read "0 projects"
-   * above five of them. The shipped "N projects" wording is returned verbatim
-   * when nothing narrows the grid and no cloud cards render, so the default
-   * offline experience reads exactly as it did.
+   * above five of them. The bar sits beside the rail's own "Projects" item and
+   * the page title, so it carries the numbers alone ("30", "12 of 30").
    */
   projectCountLabel: (shown: number, total: number, cloud: number): string => {
-    const base = shown === total
-      ? countNoun(total, 'project')
-      : `${shown.toString()} of ${countNoun(total, 'project')}`;
+    const base = shown === total ? total.toString() : `${shown.toString()} of ${total.toString()}`;
     return cloud > 0 ? `${base} · ${cloud.toString()} in cloud` : base;
+  },
+  /** The top bar shows `projectCountLabel`'s bare numbers; a screen reader still hears the words ("30 projects", "12 of 30 projects", "30 projects · 5 in cloud"). */
+  projectCountSpoken: (label: string): string => {
+    const match = /^(\d+)(?: of (\d+))?((?: · .*)?)$/.exec(label);
+    if (!match) return label;
+    const total = Number(match[2] ?? match[1]);
+    const head = match[2] === undefined ? countNoun(total, 'project') : `${match[1]!} of ${countNoun(total, 'project')}`;
+    return `${head}${match[3]!}`;
   },
 });
 

@@ -259,6 +259,7 @@ function DialogSurface({
               >
                 <DialogPrimitive.Close asChild>
                   <IconButton
+                    className="md:h-7 md:w-7 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
                     label={closeMeta.ariaLabel}
                     size="lg"
                   >

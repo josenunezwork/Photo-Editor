@@ -96,7 +96,7 @@ opens that layer's on-canvas editor rather than stacking a new layer on top. The
 uses rendered glyph coverage plus a small padding of `max(4, font size × 0.15)` pixels, so
 you do not have to hit a stroke exactly.
 
-The status-bar hint for the tool reads: *Click to place text*.
+The status-bar hint for the tool reads: *Click to place text.*
 
 ### With the dialog
 
@@ -304,7 +304,7 @@ id, group label, source, style names, PostScript/full-name aliases, or the words
 `system`, `local`. So `local mono`, `serif`, and `italic` are all useful queries.
 
 With no matches the list shows **No matching fonts**, *Try a family, style, or group such as
-serif or local.*, and a **Clear search** button.
+serif or local.*, and a **Clear Search** button.
 
 The list is an ARIA listbox with roving focus. **Arrow Down** / **Arrow Up** move through the
 flattened option list and wrap at both ends, crossing group boundaries; **Home** and **End**
@@ -333,11 +333,11 @@ Six built-in styles ship with the app:
 
 - **To the selected text layer**: open **Type styles** in the Adjust panel and click the style.
   This is one History step labelled `Apply <style> text style`.
-- **To the next layer you create**: use the **Type style preset** dropdown at the left of the
-  Text tool options bar. It groups **Current** (`No preset`, meaning "manual"), **Built-in**,
+- **To the next layer you create**: use the **Style** dropdown (**Type style preset**) after Tracking in the
+  Text tool options bar. It groups **Current** (`None`, meaning "manual"), **Built-in**,
   and **Custom**. Choosing a style rewrites the tool options; the dropdown shows the matching
   style's name whenever the current tool options and foreground color match it exactly, and
-  falls back to `No preset` otherwise.
+  falls back to `None` otherwise.
 - **From the command palette** (Cmd+K / Ctrl+K): the **Type Style Presets** group holds
   *Apply Hero Type Style*, *Apply Poster Type Style*, *Apply Editorial Type Style*,
   *Apply Caption Type Style*, *Apply Annotation Type Style*, and *Apply Mono Label Type
@@ -381,7 +381,7 @@ such as `size 72`, `line 1.08`, `track -1`, `tracking -1`, `type style`, and `ty
 
 With no matches:
 
-> **No matching Type Styles** — No Type Styles match “<query>”. Clear search to show every
+> **No matching Type Styles** — No Type Styles match “<query>”. Clear Search to show every
 > Type Style.
 
 ---
@@ -477,7 +477,7 @@ layer keeps its id, its type, and everything else about it.
 2. Choose **Rect**, **Ellipse**, **Line**, **Polygon**, or **Star** in the options bar.
    Polygon adds a **Sides** slider and Star a **Points** slider, both 3–12, default 5. Rect
    adds a **Radius** slider, 0–500 px, default 0.
-3. Choose **Fill** / **No fill** and **Stroke** / **No stroke**, and a **Width** (1–128) when
+3. Press **Fill** and **Stroke** on or off, and a **Width** (1–128) when
    stroke is on.
 4. Drag on the canvas.
 
@@ -485,9 +485,7 @@ Modifiers during the drag: **Shift** constrains to a square or circle, **Alt** (
 center — the same as the Marquee. **Esc** during the drag abandons it.
 
 Colors are captured once, at creation: **fill takes the foreground swatch, stroke takes the
-background swatch.** The options bar states this rather than hiding it — the guide chip reads
-`Fill-only: foreground` in the default configuration, or e.g. `Fill: foreground · Stroke:
-background 4 px`. After creation the layer owns its colors and you edit them in the
+background swatch.** The options bar shows the two colors in its colors chip beside the **Fill** and **Stroke** buttons. After creation the layer owns its colors and you edit them in the
 Adjust panel, not here.
 
 Defaults are fill-on, stroke-off, width 4, kind Rect. The tool's status hint reads: *Drag to
@@ -534,8 +532,7 @@ Keys while a path is in progress:
 | **Esc** | abandons the whole path |
 
 The tool hint reads: *Click to add corner anchors, drag for smooth ones; Enter commits,
-Backspace removes the last, Esc cancels.* The options-bar guide chip reads `Click corner ·
-drag smooth · Click first anchor closes · <fill/stroke> · Enter commits · Esc cancels`.
+Backspace removes the last, Esc cancels.*
 
 Fill and stroke work exactly as for the Shape tool, with one extra guard: a fill only shows
 on a closed path, so if the committed path would paint nothing the stroke is turned on

@@ -167,7 +167,25 @@ describe('DialogEmptyState', () => {
     render(<DialogEmptyState action={<button type="button">Add photos</button>} icon={ImagePlus} message="No photos yet." />);
     expect(screen.getByText('No photos yet.')).toBeTruthy();
     expect(screen.getAllByRole('button')).toHaveLength(1);
-    expect(document.querySelector('span[aria-hidden="true"] svg')).not.toBeNull();
+    const icon = document.querySelector('svg[aria-hidden="true"]');
+    expect(icon?.getAttribute('class')).toContain('h-6 w-6');
+    expect(icon?.getAttribute('class')).toContain('text-muted');
+    // The Hub's shape: a plain icon, no accent circle behind it.
+    expect(document.querySelector('.rounded-full')).toBeNull();
+    expect(document.querySelector('p')?.className).toContain('max-w-[34ch]');
+  });
+
+  it('keeps 12 px between the parts of a multi-part action, as the command palette passes a line and a button', () => {
+    render(<DialogEmptyState action={<><p>Try a shorter word.</p><button type="button">Clear Search</button></>} icon={ImagePlus} message="No commands match “zz”" />);
+    expect(screen.getByRole('button', { name: 'Clear Search' }).parentElement?.className.split(/\s+/u)).toContain('gap-3');
+  });
+
+  it('adds an optional title above the line, with the caller\'s id and tabIndex', () => {
+    render(<DialogEmptyState icon={ImagePlus} message="Runs appear here." title="No activity yet" titleProps={{ id: 'empty-h', tabIndex: -1 }} />);
+    const heading = screen.getByRole('heading', { name: 'No activity yet' });
+    expect(heading.id).toBe('empty-h');
+    expect(heading.getAttribute('tabindex')).toBe('-1');
+    expect(heading.className).toContain('text-primary');
   });
 });
 

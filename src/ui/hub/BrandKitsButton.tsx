@@ -1,4 +1,4 @@
-import { Palette } from 'lucide-react';
+import { SwatchBook } from 'lucide-react';
 import { Suspense, useState } from 'react';
 import { Tooltip } from '@/ui/primitives';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
@@ -21,7 +21,7 @@ export function BrandKitsButton() {
       onClick={() => { setMounted(true); setOpen(true); }}
       type="button"
     >
-      <Palette aria-hidden="true" className="h-4 w-4" />
+      <SwatchBook aria-hidden="true" className="h-4 w-4" />
     </button></Tooltip>
     {mounted ? <Suspense fallback={null}><BrandKitsDialogLazy onOpenChange={setOpen} open={open} /></Suspense> : null}
   </>;
