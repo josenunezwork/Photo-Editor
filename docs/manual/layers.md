@@ -334,7 +334,7 @@ Set the group's blend mode to **Normal** — or any other mode — to make it re
 stack, which is then composited into the document as a unit. Quick switches:
 
 - **Layer ▸ Groups ▸ Set Group Pass-through** and **Set Group Normal**.
-- **Set group Pass-through** and **Set group Normal** under **Groups** in a group row's context
+- **Set Group Pass-through** and **Set Group Normal** under **Groups** in a group row's context
   menu. They disable themselves when the group already uses that mode ("Group already uses
   Pass-through") and when the row is not a group ("Select a group layer first").
 - Command palette: search `passthrough group` or `isolated group mode`.

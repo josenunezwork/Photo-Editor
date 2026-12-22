@@ -752,7 +752,7 @@ export function layerGroupCompositingContextActionMeta(
     return {
       disabled: true,
       disabledReason: 'Select a group layer first',
-      label: 'Set group ' + modeLabel,
+      label: 'Set Group ' + modeLabel,
     };
   }
 
@@ -760,13 +760,13 @@ export function layerGroupCompositingContextActionMeta(
     return {
       disabled: true,
       disabledReason: 'Group already uses ' + modeLabel,
-      label: 'Set group ' + modeLabel,
+      label: 'Set Group ' + modeLabel,
     };
   }
 
   return {
     disabled: false,
-    label: 'Set group ' + modeLabel,
+    label: 'Set Group ' + modeLabel,
   };
 }
 

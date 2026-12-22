@@ -933,7 +933,7 @@ describe('layerGroupCompositingContextActionMeta', () => {
   it('enables context-menu group compositing switches when the mode would change', () => {
     expect(layerGroupCompositingContextActionMeta('normal', createGroupLayer({ height: 10, name: 'Group', width: 10 }))).toEqual({
       disabled: false,
-      label: 'Set group Normal',
+      label: 'Set Group Normal',
     });
     expect(layerGroupCompositingContextActionMeta('pass-through', createGroupLayer({
       blendMode: 'normal',
@@ -942,7 +942,7 @@ describe('layerGroupCompositingContextActionMeta', () => {
       width: 10,
     }))).toEqual({
       disabled: false,
-      label: 'Set group Pass-through',
+      label: 'Set Group Pass-through',
     });
   });
 
@@ -950,12 +950,12 @@ describe('layerGroupCompositingContextActionMeta', () => {
     expect(layerGroupCompositingContextActionMeta('pass-through', createGroupLayer({ height: 10, name: 'Group', width: 10 }))).toEqual({
       disabled: true,
       disabledReason: 'Group already uses Pass-through',
-      label: 'Set group Pass-through',
+      label: 'Set Group Pass-through',
     });
     expect(layerGroupCompositingContextActionMeta('normal', createRasterLayer({ height: 10, name: 'Pixels', width: 10 }))).toEqual({
       disabled: true,
       disabledReason: 'Select a group layer first',
-      label: 'Set group Normal',
+      label: 'Set Group Normal',
     });
   });
 });

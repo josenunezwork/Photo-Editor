@@ -285,7 +285,7 @@ const layerAnchorOptions: Array<{ anchor: LayerAnchor; label: string }> = [
   { anchor: 'bottom-right', label: 'bottom right' },
 ];
 
-/** "top left" -> "Top Left", for the title-case context menu rows. */
+/** "top left" -> "Top Left"; the Snap to… submenu above these rows names the target. */
 function anchorTitle(label: string): string {
   return label.replace(/\b\w/gu, (letter) => letter.toUpperCase());
 }
@@ -671,7 +671,7 @@ function contextMenuItems(
       action: layerAnchorAction('canvas', option.anchor),
       disabled: Boolean(layerAnchorDisabledReason),
       disabledReason: layerAnchorDisabledReason,
-      label: 'Snap Layer to Canvas ' + anchorTitle(option.label),
+      label: anchorTitle(option.label),
     })),
     {
       label: 'Reset Layer Transform',
@@ -733,7 +733,7 @@ function contextMenuItems(
       action: layerAnchorAction('selection', option.anchor),
       disabled: Boolean(selectionLayerAnchorDisabledReason),
       disabledReason: selectionLayerAnchorDisabledReason,
-      label: 'Snap Layer to Selection ' + anchorTitle(option.label),
+      label: anchorTitle(option.label),
     })),
     {
       label: 'Center Text in Canvas',
@@ -912,10 +912,13 @@ function contextMenuItems(
   const alignAndSnap = layer.type === 'group'
     ? []
     : [
-        ...take('center-layer-canvas'),
-        ...takePrefix('snap-layer-canvas:'),
-        ...take('center-layer-selection'),
-        ...takePrefix('snap-layer-selection:'),
+        ...take('center-layer-canvas', 'center-layer-selection'),
+        { label: '-' },
+        // Nine corners share one refusal, so it is said once on the submenu that holds them.
+        { label: 'Snap to Canvas', children: takePrefix('snap-layer-canvas:'),
+          disabled: Boolean(layerAnchorDisabledReason), disabledReason: layerAnchorDisabledReason },
+        { label: 'Snap to Selection', children: takePrefix('snap-layer-selection:'),
+          disabled: Boolean(selectionLayerAnchorDisabledReason), disabledReason: selectionLayerAnchorDisabledReason },
       ];
   const selection = layer.type === 'group'
     ? []
@@ -3254,7 +3257,17 @@ function LayerContextMenuEntries({
             disabled={item.disabled}
           >
             <span className="min-w-0 truncate">{item.label}</span>
-            <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+            <span className="flex min-w-0 shrink items-center gap-2">
+              {disabledMeta.reasonLabel ? (
+                <span
+                  className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted"
+                  title={disabledMeta.reasonLabel}
+                >
+                  {disabledMeta.reasonLabel}
+                </span>
+              ) : null}
+              <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+            </span>
           </ContextMenu.SubTrigger>
           <ContextMenu.Portal>
             <ContextMenu.SubContent

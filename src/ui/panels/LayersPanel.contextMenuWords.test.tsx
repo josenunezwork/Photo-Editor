@@ -130,6 +130,20 @@ describe('Layers row context menu words', () => {
     }
   });
 
+  it('keeps Align & Snap to two centers and two snap submenus, each with one stated refusal', () => {
+    const align = (layer: Layer, hasSelection: boolean) => menuFor(layer, hasSelection).find((item) => item.label === 'Align & Snap')?.children ?? [];
+    expect(align(pixels, true).map((item) => item.label)).toEqual([
+      'Center Layer in Canvas', 'Center Layer in Selection', '-', 'Snap to Canvas', 'Snap to Selection',
+    ]);
+    const [, , , canvas, selection] = align(pixels, false);
+    expect(canvas).toMatchObject({ disabled: false });
+    expect(canvas?.children?.map((item) => item.label)).toEqual([
+      'Top Left', 'Top Center', 'Top Right', 'Center Left', 'Center', 'Center Right', 'Bottom Left', 'Bottom Center', 'Bottom Right',
+    ]);
+    expect(canvas?.children?.[0]?.action).toBe('snap-layer-canvas:top-left');
+    expect(selection).toMatchObject({ disabled: true, disabledReason: 'Make a selection first' });
+  });
+
   it('says why a layer cannot be cropped instead of offering a crop that does nothing', () => {
     const crop = (overrides: Partial<Layer>, hasSelection = false) => flatten(menuFor({ ...pixels, ...overrides }, hasSelection))
       .filter((item) => item.action === 'crop-layer-canvas' || item.action === 'crop-layer-selection')
