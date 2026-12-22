@@ -83,7 +83,7 @@ describe('ProjectDetail running band', () => {
     act(() => publishAutomationJobCoordinator({ requestJobControl } as unknown as AutomationJobCoordinatorContextValue));
     mount(job({ kind: 'none' }));
     await waitFor(() => expect(stop()).toBeTruthy());
-    expect(bandEl()!.textContent).toContain(CATALOGUE_BAND_COPY.runCount(3, 10));
+    expect(bandEl()!.textContent).toContain(CATALOGUE_BAND_COPY.runLive(3, 10));
     fireEvent.click(stop()!);
     expect(requestJobControl).toHaveBeenCalledExactlyOnceWith('run', 'cancel');
   });
@@ -99,7 +99,7 @@ describe('ProjectDetail running band', () => {
       exported: 0, nextOrdinal: 24, activeOrdinal: 24, activeTimeMs: null, resumeSafety: 'safe' } } as unknown as AutomationJobRecord;
     mount(record);
     await waitFor(() => expect(stop()).toBeTruthy());
-    expect(bandEl()!.textContent).toContain(CATALOGUE_BAND_COPY.runCount(24, 42));
+    expect(bandEl()!.textContent).toContain(CATALOGUE_BAND_COPY.runLive(24, 42));
   });
 
   it('pauses the live run from the band and renders ProjectMethodRunningDetails inside Details', async () => {

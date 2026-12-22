@@ -40,7 +40,7 @@ describe('catalogueStage: one stage, one primary', () => {
     ['importing', { photoCount: 3, importing: { label: 'Adding 3 of 14…', stopping: false, stopTitle: 'Stop adding' } }, 'importing', 'stop-import', 'Adding 3 of 14…'],
     ['a hub drop importing', { photoCount: 3, importing: { label: 'Adding 3 of 14 to “Walk”…', stopping: false } }, 'importing', undefined, 'Adding 3 of 14 to “Walk”…'],
     ['photos and no look', {}, 'no-look', 'open-looks', COPY.noLookYet],
-    ['live run', { waiting: live }, 'running', 'stop', COPY.runCount(3, 11)],
+    ['live run', { waiting: live }, 'running', 'stop', COPY.runLive(3, 11)],
     ['ready unkept, held drafts only', { waiting: ready }, 'ready', undefined, ready.label],
     ['needs a check', { waiting: checks, withLook: 8 }, 'checking', 'waiting', checks.label],
     ['all settled and not exported', { withLook: 11 }, 'settled', 'export', COPY.settled(11)],
@@ -290,7 +290,7 @@ describe('catalogueStage: the band is the running screen', () => {
   it('counts, splits ready from need-you, lights the mark and offers Stop instead of a way into Review', () => {
     const model = catalogueStage({ ...base, waiting: running, run });
     expect(model).toMatchObject({
-      stage: 'running', headline: COPY.runCount(40, 120), secondary: '31 ready · 6 need you',
+      stage: 'running', headline: COPY.runLive(40, 120), secondary: '31 ready · 6 need you',
       primary: { kind: 'stop', label: COPY.stopRun, disabled: false, jobId: 'run' },
       work: { progress: 40 / 120 }, split: { ready: 31, held: 6, done: 40, total: 120 },
     });
@@ -306,7 +306,7 @@ describe('catalogueStage: the band is the running screen', () => {
   it('reads the count from the waiting words and the pinned photos as held when the page hands over no counts, claiming nothing ready', () => {
     const model = catalogueStage({ ...base, waiting: running, needYou: 4 });
     expect(model.split).toEqual({ ready: 0, held: 4, done: 40, total: 120 });
-    expect(model).toMatchObject({ headline: COPY.runCount(40, 120), secondary: '4 need you' });
+    expect(model).toMatchObject({ headline: COPY.runLive(40, 120), secondary: '4 need you' });
     expect(catalogueStage({ ...base, waiting: live }).secondary).toBeUndefined();
   });
 

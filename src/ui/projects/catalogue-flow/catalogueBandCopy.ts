@@ -115,6 +115,8 @@ export const CATALOGUE_BAND_COPY = {
     pace === undefined ? `Keeping ${done} of ${total}…` : `Keeping ${done} of ${total} · ${paceText(pace)}`,
   /** The live run's count, with the split beside it; the grid under the band shows the photos themselves. */
   runCount: (done: number, total: number) => `${done.toString()} of ${countNoun(total, 'photo')}`,
+  /** The live run's line says what the count is of, in the project card's own word for it. */
+  runLive: (done: number, total: number) => `Preparing ${done.toString()} of ${countNoun(total, 'photo')}`,
   runSplit: (ready: number, held: number) => [ready > 0 ? `${ready.toString()} ready` : '', held > 0 ? needsYou(held) : '']
     .filter(Boolean).join(' · '),
   pauseRun: 'Pause',
