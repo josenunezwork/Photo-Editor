@@ -4,6 +4,8 @@ export const TEXT_FORMAT_FIELDS = ['fontFamily', 'fontSize', 'bold', 'fontWeight
 export type TextFormatField = typeof TEXT_FORMAT_FIELDS[number];
 export type TextFormatPatch = Pick<TextRunStyle, TextFormatField>;
 export type TextRunFormatChange = { readonly kind: 'patch'; readonly style: TextFormatPatch } | { readonly kind: 'defaults' };
+/** The weight from which text counts as bold, the same line a layer's own Bold flag draws. */
+const BOLD_WEIGHT = 600;
 export interface TextFormatRange { readonly start: number; readonly end: number }
 export type TextRunFormatFailure = 'invalid-range' | 'grapheme-unavailable' | 'non-grapheme-boundary' | 'invalid-style' | 'invalid-runs' | 'run-cap-exceeded';
 export type TextRunFormatResult = { readonly ok: true; readonly text: TextContent; readonly changed: boolean }
@@ -110,10 +112,45 @@ export function summarizeTextFormat(text: TextContent, range: TextFormatRange): 
     color: styles.every(style => style.color === first.color) ? first.color : null,
     fontFamily: styles.every(style => style.fontFamily === first.fontFamily) ? first.fontFamily : null,
     fontSize: styles.every(style => style.fontSize === first.fontSize) ? first.fontSize : null,
-    bold: styles.every(style => style.fontWeight === first.fontWeight) ? first.fontWeight >= 700 : null,
+    bold: styles.every(style => (style.fontWeight >= BOLD_WEIGHT) === (first.fontWeight >= BOLD_WEIGHT)) ? first.fontWeight >= BOLD_WEIGHT : null,
     fontWeight: styles.every(style => style.fontWeight === first.fontWeight) ? first.fontWeight : null,
     italic: styles.every(style => style.italic === first.italic) ? first.italic : null,
     fontStretch: styles.every(style => style.fontStretch === first.fontStretch) ? first.fontStretch : null,
     letterSpacing: styles.every(style => style.letterSpacing === first.letterSpacing) ? first.letterSpacing : null,
   };
+}
+
+/**
+ * The part of the text a style choice is for, or null when it is for all of it: a bare caret, or everything selected.
+ * An end inside a character grows to hold the whole character, so a choice is never refused for where the caret fell.
+ */
+export function partialTextRange(content: string, selection: TextFormatRange): TextFormatRange | null {
+  let start = Math.max(0, Math.min(selection.start, selection.end));
+  let end = Math.min(content.length, Math.max(selection.start, selection.end));
+  if (start >= end || (start === 0 && end === content.length)) return null;
+  const boundaries = [...graphemeStarts(content), content.length];
+  start = boundaries.filter(offset => offset <= start).at(-1) ?? 0;
+  end = boundaries.find(offset => offset >= end) ?? content.length;
+  return start === 0 && end === content.length ? null : { start, end };
+}
+
+/** The style shown for a range, or for all of the text without one. A field whose letters differ is null. */
+export function textStyleSummary(text: TextContent, range: TextFormatRange | null): TextFormatSummary {
+  return summarizeTextFormat(text, range ?? { start: 0, end: text.content.length });
+}
+
+/**
+ * A style patch for all of the text. Letters styled on their own would keep that style over the layer's, so their
+ * overrides of the patched fields go too; `runs` joins the patch only when there was something to clear.
+ */
+export function wholeTextStyle<Patch extends Partial<TextContent>>(text: TextContent, patch: Patch): Patch & Pick<Partial<TextContent>, 'runs'> {
+  const cleared = new Set<keyof TextRunStyle>(TEXT_FORMAT_FIELDS.filter(field => patch[field] !== undefined));
+  // Bold and Weight are one property with two controls.
+  if (cleared.has('bold') || cleared.has('fontWeight')) { cleared.add('bold'); cleared.add('fontWeight'); }
+  if (!text.runs?.some(run => Object.keys(run.style).some(key => cleared.has(key as keyof TextRunStyle)))) return patch;
+  const runs = text.runs.flatMap(run => {
+    const style = Object.fromEntries(Object.entries(run.style).filter(([key]) => !cleared.has(key as keyof TextRunStyle))) as TextRunStyle;
+    return Object.keys(style).length ? [{ ...run, style }] : [];
+  });
+  return { ...patch, runs: runs.length ? runs : undefined };
 }
