@@ -179,7 +179,6 @@ export function ToolOptionsBar() {
   const showsSymmetry = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser');
   const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
-  const pickerIntent = pickerIntentMeta(options, foregroundColor, backgroundColor);
   const ActiveToolIcon = toolIcons[activeTool];
   const askAreaHint = useAskAreaHint();
   const activeToolMeta = toolTooltipMeta(activeTool, {
@@ -1051,7 +1050,7 @@ export function ToolOptionsBar() {
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">Sets</span>
             <ToggleGroup
-              items={pickerTargetToggleItems().map((item) => ({ ...item, tooltip: pickerIntent.tooltip }))}
+              items={pickerTargetToggleItems().map((item) => ({ ...item, tooltip: pickerIntentMeta({ ...options, pickerTarget: item.value as PickerTarget }, foregroundColor, backgroundColor).tooltip }))}
               label="Color picker target"
               onValueChange={(pickerTarget) => updateToolOptions({ pickerTarget: pickerTarget as PickerTarget })}
               value={options.pickerTarget}

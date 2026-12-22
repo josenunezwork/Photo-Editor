@@ -672,6 +672,15 @@ describe('ToolOptionsBar accessible names', () => {
     expectPillSentence('Last color picker sample: #12ABEF into Foreground swatch from merged composite using 3×3 average at x 4, y 5');
   });
 
+  // The intent sentence moved onto the target segments; each segment says what choosing it does,
+  // not what the current target does, so hovering Background never reads "Click updates Foreground".
+  it('gives each picker target segment the intent sentence for its own target', async () => {
+    setOptions({ pickerTarget: 'foreground' });
+    renderReadyBar('picker');
+    act(() => screen.getByRole('radio', { name: 'Sample into background swatch' }).focus());
+    expect((await screen.findByRole('tooltip')).textContent).toMatch(/^Click updates Background swatch/);
+  });
+
   it('speaks why layer sampling is unavailable while the pill keeps its named action', () => {
     const document = createBlankDocument(128, 96, 'Locked sampling');
     const layer = activeLayerOf(document);
