@@ -200,7 +200,7 @@
     scrollbar-gutter: auto;
     top: calc(var(--topbar-h) + var(--optionsbar-h) + 2rem + 0.75rem);
     width: min(40rem, calc(100% - var(--toolbar-w) - var(--editor-right-gutter, 0px) - 1.5rem));
-    z-index: 30;
+    z-index: var(--z-notice);
   }
 
   .app-chrome[data-hub-open='false'][data-zen='true'] > .editor-notice-seat {
@@ -242,9 +242,10 @@
   }
 
   /*
-   * Hub: the seat floats too, so a Keep, rename or failure notice never moves the page
-   * under the pointer. It sits in the empty middle of the header row under the top bar,
-   * between Ask and Search library, and is narrow enough to clear both at 1280 px.
+   * Hub: the seat floats at the foot of the page column, above the selection bar when one is up, so a notice never
+   * covers the search box, the page's buttons or Ask beside it, and never moves the page. The hub is a layer of its own
+   * (`z-page`) drawn after this seat: only `--z-notice` keeps a notice in front of it. The project page publishes
+   * `--hub-notice-start` (its left edge) and `--hub-notice-lift` (its floating bar); elsewhere the rail is 168 px.
    * The notice grid row stays 0px; the page takes the third row explicitly because the
    * floating seat no longer holds the second one.
    */
@@ -258,22 +259,27 @@
 
   .app-chrome[data-hub-open='true'] > .editor-notice-seat {
     align-content: flex-start;
+    bottom: calc(0.5rem + var(--hub-notice-lift, 0px));
     flex-direction: column;
     flex-wrap: nowrap;
-    inset-inline: 0;
+    inset-inline: var(--hub-notice-start, 168px) var(--editor-right-gutter, 0px);
     justify-content: flex-start;
     margin-inline: auto;
-    max-height: 8rem;
+    max-height: 14rem;
     overflow-x: hidden;
-    padding: 0;
+    padding: 0.5rem;
     pointer-events: none;
     position: absolute;
     scrollbar-gutter: auto;
-    top: calc(var(--topbar-h) + 0.25rem);
-    width: min(40rem, calc(100% - 33rem));
-    z-index: 30;
+    width: min(40rem, calc(100% - var(--hub-notice-start, 168px) - var(--editor-right-gutter, 0px)));
+    z-index: var(--z-notice);
   }
 
+  /* Cull covers the page and has no rail: centre over it, above its filmstrip. */
+  .app-chrome[data-hub-open='true']:has([data-cull-mode='true']) > .editor-notice-seat {
+    --hub-notice-lift: 5.5rem;
+    --hub-notice-start: 0px;
+  }
   .app-chrome[data-hub-open='true'] > .editor-notice-seat > * {
     align-self: center;
     border-radius: var(--radius-floating);
@@ -840,7 +846,7 @@
 	   */
 	  #canvas-workspace:focus-visible::after {
 	    position: absolute;
-	    z-index: 40;
+	    z-index: var(--z-cover);
 	    inset: 0;
 	    pointer-events: none;
 	    box-shadow: inset 0 0 0 2px var(--text-on-canvas), inset 0 0 0 3px var(--bg-canvas);

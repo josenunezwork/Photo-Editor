@@ -911,7 +911,7 @@ export function ProjectHub(props: ProjectHubProps) {
     <section
       aria-label="Project Hub"
       aria-busy={(props.documentTabsBusy ?? false) || openingPhoto !== null}
-      className="cq-inline absolute inset-0 z-30 flex flex-col bg-app"
+      className="cq-inline absolute inset-0 z-page flex flex-col bg-app"
       id="project-hub"
       ref={hubRootRef}
       tabIndex={-1}
@@ -919,7 +919,7 @@ export function ProjectHub(props: ProjectHubProps) {
     >
       <HubDropOverlay enabled={!inProjectDetail && !props.documentTabsBusy && openingPhoto === null} />
       {/* A photo the browser can draw is shown where the editor will put it; any other open keeps the status line. */}
-      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="wait-quiet pointer-events-none absolute inset-0 z-40 grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
+      {openingPhoto ? <HubOpeningPhoto key={openingPhoto.url} photo={openingPhoto} /> : props.documentTabsBusy ? <div className="wait-quiet pointer-events-none absolute inset-0 z-cover grid place-items-center bg-[color-mix(in_srgb,var(--bg-app)_80%,transparent)]" data-hub-opening="true">
         <p role="status" className="rounded-floating border border-hairline bg-elevated px-4 py-3 text-[13px] text-primary shadow-floating">{START_SECTION_COPY.openingPhoto}</p>
       </div> : null}
       <header className="flex h-12 shrink-0 items-center gap-2 bg-app px-2 sm:pl-2 sm:pr-4" data-hub-header>
@@ -1076,7 +1076,7 @@ export function ProjectHub(props: ProjectHubProps) {
                  space that `aria-activedescendant` and `activeIndex` share.
                  `data-hub-search-results` stays on the listbox — two e2e specs
                  scope assertions to it. */
-              <div className="absolute right-0 top-full z-40 mt-1 w-[min(26rem,calc(100vw-2rem))] rounded-floating border border-hairline bg-elevated text-primary shadow-floating">
+              <div className="absolute right-0 top-full z-cover mt-1 w-[min(26rem,calc(100vw-2rem))] rounded-floating border border-hairline bg-elevated text-primary shadow-floating">
                 {/* The chips earn their row only when they can reach something hidden:
                     more matches than shown, or a narrowed kind to step back from.
                     Empty kinds drop out (the active one stays) so one line holds them. */}

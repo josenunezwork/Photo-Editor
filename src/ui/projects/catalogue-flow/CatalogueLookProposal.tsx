@@ -11,7 +11,7 @@ import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
-import { GHOST, PRIMARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
+import { GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { prepareMethodComparison } from '@/ui/projects/project-methods-lazy/ProjectMethodComparison';
 import type { ProjectSampleTrial } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { handBuiltSettingsOf, HAND_BUILT_DEFAULTS, HAND_BUILT_SIZES, type HandBuiltMethodSettings } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
@@ -467,7 +467,9 @@ function LookChips({ chips, disabled, onChip }: {
  * right the look in one line and one button that uses it on every photo. It has no text field: Ask is where a
  * change is typed. The one-click changes wait behind Adjust, as a second row.
  */
-export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChangeWithAsk, onNotNow, suspended = false, adopt = null, leftAloneCount = 0, inStripLine = null, leftAloneIds, onLookUsed, modelReady, modelQuestion = null }: {
+export function CatalogueLookProposal({ project, onStarted, onAvailability, onTrying, onChangeWithAsk, onNotNow, suspended = false, adopt = null, leftAloneCount = 0, inStripLine = null, leftAloneIds, onLookUsed, modelReady, modelQuestion = null, quiet = false }: {
+  /** Photos are selected and the selection bar holds the page's filled button, so this strip's takes the quiet fill. */
+  readonly quiet?: boolean;
   readonly project: LibraryProject;
   readonly onStarted: (jobId: string) => void;
   readonly onAvailability?: (available: boolean) => void;
@@ -685,7 +687,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       </div>
       {waitsForModel && modelQuestion ? <div className="mb-1 [&>[data-object-model-ask]]:gap-y-1.5" data-catalogue-look-proposal-model-question>{modelQuestion}</div> : null}
       {asksForModel
-        ? <ObjectModelAsk onNotNow={proposal.applyWithoutModel} onReady={proposal.dismissModelAsk} />
+        ? <ObjectModelAsk quiet={quiet} onNotNow={proposal.applyWithoutModel} onReady={proposal.dismissModelAsk} />
         : proposal.appliesWithoutModel && !waitsForModel ? <p className="text-[11px] leading-4 text-secondary" role="status">{OBJECT_MODEL_ASK_COPY.applyWithout}</p> : null}
       {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
       {modelDownload && !asksForModel ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
@@ -694,7 +696,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       </span> : null}
       {/* Samples that did not pass hold the button with its reason (title and refused press), never a silent dead button. */}
       {/* While `modelQuestion` asks for the download, its button is the one next step, so this one is not drawn. */}
-      {nothingToShow || nothingToRun || waitsForModel || asksForModel ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
+      {nothingToShow || nothingToRun || waitsForModel || asksForModel ? null : <button className={`${quiet ? SECONDARY : PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
         {...busyRefusal(stuckHeld, () => void proposal.applyToAll(), stuckHeld ? COPY.stuck(failedCount) : undefined)} type="button">
         {proposal.pressed ? COPY.applyTo(proposal.pressed.run, proposal.pressed.total) : COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
       </button>}

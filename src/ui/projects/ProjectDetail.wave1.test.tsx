@@ -178,6 +178,8 @@ function card(id: string): HTMLElement {
 }
 const shownTiles = () => document.querySelectorAll('[data-project-doc-tile]').length;
 const line = () => document.querySelector<HTMLElement>('[data-left-alone-line="under-strip"]');
+/** On the selection bar while photos are selected. */
+const leaveAloneButton = () => document.querySelector<HTMLButtonElement>('[data-project-selection-bar] [data-left-alone-control="leave-alone"]');
 const strip = () => document.querySelector<HTMLElement>('[data-fake-strip]');
 
 /** A finished run of `count` photos, every draft ready, and the page mounted on it. */
@@ -549,8 +551,8 @@ describe('ProjectDetail: photos left out of the look', () => {
     await mount(projectOf(all));
     await waitFor(() => expect(strip()?.textContent).toBe('Use This Look on All 200'));
     act(() => selectProjectReviewPhotos(project.id, all.slice(0, 36)));
-    await waitFor(() => expect(line()?.textContent).toContain('36 selected.'));
-    const leave = [...line()!.querySelectorAll('button')].find(button => /^Leave Alone/.test(button.textContent ?? ''))!;
+    await waitFor(() => expect(leaveAloneButton()?.getAttribute('aria-label')).toBe('Leave Alone (36)'));
+    const leave = leaveAloneButton()!;
     expect(leave.getAttribute('aria-label')).toBe('Leave Alone (36)');
     fireEvent.click(leave);
     await waitFor(() => expect(strip()?.textContent).toBe('Use This Look on 164'));
@@ -568,9 +570,9 @@ describe('ProjectDetail: photos left out of the look', () => {
     const user = userEvent.setup();
     await user.click([...document.querySelectorAll<HTMLButtonElement>('[data-project-detail] button')].find(button => button.textContent === 'Select Photos')!);
     act(() => selectProjectReviewPhotos(project.id, all.slice(0, 2)));
-    await waitFor(() => expect(line()?.textContent).toContain('2 selected.'));
+    await waitFor(() => expect(leaveAloneButton()?.getAttribute('aria-label')).toBe('Leave Alone (2)'));
     expect(strip()!.closest('[hidden]')).toBeNull();
-    fireEvent.click([...line()!.querySelectorAll('button')].find(button => /^Leave Alone/.test(button.textContent ?? ''))!);
+    fireEvent.click(leaveAloneButton()!);
     await waitFor(() => expect(strip()?.textContent).toBe('Use This Look on 4'));
     await waitFor(() => expect(strip()!.closest('[hidden]')).toBeNull());
   });
@@ -580,8 +582,8 @@ describe('ProjectDetail: photos left out of the look', () => {
     await mount(projectOf(all));
     await waitFor(() => expect(strip()?.textContent).toBe('Use This Look on All 6'));
     act(() => selectProjectReviewPhotos(project.id, all.slice(0, 2)));
-    await waitFor(() => expect(line()?.textContent).toContain('2 selected.'));
-    fireEvent.click([...line()!.querySelectorAll('button')].find(button => /^Leave Alone/.test(button.textContent ?? ''))!);
+    await waitFor(() => expect(leaveAloneButton()?.getAttribute('aria-label')).toBe('Leave Alone (2)'));
+    fireEvent.click(leaveAloneButton()!);
     await waitFor(() => expect(strip()?.textContent).toBe('Use This Look on 4'));
     // A reload: the page and its in-memory choices are gone; the tab's session is not.
     cleanup();
@@ -598,8 +600,8 @@ describe('ProjectDetail: photos left out of the look', () => {
     await mount(projectOf(all));
     await waitFor(() => expect(strip()).not.toBeNull());
     act(() => selectProjectReviewPhotos(project.id, all.slice(0, 36)));
-    await waitFor(() => expect(line()?.textContent).toContain('36 selected.'));
-    fireEvent.click([...line()!.querySelectorAll('button')].find(button => /^Leave Alone/.test(button.textContent ?? ''))!);
+    await waitFor(() => expect(leaveAloneButton()?.getAttribute('aria-label')).toBe('Leave Alone (36)'));
+    fireEvent.click(leaveAloneButton()!);
     await waitFor(() => expect(line()?.textContent).toContain('36 photos are left alone.'));
     fireEvent.click([...line()!.querySelectorAll('button')].find(button => button.textContent === 'Show Them')!);
     await waitFor(() => expect(line()?.textContent).toContain('Showing the 36 left alone.'));

@@ -126,7 +126,7 @@ import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 
 
 /** Tool popovers are popovers, not modals: the elevated surface without a DialogIconTile header. */
-const POPOVER_SURFACE_CLASS = 'z-50 rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
+const POPOVER_SURFACE_CLASS = 'z-dialog rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
 const POPOVER_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex items-center rounded bg-button-fill text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 const POPOVER_ACTIVE_ROW_CLASS = 'bg-accent-surface text-primary';
 
@@ -2873,7 +2873,7 @@ function CompactNumber({
         />
       </div>
       {shownNotice ? (
-        <p aria-atomic="true" className="numeric pointer-events-none absolute right-0 top-full z-50 mt-1 whitespace-nowrap rounded border border-border bg-panel px-2 py-0.5 text-[11px] leading-4 text-secondary shadow-md" role="status">
+        <p aria-atomic="true" className="numeric pointer-events-none absolute right-0 top-full z-dialog mt-1 whitespace-nowrap rounded border border-border bg-panel px-2 py-0.5 text-[11px] leading-4 text-secondary shadow-md" role="status">
           {shownNotice}
         </p>
       ) : null}

@@ -96,7 +96,9 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, trig
     type="button"><span className={RESERVE_LABEL} data-reserve={COPY.selectPhotos}>{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</span></button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onOpenOne, onRemove, onRating, onFlag, onClearProductDetails, onRename, onAskSet, onMakeConsistent }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onOpenOne, onRemove, onRating, onFlag, onClearProductDetails, onRename, onAskSet, onMakeConsistent, leaveAlone }: {
+  /** The look's own action on the selected photos, drawn by the look's lazy module. */
+  leaveAlone?: ReactNode;
   onRename: () => void;
   onClearProductDetails?: () => void;
   onAskSet?: () => void;
@@ -170,7 +172,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   // Nothing chosen yet: the bar is one hint and More, not a row of refused controls.
   const awaitingSelection = enabled && total === 0 && !inspecting;
   // The inset leaves room for the bar when revealing a photo. Cancel it for focus inside the bar itself.
-  return <>{exit}<div ref={barRef} className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-2rem)] animate-slide-up-fade [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
+  return <>{exit}<div ref={barRef} className="sticky bottom-4 z-20 mx-auto mt-3 w-fit max-w-[calc(100%-1rem)] animate-slide-up-fade [&_button]:scroll-mb-[calc(0px-var(--project-floating-inset,0px))]" data-project-selection-floating="true">
     <section aria-label={COPY.select} className="floating-material flex min-h-10 flex-wrap items-center gap-1 rounded-floating px-1.5 py-1 shadow-floating" data-project-selection-bar="true">
       {active && awaitingSelection ? <span className="px-2 text-[12px] text-secondary" data-project-selection-hint="true">{COPY.clickToSelect}</span> : null}
       {active && !awaitingSelection ? clearButton : null}
@@ -198,6 +200,7 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
           onClick={() => { if (!busy && selectionRefusal === null) onAskSet(); }} type="button"><AskMark size={14} tone="current" />{COPY.ask}</button> : null}
         {awaitingSelection ? null : <button aria-label={COPY.export} className={onAskSet ? SECONDARY_LIFTED : PRIMARY} data-project-selection-export="true" {...refusedProps(exportRefusal)}
           onClick={() => { if (!busy && exportRefusal === null) onExport(); }} type="button">{COPY.exportShort}</button>}
+        {awaitingSelection || busy ? null : leaveAlone}
         <DropdownMenu.Root modal={false} open={actionsOpen && !busy} onOpenChange={setActionsOpen}>
           <DropdownMenu.Trigger asChild>
             <button aria-label={COPY.moreLabel} className={GHOST + ' pr-2'} data-project-selection-more="true" disabled={busy} ref={actionsTriggerRef} title={busyTitle} type="button">

@@ -207,7 +207,7 @@ describe('canvas bottom-right corner seats', () => {
     expect(CANVAS_VIEW_BAR).toContain('style={VIEW_BAR_BOTTOM_INSET_STYLE}');
 
     expect(NOTIFICATION_CENTER).toContain("import { NOTIFICATION_TRIGGER_INSET_CLASS } from './canvasCornerSeats';");
-    expect(NOTIFICATION_CENTER).toContain("className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}");
+    expect(NOTIFICATION_CENTER).toContain("className={'absolute right-3 z-page ' + NOTIFICATION_TRIGGER_INSET_CLASS}");
     expect(NOTIFICATION_CENTER).not.toContain('bottom-[calc(3.5rem');
 
     expect(CONTEXTUAL_ACTION_BAR).toContain("import { CONTEXTUAL_ACTION_BAR_PLACEMENT_CLASS } from './canvasCornerSeats';");

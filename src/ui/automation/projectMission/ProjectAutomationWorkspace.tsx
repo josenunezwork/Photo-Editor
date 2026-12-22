@@ -381,7 +381,7 @@ export function ProjectAutomationWorkspace({
           data-gimpshop-focus-layer="true"
           aria-busy={running}
           aria-describedby="project-automation-description"
-          className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden border-border bg-panel text-primary shadow-dialog outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[min(860px,calc(100dvh-48px))] sm:w-[min(980px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
+          className="fixed inset-0 z-dialog flex h-[100dvh] w-full flex-col overflow-hidden border-border bg-panel text-primary shadow-dialog outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[min(860px,calc(100dvh-48px))] sm:w-[min(980px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
           data-automation-workspace-host="true"
           onEscapeKeyDown={(event) => {
             if (enqueueInFlight.current) event.preventDefault();

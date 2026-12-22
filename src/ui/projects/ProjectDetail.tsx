@@ -25,7 +25,7 @@ import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogue-flow/catalogu
 import { resultBeforeKey, resultGridOrder, resultGridShown } from './catalogue-flow/resultGridOrder';
 import { SECONDARY as RESULT_FULL_REVIEW_BUTTON } from './projectButtonStyles';
 import { sameNameNumbers } from './sameNameNumbers';
-import { BAND_LINE_PACKED, DANGER_GHOST, SECONDARY, SECTION_HEADING, TEXT_LINK } from './projectButtonStyles';
+import { BAND_LINE_PACKED, SECONDARY, SECTION_HEADING, TEXT_LINK } from './projectButtonStyles';
 import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { projectResultRun, useProjectResultRunOrdinal } from './catalogue-flow/useProjectRunTileState';
 import { beginCatalogueKeepAll, catalogueKeepAllEndToast, catalogueKeepAllProgress, endCatalogueKeepAll, reportCatalogueKeepAll, stopCatalogueKeepAll, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
@@ -242,6 +242,7 @@ import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
 import { PROJECT_SELECTION_INSPECTOR_COPY } from './projectDocumentSelectionInspectorCopy';
 import { useProjectDocumentSelection, type ProjectSelectionExport } from './useProjectDocumentSelection';
+import { ProjectShownActionsBar } from './ProjectShownActionsBar';
 import { ProjectDocumentSelectionToggle, ProjectDocumentSelectionToolbar } from './ProjectDocumentSelectionToolbar';
 import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsMenu';
 import { useProjectTitleRow } from './useProjectTitleRow';
@@ -369,7 +370,7 @@ const ForgetDialog = retryableSurface(async () => ({ default: (await import('@/u
 const CommandLineCard = retryableSurface(async () => ({ default: (await import('@/ui/projects/command-line/CommandLineCard')).CommandLineCard }), 'Copy the Command', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-32px))]', title: null });
 const CommandLineResultsCard = retryableSurface(async () => ({ default: (await import('@/ui/projects/command-line-results/CommandLineResultsCard')).CommandLineResultsCard }), 'Command-Line Results', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-32px))]', title: null });
 const FirstRow = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/FirstRow')).FirstRow }), 'First row', 'inline');
-const ResultWalk = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/ResultWalk')).ResultWalk }), 'Look through results', 'dialog', { frameClass: 'fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 12, title: null });
+const ResultWalk = retryableSurface(async () => ({ default: (await import('@/ui/projects/first-row/ResultWalk')).ResultWalk }), 'Look through results', 'dialog', { frameClass: 'fixed inset-4 z-dialog flex min-h-0 flex-col overflow-hidden rounded-dialog bg-elevated text-primary outline-none [box-shadow:var(--shadow-dialog)]', rows: 12, title: null });
 const PhotoInfoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/info/PhotoInfoDialog')).PhotoInfoDialog }), 'Photo Info', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 8 });
 // Desktop app only, so a browser never fetches them; the desktop app reads them from its own files.
 const HotFolderPanel = retryableSurface(async () => ({ default: (await import('@/ui/projects/HotFolderPanel')).HotFolderPanel }), HOT_FOLDER_COPY.launch, 'inline');
@@ -1273,7 +1274,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   useLostFocusLanding(tileCull.paneRef);
   const photoRename = useProjectPhotoRename(project, selection.reserveWork, selection.undoMarks, selection.focusPhotos);
   const gridMetadata = useProjectGridMetadata(project.id, selection.reserveTurn);
+  const rejectDocuments = useMemo(
+    () => project.documents.filter((ref) => documentFlag(ref) === 'reject'),
+    [project.documents],
+  );
   const selectionBarVisible = selection.enabled || selection.ids.size > 0 || selection.inspecting;
+  const offerRemoveRejects = photoQuery.query.flag === 'reject' && rejectDocuments.length > 0;
+  const shownBarVisible = !selectionBarVisible && photoQuery.active && (visibleDocuments.length > 0 || offerRemoveRejects);
+  const floatingBarVisible = selectionBarVisible || shownBarVisible;
   const rateGridPhoto = (ref: LibraryDocumentRef, value: number | null) => {
     if (selection.ids.has(ref.id) && selection.ids.size > 1) selection.run({ kind: 'rating', value }, captureSelectedDocuments());
     else gridMetadata.rate(ref.id, value);
@@ -1286,7 +1294,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     projectId: project.id, documents: project.documents, shown: windowedDocuments, allShown: gridDocuments,
     contentReady: photoLookSnapshot.status !== 'loading' && (!showingLeftAlone || lookScope.known),
     reset: photoQuery.resetVersion, renameOpen: photoRename.open,
-    reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, selectionBarVisible,
+    reasons: triageReasons, selected: selection.ids, pane: tileCull.paneRef, floatingBarVisible,
     busy: working || versionInspectionBlocked || restoreTarget !== null || photoRename.open,
     savingMarks: () => selection.savingMarks() && !(versionInspectionBlocked || restoreTarget !== null || photoRename.open),
     select: selection.selectOnly, selecting: selection.enabled, toggle: selection.toggle,
@@ -1553,10 +1561,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   }, [searchHitRefId]);
 
   // Reject-flagged documents drive the "Remove rejects" batch action + its count.
-  const rejectDocuments = useMemo(
-    () => project.documents.filter((ref) => documentFlag(ref) === 'reject'),
-    [project.documents],
-  );
 
   // --- Notes autosave (one retained draft and serialized writer per project) ---
   const reportNotesFailure = useCallback(() => {
@@ -2828,7 +2832,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const exportShownRefusal = working ? PROJECT_BUSY_REFUSAL : !actions ? PROJECT_EDITOR_NOT_READY_REFUSAL
     : visibleDocuments.some(ref => ref.source.kind !== 'placeholder') ? null : PROJECT_PLACEHOLDER_REFUSAL;
   const removeRejectsRefusal = working ? PROJECT_BUSY_REFUSAL : null;
-  const offerRemoveRejects = photoQuery.query.flag === 'reject' && rejectDocuments.length > 0;
   useLayoutEffect(() => registerProjectMethodImportGuard(project.id,
     () => !!ingestOwnerRef.current || cardIngest?.hasRequest(project.id) === true), [project.id, cardIngest]);
   const methodsRefusal = project.documents.length < 3 ? PROJECT_DETAIL_COPY.methodsNeedsPhotos : ingestBusy ? PROJECT_DETAIL_COPY.methodsIngestBusy : null;
@@ -3662,7 +3665,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                     align="end"
                     aria-label={versionHistoryLabel(ref.title)}
                     collisionPadding={8}
-                    className="z-50 max-h-[min(70vh,var(--radix-popover-content-available-height))] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-2 text-[12px] text-primary shadow-floating"
+                    className="z-dialog max-h-[min(70vh,var(--radix-popover-content-available-height))] w-[248px] max-w-[calc(100vw-2rem)] overflow-y-auto rounded-floating border border-hairline bg-elevated p-2 text-[12px] text-primary shadow-floating"
                     data-doc-versions-popover={ref.id}
                     onCloseAutoFocus={event => { if (restoreVisitRef.current?.active || versionReview.view !== null) event.preventDefault(); }}
                     onPointerDown={(event) => event.stopPropagation()}
@@ -3827,9 +3830,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       className="relative min-h-0 flex-1 overflow-y-auto p-4 [scrollbar-gutter:stable]"
       style={{
         scrollPaddingTop: 'var(--project-sticky-h, 0px)',
-        scrollPaddingBottom: selectionBarVisible ? 'var(--project-floating-inset, 0px)' : undefined,
+        scrollPaddingBottom: floatingBarVisible ? 'var(--project-floating-inset, 0px)' : undefined,
       }}
-      data-activity-clearance={selectionBarVisible ? undefined : 'true'}
+      data-activity-clearance={floatingBarVisible ? undefined : 'true'}
       data-project-detail={project.id}
       data-project-scroll-pending={grid.scrollPending ? 'true' : undefined}
       data-project-ingest-drop="true"
@@ -3950,7 +3953,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {dragActive && !ingestBusy ? (
         <div
           aria-hidden="true"
-          className={`pointer-events-none absolute inset-2 z-40 grid place-items-center rounded-lg ${project.documents.length > 0 ? 'border-2 border-dashed border-accent bg-accent-veil' : 'bg-accent-veil opacity-50'}`}
+          className={`pointer-events-none absolute inset-2 z-cover grid place-items-center rounded-lg ${project.documents.length > 0 ? 'border-2 border-dashed border-accent bg-accent-veil' : 'bg-accent-veil opacity-50'}`}
           data-project-ingest-affordance="true"
           onPointerDown={(event) => event.stopPropagation()}
         >
@@ -4120,23 +4123,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   onSizeChange={grid.setSize} onSquareChange={grid.setSquare} onGroupByProductChange={grid.setGroupByProduct} />
               </div>
               <div className="ml-auto flex shrink-0 items-center gap-1">
-                {/* In the toolbar, not on a row of its own: a filter turning on or off never moves the photos. The label
-                    gives way to the icon where the row has no room for it. */}
-                {filterActive && visibleDocuments.length > 0 ? (
-                  <Tooltip content={exportShownRefusal ?? PROJECT_PHOTO_QUERY_COPY.exportShownTooltip(visibleDocuments.length, photosOnly)} side="bottom">
-                    <button
-                      aria-disabled={exportShownRefusal !== null || undefined}
-                      aria-label={refusedProjectControlName(photoQueryBatchExportButtonLabel(photoQuery.query), exportShownRefusal)}
-                      className={TOOLBAR_GHOST}
-                      data-doc-batch-export="true"
-                      onClick={() => { if (exportShownRefusal === null) beginShownExportReview(); }}
-                      type="button"
-                    >
-                      <Download aria-hidden="true" className="h-3.5 w-3.5" />
-                      <span className="hidden [@container_(min-width:1040px)]:inline">{photoQueryBatchExportButtonLabel(photoQuery.query)}</span>
-                    </button>
-                  </Tooltip>
-                ) : null}
                 {visibleDocuments.length > 0 ? (
                   <Tooltip content={photoQueryCullTooltip(photoQuery.query, visibleDocuments.length, photosOnly)}
                     open={!culling && cullTooltipOpen} onOpenChange={next => setCullTooltipOpen(!culling && next)} side="bottom">
@@ -4273,9 +4259,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         <button className={SECONDARY}
           onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
       </div> : null}
+      {/* The look stays where it is while photos are selected, or the grid would move under the pointer at the first one. The selection bar then holds the one filled button. */}
       {lookProposalShown ? <div hidden={lookFolded}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}
-        modelReady={modelAsk.ready}
-        modelQuestion={modelAsking ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} /></Suspense> : null}
+        modelReady={modelAsk.ready} quiet={selection.ids.size > 0}
+        modelQuestion={modelAsking ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} quiet={selection.ids.size > 0} /></Suspense> : null}
         onAvailability={available => {
           setLookProposalFound({ projectId: project.id, available });
           // The suggestion replaces the first-run nudge; asked for from the band where none applies, the dialog opens.
@@ -4293,13 +4280,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         }}
         onNotNow={() => { setLookProposalDismissed(project.id, true); focusCatalogueBand(); }}
         leftAloneIds={leftAloneIds} onLookUsed={id => { void lookScope.commitPending(id); }} leftAloneCount={leftAloneCount} /></Suspense></div> : null}
-      {/* The row keeps its height while it has nothing to say. A click on a photo fills it, and photos that moved then
-          put a double click's second press on something else, so the photo never opened. */}
       {/* While the grid shows the left-alone photos, the full line holds the way back (Use the Look on These Too, Show
           All) whatever the stage: after a run the narrowed grid has no results, so the compact count would vanish. */}
-      {(lookProposalShown && !lookFolded) || (showingLeftAlone && leftAloneCount > 0)
+      {leftAloneCount > 0 && ((lookProposalShown && !lookFolded) || showingLeftAlone)
         // No side padding, so the line starts and ends with the photos under it.
-        ? <div className="min-h-7" data-project-left-alone-seat="under-strip"><Suspense fallback={<div className="min-h-7" />}><LeftAloneLine {...leftAloneLine} variant="under-strip" /></Suspense></div>
+        ? <div data-project-left-alone-seat="under-strip"><Suspense fallback={<div className="min-h-7" />}><LeftAloneLine {...leftAloneLine} selected={0} variant="under-strip" /></Suspense></div>
         : leftAloneCount > 0 ? <div className="mt-1 flex flex-col gap-1 pl-3 pr-1" data-project-left-alone-compact="true">
           <div className="flex justify-end"><Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="compact" /></Suspense></div></div> : null}
 
@@ -4320,26 +4305,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <ProjectTriageResults projectId={project.id} createdAt={project.createdAt} documents={project.documents} disabled={working}
         onUndo={change => void selection.undoMarks(change)} onUndoFocusLost={selection.focusPhotos}
         onSelect={photos => { selection.clear(); selection.selectShown(photos); if (!selection.enabled) selection.toggleMode(); }} />
-
-      {/* Reject removal always names its whole-project scope. Export Shown sits in the toolbar, where it moves no photo. */}
-      {offerRemoveRejects ? (
-        <div className="mt-2 flex flex-wrap items-center gap-2 rounded bg-input px-2.5 py-1.5" data-doc-batch-bar="true">
-          <Tooltip content={removeRejectsRefusal} open={removeRejectsRefusal === null ? false : undefined} side="bottom">
-            <button
-              aria-disabled={removeRejectsRefusal !== null || undefined}
-              aria-label={refusedProjectControlName(PROJECT_PHOTO_QUERY_COPY.removeRejectsScope, removeRejectsRefusal)}
-              className={`${DANGER_GHOST} ml-auto`}
-              data-doc-batch-remove-rejects="true"
-              onClick={() => { if (removeRejectsRefusal === null) setRemoveRejectsOpen(true); }}
-              type="button"
-            >
-              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-              {PROJECT_PHOTO_QUERY_COPY.removeRejects}
-            </button>
-          </Tooltip>
-          <p className="w-full text-[11px] text-secondary">{PROJECT_PHOTO_QUERY_COPY.removeRejectsHelp}</p>
-        </div>
-      ) : null}
 
       {archive.receipt ? <ProjectArchiveReceiptNotice receipt={archive.receipt} busy={openSessionBlocked}
         onView={opener => { if (archive.receipt) archive.showDetails(archive.receipt, opener); }} /> : null}
@@ -4423,7 +4388,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       ) : null}
       {project.documents.length === 0 ? (
         <div
-          className={`relative mt-3 flex flex-col items-center rounded-panel border border-dashed px-6 py-16 text-center transition-colors duration-150 ease-pro ${dragActive && !ingestBusy ? 'z-50 border-accent bg-panel-raised' : 'border-control bg-panel'}`}
+          className={`relative mt-3 flex flex-col items-center rounded-panel border border-dashed px-6 py-16 text-center transition-colors duration-150 ease-pro ${dragActive && !ingestBusy ? 'z-dialog border-accent bg-panel-raised' : 'border-control bg-panel'}`}
           data-project-documents-empty="true"
           data-project-documents-empty-drop={dragActive && !ingestBusy ? 'true' : undefined}
         >
@@ -4619,7 +4584,13 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           rememberProjectPhotoSelection(project.id, ids);
           openHubAskEntry(__AGENT_RUNS__, project.id);
         } : undefined}
+        leaveAlone={lookProposalShown && !lookFolded ? <Suspense fallback={null}><LeftAloneLine {...leftAloneLine} variant="bar" /></Suspense> : null}
       />
+      {/* The export door takes the projection; reject removal always names its whole-project scope.
+          Each action shows only when it has something to act on, so the bar waits for a match or a reject. */}
+      <ProjectShownActionsBar shown={shownBarVisible}
+        exportShown={visibleDocuments.length > 0 ? { label: photoQueryBatchExportButtonLabel(photoQuery.query), refusal: exportShownRefusal, run: beginShownExportReview } : null}
+        removeRejects={offerRemoveRejects ? { label: PROJECT_PHOTO_QUERY_COPY.removeRejects, refusal: removeRejectsRefusal, run: () => setRemoveRejectsOpen(true) } : null} />
 
       <section aria-label={PROJECT_FOOTER_COPY.region} className="mt-5" data-project-analytics="true" ref={detailsFoldRef}>
         <FoldMotion of={detailsFoldRef} open={projectDetailsOpen} />

@@ -133,7 +133,7 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
       {inMenu && !shown ? null : <TooltipPrimitive.Portal>
         <TooltipPrimitive.Content
           data-gimpshop-tooltip="true"
-          className="pointer-events-none z-50 max-w-[280px] text-pretty break-words origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-inner border border-hairline bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-floating data-[state=delayed-open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="pointer-events-none z-dialog max-w-[280px] text-pretty break-words origin-[var(--radix-tooltip-content-transform-origin)] floating-material rounded-inner border border-hairline bg-panel-raised px-2 py-1 text-[11px] leading-4 text-primary shadow-floating data-[state=delayed-open]:animate-pop-in data-[state=closed]:animate-pop-out"
           // The spoken description keeps the sentence as written, not the words and chip run together.
           aria-label={written ? content as string : undefined}
           side={side}

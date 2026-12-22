@@ -198,7 +198,7 @@ export function ProjectMethodInspector(props: InspectorProps) {
   return <Dialog.Root open onOpenChange={open => { if (!open) onClose(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className={DIALOG_OVERLAY_CLASS} />
-      <Dialog.Content aria-describedby="method-inspector-help" className="fixed inset-4 z-50 flex min-h-0 flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out"
+      <Dialog.Content aria-describedby="method-inspector-help" className="fixed inset-4 z-dialog flex min-h-0 flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out"
         data-gimpshop-focus-layer="true"
         ref={content}
         onOpenAutoFocus={event => {

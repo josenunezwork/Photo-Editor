@@ -1,18 +1,19 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { writeProjectGridView } from './projectGridViewState';
 import { installProjectDetailHarness, project, renderDetail, versionedDocument } from './ProjectDetail.interactions.harness';
 
-// The look keeps its place while photos are selected. When it hid, the first click of a double click moved the grid up
-// and the second landed on something else, so the photo never opened.
+// Selecting a photo must not move the photos: the look keeps its place, and what the selection adds sits on the floating bar.
 const mocks = vi.hoisted(() => ({ mounts: 0 }));
 
 vi.mock('@/ui/projects/catalogue-flow/CatalogueLookProposal', () => {
-  const Stub = ({ onAvailability }: { onAvailability: (available: boolean) => void }) => {
+  const Stub = ({ onAvailability, quiet }: { onAvailability: (available: boolean) => void; quiet?: boolean }) => {
     useEffect(() => { mocks.mounts += 1; onAvailability(true); }, []); // eslint-disable-line react-hooks/exhaustive-deps
-    return <section data-look-stub="true"><button type="button">Fill More</button></section>;
+    return <section data-look-stub="true" data-quiet={String(quiet)}><button type="button">Fill More</button></section>;
   };
   return { CatalogueLookProposal: Stub, default: Stub };
 });
@@ -60,41 +61,54 @@ beforeEach(() => { mocks.mounts = 0; });
 const threePhotos = () => project('project-1', ['ref-1', 'ref-2', 'ref-3'].map(id => ({ ...versionedDocument(), id, title: id })));
 const stub = () => document.querySelector<HTMLElement>('[data-look-stub]');
 const isHidden = (element: HTMLElement) => element.closest('[hidden]') !== null;
-
-const row = () => document.querySelector<HTMLElement>('[data-project-left-alone-seat="under-strip"]');
-const photo = (id: string) => document.querySelector<HTMLElement>(`[data-project-photo-target="${id}"]`)!;
-const openButton = () => document.querySelector<HTMLElement>('[data-project-selection-open-one="true"]');
+const selectionBar = () => document.querySelector<HTMLElement>('[data-project-selection-bar]');
 
 describe('Project page: the suggested look and the selection bar', () => {
-  it('selecting a photo hides nothing above the grid, and the row under the look is held before it has words', async () => {
+  it('keeps the look where it is when photos are selected and when they are cleared, so the grid never moves', async () => {
     renderDetail(threePhotos());
     await waitFor(() => expect(stub()).not.toBeNull());
-    const held = row();
-    expect(held?.classList.contains('min-h-7')).toBe(true);
-    expect(held?.textContent).toBe('');
-    fireEvent.click(photo('ref-2'));
-    await waitFor(() => expect(document.querySelector('[data-project-selection-bar="true"]')).not.toBeNull());
     expect(isHidden(stub()!)).toBe(false);
-    expect(row()).toBe(held);
+    act(() => { fireEvent.click(document.querySelector<HTMLElement>('[data-project-photo-target="ref-2"]')!, { metaKey: true }); });
+    await waitFor(() => expect(selectionBar()).not.toBeNull());
+    expect(isHidden(stub()!)).toBe(false);
+    expect(document.querySelector('[data-project-left-alone-seat="under-strip"]')).toBeNull();
+    await userEvent.setup().click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.clearSelection }));
+    await waitFor(() => expect(selectionBar()).toBeNull());
+    expect(isHidden(stub()!)).toBe(false);
     expect(mocks.mounts).toBe(1);
   });
 
-  it('leaves the look and the keyboard focus inside it alone when a selection is made from there', async () => {
+  it('offers Leave Alone on the selection bar, not on a line that would push the grid down', async () => {
+    writeProjectGridView('project-1', { selected: ['ref-1', 'ref-2'], selectionMode: false });
+    renderDetail(threePhotos());
+    const leave = await screen.findByRole('button', { name: 'Leave Alone (2)' });
+    expect(selectionBar()!.contains(leave)).toBe(true);
+  });
+
+  it('gives the look the quiet fill while the selection bar holds the filled button', async () => {
+    writeProjectGridView('project-1', { selected: ['ref-1'], selectionMode: false });
+    renderDetail(threePhotos());
+    await waitFor(() => expect(stub()?.dataset.quiet).toBe('true'));
+    await userEvent.setup().click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.clearSelection }));
+    await waitFor(() => expect(stub()?.dataset.quiet).toBe('false'));
+  });
+
+  it('leaves focus on the look when a key selects the photos', async () => {
     renderDetail(threePhotos());
     await waitFor(() => expect(stub()).not.toBeNull());
     const fill = screen.getByRole('button', { name: 'Fill More' });
     fill.focus();
     act(() => { fireEvent.keyDown(fill, { key: 'a', metaKey: true }); });
-    await waitFor(() => expect(document.querySelector('[data-project-selection-bar="true"]')).not.toBeNull());
-    expect(isHidden(stub()!)).toBe(false);
+    await waitFor(() => expect(selectionBar()).not.toBeNull());
     expect(document.activeElement).toBe(fill);
   });
 
   it('offers Open on the bar for one selected photo and not for two', async () => {
+    const open = () => document.querySelector<HTMLElement>('[data-project-selection-open-one="true"]');
     writeProjectGridView('project-1', { selected: ['ref-1'], selectionMode: false });
     renderDetail(threePhotos());
-    await waitFor(() => expect(openButton()).not.toBeNull());
-    act(() => { fireEvent.click(photo('ref-2'), { metaKey: true }); });
-    await waitFor(() => expect(openButton()).toBeNull());
+    await waitFor(() => expect(open()).not.toBeNull());
+    act(() => { fireEvent.click(document.querySelector<HTMLElement>('[data-project-photo-target="ref-2"]')!, { metaKey: true }); });
+    await waitFor(() => expect(open()).toBeNull());
   });
 });
