@@ -63,7 +63,7 @@ function SignGlyph({ sign }: { readonly sign: AskAreaBrushSign }) {
 
 export interface AskAreaPhotoTagProps {
   readonly disabled?: boolean;
-  /** A job was chosen: draft it (`job.send`) or write its words in the box. Without it, Ask's provided handler is used. */
+  /** A job was chosen: send its words. Without it, Ask's provided handler is used. */
   readonly onJob?: (job: AskAreaMenuJob) => void;
   /** More was chosen: open the job list filtered to area jobs. */
   readonly onMore?: () => void;
@@ -72,8 +72,8 @@ export interface AskAreaPhotoTagProps {
 }
 
 /**
- * The mark's small menu on the photo: a pill seated on the mark's top edge that says what can be done there (Remove,
- * Recolor…, Brighter, More), then the brush that adds to or takes away from the mark, then Clear. While that brush is
+ * The mark's small menu on the photo: a pill seated on the mark's top edge that says what can be done there (Remove
+ * object, More), then the brush that adds to or takes away from the mark, then Clear. While that brush is
  * on, the pill shows its one-line hint instead of the jobs. It is a child of `#canvas-workspace` beside the overlay's
  * section and exists only while that section draws the mark. Hovering or focusing it lights the composer chip, and
  * the chip lights it and the outline (`askAreaLink`). While mounted it also answers a right-click on the photo

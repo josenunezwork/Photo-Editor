@@ -106,7 +106,7 @@ describe('AskAreaComposerBar while Point prepares', () => {
   });
 });
 
-describe('AskAreaComposerBar Clear mark', () => {
+describe('AskAreaComposerBar Clear area', () => {
   it('clears the mark and hands focus to the request box, not to nothing', () => {
     const doc = createBlankDocument(16, 8, 'Product');
     act(() => useEditorStore.getState().setDocument(doc));

@@ -1,7 +1,7 @@
 export const ASK_AREA_COPY = Object.freeze({
   thisArea: 'This Area',
-  removeArea: 'Clear mark',
-  removeAreaTooltip: 'Clear the mark from the photo',
+  removeArea: 'Clear area',
+  removeAreaTooltip: 'Clear this area from the photo',
   pointTool: 'Click Object on Photo',
   pointToolShort: 'Point',
   /** Accessible names: the editor's paint Brush tool already answers to "Brush", so these say what they mark. */
@@ -10,7 +10,7 @@ export const ASK_AREA_COPY = Object.freeze({
   pointToolTooltip: 'Click an object to change just that part',
   brushTool: 'Brush on Photo',
   brushToolShort: 'Brush',
-  brushToolTooltip: 'Drag across the photo to change just that part',
+  brushToolTooltip: 'Brush over a part to change just that part. Or click an object on the photo.',
   /** Why Point and Brush are unavailable, said in their tooltip and accessible name. */
   toolsWaitForFinder: 'Finding the object you clicked; Brush is back in a moment',
   toolsWaitForTyping: 'Finish typing, then mark an area',
@@ -18,8 +18,9 @@ export const ASK_AREA_COPY = Object.freeze({
   canvasOverlayRegion: 'Marked area on photo',
   canvasWashLabel: 'Marked area wash',
   pointHint: 'Click an object or background on the photo · Esc cancels',
-  brushHint: 'Drag across the photo to brush an area · [ ] size · Alt takes away · Esc cancels',
-  clearedBySize: 'The marked area was cleared because the photo changed size.',
+  /** Esc puts Brush down and keeps the area, so every Brush line says it finishes; Point's Esc cancels. */
+  brushHint: 'Brush over the part to change · [ ] size · Esc finishes',
+  clearedBySize: 'This area was cleared because the photo changed size.',
   composerQuestion: 'What should change here?',
   pendingDragHint: (prompt: string) => /\bEsc\b/u.test(prompt) ? prompt : `${prompt} · Esc cancels`,
   cancelPendingDrag: 'Cancel',
@@ -28,32 +29,35 @@ export const ASK_AREA_COPY = Object.freeze({
   selectorDownload: (percent: number) => `Finding what you clicked (first time only) · ${percent}%`,
   selectorDownloadLabel: 'Object finder download',
   selectorCancelTooltip: 'Stop the download and use the quick pick',
-  /** Said on the marking surface while it has keyboard focus, and as its accessible name. */
-  keyboardMark: 'Arrow keys place a box · Shift+arrows resize it · Enter marks it · Esc cancels',
+  /** Brush's sentence, said on the marking surface while it has keyboard focus, and as its accessible name. */
+  keyboardMark: 'Arrow keys place a box · Shift+arrows resize it · Enter marks it · Esc finishes',
   /** Point's keyboard sentence: Enter asks the object finder about the box's centre; the box is the fallback. */
   keyboardPoint: 'Arrow keys place a box · Enter finds the object at its centre · Esc cancels',
   /** Said on the composer, before Send, when a Point pick took the table or wall instead of the object. */
   pickBackground: 'That picked up the background. Click the object again or use Brush.',
   /** Said before Send when the marked area (any Ask mark) covers more than half of the photo. */
-  markCoversMostOfPhoto: 'This area covers most of the photo. Click the object again, or use Brush to mark less.',
+  markCoversMostOfPhoto: 'This area covers most of the photo. Choose Mark less on the photo.',
+  /** The same while Brush is on, when the tag on the photo shows its brush signs instead of Mark less. */
+  markCoversMostWhileBrushing: 'This area covers most of the photo. Use − on the photo to take some away.',
+  /** The same with a draft or Point on, when the tag is not on the photo at all. */
+  markCoversMostNoTag: 'This area covers most of the photo.',
   /** Said when the object finder's answer was itself background; nothing is marked. */
   pickUnclear: 'I couldn’t find a clear subject. Click it again or use Brush.',
   /** A one-click subject confirmation that found no clean edge never applies the rough disc. */
   subjectNotSeparated: 'I couldn’t separate that subject cleanly; try marking it with Brush',
   /** The mark's menu on the photo (askAreaMenu.ts). */
   menuLabel: 'Change this area',
-  menuRemove: 'Remove',
-  menuRecolor: 'Recolor…',
-  menuBrighter: 'Brighter',
+  /** Names what goes, because the × beside it clears only the area. */
+  menuRemove: 'Remove object',
   menuMore: 'More',
   menuMoreLabel: 'More changes for this area',
   menuMarkLess: 'Mark less',
-  menuMarkLessTooltip: 'This covers most of the photo. Brush away what should stay as it is.',
+  menuMarkLessTooltip: 'Brush away what should stay as it is.',
   menuPickLayer: 'Pick Layer…',
   menuPaid: 'Paid',
   menuPaidTooltip: 'May use paid images',
-  menuBrushAdd: 'Brush to add to the mark',
-  menuBrushTakeAway: 'Brush to take away from the mark',
+  menuBrushAdd: 'Brush to add to this area',
+  menuBrushTakeAway: 'Brush to take away from this area',
   /** The one line inside the tag while its brush is on. */
-  menuBrushHint: '[ ] size · Esc done',
+  menuBrushHint: '[ ] size · Esc finishes',
 });

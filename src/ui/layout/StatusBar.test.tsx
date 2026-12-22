@@ -495,7 +495,7 @@ describe('StatusBar', () => {
         await waitFor(() => expect(screen.queryByText(/^Tool hint:/)).toBeNull());
         // The Ask sentence is not repeated here in any of its states, and no accent dot stands in for it.
         expect(container.textContent).not.toContain(askAreaHintText(mode));
-        expect(container.textContent).not.toMatch(/for Ask|Esc to finish|Esc cancels/);
+        expect(container.textContent).not.toMatch(/for Ask|Esc finishes|Esc cancels/);
         expect(container.querySelector('[data-ask-area-hint-dot]')).toBeNull();
       }
 

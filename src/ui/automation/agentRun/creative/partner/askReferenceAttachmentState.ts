@@ -1,6 +1,7 @@
 import { useSyncExternalStore } from 'react';
 import { useEditorStore } from '@/state/editorStore';
 import { ASK_REFERENCE_DROP_COPY } from './askReferenceDropCopy';
+import { forgetAskTurnImage, noteAskTurnImage, openAskTurnImage } from './askTurnInputs';
 
 /**
  * One local logo or reference image attached in Ask's composer for the open photo.
@@ -20,15 +21,14 @@ export interface AskReferenceAttachment {
 }
 
 export const ASK_REFERENCE_ATTACHMENT_COPY = Object.freeze({
-  attach: 'Attach Reference Image',
-  attachTooltip: 'Attach a logo or reference image for this request',
+  attachTooltip: 'Add a logo or an image to work from',
   remove: (name: string) => `Remove ${name}`,
-  dropHere: 'Drop to use as reference',
-  /** Shown under a pill whose image was sent with a request that was answered without it. */
-  unused: 'This image is used only when the image engine answers.',
+  dropHere: 'Drop to add this image',
+  /** Shown under a pill whose image nothing took, so it never left the composer; the next request may still take it. */
+  unused: 'Stayed on this device. Only the image engine uses images.',
   unreadable: (name: string) => `Couldn’t read ${name} as an image.`,
   /** Said instead of reading a file over ASK_REFERENCE_ATTACHMENT_MAX_BYTES; keep the number in step with that limit. */
-  tooLarge: (name: string) => `${name} is over 32 MB. Attach a smaller image.`,
+  tooLarge: (name: string) => `${name} is over 32 MB. Add a smaller image.`,
 });
 
 /**
@@ -64,7 +64,8 @@ type Slot<T> = Readonly<{ documentId: string } & T> | null;
 
 interface AskReferenceAttachmentRawState {
   readonly staged: Slot<{ attachment: AskReferenceAttachment; unused?: boolean; use?: AskReferenceUse }>;
-  readonly submitted: Slot<{ attachment: AskReferenceAttachment; words: string }>;
+  /** `turn` is the thread's record of this send (`askTurnInputs`), which says whether the image went once that is known. */
+  readonly submitted: Slot<{ attachment: AskReferenceAttachment; words: string; turn: number }>;
 }
 
 const EMPTY: AskReferenceAttachmentRawState = Object.freeze({ staged: null, submitted: null });
@@ -87,6 +88,8 @@ function emit(): void {
 
 function write(next: AskReferenceAttachmentRawState): void {
   if (next.staged === state.staged && next.submitted === state.submitted) return;
+  // A hand-off dropped here was never taken; `takeAskReference` notes its take after its own write.
+  if (state.submitted && next.submitted !== state.submitted) noteAskTurnImage(state.submitted.turn, 'left');
   state = next.staged === null && next.submitted === null ? EMPTY : next;
   emit();
 }
@@ -146,13 +149,15 @@ export function clearAskReference(documentId?: string | null): void {
 export function handoffAskReferenceOnSubmit(documentId: string | null, words: string): void {
   stopUnusedTimer();
   const staged = documentId !== null && state.staged?.documentId === documentId ? state.staged : null;
-  if (!staged) { write({ staged: state.staged, submitted: null }); return; }
-  const submitted = Object.freeze({ documentId: staged.documentId, attachment: staged.attachment, words });
+  if (!staged) { forgetAskTurnImage(); write({ staged: state.staged, submitted: null }); return; }
+  const submitted = Object.freeze({ documentId: staged.documentId, attachment: staged.attachment, words,
+    turn: openAskTurnImage(staged.documentId, words, staged.attachment.name) });
   write({ staged: staged.unused ? Object.freeze({ documentId: staged.documentId, attachment: staged.attachment, use: staged.use }) : staged, submitted });
   unusedTimer = setTimeout(() => {
     unusedTimer = null;
     const current = state.staged;
     if (state.submitted !== submitted || current?.attachment !== submitted.attachment) return;
+    noteAskTurnImage(submitted.turn, 'left');
     write({ staged: Object.freeze({ ...current, unused: true }), submitted });
   }, ASK_REFERENCE_UNUSED_AFTER_MS);
 }
@@ -171,8 +176,10 @@ export function peekAskReference(documentId: string | null, words: string): AskR
 export function takeAskReference(documentId: string | null, words: string): AskReferenceAttachment | null {
   const attachment = peekAskReference(documentId, words);
   if (!attachment) return null;
+  const turn = state.submitted!.turn;
   stopUnusedTimer();
   write({ staged: state.staged?.attachment === attachment ? null : state.staged, submitted: null });
+  noteAskTurnImage(turn, 'waiting');
   return attachment;
 }
 
@@ -233,7 +240,7 @@ export function chooseAskReferenceUse(documentId: string | null, use: AskReferen
 export type AskReferenceAttachOutcome = 'staged' | 'unreadable' | 'too-large' | 'superseded';
 
 /**
- * Attaches a file handed over outside the composer (a drop on Ask's panel or on "Show Ask" over the photo). The size
+ * Attaches a file handed over outside the composer (a drop on Ask's panel or on "Add to Ask" over the photo). The size
  * is read on the device first; a stage, a removal or another open photo in the meantime wins, and the file is dropped.
  */
 export async function attachAskReferenceFile(documentId: string, file: File): Promise<AskReferenceAttachOutcome> {

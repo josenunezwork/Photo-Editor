@@ -79,6 +79,7 @@ import { GeneralImageCandidateInspector } from './GeneralImageCandidateInspector
 import { GENERAL_IMAGE_COMPARE_COPY as COMPARE_COPY } from './generalImageCompareCopy';
 import { GeneralImagePreviewImage, generalImagePreviewStyle } from './GeneralImagePreviewImage';
 import { LocalImageReview } from './LocalImageReview';
+import { noteAskTurnRun } from '@/ui/automation/agentRun/creative/partner/askTurnInputs';
 import { askTurnRouteLine } from '@/ui/automation/agentRun/creative/partner/askRouteLine';
 import { GeneralImagePendingSteps, GeneralImageProgress, GeneralImageProgressUsage, GeneralImageRequestQuote, GeneralImageSpendLine, generalImageProgressFinished, generalImageProgressStopShown } from './GeneralImageProgress';
 import { GeneralImageLiveRequirements } from './GeneralImageLiveRequirements';
@@ -1042,6 +1043,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       const asset = await readAsset(file, 'reference');
       if (!mounted.current) return;
       if (!asset) { setError(COPY.decodeFailed); return; }
+      askImage.current = asset;
       setAssets(previous => previous.length >= MAX_ASSETS
         || previous.filter(item => item.role === 'reference').length >= GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS.maxCount
         ? previous : [...previous, asset]);
@@ -1053,6 +1055,18 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     }
   }
   const adoptedAskReference = useRef(false);
+  /** The image taken from Ask's composer: its asset, null when it could not be read, undefined when there was none. */
+  const askImage = useRef<GeneralImageAsset | null | undefined>(undefined);
+  /** The latest Start for Ask's own words, until its receipts say what left: the line under that request in the thread. */
+  const askRun = useRef<Readonly<{ documentId: string | null; previousTaskId: string | null; area: boolean; imageIds: ReadonlySet<string> }> | null>(null);
+  useEffect(() => {
+    const run = askRun.current, view = state.view;
+    if (!run || !view?.taskId || view.taskId === run.previousTaskId) return;
+    const receipts = view.modelReceipts.filter(receipt => receipt.taskId === view.taskId);
+    if (receipts.length === 0) return;
+    noteAskTurnRun(run.documentId, initialGoal, { area: run.area,
+      ...(receipts.some(receipt => receipt.referenceAssetIds?.some(id => run.imageIds.has(id))) ? { image: 'sent' } : {}) });
+  }, [initialGoal, state.view]);
   // Deferred one tick and cancelled by cleanup, so a development double-mount takes the attachment exactly once.
   useEffect(() => {
     if (!askReferencePending || adoptedAskReference.current) return undefined;
@@ -1060,7 +1074,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       if (!mounted.current || adoptedAskReference.current) return;
       adoptedAskReference.current = true;
       const taken = takeAskReference(useEditorStore.getState().document?.id ?? null, initialGoal);
-      if (taken) void adoptAskReference(taken.file);
+      if (taken) { askImage.current = null; void adoptAskReference(taken.file); }
       else setLoadingAsset(false);
     }, 0);
     return () => window.clearTimeout(timer);
@@ -1263,6 +1277,14 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         ...(removalSeed ? { removalSeed } : {}),
         sourceKey: sourceCapture.sourceKey, sharePreviews, maxImageCostMicros: nextTaskImageAllowance, maxModelCostMicros, ...(projectId ? { programMemoryProjectId: projectId } : {}), ...(methodsForTask.length ? { requireInitialPlan: true, selectedMethods: methodsForTask } : {}), ...(selectedMethodEvidence.length ? { selectedMethodEvidence } : {}), ...(selectedMethodLearning.length ? { selectedMethodLearning } : {}) };
       startedWith.current = startChoices();
+      // Matched by pixels, so the same file added again by hand on the form is not reported as left out.
+      const attached = askImage.current;
+      const imageIds = new Set(attached ? taskAssets.filter(asset => asset.role === 'reference' && asset.width === attached.width
+        && asset.rgbaBase64 === attached.rgbaBase64).map(asset => asset.id) : []);
+      const documentId = useEditorStore.getState().document?.id ?? null;
+      askRun.current = goal.trim() === initialGoal.trim()
+        ? { documentId, previousTaskId: request.previousTaskId, area: hasCapturedArea || pointed !== null, imageIds } : null;
+      if (askRun.current && attached !== undefined && imageIds.size === 0) noteAskTurnRun(documentId, initialGoal, { image: 'left' });
       if (revisionHandoff) {
         if (!await revisionHandoff.session.start(controller, taskInput, revisionHandoff.store)) setError(REVISION_COPY.admissionUnavailable);
       } else {

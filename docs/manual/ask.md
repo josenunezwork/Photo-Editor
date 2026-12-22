@@ -156,7 +156,7 @@ you revise its words. If you already have unsent words, **Review Replacement…*
 before **Replace Words**; **Bring Back…** can recover the retained previous wording.
 These are text changes, separate from document Undo.
 
-**Clear Unsent Words** clears only the composer. **Cancel Pending Request** withdraws a request
+**Clear** beside Send clears only the unsent words. **Cancel Pending Request** withdraws a request
 waiting for its first photo check; after work starts, use **Stop**. A changed photo can require
 **Continue From This Photo** before the next request. Ask retains the words rather than silently
 applying them to a different source.

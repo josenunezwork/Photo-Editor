@@ -343,8 +343,8 @@ it('describes the explicit distort mode', () => {
 
 describe('toolHintText while Ask marks the photo', () => {
   const POINT_HINT = 'Click an object or background on the photo · Esc cancels';
-  const BRUSH_HINT = 'Drag to mark an area · Esc to finish';
-  const BRUSH_REFINE_HINT_MAC = 'Drag to add · ⌥-drag to remove · Esc to finish';
+  const BRUSH_HINT = 'Brush over the part to change · Esc finishes';
+  const BRUSH_REFINE_HINT_MAC = 'Drag to add · ⌥-drag to take away · Esc finishes';
   const DOWNLOAD_HINT = 'Finding what you clicked (first time only)…';
   const FINDING_HINT = 'Finding the object…';
   // The contexts that send other tools down their own branches; an armed Ask
@@ -378,8 +378,8 @@ describe('toolHintText while Ask marks the photo', () => {
   it('offers the take-away drag only once an area is marked, spelled per platform', () => {
     expect(askAreaHintText('brush', { hasMark: false }, 'MacIntel')).toBe(BRUSH_HINT);
     expect(askAreaHintText('brush', { hasMark: true }, 'MacIntel')).toBe(BRUSH_REFINE_HINT_MAC);
-    expect(askAreaHintText('brush', { hasMark: true }, 'Win32')).toBe('Drag to add · Alt-drag to remove · Esc to finish');
-    expect(askAreaHintText('brush', { hasMark: true }, 'Linux x86_64')).toContain('Alt-drag to remove');
+    expect(askAreaHintText('brush', { hasMark: true }, 'Win32')).toBe('Drag to add · Alt-drag to take away · Esc finishes');
+    expect(askAreaHintText('brush', { hasMark: true }, 'Linux x86_64')).toContain('Alt-drag to take away');
     expect(askAreaHintText('point', { hasMark: true }, 'MacIntel')).toBe(POINT_HINT);
     expect(toolHintText('move', { ...rasterContext, askAreaToolMode: 'brush', askAreaHasMark: true })).toBe(askAreaHintText('brush', { hasMark: true }));
   });

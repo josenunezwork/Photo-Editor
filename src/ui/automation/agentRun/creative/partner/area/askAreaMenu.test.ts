@@ -1,11 +1,11 @@
 // The mark's menu: which jobs for which mark, and what Ask does with a right-click on the photo.
 import { readFileSync } from 'node:fs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
+import { ASK_JOBS_AREA_ORDER } from '@/ui/automation/agentRun/creative/partner/askJobListCopy';
 import { ASK_AREA_COPY } from './askAreaCopy';
 import {
   ASK_AREA_CONTEXT_EVENT,
-  ASK_AREA_MENU_JOBS,
+  ASK_AREA_REMOVE_JOB,
   askAreaMenuRows,
   followAskAreaMenuContext,
   getAskAreaMenuContext,
@@ -20,29 +20,22 @@ import {
 const names = (rows: readonly AskAreaMenuRow[]) => rows.map(row => (row.kind === 'job' ? row.job.label : row.kind));
 
 describe('askAreaMenuRows', () => {
-  it('a Point mark offers Remove, Recolor…, Brighter in that order, then More', () => {
-    expect(names(askAreaMenuRows({ coverage: 0.1 }))).toEqual(['Remove', 'Recolor…', 'Brighter', 'more']);
+  it('a mark offers Remove object, then More, and no other job on the photo', () => {
+    expect(names(askAreaMenuRows({ coverage: 0.1 }))).toEqual(['Remove object', 'more']);
     expect(ASK_AREA_COPY.menuMore).toBe('More');
   });
 
-  it('offers only treatments admitted inside an area', () => {
-    const admitted: readonly string[] = CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1;
-    const jobs = askAreaMenuRows({ coverage: 0.1 }).flatMap(row => (row.kind === 'job' ? [row.job] : []));
-    for (const job of jobs) for (const kind of job.operations) expect(admitted).toContain(kind);
-    // A job whose treatment is not admitted is left out; Remove is not a treatment and stays.
-    expect(names(askAreaMenuRows({ coverage: 0.1, admitted: ['color-range'] }))).toEqual(['Remove', 'Recolor…', 'more']);
-    expect(names(askAreaMenuRows({ coverage: 0.1, admitted: [] }))).toEqual(['Remove', 'more']);
+  it('the jobs that left the tag lead the list More opens for an area', () => {
+    expect(ASK_JOBS_AREA_ORDER.slice(0, 3)).toEqual(['remove', 'recolor', 'brighter']);
   });
 
-  it('Remove alone carries the paid badge, and only Recolor… ends open for the box', () => {
-    expect(ASK_AREA_MENU_JOBS.filter(job => job.paid).map(job => job.id)).toEqual(['remove']);
-    expect(ASK_AREA_MENU_JOBS.filter(job => !job.send).map(job => job.id)).toEqual(['recolor']);
-    expect(ASK_AREA_MENU_JOBS.find(job => job.id === 'recolor')!.words.endsWith(' ')).toBe(true);
+  it('Remove object still sends the same words and can carry the paid badge', () => {
+    expect(ASK_AREA_REMOVE_JOB).toEqual({ id: 'remove', label: 'Remove object', words: 'Remove this', paid: true });
   });
 
   it('a mark covering more than half the photo puts "Mark less" first', () => {
-    expect(names(askAreaMenuRows({ coverage: 0.5 }))[0]).toBe('Remove');
-    expect(names(askAreaMenuRows({ coverage: 0.51 }))).toEqual(['mark-less', 'Remove', 'Recolor…', 'Brighter', 'more']);
+    expect(names(askAreaMenuRows({ coverage: 0.5 }))[0]).toBe('Remove object');
+    expect(names(askAreaMenuRows({ coverage: 0.51 }))).toEqual(['mark-less', 'Remove object', 'more']);
     expect(ASK_AREA_COPY.menuMarkLess).toBe('Mark less');
   });
 

@@ -120,7 +120,7 @@ describe('review round 1 (pick warnings, feather halo, lazy selection mask)', ()
       workspace.remove();
     }
   });
-  it('review 2b: Clear mark does not bring back a stale unclear warning', () => {
+  it('review 2b: Clear area does not bring back a stale unclear warning', () => {
     const doc = createBlankDocument(16, 8, 'Product');
     act(() => useEditorStore.getState().setDocument(doc));
     const existing = new Float32Array(16 * 8).fill(1, 0, 64);

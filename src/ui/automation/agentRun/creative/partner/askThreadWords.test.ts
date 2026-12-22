@@ -14,7 +14,7 @@ import { CREATIVE_PARTNER_HOST_COPY } from './host/creativePartnerHostCopy';
 describe('Ask thread words name real controls', () => {
   it('says "click" where it used to say "Point"', () => {
     expect(ASK_AREA_COPY.toolsWaitForFinder).toBe('Finding the object you clicked; Brush is back in a moment');
-    expect(ASK_AREA_COPY.markCoversMostOfPhoto).toBe('This area covers most of the photo. Click the object again, or use Brush to mark less.');
+    expect(ASK_AREA_COPY.markCoversMostOfPhoto).toBe('This area covers most of the photo. Choose Mark less on the photo.');
     expect(askHeldPhotoAnswer('outline-uncertain').line).toBe('Click the product on the photo, then say what to keep.');
     expect(askHeldPhotoAnswer('no-product-found').line).toBe('Click the product on the photo, then say what to keep.');
     expect(askHeldPhotoAnswer('multiple-products').line).toBe('Click the one product to keep on the photo.');
