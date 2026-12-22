@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import { Keyboard, Search } from 'lucide-react';
 
@@ -150,6 +150,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
   // open-autofocus takes the first tabbable candidate, which is the X, so the
   // first Enter after opening the shortcut map dismissed it.
   const searchRef = useRef<HTMLInputElement>(null);
+  const sheetRef = useRef<HTMLDivElement>(null);
   const filteredSections = useMemo(
     () => filterShortcutSections(SHORTCUT_SHEET_SECTIONS, shortcutSearch),
     [SHORTCUT_SHEET_SECTIONS, shortcutSearch],
@@ -190,6 +191,13 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
       setSelectedContext(null);
     }
   }, [open]);
+
+  // New rows start at the top. The dialog body scrolls, not this sheet, so a screen or search changed
+  // halfway down would otherwise open on the middle of its list.
+  useLayoutEffect(() => {
+    const scroller = sheetRef.current?.parentElement;
+    if (scroller) scroller.scrollTop = 0;
+  }, [context, shortcutSearch]);
 
   // F1 opened the sheet, so F1 closes it. The global keymap stands down while a
   // modal is open, so without this the key reached the browser's Help.
@@ -277,7 +285,7 @@ export function ShortcutsDialog({ open, onOpenChange, context: pinned }: {
           desktop however narrow the 420px surface was, so 59 rows rendered
           two-up in ~180px columns and the sheet could not print its own
           sentences. */}
-      <div className="cq-inline space-y-4" data-shortcuts-context={context}>
+      <div className="cq-inline space-y-4" data-shortcuts-context={context} ref={sheetRef}>
         <div className="sticky -top-4 z-10 -mx-4 -mt-4 flex flex-wrap items-center gap-2 bg-elevated px-4 pb-3 pt-4">
           {/* The primitive, not a hand-rolled copy of it: it owns the frame, the
               field that fills the frame, the named clear button and the

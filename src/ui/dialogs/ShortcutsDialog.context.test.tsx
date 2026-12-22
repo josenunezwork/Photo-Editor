@@ -96,6 +96,19 @@ describe('the shortcut sheet lists the keys of the screen it opened on', () => {
     expect(document.activeElement).toBe(search);
   });
 
+  it('goes back to the top when the screen or the search changes', async () => {
+    const user = userEvent.setup();
+    render(<TooltipProvider><ShortcutsDialog onOpenChange={vi.fn()} open /></TooltipProvider>);
+    const scroller = screen.getByRole('dialog').querySelector<HTMLElement>('.overflow-y-auto, .overflow-auto')!;
+    expect(scroller.querySelector('[data-shortcuts-context]')).not.toBeNull();
+    scroller.scrollTop = 400;
+    await user.click(screen.getByRole('radio', { name: 'Editor' }));
+    expect(scroller.scrollTop).toBe(0);
+    scroller.scrollTop = 400;
+    await user.type(screen.getByRole('searchbox', { name: 'Search keyboard shortcuts' }), 'l');
+    expect(scroller.scrollTop).toBe(0);
+  });
+
   it('offers no other screen while Quick Look pins the sheet', async () => {
     const user = userEvent.setup();
     render(<TooltipProvider><ShortcutsDialog context="quicklook" onOpenChange={vi.fn()} open /></TooltipProvider>);
