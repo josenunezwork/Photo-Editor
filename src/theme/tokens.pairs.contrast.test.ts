@@ -261,6 +261,12 @@ describe('the rules that read those tokens', () => {
     expect(declared(":root[data-theme='light'] :is(.bg-panel, .bg-app)", '--bg-inset')).toEqual(['var(--bg-input)']);
   });
 
+  it('steps a raised card down on a white dialog, and lifts it again on a panel inside one', () => {
+    expect(declared(":root[data-theme='light'] .bg-elevated", '--bg-panel-raised')).toEqual(['var(--bg-panel)']);
+    expect(declared(":root[data-theme='light'] :is(.bg-panel, .bg-app)", '--bg-panel-raised')).toEqual([THEMES.light.get('bg-panel-raised')]);
+    expect(ratio(THEMES.light, 'bg-panel', 'bg-elevated')).toBeGreaterThanOrEqual(1.07);
+  });
+
   it('keeps rules on shared fills out of every layer, where Tailwind would copy them onto an empty ::after', () => {
     const layered: boolean[] = [];
     STYLES.walkRules(/^(?::root\[data-theme='light'\] :is\(\.bg-(?:elevated|panel),|:root :is\(div, section, article)/, rule => {

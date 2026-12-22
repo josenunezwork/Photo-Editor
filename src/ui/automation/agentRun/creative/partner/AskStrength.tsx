@@ -222,7 +222,7 @@ function AskDoseTrack({ value, pending, enabled, label, valueText, thumbLabel, s
   return <AskTip content={ASK_COPY.strengthTip}><div role="slider" tabIndex={enabled ? 0 : -1} aria-label={label} aria-orientation="horizontal"
     aria-valuemin={ASK_STRENGTH_MIN} aria-valuemax={ASK_STRENGTH_MAX} aria-valuenow={value} aria-valuetext={valueText}
     aria-disabled={enabled ? undefined : true} data-ask-dose="true" data-held={held || undefined} data-disabled={enabled ? undefined : ''}
-    className={`focus-ring relative h-7 w-full touch-none select-none rounded-full px-2 [@media(pointer:coarse)]:h-10 ${enabled ? 'cursor-ew-resize' : 'cursor-not-allowed opacity-40'}`}
+    className={`focus-ring relative h-7 w-full touch-none select-none rounded-full px-2 [@media(pointer:coarse)]:h-10 ${enabled ? 'cursor-ew-resize' : 'cursor-not-allowed opacity-dim'}`}
     onKeyDown={keyDown} onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerCancel} onDoubleClick={doubleClick}>
     {/* The label and the track share one box, so the label's `left` is the thumb's own. The line sits low in it
         (`TRACK_Y`) and the label takes the room above, inside the control's height: nothing overhangs the bar. */}

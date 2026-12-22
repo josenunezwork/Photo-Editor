@@ -159,7 +159,8 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 ```
 
 `--bg-inset` holds nested editor controls and their labels, including tone, range, gradient and style editors.
-It retains the dark inset fill and becomes white in light appearance. Reserve `--bg-canvas` for image stages;
+It retains the dark inset fill and becomes white in light appearance.
+In light, `bg-panel-raised` on a white dialog (`bg-elevated`) steps down to `--bg-panel`, because nothing is lighter than white. Reserve `--bg-canvas` for image stages;
 only `--text-on-canvas` carries prose on that surround.
 
 Light overrides every colour role; dimensions and radii are shared. Its opaque floating material
@@ -482,6 +483,7 @@ The rule in short:
 - **Disabled** is flat and inert whatever the variant: `--button-disabled-fill` (none on a ghost),
   `--button-disabled-text`, no shadow, no hover, no dip, `cursor: default`. A refused coral or ink button therefore
   stops looking pressable instead of fading. A control refused with `aria-disabled` looks the same and keeps focus.
+  Anything that is not a `.btn` (a slider, a card, a menu row) fades with `opacity-dim`, never a number.
 - **Busy** (`aria-busy="true"`): the button keeps its fill and label, shows `BusyMark` or `EnergyMark` in the icon
   seat, takes `cursor: progress`, and ignores presses. When the words change ("Save" to "Saving…"), use `SteadyLabel`: the
   button is as wide as the longer of the two from the start. With no icon seat, the ring takes the label's place

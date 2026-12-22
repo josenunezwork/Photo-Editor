@@ -37,6 +37,12 @@
 
 :root[data-theme='light'] :is(.bg-panel, .bg-app) {
   --bg-inset: var(--bg-input);
+  --bg-panel-raised: #fcfcfc;
+}
+
+/* A raised card on a white dialog has nowhere lighter to go, so it steps down to the panel grey; on a panel it lifts again. */
+:root[data-theme='light'] .bg-elevated {
+  --bg-panel-raised: var(--bg-panel);
 }
 
 @media (prefers-contrast: more) {
@@ -605,7 +611,7 @@
 
   :where(input[type='checkbox'], input[type='radio'], input[type='range'], input[type='color'], select:not([multiple], [size])):where(:disabled, [aria-disabled='true']) {
     cursor: not-allowed;
-    opacity: 0.4;
+    opacity: var(--dim-opacity);
   }
 
   /* Range: the Slider's 4px track and 14px white thumb (no fill; a raw range cannot paint one without script). */

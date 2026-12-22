@@ -1705,7 +1705,7 @@ function HistoryBookmarks({
     : HISTORY_SNAPSHOT_CREATE_LABEL;
   const createButtonClass = clsx(
     'focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]',
-    createDisabled && 'cursor-not-allowed opacity-40 hover:bg-transparent hover:text-secondary active:scale-100',
+    createDisabled && 'cursor-not-allowed opacity-dim hover:bg-transparent hover:text-secondary active:scale-100',
   );
 
   return (

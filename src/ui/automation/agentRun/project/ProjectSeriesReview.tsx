@@ -110,7 +110,7 @@ export function ProjectSeriesReview({ jobId, loadItems, readProject, onDecision 
     <ol aria-label={COPY.results} className="mt-2 max-h-56 space-y-1 overflow-y-auto">
       {rows.map((row) => {
         const title = row.title ?? COPY.target(row.item.ordinal);
-        return <li key={row.item.ordinal}><button aria-label={COPY.inspect(title)} aria-pressed={selected?.item.ordinal === row.item.ordinal} className="focus-ring min-h-7 w-full rounded border border-border px-2 py-1.5 text-left text-[12px] text-primary hover:bg-hover disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45 [@media(pointer:coarse)]:min-h-11" aria-disabled={pending || undefined} onClick={() => { if (!pending) setSelectedOrdinal(row.item.ordinal); }} type="button">
+        return <li key={row.item.ordinal}><button aria-label={COPY.inspect(title)} aria-pressed={selected?.item.ordinal === row.item.ordinal} className="focus-ring min-h-7 w-full rounded border border-border px-2 py-1.5 text-left text-[12px] text-primary hover:bg-hover disabled:opacity-dim aria-disabled:cursor-not-allowed aria-disabled:opacity-dim [@media(pointer:coarse)]:min-h-11" aria-disabled={pending || undefined} onClick={() => { if (!pending) setSelectedOrdinal(row.item.ordinal); }} type="button">
           <span className="block break-words">{title}</span><span className="block text-[11px] text-secondary">{row.incomplete ? COPY[`${row.incomplete}Label`] : PROJECT_SERIES_CATEGORY_COPY[row.category]}</span>
         </button></li>;
       })}

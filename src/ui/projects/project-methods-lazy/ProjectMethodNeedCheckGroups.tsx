@@ -1934,7 +1934,7 @@ export function ProjectMethodNeedCheckGroups({
               <div className="flex flex-wrap items-center gap-2" data-project-method-group-actions={group.groupKey}>
                 {shownActions.map(action => <button aria-describedby={action.describedBy}
                   aria-disabled={action.unavailable || undefined}
-                  className={`${BUTTON}${action.unavailable ? ' cursor-not-allowed opacity-50' : ''}`}
+                  className={`${BUTTON}${action.unavailable ? ' cursor-not-allowed opacity-dim' : ''}`}
                   data-project-method-group-action={action.action} disabled={action.disabled} key={action.key}
                   onClick={event => action.run(event.currentTarget)} title={action.title} type="button">
                   {action.label}

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 /*
  * Motion and the keyboard focus ring are one system each (docs/DESIGN_SYSTEM.md). These scans hold every screen to it:
  * durations and curves come from the tokens, anything that moves has a still form, and nothing hides the browser's
- * outline without drawing a ring in its place.
+ * outline without drawing a ring in its place. The fade of an unavailable control is one value too.
  */
 
 const root = resolve(__dirname, '../..');
@@ -155,5 +155,13 @@ describe('one keyboard focus ring', () => {
     const css = read('src/index.css');
     expect(css).toMatch(/:where\(:focus-visible\) \{\s*outline: 2px solid var\(--focus-ring-color, var\(--accent-hover\)\);\s*outline-offset: -2px;/);
     expect(css).toMatch(/\.focus-ring-has:has\(:focus-visible\),\n\.peer:focus-visible ~ \.focus-ring-peer \{\n {2}outline: 2px solid var\(--focus-ring-color/);
+  });
+});
+
+describe('an unavailable control fades by one amount', () => {
+  it('spells it opacity-dim, whose value keeps 3:1 in both themes, never a number', () => {
+    expect(hits(UI, /disabled[\])]*:!?opacity-(?!dim\b|100\b|0\b)[\w[\].]+/g)).toEqual([]);
+    expect(hits(UI, /cursor-not-allowed (?:[\w-]+ )?opacity-(?!dim\b|100\b|0\b)[\w[\].]+/g)).toEqual([]);
+    expect(read('src/index.css')).not.toMatch(/:disabled[^{}]*\{[^{}]*opacity: 0\.\d/);
   });
 });
