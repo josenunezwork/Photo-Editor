@@ -122,5 +122,6 @@ First load does not grow: the entry and boot figures move by 0.02 kB or less. Th
   live.
 - Cloudflare Pages reads at most 100 rules from `_headers`; step 1 uses 86, and the build check fails above 100.
   Step 2 drops the folder rules again.
-- `npm run dev`, `vite preview` and hosts that ignore `_headers` stay on one thread.
+- Hosts that ignore `_headers` stay on one thread. `npm run dev` and `npm run preview` do not read that file either, but
+  send its two isolation headers (`localIsolation` in `vite.config.ts`); a hosted dev server sends only the opener one.
 - Not measured: Safari, Firefox, Windows, phones, and a device with few cores.

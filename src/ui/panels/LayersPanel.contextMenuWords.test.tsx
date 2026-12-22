@@ -167,7 +167,8 @@ describe('Layers row context menu words', () => {
     const pixelItems = flatten(menuFor(pixels));
     const shortcutOf = (items: MenuItem[], action: string) => items.find((item) => item.action === action)?.shortcut;
     expect(shortcutOf(pixelItems, 'rename')).toBe('F2');
-    expect(shortcutOf(pixelItems, 'duplicate')).toBe(SHORTCUTS.duplicateLayer);
+    // Cmd+J is Layer via Copy; Duplicate copies the whole layer, so it may not claim that key.
+    expect(shortcutOf(pixelItems, 'duplicate')).toBeUndefined();
     expect(shortcutOf(pixelItems, 'merge-down')).toBe(SHORTCUTS.mergeDown);
     expect(shortcutOf(pixelItems, 'delete')).toBe('Delete');
     expect(shortcutOf(pixelItems, 'clipping-toggle')).toBe(SHORTCUTS.toggleClippingMask);
@@ -227,7 +228,7 @@ describe('Layers row context menu words', () => {
     };
 
     expectShortcut('Rename', 'F2');
-    expectShortcut('Duplicate', SHORTCUTS.duplicateLayer);
+    expect(screen.getByRole('menuitem', { name: 'Duplicate' }).querySelector('[data-layer-menu-shortcut]')).toBeNull();
     expectShortcut('Merge Down', SHORTCUTS.mergeDown);
     expectShortcut('Delete', 'Delete');
     expectShortcut('Create Clipping Mask', SHORTCUTS.toggleClippingMask);
