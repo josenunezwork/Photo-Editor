@@ -258,6 +258,7 @@ describe('projectFooterSummary', () => {
     const empty = projectFooterSummary(makeProject(), null, now);
     expect(empty.count).toBe(FOOTER_COPY.count(0, false));
     expect(empty.size).toBeNull();
+    expect(projectFooterSummary(makeProject(), 150, now).size).toBeNull();
     const artwork = makeRef({ title: 'Artwork.jpg', source: { kind: 'handle', handle: { name: 'artwork.psd' } as FileSystemFileHandle } });
     expect(projectFooterSummary(makeProject({ documents: [captured, artwork] }), null, now).count).toBe(FOOTER_COPY.count(2, false));
     expect(projectFooterSummary(makeProject({ documents: [makeRef({ layerCount: 1 })] }), null, now).count).toBe(FOOTER_COPY.count(1, true));

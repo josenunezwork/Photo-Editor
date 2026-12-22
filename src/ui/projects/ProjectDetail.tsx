@@ -1633,7 +1633,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       const creationFallback = focusAfterCreation && active?.matches('[data-hub-section-focus="projects"]')
         && back.closest('#project-hub')?.contains(active);
       if (active?.isConnected && active !== document.body && active !== document.documentElement && !workspaceFallback && !creationFallback) return;
-      back.focus({ preventScroll: true });
+      // A project just made has one next step, so the keyboard starts there instead of on the way out.
+      ((focusAfterCreation && addPhotosRef.current) || back).focus({ preventScroll: true });
     });
     return () => window.cancelAnimationFrame(frame);
   }, [focusAfterCreation, project.id]);
