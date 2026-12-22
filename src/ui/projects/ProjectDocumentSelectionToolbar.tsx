@@ -96,7 +96,7 @@ export function ProjectDocumentSelectionToggle({ enabled, busy, photosOnly, trig
     type="button"><span className={RESERVE_LABEL} data-reserve={COPY.selectPhotos}>{enabled ? COPY.finish : photosOnly ? COPY.selectPhotos : COPY.select}</span></button>;
 }
 
-export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onRemove, onRating, onFlag, onClearProductDetails, onRename, onAskSet, onMakeConsistent }: {
+export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown, busy, canExport, triggerRef, isCurrentView, inspecting, inspectionId, inspectionTriggerRef, onInspect, onSelectShown, onInvertSelection, onSelectSample, onSelectIds, documents, onClear, onReveal, onCull, onExport, onCreateProject, onAddToProject, onOpenSelected, onOpenOne, onRemove, onRating, onFlag, onClearProductDetails, onRename, onAskSet, onMakeConsistent }: {
   onRename: () => void;
   onClearProductDetails?: () => void;
   onAskSet?: () => void;
@@ -111,6 +111,8 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
   onSelectShown: () => void; onClear: () => void; onReveal: () => void;
   onCull: () => void; onExport: () => void; onCreateProject: (opener: HTMLButtonElement) => void; onRemove: (opener: HTMLButtonElement) => void;
   onOpenSelected: (opener: HTMLButtonElement) => void;
+  /** Set while exactly one photo that can open is selected: the same open as a double click or Enter on it. */
+  onOpenOne?: (opener: HTMLButtonElement) => void;
   onAddToProject: (opener: HTMLButtonElement) => void;
   onRating: (value: number | null) => void; onFlag: (value: 'pick' | 'reject' | null) => void;
 }) {
@@ -189,6 +191,8 @@ export function ProjectDocumentSelectionToolbar({ enabled, total, hidden, shown,
         <button className={GHOST} data-project-selection-select-shown="true" {...refusedProps(selectShownRefusal)}
           aria-describedby={!busy && selectShownRefusal !== null ? selectShownId : undefined}
           onClick={() => { if (!busy && selectShownRefusal === null) onSelectShown(); }} type="button">{narrowed ? COPY.selectShown : COPY.selectAll}</button>
+        {onOpenOne ? <button className={SECONDARY_LIFTED} data-project-selection-open-one="true" {...refusedProps(null)}
+          onClick={event => { if (!busy) onOpenOne(event.currentTarget); }} type="button">{PROJECT_GRID_COPY.menu.open}</button> : null}
         {/* One solid button on the bar: Ask where this build has it, else Export. */}
         {onAskSet && !awaitingSelection ? <button className={BUTTON_ASK} data-project-selection-ask="true" {...refusedProps(selectionRefusal)}
           onClick={() => { if (!busy && selectionRefusal === null) onAskSet(); }} type="button"><AskMark size={14} tone="current" />{COPY.ask}</button> : null}

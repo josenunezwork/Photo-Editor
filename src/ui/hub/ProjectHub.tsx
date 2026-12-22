@@ -125,7 +125,7 @@ function highlightRanges(text: string, ranges: readonly MatchRange[]): ReactNode
 // Start's project count and Projects destination belong to hub navigation; Recents shares Start's photo picker.
 export interface ProjectHubProps
   extends Omit<StartSectionProps, 'onOpenProjects' | 'onImportFolderAsProject' | 'onSampleProject' | 'recent'>,
-    Omit<RecentsSectionProps, 'onOpenFilePicker'> {
+    Omit<RecentsSectionProps, 'onOpenFilePicker' | 'onOpenProjects'> {
   /**
    * The Projects pane content, injected by the caller. Kept a slot (rather than
    * importing the Projects section directly) so this shell compiles standalone in
@@ -875,7 +875,9 @@ export function ProjectHub(props: ProjectHubProps) {
   // here"; a header Ask asking for a photo there would be a second front door, so it
   // waits for the first photo. A live legacy run (its refusal) or a sending group run (its reopen)
   // keeps the button, because hiding it would strand that run.
-  const showHeaderAsk = searchVisible || hasLiveDocument || props.continueTabs.length > 0
+  // The editor keeps an empty tab when nothing is open; it is not an open photo.
+  const hasOpenDocument = props.continueTabs.some(tab => tab.kind === 'document');
+  const showHeaderAsk = searchVisible || hasLiveDocument || hasOpenDocument
     || legacyRunActive || groupEngineSending;
   const askProjectId = inProjectDetail ? hubProjectId : null;
   const askDestination = askProjectId !== null
@@ -1219,7 +1221,7 @@ export function ProjectHub(props: ProjectHubProps) {
         {/* Finding an open document sits beside the search it complements, not in a row of its own. */}
         <div className={clsx('flex shrink-0 items-center', !searchVisible && 'ml-auto', mobileSearchOpen && 'max-sm:hidden')}>
           <DocumentNavigator activeTabId={props.activeTabId ?? null} busy={props.documentTabsBusy ?? false}
-            onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} tabs={continueTabs} />
+            onActivate={handleContinue} onReviewRecovery={props.onReviewRecovery} showTrigger={hasOpenDocument || recoverable} tabs={continueTabs} />
         </div>
 
       </header>
@@ -1274,6 +1276,7 @@ export function ProjectHub(props: ProjectHubProps) {
             <div className="flex min-h-0 flex-1 flex-col animate-fade-in" data-hub-section="recents">
               <RecentsSection
                 onOpenFilePicker={props.onOpenFilePicker}
+                onOpenProjects={() => { selectHubProject(null); navigate('projects'); }}
                 onOpenRecent={props.onOpenRecent}
                 recentAssets={props.recentAssets}
                 recentPreview={props.recentPreview}

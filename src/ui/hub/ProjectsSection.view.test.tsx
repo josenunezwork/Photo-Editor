@@ -203,8 +203,16 @@ it('keeps the drop hint for a small library and drops it once there are four pro
   expect(four.container.querySelector('[data-hub-drop-hint="true"]')).toBeNull();
 });
 
+it('offers no Sort for a single project, and keeps the drop hint on the actions’ own row', () => {
+  seed([project({ id: 'only', name: 'Catalogue' })]);
+  const { container } = renderSection();
+  const header = container.querySelector<HTMLElement>('[data-projects-header="true"]')!;
+  expect(header.querySelector('[data-project-sort]')).toBeNull();
+  expect(header.querySelector('[data-hub-drop-hint="true"]')?.textContent).toBe(PROJECTS_SECTION_COPY.dropHint);
+});
+
 it('orders the Projects header select, ghost New Project…, Import Folder… as the one filled button, a divider, then icon-only Brand Kits', () => {
-  seed([project({ id: 'row', name: 'Catalogue' })]);
+  seed([project({ id: 'row', name: 'Catalogue' }), project({ id: 'row-2', name: 'Shoes' })]);
   const { container } = renderSection();
   const header = container.querySelector<HTMLElement>('[data-projects-header="true"]')!;
   expect(header.textContent).not.toContain('Sort:');
@@ -534,6 +542,18 @@ describe('the Projects toolbar count', () => {
     expect(container.querySelector('[data-project-filter-row]')).toBeNull();
   });
 
+  it('draws no lone colour dot over a few cards, and offers it once there are more than three', async () => {
+    const few = [project({ id: 'p1', name: 'Yosemite', colorTag: 'red' }), project({ id: 'p2', name: 'Tahoe' }), project({ id: 'p3', name: 'Zion' })];
+    seed(few);
+    const view = renderSection();
+    await waitFor(() => expect(view.container.querySelector('[data-project-card="p1"]')).not.toBeNull());
+    expect(view.container.querySelector('[data-project-filter-row]')).toBeNull();
+    view.unmount();
+    seed([...few, project({ id: 'p4', name: 'Moab' })]);
+    renderSection();
+    expect(await screen.findByRole('button', { name: 'Filter by red' })).toBeTruthy();
+  });
+
   it('draws a cloud project like a local card: full strength, same text inset, its colour named', async () => {
     seed([]);
     useLibraryStore.setState({ remoteProjects: [{
@@ -548,7 +568,7 @@ describe('the Projects toolbar count', () => {
   });
 
   it('names a colour chip in its tooltip, so the colour is not the only cue', async () => {
-    seed([project({ id: 'p1', name: 'Yosemite', colorTag: 'red' })]);
+    seed([project({ id: 'p1', name: 'Yosemite', colorTag: 'red' }), project({ id: 'p2', name: 'Tahoe', colorTag: 'blue' })]);
     renderSection();
     await userEvent.hover(await screen.findByRole('button', { name: 'Filter by red' }));
     expect((await screen.findByRole('tooltip')).textContent).toContain('Red');

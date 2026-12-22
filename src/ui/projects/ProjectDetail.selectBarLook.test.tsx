@@ -1,14 +1,12 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import userEvent from '@testing-library/user-event';
 import { useEffect } from 'react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { writeProjectGridView } from './projectGridViewState';
 import { installProjectDetailHarness, project, renderDetail, versionedDocument } from './ProjectDetail.interactions.harness';
 
-// The floating selection bar sits at the pane's bottom; on a short window it covers the suggested look's controls.
-// While the bar is up the look stays mounted but hidden behind one line with Show Look.
+// The look keeps its place while photos are selected. When it hid, the first click of a double click moved the grid up
+// and the second landed on something else, so the photo never opened.
 const mocks = vi.hoisted(() => ({ mounts: 0 }));
 
 vi.mock('@/ui/projects/catalogue-flow/CatalogueLookProposal', () => {
@@ -61,64 +59,42 @@ beforeEach(() => { mocks.mounts = 0; });
 /** The page suggests a look only on a project with three photos or more. */
 const threePhotos = () => project('project-1', ['ref-1', 'ref-2', 'ref-3'].map(id => ({ ...versionedDocument(), id, title: id })));
 const stub = () => document.querySelector<HTMLElement>('[data-look-stub]');
-const lookLine = () => screen.queryByText(PROJECT_DETAIL_COPY.lookHiddenWhileSelecting);
-const showLook = () => screen.queryByRole('button', { name: PROJECT_DETAIL_COPY.showLook });
-/** Invisible, not collapsed: the look keeps its height, so selecting a photo never moves the grid under the pointer. */
-const isHidden = (element: HTMLElement) => {
-  expect(element.closest('[hidden]')).toBeNull();
-  return getComputedStyle(element.closest('[data-project-look-invisible]') ?? element).visibility === 'hidden';
-};
+const isHidden = (element: HTMLElement) => element.closest('[hidden]') !== null;
+
+const row = () => document.querySelector<HTMLElement>('[data-project-left-alone-seat="under-strip"]');
+const photo = (id: string) => document.querySelector<HTMLElement>(`[data-project-photo-target="${id}"]`)!;
+const openButton = () => document.querySelector<HTMLElement>('[data-project-selection-open-one="true"]');
 
 describe('Project page: the suggested look and the selection bar', () => {
-  it('with no selection the look shows and no line renders', async () => {
+  it('selecting a photo hides nothing above the grid, and the row under the look is held before it has words', async () => {
     renderDetail(threePhotos());
     await waitFor(() => expect(stub()).not.toBeNull());
+    const held = row();
+    expect(held?.classList.contains('min-h-7')).toBe(true);
+    expect(held?.textContent).toBe('');
+    fireEvent.click(photo('ref-2'));
+    await waitFor(() => expect(document.querySelector('[data-project-selection-bar="true"]')).not.toBeNull());
     expect(isHidden(stub()!)).toBe(false);
-    expect(lookLine()).toBeNull();
-    expect(showLook()).toBeNull();
-  });
-
-  it('with photos selected the look is hidden behind one line; Show Look reveals it', async () => {
-    writeProjectGridView('project-1', { selected: ['ref-1', 'ref-2'], selectionMode: false });
-    renderDetail(threePhotos());
-    await waitFor(() => expect(stub()).not.toBeNull());
-    expect(isHidden(stub()!)).toBe(true);
-    expect(lookLine()).not.toBeNull();
-    const user = userEvent.setup();
-    await user.click(showLook()!);
-    expect(isHidden(stub()!)).toBe(false);
-    expect(lookLine()).toBeNull();
-    expect(showLook()).toBeNull();
+    expect(row()).toBe(held);
     expect(mocks.mounts).toBe(1);
   });
 
-  it('clearing the selection shows the look again without remounting it, and the next selection hides it again', async () => {
-    writeProjectGridView('project-1', { selected: ['ref-1'], selectionMode: false });
-    renderDetail(threePhotos());
-    await waitFor(() => expect(stub()).not.toBeNull());
-    expect(isHidden(stub()!)).toBe(true);
-    const user = userEvent.setup();
-    await user.click(showLook()!);
-    await user.click(screen.getByRole('button', { name: PROJECT_DOCUMENT_SELECTION_COPY.clearSelection }));
-    await waitFor(() => expect(isHidden(stub()!)).toBe(false));
-    expect(lookLine()).toBeNull();
-    expect(mocks.mounts).toBe(1);
-    // A fresh selection starts hidden again: Show Look lasted only for the earlier one.
-    act(() => { fireEvent.click(document.querySelector<HTMLElement>('[data-project-photo-target="ref-2"]')!, { metaKey: true }); });
-    await waitFor(() => expect(isHidden(stub()!)).toBe(true));
-    expect(lookLine()).not.toBeNull();
-    expect(mocks.mounts).toBe(1);
-  });
-
-  it('focus inside the look moves to Show Look when the look hides', async () => {
+  it('leaves the look and the keyboard focus inside it alone when a selection is made from there', async () => {
     renderDetail(threePhotos());
     await waitFor(() => expect(stub()).not.toBeNull());
     const fill = screen.getByRole('button', { name: 'Fill More' });
     fill.focus();
-    expect(document.activeElement).toBe(fill);
-    // Cmd+A selects without moving focus; a clicked photo takes focus itself.
     act(() => { fireEvent.keyDown(fill, { key: 'a', metaKey: true }); });
-    await waitFor(() => expect(isHidden(stub()!)).toBe(true));
-    expect(document.activeElement).toBe(showLook());
+    await waitFor(() => expect(document.querySelector('[data-project-selection-bar="true"]')).not.toBeNull());
+    expect(isHidden(stub()!)).toBe(false);
+    expect(document.activeElement).toBe(fill);
+  });
+
+  it('offers Open on the bar for one selected photo and not for two', async () => {
+    writeProjectGridView('project-1', { selected: ['ref-1'], selectionMode: false });
+    renderDetail(threePhotos());
+    await waitFor(() => expect(openButton()).not.toBeNull());
+    act(() => { fireEvent.click(photo('ref-2'), { metaKey: true }); });
+    await waitFor(() => expect(openButton()).toBeNull());
   });
 });
