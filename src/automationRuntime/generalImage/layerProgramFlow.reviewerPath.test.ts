@@ -105,7 +105,8 @@ describe('reviewer-decided paid showdown on the real flow', () => {
 
   it('a hard showdown loss is still dropped before the reviewer sees it', async () => {
     const result = await showdown('local', 'retained-mark-contour', PAID_NEAR_MISS);
-    expect(result, result.attempts).toMatchObject({ dispatched: 1, compared: 1, nearMissAsks: 0 });
+    // The one ask is the second draft's, for the turn's second try (draft ADR eng-secondtry); the host says no here.
+    expect(result, result.attempts).toMatchObject({ dispatched: 1, compared: 1, nearMissAsks: 1 });
     expect(result.paidShare, result.attempts).toBeLessThan(0.1);
   });
 

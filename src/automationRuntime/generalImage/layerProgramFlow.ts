@@ -4843,8 +4843,9 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   /**
    * One more paid draft for a removal whose first was refused on device or lost to the local draft, when the host admits
    * another paid call: an ordinary free slot, or else the removal's one second try shown for the turn (the slot the
-   * near-miss call would take after a win, `mayRefineNearMiss`), for which its Source is marked. `failed` is the pending repair as it stood before `restored` put the local program back. Returns
-   * true when the second draft is now pending; the caller then runs it like the first.
+   * near-miss call would take after a win, `mayRefineNearMiss`), for which its Source is marked. `failed` is the pending
+   * repair as it stood before `restored` put the local program back. Returns true when the second draft is now pending;
+   * the caller then runs it like the first.
    */
   const sendSecondPaidDraft = async (failed: PendingPaidRepair, restored: LayerProgram, wasEvaluating: boolean): Promise<boolean> => {
     const layerId = failed.layer.id;
