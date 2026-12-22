@@ -10,10 +10,11 @@ differently enough that it is worth getting the distinction straight before you 
   **Import 3D LUT…** at the top of the Add popover. These editable nodes render on the GPU every
   frame, never touch the layer's stored pixels, can be re-ordered, disabled, faded, or deleted at
   any time, and are clipped by the active selection.
-- **Photo actions** (25 of them). Twenty-three are one-shot CPU operations that process the whole
-  active raster layer and bake one undoable pixel change. **Content-Aware Fill** instead writes only
+- **Photo actions** (25 of them). Twenty-three are one-shot CPU operations that read the whole
+  active raster layer and bake one undoable pixel change; twelve of them change only the selected
+  part when something is selected. **Content-Aware Fill** instead writes only
   inside a required selection, while **Extract palette from image** reads the composite and changes
-  no pixels. Twenty-one parameterized actions open a dialog titled with that action's name; it shows
+  no pixels. Twenty-one parameterized actions open a dialog titled with its menu name; it shows
   the adjustable values and a live preview of the layer in the dialog, not on the canvas. Twenty-three
   actions live in the
   **Image** menu, **Content-Aware Fill** lives in the **Edit** menu, and **Extract palette from
@@ -260,7 +261,7 @@ and per-channel chromatic-aberration correction (Red Fringe / Blue Fringe), usin
 
 A photo action reads the active raster layer back from the GPU, runs a pure CPU algorithm on those
 pixels, and writes the result back as **one** history command named after the action. Twenty-three
-of the 25 process the whole layer; **Content-Aware Fill** — and the closely related **Smooth Fill
+of the 25 read the whole layer; **Content-Aware Fill** — and the closely related **Smooth Fill
 (Poisson)**, which is not one of the 25 — process only the selected region, and **Extract palette
 from image** reads the composite and writes no pixels at all.
 
@@ -292,8 +293,8 @@ Practical consequences:
   it always did. **Equalize**, **Content-Aware Fill** and **Match Color to Layer Below** run without
   a parameter dialog. Color-panel **Extract palette** has a separate palette review. The separate
   **Smooth Fill** and **Remove Red-eye** Edit commands also run with fixed behavior.
-- **The History entry names what you changed.** At defaults it reads `Denoise (Non-Local Means)`;
-  move a value and it reads `Denoise (Non-Local Means) (h 48)`, listing up to three changed
+- **The History entry names what you changed.** At defaults it reads `Denoise`;
+  move a value and it reads `Denoise (Strength 48)`, listing up to three changed
   parameters and then `+N more`. A photo action bakes pixels, so this is the only record of what
   was decided.
 - **It runs off the main thread, and you can cancel it.** A centred spinner appears over the
@@ -367,11 +368,11 @@ untouched.
 
 | Action | Working long-edge cap |
 | --- | --- |
-| Total Variation Denoise | 1024 px |
-| Painterly (Anisotropic Kuwahara) | 1200 px |
+| Flatten Noise | 1024 px |
+| Painterly | 1200 px |
 | Surface Blur | 1600 px |
-| Superpixel Mosaic | 2048 px |
-| Edge-Preserving Smooth (Anisotropic) | 2048 px |
+| Cell Mosaic | 2048 px |
+| Edge-Preserving Smooth | 2048 px |
 
 Two things follow from this, and both are deliberate:
 
@@ -545,7 +546,7 @@ Two more things worth knowing:
   running action's name, and its **Cancel** button stops the work rather than waiting for it. The
   reading and writing of the layer's pixels still happen on the main thread, so a very large
   document can produce a brief pause at the start and at the end of the action; the computation in
-  between does not block. The six capped actions are bounded on top of that, and the uncapped ones
+  between does not block. The five capped actions are bounded on top of that, and the uncapped ones
   are linear in pixel count.
 
 ## Boundaries
@@ -564,13 +565,13 @@ Stated plainly, so you are not surprised:
   *size* of the image. The tab stays usable and Cancel still works — the computation is on a
   background thread — but a filter you have to cancel is not a filter you can use. So the ranges
   are chosen such that the most expensive legal combination stays within roughly twice the
-  default's cost. That is why Non-Local Means denoise stops at `searchRadius 6`, and why the Median
-  Filter — which has no resolution cap and therefore runs at full size — stops at `radius 2`. For
+  default's cost. That is why **Denoise** stops at **Search radius** 6, and why **Remove
+  Specks** — which has no resolution cap and therefore runs at full size — stops at **Radius** 2. For
   heavier impulse removal, run it twice: two undoable steps rather than one long wait.
-- The 23 whole-layer photo actions **ignore the active selection**; **Content-Aware Fill** is the
-  photo action that requires one. **Smooth Fill** and **Remove Red-eye** are separate selection-bound
-  Edit commands. If you need an ordinary filter confined to a region, add an effect node with a
-  selection active, or use a layer mask.
+- Eleven of the 23 whole-layer photo actions **ignore the active selection**; the twelve listed
+  under *What a photo action does* stay inside it, and **Content-Aware Fill** requires one.
+  **Smooth Fill** and **Remove Red-eye** are separate selection-bound Edit commands. To confine one
+  of the eleven to a region, run it on a duplicate layer and mask that layer.
 - Effect-node selection clipping is **live**, not captured. Deselecting expands the effect to the
   whole layer.
 - **Regional blur used for privacy is cosmetic, not redaction.** The local region treatment lane's
