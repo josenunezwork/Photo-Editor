@@ -252,7 +252,7 @@ created or Stored size, each card's line shows that value in place of when it wa
 status chips and a thin divider. Picking colours narrows the grid
 to projects carrying those tags, ANDed with whatever the header search matches; a pressed colour
 toggles off on a second click, and **Show All Projects** at the end of the row clears the status
-and colour filters together. When a filter matches nothing you get *"No projects match the red color
+and colour filters together (under the message instead, when no project matches). When a filter matches nothing you get *"No projects match the red color
 tag."* (or the multi-tag / generic variant), with **Show All Projects** to clear the filter.
 If a selected colour is no longer used by any project, it is removed from the filter; any remaining
 valid colours stay selected. On a narrow window the toolbar wraps gracefully:

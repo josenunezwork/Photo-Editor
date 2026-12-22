@@ -1599,8 +1599,8 @@ export function ProjectsSection() {
             </p>
           ) : null}
 
-          {!hasNothing ? (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pb-3">
+          {!hasNothing && (visibleRollupKinds.length > 0 || statusFilterActive || usedColorTags.length > 0) ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pb-3" data-project-filter-row="true">
               {visibleRollupKinds.length > 0 || statusFilterActive ? (
                 <div
                   aria-label={PROJECTS_SECTION_COPY.statusFilterGroup}
@@ -1670,7 +1670,8 @@ export function ProjectsSection() {
                   })}
                 </div>
               ) : null}
-              {statusFilterActive || colorFilterActive ? (
+              {/* With nothing left to show, the empty message below carries the one Show All Projects. */}
+              {(statusFilterActive || colorFilterActive) && visibleProjects.length > 0 ? (
                 <button
                   className={TEXT_LINK}
                   data-project-status-reset="true"

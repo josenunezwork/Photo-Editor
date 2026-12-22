@@ -528,6 +528,13 @@ describe('the Projects toolbar count', () => {
     expect(container.querySelectorAll('[data-project-grid="true"] > *')).toHaveLength(2);
   });
 
+  it('draws no filter row, and so no empty band, when there is nothing to filter by', async () => {
+    seed([project({ id: 'p1', name: 'Yosemite' })]);
+    const { container } = renderSection();
+    await waitFor(() => expect(container.querySelector('[data-project-card="p1"]')).not.toBeNull());
+    expect(container.querySelector('[data-project-filter-row]')).toBeNull();
+  });
+
   it('has no All pill: one Show All Projects link appears for a colour filter alone and clears it', async () => {
     seed([
       project({ id: 'p1', name: 'Yosemite', colorTag: 'red' }),
@@ -686,6 +693,8 @@ describe('status rollup chips, Needs-you sort and folder-first empty state', () 
       expect(container.querySelector('[data-project-filter-empty="true"]')?.textContent).toContain(
         PROJECTS_SECTION_COPY.filteredEmpty(['blue'], ['review']),
       );
+      // One way out, not two: the row's link steps aside for the empty message's button.
+      expect(screen.getAllByRole('button', { name: PROJECTS_SECTION_COPY.showAll })).toHaveLength(1);
       await user.click(container.querySelector<HTMLButtonElement>('[data-project-filter-reset="true"]')!);
       expect(cardIds(container)).toEqual(['p-run', 'p-stop', 'p-rev', 'p-idle']);
 
