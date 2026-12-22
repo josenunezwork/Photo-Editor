@@ -2408,9 +2408,11 @@ export function CanvasView() {
     if (resolved === null) inlineTextDraftSessionRef.current = null;
     setInlineTextEditState(resolved);
   }, []);
+  const readUnderNewText = useCallback((target: EditorDocument, rect: RectShape) =>
+    compositorRef.current?.readCompositeRegionPixelsSrgb(target, rect) ?? null, [compositorRef]);
   const inlineTextBox = useInlineTextBox({
     editRef: inlineTextEditRef, inputRef: inlineTextAreaRef, sessionRef: inlineTextDraftSessionRef, setEdit: setInlineTextEdit,
-    onStyleRefused: refuseInlineTextStyle,
+    onStyleRefused: refuseInlineTextStyle, readUnder: readUnderNewText,
   });
   const sourceDocumentDraftIsActive = useCallback((): boolean => {
     const state = useEditorStore.getState();
