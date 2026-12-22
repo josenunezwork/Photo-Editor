@@ -4,6 +4,7 @@ import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { uint8ArrayToArrayBuffer } from '@/lib/export/encode';
 import { createGeneralImageOverlayPreview, decodeGeneralImagePixels, deriveGeneralImageChangeOverlay, deriveGeneralImageProtectedOverlay, generalImageByteLength } from '@/lib/automation/generalImage/pixels';
 import type { GeneralImagePixels } from '@/lib/automation/generalImage/types';
+import { useBeforePress } from '@/ui/hooks/useBeforePress';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { Select } from '@/ui/primitives/Select';
 
@@ -52,6 +53,7 @@ export function GeneralImageCompareView({ source, candidate, candidateId, mask, 
   const [mode, setMode] = useState<CompareMode>('swipe');
   const [swipe, setSwipe] = useState(50);
   const [showCandidate, setShowCandidate] = useState(true);
+  const beforePress = useBeforePress({ showing: !showCandidate, onChange: before => setShowCandidate(!before) });
   const native = size === 'native';
   const changes = useMemo(
     () => (native || mode === 'changes' ? deriveGeneralImageChangeOverlay(source, candidate, [245, 158, 11, 220]) : null),
@@ -84,8 +86,8 @@ export function GeneralImageCompareView({ source, candidate, candidateId, mask, 
         onChange={value => setMode(value as CompareMode)} />
     </div>
     {mode === 'side-by-side' ? <div className="grid grid-cols-1 gap-2 sm:grid-cols-2"><figure className="grid gap-1"><figcaption className="text-[12px] font-medium text-primary">{COPY.source}</figcaption>{imageViewport(<>{sourceImage}<FrameCaption position="left" label={COPY.source} /></>)}</figure><figure className="grid gap-1"><figcaption className="text-[12px] font-medium text-primary">{COPY.candidate}</figcaption>{imageViewport(<>{candidateImage}<FrameCaption position="left" label={COPY.candidate} /></>)}</figure></div> : null}
-    {mode === 'swipe' ? <div className="mx-auto grid w-full gap-1" style={native ? undefined : { width: generalImagePreviewStyle(source).width }}>{imageViewport(<>{sourceImage}<div data-comparison-clip="candidate" className="absolute inset-0" style={{ clipPath: `inset(0 ${String(100 - swipe)}% 0 0)` }}>{candidateImage}</div><SwipeGrip value={swipe} onChange={setSwipe} label={COPY.swipe} valueText={`${String(swipe)}% ${COPY.candidateSide}`} candidateLabel={COPY.candidateSide} sourceLabel={COPY.sourceSide} /></>)}</div> : null}
-    {mode === 'toggle' ? <div className="grid gap-2"><button type="button" className={`focus-ring inline-flex min-h-7 w-fit items-center rounded px-3 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${showCandidate ? 'bg-accent-surface text-primary' : 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary'}`} aria-pressed={showCandidate} onClick={() => setShowCandidate(value => !value)}>{showCandidate ? COPY.showingCandidate : COPY.showingSource}</button>{imageViewport(<>{showCandidate ? candidateImage : sourceImage}<FrameCaption position="left" label={showCandidate ? COPY.candidate : COPY.source} /></>)}</div> : null}
+    {mode === 'swipe' ? <div className="mx-auto grid w-full gap-1" style={native ? undefined : { width: generalImagePreviewStyle(source).width }}>{imageViewport(<>{candidateImage}<div data-comparison-clip="before" className="absolute inset-0" style={{ clipPath: `inset(0 ${String(100 - swipe)}% 0 0)` }}>{sourceImage}</div><SwipeGrip value={swipe} onChange={setSwipe} label={COPY.swipe} valueText={COPY.swipeValue(swipe)} beforeLabel={COPY.source} afterLabel={COPY.candidate} /></>)}</div> : null}
+    {mode === 'toggle' ? <div className="grid gap-2"><button type="button" className={`focus-ring inline-flex min-h-7 w-fit items-center rounded px-3 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11 ${showCandidate ? 'bg-transparent text-secondary hover:bg-button-fill hover:text-primary' : 'bg-accent-surface text-primary'}`} aria-pressed={!showCandidate} {...beforePress}>{COPY.source}</button>{imageViewport(<>{showCandidate ? candidateImage : sourceImage}<FrameCaption position="left" label={showCandidate ? COPY.candidate : COPY.source} /></>)}</div> : null}
     {mode === 'changes' ? overlay(changes, urls?.changes ?? null, COPY.changes, COPY.changesLegend) : null}
     {mode === 'protected' ? overlay(protectedPixels, urls?.protected ?? null, COPY.protected, COPY.protectedLegend) : null}
   </section>;
@@ -106,25 +108,25 @@ function pillWidth(label: string, dot: boolean): number {
   return 16 + label.length * 6.4 + (dot ? 12 : 0);
 }
 
-/** Opacity of the Result pill (left edge) and the Source pill (right edge) for a divider at `fraction` of a `width` px frame. */
-export function swipePillOpacity(fraction: number, width: number, candidateLabel: string, sourceLabel: string): { candidate: number; source: number } {
-  if (!(width > 0)) return { candidate: 1, source: 1 };
+/** Opacity of the Before pill (left edge) and the After pill (right edge) for a divider at `fraction` of a `width` px frame. */
+export function swipePillOpacity(fraction: number, width: number, beforeLabel: string, afterLabel: string): { before: number; after: number } {
+  if (!(width > 0)) return { before: 1, after: 1 };
   const x = clamp01(fraction) * width;
   return {
-    candidate: clamp01((x - (PILL_INSET_PX + pillWidth(candidateLabel, true))) / PILL_FADE_PX),
-    source: clamp01((width - x - (PILL_INSET_PX + pillWidth(sourceLabel, false))) / PILL_FADE_PX),
+    before: clamp01((x - (PILL_INSET_PX + pillWidth(beforeLabel, false))) / PILL_FADE_PX),
+    after: clamp01((width - x - (PILL_INSET_PX + pillWidth(afterLabel, true))) / PILL_FADE_PX),
   };
 }
 
 /**
  * The house compare grip, drawn inside the frame: a full-height divider, a round disc with the <|> glyph in the Ask
- * hue, and Result and Source pills that fade as the divider nears them. One role="slider" carries the value, the
+ * hue, and Before and After pills that fade as the divider nears them. One role="slider" carries the value, the
  * keys (arrows 1, Page keys 10, Home and End) and the pointer drag; the rest is aria-hidden decoration. It matches
  * the canvas divider (ResultSplitCompare); nothing moves unless the person moves it, and nothing eases under
  * reduced motion.
  */
-function SwipeGrip({ value, onChange, label, valueText, candidateLabel, sourceLabel }: Readonly<{
-  value: number; onChange: (value: number) => void; label: string; valueText: string; candidateLabel: string; sourceLabel: string;
+function SwipeGrip({ value, onChange, label, valueText, beforeLabel, afterLabel }: Readonly<{
+  value: number; onChange: (value: number) => void; label: string; valueText: string; beforeLabel: string; afterLabel: string;
 }>) {
   const still = usePrefersReducedMotion();
   const area = useRef<HTMLDivElement>(null);
@@ -175,15 +177,15 @@ function SwipeGrip({ value, onChange, label, valueText, candidateLabel, sourceLa
     event.stopPropagation();
     onChange(next);
   };
-  const pills = swipePillOpacity(value / 100, width, candidateLabel, sourceLabel);
+  const pills = swipePillOpacity(value / 100, width, beforeLabel, afterLabel);
   const state = dragging ? 'drag' : hovering ? 'hover' : 'idle';
   const fade = still || dragging ? undefined : `opacity 120ms ${GRIP_EASING}`;
   const pill = 'pointer-events-none absolute top-1 select-none whitespace-nowrap rounded-full bg-black/70 px-2 py-0.5 text-[11px] font-medium leading-4 text-white';
   return <div ref={area} data-comparison-grip-area="true" className="pointer-events-none absolute inset-0">
-    <span aria-hidden="true" data-comparison-pill="candidate" className={`${pill} left-1`} style={{ opacity: pills.candidate, transition: fade }}>
-      <span aria-hidden="true" className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: 'var(--ask)' }} />{candidateLabel}
+    <span aria-hidden="true" data-comparison-pill="before" className={`${pill} left-1`} style={{ opacity: pills.before, transition: fade }}>{beforeLabel}</span>
+    <span aria-hidden="true" data-comparison-pill="after" className={`${pill} right-1`} style={{ opacity: pills.after, transition: fade }}>
+      <span aria-hidden="true" className="mr-1.5 inline-block size-1.5 rounded-full align-middle" style={{ background: 'var(--ask)' }} />{afterLabel}
     </span>
-    <span aria-hidden="true" data-comparison-pill="source" className={`${pill} right-1`} style={{ opacity: pills.source, transition: fade }}>{sourceLabel}</span>
     <div aria-hidden="true" data-comparison-divider="true" className="pointer-events-none absolute inset-y-0 w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]" style={{ left: `calc(${String(value)}% - 1px)` }} />
     <div role="slider" tabIndex={0} aria-label={label} aria-orientation="horizontal" aria-valuemin={0} aria-valuemax={100} aria-valuenow={value} aria-valuetext={valueText}
       data-comparison-grip={state}

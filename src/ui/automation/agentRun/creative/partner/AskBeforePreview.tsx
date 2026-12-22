@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { ResultSplitCompare } from '@/ui/canvas/overlay/ResultSplitCompare';
+import { RULER_LEFT_WIDTH, RULER_TOP_HEIGHT } from '@/ui/canvas/overlay/overlayPainters';
+import { BeforePill } from '@/ui/primitives/beforeCompare';
 import type { AskBeforeImage, AskPhotoPorts } from './askPresentationTypes';
 import { askReducedMotion, coverAskPhotoForRequest, holdAskCoverPlayer, holdAskDiscardWipePlayer, playAskDiscardWipe } from './askBeforePlayers';
 
@@ -38,7 +40,7 @@ function beforeFitsView(before: AskBeforeImage): boolean {
 
 /**
  * Keeps one current picture of the photo WITHOUT the draft (the committed document at display size), read ahead of
- * time so a landing draft can wipe from it at once and Hold to See Before has it in hand. Re-read after the photo or
+ * time so a landing draft can wipe from it at once and Before has it in hand. Re-read after the photo or
  * the view changes, only while `quiet` (nothing running, no check in flight); every picture it drops is closed.
  * A request being sent (`sent` changes) reads it at once when the one in hand is out of date (a request sent right after Keep),
  * before anything of that request has been drawn.
@@ -122,6 +124,7 @@ const LAYER_Z: Readonly<Record<AskBeforeLayerMode, string>> = Object.freeze({
  */
 export function AskBeforeLayer({ before, mode, onWipeDone }: Readonly<{ before: AskBeforeImage; mode: AskBeforeLayerMode; onWipeDone: () => void }>) {
   const host = useCanvasArea();
+  const showRulers = useEditorStore(state => state.showRulers);
   const layerRef = useRef<HTMLDivElement | null>(null);
   const windowRef = useRef<HTMLDivElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -164,6 +167,8 @@ export function AskBeforeLayer({ before, mode, onWipeDone }: Readonly<{ before: 
   }, [mode, host, width]);
   if (!host) return null;
   const { left, top, height } = before.placement;
+  // Whole Before stays up until the person ends it, so it says so; zoomed in, the pill keeps to the part of the photo in view.
+  const inset = showRulers ? { left: RULER_LEFT_WIDTH, top: RULER_TOP_HEIGHT } : { left: 0, top: 0 };
   return createPortal(<div ref={layerRef} aria-hidden="true" data-ask-before-layer={mode}
     className={`pointer-events-none absolute inset-0 overflow-hidden ${LAYER_Z[mode]}`}>
     <div ref={windowRef} data-ask-before-window="true" className="pointer-events-none absolute overflow-hidden will-change-transform"
@@ -172,6 +177,8 @@ export function AskBeforeLayer({ before, mode, onWipeDone }: Readonly<{ before: 
         style={{ width, height }} />
       <div ref={seamRef} data-ask-before-seam="true" className="pointer-events-none absolute left-0 top-0 h-full w-px bg-white/80 opacity-0" />
     </div>
+    {mode === 'hold' || mode === 'marking'
+      ? <BeforePill style={{ left: Math.max(left, inset.left) + 8, top: Math.max(top, inset.top) + 8 }} /> : null}
   </div>, host);
 }
 

@@ -139,6 +139,7 @@ describe('GeneralImageCanvasResult (ASK3)', () => {
       fireEvent.keyUp(before, { key });
       expect(image.style.clipPath).toBe('inset(0 0 0 100%)');
       expect(before.getAttribute('aria-pressed')).toBe('true');
+      expect(document.querySelector('[data-general-image-reveal] [data-before-pill]')!.textContent).toBe('Before');
       expect(keep.getAttribute('aria-disabled')).toBe('true');
       fireEvent.click(keep);
       expect(props.onKeep).not.toHaveBeenCalled();

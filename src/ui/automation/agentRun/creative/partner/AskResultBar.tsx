@@ -1,6 +1,7 @@
 import { createContext, Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent, type MutableRefObject, type PointerEvent, type ReactNode, type Ref } from 'react';
 import { ASK_ARIA_KEYS, askKeyTitle } from '@/lib/shell/askKeys';
 import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askGlyphs';
+import { BEFORE_HOLD_MS } from '@/ui/primitives/beforeCompare';
 import { ASK_COPY } from './askCopy';
 import { AskTip } from './AskTip';
 import { AskDraftBeforeGlyph, AskDraftDiscardGlyph, AskDraftKeepGlyph, AskKeepReadySheen } from './AskDraftBarGlyphs';
@@ -15,7 +16,7 @@ import { ASK_RESULT_BAR_COPY as COPY } from './askResultBarCopy';
 export const AskResultAmountContext = createContext<string | null>(null);
 
 /** A press on Before this long is a peek that ends on release; a shorter one is a click that stays. */
-export const ASK_RESULT_BEFORE_HOLD_MS = 300;
+export const ASK_RESULT_BEFORE_HOLD_MS = BEFORE_HOLD_MS;
 
 /** Compact the chrome from the bar's own width (at most 640 px, narrower beside the bottom-row controls). */
 export function askResultBarLayout(width: number) {
@@ -93,7 +94,7 @@ function useElementWidth(host: HTMLElement | null): number {
   return width;
 }
 
-/** What the bar says beside the name while something is true (checking, keeping, not kept). "Showing before" is the bar's own. */
+/** What the bar says beside the name while something is true (checking, keeping, not kept). "Showing Before" is the bar's own. */
 export interface AskResultBarStatus {
   /** A stable word for the state, read by tests and the status swap. */
   readonly kind: string;

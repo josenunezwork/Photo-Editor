@@ -113,6 +113,7 @@ describe('MAGIC1 A1 item 2: the photo marks the draft', () => {
     expect(hold.getAttribute('aria-pressed')).toBe('true');
     expect(within(bar()!).getByText(ASK_RESULT_BAR_COPY.showingBefore)).not.toBeNull();
     await waitFor(() => expect(workspace.querySelector('[data-ask-before-layer="hold"]')).not.toBeNull());
+    expect(workspace.querySelector('[data-ask-before-layer="hold"] [data-before-pill="before"]')!.textContent).toBe('Before');
     expect(off(barKeep())).toBe(true);
     expect(panelKeep().disabled).toBe(true);
     fireEvent.click(barKeep()); fireEvent.click(panelKeep());
