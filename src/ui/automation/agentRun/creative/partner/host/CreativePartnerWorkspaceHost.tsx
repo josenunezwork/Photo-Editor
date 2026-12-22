@@ -2694,7 +2694,16 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   };
   /** Ask's Open in engine and its automatic open: a removal keeps its own words; otherwise words waiting for setup win. */
   const askEngineGoal = (text: string) => engineRequestIsRemoval(text) ? text : connectionGoal ?? text;
-  const openEngineFromAsk = (text: string, how: EngineHandOffSource) => openEngine(askEngineGoal(text), how);
+  /**
+   * The automatic open follows Ask's own "can't", after a line that may have said the request stays on this device, so
+   * it always stops at the Send card: only a press of the person's own may start with the remembered setup.
+   */
+  const openEngineFromAsk = (text: string, how: EngineHandOffSource) => {
+    const goal = askEngineGoal(text);
+    if (how === 'person') { openEngine(goal, how); return; }
+    void generalImageConnection.discover();
+    handOffToEngine(reviewedHandOff(engineHandOffFor(goal)), how);
+  };
   /** Where Ask's engine button press lands (a person's press, as `handOffToEngine` orders it): it names the button. */
   const askEngineOpenTargetFor = (text: string): AskEngineOpenTarget => {
     const handOff = engineHandOffFor(askEngineGoal(text));

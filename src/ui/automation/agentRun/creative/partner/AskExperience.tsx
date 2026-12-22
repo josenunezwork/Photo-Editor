@@ -623,9 +623,9 @@ export function AskExperience(props: AskExperienceProps) {
   const heldReply = askEngineHeldReply(props.enginePaused);
   // MAGIC1 addition A: quick edits stay on the device whatever the engine's state, so their starting points stay first.
   // MAGIC1 addition B: the engine reply IS the engine. Right after a send the on-device route answered with "can't",
-  // the engine's panel opens with the person's words — a one-card send while nothing is kept for the tab, straight
-  // through when choices are kept (the host decides which; ADR 0097). Once per send: closing the panel leaves the one
-  // sentence and its button below, and typing never opens anything.
+  // the engine's panel opens with the person's words on its Send card, which sends nothing until they press Send there
+  // (the host makes it so; ADR 0097). Once per send: closing the panel leaves the one sentence and its button below, and
+  // typing never opens anything.
   const openedEngineFor = useRef(0);
   useEffect(() => {
     if (subjectBackgroundFailure || hasTools || retouchRequest || !engineReply || engineNeededPlan || sendCount === 0 || openedEngineFor.current === sendCount) return;

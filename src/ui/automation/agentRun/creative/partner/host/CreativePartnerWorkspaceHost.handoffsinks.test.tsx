@@ -431,6 +431,22 @@ describe('the pause holds only at the sinks: a paused send then Open in engine i
     });
   }
 
+  it('Ask\'s own open after it could not make the change stops at the Send card, whatever setup is remembered', { timeout: 60_000 }, async () => {
+    await run(FAMILIES.find(family => family.name === 'auto-open')!, false);
+    expect(handOffs()).toEqual(['open:Put it on a beach']);
+    const primary = await waitFor(() => {
+      const button = document.querySelector<HTMLButtonElement>('[data-general-image-send-primary]');
+      expect(button?.disabled).toBe(false);
+      return button!;
+    }, { timeout: 30_000 });
+    await settle(20);
+    // The Send card is up, the setup is remembered, and still nothing was captured to send or put to the provider.
+    expect(document.querySelector('[data-general-image-express="true"]')).toBeNull();
+    expect(started()).toBe(false);
+    fireEvent.click(primary);
+    await waitFor(() => expect(started()).toBe(true), { timeout: 10_000 });
+  });
+
   it('an express send that is not held captures the photo for itself, so `started` sees a run', async () => {
     await run(FAMILIES.find(family => family.name === 'express')!, false);
     await waitFor(() => expect(sendCaptures()).not.toEqual([]), { timeout: 10_000 });
