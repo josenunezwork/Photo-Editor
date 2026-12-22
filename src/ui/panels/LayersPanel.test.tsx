@@ -1746,6 +1746,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     const count = state().history.undoStack.length;
     await user.click(copyRow.getByRole('button', { name: 'Select pixels for layer Copy' }));
     expect(copyRow.getByText(editingPixels)).toBeTruthy();
+    expect(screen.queryByText(backdrop)).toBeNull();
     await user.click(copyRow.getByRole('button', { name: /^Select layer mask for Copy/ }));
     expect(copyRow.getByText(editingMask)).toBeTruthy();
     expect(state().history.undoStack).toHaveLength(count);

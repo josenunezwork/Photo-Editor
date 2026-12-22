@@ -1446,9 +1446,11 @@ export function LayersPanel() {
   // Offered only when it would work: a lock on the layer or its group refuses the mask.
   const showSelectionMaskAction = activeLayer && filteredLayerIdSet.has(activeLayer.id)
     && hasSelection && canCreateLayerMask(activeLayer) && !layerMaskEditLockedReason(document, activeLayer);
+  // Said while the mask is being painted, the moment it answers a question; a masked layer at rest needs no standing note.
+  const paintingActiveMask = activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer?.id;
   const showMaskBackdropHint = useMemo(
-    () => Boolean(document && activeLayer && hasVisibleLayerBelowMask(document.layers, activeLayer)),
-    [activeLayer, document],
+    () => Boolean(paintingActiveMask && document && activeLayer && hasVisibleLayerBelowMask(document.layers, activeLayer)),
+    [activeLayer, document, paintingActiveMask],
   );
   const opacity = opacityPercent(activeLayer);
   const activeLayerCanClip = Boolean(
