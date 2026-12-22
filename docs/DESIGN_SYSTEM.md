@@ -344,7 +344,8 @@ avoids black halos against neutral light chrome; dark utilities retain their exi
 Ink action buttons and solid accent fills draw keyboard focus as a `--bg-input` inset keyline with an
 `--action-border` outer ring, in both appearances, because an ink ring would vanish into the ink fill.
 Light crop and transform outlines use `--canvas-ink` at 2px so fractional canvas positions retain
-an opaque edge, with at least 3:1 contrast over both white and black. Dark outlines keep their existing ink and width.
+an opaque edge, with at least 3:1 contrast over both white and black; dark outlines stay 1px. Every other mark painted over
+the photo reads the same token through `src/ui/canvas/overlay/canvasInk.ts`: tell marks apart by dash or width, never by a second hue.
 
 **Radius spelling.** Use the bare Tailwind `rounded` utility (which maps to `--radius`), never
 `rounded-md`. The two render identically, so `rounded-md` is pure drift — normalize it to `rounded`.

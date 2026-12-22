@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { DEFAULT_CANVAS_INK } from './canvasInk';
 import {
   drawLassoDragOverlay,
   drawMagneticLassoDragOverlay,
@@ -70,7 +71,7 @@ describe('selectionDragOverlay', () => {
       dpr: 2,
       canvasSize: { width: 800, height: 600 },
       cursorScreen: { x: 70, y: 50 },
-      lightInk: null,
+      ink: DEFAULT_CANVAS_INK,
     });
 
     const ellipseCalls = calls.filter(([name]) => name === 'ellipse');
@@ -95,7 +96,7 @@ describe('selectionDragOverlay', () => {
       dpr: 1,
       canvasSize: { width: 400, height: 400 },
       cursorScreen: { x: 60, y: 170 },
-      lightInk: null,
+      ink: DEFAULT_CANVAS_INK,
     });
 
     const rectIndex = calls.findIndex(([name]) => name === 'rect');

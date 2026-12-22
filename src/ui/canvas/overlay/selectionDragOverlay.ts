@@ -2,6 +2,7 @@ import type { PointShape, RectShape } from '@/model/Selection';
 import { selectionBoundsFromPoints } from '@/lib/selection/selectionInteraction';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import type { MagneticLassoInteraction } from '@/ui/canvas/hooks/interactionTypes';
 
 function clampRectToBounds(
@@ -116,7 +117,7 @@ export function drawMarqueeDragOverlay(
     readonly dpr: number;
     readonly canvasSize: { readonly width: number; readonly height: number };
     readonly cursorScreen: LocalPoint | null;
-    readonly lightInk: string | null;
+    readonly ink: CanvasInk;
   },
 ): void {
   const {
@@ -128,15 +129,15 @@ export function drawMarqueeDragOverlay(
     dpr,
     canvasSize,
     cursorScreen,
-    lightInk,
+    ink,
   } = options;
   const clamped = documentBounds ? clampRectToBounds(rect, documentBounds) : rect;
   if (clamped.w <= 0 || clamped.h <= 0) {
     return;
   }
 
-  const innerStroke = lightInk ?? '#7ab0ff';
-  const outerStroke = lightInk ? 'rgba(255,255,255,0.82)' : 'rgba(12,14,18,0.78)';
+  const innerStroke = ink.ink;
+  const outerStroke = inkCasing(ink, 0.8);
 
   context.save();
   context.setLineDash([]);

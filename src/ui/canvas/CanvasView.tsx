@@ -54,6 +54,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
+import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
@@ -4243,15 +4244,11 @@ export function CanvasView() {
     const previewAntsPresent = wandPreviewBoundary !== null || overlayPreviewBoundary !== null;
     /** The live values behind the last PAINTED frame; `null` until this instance paints once. */
     let paintedOverlaySignature: OverlayLiveSignature | null = null;
-    let lightHandleInk: string | null = null;
+    let canvasInk = readCanvasInk();
     const refreshHandleInk = () => {
-      const root = globalThis.document.documentElement;
-      lightHandleInk = root.dataset.theme === 'light'
-        ? getComputedStyle(root).getPropertyValue('--canvas-ink').trim()
-        : null;
+      canvasInk = readCanvasInk();
       paintedOverlaySignature = null;
     };
-    refreshHandleInk();
     window.addEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
 
 
@@ -4346,13 +4343,13 @@ export function CanvasView() {
       context.restore();
     };
 
-    const drawRect = (rect: RectShape, accent = '#3b82f6') => {
-      accent = lightHandleInk ?? accent;
+    const drawRect = (rect: RectShape) => {
+      const accent = canvasInk.ink;
       const a = toScreen({ x: rect.x, y: rect.y });
       const w = rect.w * viewport.zoom;
       const h = rect.h * viewport.zoom;
       context.strokeStyle = accent;
-      context.lineWidth = lightHandleInk ? 2 : 1;
+      context.lineWidth = canvasInk.light ? 2 : 1;
       context.setLineDash([]);
       context.strokeRect(a.x, a.y, w, h);
 
@@ -4431,8 +4428,8 @@ export function CanvasView() {
     // Draws the general transform quad: a rotated box and a perspective quad are
     // the same four document-space corners (ADR 0012). Square handles mark the
     // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
-    const drawTransformQuad = (quadCorners: TransformCorners, accent = '#5a98ff') => {
-      accent = lightHandleInk ?? accent;
+    const drawTransformQuad = (quadCorners: TransformCorners) => {
+      const accent = canvasInk.ink;
       const corners = quadCorners.map(toScreen);
       const first = corners[0];
 
@@ -4441,7 +4438,7 @@ export function CanvasView() {
       }
 
       context.strokeStyle = accent;
-      context.lineWidth = lightHandleInk ? 2 : 1;
+      context.lineWidth = canvasInk.light ? 2 : 1;
       context.setLineDash([]);
       context.beginPath();
       context.moveTo(first.x, first.y);
@@ -4586,13 +4583,15 @@ export function CanvasView() {
         const width = frame.width * viewport.zoom;
         const height = frame.height * viewport.zoom;
         context.setLineDash([5, 4]);
-        context.strokeStyle = 'rgba(52, 211, 153, 0.82)';
+        context.strokeStyle = inkAlpha(canvasInk.ink, 0.82);
         context.strokeRect(left + 0.5, top + 0.5, width, height);
         const safeLeft = left + frame.safeArea.left * viewport.zoom;
         const safeTop = top + frame.safeArea.top * viewport.zoom;
         const safeWidth = width - (frame.safeArea.left + frame.safeArea.right) * viewport.zoom;
         const safeHeight = height - (frame.safeArea.top + frame.safeArea.bottom) * viewport.zoom;
-        context.strokeStyle = 'rgba(122, 168, 255, 0.78)';
+        // One ink for the frame and its safe area: the finer dash tells them apart.
+        context.setLineDash([2, 3]);
+        context.strokeStyle = inkAlpha(canvasInk.ink, 0.78);
         context.strokeRect(safeLeft + 0.5, safeTop + 0.5, Math.max(0, safeWidth), Math.max(0, safeHeight));
         // Column strokes are deliberately clipped to the frame's content box.
         // A half-pixel canvas stroke otherwise leaks into the margin at every
@@ -4655,10 +4654,10 @@ export function CanvasView() {
         context.lineTo(endX, endY);
         context.setLineDash([...dash]);
         context.lineWidth = 3;
-        context.strokeStyle = 'rgba(14,14,16,0.58)';
+        context.strokeStyle = inkCasing(canvasInk, 0.58);
         context.stroke();
         context.lineWidth = 1;
-        context.strokeStyle = `rgba(122,168,255,${accentAlpha.toString()})`;
+        context.strokeStyle = inkAlpha(canvasInk.ink, accentAlpha);
         context.stroke();
       };
 
@@ -4698,10 +4697,10 @@ export function CanvasView() {
           context.beginPath();
           context.arc(centreX, centreY, 4, 0, Math.PI * 2);
           context.lineWidth = 3;
-          context.strokeStyle = 'rgba(14,14,16,0.7)';
+          context.strokeStyle = inkCasing(canvasInk, 0.7);
           context.stroke();
           context.lineWidth = 1;
-          context.strokeStyle = 'rgba(122,168,255,0.9)';
+          context.strokeStyle = inkAlpha(canvasInk.ink, 0.9);
           context.stroke();
           break;
         }
@@ -4791,8 +4790,8 @@ export function CanvasView() {
 
       context.setLineDash([]);
       context.lineWidth = 1;
-      context.fillStyle = 'rgba(59,130,246,0.12)';
-      context.strokeStyle = 'rgba(14,14,16,0.9)';
+      context.fillStyle = inkAlpha(canvasInk.ink, 0.12);
+      context.strokeStyle = inkCasing(canvasInk, 0.9);
 
       if (footprintCorners) {
         const screenCorners = footprintCorners.map(toScreen);
@@ -4804,7 +4803,7 @@ export function CanvasView() {
         context.closePath();
         context.fill();
         context.stroke();
-        context.strokeStyle = 'rgba(90,152,255,0.95)';
+        context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
         context.stroke();
       } else {
         const origin = toScreen({ x: rect.x, y: rect.y });
@@ -4812,7 +4811,7 @@ export function CanvasView() {
         const height = Math.max(5, rect.h * viewport.zoom);
         context.fillRect(origin.x, origin.y, width, height);
         context.strokeRect(origin.x - 1, origin.y - 1, width + 2, height + 2);
-        context.strokeStyle = 'rgba(90,152,255,0.95)';
+        context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
         context.strokeRect(origin.x, origin.y, width, height);
       }
     };
@@ -4840,14 +4839,14 @@ export function CanvasView() {
 
       context.setLineDash([]);
       context.lineWidth = 1;
-      context.strokeStyle = 'rgba(14,14,16,0.95)';
+      context.strokeStyle = inkCasing(canvasInk, 0.95);
       context.beginPath();
       context.moveTo(anchor.x - 7, anchor.y);
       context.lineTo(anchor.x + 7, anchor.y);
       context.moveTo(anchor.x, anchor.y - 7);
       context.lineTo(anchor.x, anchor.y + 7);
       context.stroke();
-      context.strokeStyle = 'rgba(90,152,255,0.95)';
+      context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
       context.beginPath();
       context.moveTo(anchor.x - 6, anchor.y);
       context.lineTo(anchor.x + 6, anchor.y);
@@ -5005,7 +5004,7 @@ export function CanvasView() {
           dpr: canvasSize.dpr,
           canvasSize,
           cursorScreen: brushCursorRef.current,
-          lightInk: lightHandleInk,
+          ink: canvasInk,
         });
       } else if (interaction?.type === 'text-placement') {
         drawRect(interaction.rect);
@@ -5036,7 +5035,7 @@ export function CanvasView() {
         );
         context.setLineDash([]);
         context.lineWidth = 1;
-        context.strokeStyle = '#5a98ff';
+        context.strokeStyle = canvasInk.ink;
         strokeDocumentPolylines(context, toScreen, flattenVectorPath(preview));
         // A line's drag box is signed so the line keeps its direction; the
         // readout measures the box it spans.
@@ -5047,7 +5046,7 @@ export function CanvasView() {
 
         context.setLineDash([]);
         context.lineWidth = 1;
-        context.strokeStyle = '#5a98ff';
+        context.strokeStyle = canvasInk.ink;
 
         if (draft) {
           strokeDocumentPolylines(context, toScreen, flattenVectorPath(draft));
@@ -5061,7 +5060,7 @@ export function CanvasView() {
           const from = toScreen(last);
           const to = toScreen(interaction.cursor);
           context.setLineDash([4, 4]);
-          context.strokeStyle = '#7aa8ff';
+          context.strokeStyle = canvasInk.ink;
           context.beginPath();
           context.moveTo(from.x, from.y);
           context.lineTo(to.x, to.y);
@@ -5074,13 +5073,13 @@ export function CanvasView() {
         const start = toScreen(interaction.start);
         const end = toScreen(interaction.current);
         context.setLineDash([]);
-        context.strokeStyle = '#5a98ff';
+        context.strokeStyle = canvasInk.ink;
         context.lineWidth = 1;
         context.beginPath();
         context.moveTo(start.x, start.y);
         context.lineTo(end.x, end.y);
         context.stroke();
-        context.fillStyle = '#3b82f6';
+        context.fillStyle = canvasInk.ink;
         context.fillRect(start.x - 3, start.y - 3, 6, 6);
         context.fillRect(end.x - 3, end.y - 3, 6, 6);
       } else if (interaction?.type === 'crop') {
@@ -5088,7 +5087,7 @@ export function CanvasView() {
 
         if (rectHasArea(cropRect)) {
           drawCropShield(cropRect);
-          drawRect(cropRect, '#5a98ff');
+          drawRect(cropRect);
           drawRectMeasurement(cropRect);
           const a = toScreen({ x: cropRect.x, y: cropRect.y });
           const w = cropRect.w * viewport.zoom;
@@ -5122,7 +5121,7 @@ export function CanvasView() {
           offset: { x: interaction.rect.x, y: interaction.rect.y },
           rotation: interaction.rotation,
           size: { w: interaction.rect.w, h: interaction.rect.h },
-        }), '#5a98ff');
+        }));
         const measured = corners ? transformMeasurement(corners) : null;
         drawRectMeasurement(measured?.rect ?? interaction.rect, measured?.size);
 
@@ -5133,7 +5132,7 @@ export function CanvasView() {
         const layer = activeRasterLayer(document);
 
         if (layer) {
-          drawTransformQuad(transformCorners(layer), '#5a98ff');
+          drawTransformQuad(transformCorners(layer));
           const measured = layer.quad ? transformMeasurement(transformCorners(layer)) : null;
           drawRectMeasurement(measured?.rect ?? layerRect(layer), measured?.size);
         }
@@ -5157,7 +5156,7 @@ export function CanvasView() {
           const selected = activeTool === 'directSelect' ? vectorEdit?.ref ?? vectorSelection : null;
           context.setLineDash([]);
           context.lineWidth = 1;
-          context.strokeStyle = 'rgba(90,152,255,0.65)';
+          context.strokeStyle = inkAlpha(canvasInk.ink, 0.65);
           strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content));
           drawVectorEditAnchors(context, toScreen, vectorAnchorsInDocumentSpace(vectorLayer, content), selected);
         }
@@ -5181,14 +5180,14 @@ export function CanvasView() {
 
         context.setLineDash([]);
         context.lineWidth = 1;
-        context.strokeStyle = 'rgba(14,14,16,0.95)';
+        context.strokeStyle = inkCasing(canvasInk, 0.95);
         context.beginPath();
         context.moveTo(source.x - markerSize - 1, source.y);
         context.lineTo(source.x + markerSize + 1, source.y);
         context.moveTo(source.x, source.y - markerSize - 1);
         context.lineTo(source.x, source.y + markerSize + 1);
         context.stroke();
-        context.strokeStyle = 'rgba(90,152,255,0.95)';
+        context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
         context.beginPath();
         context.moveTo(source.x - markerSize, source.y);
         context.lineTo(source.x + markerSize, source.y);
@@ -5268,7 +5267,7 @@ export function CanvasView() {
 
               if (Math.hypot(preview.x - cursor.x, preview.y - cursor.y) > 2) {
                 context.setLineDash([4, 4]);
-                context.strokeStyle = 'rgba(90,152,255,0.45)';
+                context.strokeStyle = inkAlpha(canvasInk.ink, 0.45);
                 context.beginPath();
                 context.moveTo(cursor.x, cursor.y);
                 context.lineTo(preview.x, preview.y);
@@ -5276,14 +5275,14 @@ export function CanvasView() {
               }
 
               context.setLineDash([]);
-              context.strokeStyle = 'rgba(90,152,255,0.85)';
+              context.strokeStyle = inkAlpha(canvasInk.ink, 0.85);
               context.beginPath();
               context.arc(preview.x, preview.y, metrics.outerRadius, 0, Math.PI * 2);
               context.stroke();
 
               if (metrics.innerRadius) {
                 context.setLineDash([3, 3]);
-                context.strokeStyle = 'rgba(90,152,255,0.45)';
+                context.strokeStyle = inkAlpha(canvasInk.ink, 0.45);
                 context.beginPath();
                 context.arc(preview.x, preview.y, metrics.innerRadius, 0, Math.PI * 2);
                 context.stroke();
@@ -5297,8 +5296,8 @@ export function CanvasView() {
         context.strokeStyle = 'rgba(58,58,66,0.98)';
         context.fillRect(panelX, panelY, panelWidth, panelHeight);
         context.strokeRect(panelX + 0.5, panelY + 0.5, panelWidth - 1, panelHeight - 1);
-        context.fillStyle = 'rgba(59,130,246,0.25)';
-        context.strokeStyle = 'rgba(90,152,255,0.95)';
+        context.fillStyle = 'rgba(236,236,240,0.12)';
+        context.strokeStyle = 'rgba(236,236,240,0.55)';
         context.fillRect(panelX + 7, panelY + 8, 20, 18);
         context.strokeRect(panelX + 7.5, panelY + 8.5, 19, 17);
         context.font = '10px Inter, system-ui, sans-serif';
@@ -5327,7 +5326,7 @@ export function CanvasView() {
           context.strokeStyle = activeTool === 'eraser'
             ? 'rgba(239,68,68,0.95)'
             : activeTool === 'clone' || activeTool === 'heal'
-              ? 'rgba(90,152,255,0.95)'
+              ? inkAlpha(canvasInk.ink, 0.95)
               : 'rgba(236,236,240,0.95)';
           context.beginPath();
           context.arc(cursor.x, cursor.y, metrics.outerRadius, 0, Math.PI * 2);
@@ -5338,7 +5337,7 @@ export function CanvasView() {
             context.strokeStyle = activeTool === 'eraser'
               ? 'rgba(239,68,68,0.55)'
               : activeTool === 'clone' || activeTool === 'heal'
-                ? 'rgba(90,152,255,0.55)'
+                ? inkAlpha(canvasInk.ink, 0.55)
                 : 'rgba(236,236,240,0.55)';
             context.beginPath();
             context.arc(cursor.x, cursor.y, metrics.innerRadius, 0, Math.PI * 2);
