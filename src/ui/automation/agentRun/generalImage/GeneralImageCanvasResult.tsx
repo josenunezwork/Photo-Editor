@@ -2,7 +2,8 @@ import { generalImagePartialMask } from './generalImagePartialMask';
 import { generalImageResultPlacement } from './generalImageResultPlacement';
 import { generalImageResultPresentation, type GeneralImageResultLineInput } from './generalImageResultLine';
 import { useCandidateImageUrl } from './useCandidateImageUrl';
-import { useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type CSSProperties, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react';
+import { useCallback, useEffect, useId, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type CSSProperties, type MutableRefObject, type PointerEvent as ReactPointerEvent, type ReactNode, type Ref } from 'react';
+import { nativeLayerKey, ResultScreenCanvas, useResultScreenLayers } from './resultScreenCanvas';
 import { createPortal } from 'react-dom';
 import { GeneralImagePaidHoldDisclosure } from './generalImagePaidDisclosure';
 import { GeneralImageRetry } from './GeneralImageRetry';
@@ -642,9 +643,11 @@ interface ResultPicture {
   readonly slot: 0 | 1;
 }
 
-function CanvasResultPicture({ picture, shown, muted, before, split, viewport, bounds, documentSize, onDecoded, onDecodeFailed }: {
+function CanvasResultPicture({ picture, shown, muted, before, split, viewport, bounds, documentSize, frame, onDecoded, onDecodeFailed }: {
   picture: ResultPicture;
   shown: boolean;
+  /** The photo's box in the workspace, where the canvas-drawn result is placed. */
+  frame: { left: number; top: number; width: number; height: number };
   /** Drawn at reduced emphasis while its keep check is still pending. */
   muted: boolean;
   before: boolean;
@@ -664,6 +667,14 @@ function CanvasResultPicture({ picture, shown, muted, before, split, viewport, b
   const fullUrl = useResultUrl(area.areaEdit || downscaled ? null : pixels);
   const url = area.areaEdit ? area.patchUrl : downscaled ? scaled.previewUrl : fullUrl;
   const native = useGeneralImageNativePreview(capture, shown ? pixels : null, viewport, bounds);
+  // The shown result is drawn as the canvas draws the kept photo; the image element stays for its name, for the first
+  // picture and as the fallback, and lets go of its decoded pixels once the drawing is up.
+  const screenLayers = useResultScreenLayers(shown && !picture.framed, capture, pixels, documentSize, native);
+  const [screenKeys, setScreenKeys] = useState<readonly string[] | null>(null);
+  const onScreenShown = useCallback((keys: readonly string[] | null) => setScreenKeys(keys), []);
+  const drawnOnScreen = shown && screenKeys !== null && screenLayers !== null;
+  // The sharp image element stays until the canvas really shows that same patch; a patch that fails keeps it.
+  const nativeDrawn = drawnOnScreen && native.url !== null && screenKeys.includes(nativeLayerKey(native.url));
 
   useLayoutEffect(() => {
     const element = image.current;
@@ -684,11 +695,14 @@ function CanvasResultPicture({ picture, shown, muted, before, split, viewport, b
   const clipPath = area.areaEdit
     ? generalImageAreaClipPath(area.areaEdit.cropRect, documentSize.width, split, before)
     : `inset(0 0 0 ${String(before ? 100 : split)}%)`;
+  const fade = { opacity: muted ? DRAFT_PENDING_OPACITY : undefined, transition: 'opacity var(--motion-slow) var(--ease-out)' };
   return <>
-    <img ref={image} aria-hidden={!shown || undefined} alt={shown ? COPY.resultAlt : ''} src={url} draggable={false}
-      className={area.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${picture.framed ? ' bg-canvas object-contain' : downscaled ? '' : ' checkerboard'}`}
-      style={{ ...(area.areaEdit ? area.frameStyle : {}), clipPath, visibility: shown ? undefined : 'hidden', opacity: muted ? DRAFT_PENDING_OPACITY : undefined, transition: 'opacity var(--motion-slow) var(--ease-out)' }} />
-    {shown && native.url && native.rect ? <img data-general-image-native-detail="true" alt="" src={native.url} draggable={false} className="absolute select-none" style={{ ...generalImageAreaCropFrame(native.rect, documentSize), clipPath: generalImageAreaClipPath(native.rect, documentSize.width, split, before) }} /> : null}
+    <img ref={image} aria-hidden={!shown || undefined} alt={shown ? COPY.resultAlt : ''} src={drawnOnScreen ? undefined : url} draggable={false}
+      data-general-image-drawn-on-canvas={drawnOnScreen || undefined}
+      className={area.areaEdit ? 'absolute select-none' : `absolute inset-0 h-full w-full select-none${picture.framed ? ' bg-canvas object-contain' : downscaled || drawnOnScreen ? '' : ' checkerboard'}`}
+      style={{ ...(area.areaEdit ? area.frameStyle : {}), clipPath, visibility: shown ? undefined : 'hidden', ...fade, ...(drawnOnScreen ? { opacity: 0 } : {}) }} />
+    {screenLayers ? <ResultScreenCanvas layers={screenLayers} frame={frame} split={split} before={before} style={fade} onShown={onScreenShown} /> : null}
+    {shown && !nativeDrawn && native.url && native.rect ? <img data-general-image-native-detail="true" alt="" src={native.url} draggable={false} className="absolute select-none" style={{ ...generalImageAreaCropFrame(native.rect, documentSize), clipPath: generalImageAreaClipPath(native.rect, documentSize.width, split, before) }} /> : null}
   </>;
 }
 
@@ -1306,7 +1320,7 @@ export function GeneralImageCanvasResult({ reviewRef, candidateId, framed, pixel
   return createPortal(<section ref={layerRef} aria-label={COPY.region} data-general-image-canvas-result={shown?.candidateId} className="pointer-events-none absolute inset-0 overflow-clip" onPointerDown={event => event.stopPropagation()} onKeyDown={containComparisonKeys} onKeyUp={containComparisonKeys}>
     <div data-general-image-reveal={shown ? activeReveal : undefined} data-general-image-reveal-from={revealFrom ?? undefined} className={shown && activeReveal === 'wiping' ? 'absolute z-[8] energy-reveal' : 'absolute z-[8]'} style={shown && activeReveal === 'waiting-return' ? { ...frame, clipPath: 'inset(0 100% 0 0)' } : shown && activeReveal === 'wiping' ? { ...frame, '--energy-origin': reveal.origin, '--energy-reveal-radius': reveal.radius } as CSSProperties : frame} onAnimationEnd={event => { if (event.target === event.currentTarget) setRevealState('settled'); }}>
       {pictures.map(picture => <CanvasResultPicture key={picture.slot} picture={picture} shown={picture === shown} muted={keepCheckPending && !before}
-        before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} onDecoded={setDisplayed} onDecodeFailed={setFailed} />)}
+        before={before && !swapPending} split={activeSplit} viewport={viewport} bounds={bounds} documentSize={openDocument} frame={frame} onDecoded={setDisplayed} onDecodeFailed={setFailed} />)}
       {/* Keep reports a measured fraction, so its light fills and stands still instead of travelling. */}
       {/* Mounted at rest too, so the keep or checking light fades out instead of vanishing. */}
       <EnergyEdge view={showKeepProgress ? askEnergyForKeep(true, keepProgress) : provingDraft && shown && !before ? askEnergyForPhotoStep('checking') : askEnergyForKeep(false, keepProgress)}

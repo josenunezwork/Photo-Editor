@@ -288,3 +288,14 @@ it('lifts the draft bar again over a selection bar that sits one row up, above t
   act(() => { vi.advanceTimersByTime(20); });
   expect(Number.parseFloat(seat(host)[0]!)).toBeGreaterThanOrEqual(800 - 702);
 });
+
+it('seats an engine result’s Kept pill as it seats Ask’s bar, though no bar stands around it', async () => {
+  const { host } = setup(true, false, false);
+  expect(seat(host)).toEqual(['', '', '']);
+  const settled = document.createElement('div'); settled.dataset.generalImageSettled = 'kept';
+  const pill = document.createElement('div'); pill.dataset.askKeptPill = 'kept'; settled.append(pill);
+  vi.spyOn(pill, 'getBoundingClientRect').mockReturnValue({ height: 36 } as DOMRect);
+  await act(async () => { host.append(settled); });
+  act(() => { vi.advanceTimersByTime(20); });
+  expect(seat(host)).toEqual(['12px', '400px', '640px']);
+});
