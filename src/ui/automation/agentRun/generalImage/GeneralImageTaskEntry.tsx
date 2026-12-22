@@ -118,6 +118,7 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     // The hidden host can still refine its last result. Drop that controller before a different project can reuse it.
     boundScope.current = { key: scope };
     opening.current = null;
+    setFailed(false);
     setHost(null);
     setHostVisible(false);
     setCompletion(null);
@@ -246,8 +247,15 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
   }, [failed]);
   /** Opens the same request for review: pressing this never sends, even when the first try would have. */
   function retryOpen() {
+    const onDevice = request?.localUpscale || request?.localFrameCapture;
+    if (request && !onDevice && generalImageConnection.get().needsReconnect) {
+      // As in every other open: with a kept setup the panel would contact the engine before the person reconnects it.
+      launchSection.current?.closest('[data-creative-partner-host]')?.querySelector<HTMLElement>('[data-ask-composer]')?.focus();
+      setPendingConnectionGoal(request.goal);
+      return;
+    }
     retried.current = true;
-    open(request && !request.localUpscale && !request.localFrameCapture ? { ...request, express: false, confirm: request.confirm || request.express } : request, revealAddress);
+    open(request && !onDevice ? { ...request, express: false, confirm: request.confirm || request.express } : request, revealAddress);
   }
   function complete(result: GeneralImageTaskCompletion) {
     setContinueGoal(null);
@@ -316,7 +324,8 @@ export function GeneralImageTaskEntry({ initialGoal, actions, projectId, project
     {completion.outcome === 'kept' && !completionUndone && exportFailed ? <span data-general-image-export-failed="true" className="text-primary">{COPY.exportKeptUnavailable}</span> : null}
   </p> : null;
   const host = Host && !scopeChanged ? <div ref={task} hidden={!hostVisible} className={hostVisible ? 'flex h-full min-h-0 flex-1 flex-col' : 'hidden'}><Host continueGoal={continueGoal} onContinueDeclined={goal => { openFreshRequest(`declined-${++declineSequence.current}`, goal, true); }} key={request?.key ?? 'manual'} initialGoal={request?.goal ?? initialGoal} express={request?.express ?? false} autoStartLocalUpscale={request?.localUpscale === true} localFrameCapture={request?.localFrameCapture} onLocalUpscaleChange={active => { if (active) onOpenChange?.(true, true); else onOpenChange?.(true); }} revealAddress={revealAddress} confirmFromAsk={request?.confirm ?? false} reviewBeforeSend={request?.confirm ?? false} deviceCannot={request?.deviceCannot === true} actions={actions} projectId={projectId} projects={projects} renderQuickVersion={renderQuickVersion} onComplete={complete} onOpenEngineDoor={onOpenEngineDoor} onTryOnDevice={onTryOnDevice ? goalText => { restoreFocus.current = true; opener.current = null; onOpenChange?.(false); dropHost(); onTryOnDevice(goalText); } : undefined} onClose={() => { restoreFocus.current = true; askRoot.current = task.current?.closest<HTMLElement>('[data-creative-partner-host]') ?? askRoot.current; onOpenChange?.(false); dropHost(); }} /></div> : null;
-  const failure = failed ? <div className="flex flex-wrap items-center gap-2 px-1 py-2 text-[12px] leading-5 text-secondary"><p role="status">{COPY.panelLoadFailed}</p>
+  // Words parked for a reconnect are the newer request; Try Again beside them would open the older one.
+  const failure = failed && pendingConnectionGoal === null ? <div className="flex flex-wrap items-center gap-2 px-1 py-2 text-[12px] leading-5 text-secondary"><p role="status">{COPY.panelLoadFailed}</p>
     <button ref={retryButton} type="button" data-general-image-retry-open="true" className={ASK_CONTROL_CLASS} onClick={retryOpen}>{COPY.panelLoadRetry}</button></div> : null;
   return <>{host}{!hostVisible ? <>{failure && failureSeat ? createPortal(failure, failureSeat) : null}{notice && conversation ? createPortal(notice, conversation) : notice}<section ref={launchSection} className="grid gap-1 border-b border-ask-muted pb-3" aria-label={COPY.launch}>
     {/* The limits a person agreed to at setup, said before they send: the honest answer to how long and how much. */}
