@@ -65,6 +65,7 @@ import { claimAskTurnInputs, markAskTurnArea } from '@/ui/automation/agentRun/cr
 import { askRouteLine, askTurnRouteLine } from '@/ui/automation/agentRun/creative/partner/askRouteLine';
 import { askSubmitLabel } from '@/ui/automation/agentRun/creative/partner/askSubmitLabel';
 import { ENGINE_CONNECTION_COPY, engineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { approvedImageServiceDisplayName } from '@/ui/automation/agentRun/generalImage/generalImageDisplayNames';
 import { askSubjectStartersEligible } from '@/ui/automation/agentRun/creative/partner/AskStartingPoints';
 import { fitAskStarters, readAskProjectWants } from '@/ui/automation/agentRun/creative/partner/askStarterFit';
 import { nextAskMessageId, retainAskReply, settleAskMessages } from '@/ui/automation/agentRun/creative/partner/askSessionMessages';
@@ -2892,6 +2893,7 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     route: sendRoute,
     minutes: estimate.minutes,
     imageCapMicros: engineSetup?.allowImageServices ? engineSetup.maxImageCostMicros : null,
+    imageService: approvedImageServiceDisplayName(engineSetup?.imageServiceName),
   });
   // Where the latest request actually ran, held in memory only (never stored with the thread). It becomes 'device' only
   // once Ask's own session runs that request with its local route, and 'other' for good once that request reaches a

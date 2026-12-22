@@ -615,6 +615,20 @@ describe('a held continuation of a kept result stays a continuation that sends n
   }
 });
 
+describe('the line under the box after an engine Keep', () => {
+  it('names the image service the next request may pay, with the allowance', async () => {
+    await run({ name: 'kept', engine: 'remembered', words: [] }, false);
+    act(() => { generalImageSessionSetup.set({ ...remembered, allowImageServices: true, maxImageCostMicros: 2_000_000, imageServiceName: 'gemini / gemini-nano-banana-2.1' }); });
+    const before = effects.keptBefore!();
+    act(() => { useEditorStore.getState().addLayer({ name: 'Kept result' }); });
+    act(() => { effects.onKept!({ outcome: 'kept', before, layerId: useEditorStore.getState().activeLayerId! } as never); });
+    await settle();
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'Put it on a beach' } });
+    await settle();
+    expect(document.querySelector('[data-ask-route-line]')?.textContent).toMatch(/ · up to \$2\.00 for paid images from Gemini$/u);
+  });
+});
+
 describe('engine copy changes only for a request that is held (round 5)', () => {
   for (const words of ['Erase the stamp', 'Remove the label on the bottle', 'Remove the objects']) {
     it(`"${words}" never hands off, so the pause leaves its reply as it is`, async () => {

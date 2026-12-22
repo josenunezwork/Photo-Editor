@@ -88,3 +88,9 @@ export function imageServiceDisplayName(
   if (!service) return null;
   return lookupProviderDisplayName(service.provider) ?? lookupModelDisplayName(service.model);
 }
+
+/** The same name for the service a remembered setup approved, kept there as "provider / model". */
+export function approvedImageServiceDisplayName(approved: string | null | undefined): string | null {
+  const [provider, model, ...rest] = approved?.split(' / ') ?? [];
+  return provider && model && rest.length === 0 ? imageServiceDisplayName({ provider, model } as Pick<GeneralImageImageServiceDescriptor, 'provider' | 'model'>) : null;
+}
