@@ -643,7 +643,7 @@ export function ProjectAutomationWorkspace({
                 ? PROJECT_AUTOMATION_LOCAL_COPY.queueingStatus
                 : receipt
                   ? null
-                  : planValidation.errors[0]}
+                  : planValidation.errors[0] ?? PROJECT_AUTOMATION_LOCAL_COPY.nothingYet}
             </span>
             <div className="flex flex-wrap justify-end gap-2">
               <button
