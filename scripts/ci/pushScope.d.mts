@@ -1,6 +1,6 @@
 export function needsHostedDatabase(changed: readonly string[]): boolean;
 export function comparisonBase(input: {
-  lastGreen: string | null;
+  greens: readonly string[];
   before: string | undefined;
-  isAncestor: (sha: string) => boolean;
+  distance: (sha: string) => number | null;
 }): string;

@@ -9,18 +9,25 @@ const BEFORE = 'b'.repeat(40);
 
 describe('the range of a push', () => {
   it('starts at the last green run, so pushes that failed or were dropped stay in it', () => {
-    expect(comparisonBase({ lastGreen: GREEN, before: BEFORE, isAncestor: () => true })).toBe(GREEN);
+    expect(comparisonBase({ greens: [GREEN], before: BEFORE, distance: sha => (sha === GREEN ? 9 : 1) })).toBe(GREEN);
+  });
+
+  it('starts at the nearer of the last green push run and the last green full run', () => {
+    const FULL = 'c'.repeat(40);
+    for (const greens of [[GREEN, FULL], [FULL, GREEN]]) {
+      expect(comparisonBase({ greens, before: BEFORE, distance: sha => (sha === FULL ? 5 : 60) })).toBe(FULL);
+    }
   });
 
   it('starts at the commit before the push when no green run is in this history', () => {
-    expect(comparisonBase({ lastGreen: null, before: BEFORE, isAncestor: () => true })).toBe(BEFORE);
-    expect(comparisonBase({ lastGreen: GREEN, before: BEFORE, isAncestor: sha => sha !== GREEN })).toBe(BEFORE);
+    expect(comparisonBase({ greens: [], before: BEFORE, distance: () => 1 })).toBe(BEFORE);
+    expect(comparisonBase({ greens: [GREEN], before: BEFORE, distance: sha => (sha === GREEN ? null : 1) })).toBe(BEFORE);
   });
 
   it('stops instead of comparing with nothing', () => {
     // A new branch reports forty zeros; anything else that is not a commit id must not reach a command line.
     for (const before of [undefined, '', '0'.repeat(40), 'main; true']) {
-      expect(() => comparisonBase({ lastGreen: null, before, isAncestor: () => true })).toThrow(/No commit to compare/u);
+      expect(() => comparisonBase({ greens: [], before, distance: () => 1 })).toThrow(/No commit to compare/u);
     }
   });
 

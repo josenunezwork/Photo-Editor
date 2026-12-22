@@ -13,7 +13,8 @@ permissions:
 
 # Superseded pushes are dropped while they wait: GitHub keeps the running run and only the newest pending one. The
 # running one is not cancelled, because main moves faster than a run takes and then no run would ever finish. Nothing
-# is lost with a dropped push: the next run compares with the last green one, not with the previous push.
+# is lost with a dropped push: the next run compares with the nearest green run (this workflow's or CI's scheduled one),
+# not with the previous push.
 concurrency:
   group: push-checks-${{ github.ref }}
   cancel-in-progress: false
@@ -24,7 +25,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: read
-      # Reads which earlier run of this workflow was green.
+      # Reads which earlier run of this workflow and of CI was green.
       actions: read
     outputs:
       base: ${{ steps.scope.outputs.base }}
