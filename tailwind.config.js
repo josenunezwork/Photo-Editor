@@ -164,7 +164,8 @@ export default {
         'palette-out': 'palette-out var(--motion-fast) var(--ease-in)',
         'pop-in': 'pop-in var(--motion-fast) var(--ease-out)',
         'pop-out': 'pop-out var(--motion-fast) var(--ease-in)',
-        'slide-up-fade': 'slide-up-fade var(--motion-slow) var(--ease-out) both',
+        // `backwards`, not `both`: a held opacity keeps the element a backdrop root, so glass inside it stops blurring.
+        'slide-up-fade': 'slide-up-fade var(--motion-slow) var(--ease-out) backwards',
       },
     },
   },
