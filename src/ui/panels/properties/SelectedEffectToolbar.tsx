@@ -1,8 +1,10 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
 import { ArrowDown, ArrowLeft, ArrowUp, Copy, MoreHorizontal, RotateCcw, Trash2 } from 'lucide-react';
 
 import { getOpDefinition } from '@/engine/ops/registry';
+import { isSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { effectAtDefaults } from '@/state/effectStateHelpers';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { EFFECT_WORKSPACE_COPY, effectStackPositionText, effectStackShortPositionText, effectWorkspaceActionLabel } from './effectWorkspaceCopy';
 
@@ -30,6 +32,8 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const nodeId = node?.id ?? null;
+  // Unlocking a seed can give Reset something to do without the node changing.
+  useSyncExternalStore(subscribeSeedLock, () => nodeId !== null && isSeedLocked(nodeId));
 
   useEffect(() => {
     setMenuOpen(false);
@@ -63,6 +67,8 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
   if (!node && !status) return null;
   // A 3D LUT's full reset also clears its file reference, so it stays behind the menu with its warning.
   const lut = node?.type === '3d-lut';
+  const resetRefusal = !node || lut ? null : !known ? EFFECT_WORKSPACE_COPY.unavailableHelp
+    : effectAtDefaults(node) ? EFFECT_WORKSPACE_COPY.atDefaults : null;
   return (
     <div className="relative space-y-1.5 border-b border-border px-3 py-2" data-selected-effect-toolbar={node?.id ?? undefined}>
       {node ? <>
@@ -79,7 +85,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
           </div>
         </div>
         {stateToggle}
-        {!lut ? <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!known} label={effectWorkspaceActionLabel('reset', label)} onClick={() => onAction('reset')} side="bottom" size="sm" tooltip={known ? EFFECT_WORKSPACE_COPY.resetDefaults : EFFECT_WORKSPACE_COPY.unavailableHelp}>
+        {!lut ? <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={resetRefusal !== null} label={effectWorkspaceActionLabel('reset', label)} onClick={() => onAction('reset')} side="bottom" size="sm" tooltip={resetRefusal ?? EFFECT_WORKSPACE_COPY.resetDefaults}>
           <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton> : null}
         <details className="shrink-0" data-effect-management="true" key={node.id} ref={detailsRef}

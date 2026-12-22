@@ -96,32 +96,37 @@ export function removeEffect(document: Document, layerId: string, nodeId: string
   return pruneUnreferencedLutAssets(updateLayer(document, layerId, (layer) => ({ ...layer, effects: layer.effects.filter((effect) => effect.id !== nodeId) })));
 }
 
-export function resetEffectParamsValue(document: Document, layerId: string, nodeId: string): Document {
-  const node = findLayerEffect(document, layerId, nodeId);
-
-  if (!node) {
-    return document;
-  }
-
+/** The parameters Reset gives this node. */
+function effectResetParams(node: AdjustmentNode): AdjustmentNode['params'] {
   const definition = getOpDefinition(node.type);
   const params: AdjustmentNode['params'] = {};
 
   for (const spec of definition.params) {
     // A locked seed is the one value Reset keeps: the person pinned it so the look stays reproducible.
-    params[spec.name] = spec.name === 'seed' && isSeedLocked(nodeId) && typeof node.params.seed === 'number'
+    params[spec.name] = spec.name === 'seed' && isSeedLocked(node.id) && typeof node.params.seed === 'number'
       ? node.params.seed : cloneParamValue(spec.defaultValue);
   }
   // Reset returns the settings, not an older rule: hidden versioned settings (edge-safe Sharpen) stay.
   Object.assign(params, splitOpVersionedParams(node.type, node.params).versioned);
+  return params;
+}
 
-  const opacityAtDefault = (node.opacity ?? 1) === 1;
-  const paramsAtDefault =
-    Object.keys(node.params).length === Object.keys(params).length &&
-    stableParamHash(node.params) === stableParamHash(params);
+/** Whether Reset would leave this node as it is; the Reset button and the reset itself ask the same question. */
+export function effectAtDefaults(node: AdjustmentNode): boolean {
+  const params = effectResetParams(node);
+  return (node.opacity ?? 1) === 1
+    && Object.keys(node.params).length === Object.keys(params).length
+    && stableParamHash(node.params) === stableParamHash(params);
+}
 
-  if (paramsAtDefault && opacityAtDefault) {
+export function resetEffectParamsValue(document: Document, layerId: string, nodeId: string): Document {
+  const node = findLayerEffect(document, layerId, nodeId);
+
+  if (!node || effectAtDefaults(node)) {
     return document;
   }
+
+  const params = effectResetParams(node);
 
   return pruneUnreferencedLutAssets(updateEffect(document, layerId, nodeId, (effect) => ({ ...effect, opacity: 1, params })));
 }

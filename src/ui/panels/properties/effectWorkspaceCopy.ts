@@ -12,6 +12,7 @@ export const EFFECT_WORKSPACE_COPY = {
   lutFile: 'LUT file',
   lutUntitled: 'Imported LUT',
   resetDefaults: 'Reset to defaults',
+  atDefaults: 'Already at its defaults',
   searchLabel: 'Search adjustments on this layer',
   searchPlaceholder: 'Search adjustments…',
   clearSearch: 'Clear adjustment search',

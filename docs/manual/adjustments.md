@@ -613,7 +613,7 @@ keeping every parameter and LUT reference.
 **Reset to defaults** (the toolbar reset icon on ordinary adjustments, or **Full reset** inside
 **Adjustment actions** on a 3D LUT) returns **every parameter and the effect strength** to the
 operation's defaults, as one undoable step labelled `Reset {Operation}`. If the node is already at
-defaults, it does nothing. On a 3D LUT node, those defaults are empty asset references: **Full
+defaults, the button is unavailable and says so. On a 3D LUT node, those defaults are empty asset references: **Full
 reset** removes the imported grade from that node and restores strength to 100%. Undo the reset to
 restore the same reference, or use **Import 3D LUT…** to create a new LUT node.
 
@@ -677,10 +677,10 @@ output.
 - Solo never adds history, changes save state, enters a project, or affects canonical export,
   snapshot, recovery, Scopes, Navigator, handoff, or automation output.
 
-Solo refuses in these cases, each with its own message: *"Select an effect to preview it without the
-rest of this layer effect stack"*, *"{Operation} is already the only active effect on {Layer}"*, and,
-for a stack loaded from a damaged project, *"This loaded stack contains duplicate effect ids · repair
-the stack before using Solo preview"* or *"This adjustment is not available in this
+Solo refuses in these cases, each with its own message: *"Select an adjustment to preview it
+alone"*, *"{Operation} is already the only adjustment showing on {Layer}"*, and,
+for a stack loaded from a damaged project, *"Two adjustments on this layer share an ID, so
+neither can be soloed"* or *"This adjustment is not available in this
 version, so it cannot be soloed"*. For a disabled loaded LUT with an unavailable asset, it explains
 *"This LUT file is missing or damaged · import the LUT again to add it as a new adjustment"*.
 

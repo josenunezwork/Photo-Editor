@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { TooltipProvider } from '@/ui/primitives';
+import { getOpDefinition } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { SelectedEffectStateControls } from './SelectedEffectStateControls';
 import { SelectedEffectToolbar } from './SelectedEffectToolbar';
@@ -148,6 +149,20 @@ it('shows the menu as an icon with its name and resets to defaults from the head
   fireEvent.click(reset);
   expect(onAction).toHaveBeenCalledWith('reset');
   expect(screen.queryByText(EFFECT_WORKSPACE_COPY.fullReset)).toBeNull();
+});
+
+it('refuses Reset with a reason while every setting is already at its default', async () => {
+  const params = Object.fromEntries(getOpDefinition('exposure').params.map(spec => [spec.name, spec.defaultValue])) as AdjustmentNode['params'];
+  const { onAction } = headerFixture({ id: 'effect', type: 'exposure', enabled: true, params });
+  const reset = () => screen.getByRole('button', { name: effectWorkspaceActionLabel('reset', 'Exposure') });
+  expect(reset().getAttribute('aria-disabled')).toBe('true');
+  reset().focus();
+  expect((await screen.findByRole('tooltip')).textContent).toBe(EFFECT_WORKSPACE_COPY.atDefaults);
+  fireEvent.click(reset()); expect(onAction).not.toHaveBeenCalled();
+  cleanup();
+  // Strength is part of what Reset restores.
+  headerFixture({ id: 'effect', type: 'exposure', enabled: true, opacity: 0.5, params });
+  expect(reset().getAttribute('aria-disabled')).toBeNull();
 });
 
 it('keeps a 3D LUT reset behind the menu with its warning, not in the header', () => {
