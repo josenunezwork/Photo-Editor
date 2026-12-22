@@ -499,7 +499,10 @@ The model behind Point and Brush is downloaded only after you press **Download**
 *To outline the object you mark, Ask needs a one-time 97 MB download. It runs on this device.* **Not Now** leaves you
 marking without it: outlines are less exact, and brushing over the part still works. Your yes is remembered on this
 device; **Not Now** or **Cancel** takes it back. While an object you clicked waits for that answer, the first press of
-Send sends nothing and says your mark is not included; pressing Send again sends the request without it. The
+Send sends nothing and says your mark is not included; pressing Send again sends the request without it. The same
+holds while the object is still being found: *Your mark is still being found, so it is not included yet. Wait a
+moment, or press Send again to send without it.* Nothing is sent when the mark arrives, and a request sent without it
+uses no earlier mark in its place. The
 request for the model is a plain file download from `huggingface.co`, which passes it on to `us.aws.cdn.hf.co`. It sends no cookies and no page address, but like any download those hosts see your
 network address, your browser's name and the site the app runs on.
 

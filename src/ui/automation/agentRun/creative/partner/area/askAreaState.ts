@@ -63,6 +63,8 @@ interface InternalAskAreaState {
   readonly finding: boolean;
   readonly pendingRequest: AskPendingAreaRequest | null;
   readonly liveHoverOutlines: boolean;
+  /** See `setAskAreaSetAside`. */
+  readonly setAside: boolean;
 }
 
 let state: InternalAskAreaState = {
@@ -72,6 +74,7 @@ let state: InternalAskAreaState = {
   finding: false,
   pendingRequest: null,
   liveHoverOutlines: true,
+  setAside: false,
 };
 
 const listeners = new Set<() => void>();
@@ -144,6 +147,7 @@ export function setAskMarkedArea(binding: AskMarkedAreaBinding, featheredMask: F
       featheredMask,
     },
     ignoredSelection: null,
+    setAside: false,
   };
   rememberMarkedAskArea();
   emit();
@@ -160,6 +164,7 @@ export function clearAskMarkedArea(
     && state.toolMode === 'idle'
     && !state.finding
     && state.pendingRequest === null
+    && !state.setAside
   ) {
     return;
   }
@@ -167,6 +172,7 @@ export function clearAskMarkedArea(
     ...state,
     entry: null,
     ignoredSelection: nextIgnored,
+    setAside: false,
     toolMode: 'idle',
     finding: false,
     pendingRequest: null,
@@ -360,6 +366,17 @@ export function setAskAreaFinding(finding: boolean): void {
   emit();
 }
 
+/**
+ * While a Send is held for a click still being found, the area that click started from resolves as no area: the next
+ * press sends without any mark, so the route line and the photo must already show that request. It is only hidden; a
+ * pick that finds nothing brings it back.
+ */
+export function setAskAreaSetAside(setAside: boolean): void {
+  if (state.setAside === setAside) return;
+  state = { ...state, setAside };
+  emit();
+}
+
 export function resetAskAreaState(): void {
   engineOverlayHolders = 0;
   setAskAreaSurfaceFocused(false);
@@ -370,6 +387,7 @@ export function resetAskAreaState(): void {
     finding: false,
     pendingRequest: null,
     liveHoverOutlines: true,
+    setAside: false,
   };
   emit();
 }
@@ -506,6 +524,9 @@ export function resolveActiveAskArea(
       featheredMask: null,
       ignoredDocumentSelection: false,
     };
+  }
+  if (rawState.setAside) {
+    return { hasArea: false, source: null, featheredMask: null, ignoredDocumentSelection: Boolean(document.selection) };
   }
   const entry = rawState.entry;
   if (
