@@ -47,7 +47,7 @@ export const CHECK_STRIP_SHORTCUT_HINTS: readonly ShortcutHint[] = [
 export const REVIEW_PHOTO_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Previous or next photo', shortcut: 'J / K' },
   { action: 'Open the photo to inspect it', shortcut: 'Enter' },
-  { action: 'Hold or release the photo', shortcut: 'H' },
+  { action: 'Set the photo aside or bring it back', shortcut: 'H' },
   { action: 'Open the fix menu', shortcut: 'X' },
   { action: 'Tick a photo that needs you', shortcut: 'Space' },
 ];
@@ -59,9 +59,9 @@ export const REVIEW_INSPECTOR_SHORTCUT_HINTS: readonly ShortcutHint[] = [
   { action: 'Switch between before and after', shortcut: 'B' },
   { action: 'Split view', shortcut: 'S' },
   { action: 'Guides', shortcut: 'G' },
-  { action: 'Move on after each Hold', shortcut: 'A' },
+  { action: 'Move on after each Set Aside', shortcut: 'A' },
   { action: 'Previous or next photo', shortcut: 'J / K' },
-  { action: 'Hold or release the photo', shortcut: 'H' },
+  { action: 'Set the photo aside or bring it back', shortcut: 'H' },
   { action: 'Swap sides with the pinned Reference', shortcut: 'R' },
   { action: 'Open in the editor', shortcut: 'E' },
   { action: 'Close the inspector', shortcut: 'Esc' },

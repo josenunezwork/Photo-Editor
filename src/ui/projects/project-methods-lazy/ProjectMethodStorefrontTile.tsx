@@ -1,3 +1,4 @@
+import { CircleMinus } from 'lucide-react';
 import { RgbaView, type RgbaPixels } from './RgbaView';
 import { ProjectMethodGuideLines, type ProjectMethodGuides } from './projectMethodGuides';
 import { PROJECT_METHOD_INSPECTOR_COPY as INSPECTOR_COPY } from './projectMethodInspectorCopy';
@@ -43,7 +44,7 @@ export function ProjectMethodStorefrontTile({ title, after, fallback, backdrop, 
     {difference ? <p className="text-[11px] font-medium text-primary" data-project-method-difference="true">{difference}</p> : null}
     {onInspect || onHold || onPin ? <div className="flex flex-wrap gap-1">
       {onInspect ? <button className={GHOST} onClick={event => onInspect(event.currentTarget)} tabIndex={tabIndex} type="button">{INSPECTOR_COPY.inspect}</button> : null}
-      {onHold ? <button aria-pressed={held} className={TILE_TOGGLE} disabled={holdDisabled} onClick={onHold} tabIndex={tabIndex} type="button">{held ? REVIEW_COPY.held : REVIEW_COPY.hold}</button> : null}
+      {onHold ? <button aria-pressed={held} className={TILE_TOGGLE} disabled={holdDisabled} onClick={onHold} tabIndex={tabIndex} type="button">{held ? <CircleMinus aria-hidden="true" className="h-3.5 w-3.5" /> : null}{held ? REVIEW_COPY.held : REVIEW_COPY.hold}</button> : null}
       {onPin ? <button aria-pressed={pinned} className={TILE_TOGGLE} onClick={onPin} tabIndex={tabIndex} title={REVIEW_COPY.pinReferenceTip} type="button">{pinned ? REVIEW_COPY.unpinReference : REVIEW_COPY.pinReference}</button> : null}
     </div> : null}
   </div>;

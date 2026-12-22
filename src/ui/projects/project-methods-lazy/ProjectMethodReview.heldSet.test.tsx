@@ -217,6 +217,8 @@ it('filters to held photos via Show Held, keeps J/K within them, removes a card 
   // Pressing H unholds the focused card and it leaves the filtered list at once.
   fireEvent.keyDown(card(4), { key: 'h' });
   expect(visibleCardIds()).toEqual(['p1', 'p7']);
+  // Focus is on a neighbour, not lost with the card.
+  expect(document.activeElement).toBe(card(7));
 
   // Choosing Ready leaves the held view: every Ready card and the full strip come back.
   fireEvent.click(within(screen.getByRole('navigation', { name: REVIEW_COPY.navigation })).getByRole('link', { name: REVIEW_COPY.ready(8, 2) }));

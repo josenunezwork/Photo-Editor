@@ -133,6 +133,16 @@ it('measures every row without scrolling, puts the differing one first with its 
   cards[0]!.focus();
   fireEvent.keyDown(cards[0]!, { key: 'j' });
   expect(document.activeElement).toBe(cards[1]);
+  // The inspector pages in that same order, not the order of the run.
+  readCandidate.mockResolvedValue(null);
+  cards[0]!.focus();
+  fireEvent.keyDown(cards[0]!, { key: 'Enter' });
+  const inspector = await screen.findByRole('dialog');
+  expect(inspector.querySelector('[data-inspector-position]')?.textContent).toBe('1 of 6');
+  fireEvent.keyDown(inspector, { key: 'j' });
+  fireEvent.keyDown(inspector, { key: 'Escape' });
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  await waitFor(() => expect(document.activeElement).toBe(cards[1]));
   // View state only: Keep All Ready still keeps the same six and nothing was kept.
   expect(keepAll.textContent).toBe(COPY.keepPassing(6));
   expect(keep).not.toHaveBeenCalled();

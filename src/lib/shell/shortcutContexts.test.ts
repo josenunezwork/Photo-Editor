@@ -10,9 +10,9 @@ import {
 } from './shortcutContexts';
 
 describe('Review and check-strip shortcut hints', () => {
-  it('describes A as moving on after Hold, not Keep', () => {
+  it('describes A as moving on after Set Aside, not Keep', () => {
     const row = REVIEW_INSPECTOR_SHORTCUT_HINTS.find(hint => hint.shortcut === 'A');
-    expect(row?.action).toMatch(/hold/i);
+    expect(row?.action).toMatch(/set aside/i);
     expect(row?.action).not.toMatch(/keep/i);
   });
 
