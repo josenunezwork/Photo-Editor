@@ -1410,34 +1410,37 @@ export function MenuBar() {
   const documentWidth = document?.width ?? null;
   const documentHeight = document?.height ?? null;
 
-  useLayoutEffect(() => {
-    if (!canvasDialogOpen || documentWidth === null || documentHeight === null) {
-      return;
-    }
+  const seedCanvasSize = useCallback(() => {
+    if (documentWidth === null || documentHeight === null) return;
     setCanvasWidth(documentWidth);
     setCanvasHeight(documentHeight);
     setCanvasAnchor('center');
-  }, [canvasDialogOpen, documentHeight, documentId, documentWidth]);
-
+  }, [documentHeight, documentWidth]);
   useLayoutEffect(() => {
-    if (!scaleDialogOpen || documentWidth === null || documentHeight === null) {
-      return;
-    }
+    if (canvasDialogOpen) seedCanvasSize();
+  }, [canvasDialogOpen, documentId, seedCanvasSize]);
+
+  const seedScaleSize = useCallback(() => {
+    if (documentWidth === null || documentHeight === null) return;
     setScaleWidth(documentWidth);
     setScaleHeight(documentHeight);
     setScaleAspectLocked(true);
     setScaleAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
-  }, [scaleDialogOpen, documentHeight, documentId, documentWidth]);
-
+  }, [documentHeight, documentWidth]);
   useLayoutEffect(() => {
-    if (!casDialogOpen || documentWidth === null || documentHeight === null) {
-      return;
-    }
+    if (scaleDialogOpen) seedScaleSize();
+  }, [scaleDialogOpen, documentId, seedScaleSize]);
+
+  const seedCasSize = useCallback(() => {
+    if (documentWidth === null || documentHeight === null) return;
     setCasWidth(documentWidth);
     setCasHeight(documentHeight);
     setCasAspectLocked(false);
     setCasAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
-  }, [casDialogOpen, documentHeight, documentId, documentWidth]);
+  }, [documentHeight, documentWidth]);
+  useLayoutEffect(() => {
+    if (casDialogOpen) seedCasSize();
+  }, [casDialogOpen, documentId, seedCasSize]);
 
   const openNewDialog = useCallback(() => {
     setMenuDialogsMounted(true);
@@ -5008,6 +5011,7 @@ export function MenuBar() {
             onAnchorChange={setCanvasAnchor}
             onHeightChange={setCanvasHeight}
             onOpenChange={setCanvasDialogOpen}
+            onReset={seedCanvasSize}
             onSubmit={submitCanvasSize}
             onWidthChange={setCanvasWidth}
             open={canvasDialogOpen}
@@ -5023,6 +5027,7 @@ export function MenuBar() {
             onAspectLockedChange={setScaleAspectLock}
             onHeightChange={setLinkedScaleHeight}
             onOpenChange={setScaleDialogOpen}
+            onReset={seedScaleSize}
             onSubmit={submitScaleImage}
             onWidthChange={setLinkedScaleWidth}
             open={scaleDialogOpen}
@@ -5038,6 +5043,7 @@ export function MenuBar() {
             onAspectLockedChange={setCasAspectLock}
             onHeightChange={setLinkedCasHeight}
             onOpenChange={setCasDialogOpen}
+            onReset={seedCasSize}
             onSubmit={submitContentAwareScale}
             onWidthChange={setLinkedCasWidth}
             open={casDialogOpen}
