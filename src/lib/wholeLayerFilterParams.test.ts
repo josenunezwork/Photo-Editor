@@ -27,6 +27,7 @@ import {
   WHOLE_LAYER_FILTER_PARAMS,
   photoActionCommandParameters,
   photoActionHistoryLabel,
+  photoActionParamsInOrder,
 } from './wholeLayerFilterParams';
 
 const METHODS = Object.keys(WHOLE_LAYER_FILTERS) as (keyof typeof WHOLE_LAYER_FILTERS)[];
@@ -193,6 +194,18 @@ describe('photoActionHistoryLabel', () => {
       sigma: 2, k: 2, sharpen: 20, epsilon: 0.9, phi: 20,
     });
     expect(label).toBe('Ink sketch (Line scale 2, Line width 2, Sharpen 20, +2 more)');
+  });
+
+  it('names the deciding setting first, as the dialog does', () => {
+    expect(photoActionHistoryLabel('denoiseImage', 'Denoise', { patchRadius: 1, searchRadius: 3, h: 48 }))
+      .toBe('Denoise (Strength 48, Patch radius 1 px, Search radius 3 px)');
+  });
+
+  it('orders every declared parameter exactly once', () => {
+    for (const [method, table] of Object.entries(WHOLE_LAYER_FILTER_PARAMS)) {
+      expect(new Set(photoActionParamsInOrder(method)), method).toEqual(new Set(table.params));
+      expect(photoActionParamsInOrder(method), method).toHaveLength(table.params.length);
+    }
   });
 
   it('returns the bare label for a filter with no parameters', () => {
