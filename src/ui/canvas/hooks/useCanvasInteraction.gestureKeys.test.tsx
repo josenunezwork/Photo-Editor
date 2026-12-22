@@ -596,7 +596,7 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     pointer(canvas, 'pointerdown', [30, 50]);
     pointer(canvas, 'pointermove', [70, 60]);
     expect(crop(canvas)?.horizon).toBe(true);
-    expect(crop(canvas)?.angle).not.toBeCloseTo(0.05);
+    expect(crop(canvas)?.angle).toBe(0.05);
 
     expect(key({ key: 'Escape' }).defaultPrevented).toBe(true);
     expect(canvas.releasePointerCapture).toHaveBeenCalledWith(1);
@@ -624,11 +624,20 @@ describe('Crop Draw Horizon and a straightened crop', () => {
     const canvas = openCrop({ angle: 0.05, drawHorizon: true });
     pointer(canvas, 'pointerdown', [30, 50]);
     pointer(canvas, 'pointermove', [70, 60]);
-    expect(crop(canvas)?.angle).not.toBeCloseTo(0.05);
     interrupt(canvas);
     expect(crop(canvas)?.angle).toBe(0.05);
     expect(crop(canvas)?.horizon).toBe(false);
     expect(crop(canvas)?.rect).toEqual(box);
+  });
+
+  it('holds the photo still under a horizon line and adds the line to the angle on release', () => {
+    const canvas = openCrop({ angle: 0.05, drawHorizon: true });
+    pointer(canvas, 'pointerdown', [30, 50]);
+    pointer(canvas, 'pointermove', [70, 60]);
+    expect(crop(canvas)?.angle).toBe(0.05);
+    pointer(canvas, 'pointerup', [70, 60]);
+    expect(crop(canvas)?.angle).toBeCloseTo(0.05 - Math.atan2(10, 40));
+    expect(crop(canvas)).toMatchObject({ horizon: false, drawHorizon: false, rect: box });
   });
 
   it('shows a crosshair, not a resize cursor, over the box edges while Draw Horizon is armed', () => {

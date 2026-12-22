@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { constrainRotatedCrop, cropOutputRect, documentForCropRotation, horizonCorrection, moveConstrainedRotatedCrop } from './cropGeometry';
+import { constrainRotatedCrop, cropOutputRect, documentForCropRotation, horizonAngle, horizonCorrection, moveConstrainedRotatedCrop } from './cropGeometry';
 import { rotatePointAround, layerDocumentCorners } from '@/lib/layer/layerTransform';
 import { createDocument } from '@/model/Document';
 import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
@@ -33,6 +33,12 @@ describe('constrained crop rotation', () => {
     expect(horizonCorrection({ x: 0, y: 0 }, { x: 100, y: 10 })).toBeCloseTo(-tilt);
     expect(horizonCorrection({ x: 100, y: 10 }, { x: 0, y: 0 })).toBeCloseTo(-tilt);
     expect(horizonCorrection({ x: 0, y: 0 }, { x: -10, y: 100 })).toBeCloseTo(-tilt);
+  });
+  it('adds a line drawn over a turned photo to the turn it already has', () => {
+    const tilt = Math.atan2(10, 100);
+    expect(horizonAngle(0.2, { x: 0, y: 0 }, { x: 100, y: 10 })).toBeCloseTo(0.2 - tilt);
+    expect(horizonAngle(0.2, { x: 0, y: 0 }, { x: 100, y: 0 })).toBeCloseTo(0.2);
+    expect(horizonAngle(-0.75, { x: 0, y: 0 }, { x: 100, y: 10 })).toBeCloseTo(Math.PI / 2 - 0.75 - tilt);
   });
   it('turns the mask of a look with the photo, also one that was moved, with its look or apart from it', () => {
     const look = { ...createAdjustmentLayer({ id: 'look', name: 'Look', width: 600, height: 400, effects: [] }), hasMask: true, maskProperties: { inverted: true } };

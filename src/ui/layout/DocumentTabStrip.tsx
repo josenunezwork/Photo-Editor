@@ -94,6 +94,7 @@ export function DocumentTabStrip() {
   const operationInFlightRef = useRef(false);
   const focusAfterOperationRef = useRef(false);
   const operationFocusOriginRef = useRef<HTMLElement | null>(null);
+  const keyboardOperationRef = useRef(false);
   const mountedRef = useRef(true);
   const transitionBusy = busy || operationPending;
   const newTabUnavailable = !actions || transitionBusy || !actions.canAddDocumentTab;
@@ -187,7 +188,9 @@ export function DocumentTabStrip() {
       ? focusedElement.closest('[role="alertdialog"], [role="dialog"]') : null;
     const focusIsInClosingDialog = focusedDialog?.getAttribute('data-state') === 'closed';
     const mayRestoreFocus = focusedElement === focusOrigin
-      || (focusedElement === globalThis.document.body && !focusOrigin?.isConnected)
+      // Disabling the tab during a switch drops its focus to the page, where the next arrow key would
+      // move the layer. After a mouse click the page keeps the keys, so canvas shortcuts work at once.
+      || (focusedElement === globalThis.document.body && (!focusOrigin?.isConnected || keyboardOperationRef.current))
       // Radix moves focus into a close-confirmation dialog, then removes the
       // opener on discard. Its exit animation must not strand focus on body.
       || (!focusOrigin?.isConnected && focusIsInClosingDialog);
@@ -203,6 +206,7 @@ export function DocumentTabStrip() {
       target.scrollIntoView({ behavior: scrollBehavior(), block: 'nearest', inline: 'nearest' });
     }
     focusAfterOperationRef.current = false;
+    keyboardOperationRef.current = false;
     operationFocusOriginRef.current = null;
   }, [activeTabId, operationPending, operationRevision, tabOrderKey]);
 
@@ -276,6 +280,7 @@ export function DocumentTabStrip() {
       }
 
       event.preventDefault();
+      keyboardOperationRef.current = true;
 
       if (action.type === 'activate') {
         void runStripOperation(() => recovery.run('switch', action.tabId, (observer) => actions.switchDocumentTab(action.tabId, observer)));
@@ -404,7 +409,8 @@ export function DocumentTabStrip() {
                 aria-controls="canvas-workspace"
                 aria-label={label}
                 aria-selected={active}
-                className="focus-ring flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-[12px]"
+                // The scroll margins keep the tab's Close button and the strip's arrows clear of each other.
+                className="focus-ring scroll-ml-8 scroll-mr-14 flex h-full min-w-0 flex-1 items-center gap-2 px-2 text-left text-[12px]"
                 disabled={transitionBusy}
                 id={`document-tab-${tab.id}`}
                 onClick={(event) => {

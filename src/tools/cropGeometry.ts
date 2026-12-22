@@ -11,6 +11,12 @@ export function horizonCorrection(start: PointShape, end: PointShape): number {
   return -angle;
 }
 
+/** The straighten angle that levels a line drawn over a photo already turned by `baseAngle`, kept within ±45°. */
+export function horizonAngle(baseAngle: number, start: PointShape, end: PointShape): number {
+  const angle = baseAngle + horizonCorrection(start, end);
+  return Math.abs(angle) > Math.PI / 4 ? angle - Math.sign(angle) * Math.PI / 2 : angle;
+}
+
 /** Fits all four inverse-rotated corners inside the source while retaining the requested aspect. */
 export function constrainRotatedCrop(rect: RectShape, size: { width: number; height: number }, angle: number): RectShape {
   if (!angle) return rect;

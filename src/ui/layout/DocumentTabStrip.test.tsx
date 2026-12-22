@@ -567,6 +567,21 @@ describe('DocumentTabStrip', () => {
     expect(globalThis.document.activeElement).toBe(first);
   });
 
+  it.each([['an arrow key', true], ['a mouse click', false]] as const)('after a switch by %s drops focus to the page, returns it: %s', async (_how, byKey) => {
+    const completion = deferred();
+    renderStrip(makeActions({ switchDocumentTab: vi.fn(() => completion.promise) }));
+    const first = await screen.findByRole('tab', { name: 'First draft' });
+    first.focus();
+    if (byKey) fireEvent.keyDown(first, { key: 'ArrowRight' });
+    else fireEvent.click(screen.getByRole('tab', { name: 'Second draft, unsaved changes' }));
+    // jsdom keeps focus on a button that becomes disabled; a browser moves it to the page.
+    first.blur();
+    act(() => completion.resolve());
+
+    await waitFor(() => expect(screen.getByRole('tablist', { name: 'Open document tabs' }).getAttribute('aria-busy')).toBe('false'));
+    expect(globalThis.document.activeElement).toBe(byKey ? first : globalThis.document.body);
+  });
+
   it('keeps an externally activated tab in view without stealing current focus', async () => {
     const scrollIntoView = HTMLElement.prototype.scrollIntoView as unknown as ReturnType<typeof vi.fn>;
     const first = makeActions();

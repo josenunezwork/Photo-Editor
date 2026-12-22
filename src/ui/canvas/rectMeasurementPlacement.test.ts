@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { rectMeasurementPlacement } from './CanvasView';
+import { rectMeasurementPlacement, transformMeasurementPlacement } from './CanvasView';
 
 /**
  * The size chip's placement, and the one thing this round changed about it.
@@ -133,5 +133,26 @@ describe('rectMeasurementPlacement', () => {
       expect(next.x + BOX.width, name).toBeLessThanOrEqual(CANVAS.width);
       expect(next.y + BOX.height, name).toBeLessThanOrEqual(CANVAS.height);
     }
+  });
+});
+
+describe('transformMeasurementPlacement', () => {
+  const size = { height: 300, width: 500 };
+  const handlesAround = (anchor: { x: number; y: number }) => [
+    { x: anchor.x - 20, y: anchor.y - 13 },
+    { x: anchor.x + size.width + 20, y: anchor.y - 13 },
+    { x: anchor.x + size.width + 20, y: anchor.y + size.height + 13 },
+    { x: anchor.x - 20, y: anchor.y + size.height + 13 },
+  ];
+
+  it('seats the chip on an edge instead of over a rotate handle', () => {
+    const anchor = { x: 200, y: 200 };
+    expect(transformMeasurementPlacement(anchor, size, BOX, CANVAS, [])).toEqual(rectMeasurementPlacement(anchor, size, BOX, CANVAS));
+    expect(transformMeasurementPlacement(anchor, size, BOX, CANVAS, handlesAround(anchor))).toEqual({ x: 402, y: 512 });
+  });
+
+  it('goes above the layer when there is no room below it', () => {
+    const anchor = { x: 200, y: 440 };
+    expect(transformMeasurementPlacement(anchor, size, BOX, CANVAS, handlesAround(anchor))).toEqual({ x: 402, y: 408 });
   });
 });

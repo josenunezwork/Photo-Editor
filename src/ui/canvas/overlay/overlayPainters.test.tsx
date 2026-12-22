@@ -46,6 +46,7 @@ function recordingContext(): {
   context: CanvasRenderingContext2D;
 } {
   const calls: DrawCommand[] = [];
+  let lineWidth = 1;
   const record = (name: string, ...values: unknown[]) => {
     calls.push([name, ...values]);
   };
@@ -73,7 +74,11 @@ function recordingContext(): {
     set lineDashOffset(value: unknown) {
       record('lineDashOffset', value);
     },
-    set lineWidth(value: unknown) {
+    get lineWidth() {
+      return lineWidth;
+    },
+    set lineWidth(value: number) {
+      lineWidth = value;
       record('lineWidth', value);
     },
     set strokeStyle(value: unknown) {
@@ -82,6 +87,18 @@ function recordingContext(): {
   } as unknown as CanvasRenderingContext2D;
 
   return { calls, context };
+}
+
+/** What `strokeInk` draws at line width 1: the casing, then the ink. */
+function inkStroke(alpha: number): DrawCommand[] {
+  return [
+    ['lineWidth', 3],
+    ['strokeStyle', inkCasing(INK, 0.7 * alpha)],
+    ['stroke'],
+    ['lineWidth', 1],
+    ['strokeStyle', inkAlpha(INK.ink, alpha)],
+    ['stroke'],
+  ];
 }
 
 function contentFromPaths(paths: readonly VectorPath[]): VectorContent {
@@ -132,19 +149,20 @@ describe('overlay painter command contracts', () => {
         { closed: false, points: [{ x: 1, y: 2 }, { x: 3, y: 4 }] },
         { closed: true, points: [{ x: 5, y: 6 }, { x: 7, y: 8 }, { x: 9, y: 10 }] },
       ],
+      INK,
     );
 
     expect(calls).toEqual([
       ['beginPath'],
       ['moveTo', 2, 12],
       ['lineTo', 6, 14],
-      ['stroke'],
+      ...inkStroke(1),
       ['beginPath'],
       ['moveTo', 10, 16],
       ['lineTo', 14, 18],
       ['lineTo', 18, 20],
       ['closePath'],
-      ['stroke'],
+      ...inkStroke(1),
     ]);
   });
 
@@ -165,22 +183,20 @@ describe('overlay painter command contracts', () => {
     expect(calls).toEqual([
       ['setLineDash', []],
       ['lineWidth', 1],
-      ['strokeStyle', '#54a7ffcc'],
       ['beginPath'],
       ['moveTo', 10, 20],
       ['lineTo', 5, 15],
-      ['stroke'],
+      ...inkStroke(0.8),
       ['fillStyle', INK.ink],
       ['beginPath'],
       ['arc', 5, 15, 2.5, 0, Math.PI * 2],
       ['fill'],
       ['setLineDash', []],
       ['lineWidth', 1],
-      ['strokeStyle', '#54a7ffcc'],
       ['beginPath'],
       ['moveTo', 10, 20],
       ['lineTo', 15, 25],
-      ['stroke'],
+      ...inkStroke(0.8),
       ['fillStyle', INK.ink],
       ['beginPath'],
       ['arc', 15, 25, 2.5, 0, Math.PI * 2],
@@ -257,22 +273,20 @@ describe('overlay painter command contracts', () => {
     expect(calls).toEqual([
       ['setLineDash', []],
       ['lineWidth', 1],
-      ['strokeStyle', '#54a7ffcc'],
       ['beginPath'],
       ['moveTo', 10, 20],
       ['lineTo', 5, 15],
-      ['stroke'],
+      ...inkStroke(0.8),
       ['fillStyle', INK.ink],
       ['beginPath'],
       ['arc', 5, 15, 2.5, 0, Math.PI * 2],
       ['fill'],
       ['setLineDash', []],
       ['lineWidth', 1],
-      ['strokeStyle', '#54a7ffcc'],
       ['beginPath'],
       ['moveTo', 10, 20],
       ['lineTo', 15, 25],
-      ['stroke'],
+      ...inkStroke(0.8),
       ['fillStyle', INK.ink],
       ['beginPath'],
       ['arc', 15, 25, 2.5, 0, Math.PI * 2],
@@ -926,7 +940,7 @@ describe('block-accelerated and incremental marching-ants boundaries', () => {
   });
 });
 
-import { DEFAULT_CANVAS_INK as INK } from './canvasInk';
+import { DEFAULT_CANVAS_INK as INK, inkAlpha, inkCasing } from './canvasInk';
 import { advanceSelectionBoundary, buildBlockAcceleratedScreenCoverage, drawMarchingAnts, extractScreenCoverageBoundaryEdges, selectionBoundary, type SelectionBoundary } from './selectionOutline';
 
 describe('drawPenAnchors close target at low zoom (hx-vectoredit)', () => {

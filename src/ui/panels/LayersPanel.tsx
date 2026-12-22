@@ -1200,14 +1200,17 @@ export function LayersPanel() {
       if (!row || viewport.clientHeight === 0) return;
       // The Pro panel body scrolls on its own, so the panel's bottom padding is part of the tail.
       const panelStyle = getComputedStyle(panel);
+      // The closed Layer tools row counts too, or the sticky footer covers it; opened, its contents scroll.
+      const rowGap = parseFloat(panelStyle.rowGap) || 0;
+      const tools = panel.querySelector<HTMLElement>('[data-layer-tools] > summary')?.getBoundingClientRect().height ?? 0;
       const tail = viewport.hasAttribute('data-pro-dock-scroll')
-        ? footer.getBoundingClientRect().height + (parseFloat(panelStyle.rowGap) || 0) + (parseFloat(panelStyle.paddingBottom) || 0)
+        ? footer.getBoundingClientRect().height + rowGap + (tools ? tools + 1 + 2 * rowGap : 0) + (parseFloat(panelStyle.paddingBottom) || 0)
         // The Essentials panel fills its viewport, so its own bottom edge includes slack that is not chrome:
         // count what follows the list (the footer, the status line, any review) plus its gaps and padding.
         : (() => {
           let following = parseFloat(panelStyle.paddingBottom) || 0;
           for (let node = box.nextElementSibling; node; node = node.nextElementSibling) {
-            following += node.getBoundingClientRect().height + (parseFloat(panelStyle.rowGap) || 0);
+            following += node.getBoundingClientRect().height + rowGap;
           }
           return following;
         })();
@@ -2794,8 +2797,9 @@ export function LayersPanel() {
         <p
           aria-atomic="true"
           className={clsx(
-            'break-words text-[12px] text-secondary',
-            dragFeedback && 'pointer-events-none absolute bottom-full left-0 right-0 z-10 mb-2 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
+            'break-words px-1 text-[12px] text-secondary',
+            // Below the list, never over it: the last row is a drop target too.
+            dragFeedback && 'pointer-events-none absolute left-0 right-0 top-0 z-20 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
             dragFeedback && (dropIndicator ? 'border-accent bg-panel' : 'border-warn bg-warn-surface'),
           )}
           role="status"
