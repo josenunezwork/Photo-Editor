@@ -2,14 +2,14 @@ import { formatBytes } from '@/lib/document/documentStats';
 import { LIMITS } from '@/lib/export/pngSizePack/contract';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 export const COPY = {
-  scope: 'Plain PNG and standard JPEG photos with no transparency, colour profile or extra metadata. Anything else is held and left unchanged.',
-  choose: 'Choose Files…', replace: 'Replace Files…', targets: 'Named Sizes', add: 'Add Size', sizeLimit: `You can prepare up to ${countNoun(LIMITS.targets, 'size')} at once.`,
-  name: 'Name', width: 'Width (px)', height: 'Height (px)', srgb: 'These files have no colour profile; treat them as standard (sRGB) colour.', srgbLabel: 'Standard colour (sRGB)',
+  scope: 'Plain PNG and standard JPEG photos with no transparency, colour profile or extra metadata. Anything else is skipped and left unchanged.',
+  choose: 'Choose Photos…', replace: 'Replace…', targets: 'Sizes', add: 'Add Size', sizeLimit: `You can prepare up to ${countNoun(LIMITS.targets, 'size')} at once.`,
+  name: 'Name', width: 'Width (px)', height: 'Height (px)', srgb: 'These photos have no colour profile; treat them as standard (sRGB) colour.', srgbLabel: 'Standard colour (sRGB)',
   dropHint: 'Drop PNG or JPEG photos here', removeSize: (index: number) => `Remove Size ${index + 1}`,
   prepare: (sizes: number) => `Prepare ${countNoun(sizes, 'Size')}`, stop: 'Stop', fit: 'Fit', native: '100%', previewSize: 'Preview size', preview: 'Output preview', previewAction: 'Preview',
   results: 'Sized copies', photo: (index: number) => `Photo ${index + 1}`,
   pending: 'Waiting', held: 'Not made',
-  sourceDetails: 'Source files', formatDetails: 'Supported format and limits',
+  sourceDetails: 'Show photos', formatDetails: 'Which photos work',
   setupLocked: 'Stop to change photos or sizes.',
   selectionHint: 'Your sized copies appear here.',
   selectionReadyHint: 'Choose the copies to save.',
@@ -20,29 +20,29 @@ export const COPY = {
   plan: (copies: number) => `Makes ${countNoun(copies, 'copy', 'copies')}.`,
   preparing: 'Preparing sizes',
   invalidTargets: 'Correct the highlighted size fields before preparing.',
-  targetErrors: { name: 'Enter a name of 1–80 characters without control characters.', 'duplicate-name': 'Use a distinct name for each size (ignoring case and outer spaces).', dimension: 'Enter whole pixels from 1 to 4096. Width × height must be at most 2,073,600.', 'duplicate-dimensions': 'Use distinct width and height dimensions for each size.' },
-  delivery: 'Prepare and save', directory: 'Choose Destination…', zip: 'Download Selected ZIP',
+  targetErrors: { name: 'Enter a name of 1–80 characters.', 'duplicate-name': 'Another size has this name.', dimension: 'Enter whole pixels from 1 to 4096, up to 2,073,600 px in all (1920 × 1080).', 'duplicate-dimensions': 'Another size has these dimensions.' },
+  delivery: 'Prepare and save', directory: 'Save to Folder…', zip: 'Download ZIP',
   receiptFiles: 'Files', zipRequested: (count: number) => `ZIP of ${countNoun(count, 'copy', 'copies')} requested.`,
   savedCount: (saved: number, total: number) => `${saved} of ${countNoun(total, 'copy', 'copies')} saved and checked.`,
   zipFact: 'A ZIP download can’t confirm that the files were saved.',
-  selectFirst: 'Select at least one copy first.', stopped: 'Stopped. Previous results and selections have been cleared.',
-  delivering: 'Preparing delivery. Closing or stopping prevents further writes; files already created remain.',
+  selectFirst: 'Select at least one copy first.', stopped: 'Stopped. Earlier results and selections were cleared.',
+  delivering: 'Saving… Closing or stopping prevents further writes; files already created stay.',
   source: (index: number, name: string) => `${name} · Photo ${index + 1}`,
   duplicateName: 'Another photo has this name; the photo number tells them apart.',
-  deliveryStartError: 'Delivery could not start. Choose a destination again or request a new ZIP download.',
-  closedDelivery: 'Stopping delivery. Files already created remain in the chosen directory. Keep this window open for the final receipt.',
+  deliveryStartError: 'Saving could not start. Choose the folder again, or download the ZIP.',
+  closedDelivery: 'Stopping. Files already created stay in the chosen folder. Keep this window open to see which ones.',
   saved: 'Saved and checked', uncertain: 'May be saved; not checked', unwritten: 'Not written', downloaded: 'Download requested',
   duplicate: (index: number) => `Identical to Photo ${index + 1}; both are kept.`,
-  files: (count: number) => `${countNoun(count, 'source')} selected`,
+  files: (count: number) => countNoun(count, 'photo'),
   progress: (done: number, total: number) => `${done} of ${countNoun(total, 'copy', 'copies')} finished`,
   bytes: (bytes: number) => formatBytes(bytes),
   selected: (count: number, bytes: number) => `${countNoun(count, 'copy', 'copies')} selected · ${formatBytes(bytes)}`,
   dimensions: dimensionText,
-  needFiles: 'Choose PNG or JPEG files first.',
-  needSrgb: 'Turn on Standard colour (sRGB) to confirm these files have no colour profile.',
-  countLimit: 'Choose at most 24 files. This selection was not started.',
+  needFiles: 'Choose PNG or JPEG photos first.',
+  needSrgb: 'Turn on Standard colour (sRGB) to confirm these photos have no colour profile.',
+  countLimit: `Choose up to ${countNoun(LIMITS.sources, 'photo')} at once.`,
   unexpected: 'Processing could not finish. Prepare the sizes again.',
-  deliveryError: (_reason: string) => 'Delivery stopped. Check the per-file results below before trying again. Existing files were not removed.',
+  deliveryError: (_reason: string) => 'Saving stopped. Check each file below before trying again. Files already created were not removed.',
 } as const;
 const reasons: Record<string, string> = {
   'metadata-unsupported': 'This PNG has extra metadata. Save a plain copy without it.',
@@ -62,6 +62,6 @@ const reasons: Record<string, string> = {
   'worker-failed': 'Preparing the sizes stopped unexpectedly. Your source files are unchanged. Try again.', 'processing-failed': COPY.unexpected,
 };
 const jpegMetadata = 'This JPEG has extra metadata. Save a plain copy without it.';
-const jpegContainer = 'Use a complete, standard JPEG. Progressive JPEGs are held.';
+const jpegContainer = 'Use a complete, standard JPEG. Progressive JPEGs don’t work here.';
 export const heldReason = (reason?: string) => reasons[reason ?? '']
   ?? (reason === 'jpeg-metadata-unsupported' ? jpegMetadata : reason?.startsWith('jpeg-') ? jpegContainer : COPY.unexpected);

@@ -150,7 +150,6 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
   const choose = (next: File[]) => {
     if (!next.length) return;
     revoke(); setSrgb(false); setFiles(next);
-    if (next.length > LIMITS.sources) setNotice(COPY.countLimit);
   };
   const editTarget = (index: number, patch: Partial<TargetDraft>) => { revoke(); setTargets(list => list.map((t, i) => i === index ? { ...t, ...patch } : t)); };
   const selectedRows = selectedOutputs(state, selected);
@@ -260,7 +259,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
               <button className={`${secondary} whitespace-nowrap`} type="button" onClick={() => fileInput.current?.click()}>{COPY.replace}</button>
             </div> : <DialogEmptyState icon={ImagePlus} message={COPY.dropHint} action={<button className={secondary} type="button" onClick={() => fileInput.current?.click()}>{COPY.choose}</button>} />}
           </div>
-          {files.length ? <DialogDetails summary={<>{COPY.sourceDetails} · {COPY.files(files.length)}</>}>
+          {files.length ? <DialogDetails summary={COPY.sourceDetails}>
             <ul className="max-h-28 overflow-auto pb-2 text-[11px] text-secondary">{files.map((file, i) => <li className="break-all" key={i}>{COPY.source(i, file.name)}{files.filter(f => f.name === file.name).length > 1 ? <span className="block">{COPY.duplicateName}</span> : null}</li>)}</ul>
           </DialogDetails> : null}
           <Switch className="w-full rounded-floating bg-control-fill px-3 py-2" label={COPY.srgbLabel} description={COPY.srgb} checked={srgb} onChange={e => { revoke(); setSrgb(e.target.checked); }} />
@@ -287,8 +286,8 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         <div className="flex min-h-8 flex-wrap items-center gap-2">
           <p className="mr-auto text-secondary">{!settled ? COPY.selectionHint : ready.length ? COPY.selectionReadyHint : COPY.noneReady}</p>
           {settled && ready.length ? <>
-            {selectedRows.length ? <button type="button" className={quiet} disabled={busy} onClick={() => setSelected(null)}>{COPY.clearSelection}</button> : null}
-            <button type="button" className={secondary} disabled={busy || selectedRows.length === ready.length} onClick={() => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: ready.map(outputKey) }); }}>{COPY.allReady(ready.length)}</button>
+            <button type="button" className={quiet} {...busyRefusal(busy || !selectedRows.length, () => setSelected(null))}>{COPY.clearSelection}</button>
+            <button type="button" className={secondary} {...busyRefusal(busy || selectedRows.length === ready.length, () => { if (canSelect()) setSelected({ binding: resultBinding(state)!, keys: ready.map(outputKey) }); })}>{COPY.allReady(ready.length)}</button>
           </> : null}
         </div>
         {receipt ? <Receipt receipt={receipt} /> : null}
