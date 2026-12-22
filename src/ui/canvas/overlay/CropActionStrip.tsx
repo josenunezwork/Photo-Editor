@@ -221,7 +221,7 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
               onValue={(h) => onRectChange({ ...rect, h }, 'height')}
               value={Math.round(rect.h)}
             />
-            <span aria-hidden="true" className="text-[10px] text-muted">{cropActionStripCopy.unit}</span>
+            <span aria-hidden="true" className="text-[11px] text-muted">{cropActionStripCopy.unit}</span>
           </div>
         </div>
         <div className="flex shrink-0 items-center gap-1">
