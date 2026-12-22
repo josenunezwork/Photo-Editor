@@ -1698,6 +1698,9 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   if (!shown || !view.intent || !counts) return null;
 
   const headerStatus = askSetHeaderStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
+  const progressShare = view.keepingAll
+    ? view.keepProgress && view.keepProgress.total > 0 ? view.keepProgress.done / view.keepProgress.total : null
+    : view.preparing && view.tiles.length > 0 ? view.preparedCount / view.tiles.length : null;
   const waitingForTiles = view.preparing && counts.total === 0;
   const keepAllCount = counts.eligible;
   // Stopped and not-sent photos wait for the engine, so withEngine already counts them. No unkept draft may remain
@@ -1797,7 +1800,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           : 'flex min-h-0 flex-1 flex-col overflow-hidden rounded border border-border bg-app text-primary'
       }
     >
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border bg-panel px-3 py-2">
+      <header className="relative flex shrink-0 flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-border bg-panel px-3 py-2">
         <div className={inline ? 'min-w-0 flex-1' : 'min-w-[min(220px,100%)] flex-1'}>
           <div className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
             <h2 id={headingId} className="text-[13px] font-semibold text-primary">{COPY.title}</h2>
@@ -1959,6 +1962,14 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
             </button>
           </AskTip>
         </div>
+        {progressShare !== null ? (
+          <div data-ask-set-progress="true" className="pointer-events-none absolute inset-x-0 -bottom-px h-0.5 bg-input" aria-hidden="true">
+            <div
+              className="h-full bg-ask transition-[width] duration-[var(--motion-base)] ease-pro"
+              style={{ width: `${Math.round(Math.min(1, progressShare) * 100)}%` }}
+            />
+          </div>
+        ) : null}
       </header>
 
       {view.storageNotice ? <p role="status" data-ask-set-storage-notice="true" className="shrink-0 border-b border-border bg-panel px-3 py-2 text-[12px] text-primary">{view.storageNotice}</p> : null}
@@ -1967,15 +1978,6 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
         {onOpenProjectLooks ? <button type="button" className={`${BUTTON_GHOST} shrink-0`}
           onClick={() => onOpenProjectLooks(savedLook.projectId)}>{LOOK_COPY.openLooks}</button> : null}
       </div> : null}
-
-      {view.preparing && view.tiles.length > 0 ? (
-        <div className="h-1 w-full shrink-0 bg-input" aria-hidden="true">
-          <div
-            className="h-full bg-ask transition-[width] duration-[var(--motion-base)] ease-pro"
-            style={{ width: `${Math.round((view.preparedCount / view.tiles.length) * 100)}%` }}
-          />
-        </div>
-      ) : null}
 
       {/* The group card draws no frame of its own; this strip gives it the fill, rule and inset the other strips have,
           over the canvas and in Ask's column alike. It is not the cost strip, which doubled them. */}
