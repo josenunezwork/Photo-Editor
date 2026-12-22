@@ -8,7 +8,8 @@ import { loadLegacyLocalMethodCatalog } from '@/lib/automation/generalImage/meth
 import { handBuiltMethodVersion, HAND_BUILT_DEFAULTS } from '@/ui/projects/project-methods-lazy/projectMethodHandBuilt';
 import { createMethodFile } from './methodCreate';
 import { executeMethodWork } from './methodWorker';
-import { runCatalogueRelease } from './release';
+import { releaseReviewRows } from './catalogueReleaseReview';
+import { releaseSummaryText, runCatalogueRelease } from './release';
 
 const roots: string[] = [];
 afterEach(async () => {
@@ -139,5 +140,63 @@ describe('a product past the enlargement limit, in the less common releases', ()
       .then(() => '', (e: Error) => e.message);
     expect(error).toContain('started by an older version');
     expect(error).not.toContain('Look or settings changed');
+  }, 60_000);
+
+  /** Releases one drawn photo and also reads its review sheet, so the report, its count and the sheet are held to agree. */
+  async function releaseAndReview(png: Uint8Array, options: { baseline?: number; noSmaller?: true }, look?: object) {
+    await mkdir('.tmp', { recursive: true });
+    const root = resolve(await mkdtemp('.tmp/enlargement-more-marks-'));
+    roots.push(root);
+    const input = join(root, 'in'), out = join(root, 'out'), file = join(root, 'x.look.json');
+    await mkdir(input);
+    await writeFile(join(input, 'a.png'), png);
+    if (look) await createMethodFile({ file, name: 'x', size: '1000x1000', margin: '0.075', removeLogo: true, ...look } as never);
+    const report = await runCatalogueRelease({ input, out, concurrency: 1, jobs: 1, ...(look ? { look: file } : {}), ...options });
+    const sheet = (await releaseReviewRows(out)).rows[0]!;
+    return { row: report.rows[0]!, forReview: report.releasedForReview, summary: releaseSummaryText(report, 'r'), sheet };
+  }
+  /** The same product with a detached patch, which makes Prepare hold the photo for more than its size. */
+  function patched(h: number) {
+    const { rgba } = bandedPhoto(1000, h);
+    for (let y = 50; y < 120; y++) for (let x = 50; x < 120; x++) rgba.set([170, 40, 40, 255], (y * 1000 + x) * 4);
+    return encodeRgba8Png({ width: 1000, height: 1000, data: rgba });
+  }
+
+  it('marks a --baseline product enlarged 4.25x', async () => {
+    const { row, forReview, summary, sheet } = await releaseAndReview(bandedPhoto(1000, 200).png, { baseline: 0.9 });
+    expect(row).toMatchObject({ status: 'released', route: 'prepare', overEnlarged: { review: true, note: expect.stringContaining('enlarged 4.25x, past the 1.50x limit') } });
+    expect(forReview).toBe(1);
+    expect(summary).toContain('1 of them to review for size');
+    expect(sheet).toMatchObject({ status: 'review', reasons: [row.overEnlarged!.note] });
+  }, 180_000);
+
+  it.each([
+    ['--baseline', { baseline: 0.9 }, undefined], ['--baseline and a keep-size Look', { baseline: 0.9 }, { whenTooSmall: 'keep-size' }],
+    ['--no-smaller and a keep-size Look', { noSmaller: true as const }, { whenTooSmall: 'keep-size', keepSizeMinFill: '0.5' }],
+  ])('marks a product Method leaves at native size after another hold, with %s', async (_name, options, look) => {
+    const { row, forReview, sheet } = await releaseAndReview(patched(560), options, look);
+    expect(row).toMatchObject({ status: 'released', route: 'method', smaller: { review: true, note: expect.stringContaining('at native scale, not enlarged (product spans 56% of it)') } });
+    expect(forReview).toBe(1);
+    expect(sheet).toMatchObject({ status: 'review', reasons: [row.smaller!.note] });
+  }, 180_000);
+
+  it('gives the older version as the reason when a --baseline release with older check digests is resumed', async () => {
+    await mkdir('.tmp', { recursive: true });
+    const root = resolve(await mkdtemp('.tmp/enlargement-more-older-baseline-'));
+    roots.push(root);
+    const input = join(root, 'in'), out = join(root, 'out');
+    await mkdir(input);
+    await writeFile(join(input, 'a.png'), bandedPhoto(1000, 850).png);
+    const stop = async (): Promise<never> => { throw new Error('stopped'); };
+    const options = { input, out, baseline: 0.9, concurrency: 1, jobs: 1 }, ports = { prepare: stop, method: stop };
+    await runCatalogueRelease(options, ports);
+    const file = join(out, 'release-run.json'), saved = JSON.parse(await readFile(file, 'utf8'));
+    for (const entry of [...saved.method.artifact.helpers, ...saved.method.artifact.checks]) entry.digest = 'a'.repeat(64);
+    await writeFile(file, JSON.stringify(saved));
+    await expect(runCatalogueRelease(options, ports)).rejects.toThrow(/^This --out was started by an older version .*settings have not changed/u);
+    await expect(runCatalogueRelease({ ...options, baseline: 0.8 }, ports)).rejects.toThrow('(it was started by an older version of this tool; --baseline changed)');
+    saved.method.artifact.targetProfile.background = '#eeeeee';
+    await writeFile(file, JSON.stringify(saved));
+    await expect(runCatalogueRelease(options, ports)).rejects.toThrow('Look or settings changed');
   }, 60_000);
 });

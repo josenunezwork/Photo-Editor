@@ -136,6 +136,23 @@ describe('release enlargement limit', () => {
       new Map([['a.jpg', { verdict: 'person' as const }]]));
     expect(person.rows[0]).toMatchObject({ status: 'held', outputs: [] });
   });
+  it('marks a released picture from its own scale and fill, whichever stage made it', () => {
+    const rules = { ...frame, limit: 1.5 };
+    const marketplace = (scale: number, fillLongest: number) => ({ marketplace: { canvasChoice: { width: 2000, height: 2000, scale }, metrics: { fillLongest } } }) as never as { marketplace: ImageRow['marketplace'] };
+    const made = (scale: number, fill: number) => ({ execution: { derived: { transform: { scale, canvas: { width: 2000, height: 2000 }, placedBox: { left: 0, right: 100, top: 0, bottom: fill * 2000 } } } } });
+    const report = combineReleaseReport([
+      { ...prepared('a.jpg', 'prepared'), ...marketplace(4.25, 0.85) }, { ...prepared('b.jpg', 'prepared'), ...marketplace(1.5, 0.849) },
+      prepared('c.jpg', 'held', ['segmentation:fail']), prepared('d.jpg', 'held', ['segmentation:fail']), prepared('e.jpg', 'held', ['segmentation:fail']),
+      prepared('f.jpg', 'held', ['segmentation:fail']),
+    ], [method('c.jpg', 'written', [], { ...made(1, 0.55), keptOwnSize: true, outputFill: 0.55 }), method('d.jpg', 'written', [], made(1.2, 0.7)),
+      method('e.jpg', 'written', [], made(1.2, 0.85)), method('f.jpg', 'written', [], made(1.8, 0.85))], undefined, [], undefined, rules);
+    expect(report.rows.map(row => [row.source, row.smaller?.note ?? row.overEnlarged?.note, row.smaller?.review ?? row.overEnlarged?.review])).toEqual([
+      ['a.jpg', 'enlarged 4.25x, past the 1.50x limit: check that it is sharp enough', true], ['b.jpg', undefined, undefined],
+      ['c.jpg', 'released in the 2000x2000 frame at native scale, not enlarged (product spans 55% of it): source too small', true],
+      ['d.jpg', 'released in the 2000x2000 frame (product spans 70% of it): less than the Look asks for', true], ['e.jpg', undefined, undefined],
+      ['f.jpg', 'enlarged 1.80x, past the 1.50x limit: check that it is sharp enough', true]]);
+    expect(report).toMatchObject({ released: 6, releasedSmaller: 2, releasedOverEnlarged: 2, releasedForReview: 4 });
+  });
   it('leaves a --baseline release without a limit, so it resumes an older one', async () => {
     const options = { ...await fixture(), baseline: 0.9 };
     await runCatalogueRelease(options, { prepare: async () => [prepared('a.jpg', 'prepared'), prepared('b.jpg', 'prepared')], method: async () => [] });

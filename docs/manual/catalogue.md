@@ -79,6 +79,9 @@ source too small`, or `released in the 1000x1000 frame enlarged only to the limi
 small`. `fill` is the share of the frame the product spans. `review: true` marks a product more than 4 points under the
 Look's share, or on a frame cut to its own size, and the review sheet lists it under Needs review.
 
+The marks come from the scale and size of the released picture, whichever stage made it. A product shown small for
+another reason, such as keeping clear of a corner logo, is marked too, with a note that does not blame the source.
+
 If Method cannot finish the photo for another reason, Prepare's own picture is released and marked
 `overEnlarged: { note, review }`, with the factor and what stopped Method. A photo Prepare held for any other reason
 stays held. The report counts `releasedSmaller`, `releasedOverEnlarged` and `releasedForReview`, and the summary line
@@ -90,8 +93,9 @@ What this means for some options:
   size and marked `overEnlarged`, also when the Look keeps small products at their own size. A photo Method would have had to fit stays held as `source-too-small`.
 - A Look with a 1x limit is now obeyed by Prepare as well. Its small products are shown at native scale, where Prepare
   used to enlarge them, and are marked for review.
-- `--baseline` releases have no limit in Prepare and are the same as before.
-- A release started by a version without this limit cannot be resumed. The command says so and changes nothing; use a
+- `--baseline` pictures are the same as before, with no limit in Prepare. A product enlarged past the limit is marked
+  `overEnlarged`, and one shown well under the Look's share is marked `smaller`, both for review.
+- A release started by an older version, without this limit or with older checks, cannot be resumed. The command says so and changes nothing; use a
   new `--out`. With `--recursive`, every folder is checked before the first one starts.
 
 A resumed run keeps the `--no-smaller` setting it started with.

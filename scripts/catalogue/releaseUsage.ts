@@ -18,7 +18,8 @@ The fallback Look enlarges a product by at most 1.5x to fill the frame. One that
 --no-smaller  Never change the size: a product past the limit is released at full size and marked for review when
   Prepare finished it, and held as source-too-small otherwise.
 --baseline FRACTION  Align product ground lines at this fraction of output height (greater than 0, at most 1)
-  in both Prepare and Method. Bound to the saved run on resume.
+  in both Prepare and Method. Bound to the saved run on resume. Prepare does not limit enlargement here; a product
+  enlarged past the limit, or shown well under the usual size, is marked for review.
 A photo with a person or a hand in it is held as a lifestyle photo (room-scene:lifestyle-source), whichever stage
   made it; a person-model mask on the product is set aside only when SAM 3.1 confidently sees no person or animal.
 An optional local Look must remove logos; its size, background, margin and shadow also configure Prepare.
