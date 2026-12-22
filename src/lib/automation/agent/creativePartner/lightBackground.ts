@@ -437,13 +437,40 @@ export type LightBackgroundProductDecisionV1 = Readonly<{
    * within the product's extent or are walled in by its edges. A soft shadow is neither.
    */
   leftOut: number;
+  /**
+   * By the strictest measure the mask holds the product whole: nothing left to the backdrop within the product looks
+   * unlike the backdrop, and no face was found that could not be trusted. Never so when only the stored cutout found it.
+   */
+  whole: boolean;
+  /**
+   * The share of the mask's rim with no edge under it: the photo goes on alike from inside the mask to outside it, and
+   * is not yet the backdrop there. The mask ends partway down a face that fades into the white, or in a shadow.
+   */
+  openRim: number;
 }>;
 
+/** A mask that `whole` accepts still leaves out at most this share of the product. */
+const PRODUCT_LEFT_OUT_LIMIT = 0.15;
+/** One that `whole` does not accept leaves out next to nothing (a pale cap on a dark bottle is a twentieth)... */
+const PRODUCT_LEFT_OUT_UNSURE_LIMIT = 0.02;
+/** ...and ends where the photo has no edge along at most this share of its rim. */
+const PRODUCT_OPEN_RIM_LIMIT = 0.05;
+/** The rim is read this many pixels inside the mask and this many outside it, on blurred light. */
+const OPEN_RIM_INSIDE = 4, OPEN_RIM_OUTSIDE = 5;
+/** There is no edge when the two sides are within this many levels of each other... */
+const OPEN_RIM_TONE = 3;
+/** ...and the outside is still more than this many levels off the backdrop. */
+const OPEN_RIM_OFF_BACKDROP = 1.5;
+
 /**
- * A look said with a crop or turn keeps to the product only while the mask leaves out at most this share of it. More
- * would leave a hard seam inside the product, so the look lies on the whole photo instead.
+ * Whether a look said with a crop or turn may keep to this mask. A mask that leaves out part of the product would draw
+ * a hard seam inside it, which is worse than a tint on the white, so in doubt the look lies on the whole photo.
  */
-export const PRODUCT_LEFT_OUT_LIMIT = 0.15;
+export function lightBackgroundMaskHoldsProductV1(decision: Pick<LightBackgroundProductDecisionV1, 'leftOut' | 'whole' | 'openRim'>): boolean {
+  return decision.whole ? decision.leftOut <= PRODUCT_LEFT_OUT_LIMIT
+    : decision.leftOut <= PRODUCT_LEFT_OUT_UNSURE_LIMIT && decision.openRim <= PRODUCT_OPEN_RIM_LIMIT;
+}
+
 /** A pixel left out may be product when it and its neighbours together sit more than this many levels off the backdrop. */
 const LEFT_OUT_TONE = 3;
 /** Edge pixels this near the mask are the edge of what it holds. */
@@ -471,6 +498,10 @@ const FACE_HIGHLIGHT_SHARE = 0.1;
  * own spread; fainter patches walled by drawn lines are backdrop as often as product, so they stay as the flood had them.
  */
 const FACE_LEAST_TONE = 5;
+/** Pixels left to the backdrop within the product that do not look like it, as a share of the product. */
+const WHOLE_UNSURE_SHARE = 0.02;
+/** How far, in levels, those pixels may sit on average from the backdrop beside the product on their rows. */
+const WHOLE_OFFSET_LEVELS = 1.5;
 
 function percentile(histogram: Uint32Array, total: number, share: number): number {
   const target = total * share;
@@ -600,6 +631,99 @@ function cachedReader(cached: LightBackgroundMask | null, w: number, h: number):
 }
 
 /**
+ * Within the product's extent (between its first and last pixel on the row and on the column), pixels left to the
+ * backdrop look like it: few differ from its tone, and on average they sit within a level and a half of the backdrop
+ * beside the product on the same rows.
+ */
+function productLooksWhole(alpha: Uint8Array, tone: Uint8Array, data: LightBackgroundSample['data'], w: number, h: number, unlike: number): boolean {
+  const rowFirst = new Int32Array(h).fill(w), rowLast = new Int32Array(h).fill(-1);
+  const colFirst = new Int32Array(w).fill(h), colLast = new Int32Array(w).fill(-1);
+  let area = 0;
+  for (let y = 0, p = 0; y < h; y++) {
+    for (let x = 0; x < w; x++, p++) {
+      if (alpha[p]! < 128) continue;
+      area++;
+      if (x < rowFirst[y]!) rowFirst[y] = x;
+      rowLast[y] = x;
+      if (y < colFirst[x]!) colFirst[x] = y;
+      colLast[x] = y;
+    }
+  }
+  if (area === 0) return false;
+  let unsure = 0, inside = 0, offset = 0;
+  for (let y = 0, p = 0; y < h; y++) {
+    let outsideSum = 0, outsideCount = 0, insideSum = 0, insideCount = 0;
+    for (let x = 0; x < w; x++, p++) {
+      if (alpha[p]! >= 128) continue;
+      const level = (data[p * 4]! + data[p * 4 + 1]! + data[p * 4 + 2]!) / 3;
+      if (x <= rowFirst[y]! || x >= rowLast[y]!) { outsideSum += level; outsideCount++; continue; }
+      if (y <= colFirst[x]! || y >= colLast[x]!) continue;
+      if (tone[p]! > unlike) unsure++;
+      insideSum += level; insideCount++;
+    }
+    if (insideCount > 0 && outsideCount > 0) { offset += insideSum - insideCount * outsideSum / outsideCount; inside += insideCount; }
+  }
+  if (unsure > area * WHOLE_UNSURE_SHARE) return false;
+  return !(inside > area * WHOLE_UNSURE_SHARE && Math.abs(offset / inside) > WHOLE_OFFSET_LEVELS);
+}
+
+/**
+ * A shadow or a sweep fades into the backdrop; a white face the flood took for backdrop is walled by the product's
+ * edges. A patch of backdrop that does not look like the backdrop, away from the photo's edge and at least `least`
+ * pixels, meeting edges along more of its rim than smooth backdrop, means the product is not held whole.
+ */
+function walledBackdropPatch(backdrop: Uint8Array, free: Uint8Array, tone: Uint8Array, w: number, h: number, unlike: number, least: number): boolean {
+  const n = w * h;
+  const seen = new Uint8Array(n);
+  const queue = new Int32Array(n);
+  for (let start = 0; start < n; start++) {
+    if (seen[start] || !backdrop[start] || tone[start]! <= unlike) continue;
+    let head = 0, tail = 0, walled = 0, smooth = 0, size = 0, touchesEdge = false;
+    queue[tail++] = start; seen[start] = 1;
+    while (head < tail) {
+      const p = queue[head++]!;
+      size++;
+      const x = p % w;
+      if (x === 0 || x === w - 1 || p < w || p >= n - w) { touchesEdge = true; continue; }
+      for (const q of [p - 1, p + 1, p - w, p + w]) {
+        if (backdrop[q] && tone[q]! > unlike) {
+          if (!seen[q]) { seen[q] = 1; queue[tail++] = q; }
+        } else if (backdrop[q] && free[q]) smooth++;
+        else walled++;
+      }
+    }
+    if (!touchesEdge && size >= least && walled > smooth) return true;
+  }
+  return false;
+}
+
+/** `LightBackgroundProductDecisionV1.openRim` for `mask`: `light` is the blurred photo and `level` the backdrop's own. */
+function shareOpenRim(mask: Uint8Array, light: Float32Array, w: number, h: number, level: number): number {
+  let rim = 0, open = 0;
+  for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
+    const p = y * w + x;
+    if (mask[p]! < 128 || mask[p - 1]! >= 128 && mask[p + 1]! >= 128 && mask[p - w]! >= 128 && mask[p + w]! >= 128) continue;
+    rim++;
+    // Outwards is away from the middle of what the mask holds nearby.
+    let dx = 0, dy = 0;
+    for (let yy = -OPEN_RIM_INSIDE; yy <= OPEN_RIM_INSIDE; yy++) for (let xx = -OPEN_RIM_INSIDE; xx <= OPEN_RIM_INSIDE; xx++) {
+      const qx = x + xx, qy = y + yy;
+      if (qx >= 0 && qy >= 0 && qx < w && qy < h && mask[qy * w + qx]! >= 128) { dx -= xx; dy -= yy; }
+    }
+    const length = Math.hypot(dx, dy);
+    if (length === 0) continue;
+    const at = (reach: number) => {
+      const qx = Math.round(x + dx / length * reach), qy = Math.round(y + dy / length * reach);
+      return qx < 0 || qy < 0 || qx >= w || qy >= h ? -1 : qy * w + qx;
+    };
+    const inside = at(-OPEN_RIM_INSIDE), outside = at(OPEN_RIM_OUTSIDE);
+    if (inside < 0 || outside < 0 || mask[outside]! >= 128) continue;
+    if (Math.abs(light[inside]! - light[outside]!) <= OPEN_RIM_TONE && Math.abs(light[outside]! - level) > OPEN_RIM_OFF_BACKDROP) open++;
+  }
+  return rim ? open / rim : 0;
+}
+
+/**
  * `LightBackgroundProductDecisionV1.leftOut` for `mask`. `unlike` marks the pixels that do not look like the backdrop,
  * `backdrop` what the photo's edge reaches without crossing an edge, and `free` the pixels that are no edge. A white face
  * that fades into the backdrop at one side is backdrop there, but edges part most of its rim from the white; a shadow or
@@ -687,7 +811,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
   const n = w * h;
   const byTone = lightBackgroundSubjectMask(sample, reference, null);
   const flood = cached ? withCutoutLessHalo(sample, reference, byTone, cached, outlineGap(w, h)) : byTone;
-  if (w < 24 || h < 24 || data.length !== n * 4) return { mask: flood, added: false, leftOut: Infinity };
+  if (w < 24 || h < 24 || data.length !== n * 4) return { mask: flood, added: false, leftOut: Infinity, whole: false, openRim: 1 };
   const refR = reference.rgb[0], refG = reference.rgb[1], refB = reference.rgb[2];
 
   // Tone: the largest channel distance from the backdrop.
@@ -702,7 +826,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
   // Only what the flood left to the backdrop can be added; with none of it there is nothing to find.
   let floodBackdrop = 0;
   for (let p = 0; p < n; p++) if (byTone.alpha[p]! < 128) floodBackdrop++;
-  if (floodBackdrop === 0 || floodBackdrop === n && !cached) return { mask: flood, added: false, leftOut: floodBackdrop === 0 ? 0 : Infinity };
+  if (floodBackdrop === 0 || floodBackdrop === n && !cached) return { mask: flood, added: false, leftOut: floodBackdrop === 0 ? 0 : Infinity, whole: false, openRim: floodBackdrop === 0 ? 0 : 1 };
 
   // A three by three blur quiets the grain so that a faint edge outlasts it, in any direction.
   for (let pass = 0; pass < 2; pass++) {
@@ -729,7 +853,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
     }
     unlike[p] = off * 2 > count ? 1 : 0;
   }
-  const asFlood = (): LightBackgroundProductDecisionV1 => ({ mask: flood, added: false, leftOut: shareLeftOut(flood.alpha, unlike, w, h) });
+  const asFlood = (): LightBackgroundProductDecisionV1 => ({ mask: flood, added: false, leftOut: shareLeftOut(flood.alpha, unlike, w, h), whole: false, openRim: shareOpenRim(flood.alpha, light, w, h, level) });
   const sum = new Float64Array((w + 1) * (h + 1));
   for (let y = 0, p = 0; y < h; y++) {
     let row = 0;
@@ -995,6 +1119,21 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
   }
   const trusted = closed.map((ok, id) => ok && blobHasFlood[faceBlob[id]!]! && !blobUnsure[faceBlob[id]!]);
 
+  // Whole: no face left unsure, no walled patch unlike the backdrop, and either almost nothing within the product
+  // left out, or what is left looks like the backdrop.
+  const looksWhole = (mask: Uint8Array) => {
+    if (blobUnsure.some(Boolean)) return false;
+    const left = new Uint8Array(n);
+    let area = 0, missed = 0;
+    for (let p = 0; p < n; p++) {
+      left[p] = backdrop[p] && mask[p]! < 128 ? 1 : 0;
+      if (mask[p]! >= 128) area++;
+      else if (!backdrop[p] && free[p]) missed++;
+    }
+    if (walledBackdropPatch(left, free, tone, w, h, sameTone + 3, least)) return false;
+    return missed <= area * WHOLE_UNSURE_SHARE || productLooksWhole(mask, tone, data, w, h, sameTone + 3);
+  };
+
   // The trusted faces, with what they enclose when it is small beside them (a highlight, a seam). A patch that runs
   // into a face with no edge between them but cannot join it, such as glare that reaches the backdrop, leaves where
   // the face ends unknown, and that product keeps the flood's mask.
@@ -1033,9 +1172,11 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
     const mean = patchSum / patchCount, spread = Math.sqrt(Math.max(0, patchSquares / patchCount - mean * mean));
     return Math.abs(faceSum / faceCount - mean) <= Math.max(1, spread);
   };
-  const leftOut = (mask: Uint8Array) => shareLeftOut(mask, unlike, w, h, backdrop, free);
+  const measured = (mask: Uint8Array) => ({
+    leftOut: shareLeftOut(mask, unlike, w, h, backdrop, free), whole: floodBackdrop < n && looksWhole(mask), openRim: shareOpenRim(mask, light, w, h, level),
+  });
   for (;;) {
-    if (!trusted.some(Boolean)) return { mask: flood, added: false, leftOut: leftOut(flood.alpha) };
+    if (!trusted.some(Boolean)) return { mask: flood, added: false, ...measured(flood.alpha) };
     added.fill(0);
     seen.fill(0);
     let addedArea = 0;
@@ -1124,7 +1265,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
   }
   const alpha = flood.alpha.slice();
   for (let p = 0; p < n; p++) if (added[p]! > alpha[p]!) alpha[p] = added[p]!;
-  return { mask: { width: w, height: h, alpha }, added: true, leftOut: leftOut(alpha) };
+  return { mask: { width: w, height: h, alpha }, added: true, ...measured(alpha) };
 }
 
 /** A loose lettering stroke can cover the same flat studio tone as the border. Protect the glyphs and their tinted edges. */

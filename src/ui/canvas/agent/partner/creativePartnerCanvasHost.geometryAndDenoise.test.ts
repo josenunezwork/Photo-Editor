@@ -1814,6 +1814,23 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'whole-photo'], ['crop', 'whole-photo']]);
     await keepsInOneStep(ask, [300, 300]);
   });
+  // REVIEW 2: a grainy white bowl that brightens towards its foot, and a stored cutout that ends where it gets pale, as
+  // the app's own cutout does on the same drawing.
+  it('leaves no seam inside a white bowl whose stored cutout misses its pale foot', async () => {
+    const pixels = new Uint8Array(400 * 300 * 4).fill(255), alpha = new Uint8Array(400 * 300);
+    for (let y = 80; y < 220; y++) for (let x = 60; x < 340; x++) {
+      if (Math.hypot(x - 200, y - 80) >= 139) continue;
+      const speck = (Math.imul(x, 73856093) ^ Math.imul(y, 19349663)) >>> 0, tone = Math.min(253, 236 + (y - 80) / 6);
+      const v = Math.min(255, Math.round(tone + ((speck >>> 7) % 5) - 2));
+      pixels.set([v, v, v, 255], (y * 400 + x) * 4);
+      if (tone < 245) alpha[y * 400 + x] = 255;
+    }
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const ask = await conversing(pixels);
+    await ask.say('darken it and crop to square');
+    const graph = ask.view().currentDraft!.graph;
+    expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'whole-photo'], ['crop', 'whole-photo']]);
+  });
   it('crops, and changes no white, when "darken it and crop to square" finds no product on the white', async () => {
     // One white face within the background's own tone all over: nothing for the look to hold.
     const pixels = new Uint8Array(400 * 300 * 4).fill(255);

@@ -8,7 +8,7 @@ import { readCreativeAssignmentCompoundStepsV1, type CreativeAssignmentCompoundS
 import { mapProjectBriefRules, projectBriefGraphBlock } from '@/lib/automation/agent/creativePartner/projectBriefRules';
 import { currentAskProject } from '@/ui/automation/agentRun/creative/partner/host/askProjectContext';
 import { analyseLookPhoto } from '@/lib/automation/agent/creativePartner/lookPhotoAnalysis';
-import { analyseLightBackground, excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundProductMaskV1, lightBackgroundSubjectMask, PRODUCT_LEFT_OUT_LIMIT, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
+import { analyseLightBackground, excludeFlatBackdropFromLettering, expandLightBackgroundMask, lightBackgroundLookMaskV1, lightBackgroundProductMaskV1, lightBackgroundSubjectMask, lightBackgroundMaskHoldsProductV1, readWholeFrameLook, lookRequestsMood, scopeLightBackgroundLook, type LightBackgroundMask } from '@/lib/automation/agent/creativePartner/lightBackground';
 import { consolidateCreativeAssignmentClausesV1 } from '@/lib/automation/agent/creativePartner/clauseLedger';
 import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
@@ -1693,7 +1693,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
               // flood by tone.
               const decided = briefWhite ? null : lightBackgroundProductMaskV1(pixels, reference, peekCutout());
               const working = decided?.mask ?? lightBackgroundSubjectMask(pixels, reference, peekCutout());
-              const seam = framing && decided !== null && decided.leftOut > PRODUCT_LEFT_OUT_LIMIT;
+              const seam = framing && decided !== null && !lightBackgroundMaskHoldsProductV1(decided);
               const alpha8 = expandLightBackgroundMask(working, request.attempt.source.width, request.attempt.source.height, sample.source.document.selection);
               if (!seam && alpha8.some(value => value > 0) && alpha8.some(value => value === 0)) {
                 const adopted = await adapter.adoptLocalSubjectBackground({ attempt: request.attempt, target: 'subject', alpha8 }, signal);
