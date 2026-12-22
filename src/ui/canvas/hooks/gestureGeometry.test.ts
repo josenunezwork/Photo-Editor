@@ -10,6 +10,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { passThroughGroupEligibility } from '@/engine/groupCompositing';
+import { setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
 import { DEFAULT_GUIDE_SNAP_THRESHOLD_PX } from '@/lib/shell/guides';
 import { createDocument } from '@/model/Document';
 import type { Guide } from '@/model/Guide';
@@ -348,5 +349,22 @@ describe('wheelLooksLikeMouseNotch', () => {
     expect(wheelLooksLikeMouseNotch({ deltaY: 1, deltaMode: 2 })).toBe(true);
     expect(wheelLooksLikeMouseNotch({ deltaY: -17.33, deltaMode: 0 })).toBe(false);
     expect(wheelLooksLikeMouseNotch({ deltaY: 2.5 })).toBe(false);
+  });
+});
+
+describe('picking a painted layer', () => {
+  it('takes a press on the painted box and lets one beside it reach the photo below', () => {
+    const photo = createRasterLayer({ id: 'photo', name: 'photo', width: 400, height: 300 });
+    const paint = createRasterLayer({ id: 'paint', name: 'paint', width: 400, height: 300, offset: { x: 10, y: 0 } });
+    const document = createDocument({ name: 'd', width: 400, height: 300, layers: [photo, paint], activeLayerId: 'paint' });
+    setLayerPixelBoundsReader((layer) => (layer.id === 'paint' ? { x: 50, y: 60, w: 40, h: 30 } : null));
+    try {
+      expect(moveTargetLayer(document, { x: 80, y: 75 }, 'layer')?.id).toBe('paint');
+      expect(moveTargetLayer(document, { x: 57, y: 57 }, 'layer')?.id).toBe('paint');
+      expect(moveTargetLayer(document, { x: 300, y: 200 }, 'layer')?.id).toBe('photo');
+      expect(layersAtDocumentPoint(document, { x: 80, y: 75 }).map(({ id }) => id)).toEqual(['paint', 'photo']);
+    } finally {
+      setLayerPixelBoundsReader(null);
+    }
   });
 });

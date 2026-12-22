@@ -10,7 +10,7 @@
  * module must never import `useCanvasInteraction.ts`: a leaf that imports its
  * coordinator is a boot-time cycle.
  */
-import { layerContentBounds, layerContentCorners, shapeContainsDocumentPoint, unionBox } from '@/lib/layer/layerContentBounds';
+import { layerContentBounds, layerContentCorners, paintContainsDocumentPoint, shapeContainsDocumentPoint, unionBox } from '@/lib/layer/layerContentBounds';
 import { translateLayerQuad } from '@/lib/layer/layerQuad';
 import { layerSnapLines, type SnapLine } from '@/lib/layer/layerSnapLines';
 import {
@@ -146,6 +146,7 @@ export function layersAtDocumentPoint(document: EditorDocument, point: LocalPoin
       || !layerContainsDocumentPoint(layer, point)
       || (layer.text && !textLayerContainsDocumentPoint(layer, point))
       || (layer.vector && !shapeContainsDocumentPoint(layer, point))
+      || (!layer.text && !layer.vector && !paintContainsDocumentPoint(layer, point))
     ) continue;
     matches.push(layer);
   }
