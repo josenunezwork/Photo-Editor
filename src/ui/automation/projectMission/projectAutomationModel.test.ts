@@ -205,7 +205,7 @@ describe('project automation model', () => {
         index: 2,
         type: 'export',
         label: 'Export social as PNG',
-        detail: 'PNG',
+        detail: null,
       },
       {
         index: 3,
