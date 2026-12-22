@@ -54,8 +54,9 @@ Details worth knowing about the armed state:
 
 ## Reading the dialog
 
-The dialog is titled **Pixel Provenance Inspector**, and its subtitle states the contract: each value
-is a read-only checkpoint from the actual GPU compositor, in pipeline order. It opens on the answer —
+The dialog is titled **Pixel provenance**, and its subtitle reads: *Each row shows this pixel's color
+after one step, top to bottom in the order they apply.* Every value is read from the actual GPU
+compositor. It opens on the answer —
 the headline block below — with every layer section closed; open a layer to read its stages.
 Low-visibility consecutive stages inside a layer stay collapsed until expanded.
 
@@ -66,8 +67,7 @@ At the top you get:
 - **Pixel X, Y** — the integer document coordinate that was sampled. Fractional canvas coordinates
   are floored, so the row describes exactly one texel.
 - **The largest contributor sentence**, for example:
-  *Blend With Backdrop on “Sky” moved this pixel most (ΔE 9.75).* If no evaluated stage changed the
-  pixel at all, it reads instead: *No evaluated stage changed this pixel perceptually.*
+  *Blend With Backdrop on “Sky” moved this pixel most (ΔE 9.75).* If no step changed the pixel at all, it reads instead: *No step visibly changed this pixel.*
 - **The agent step**, when a historical recorded agent step made one of the stages, for example
   *Agent step 2 · checkpoint 3 made “Curves” on “Sky”.*
 - **The final colour** of the composite at that coordinate, as a swatch plus numeric values.
@@ -79,7 +79,7 @@ bottom layer first, top layer last. Layers that are hidden, or whose opacity is 
 entirely and never appear.
 
 Each section is a closed disclosure headed with the layer name and its stage count (for example
-**Sky · 4 stages**). Opened, it starts with a summary line in the form
+**Sky · 4 steps**). Opened, it starts with a summary line in the form
 `Mask 50% · Opacity 75% · multiply`:
 
 - **Mask** is the mask value sampled at that same coordinate, as a percentage. A layer with no mask,
@@ -92,14 +92,14 @@ Each section is a closed disclosure headed with the layer name and its stage cou
 
 ### The three columns
 
-Each layer's table has the columns **Stage**, **Contribution**, and **Output**.
+Each layer's table has the columns **Step**, **Change**, and **Result**.
 
-- **Stage** names the checkpoint, adds a **Disabled** marker when the underlying node is off, states
-  whether the value is pointwise or full-resolution, and lists that stage's parameters separated by
+- **Step** names the checkpoint, adds an **Off** marker when the underlying node is off, states
+  whether the value was measured at this pixel or at full size, and lists that stage's parameters separated by
   `·` (for example `stdDevX: 2 · stdDevY: 2`, or `blend mode: multiply · opacity: 75%`).
-- **Contribution** is a bar plus a numeric `ΔE` reading. The bar reaches full width at ΔE 25 and
-  saturates there; the tooltip repeats the exact figure as *Perceptual contribution ΔE n.nn*.
-- **Output** is the colour after that stage: a swatch, the HEX value, `RGBA8 (r, g, b, a)`, and —
+- **Change** is a bar plus a numeric `ΔE` reading. The bar reaches full width at ΔE 25 and
+  saturates there; the tooltip repeats the exact figure as *Change in color, ΔE n.nn*.
+- **Result** is the colour after that stage: a swatch, the HEX value, `RGBA8 (r, g, b, a)`, and —
   when the browser supports the deep-colour readback path — `RGBA16 (r, g, b, a)`.
 
 ## The stage vocabulary
@@ -110,7 +110,7 @@ Stages are planned per layer, in pipeline order. Which ones appear depends on th
 | --- | --- | --- |
 | **Source sample** | Every raster and group layer | The layer's own pixels before any effect, style, mask, opacity, or blend. Rendered against a transparent backdrop, so lower layers are not baked into it. |
 | **Backdrop sample** | Adjustment layers only | An adjustment layer has no pixels of its own, so its first checkpoint is the accumulated backdrop it will operate on. |
-| *Operation name* | One row per adjustment node in the layer's effect stack | Named with the operation's registry label, for example **Gaussian Blur** or **Curves**, in stack order. Each row is the colour after that node and everything before it. A node that is switched off still gets a row, labelled *(Disabled)*, and its output is unchanged from the previous row. |
+| *Operation name* | One row per adjustment node in the layer's effect stack | Named with the operation's registry label, for example **Gaussian Blur** or **Curves**, in stack order. Each row is the colour after that node and everything before it. A node that is switched off still gets a row, marked **Off**, and its output is unchanged from the previous row. |
 | *Style name* | Raster layers with enabled layer styles | One row per enabled style, in the compositor's real placement: below-layer styles (**Drop Shadow**, **Outer Glow**) first, then the above-layer styles. Disabled styles get no row. |
 | **Layer Mask** | Raster layers with a mask that is present and enabled | The colour after the mask is applied. |
 | **Opacity** | Non-adjustment layers whose opacity is not 100% | The colour after layer opacity. Parameters show `opacity: n%`. |
@@ -154,7 +154,7 @@ Reading caveats, all of them real properties of the calculation:
 Long effect stacks are mostly quiet, and a table of thirty rows that all say "nothing visible
 happened" hides the one row that matters. So consecutive rows whose ΔE is below 1.00 — the
 approximate just-noticeable difference — are grouped into a single summary row that reads, for
-example: **7 stages, no visible change (ΔE below 1.00)**.
+example: **7 steps, no visible change (ΔE below 1.00)**.
 
 - Only **adjustment** and **style** rows can collapse. **Source**, **Layer Mask**, **Opacity**, and
   **Blend** rows always stay visible, and so does the largest contributor even if its own ΔE is tiny.
@@ -163,18 +163,18 @@ example: **7 stages, no visible change (ΔE below 1.00)**.
   intermediate rows. Its disclosure state is announced (`aria-expanded`), and expanding never changes
   the pipeline order — the rows appear in place.
 
-## Why some rows say "full-resolution"
+## Why some rows say "Measured at full size"
 
 Every row carries one of two labels under its stage name:
 
-- **Pointwise value (single-pixel readback from the canonical render)** — the stage's output at this
+- **Measured at this pixel** — the stage's output at this
   pixel depends only on the same pixel of its input, so attributing the value to this one texel is
   truthful.
-- **Full-resolution value (spatial or structural stage)** — the stage's output at this pixel depends
+- **Measured at full size** — the stage's output at this pixel depends
   on more than this pixel, so the value comes from the actual full-size render and cannot be
   reproduced by looking at one texel in isolation.
 
-A row is labelled full-resolution when either of these is true:
+A row says *Measured at full size* when either of these is true:
 
 1. It is a **style, mask, opacity, or blend** row. These are structural: they involve the layer's
    geometry, another surface, or the backdrop.
@@ -204,7 +204,7 @@ several adjustments each, while keeping a pathological thousand-node document fr
 When a document plans more checkpoints than that, the dialog shows a warning banner naming both
 counts — for example:
 
-> **Stage cap reached: 64 of 91 planned stages were evaluated. The omitted stages were not ranked.**
+> **Step limit reached: 64 of 91 steps were checked. The rest were not ranked.**
 
 What that means in practice:
 
@@ -270,13 +270,13 @@ These are guarantees of the implementation, not conventions:
 | **Open or create a document before inspecting a pixel.** | The document went away between arming and evaluating. | Open a document and run the command again. |
 | **Pixel inspection could not complete: …** (or without the detail) | The evaluator module failed to load, or an unexpected error was raised mid-inspection. The message carries the underlying reason when there is one. | Close the dialog and retry. A failed module fetch usually resolves once the app can load its code again. |
 | **No visible layer contributed at this coordinate.** | Every layer was hidden or fully transparent, so no section could be built. | Make a layer visible, or pick a coordinate where something is drawn. |
-| **Stage cap reached: n of m planned stages were evaluated. The omitted stages were not ranked.** | The document plans more than 64 checkpoints. | Read the headline as covering only the evaluated stages; hide layers you are not investigating and inspect again. |
-| **No evaluated stage changed this pixel perceptually.** | Every evaluated row scored ΔE 0 — a fully transparent or entirely untouched region, for example. | Not an error. Pick a pixel where something visible happens. |
+| **Step limit reached: n of m steps were checked. The rest were not ranked.** | The document plans more than 64 checkpoints. | Read the headline as covering only the evaluated stages; hide layers you are not investigating and inspect again. |
+| **No step visibly changed this pixel.** | Every evaluated row scored ΔE 0 — a fully transparent or entirely untouched region, for example. | Not an error. Pick a pixel where something visible happens. |
 | You clicked, and no dialog appeared | The document changed (or was replaced) between your click and the evaluation completing, so the stale result was discarded rather than shown against the wrong document. | Run the command again on the settled document. |
 | The click seems to do nothing and the crosshair stays | You used a non-primary mouse button; only a primary-button press evaluates. | Click with the primary button, or press `Esc` to disarm. |
 | A large document pauses briefly after the click | Each checkpoint is a real composite and readback executed on the UI thread. | Expected on heavy documents; the 64-stage cap bounds how long it can last. |
 
-Close the dialog with the **×** button (labelled *Close Pixel Provenance Inspector dialog*), by
+Close the dialog with the **×** button, by
 pressing `Esc`, or by clicking outside it.
 
 ## Related reading

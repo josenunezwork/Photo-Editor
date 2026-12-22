@@ -40,24 +40,22 @@ warning (see "Opening flat images").
 - a **Fill** choice: **Transparent**, **White**, **Foreground**, **Background**;
 - a **Create Document** button.
 
-There is no summary line restating those fields.
+A line under the title sums up the size, DPI and fill.
 
 Foreground and Background fills use the current colour swatches at the moment you press Create.
 
 ### Canvas presets
 
-The preset buttons set width and height only — DPI and fill stay as you left them.
+The preset buttons set width, height and DPI — fill stays as you left it.
 
-| Preset | Size |
-| --- | --- |
-| HD | 1920 × 1080 |
-| Letter Print | 2550 × 3300 |
-| Square | 2048 × 2048 |
+| Preset | Size | DPI |
+| --- | --- | --- |
+| HD | 1920 × 1080 | 72 |
+| Print | 2550 × 3300 (US Letter) | 300 |
+| Square | 2048 × 2048 | 72 |
 
 The same three presets appear in the Project Hub's Start section, after a **Quick Canvas** card. The **Letter** card (named **Letter Print** to screen readers) is
-**8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. The **New Canvas**
-dialog still keeps the DPI you chose there; the Hub tile is the explicit print-intent shortcut.
-In both workspaces the **Canvas presets** block sits behind the **More ways to start**
+**8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. In both workspaces these cards sit under **Without a project**, behind the **More ways to start**
 disclosure. Each tile's tooltip spells out the full setup, for example
 `Create HD canvas - 1920 × 1080 px · 72 DPI · Transparent background`.
 
@@ -66,7 +64,7 @@ disclosure. Each tile's tooltip spells out the full setup, for example
 Two paths skip the dialog and create a **1600 × 1000 px, 72 DPI, transparent** document
 immediately:
 
-- **Quick Canvas** in the Project Hub's Start section, the first card under **More ways to start**
+- **Quick Canvas** in the Project Hub's Start section, the first canvas card under **More ways to start**
   (accessible name: "Create a quick 1600 by 1000 pixel transparent canvas").
 - The **+** button at the right end of the document tab strip (named and tooltipped **New Canvas**).
 
@@ -119,7 +117,8 @@ image/png, image/jpeg, image/webp, image/*
 
 **File ▸ Open Folder in Tabs…** (command id `editor.file.open-folder`) uses the directory picker when
 available, otherwise the multi-file picker. Directory scanning matches by name only, so it finds
-`.gimpshoproj`, `.gimpshop`, `.ora`, `.psd`, `.psb`, `.png`, `.jpg`, `.jpeg`, and `.webp`. Every
+`.gimpshoproj`, `.gimpshop`, `.ora`, `.psd`, `.psb`, and the image types listed under
+[Opening flat images](#opening-flat-images). Every
 match opens into its own tab, except `.gimpshoproj`, which is always routed to a Library project
 import and opens no tab. If nothing matches you get `There is nothing in that folder the editor can open.`;
 if the tab limit is reached partway through, the rest stay unopened with
@@ -167,8 +166,6 @@ open" when none is.
 document. It is disabled without a document. Layered formats (`.gimpshop`, `.ora`, `.psd`) are not
 placed: `“<name>” has its own layers, so it can’t be placed as one. Your photo is unchanged.` The
 notice’s **Open in a Tab** button opens that same file in its own tab.
-
-
 
 ### Replace Contents
 
@@ -244,7 +241,7 @@ cleanup trouble, cancellation, refusal and an unconfirmed close. Uncertainty sus
 closing from that review: inspect the editor's recovery guidance before proceeding. When the final
 tab is confirmed closed, the results remain available in Project Hub until **Dismiss Results**.
 
-Changed source or foreground context retires the review. **Review Remaining Tabs Again** requires
+Changed source or foreground context retires the review. **Review Remaining Tabs** requires
 a fresh choice from the original visit's surviving roster and preserves earlier outcomes. New
 tabs require a new visit. One visit retains at most 24 close attempts; dismiss it and reopen the
 workflow to continue beyond that limit. The review loads on first use; a loading failure leaves
@@ -255,11 +252,10 @@ the editor available and never starts a close automatically.
 - **24 documents** open at once. At the limit the **+** button disables with the tooltip
   **Close a document before opening another.**, and other open paths report `Up to 24 documents can stay open at
   once. Save and close a tab before opening another.`
-- **About 512 MiB per tab** and **about 1 GiB across all tabs** of retained live-session memory.
-  Exceeding either refuses the capture with a message naming the estimate and the limit, and asking
-  you to save and close another document, reduce pixel data, or clear history.
+- There is no fixed memory limit per tab. The editor keeps tabs you are not looking at in storage on
+  this device, so how many large documents fit depends on the device.
 
-The retained estimate counts float16 RGBA layer source textures, RGBA8 masks, the float32 selection,
+The retained-memory readout counts float16 RGBA layer source textures, RGBA8 masks, the float32 selection,
 the compositor's effected-layer cache, and history's tracked GPU snapshots — not just visible
 pixels.
 
@@ -297,8 +293,7 @@ lost.* with **Cancel** and **Close Without Saving**. Clean tabs close immediatel
 System Access API; it is then the one primary, last, with **Close Without Saving · Cancel · Save and
 Close** in the footer. In Firefox and Safari, and for any new canvas, imported image or recovered
 tab, the dialog offers **Save a Copy…** instead (**Close Without Saving · Cancel · Save a Copy…**)
-with two short lines — *Save a copy to keep your work before closing.* and *Check that the download
-arrived. This document stays open until you choose to close it.* Choosing **Save a Copy…** sends
+with two short lines — *Save a copy to keep your work before closing.* and *Save a Copy downloads a file. This document stays open until you close it.* Choosing **Save a Copy…** sends
 the copy to browser downloads and returns to the close decision with your unsaved state and recovery
 data intact until a confirmed on-disk write. A background tab whose opened file can be rechecked
 also offers **Save and Close**: it switches to that tab, saves its file, then closes it.
@@ -312,9 +307,11 @@ Tab operations fail closed rather than half-finishing. You may see:
 - `Another document tab is still loading.`
 - `Finish the active raster edit before changing document tabs.`
 - `Finish or cancel the active edit before changing document tabs.`
-- `The document tab could not be opened.` / `The document tab could not be switched.` /
-  `The document tab could not be closed.`
-- `The document tab was closed, but some resources could not be cleaned up.`
+- `The editor could not switch tabs. Your current work is still open. Try switching again.`
+- `The editor could not confirm the tab closed. Check which tabs are open and save your work before
+  trying again.`
+- `The tab closed, but the editor could not finish freeing its memory. If the editor slows down, save
+  your other work and reload.`
 
 An unfinished effect adjustment directs you to the Adjust panel's recovery controls. Choose **Finish
 Adjustment**, **Cancel Adjustment**, or, after a conflict, **Keep Current State**, then retry the tab
@@ -436,9 +433,10 @@ Structural problems fail the load with a named error:
 - `Unsupported .gimpshop project version.`
 - `Project asset "<path>" is missing.`
 - `Project layer "<name>" is missing its mask asset.`
-- `Project layer "<name>" source dimensions do not match its pixel asset.`
+
 - `Project manifest contains duplicate layer id "<id>".`
-- `Document “<name>” is <W> × <H> px, above this GPU's <max> px texture limit.`
+- `Document “<name>” is <W> × <H> px. This device supports up to <max> px per side. The original is
+  unchanged. Try a smaller copy.`
 
 Non-structural damage degrades instead of failing. A malformed effect, layer style, annotation, or
 stored selection row is dropped individually — losing one adjustment or one parked selection is
@@ -490,8 +488,7 @@ declared canvas, oversized or wrongly profiled thumbnails, unreferenced data ass
 elements, and a version other than the baseline all raise warnings that appear in the
 `Opened <file> · …` toast.
 
-Failures during load are named, for example `OpenRaster layer "<name>" is missing its source
-asset.` and `OpenRaster layer "<name>" source dimensions do not match its pixel asset.`
+Failures during load are named, for example `OpenRaster layer "<name>" is missing its raster asset.`
 
 ## Photoshop (`.psd`)
 
@@ -500,7 +497,7 @@ Also interchange. The capability matrix is explicit that full Adobe Photoshop co
 
 ### Importing
 
-Open a `.psd` like any other document. Decoding uses the `ag-psd` library.
+Open a `.psd` or `.psb` like any other document. Decoding uses the `ag-psd` library.
 
 | Area | Import | Export | Notes from the capability report |
 | --- | --- | --- | --- |
@@ -515,7 +512,8 @@ Open a `.psd` like any other document. Decoding uses the `ag-psd` library.
 | Layer effects | partial | partial | Eight effects round-trip as editable Layer Styles (details below); everything else is reported, not silently approximated |
 | Blend If | partial | partial | One channel selector round-trips; a file carrying a gray band *and* per-channel bands reports the extra bands as lossy |
 | Colour profiles and precision | partial | partial | Bitmap/Grayscale/RGB import into sRGB; 16/32-bit converts to 8-bit sRGB; embedded ICC bytes are not exposed by ag-psd |
-| PSB and unsupported colour modes | none | none | Large Document Format, Indexed, CMYK, Multichannel, Duotone, and Lab are rejected with a clear error |
+| PSB (Large Document Format) | partial | none | Imports under the same size and memory limits as PSD; export always writes PSD |
+| CMYK and unsupported colour modes | partial | none | 8-bit CMYK imports as one flattened layer with approximate colours; 16-bit CMYK, Indexed, Multichannel, Duotone, and Lab are rejected with a clear error |
 
 Import warnings you may see summarized in the `Opened <file> · …` toast include ignored linked or
 embedded smart-object file references (no PSD path is ever dereferenced), flattened artboard
@@ -563,10 +561,9 @@ in the import summary rather than approximated:
 
 Limits and refusals:
 
-- `.psb` opens are rejected: `PSB Large Document files are not supported.`
-- Over the size ceiling: `PSD file exceeds the 512MB browser import limit.`
-- `PSD layer "<name>" is missing its decoded pixel asset.` /
-  `PSD layer "<name>" source dimensions do not match its decoded pixels.`
+- Over the size ceiling: `This Photoshop file is larger than the 512 MB import limit. The original is
+  unchanged. Open a smaller copy.`
+- A file whose header or colour mode cannot be read is refused with the reason.
 
 ### Exporting
 
@@ -606,15 +603,17 @@ See the Projects chapter for the full workflow.
 
 ## Opening flat images
 
-Recognition works two ways. By **name**, `.png`, `.jpg`, `.jpeg`, and `.webp` are always accepted.
-By **type**, any file the browser reports as `image/*` is accepted — so whether a TIFF, BMP, GIF, or
-AVIF opens depends on whether *your browser* can decode it. Folder scans, which see names only, are
-limited to the four name-recognized extensions plus the project formats.
+The editor opens PNG, JPEG, WebP, GIF (first frame), BMP, AVIF, TIFF and HEIC/HEIF files. TIFF uses
+the editor's own decoder; BigTIFF is not supported. HEIC photos need an internet connection the first
+time, to fetch the decoder; the photo itself is decoded on this device. Other files the browser
+reports as `image/*` open if *your browser* can decode them. Folder scans see names only, so they
+find the types above plus the project formats.
 
 On open the app:
 
-- fits the image within your GPU's maximum texture size, downscaling if needed and telling you:
-  `<name> was resized from 6000 × 4000 px to 4096 × 2731 px to fit the GPU texture limit.`;
+- fits the image within what your device can hold, downscaling if needed and telling you:
+  `Editing a smaller copy of “<name>” at 4096 × 2731 px so it fits on this device. The 6000 × 4000 px
+  original is unchanged.`;
 - extracts and retains any embedded ICC profile, and says so when a profile other than sRGB was converted:
   `This photo’s colors (<profile name>) were converted to sRGB for editing.`;
 - reads the file's declared density (dpi) and keeps it as authored, even when the pixels were
@@ -639,19 +638,16 @@ and downloads it immediately. No dialog, no options.
 **File ▸ Export Image…** opens the **Export Image** dialog. In Search Commands the same
 command also answers to the alias **Export As** (`editor.file.export-as`).
 
-In the Essentials workspace it opens in a simple form: the preview with its **Encoded size**, the
-file name, format, quality where the format has one, scale or width and height, and **Cancel** and
-**Export**. One **More export options** control switches to the full form described below, and the
+In the Essentials workspace it opens in a simple form: the preview with its **File size**, the
+file name, format, quality where the format has one, scale or width and height, and **Cancel** and **Export Image**. One **More export options** control switches to the full form described below, and the
 choice is remembered; in Pro the dialog always opens in the full form. When the simple form hides an
-active setting (a queued size, a companion format, a size limit, a non-Document scope and so on),
-one *“Also exporting: …”* line names it, and **Export** still writes exactly what the full form would.
+active setting (a queued size, an extra format, a size limit, a non-Document scope and so on), one *“Also exporting: …”* line names it, and the export still writes exactly what the full form would.
 
 The full form has a live preview on the left (with a **Show preview on** choice of **Grid**, **White**,
-or **Black**, and an **Encoded size** readout) and the controls on the right. On a viewport at least 768 px wide and 640 px tall the preview stays in view while the
+or **Black**, and a **File size** readout) and the controls on the right. On a viewport at least 768 px wide and 640 px tall the preview stays in view while the
 settings column scrolls, so the picture you are judging does not leave the screen.
 
-**Export scope.** The first choice the full form asks for, because the Width and Height of every queued
-size are measured from it. **Document** (the visible composite), **Selection**, or **Layer**. If a
+**Export scope.** Under **Source and Color** in the full form; the Width and Height of every queued size are measured from it. **Document** (the visible composite), **Selection**, or **Layer**. If a
 remembered scope no longer applies the dialog falls back and says so: *"Selection export was remembered, but
 this document has no active selection. Using the whole image instead."* and the equivalent for Layer.
 
@@ -660,26 +656,22 @@ encode it — the option is probed rather than assumed, because canvases silentl
 unsupported types. File extensions are canonical: JPEG writes `.jpg`, TIFF writes `.tif`, everything
 else uses its own name.
 
-**Output matte.** **Alpha** keeps transparency where the format supports it; **W** and **B** flatten
-onto white or black. JPEG and BMP always flatten.
+**Background.** **Transparent** keeps transparency where the format supports it; **White** and **Black** fill transparent areas. JPEG and BMP always flatten.
 
 **Bit depth.** **8-bit** or **16-bit**. 16-bit is TIFF-only, requires the float compositing pipeline
-(the option is disabled otherwise, explaining "16-bit output needs the float compositing pipeline,
-which this device's WebGL2 lacks"), and exports at the native document size only — it locks the size
-queue to one entry, because the resampling path is 8-bit. Encoded size is not measured for 16-bit
+(the option is disabled otherwise, explaining "This device cannot export at 16-bit color. Choose 8-bit to export here."), and exports at the native document size only — it locks the size
+queue to one entry, because the resampling path is 8-bit. File size is not measured for 16-bit
 TIFF, since the live preview snapshot is 8-bit.
 
 **Quality.** A percentage, used by the lossy encoders.
 
-**Responsive size queue.** Up to **8** queued sizes, each with its own scale, dimensions, and file
+**Sizes.** Up to **8** queued sizes, each with its own scale, dimensions, and file
 name suffix, exported in one run. The four quick-scale buttons add the common sizes; **Add Size**
 queues the next free size in the ladder and selects it, so a full delivery set can be built without
 leaving the dialog. Scale, Width and Height edit the selected size rather than creating one, with
 Scale on its own row and Width and Height sharing the row beneath it.
 
-**Metadata.** Optional **Author**, **Copyright**, and **Description** fields. The dialog states the
-rule directly: *PNG, JPEG, TIFF, and PDF carry entries; WebP, AVIF, and BMP do not. Empty fields add
-nothing. No location, camera details, or timestamps are added.* Switching to a format that cannot
+**Author and copyright.** Optional **Author**, **Copyright**, and **Description** fields. PNG, JPEG, TIFF, and PDF carry entries; WebP, AVIF, and BMP do not. The dialog states the rule directly: *Location and camera details are always removed. Only the author and copyright below can be kept.* Switching to a format that cannot
 carry metadata keeps your entries for later rather than discarding them.
 
 **Saved presets.** Export settings can be stored and recalled by name.
@@ -687,8 +679,7 @@ The preset panel distinguishes stored setups from session-only ones and offers *
 or **Retry Reading** without changing your export settings. Save and Delete use a fresh inventory;
 changed targets require a new decision. Simultaneous writes in other windows can still conflict.
 
-Export records the browser download request rather than confirming arrival on disk. Complete
-delivery stays open with **Done** and **Configure New Delivery**; the latest detached report can
+Export records the browser download request rather than confirming arrival on disk. A finished export stays open with **Done** and **Export Again**; the latest detached report can
 be inspected on a later Export visit. See [Running the export](saving-and-export.md#running-the-export)
 for live recovery controls and historical-report limits.
 
@@ -745,15 +736,15 @@ Photo** (Cmd/Ctrl+V) brings a clipboard image back in.
 
 ## Automatic session recovery
 
-While you have unsaved changes, the editor writes a private crash checkpoint to browser storage a
-couple of seconds after you pause editing. On the next load, when eligible checkpoints are waiting,
+While you have unsaved changes, the editor writes a private recovery copy to browser storage a
+couple of seconds after you pause editing. On the next load, when eligible recovery copies are waiting,
 a one-line notice at the top of the Hub (above the Start drop area) tells you — "Unsaved work on 3
 documents from an earlier session." — with **Review…** and **Not Now** (×). Nothing opens over the app, and the
 notice never takes focus. **Review…** opens **Review Recovery Copies**; with exactly one
-checkpoint the notice names it ("Unsaved work on “Tote bag” from 23 hr ago."; hovering or focusing **Restore** says it opens the copy in the editor with empty undo history), offers **Review…** beside **Restore**
+recovery copy the notice names it ("Unsaved work on “Tote bag” from 23 hr ago. Restore opens it in the editor; undo history starts empty."), offers **Review…** beside **Restore**
 and **Not Now**, and **Restore** restores that one
 directly, followed by the usual restore message. **Not Now** (its tooltip says nothing is deleted) hides the notice for this session and
-keeps every checkpoint. If the checkpoint list could not be read, the notice says so and offers
+keeps every recovery copy. If the list could not be read, the notice says so and offers
 **Review…**, where **Try Again** lives. If the editor is on screen when the list is
 read, the same line arrives as a notification. Open the review at any time from **File ▸ Review
 Recovery Copies…** (in both the editor and Hub, or in Search Commands), **Open Documents**, or
@@ -762,62 +753,63 @@ the Project Hub rail's **Recovery Copies…** button, including while another do
 Each row names its saved document state and age. The footer is **Delete… · Not Now · Restore**, left to right;
 **Not Now** closes the review like the header ×. The review says that a restore brings back visible
 pixels, masks and the active selection; its **How it works** disclosure, below the list, states the rest: pixels are
-8-bit, undo history and full float precision are not kept, and new tiled checkpoints also preserve
-named selections while older checkpoints may omit them.
+8-bit, undo history and full float precision are not kept, and new tiled recovery copies also preserve
+named selections while older recovery copies may omit them.
 The complete named collection must fit native capacity when restored. Malformed or oversized
-collections refuse restoration without deleting the checkpoint. It also restores viewport and
-document metadata. Checkpoints belonging to currently open tabs are
-excluded. Check the documents you need and choose **Restore**, which then names how many it will
-restore; with none checked it restores all offered checkpoints (**Restore All 3**). Fresh review
+collections refuse restoration without deleting the recovery copy. It also restores viewport and
+document metadata. Documents already open in a tab are not listed.
+
+Check the documents you need and choose **Restore**, which then names how many it will
+restore; with none checked it restores all offered recovery copies (**Restore All 3**). Fresh review
 starts with none selected; Select All and Clear Selection help adjust the set when more than one
-checkpoint is offered, and a single checkpoint needs no checking. **Delete…** with none checked
-reviews every offered checkpoint. Deletion starts
-only after the counted **Delete 3 Recovery Copies** button. Closing leaves undecided checkpoints stored; it does
+recovery copy is offered, and a single recovery copy needs no checking. **Delete…** with none checked
+reviews every offered recovery copy. Deletion starts
+only after the counted **Delete 3 Recovery Copies** button. Closing leaves undecided recovery copies stored; it does
 not stop a Restore or confirmed deletion already started.
 
 During restoration, each admitted row shows whether it is waiting, restoring, restored, skipped
 because it is already open in a tab, unconfirmed, or not started. **Stop After This One** lets the active
-native restore settle, then prevents later checkpoints from starting. An unexpected exception also
+native restore settle, then prevents later recovery copies from starting. An unexpected exception also
 stops later work. Unconfirmed and unattempted choices remain selected in their original review order;
 choose Restore again only when you want another attempt. Scalar results stay visible until
 close or refresh. A result marked unconfirmed does not establish rollback or unchanged pixels.
 
 A storage read failure is shown as unavailable or unconfirmed recovery information, rather than an
-empty checkpoint list. Use **Try Again** after a failure or **Refresh List** while idle;
-**Try Again** sits beside the checkpoint count above the list, **Refresh List** under **How it works**.
+empty list. Use **Try Again** after a failure or **Refresh List** while idle;
+**Try Again** sits beside the count above the list, **Refresh List** under **How it works**.
 During refresh, previous rows remain visible as previous results and cannot be restored or deleted.
 A failed refresh keeps that read-only context available.
 
-A successful refresh preserves checked modern checkpoints only when their exact saved identities
+A successful refresh preserves checked modern recovery copies only when their exact saved identities
 are unchanged. Replaced, missing or legacy entries require another selection. A successful read
-lists eligible recognized records; it does not validate every stored record or all checkpoint pixels.
+lists eligible recognized records; it does not validate every stored record or all recovery copy pixels.
 Closing retires a pending read so its result cannot reopen the review.
 
 Tiled restoration captures the selected record, manifests and tiles together before rebuilding the
-document. A replaced modern checkpoint, incomplete resource set or invalid selected payload is
-refused. It does not substitute newer pixels under the same tab key. Older tiled checkpoints without
+document. A replaced modern recovery copy, incomplete resource set or invalid selected payload is
+refused. It does not substitute newer pixels under the same tab key. Older tiled recovery copies without
 a saved identity can establish a coherent current capture whose metadata matches the offer; they
 cannot prove historical pixel identity that was never recorded. Unrelated malformed records do not
-prevent a valid selected checkpoint from being restored.
+prevent a valid selected recovery copy from being restored.
 
-To remove only unwanted checkpoints, check them and choose **Delete…**. Either scope shows the
+To remove only unwanted recovery copies, check them and choose **Delete…**. Either scope shows the
 names and supported subset before confirmation. Cancelling an all-offered review
-preserves your checked selection. Legacy archives and older tiled checkpoints without an exact
+preserves your checked selection. Legacy archives and older tiled recovery copies without an exact
 saved identity remain restorable, but this review cannot delete them. Restoration does not guarantee
-their deletion. The result distinguishes deleted checkpoints, changed or
-unavailable checkpoints, open-document protection and unconfirmed storage outcomes. A retry uses
-the original saved identity; it cannot delete a newer autosave. Unselected checkpoints remain.
-Deleting a modern checkpoint can leave a separate older recovery archive, which may appear in a
-later review. This action deletes the reviewed checkpoint, not the project or every recovery copy.
+their deletion. The result distinguishes deleted recovery copies, changed or
+unavailable recovery copies, open-document protection and unconfirmed storage outcomes. A retry uses
+the original saved identity; it cannot delete a newer autosave. Unselected recovery copies remain.
+Deleting a modern recovery copy can leave a separate older recovery archive, which may appear in a
+later review. This action deletes only the copy you reviewed, not the project or any other copy.
 
-The review keeps an inline count of restored or confirmed-deleted checkpoints. Failed restore rows
+The review keeps an inline count of restored or confirmed-deleted recovery copies. Failed restore rows
 stay checked; unconfirmed or skipped deletions retain their original identities for explicit retry.
-Unchosen checkpoints remain available and are not counted as failed attempts. Restoring also reports that
+Unchosen recovery copies remain available and are not counted as failed attempts. Restoring also reports that
 Undo history is unavailable and float precision may have been reduced. A restored document is
-usable even if deleting its older checkpoint later fails; the cleanup warning describes that
+usable even if deleting its older recovery copy later fails; the cleanup warning describes that
 separate result. Recently handled identities stay suppressed during this editor session through
-failed inventory reads. This cache keeps 24 record keys, so an older undeleted checkpoint can be
-offered again after eviction; legacy checkpoint matching is best effort.
+failed inventory reads. This cache keeps 24 record keys, so an older undeleted recovery copy can be
+offered again after eviction; legacy recovery copy matching is best effort.
 
 Automatic cleanup after restore uses the offered modern identity, including on retry. It cannot
 delete a replacement autosave. Older offers without that identity skip automatic deletion, even
@@ -826,8 +818,8 @@ when restoration succeeds.
 Recovery is a safety net, not a save. It is bounded (256 MiB per record, 512 MiB aggregate, at most
 24 session records), it normally clears when you save that tab's project or close its tab, and it
 never leaves your device. If cleanup fails, the completed save or close still stands and a warning
-explains that a checkpoint remains. Retry is offered only when the editor can identify that exact
-checkpoint; older checkpoints without this identity stay stored and available to restore in the
+explains that a recovery copy remains. Retry is offered only when the editor can identify that exact
+recovery copy; older recovery copies without this identity stay stored and available to restore in the
 recovery prompt. Live tab switching, by contrast, is lossless — the two mechanisms are not
 interchangeable.
 
@@ -851,47 +843,34 @@ Press **Cmd/Ctrl+K** for Search Commands and search for the action rather than t
 **"This file type is not supported. Drop an image, .gimpshop, .ora, or .psd/.psb file."** — The drop
 contained nothing openable. Camera RAW lands here.
 
-**"Could not open `<name>`."** — A generic wrapper around a decode failure; the underlying message
-is shown when there is one.
+**"“`<name>`” could not be opened. The file is unchanged. Check that it can be opened elsewhere, then try again."** — The file could not be decoded.
 
-**"PSB Large Document files are not supported." / "PSD file exceeds the 512MB browser import
-limit."** — Hard refusals for `.psb` and oversized PSDs. Re-save from Photoshop as a `.psd` within
-the limit.
+**"This Photoshop file is larger than the 512 MB import limit. The original is unchanged. Open a smaller copy."** — A hard refusal. Save a smaller copy from Photoshop.
 
-**"Document `<name>` is `<W>` × `<H>` px, above this GPU's `<max>` px texture limit."** — The file
-is larger than this device can hold as a texture. It is refused rather than silently reduced. A different device with a larger
+**"Document “`<name>`” is `<W>` × `<H>` px. This device supports up to `<max>` px per side. The original is unchanged. Try a smaller copy."** — The file is larger than this device can hold as a texture. It is refused rather than silently reduced. A different device with a larger
 maximum texture size can open it.
 
 **"This .gimpshop file is missing manifest.json." / "Unsupported .gimpshop project version." /
 "Project asset `<path>` is missing."** — The archive is damaged or truncated. Structural errors stop
 the load; they are never patched over.
 
-**"Project layer `<name>` source dimensions do not match its pixel asset."** — The manifest and the
-stored PNG disagree. The load stops rather than uploading mismatched pixels.
-
 **"Up to 24 documents can stay open at once. Save and close a tab before opening another." /
 "N files not opened. Up to 24 documents can stay open at once…"** — The tab cap. Close something.
-
-**"This document retains about X, above the Y per-tab safety limit…" / "Open document tabs would
-retain about X, above the Y live-session safety limit…"** — The memory budget, measured before
-anything is allocated.
 
 **"Another document tab is still loading." / "Finish the active raster edit before changing document
 tabs." / "Finish or cancel the active edit before changing document tabs."** — A tab operation is
 fenced behind in-flight work. Finish or cancel the stroke, transform, or text edit first.
 
-**"The new document was not created or opened." / "The document tab could not be opened."** — The
-open failed; the half-created tab is removed and your previous document is restored.
+**"The new document was not created or opened."** — The open failed; the half-created tab is removed and your previous document is restored.
 
-**"The document tab was closed, but some resources could not be cleaned up."** — The close
+**"The tab closed, but the editor could not finish freeing its memory…"** — The close
 succeeded; some GPU or storage cleanup did not. The tab is gone and the target document is live.
 
-**"Downloaded `<file>`, but the tab changed during save and remains unsaved."** — The archive
+**"Requested a browser download for “`<file>`”, but the tab changed during save. Review the editor before saving again."** — The archive
 downloaded, but the tab is no longer the document that was captured, so the save is not credited.
 Save again from the document you meant.
 
-**"16-bit export needs the float compositing pipeline, which this device's WebGL2 lacks." / "16-bit
-TIFF exports at the native document size only."** — Deep-colour export fails closed instead of
+**"This device cannot export at 16-bit color." / "16-bit TIFF exports use the photo's original size."** — Deep-colour export fails closed instead of
 quietly degrading to 8-bit or resampling.
 
 **"`<FORMAT>` export does not carry copyright metadata."** — You asked a WebP, AVIF, or BMP export to

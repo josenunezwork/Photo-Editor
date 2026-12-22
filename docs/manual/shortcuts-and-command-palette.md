@@ -33,8 +33,8 @@ the palette itself, which states the count once: the **All N** chip, and the pag
 Three ways, all equivalent:
 
 - **Cmd+K** (macOS) / **Ctrl+K** (Windows, Linux).
-- The launcher in the top bar. On wide windows it is a search box labelled **Search commands** in Pro
-  and **What do you want to do?** in Essentials, with the shortcut printed on the right. Below the
+- The launcher in the top bar. On wide windows it is a box labelled **Search Commands**, with the
+  shortcut printed on the right. Below the
   `lg` breakpoint it collapses to a magnifier button.
 - **Edit ▸ Search Commands…**
 
@@ -71,9 +71,8 @@ soon as you type.
 ### Pro: the palette home
 
 With no query typed, Pro shows, in order: your **Pinned** row, your **Recent** row, and a row of
-starter searches — **Handoff**, **Text**, **Layers**, **Panels**, **View**, **Color**, **Effects**,
-**Benchmark** — each with a live result count. Essentials' equivalent starter chips are outcome
-phrases instead: **Enhance**, **Remove object**, **Crop**, **Add text**, **Export**, **Handoff**.
+starter searches — **Adjust**, **Select**, **Layers**, **Filters**, **Text**, **View**, **Export** — each with a live result count. Essentials' equivalent starter chips are outcome
+phrases instead: **Enhance**, **Remove object**, **Crop**, **Add text**, **Export**.
 The starter row appears only when there is no pinned, recent or previous-search row, and it offers only
 searches that find at least one command you can run now.
 
@@ -737,8 +736,8 @@ You were outside a text field. Single-letter tool shortcuts are live any time fo
 editable control — this is why Ask declares a keymap boundary around itself.
 
 **The command I searched for is greyed out.**
-Read the reason on the row. The reasons are specific sentences — *Open or create a document before …*,
-*Unlock the active layer before …*, *Make a selection before …*, *Automation is already focused*. The
+Read the reason on the row. The reasons are specific sentences — *Open or create a document before aligning a layer*, *Unlock
+the active layer first*, *Automation is already focused*. The
 footer repeats the reason for the highlighted row. A disabled command is not
 deferred; it will not run later.
 

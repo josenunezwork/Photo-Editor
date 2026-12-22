@@ -23,7 +23,7 @@ below to find the chapter that now owns the topic.
 | Projects (Pro) | [The Project Hub](manual/project-hub.md#the-project-panel-pro-dock) |
 | General Image Task · reusable methods · image collections (unqualified implementation) | [General image editing](manual/general-image-editing.md) |
 | Project batch automation (Pro workspace) | [Automation, recipes, and batches](manual/automation-recipes.md#project-batch-automation-queue-to-jobs) · [AI & Automation](manual/ai-and-automation.md) |
-| Start AI Treatment With A Batch Treatment Scope | [AI & Automation](manual/ai-and-automation.md#batch-treatment-the-guided-path) · Jobs in [Automation, recipes, and batches](manual/automation-recipes.md#jobs-progress-pause-cancel-and-reports) |
+| Start AI Treatment With A Batch Treatment Scope | [AI & Automation](manual/ai-and-automation.md#batch-treatment-the-guided-path) · Jobs in [Automation, recipes, and batches](manual/automation-recipes.md#activity-progress-pause-stop-and-reports) |
 | Adaptive Batch Treatment | [AI & Automation](manual/ai-and-automation.md#adaptive-batch-treatment) |
 | AI Treatment | [AI & Automation](manual/ai-and-automation.md#ai-treatment) |
 | Local Region Treatment | [AI & Automation](manual/ai-and-automation.md#mark-regions-locally--local-region-treatment) |

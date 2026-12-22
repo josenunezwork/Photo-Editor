@@ -24,7 +24,7 @@ Three consequences follow, and they explain most of the panel's behavior:
 - **History is per document and lives in memory.** Each open tab keeps its own undo timeline, and
   switching tabs preserves it. Closing the document, or reloading the page, ends it.
 - **History is not part of your saved file.** Saving a `.gimpshop` project stores the document, not
-  its undo stack. The automatic crash-recovery checkpoint deliberately does **not** restore undo
+  its undo stack. The automatic crash-recovery copy deliberately does **not** restore undo
   history — it restores 8-bit visible raster data, masks, selection, and document metadata. Treat it
   as a crash net, not as a substitute for Save Project.
 - **Retention is budgeted.** The timeline has a depth limit and a memory limit, and the oldest
@@ -40,15 +40,13 @@ It is row 1; the first retained command is row 2.
 
 | Workspace | Where it is | How to open it |
 | --- | --- | --- |
-| Pro | Right dock, in the **Stack, history & color** group, under **Layers** and above **Color** | **Window ▸ Panels ▸ History** (checkable toggle) |
+| Pro | Right dock, in the upper group, under **Layers** and above **Color** | **Window ▸ Panels ▸ History** (checkable toggle) |
 | Essentials | The compact **Focus Dock**, as one of four tabs — Layers, Adjust, History, Color | **Window ▸ Panels ▸ History**; when it is already the active tab the item is disabled with the reason *History is already open in the Focus Dock* |
 
 To give History the whole dock height, use **Window ▸ Go to Panel ▸ Go to History Panel**. In Search Commands (**Cmd/Ctrl+K**), search `focus history panel` — the alias list also matches
 `dock`, `undo`, `timeline`, and `edits`.
 
-The panel header carries a **badge** counting the undo steps — for example `12 steps`. Its tooltip
-spells out both counts and appends the history memory percentage, for example *12 undo steps and 3
-redo steps; history memory 41%*. With no undo or redo steps the badge is not drawn; the tooltip and
+The panel header carries a **badge** counting the undo steps — for example `12 steps`. Its tooltip gives both counts, for example *12 undo · 3 redo*. With no undo or redo steps the badge is not drawn; the tooltip and
 the accessible name still state the counts.
 
 ---
@@ -84,11 +82,9 @@ same commands.
 ### Panel buttons
 
 The top of the History panel has a row of **Undo**, **Redo** and **Record**, then a **More
-history actions** menu holding **Copy Summary**, **Clear History…**, **Save These Steps as a Recipe…**, then (on a short timeline) **Find
-in History**. **Record** needs an open photo; with none, it is dimmed and its tooltip reads *Open a photo to record steps*. The Undo and Redo tooltips name the step they would act on (*Undo Brush stroke*). When there is nothing
+history actions** menu holding **Copy Summary**, **Clear History…**, **Save These Steps as a Recipe…**, then (on a short timeline) **Find in history**. **Record** needs an open photo; with none, it is dimmed and its tooltip reads *Open a photo to record steps*. The Undo and Redo tooltips name the step they would act on (*Undo Brush stroke*). When there is nothing
 to act on, the button becomes a disabled control that still explains itself: *No edits to undo*,
-*No edits to redo*. With no document open, each of Undo and Redo reads *Open or create a document
-to …*.
+*No edits to redo*. With no document open, each tooltip says so.
 
 ### Automation command ids
 
@@ -225,7 +221,7 @@ annotation**, **Move annotation**, **Edit annotation**, and **Delete annotation*
 ## Searching and filtering the timeline
 
 With fewer than twelve timeline entries and no active search or kind filter, the search box and
-the kind filters wait behind **Find in History** (the magnifier at the end of the button row).
+the kind filters wait behind **Find in history** (the magnifier at the end of the button row).
 Opening it focuses the search box; closing it clears the search and the kind filter. Typing or
 choosing a kind keeps it open. At twelve or more entries, or while a search or filter is active,
 search and filters always show.
@@ -275,8 +271,8 @@ Replace and Delete now create ordinary document History entries. Undo/Redo resto
 document's named-selection records. Compressed buffers retained for those entries count toward
 History memory and the saved-selection session limit; permanent History retirement releases them.
 
-The **History Bookmarks** section sits above the timeline. It is a way to name a point in the timeline and
-come back to it, and the panel says what that means in one sentence:
+The **Bookmarks** section sits below the timeline once you have made an edit. It is a way to name a
+point in the timeline and come back to it. Its **About bookmarks** button (?) says what that means:
 
 > A bookmark marks a step in Undo history for this session. It is not a copy of the image.
 
@@ -285,13 +281,13 @@ budget, or its branch is discarded by a divergent edit, the bookmark goes with i
 
 ### How do I create one?
 
-1. Press **Add** in the History Bookmarks header. The tooltip reads *Add bookmark*.
-2. The **Create History Bookmark** dialog starts with the current state and a pre-filled name such
+1. Press **Add** in the Bookmarks header. The tooltip reads *Add bookmark*.
+2. The **Add bookmark** dialog starts with the current state and a pre-filled name such
    as `Bookmark 3` (it skips names already in use). The **Choose a step** list also offers Undo
    and Redo steps, with their state number and command title. Choosing and naming a step leaves
    the canvas as it is now. Nothing is undone or redone.
-3. Edit **Name** and press **Create Bookmark**. If the document or timeline changes while naming,
-   **Refresh Steps** keeps your name and follows the chosen step if it is still there. If it
+3. Edit **Name** and press **Add bookmark**. If the document or timeline changes while naming,
+   **Refresh steps** keeps your name and follows the chosen step if it is still there. If it
    no longer exists, choose another. Leaving or replacing the document retires review.
 
 A bookmark lasts for the current session. It holds no separate copy of the image and is not a
@@ -301,9 +297,8 @@ bookmark is removed.
 On success a toast confirms: *Created history bookmark “Before regrade”.*
 
 Limits: **24 bookmarks per document**, names up to **80 characters** with control characters and
-runs of whitespace normalized away. The header shows the count as `3/24`. At the limit the **New**
-control becomes a disabled control labeled *History bookmark limit reached (24)*; submitting anyway
-raises the toast *History bookmark limit reached.* An empty name raises *Enter a bookmark name.*
+runs of whitespace normalized away. From 20 bookmarks the header shows the count, as *20 of 24*. At the limit **Add** is dimmed and reads
+*Bookmark limit reached (24). Delete one to add another.* An empty name raises *Enter a bookmark name.*
 
 ### How do I use one?
 
@@ -312,18 +307,16 @@ raises the toast *History bookmark limit reached.* An empty name raises *Enter a
   *Jumped to history bookmark “Before regrade”.* Finish an active adjustment in the Adjust panel before
   returning forward. A blocked, partial or unconfirmed return leaves guidance in the panel; inspect
   the current state before trying again.
-- **Show State in Timeline**: focus and reveal the bookmark’s step in the current timeline without
+- **Show step in timeline**: focus and reveal the bookmark’s step in the current timeline without
   returning to it or changing the document. Use the focused row’s Enter/Space action for a separate
   return. If that target is no longer available in the current timeline, the panel explains it.
 - **Preview the return**: inspect the intended command interval before making a separate native return,
   as described below. The ordinary row-click return remains available.
-- **Rename**: the pencil button opens **Rename History Bookmark**; the submit button reads **Save
-  Name**. Toast: *Renamed history bookmark to “Before regrade”.*
+- **Rename**: the pencil button opens **Rename history bookmark**; the submit button reads **Save name**. Toast: *Renamed history bookmark to “Before regrade”.*
 - **Delete**: the trash button removes it immediately. Toast: *Deleted history bookmark “Before
   regrade”.*
 
-Newest bookmarks are listed first. With none created, the section reads *No bookmarks yet.* beside
-**New**.
+Newest bookmarks are listed first.
 
 ### Reviewing a named return
 
@@ -429,13 +422,11 @@ If the clipboard write fails, the toast reads *Could not copy history summary.*
 
 ## Memory accounting
 
-One quiet line under the timeline shows the **Undo** and **Redo** counts and **Memory**.
+One quiet line under the timeline shows the undo and redo counts and memory, such as
+*12 undo · 3 redo* and *Memory 41 MB*.
 
-The Memory readout shows the retained byte total, a colored usage bar, and a percentage; the limit
-itself appears only in its tooltip and accessible label. The tooltip reads *History memory
-uses 41 MB of 512 MB (8%).* and the accessible label reads *History memory usage: 41 MB of 512 MB
-(8%)*. The bar changes color with pressure: accent below 70%, a brighter accent from 70%, and the
-danger color from 90%.
+The Memory readout shows how much is kept, and from half of the limit also the percentage. Its
+tooltip gives the limit: *History memory usage: 41 MB of 512 MB (8%)*.
 
 GIMPshop Web keeps about 512 MB of undo history per document. When that fills, the oldest edits are
 released to make room for new ones, and you are told once: *Undo history is full — the oldest edits
@@ -556,16 +547,14 @@ pruned with the notice *Removed N history bookmarks because the marked step is n
 History.*
 
 **Undo history is missing after a crash restart.**
-Also expected. The crash-recovery checkpoint restores visible 8-bit raster data, masks, selection,
+Also expected. The crash-recovery copy restores visible 8-bit raster data, masks, selection,
 and metadata, and explicitly does not restore undo history or promise float precision. A separate
 exact raw WebGL checkpoint can restore live texture precision and GPU-backed history after a
 **context loss** — but only while its state signature still matches, and that is a different event
 from a browser restart.
 
-**The oldest rows quietly disappeared while I worked.**
-The timeline is capped at 120 commands and at its memory budget; the oldest states are trimmed
-first. Watch the Memory readout — it adds its share of the limit from 50%, and a warning at 90% — and use **Save version** or
-Save Project before long bookmark-heavy sessions.
+**The oldest rows quietly disappeared while I worked.** The timeline is capped at 120 commands and at its memory budget; the oldest states are trimmed
+first. Watch the Memory readout — it adds its share of the limit from 50%, and a warning at 90% — and use **File ▸ Save** in a project photo or Save Project before long bookmark-heavy sessions.
 
 **Bookmark names could not be saved to browser storage.**
 Bookmark names normally use browser local storage. If it is unavailable, full, blocked, or the
@@ -583,8 +572,7 @@ bookmark anchors; neither path promises indefinite retention of names.
 - History, thumbnails, bookmarks, recovery data, and file handles are **never uploaded**, including
   in hosted builds with Cloud backup enabled. Cloud backup covers project metadata and snapshot
   sources; recovery and history-class data stay on the device.
-- Per-document **version history** (**Save version**, **Open a copy**, **Restore**, up to five
-  on-device versions) is a separate, durable mechanism from the undo timeline. Use it when you need
+- Per-document **version history** (**Versions** on a project photo, with open-a-copy and restore) is a separate, durable mechanism from the undo timeline. Use it when you need
   a state to survive the session; use history bookmarks for in-session navigation.
 - Portable `.gimpshoproj` projects and `.gimpshop` documents do not carry undo history.
 

@@ -74,7 +74,7 @@ See [Painting, filling, and retouching](painting.md).
 
 1. Press `T` or choose **Text**, then click the canvas and enter the text.
 2. Select the text layer and open the Adjust panel's **Text box** section.
-3. Set **Box W** and **Box H**. Box width wraps words.
+3. Set **Box width** and **Box height**. Box width wraps words.
 4. Choose **Visible**, **Clip**, or **Auto-fit** from **Text box overflow**. **Auto-fit** reduces the
    rendered size to keep lines inside the box.
 5. Use the layer-wide font, alignment, paragraph, decoration, and spacing controls as needed.
@@ -122,8 +122,8 @@ The on-device route needs no provider. In the `agentic` artifact, **Use a Model*
    export options** to reach the full form; Pro opens it directly.
 2. Choose the format, output matte, metadata, and an **Export scope** of **Document**,
    **Selection**, or **Layer**.
-3. Inspect **Show preview on** and **Encoded size**. Add responsive sizes if needed.
-4. Choose **Export 1 Selected File** (or **Export N Selected Files**) only after checking the live
+3. Inspect **Show preview on** and **File size**. Add responsive sizes if needed.
+4. Choose **Export 1 File** (or **Export N Files**) only after checking the live
    preview.
 
 **Expected result:** the current scope is encoded with the selected options. The canonical manual

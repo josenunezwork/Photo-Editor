@@ -29,10 +29,11 @@ windows can show a sheet instead. **Show Editor Panels** returns to the tools wi
 your draft or unsent words. Reopen Ask to continue. **View Photo**, where offered, uncovers the
 photo while retaining a small return strip.
 
-The first screen offers **Enhance**, **Quick fixes**, **Moods** and **Finishing touches**.
-Click a starting point once to draft it. Hovering a supported starting point gives a temporary
-look at the result; moving away restores the photo. **More Moods** reveals further choices.
-When an area is selected, only the starting points that can work there are offered.
+The first screen offers a short list of ideas, such as **Clean up**, **White background**, **Remove something…**,
+**Blur background** and **Add a shadow**. **Styles** opens the moods and finishing touches. Typing narrows
+the list and finds more. Click an idea once to use it. Hovering a supported idea shows a temporary look at
+the result; moving away restores the photo. Ideas that need the image engine or use paid images say so. When an area is
+selected, only the ideas that can work there are offered.
 Secondary controls stay in **More Options**.
 
 ## What you can say
@@ -103,11 +104,11 @@ request if Ask asks you to.
 
 ### Enhance looks at this photo
 
-**Enhance** also auditions its correction when you hover, once the local measurements are ready.
-Moving away restores the photo. With a selected area, Enhance is offered when the correction
+The **Clean up** idea does the same as typing “enhance”. It previews its correction when you hover, once the
+local measurements are ready. Moving away restores the photo. With a selected area, it is offered when the correction
 can work inside it; its measurements use that area. Click to make the correction a draft.
 
-**Enhance**, “make it better”, “fix the lighting” and “fix the colours” use a small sample of the
+“Enhance”, “make it better”, “fix the lighting” and “fix the colours” use a small sample of the
 current photo, computed on the device. Ask looks at dark and bright tones, midtone exposure,
 contrast, colour strength and likely colour casts. It uses the whole visible composite, or the
 covered pixels when a selection applies, rather than assuming the selected layer is the photo.
@@ -251,8 +252,7 @@ unmade request. Choose the connection action to open setup; connecting alone sta
 If an image engine is connected, Ask can offer it for changes such as object removal, recolouring
 or placing a product in a scene. For other unsupported edits, a connection offer can open the
 engine setup before it is connected. Opening that setup does not upload or start work. The first engine send
-card shows your words, the source, the service and the spending limit. Choose **Send, and Let It
-See the Photo** or **Send Without Showing It** deliberately. Later requests can reuse your tab's
+card shows your words, the source, the service and the spending limit. Choose **Send with photo** or **Send only words to the planner** deliberately. Later requests can reuse your tab's
 choices. Inspect **More Options** to review setup and sharing. [The engine workflow](general-image-editing.md)
 has separate resource and service limits; the on-device limits above are not engine limits.
 
@@ -310,7 +310,7 @@ an exact prior version; later manual work is not silently overwritten. Only loca
 sources in projects with Cloud backup off qualify for this workflow.
 
 Each photo in the review uses the same status words as Activity: **Draft ready, not saved**,
-**Draft on the way, not saved**, **Waiting for your choice**, **Saved as a new version**,
+**Draft on the way, not saved**, **Needs you**, **Saved as a new version**,
 **Earlier version put back**, **Left as it was**, **Couldn’t finish** and **May not have
 finished**. The **Needs You** filter shows the photos that need you.
 

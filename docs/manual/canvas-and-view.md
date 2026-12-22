@@ -222,7 +222,7 @@ With no photo open the panel reads *A small map of the photo appears here. Drag 
 **Remember View** keeps one zoom and document-coordinate destination while you explore. After
 using Fit, Actual Size, panning or another framing control, **Return to View** puts that point at
 the centre of the current canvas at the remembered zoom. Resizing the canvas preserves the intended
-centre. **Replace** deliberately replaces the destination; **Forget View** clears it.
+centre. **Replace remembered view** deliberately replaces the destination; **Forget View** clears it.
 
 This memory lasts only for the current Navigator visit. Collapsing or leaving Navigator, entering
 the Hub or Zen view, changing documents, replacing the document or changing its dimensions retires
@@ -491,7 +491,7 @@ is open. Annotations are shown by default.
 - They are saved in native `.gimpshop` projects, as an optional additive field. A project with no
   notes omits the field entirely, and a malformed note row is dropped on load instead of making the
   archive unreadable.
-- They survive the crash-recovery checkpoint.
+- They are included in the crash-recovery copy.
 - They **never become pixels**. Exports, clipboard copies, flattened images, Library snapshots,
   history thumbnails, and Ask draft captures are all produced from compositor bytes, and the
   annotation overlay is not an input to that boundary.

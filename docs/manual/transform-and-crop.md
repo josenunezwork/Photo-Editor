@@ -3,7 +3,7 @@
 **Quick start:** use Move or Free Transform for a layer, Crop for the visible canvas, and Image Size only when you intend to resample the document.
 
 This chapter covers everything that changes *where pixels are* rather than *what colour they are*:
-moving and nudging layers, Free Transform (scale, rotate, skew, perspective), cropping the canvas,
+moving and nudging layers, Free Transform (scale, rotate, stretch, perspective), cropping the canvas,
 Canvas Size, Image Size, Content-Aware Scale, whole-document flips and quarter turns, and the
 per-layer fit / fill / crop / reset commands.
 
@@ -118,7 +118,7 @@ expected. Only *resizing* is superseded by the quad.
 
 ---
 
-## Free Transform: scale, rotate, skew, perspective
+## Free Transform: scale, rotate, stretch, perspective
 
 **Tool:** Free Transform (`Cmd/Ctrl+T`, or Edit ▸ Free Transform).
 
@@ -137,6 +137,8 @@ With the tool active, the layer's four document-space corners are outlined, with
 - **4 rotate handles** (circles) sitting just outside the corners,
 - a live **`W x H px`** measurement badge beside the box.
 
+The tool options bar has a **Scale** / **Distort** switch. **Scale** is the default.
+
 Because the overlay is built from the layer's four corners rather than an axis-aligned rectangle, a
 plain box, a rotated layer, and a perspective-warped layer all present the same handles.
 
@@ -144,15 +146,18 @@ plain box, a rotated layer, and a perspective-warped layer all present the same 
 
 | Gesture | Result | Committed history label |
 | --- | --- | --- |
-| Drag a **corner** handle | Moves that one corner. The layer warps in perspective. | **Perspective transform** |
-| Drag an **edge midpoint** | Slides that edge's two corners *along* the edge, so the opposite edge stays put and the layer shears. | **Skew transform** |
+| Drag a **corner** handle with **Scale** on | Resizes the layer and keeps its proportions. The opposite corner stays put. | **Free transform** |
+| Drag a **corner** handle with **Distort** on, or with `Cmd/Ctrl` held | Moves that one corner. The layer warps in perspective. | **Perspective transform** |
+| Drag an **edge midpoint** | Stretches the layer in that direction. The opposite edge stays put. | **Free transform** |
 | Drag a **rotate** handle, or drag near a corner from outside the box | Rotates about the shape's centre. | **Free transform** |
-| Drag **inside** a layer that already has a perspective | Translates all four corners. | **Free transform** |
-| Drag anywhere on a layer with **no** perspective | Rubber-bands the layer's box: the layer's top-left corner stays anchored and the pointer defines the opposite corner. | **Free transform** |
+| Drag **inside** the layer | Moves it. | **Free transform** |
+| Drag on the canvas **away from** a layer with no perspective | Rubber-bands the layer's box: the layer's top-left corner stays anchored and the pointer defines the opposite corner. | **Free transform** |
 
 **Modifiers:**
 
 - **Shift** while rotating snaps to 15° steps.
+- **Shift** while dragging a corner in **Scale** frees the proportions.
+- **Alt** while dragging a corner or edge resizes from the layer's centre.
 - **Shift** during the plain box drag makes the box square. It does *not* preserve the layer's
   original aspect ratio.
 
@@ -175,16 +180,15 @@ Once a layer carries a perspective quad:
   opened — falls back to that retained transform instead of failing to render. No command clears the
   quad on its own, though: see the Reset paragraph below.
 - Masks, layer styles, clipping runs, and selection clipping follow the warp automatically.
-- The Adjust panel's **Position & transform** section shows a **Perspective active — drag the corners on
-  canvas to adjust** row with a **Reset** button. There are no per-corner numeric fields.
+- With Free Transform, **Corners** in the tool options bar opens a numeric X and Y field for each
+  corner. It appears while **Distort** is on or the layer already has a perspective.
 - **Fit Layer** and **Fill Layer** will *reposition* a warped layer without resizing it, because the
   quad supersedes size. Use the corner handles to resize a warped layer, or Reset first.
 - A drag that would fold the layer onto itself, flatten it to a line, or otherwise make the warp
   unsolvable is **refused rather than clamped**: the handle simply stops moving and the last valid
   shape stays on screen.
 
-To clear a perspective, use **Layer ▸ Transform ▸ Reset Layer Transform**, the Adjust panel's **Reset**
-button, or **Reset layer transform** in the Layers-panel row context menu. All three clear the quad
+To clear a perspective, use **Layer ▸ Transform ▸ Reset Layer Transform**, the Adjust panel's **Reset layer transform** button, or **Reset layer transform** in the Layers-panel row context menu. All three clear the quad
 *and* reset offset, rotation, and display size back to the source size.
 
 ---
@@ -211,13 +215,10 @@ summary shows `x, y · w×h`. Expanded, it offers:
   its figure, or double-click it to reset; a name reads brighter while its figure is off the default.
   Group and adjustment layers show one sentence here instead.
 - A **nudge step** toggle (`1` / `10`) with four arrow buttons.
-- **−90°** / **Reset** / **+90°** buttons.
-- **Flip H** / **Flip V**.
-- **Fit Canvas** / **Fit Selection**, **Fill Canvas** / **Fill Selection**, **Crop Canvas** /
-  **Crop Selection**.
-- Centre buttons, a 3×3 canvas anchor pad and a 3×3 selection anchor pad, and alignment rows for
-  canvas and selection.
-- A **Handoff** preview that shows the CSS, HTML, or HTML+CSS snippet for the layer's geometry
+- Buttons to rotate 90° left or right, reset the transform, and flip horizontally or vertically.
+- **Relative to** — **Canvas** or **Selection**. It sets what **Fit**, **Fill**, **Crop**,
+  **Center**, the 3×3 **Anchor** pad and the alignment row work against.
+- A **Developer handoff** section that shows the CSS, HTML, or HTML+CSS snippet for the layer's geometry
   before you copy it — the same output as **Layer ▸ Specialist Tools ▸ Copy as Code ▸ Copy Layer Position CSS / HTML /
   HTML and CSS** (Pro menu; Search Commands in Essentials).
 
@@ -334,8 +335,8 @@ uses the exact canvas bounds instead of fitting them to the chosen ratio.
 
 **The floating crop bar.** As soon as the crop box has area — during the first drag, not only after
 you release the pointer — a small bar appears beside the box with **X**, **Y**, **W**, and **H**
-number fields plus two buttons: **Apply crop** (tooltip *"Apply crop
-(Enter)"*) and **Cancel crop** (tooltip *"Cancel crop (Esc)"*). Typing into the fields updates the
+number fields plus two buttons: **Apply** (tooltip *"Apply crop (Enter)"*) and **Cancel** (tooltip
+*"Cancel crop (Esc)"*). Typing into the fields updates the
 live preview. Complete all four fields before applying: an unfinished value keeps the crop open
 and explains what needs attention, including when Enter is pressed from another field. The last
 valid preview remains visible while you finish typing.
@@ -395,15 +396,15 @@ field, not while you are still typing, and the committed value is clamped into t
 minimum and maximum. **Escape** inside a field you are editing puts it back to its committed value
 and leaves the dialog open; a second **Escape** closes the dialog.
 
-- **W** and **H** fields, minimum 1, maximum 16384.
+- **Width** and **Height** fields, minimum 1, maximum 16384.
 - A 3×3 **Anchor** pad (Top left, Top, Top right, Left, Center, Right, Bottom left, Bottom, Bottom
   right). The default is **Center**. The anchor decides where the existing content sits inside the new
   frame.
 - A **New size** summary line, for example
   `1600 × 1000 px → 1920 × 1080 px · +320 W, +80 H · Anchor Center`. It appears only when the values
-  would change the size; while W and H still match the document, no line is shown.
+  would change the size; while both still match the document, no line is shown.
 
-On apply (history label **Canvas size**), a toast reads `Canvas resized to <W> x <H>px`. Ordinary
+On apply (history label **Canvas size**), a toast reads *Canvas size applied.* Ordinary
 layers keep their pixels and shift by the anchor offset; group and adjustment layers are re-fitted to
 the new document size. Guides shift with the content. An active selection is dropped if its dimensions
 no longer match the document.
@@ -422,14 +423,14 @@ raster layer's source texture and mask** to match. Shrinking averages every sour
 filter **Export Image** uses, so fine lines and small lettering do not turn into moiré, and a
 cut-out's edge takes no colour from the hidden pixels beside it.
 
-- **W** and **H** fields, minimum 1, maximum 16384.
-- **Constrain proportions** — on by default. With it on, editing one field updates the other from the
+- **Width** and **Height** fields, minimum 1, maximum 16384.
+- **Keep proportions** — the link button between the fields, on by default. With it on, editing one field updates the other from the
   ratio captured when the dialog opened.
 - A **New size** summary line, for example
   `1600 × 1000 px → 800 × 500 px · 50% × 50% · Locked ratio`, shown only once the target size
   differs from the document's.
 
-On apply (history label **Scale image**) a toast reads `Image scaled to <W> x <H>px`. Layer offsets,
+On apply (history label **Scale image**) a toast reads *Scale image applied.* Layer offsets,
 display sizes, and source sizes are all scaled; guides are scaled; the active selection is cleared.
 Setting the target to the current size does nothing.
 
@@ -446,8 +447,8 @@ This is seam carving — a dual-gradient energy map plus a dynamic program that 
 inserts the lowest-energy connected seam — so a photo can be re-proportioned while its subject keeps
 its shape and flat regions absorb the change. Either axis can grow or shrink.
 
-- **W** and **H** fields.
-- **Constrain proportions** — **off** by default here, since the point of the command is usually to
+- **Width** and **Height** fields.
+- **Keep proportions** — **off** by default here, since the point of the command is usually to
   change the proportions.
 - A **New size** summary line in the same format as Image Size, likewise shown only when the
   size changes.
@@ -463,8 +464,8 @@ Three things about this command are important and easy to be surprised by:
 3. **There is no protect/remove brush.** The carve runs on the image's own energy map only; there is
    no user interface for biasing regions.
 
-While it runs, the canvas shows a busy indicator labelled **Content-aware scale**. On success the
-toast reads `Content-aware scaled to <W> x <H>px` and the history entry is **Content-aware scale**.
+While it runs, the canvas shows a busy indicator labelled **Content-Aware Scale**. On success the
+toast reads `Content-Aware Scale resized the image to <W> × <H> px.` and the history entry is **Content-aware scale**.
 
 ---
 
@@ -474,7 +475,8 @@ toast reads `Content-aware scaled to <W> x <H>px` and the history entry is **Con
 dialog; each is a single undoable command with a matching history label.
 
 If the renderer is unavailable — a lost WebGL2 context, or a compositor that never started — the
-command refuses out loud with *"The document is not ready for a geometry change."* rather than
+command refuses out loud with *"The editor isn’t ready for that change yet. Your photo is unchanged.
+Try again in a moment."* rather than
 appearing to do nothing.
 
 - **Flip Horizontal / Flip Vertical** mirror every non-group layer's texture *and* mask on the GPU,
@@ -488,7 +490,7 @@ Undo re-applies the inverse operation, so both are exactly reversible.
 
 There is no arbitrary-angle *document* rotation command. To level a photo, use **Straighten** in the
 Crop tool; arbitrary rotation also exists at the layer level, through Free Transform or the
-Adjust panel's **Deg** field.
+Adjust panel's angle field.
 
 **Flatten Image** is the other whole-document operation on this menu family; it bakes every visible
 layer into one raster layer as a single undoable step and is described under
@@ -516,7 +518,7 @@ content. Reposition affected notes by hand.
 ## Undo, history, and checking a past state
 
 Every command in this chapter is a single entry in the History panel with the labels quoted above
-(**Move layer**, **Nudge group**, **Free transform**, **Skew transform**, **Perspective transform**,
+(**Move layer**, **Nudge group**, **Free transform**, **Perspective transform**,
 **Crop**, **Canvas size**, **Scale image**, **Content-aware scale**, **Flip Horizontal**,
 **Rotate 90° Right**, **Crop layer to canvas**, **Reset layer transform**, and so on).
 
@@ -556,7 +558,7 @@ These are stated so you do not go looking:
 
 - **No destructive "bake perspective into pixels" command.** A quad stays editable metadata forever,
   or you Reset it.
-- **No per-corner numeric fields.** The Adjust panel shows that a perspective is active and offers Reset.
+
 - **No perspective, skew, or quad on group or adjustment layers.** A quad found on such a layer in a
   file is dropped and the layer renders by its retained offset/size/rotation.
 - **No arbitrary-angle document rotation** outside the Crop tool's **Straighten**.
@@ -567,8 +569,7 @@ These are stated so you do not go looking:
 
 ## What can go wrong
 
-**"Canvas size exceeds this GPU's *N*px texture limit." / "Image size exceeds this GPU's *N*px texture
-limit."**
+**"The canvas is too large for this device. Your photo is unchanged. Choose up to *N* px per side."**
 The requested width or height is larger than the maximum texture size this GPU reports. Nothing is
 changed. Pick a smaller target; the limit is hardware, not a setting.
 

@@ -38,7 +38,7 @@ inclusive range 0–1 (`src/model/Selection.ts`). That has consequences you will
 | --- | --- |
 | **Select** menu | All, None, Invert, Luminosity, Color Range…, Subject, Background, Sky…, Select Object… (agentic builds), Replace Background…, Refine Edge…, Feather…, Grow…, Shrink…, Border…, Alpha to Selection, Toggle Quick Mask, Save Selection…, Load Selection…, Manage Saved Selections…, Delete Saved Selection… |
 | Toolbar | Marquee (**M**), Lasso (**L**), Magnetic Lasso (**Shift+W**), Magic Wand (**W**) |
-| Tool options bar | Combine mode, per-tool shape/mode/threshold/feather controls, and a guide pill summarising the current settings |
+| Tool options bar | Combine mode, per-tool shape/mode/threshold/feather and feather controls |
 | Status bar | `Selection:` followed by bounds size, the bounding box's share of the canvas, and feather radius |
 | On-canvas selection HUD | The same summary plus **Fit selection in view**, **Deselect**, **Invert selection**, and **Copy selection status** buttons |
 | Search Commands (**Cmd/Ctrl+K**) | Every Select-menu command by name — search `feather`, `grow`, `shrink`, `border`, `color range`, `quick mask`, `save selection`, `alpha to selection`, `crop to selection` |
@@ -233,9 +233,9 @@ produces an empty selection too. See [What can go wrong](#what-can-go-wrong).
 
 These four open **Refine Selection**, a small nonmodal panel beside the canvas. Choose an adjustment
 and a **Radius** (0–1024). The panel remembers each adjustment's radius during this visit. Editing
-the radius does not change the selection. The result guide (*Estimated result bounds, not a coverage
-preview*) states only the result before you apply — the reviewed selection, the adjustment and the
-radius are each shown once in their own places. For example, Grow 8 px on a 240 × 180 px selection at
+the radius does not change the selection. **View** shows the expected result on the canvas as **Marching Ants**,
+**Overlay**, **On Black**, **On White** or **Black and White**. **Expected size and position** gives
+its bounds. For example, Grow 8 px on a 240 × 180 px selection at
 x 100, y 60 reads:
 
 ```
@@ -273,10 +273,8 @@ What each one does to the mask:
   edge-locked Gaussian at that radius. The result is a soft band roughly `2 × radius` wide
   straddling the old edge, and the band carries that radius as its feather value.
 
-Grow, Shrink, and Border round the radius to a whole number of pixels. A radius of 0 leaves Feather,
-Grow, and Shrink unchanged — but **Border at radius 0 empties the selection**, because grow and
-shrink are then both the original mask and their difference is zero everywhere. The result guide
-shows **Empty selection** for Border at radius 0. Undo from History to restore the prior selection.
+Grow, Shrink, and Border round the radius to a whole number of pixels. **Apply to Selection** needs a radius above 0; at 0 the panel says
+*Enter a radius above 0 px.*
 
 ### Alpha to Selection
 
@@ -433,7 +431,7 @@ is never retried automatically. If the optional continuing review cannot load, *
 opens the original one-action form, whose **Load** button applies and closes.
 
 Each entry is listed in **Source** as `Slot 3 · Sky — 1280 × 460 · RLE · 7 KB`, and one line below
-it adds only the slot address: "Automation and Agent Run goals address this as slot 3. Deleting an
+it adds only the slot address: "Automation steps address this as slot 3. Deleting an
 earlier stored selection renumbers the ones after it." The dialog's one intro sentence reads "Each
 Apply is its own Undo step, and Done keeps the changes."; the footer puts **Done** first and **Apply
 to Selection** last.
@@ -532,8 +530,9 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 - **Content-Aware Fill** and **Smooth Fill** (Edit menu) both require an unlocked raster
   layer *and* a selection, and both need surrounding pixels outside the selection to sample from.
 - **Image ▸ Crop to Selection** crops the canvas to the selection's bounding rectangle. It asks for
-  confirmation first, naming the old and new sizes and stating that it "resets layer offsets to the
-  new canvas origin, and clears the active selection. This can be undone from History."
+  confirmation first, naming the old and new sizes and stating that layer pixels and masks stay intact while
+  layer positions, guides and selection coverage shift into the cropped canvas. It can be undone from
+  History.
 - **Layer ▸ Masks ▸ Reveal Selection** (or **Hide Selection**) turns the selection into a layer mask, which is the
   reversible way to hide part of a layer instead of deleting it.
 - **Layer geometry commands** — Center Layer in Selection, Align Layer to Selection …, Snap Layer to
@@ -547,8 +546,7 @@ with a reason such as "Make a selection before intersecting layer bounds with it
 The **status bar** shows `Selection:` followed by, for example, `240 × 180 px · box 3.2% of canvas ·
 feather 4 px`, or `No selection`. The percentage is the bounding box's share of the canvas, not the
 selected area's — for a wand pick or a lasso the two differ, and **Copy Selection Status** on the
-canvas HUD reports the weighted coverage. Its tooltip adds the origin: "Selection bounds x 100,
-y 60 - 240 × 180 px - bounding box covers 3.2% of the canvas - feather 4 px".
+canvas HUD reports the weighted coverage. Its tooltip adds the origin.
 
 The **on-canvas selection HUD** appears whenever the selection has bounds, and shows its size and any
 feather beside four buttons:
@@ -605,9 +603,8 @@ The older reviewed-run selection workflow is retired. Ask and the retained edito
 
 The same Color Range command is also reachable headlessly through `run-editor-command` with the full
 `editor.select.color-range` parameter set. It commits through exactly the same maths as the dialog,
-and refuses with a code when there is no document ("Color Range needs an open document."), no
-rendered canvas ("Color Range needs a rendered document to sample."), or no match ("Color Range
-matched no pixels at that reference color and tolerance.").
+and refuses with a code when there is no document ("Color Range needs an open document.") or no rendered canvas ("Color Range needs a rendered document to
+sample."). A colour that matches nothing gives an empty selection.
 
 ## What can go wrong
 
@@ -625,9 +622,7 @@ ignored without a message. Select a raster layer and unlock it.
 usually because there is no rendered canvas yet. Close the dialog, let the document draw, and try
 again.
 
-**Color Range matched nothing.** The result guide reads `Nothing matches yet` and pressing **Select**
-with the headless command reports "Color Range matched no pixels at that reference color and
-tolerance." Raise the **Threshold**, or change **Select by** — matching on `Composite` at a low
+**Color Range matched nothing.** Raise the **Threshold**, or change **Select by** — matching on `Composite` at a low
 threshold is strict.
 
 **A paint tool does nothing and shows a red canvas.** Quick Mask is on. The toast "Quick mask is on:
@@ -638,7 +633,8 @@ appears once per Quick Mask session. Press **Shift+Q** to leave.
 is deliberately small. Use **Select ▸ Delete Saved Selection…** to free a slot, or overwrite an
 existing entry by saving under its exact name.
 
-**"This selection is too large to store."** The encoded coverage exceeded 32 MiB for one entry, or
+**"Stored selections and their Undo history would exceed the selection storage limits. Clear unneeded
+History or close documents before trying again."** The encoded coverage exceeded 32 MiB for one entry, or
 the document's stored selections would exceed 64 MiB in total. Shrink the selection, or delete a
 stored one.
 
@@ -646,8 +642,7 @@ stored one.
 placed at its recorded origin and fell entirely outside the current canvas — usually after a crop or
 canvas resize. The record is still there; it simply cannot be expressed in this canvas.
 
-**"Alpha to Selection is unavailable for this layer." / "The active layer has no opaque pixels to
-select."** The first means the compositor could not read the layer's tiles; the second means the
+**"Alpha to Selection is unavailable for this layer." / "This layer has no opaque pixels to select."** The first means the compositor could not read the layer's tiles; the second means the
 layer really is fully transparent. Neither changes the current selection.
 
 **The magnetic path went straight instead of following the edge.** The solver window exceeded its

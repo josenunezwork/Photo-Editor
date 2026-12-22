@@ -51,10 +51,8 @@ carries that line as its accessible description.
 Picking the other workspace switches immediately. The choice is stored on this
 device and applied on the next boot.
 
-This is the same switch as the top-bar Essentials/Pro control and **Search Commands (Cmd+K) → Use Essentials
-Workspace** / **Use Pro Workspace**. The top-bar control's tooltip names what you are
-switching to before you press it — *Switch to Pro workspace*, then **Pro** and its description,
-*Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both.* See
+This is the same switch as the top-bar workspace control and **Search Commands (Cmd+K) → Use Essentials
+Workspace** / **Use Pro Workspace**. See
 [Overview and first run](overview.md) for what actually differs between the two.
 
 ### Appearance
@@ -148,7 +146,7 @@ offering up to **three** suggested next commands (its accessible name is **Sugge
 From left to right:
 
 - The **primary suggestion** — a wider chip carrying the command label. Its one-sentence
-  rationale, such as *Improve light and contrast non-destructively.*, is its tooltip and part of
+  rationale, such as *Balance light and contrast.*, is its tooltip and part of
   its accessible name.
 - Up to two **secondary suggestions**, label only. When the canvas is too narrow for every chip,
   whole suggestions drop from the end rather than labels being cut mid-word; **More** and **Hide**
@@ -244,14 +242,11 @@ is what you paste into a bug report, a message to a colleague, or a chat with an
 cannot see your screen. It reads state only: it changes no pixels, adds no history entry, and does
 not mark the document dirty.
 
-### Three ways to get it
+### Two ways to get it
 
 - **Edit ▸ Share Details ▸ Copy Full Editor Report** (Pro menu; Search Commands also finds it as **Copy Editor Handoff Pack**, or by searches such as
   `editor handoff pack` or `review workspace document`)
 - **Shift+Cmd/Ctrl+H**
-- The **clipboard-with-list** button in the top bar — **Pro workspace only**. Its tooltip reads
-  *Copy workspace, document, Navigator, layer, selection, and history context*, or, with no document
-  open, *Copy full editor report with current workspace state*.
 
 On success a notification says **Copied the full editor report.**
 
@@ -457,8 +452,7 @@ deliberate, so a failure cannot scroll past unread. Dismiss it with its **✕**.
 
 - Nothing in this chapter needs a network. Preferences, the action bar, the handoff pack, and the
   diagnostic log all work in a fully offline build, and none of them upload anything.
-- The **Pro top-bar handoff button** is the only part of the handoff feature that is
-  workspace-gated. The menu command and **Shift+Cmd/Ctrl+H** work in both workspaces.
+- The handoff command and **Shift+Cmd/Ctrl+H** work in both workspaces.
 - The **contextual action bar** is Essentials-only in the opposite direction — it does not exist in
   Pro.
 - Preferences values are stored per browser profile on this device. They are not part of any project
