@@ -3058,6 +3058,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }).catch(() => {});
   };
   const productListRefusal = working || ingestBusy ? PROJECT_BUSY_REFUSAL : !hasPhotos ? PROJECT_PRODUCT_LIST_MENU_COPY.needsPhotos : null;
+  const duplicatesRefusal = working || ingestBusy ? PROJECT_BUSY_REFUSAL : !hasPhotos ? PROJECT_DETAIL_COPY.duplicatesNeedsPhotos : null;
   // One filled primary per page: the band's export (or Keep All Ready) or the suggested look takes it from the header's Looks…, and the
   // header's Export Photos… steps into the options menu while the band offers an export.
   const bandOffersExport = catalogueBandOffersExport(stageModel);
@@ -3091,7 +3092,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const projectOptionGroups: ProjectOptionsAction[][] = [[
     ...(continueInOptions ? [{
       key: 'continue-project', label: PROJECT_CONTEXT_RETURN_COPY.continue, dataAttribute: 'data-project-continue',
-      refused: openSessionBlocked,
+      detail: openSessionBlocked ? PROJECT_BUSY_REFUSAL : undefined, refused: openSessionBlocked,
       onSelect: () => { if (archiveExportTriggerRef.current) continueProject(archiveExportTriggerRef.current); },
     }] : []),
     ...(activeDocument ? [{
@@ -3104,7 +3105,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     ...(hasPhotos ? [] : [...(!canPickFolder ? [refusedAddFolder] : [])]),
     ...(hasPhotos && bandOffersExport ? [{
       key: 'export-photos', label: PROJECT_DETAIL_COPY.exportPhotos, dataAttribute: 'data-project-export-photos',
-      refused: working || !actions || exportableProjectDocuments.length === 0,
+      detail: exportPhotosRefusal ?? undefined, refused: exportPhotosRefusal !== null,
       onSelect: () => beginProjectExportReview(),
     }] : []),
     {
@@ -3118,7 +3119,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     },
     {
       key: 'find-duplicates', label: PROJECT_DETAIL_COPY.findDuplicates, dataAttribute: 'data-project-find-duplicates',
-      refused: working || ingestBusy,
+      detail: duplicatesRefusal ?? undefined, refused: duplicatesRefusal !== null,
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setDuplicateReview(project); },
     },
   ], [
@@ -3186,7 +3187,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     group.map((action, index) => (groupIndex > 0 && index === 0 ? { ...action, separatorBefore: true } : action)));
   const archiveAction: ProjectOptionsAction = {
     key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
-    refused: working || ingestBusy,
+    detail: working || ingestBusy ? PROJECT_BUSY_REFUSAL : undefined, refused: working || ingestBusy,
     onSelect: () => { void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error')); },
   };
   const addMenuItems: ProjectAddAction[] = [

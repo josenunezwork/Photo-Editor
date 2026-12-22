@@ -116,6 +116,15 @@ describe('Project header menus: one place to add photos', () => {
     expect(empty.textContent).toContain('Add 3 or more and GIMPshop suggests one look for all of them. Your files stay where they are.');
   });
 
+  it('says why Find Duplicates… is refused in an empty project', async () => {
+    const user = userEvent.setup();
+    renderDetail(project('project-1', []));
+    await user.click(screen.getByRole('button', { name: 'Project options' }));
+    const item = await screen.findByRole('menuitem', { name: PROJECT_DETAIL_COPY.findDuplicates });
+    expect(item.getAttribute('aria-disabled')).toBe('true');
+    expect(document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent).toBe(PROJECT_DETAIL_COPY.duplicatesNeedsPhotos);
+  });
+
   it('in the empty box Add Photos… is the one solid button and Add Folder… is a borderless text button on the same row', () => {
     vi.mocked(supportsDirectoryPicker).mockReturnValue(true);
     renderDetail(project('project-1', []));
