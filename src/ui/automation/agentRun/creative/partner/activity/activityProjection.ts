@@ -10,6 +10,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { GeneralImagePausedTurn } from '@/ui/automation/agentRun/generalImage/generalImageThreadSeat';
 import { ACTIVITY_COPY as COPY, activityOutcomeCopy, activityProgressCopy } from './activityCopy';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 
 export type ActivitySection = 'attention' | 'current' | 'parked' | 'completed';
 export type ActivityReviewTarget = Readonly<{ kind: 'assignment' | 'job' | 'series' | 'engine'; id: string }>;
@@ -217,7 +218,7 @@ export async function projectSavedSeriesReviews(records: readonly SeriesDraftRec
         return Math.max(latest, restore ? restoreUpdatedAt.get(restore) ?? latest : latest);
       }, group.updatedAt)
       : group.updatedAt;
-    const savedAt = COPY.savedAt(new Date(updatedAt).toLocaleString());
+    const savedAt = COPY.savedAt(exactTimeText(updatedAt));
     const card: ActivityCardView = { ...identity, title: COPY.savedSeries, updatedAt, key: `series:${seriesId}`, review: { kind: 'series', id: seriesId },
       origin: 'metadata', section: partial || counts.ready > 0 ? 'attention' : counts.saved + counts.unchanged > 0 ? 'completed' : 'parked',
       status: unknown ? COPY.unknown

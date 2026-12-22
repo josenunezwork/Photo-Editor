@@ -2,7 +2,7 @@ import type { PointShape, RectShape } from '@/model/Selection';
 import { selectionBoundsFromPoints } from '@/lib/selection/selectionInteraction';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import { inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import { inkCasing, inkHandleFill, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import type { MagneticLassoInteraction } from '@/ui/canvas/hooks/interactionTypes';
 
 function clampRectToBounds(
@@ -20,8 +20,6 @@ function clampRectToBounds(
     h: Math.max(0, y1 - y0),
   };
 }
-
-const VERTEX_FILL = '#1f1f22';
 
 /** One ink and one casing for every selection drag, so Marquee, Lasso and Magnetic Lasso draw the same line. */
 function dragStrokes(ink: CanvasInk): { readonly inner: string; readonly halo: string } {
@@ -276,7 +274,7 @@ export function drawLassoDragOverlay(
     context.lineWidth = 1;
     for (let i = 0; i < points.length; i += 1) {
       const screen = toScreen(points[i]!);
-      context.fillStyle = i === 0 && canClose ? inner : VERTEX_FILL;
+      context.fillStyle = i === 0 && canClose ? inner : inkHandleFill(options.ink);
       context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
       context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
     }
@@ -354,7 +352,7 @@ export function drawMagneticLassoDragOverlay(
   interaction.anchors.forEach((point, index) => {
     const screen = toScreen(point);
     const isClosingTarget = index === 0 && canClose;
-    context.fillStyle = isClosingTarget ? inner : VERTEX_FILL;
+    context.fillStyle = isClosingTarget ? inner : inkHandleFill(options.ink);
     context.strokeStyle = inner;
     context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
     context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);

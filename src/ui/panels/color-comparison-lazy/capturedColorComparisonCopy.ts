@@ -1,4 +1,5 @@
 import { countNoun, gridText } from '@/lib/shell/copyFormat';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 import type { ColorContrastSummary } from '@/lib/color/colorContrast';
 import type { CapturedComparisonColor, ComparisonRole } from './capturedColorComparisonModel';
 
@@ -56,8 +57,7 @@ export function comparisonCaptureContext(color: CapturedComparisonColor): string
 }
 
 function captureTime(value: number): string {
-  const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? `timestamp ${value}` : date.toLocaleString();
+  return exactTimeText(value, { seconds: true });
 }
 
 export function comparisonCaptureIdentity(color: CapturedComparisonColor): string {

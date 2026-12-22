@@ -245,7 +245,7 @@ edit. **What I Understood** in **More Options** shows the interpretation and che
 confirms the claimed edit; it does not decide whether the photo looks better.
 
 When a request needs the image engine and none is connected, Ask gives one reply with
-**Connect Image Engine…**. It does not add a second **Still to Address** card for that same
+**Turn On Image Engine…**. It does not add a second **Still to Address** card for that same
 unmade request. Choose the connection action to open setup; connecting alone starts no edit.
 
 If an image engine is connected, Ask can offer it for changes such as object removal, recolouring

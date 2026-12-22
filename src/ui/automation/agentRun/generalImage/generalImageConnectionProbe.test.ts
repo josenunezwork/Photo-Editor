@@ -109,3 +109,11 @@ it('returns the paired status union using the same capability discovery as the t
   expect(fetcher).toHaveBeenCalledOnce();
   expect(fetcher.mock.calls[0]).toEqual([expect.stringContaining(`${GENERAL_IMAGE_WORKER_ORIGIN}/v1/status?features=`), expect.objectContaining({ method: 'GET', body: null, credentials: 'omit', redirect: 'error', headers: { Authorization: `Bearer ${'c'.repeat(64)}` } })]);
 });
+
+it('names an engine that answers in an older protocol, apart from one that answers nonsense', async () => {
+  const address = `${GENERAL_IMAGE_WORKER_ORIGIN}#${'c'.repeat(64)}`;
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ...candidateFixtureStatus, version: 'general-image-v9' })));
+  expect(await runEngineProbe({ kind: 'status', address })).toEqual({ kind: 'wrong-version' });
+  vi.stubGlobal('fetch', vi.fn(async () => Response.json({ version: 'something-else' })));
+  expect(await runEngineProbe({ kind: 'status', address })).toBeNull();
+});

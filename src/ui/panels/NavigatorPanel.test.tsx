@@ -822,6 +822,24 @@ describe('NavigatorPanel direct manipulation', () => {
     expect(context.shadowColor).toBe('rgba(0, 0, 0, 0)');
   });
 
+  it('puts a white halo behind the dark ink of the light theme', () => {
+    const halos: string[] = [];
+    const context = canvasContext as unknown as { shadowColor: string };
+    const strokeRect = vi.spyOn(canvasContext as unknown as CanvasRenderingContext2D, 'strokeRect').mockImplementation(() => { halos.push(context.shadowColor); });
+    try {
+      installDocument();
+      render(<NavigatorPanel />);
+      expect(halos.at(-1)).toBe('rgba(0, 0, 0, 0.55)');
+      cleanup();
+      document.documentElement.dataset.theme = 'light';
+      render(<NavigatorPanel />);
+      expect(halos.at(-1)).toBe('rgba(255,255,255,0.9)');
+    } finally {
+      delete document.documentElement.dataset.theme;
+      strokeRect.mockRestore();
+    }
+  });
+
   it('keeps every control at the desktop 32 px kit size', () => {
     installDocument();
     render(<NavigatorPanel />);

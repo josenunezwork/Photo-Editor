@@ -7,9 +7,9 @@ export type BusyMarkSize = 12 | 14 | 16 | 24;
 export const BUSY_MARK_STROKE_PX: Readonly<Record<BusyMarkSize, number>> = { 12: 1.25, 14: 1.5, 16: 1.5, 24: 2 };
 const RING = 6.25;
 const LENGTH = 100;
-/** Batch work is not Ask's: the ring takes the accent. On a filled action button the accent would vanish, so it is white there. */
+/** Batch work is not Ask's: the ring takes the accent. On a filled action button the accent would vanish, so it takes that button's own text colour. */
 const ACCENT: CSSProperties = { color: 'var(--accent)' };
-const ON_FILL: CSSProperties = { color: '#fff' };
+const ON_FILL: CSSProperties = { color: 'var(--on-action)' };
 
 /**
  * The waiting ring for export and jobs: a track and an arc on a 16-unit grid, 1.5 px strokes (see `BUSY_MARK_STROKE_PX`). With a measured
@@ -27,7 +27,7 @@ export function BusyMark({ size = 14, progress = null, onFill = false }: Readonl
       <circle {...stroke} data-busy-mark-track="true" stroke="currentColor" opacity={onFill ? 0.35 : 0.22} />
       <g transform={known ? 'rotate(-90 8 8)' : undefined}>
         <circle {...stroke} data-busy-mark-arc="true" stroke="currentColor" strokeDasharray={`${String(arc)} ${String(LENGTH)}`}
-          style={known ? { transition: 'stroke-dasharray 240ms var(--ease-pro, cubic-bezier(0.2, 0, 0, 1))' } : undefined}
+          style={known ? { transition: 'stroke-dasharray var(--motion-base) var(--ease-out)' } : undefined}
           {...(known ? {} : { transform: 'rotate(-90 8 8)' })} />
         {!known && !still && <animateTransform attributeName="transform" type="rotate" from="0 8 8" to="360 8 8" dur={`${String(MOTION_MS.tempo / 2000)}s`} repeatCount="indefinite" />}
       </g>

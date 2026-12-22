@@ -369,7 +369,7 @@ describe('GeneralImageSetup on desktop', () => {
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
 
     const connect = rendered.container.querySelector<HTMLElement>('[data-general-image-step="connect"]')!;
-    expect(connect.textContent).toContain(DOOR_COPY.sentence.offDesktop);
+    expect(connect.textContent).toContain(DOOR_COPY.about);
     expect(connect.textContent).not.toMatch(/\bnpm\b|Terminal/i);
     expect(fake.engine.start).not.toHaveBeenCalled();
     expect(fake.engine.stop).not.toHaveBeenCalled();

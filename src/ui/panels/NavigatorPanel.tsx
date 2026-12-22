@@ -31,6 +31,7 @@ import { stepViewportZoomAtCenter, zoomViewportAtCenter } from '@/lib/shell/view
 import { sliderPositionToZoom, zoomToSliderPosition } from '@/lib/shell/zoomSlider';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
+import { inkCasing, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { useViewportZoomDraft } from '@/ui/hooks/useViewportZoomDraft';
 import { Slider, Tooltip } from '@/ui/primitives';
 
@@ -55,8 +56,6 @@ const ARROW_DIRECTIONS: Record<string, NavigatorPanDirection> = {
 // Quiet kit controls: borderless fill, hover fill, 32 px tall (44 px on a coarse pointer).
 const ICON_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex h-8 w-8 shrink-0 items-center justify-center rounded bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
 const TEXT_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex min-h-8 min-w-0 items-center justify-center gap-1 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
-// The view rectangle's fallback when the theme token cannot be read (dark --canvas-ink).
-const FALLBACK_ACCENT = '#54a7ff';
 
 /** One icon button; `disabled` keeps it focusable but inert, like the other Navigator controls. */
 function NavigatorIconButton({
@@ -270,18 +269,19 @@ export function NavigatorPanel() {
     }
 
     const rect = navigatorViewRect(thumb, currentCanvasSize.width, currentCanvasSize.height, currentViewport);
-    const accent = window.getComputedStyle(canvas).getPropertyValue('--canvas-ink').trim() || FALLBACK_ACCENT;
+    const canvasInk = readCanvasInk();
+    const accent = canvasInk.ink;
     const x = rect.x + 0.75;
     const y = rect.y + 0.75;
     const w = Math.max(1, rect.w - 1.5);
     const h = Math.max(1, rect.h - 1.5);
-    // A faint accent wash marks the rectangle as the thing to grab; the soft dark halo behind
-    // the accent line keeps it readable on both light and dark images.
+    // A faint accent wash marks the rectangle as the thing to grab; the soft halo behind the
+    // accent line, white under the light theme's dark ink, keeps it readable on both light and dark images.
     context.globalAlpha = 0.12;
     context.fillStyle = accent;
     context.fillRect(rect.x, rect.y, rect.w, rect.h);
     context.globalAlpha = 1;
-    context.shadowColor = 'rgba(0, 0, 0, 0.55)';
+    context.shadowColor = canvasInk.light ? inkCasing(canvasInk, 0.9) : 'rgba(0, 0, 0, 0.55)';
     context.shadowBlur = 5 * dpr;
     context.strokeStyle = accent;
     context.lineWidth = 1.5;

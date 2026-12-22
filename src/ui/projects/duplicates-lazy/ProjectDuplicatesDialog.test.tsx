@@ -111,9 +111,10 @@ it('offers Try Again after a failed check and shows the groups when the retry su
   await user.click(dialog.getByRole('button', { name: COPY.tryAgain }));
   expect(scanProjectDuplicates).toHaveBeenCalledTimes(2);
   expect(dialog.queryByRole('alert')).toBeNull();
-  const status = dialog.getByRole('status');
-  expect(status.textContent).toBe(COPY.checking(0, 2));
-  expect(document.activeElement).toBe(status);
+  expect(dialog.getByRole('status').textContent).toBe(COPY.checking(0, 2));
+  // Focus is on the drawn line, which a screen reader can still read; only the quiet status announces the count.
+  expect(document.activeElement?.textContent).toBe(COPY.checking(0, 2));
+  expect(document.activeElement?.closest('[aria-hidden="true"], [role="status"]')).toBeNull();
   finish({ groups: [[keeper, copy]], unavailable: 0 });
   expect(await dialog.findAllByRole('region')).toHaveLength(1);
   expect(dialog.queryByRole('alert')).toBeNull();

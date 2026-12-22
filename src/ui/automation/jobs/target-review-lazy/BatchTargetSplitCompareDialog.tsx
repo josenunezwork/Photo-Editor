@@ -17,6 +17,7 @@ import {
   Plus,
   SplitSquareHorizontal,
 } from 'lucide-react';
+import { DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 
@@ -656,7 +657,7 @@ export function BatchTargetSplitCompareDialog({
             </div>
             <button
               autoFocus
-              className="btn btn-ghost focus-ring mo-press inline-flex h-11 items-center justify-center rounded px-4 text-[13px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
+              className={DIALOG_CANCEL_BUTTON_CLASS}
               onClick={onClose}
               type="button"
             >

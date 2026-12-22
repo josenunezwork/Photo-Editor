@@ -1,3 +1,4 @@
+import { shortDateText, weekdayText } from '@/lib/shell/timeFormat';
 import { IDBFactory, IDBKeyRange, IDBObjectStore, IDBTransaction } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -79,7 +80,7 @@ describe('recoverySummary', () => {
 describe('recoveryAgeLabel', () => {
   const base = 1_000_000_000_000;
 
-  it('reads "just now" under 45s', () => {
+  it('reads "just now" under a minute', () => {
     expect(recoveryAgeLabel(base, base + 10_000)).toBe('just now');
   });
 
@@ -92,8 +93,14 @@ describe('recoveryAgeLabel', () => {
     expect(recoveryAgeLabel(base, base + 2 * 3_600_000)).toBe('2 hr ago');
   });
 
-  it('reads days', () => {
-    expect(recoveryAgeLabel(base, base + 3 * 86_400_000)).toBe('3 days ago');
+  it('reads yesterday, then the weekday, then the date', () => {
+    expect(recoveryAgeLabel(base, base + 24 * 3_600_000)).toBe('yesterday');
+    expect(recoveryAgeLabel(base, base + 3 * 86_400_000)).toBe(weekdayText(base));
+    expect(recoveryAgeLabel(base, base + 30 * 86_400_000)).toBe(shortDateText(base, base + 30 * 86_400_000));
+  });
+
+  it('answers a stored time no date can hold with a dash', () => {
+    expect(recoveryAgeLabel(9e15, base)).toBe('—');
   });
 
   it('never goes negative for a future timestamp', () => {

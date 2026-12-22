@@ -164,7 +164,7 @@ export function MethodValueGlyph({ kind, label, value, min, max, step, valueText
           cy={handle.cy}
           r="6"
           stroke="none"
-          style={{ transition: ease ? `opacity 120ms ${ease}` : undefined }}
+          style={{ transition: ease ? `opacity var(--motion-fast) ${ease}` : undefined }}
         />
         <circle
           className="fill-current text-accent"
@@ -172,7 +172,7 @@ export function MethodValueGlyph({ kind, label, value, min, max, step, valueText
           cy={handle.cy}
           r={active ? 3.5 : 2.5}
           stroke="none"
-          style={{ transition: ease ? `r 120ms ${ease}` : undefined }}
+          style={{ transition: ease ? `r var(--motion-fast) ${ease}` : undefined }}
         />
       </svg>
     </div>

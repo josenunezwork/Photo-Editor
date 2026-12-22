@@ -33,14 +33,15 @@ describe('MaskViewNotice', () => {
     });
     const aloneHud = container.querySelector('[data-mask-view-hud="alone"]');
     expect(aloneHud).not.toBeNull();
-    expect(aloneHud?.textContent).toContain('Viewing mask alone — Product cutout');
+    expect(aloneHud?.textContent).toContain('Mask alone · Product cutout');
 
-    act(() => {
-      useMaskViewStore.getState().toggle(document.id, layer.id, 'overlay');
-    });
+    expect(screen.getByText('Black is hidden')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show Overlay' }));
     const overlayHud = container.querySelector('[data-mask-view-hud="overlay"]');
     expect(overlayHud).not.toBeNull();
-    expect(overlayHud?.textContent).toContain('Mask overlay — Product cutout');
+    expect(overlayHud?.textContent).toContain('Mask overlay · Product cutout');
+    expect(screen.getByText('Red is hidden')).toBeTruthy();
 
     fireEvent.click(screen.getByRole('button', { name: 'Exit' }));
     expect(useMaskViewStore.getState().mode).toBeNull();
@@ -58,6 +59,17 @@ describe('MaskViewNotice', () => {
     act(() => {
       useMaskViewStore.getState().toggle(document.id, unmasked.id, 'alone');
     });
+    expect(container.querySelector('[data-mask-view-hud]')).toBeNull();
+  });
+
+  it('ends the view when its mask is deleted, so a mask added later does not reopen in it', () => {
+    const masked = { ...createRasterLayer({ id: 'base', name: 'Background', width: 16, height: 16 }), hasMask: true };
+    const document = createDocument({ name: 'Catalog', width: 16, height: 16, layers: [masked], activeLayerId: masked.id });
+    useMaskViewStore.getState().toggle(document.id, masked.id, 'alone');
+    const { container, rerender } = render(<MaskViewNotice document={document} />);
+    rerender(<MaskViewNotice document={{ ...document, layers: [{ ...masked, hasMask: false }] }} />);
+    expect(useMaskViewStore.getState().mode).toBeNull();
+    rerender(<MaskViewNotice document={document} />);
     expect(container.querySelector('[data-mask-view-hud]')).toBeNull();
   });
 

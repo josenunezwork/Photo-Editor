@@ -1,11 +1,11 @@
 import { getPlatformHost, type PlatformHost } from '@/lib/platform/host/platformHost';
 import { readHostDeviceMemoryBytes } from '@/lib/platform/deviceMemoryBudget';
+import { byteSizeAndLimit } from '@/lib/shell/byteFormat';
 import type { Document } from '@/model/Document';
 
 import {
   MAX_DOCUMENT_TABS_SESSION_BYTES,
   estimateDocumentRetainedBytes,
-  formatBytes,
   historyBilledLiveSelectionBytes,
 } from './documentTabs';
 
@@ -108,13 +108,14 @@ export interface PredictedDocumentByteGrowthInput {
 }
 
 /**
- * Exhaustive refusal copy — one complete sentence per code, rendered with the
- * same `formatBytes` the tab-capture gate uses. A new code fails compilation
- * here before it can ship silent.
+ * Exhaustive refusal copy — one complete sentence per code. A new code fails
+ * compilation here before it can ship silent.
  */
 const REFUSAL_COPY: Record<DocumentByteAdmissionRefusalCode, (predictedBytes: number, ceilingBytes: number) => string> = {
-  'document-bytes-over-ceiling': (predictedBytes, ceilingBytes) =>
-    `This change would grow the document to about ${formatBytes(predictedBytes)}, above the ${formatBytes(ceilingBytes)} in-session safety limit. Reduce the target size, or remove layers, masks, or history first.`,
+  'document-bytes-over-ceiling': (predictedBytes, ceilingBytes) => {
+    const [predicted, ceiling] = byteSizeAndLimit(predictedBytes, ceilingBytes);
+    return `This change would grow the document to about ${predicted}, above the ${ceiling} in-session safety limit. Reduce the target size, or remove layers, masks, or history first.`;
+  },
   'document-bytes-not-estimable': () =>
     'The memory this change would retain could not be estimated safely, so nothing was changed.',
 };

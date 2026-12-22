@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { CreativeMemoryProjectionV1, CreativeProjectExampleV1, CreativeTypedCandidateV1 } from '@/lib/automation/agent/creative/creativeSessionTypes';
 import { CREATIVE_REFERENCE_COPY as copy } from './referenceCopy';
+import { exactTimeText } from '@/lib/shell/timeFormat';
 
 /** Project-scoped controlled view. A successful store response supplies saved examples. */
 export function SeriesMemoryPanel({ projectId, examples, projection, previewUrls, busy = false, onUse, onDelete }: {
@@ -28,7 +29,7 @@ export function SeriesMemoryPanel({ projectId, examples, projection, previewUrls
     {local.length === 0 ? <p className="text-[12px] leading-4 text-secondary">{copy.memoryEmpty}</p> : null}
     {local.map((example, index) => {
       const treatment = recordedTreatment(example.treatment);
-      const identity = copy.savedExample(index + 1, new Date(example.createdAt).toLocaleString(), treatment);
+      const identity = copy.savedExample(index + 1, exactTimeText(example.createdAt), treatment);
       return <article key={example.id} className="space-y-2 rounded border border-border p-2" aria-label={identity}>
       {previewUrls[example.id] ? <img src={previewUrls[example.id]} alt={identity} className="max-h-32 max-w-full rounded object-contain" /> : <p className="text-[12px] leading-4 text-secondary">{copy.unavailable}</p>}
       <p className="text-[12px] leading-4 text-secondary">{identity}</p>

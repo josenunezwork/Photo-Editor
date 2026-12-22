@@ -249,7 +249,7 @@ export function ChannelMixerMatrix({ label, values, min, max, step, defaultValue
 
   return (
     <div aria-label={label} className="space-y-1" data-reduced-motion={reduced ? '' : undefined} role="group">
-      <div className="grid grid-cols-[2.5rem_repeat(3,minmax(0,1fr))_2.75rem] items-center gap-1 text-[10px] text-muted">
+      <div className="grid grid-cols-[2.5rem_repeat(3,minmax(0,1fr))_2.75rem] items-center gap-1 text-[11px] text-muted">
         <span aria-hidden="true" />
         {CHANNELS.map(source => (
           <span className="flex items-center justify-end gap-1 pr-1.5" key={source.key}>

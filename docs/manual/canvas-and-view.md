@@ -170,7 +170,7 @@ Three more routes to the same framing:
 - The Navigator panel has **Fit Selection** and **Fit Layer** buttons for the same two targets.
 - **Fit layer in view** in a Layers-panel row's context menu frames that layer.
 
-In the command palette, searches such as `zoom to selection`, `fit layer bounds`, or `viewport
+In Search Commands, searches such as `zoom to selection`, `fit layer bounds`, or `viewport
 coverage` reach the same commands.
 
 Opening or creating a document fits it to the window automatically. If the canvas has not been
@@ -193,10 +193,10 @@ right dock under **Adjust and tools** and is **collapsed by default**.
 - **Pro:** **Window ▸ Panels ▸ Navigator**, or **Window ▸ Go to Panel ▸ Go to Navigator
   Panel** to move focus to it.
 - **Essentials:** the same menu entries read **Window ▸ Panels ▸ Navigator in Pro** and **Window ▸ Go to Panel ▸ Go to
-  Navigator in Pro** (registered in the command palette as **Open Navigator Panel in Pro Workspace**
+  Navigator in Pro** (registered in Search Commands as **Open Navigator Panel in Pro Workspace**
   and **Go to Navigator Panel in Pro Workspace**). Choosing either switches the workspace to Pro first, then
   reveals the panel. There is no Navigator in the Essentials Focus Dock.
-- Command palette: search `minimap panel` or `focus navigator panel`.
+- Search Commands: search `minimap panel` or `focus navigator panel`.
 
 The dock header badge shows the current visible-coverage percentage whenever a document is open,
 and — like Scopes — the panel reads back from the GPU only while it is expanded, so a collapsed
@@ -361,7 +361,7 @@ This is a way to judge live, non-destructive work against the same document with
 | Route | Notes |
 | --- | --- |
 | **Y** | Toggles the split comparison |
-| **View ▸ Before and After** | Checkable menu toggle. In the command palette, search `compare effects`. |
+| **View ▸ Before and After** | Checkable menu toggle. In Search Commands, search `compare effects`. |
 | The split-view button in the canvas zoom bar | Same toggle |
 | Hold **\\** | Momentary full-canvas *Before effects* peek; releasing restores the exact prior view |
 | **Escape** | Leaves the comparison |
@@ -435,7 +435,7 @@ note. Coordinates are image pixels, never screen space.*
 
 ### Placing a note
 
-1. Choose **View ▸ Add Annotation**. In the command palette (**Cmd/Ctrl+K**), search
+1. Choose **View ▸ Add Annotation**. In Search Commands (**Cmd/Ctrl+K**), search
    `add annotation`.
 2. A notice appears: *Click the image to place an annotation.* The cursor becomes a crosshair.
 3. Click a point **inside the image**. The pin is created and its editor opens focused.
@@ -503,10 +503,10 @@ operator-only command.
 
 **Zen mode.** **F** (or **View ▸ Zen Mode**) collapses the menu bar, tool options, toolbar, tab
 strip, panels, and status bar, leaving a full-bleed canvas. A hint appears briefly — *Zen mode · F or
-Esc to exit* — and an **Exit zen mode** button sits at the top-right. **F** or **Escape** leaves.
+Esc to exit* — and an **Exit Zen Mode** button sits at the top-right. **F** or **Escape** leaves.
 
 **Panels and the performance HUD.** **Window ▸ All Panels** collapses or restores the dock; **View ▸
-Performance HUD** (Pro menu; Command Palette in Essentials) adds a frame-timing readout. Both are checkable view toggles.
+Performance HUD** (Pro menu; Search Commands in Essentials) adds a frame-timing readout. Both are checkable view toggles.
 
 **The renderer error card.** If the rendering engine hits a fatal error, a centred alert explains it
 and offers **Reload**. The render loop halts rather than looping on a broken context.
@@ -624,7 +624,7 @@ navigation tools. On Windows and Linux, **Cmd** reads as **Ctrl**.
 | Zen mode (distraction-free) | **F** |
 | Zoom tool | **Z** |
 | Hand tool | **H** |
-| Command palette | **Cmd+K** |
+| Search Commands | **Cmd+K** |
 | Keyboard shortcuts cheat sheet | **?** or **F1** |
 
 Guide and annotation editing keys (arrow nudge, **Shift+arrow** for 10 px, **Delete** to remove) are

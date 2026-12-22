@@ -12,9 +12,9 @@ import type { SquareCropChoiceV1 } from '@/lib/automation/agent/creativePartner/
 import { ASK_CONTROL_CLASS, ASK_COPY } from './askCopy';
 import { ASK_CROP_DRAFT_COPY, cropSizeReadout } from './askCropDraftCopy';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { MOTION_MS } from '@/ui/primitives/motion';
 
-// Local motion tokens; a later lane swaps these for the shared module.
-const MO = { swap: 160, brackets: 120, readoutHold: 900 } as const;
+const MO = { swap: MOTION_MS.swap, brackets: MOTION_MS.exit, readoutHold: 900 } as const;
 const GRIP_MIN_SIDE = 72;
 const BRACKET_DRAG_SCALE = 1.35;
 

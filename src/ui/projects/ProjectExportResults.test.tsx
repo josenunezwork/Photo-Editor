@@ -225,7 +225,7 @@ it('says only the non-zero counts after a rating, in plain words, with a short r
     ],
   };
   render(<ProjectDocumentSelectionResults {...props} retryAvailable result={rating} />);
-  expect(screen.getByText('3 changes saved · 1 photo to check')).toBeTruthy();
+  expect(screen.getByText('3 changes saved · 1 photo to check', { selector: '[role="status"]' })).toBeTruthy();
   expect(screen.queryByText(/\b0 /)).toBeNull();
   expect(screen.getByRole('region', { name: 'Results' })).toBeTruthy();
   expect(screen.getByRole('button', { name: 'Try Failed Again' })).toBeTruthy();
@@ -262,7 +262,7 @@ it('shows written, skipped and failed ZIP totals with reasons for incomplete pho
     ],
   };
   render(<ProjectDocumentSelectionResults {...props} result={partial} />);
-  expect(screen.getByText(SELECTION_COPY.deliverySummary(1, 1, 1))).toBeTruthy();
+  expect(screen.getByText(SELECTION_COPY.deliverySummary(1, 1, 1), { selector: '[role="status"]' })).toBeTruthy();
   expect(screen.getByText('Source missing')).toBeTruthy();
   expect(screen.getByText('Read denied')).toBeTruthy();
   expect(screen.getByText(SELECTION_COPY.zipNotice)).toBeTruthy();
@@ -278,7 +278,7 @@ it('shows the CSV storage refusal alongside the completed folder writes', () => 
     outcomes: result.outcomes.map(outcome => ({ ...outcome, status: 'written' })),
   }} />);
   expect(screen.getByRole('alert').textContent).toBe(`${COPY.manifestFailed} ${storageFull}`);
-  expect(screen.getByText(SELECTION_COPY.deliverySummary(3, 0, 0))).toBeTruthy();
+  expect(screen.getByText(SELECTION_COPY.deliverySummary(3, 0, 0), { selector: '[role="status"]' })).toBeTruthy();
 });
 
 it('names the folder on a clean folder export, and says the chosen folder when it has no name', () => {
@@ -307,7 +307,7 @@ it('names incomplete photos on the first page even when they come after 200 succ
   const first = screen.getByRole('list', { name: SELECTION_COPY.targets }).firstElementChild;
   expect(first?.textContent).toContain(unreadable.target.title);
   expect(first?.textContent).toContain(unreadable.reason);
-  expect(screen.getByText(SELECTION_COPY.deliverySummary(200, 0, 1))).toBeTruthy();
+  expect(screen.getByText(SELECTION_COPY.deliverySummary(200, 0, 1), { selector: '[role="status"]' })).toBeTruthy();
 });
 
 it.each([[1, PROJECT_GRID_COPY.renameMenuOne], [3, PROJECT_GRID_COPY.renameMenu]])('labels the rename action for %i selected photos', async (total, label) => {

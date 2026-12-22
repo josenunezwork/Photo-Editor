@@ -1,7 +1,8 @@
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
-import { useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { engineConnectionState, engineImageServiceOff } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { AskTip } from './AskTip';
 import { askEngineChipKind, type AskEngineChipKind } from './askEngineChipKind';
@@ -9,10 +10,8 @@ import { ASK_ENGINE_CHIP_COPY, askEngineChipName, askEngineChipTip } from './ask
 
 type ShownKind = Exclude<AskEngineChipKind, 'hidden'>;
 
-// Motion tokens this chip uses; a later lane swaps this const for the shared motion module.
-const MO = { swap: 160, enter: 240, tempo: 1200 } as const;
-/** `--ease-out`, spelled out because Web Animations cannot read a custom property. */
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
+const MO = { swap: MOTION_MS.swap, enter: MOTION_MS.enter, tempo: MOTION_MS.tempo / 2 } as const;
+const EASE_OUT = MOTION_EASE.out;
 /** Below this header width the words go and the glyph stays; the button keeps its full name. */
 export const ASK_ENGINE_CHIP_LABEL_MIN_WIDTH = 400;
 
@@ -52,8 +51,12 @@ export function AskEngineChip({ onOpenEngineOptions, onOpenDoor }: AskEngineChip
   if (folded !== 'hidden') { shown.current = folded; shownStandIn.current = state === 'replay'; }
   else if (state !== 'checking') shown.current = null;
   const kind = shown.current;
-  const imagesOn = (connection.worker?.imageService ?? null) !== null;
-  const images = state === 'connected' || state === 'working' ? (engineImageServiceOff(connection) ? 'off' : imagesOn ? 'on' : null) : null;
+  // As in the door: an engine with an image service still reads "off" once the person turned paid images off.
+  // A task started before that keeps its own paid choice, so this chip must stay undrawn while the task panel is open
+  // (AskExperience `taskWorkspaceActive`); a set's engine run re-checks the preference before every paid call.
+  const paidImagesTurnedOff = usePaidImageGenerationPreference(preference => preference.choice) === false;
+  const imagesOn = !paidImagesTurnedOff && (connection.worker?.imageService ?? null) !== null;
+  const images = state === 'connected' || state === 'working' ? (paidImagesTurnedOff || engineImageServiceOff(connection) ? 'off' : imagesOn ? 'on' : null) : null;
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const narrow = useNarrowHeader(buttonRef, kind !== null);
   if (kind === null) return null;

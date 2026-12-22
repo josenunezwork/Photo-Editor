@@ -1,3 +1,4 @@
+import { byteSizeText } from '@/lib/shell/byteFormat';
 import { STALE_PROJECT_LOOK_MESSAGE, STALE_PROJECT_RUN_MESSAGE } from './projectMethodStaleResult';
 
 const STORAGE_LIMIT_LEAD = 'Not enough room for prepared results on this device.';
@@ -5,9 +6,7 @@ const STORAGE_LIMIT_LEAD = 'Not enough room for prepared results on this device.
 /** The app's own prepared-results limit was reached; the photo and its original are fine. */
 function storageLimit(heldByOtherJobs: number): string {
   if (!(heldByOtherJobs > 0)) return STORAGE_LIMIT_LEAD;
-  const gigabytes = heldByOtherJobs / 1024 ** 3;
-  const size = gigabytes >= 0.1 ? `${gigabytes.toFixed(1)} GB` : `${Math.max(1, Math.round(heldByOtherJobs / 1024 ** 2))} MB`;
-  return `${STORAGE_LIMIT_LEAD} Results from other runs are using ${size}.`;
+  return `${STORAGE_LIMIT_LEAD} Results from other runs are using ${byteSizeText(heldByOtherJobs)}.`;
 }
 
 /** The recorded reason carries a size, so rows are recognised by its fixed opening sentence. */

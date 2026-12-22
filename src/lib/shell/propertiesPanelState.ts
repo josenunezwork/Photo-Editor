@@ -1,4 +1,5 @@
 import { FIRST_RUN_EMPTY_COPY as COPY } from './firstRunEmptyCopy';
+import { countNoun } from './copyFormat';
 import { pathEnclosesArea } from '@/lib/vector/vector';
 import type { Layer } from '@/model/Layer';
 
@@ -37,6 +38,21 @@ export function propertiesPanelEmptyState(hasDocument: boolean): PropertiesPanel
     kind: 'create-selection-target',
     title: COPY.propertiesLayerTitle,
   };
+}
+
+/** With several layers selected the panel still edits one of them, so it says which. */
+export function inspectorSelectionNote(count: number, activeLayerName: string): string {
+  return countNoun(count, 'layer') + ' selected. Changes here apply to “' + activeLayerName + '”.';
+}
+
+/** What limits where this layer shows, or null: the reason an edit here can seem to do nothing. */
+export function inspectorLayerNote(layer: Pick<Layer, 'clipToBelow' | 'hasMask' | 'maskEnabled' | 'visible'>): string | null {
+  const parts = [
+    layer.visible ? null : 'Hidden',
+    layer.hasMask ? (layer.maskEnabled ? 'Masked' : 'Mask off') : null,
+    layer.clipToBelow ? 'Clipped to the layer below' : null,
+  ].filter((part) => part !== null);
+  return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 export function layerPositionDisabledReason(

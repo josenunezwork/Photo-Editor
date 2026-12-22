@@ -187,7 +187,7 @@ export function statusBarTargetMeta(
       return {
         ariaLabel: 'Editing disabled layer mask for ' + layer.name,
         label: 'Mask off',
-        tooltip: 'Editing disabled layer mask for ' + layer.name + ' · enable the mask to affect compositing',
+        tooltip: 'Editing disabled layer mask for ' + layer.name + ' · enable the mask to see it',
       };
     }
 

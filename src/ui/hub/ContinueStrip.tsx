@@ -79,7 +79,7 @@ export function ContinueStrip({ activeTabId = null, tabs, onContinue }: Continue
       className="animate-slide-up-fade border-b border-border bg-panel px-4 py-3"
       data-hub-continue="true"
     >
-      <div className={`mb-2 ${DIALOG_SECTION_LABEL_CLASS}`}>Continue editing</div>
+      <h2 className={`mb-2 ${DIALOG_SECTION_LABEL_CLASS}`}>Continue editing</h2>
       {hasRightOverflow ? <p className="sr-only" id="hub-continue-scroll-hint">{CONTINUE_STRIP_COPY.scrollHint}</p> : null}
       <div className="relative">
         <div

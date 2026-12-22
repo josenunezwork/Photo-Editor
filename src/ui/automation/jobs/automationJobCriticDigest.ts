@@ -50,12 +50,12 @@ const CRITIC_ORDINALS: ReadonlyMap<string, number> = new Map(
 
 /** Copy owned here so tests import the constant instead of quoting a sentence. */
 export const AUTOMATION_JOB_CRITIC_DIGEST_COPY = Object.freeze({
-  authority: 'Advisory only. These checks never kept or put back a target.',
-  legacyRow: 'Pixel-check summary: this target was not measured by this version.',
+  authority: 'Advisory only. These checks never kept or put back a photo.',
+  legacyRow: 'Pixel-check summary: this photo was not measured by this version.',
   overflow: (hidden: number): string =>
-    `${hidden} more reviewed targets are not shown.`,
+    `${hidden} more reviewed photos are not shown.`,
   corruption: (corrupt: number): string =>
-    `${corrupt} target ${corrupt === 1 ? 'record' : 'records'} could not be read; this batch is not described as clear.`,
+    `${corrupt} photo ${corrupt === 1 ? 'record' : 'records'} could not be read; this run is not described as clear.`,
 });
 
 export type AutomationJobCriticDigestCategoryV1 =
@@ -131,10 +131,10 @@ function summaryText(
   clear: boolean,
 ): string {
   if (clear) {
-    return `Pixel-check summary: all ${processed} processed ${processed === 1 ? 'target' : 'targets'} completed the eight local checks · none of those checks reported a finding.`;
+    return `Pixel-check summary: all ${processed} processed ${processed === 1 ? 'photo' : 'photos'} completed the eight local checks · none of those checks reported a finding.`;
   }
   const lead = terminal ? 'Pixel-check summary' : 'Pixel-check summary so far';
-  return `${lead}: ${notFullyMeasured} of ${processed} processed ${processed === 1 ? 'target' : 'targets'} lacked one or more checks · ${withFindings} had measured findings · ${noFindings} had none of these measured findings.`;
+  return `${lead}: ${notFullyMeasured} of ${processed} processed ${processed === 1 ? 'photo' : 'photos'} lacked one or more checks · ${withFindings} had measured findings · ${noFindings} had none of these measured findings.`;
 }
 
 /**

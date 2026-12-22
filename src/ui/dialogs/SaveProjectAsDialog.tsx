@@ -37,6 +37,7 @@ export function SaveProjectAsDialog({
   open,
   projectCopy,
   copyReason,
+  replacesOpenedFile = true,
 }: {
   fileName: string;
   isCurrentVisit: () => boolean;
@@ -52,6 +53,8 @@ export function SaveProjectAsDialog({
   open: boolean;
   projectCopy?: boolean;
   copyReason?: string;
+  /** False when no file is open on this device, so there is no file for Save to stop updating. */
+  replacesOpenedFile?: boolean;
 }) {
   const formId = useId();
   const fileNameInputRef = useRef<HTMLInputElement>(null);
@@ -186,11 +189,11 @@ export function SaveProjectAsDialog({
           tone: 'success',
           value: directDownloads ? 'Downloads' : 'Download',
         },
-        {
+        ...(replacesOpenedFile ? [{
           label: 'Save stops updating opened file',
-          tone: 'warn',
+          tone: 'warn' as const,
           value: 'Separate copy',
-        },
+        }] : []),
       ];
 
   const outcomeFacts: DialogFact[] = outcome ? [
@@ -218,14 +221,16 @@ export function SaveProjectAsDialog({
 
   const footer = (
     <>
-      <button
-        aria-disabled={saving}
-        className={CANCEL_ACTION_CLASS}
-        onClick={() => handleOpenChange(false)}
-        type="button"
-      >
-        {outcome ? SAVE_PROJECT_AS_DIALOG_COPY.returnAction : SAVE_PROJECT_AS_DIALOG_COPY.cancelAction}
-      </button>
+      {outcome ? null : (
+        <button
+          aria-disabled={saving}
+          className={CANCEL_ACTION_CLASS}
+          onClick={() => handleOpenChange(false)}
+          type="button"
+        >
+          {SAVE_PROJECT_AS_DIALOG_COPY.cancelAction}
+        </button>
+      )}
       <button
         aria-disabled={saving}
         className={PRIMARY_ACTION_CLASS}

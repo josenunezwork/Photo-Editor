@@ -5,6 +5,7 @@ import type { Document } from '@/model/Document';
 import { layerSourceSize } from '@/model/Layer';
 import type { EditorDocumentSession } from '@/state/editorStore';
 import { documentLutAssetBytes } from '@/model/LutAsset';
+import { byteSizeText } from '@/lib/shell/byteFormat';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 import type { Selection } from '@/model/Selection';
@@ -380,19 +381,5 @@ export function toDocumentTabSummary(tab: DocumentTabSession): DocumentTabSummar
 }
 
 export function formatDocumentTabsMemory(tabs: readonly DocumentTabSession[]): string {
-  return `${formatBytes(documentTabsMemoryBytes(tabs))} retained`;
-}
-
-/**
- * Byte formatter shared by the tab memory label and the byte-admission
- * refusal copy (`src/lib/document/documentByteAdmission.ts`), so both render sizes
- * identically. Distinct from `src/lib/dimensions.ts`'s formatter on purpose —
- * do not swap one for the other.
- */
-export function formatBytes(bytes: number): string {
-  if (bytes < 1024 * 1024) {
-    return `${Math.max(0, Math.round(bytes / 1024)).toString()} KB`;
-  }
-
-  return `${(bytes / (1024 * 1024)).toFixed(bytes < 10 * 1024 * 1024 ? 1 : 0)} MB`;
+  return `${byteSizeText(documentTabsMemoryBytes(tabs))} retained`;
 }

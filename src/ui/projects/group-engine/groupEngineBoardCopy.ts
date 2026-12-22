@@ -1,19 +1,16 @@
 import { formatGeneralImageMoney } from '@/lib/automation/generalImage/money';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { NO_TIME, shortDateText } from '@/lib/shell/timeFormat';
 
 /*
  * The project page's one line about a group sent to the image engine. It points at Ask, where the approval is; no
  * sentence here asks for or gives one.
  */
 
-const DAY_MONTH = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short' });
-const DAY_MONTH_YEAR = new Intl.DateTimeFormat(undefined, { day: 'numeric', month: 'short', year: 'numeric' });
-
 /** "17 Dec", with the year once the send is from an earlier year; null when the record holds no usable time. */
 export function groupEngineSendDate(at: number, now: number = Date.now()): string | null {
-  const date = new Date(at);
-  if (!Number.isFinite(date.getTime())) return null;
-  return (date.getFullYear() === new Date(now).getFullYear() ? DAY_MONTH : DAY_MONTH_YEAR).format(date);
+  const date = shortDateText(at, now);
+  return date === NO_TIME ? null : date;
 }
 
 export const GROUP_ENGINE_BOARD_COPY = Object.freeze({

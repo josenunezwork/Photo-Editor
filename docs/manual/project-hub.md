@@ -12,9 +12,9 @@ Everything described here is stored in your browser on this device. The one exce
 **Cloud backup**, which exists only in hosted builds and only for projects you personally
 opt in; it is called out explicitly in its own section.
 
-[![Project Hub Start section with the drop area, Open File, New Canvas, Paste Image, and Open Sample Document](../screenshots/project-hub.jpg)](../screenshots/project-hub.jpg)
+[![Project Hub Start section from an earlier version, with a drop area and an Open File button](../screenshots/project-hub.jpg)](../screenshots/project-hub.jpg)
 
-<sub>Clean-profile Start section in Essentials · the drop area with **Open File**, then New Canvas, Paste Image and the sample document · the rest closed under **More starting options** · click for full resolution</sub>
+<sub>Start section from an earlier version · its **Open File** button is now **Choose Photos…**, with **Import Folder…** beside it, and the other actions are under **More ways to start** · click for full resolution</sub>
 
 ## Getting to the hub, and back to the editor
 
@@ -94,17 +94,8 @@ and movement wraps at the ends. When the hub opens, focus lands on the active ra
 
 **Header.** The section's title and **Ask** sit on the left; on the right are the search field
 (*"Search"*, once a project or recent file exists) and **Find an open document**, which lists every
-open document tab to switch to. On **Projects** and **Recents** the header also carries
-three buttons:
-
-| Button | What it does |
-|---|---|
-| **New Canvas** | Opens the New Document setup (canvas size, DPI, and fill) |
-| **Open File** | Opens the file picker for an image or GIMPshop project |
-| **Import** | Opens every supported image in a folder, each as its own tab |
-
-They are hidden on **Start**, which offers the same three actions. Every hub button that opens the
-file picker is called **Open File**.
+open document tab to switch to. To open a file or make a blank canvas, use **Start** (**Choose Photos…**,
+and **New Canvas…** under **More ways to start**), or **File > Open…** and **File > New Canvas…** from any section.
 
 **Continue editing.** With documents open, a strip under the header lists each open document once.
 When two open documents share a name (open the sample twice and you have two), each card adds its tab
@@ -126,10 +117,10 @@ visible document tab, even if other documents are already open.
 
 **Try a sample** has two tiles. **Sample photo** opens a still life in the editor. **Sample project**
 draws six product photos on this device and makes them into a project, so you can try the project
-flow without your own photos.
+flow without your own photos. Once you have it, the same tile opens it again.
 
 **More ways to start** holds **New Project…**, **Import from Photos…** (desktop app only), **New
-Canvas…**, **Paste Image**, **Open Folder in Tabs…** (or **Select Multiple Images…** without a directory
+Canvas…**, **Paste Photo**, **Open Folder in Tabs…** (or **Select Multiple Photos…** without a directory
 picker), the **Quick Canvas** card and canvas presets, **Make Marketplace-Ready Images…**, **Prepare
 Image Sizes…** and **Open Sample Document**, a layered demo. It is closed by default and remembers
 whether you left it open on this device.
@@ -161,7 +152,7 @@ The **Recents** section shows your twelve most-recent files as thumbnail cards. 
 shows a thumbnail when one was captured, the file name, its kind (**Image**, **Project**,
 or **Export**), and when you last used it: how long ago, or the date once it is four weeks old. A
 card that reopens a project's photo also names the project (*"From Spring Shelf"*). To open another
-file use **Open File** in the hub header.
+file use **File > Open…**.
 With nothing to show, the empty state reads *"No recent files yet"* and offers
 **Choose Photos…**, which opens the file picker. A card whose file must be picked again shows
 *"Choose again to open"* under its time.
@@ -197,15 +188,14 @@ the RAW itself was decoded.
 
 **Open** accepts more than one file at once; each supported image opens in its own tab,
 bounded by the 24-tab live-document limit. When a batch exceeds it you get an
-informational toast: *"N files skipped — document tab limit."*
+informational toast: *"N files not opened. Up to 24 documents can stay open at once. Close some tabs, then open the rest."*
 
-**Open Folder in Tabs…** (File menu, command id `editor.file.open-folder`), **Open Folder in Tabs…**
-under Start's **More ways to start**, and the hub header's **Import** button all open
-images as tabs. On Chromium, the picker scans up to 200 supported files across the folder
+**Open Folder in Tabs…** (File menu, command id `editor.file.open-folder`) and **Open Folder in Tabs…**
+under Start's **More ways to start** both open images as tabs. On Chromium, the picker scans up to 200 supported files across the folder
 and its immediate subfolders. Opening the files is subject to the 24-tab live-document limit.
 On Safari and Firefox, which lack a directory picker, these actions open the multi-file picker
 so you can select the images yourself. If a chosen folder holds nothing openable you get
-*"No supported images found in that folder."*
+*"There is nothing in that folder the editor can open."*
 
 **Drag and drop** any supported files onto the window to open them; on Chromium the drop
 also captures a re-openable handle.
@@ -870,7 +860,7 @@ sessions.
 
 ## Portable project archives (.gimpshoproj)
 
-Open a saved-look CLI review archive with **Open File**, then choose **Open Local Project**.
+Open a saved-look CLI review archive with **File > Open…**, then choose **Open Local Project**.
 It can contain editable results, held drafts, and originals for holds without drafts. Filter document
 titles for `Needs check`, then open **Cull** to review the filtered photos with the keyboard.
 See the [saved-look CLI guide](saved-look-cli.md) for creating the review archive.
@@ -1045,7 +1035,7 @@ you can close a tab first), and the 512-document ceiling on portable archives.
 
 **"Document tab limit reached — close a tab before opening another."** Twenty-four documents
 can be live at once. Close a tab and try again. A bulk open reports the remainder separately:
-*"N files skipped — document tab limit."*
+*"N files not opened. Up to 24 documents can stay open at once. Close some tabs, then open the rest."*
 
 **"Permission to read the file was denied."** A File-backed document needs a fresh
 read-permission grant from the browser each session. Approve the prompt, or use **Load full

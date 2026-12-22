@@ -70,6 +70,8 @@ describe('job history chunk pins', () => {
     for (const name of CHECKPOINT_HELPERS) {
       expect(manualChunkForPinnedSource(`/repo/${JOBS_DIR}/${name}`)).toBe('job-history-checkpoint');
     }
+    // The frame both review folders share; unpinned it would become a precached `assets/` orphan.
+    expect(manualChunkForPinnedSource(`/repo/${JOBS_DIR}/RunReviewDialog.tsx`)).toBe('job-history-checkpoint');
     expect(emittedChunkFileName('job-history-checkpoint')).toBe('job-history-lazy/[name]-[hash].js');
   });
 });

@@ -110,9 +110,8 @@ describe('--success / --warn state hues', () => {
 
       it('--' + state + '-surface carries prose on the ' + theme + ' theme', () => {
         // The wash replaces `bg-yellow-400/10`, whose companion `text-yellow-100`
-        // was the light-theme defect. Both text tokens a card may use are pinned
-        // here; `text-muted` is deliberately absent because it measures 3.77
-        // (warn) / 3.94 (success) on the dark washes and is NOT admissible.
+        // was the light-theme defect. The two inks a card is written in are pinned
+        // here; tokens.pairs.contrast.test.ts holds the muted one.
         const wash = tokenValue(SELECTOR[theme], state + '-surface');
         expect(contrastRatio(tokenValue(SELECTOR[theme], 'text-primary'), wash))
           .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);

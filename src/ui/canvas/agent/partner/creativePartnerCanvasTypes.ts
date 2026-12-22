@@ -1,3 +1,4 @@
+import type { AskPhotoFacts } from './askPhotoFacts';
 import type { AskSpotlightImage } from '@/lib/automation/agent/creativePartner/askSpotlight';
 import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import type { CreativeAssignmentClientV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
@@ -224,6 +225,7 @@ export interface CreativePartnerStarterThumbnailsJobV1 {
   readonly dpr?: number;
   readonly signal: AbortSignal;
   readonly onPlain?: (plainUrl: string) => void;
+  readonly onFacts?: (facts: AskPhotoFacts) => void;
   readonly onLook: (starterText: string, url: string | null) => void;
   readonly onRanked?: (texts: readonly string[]) => void;
   readonly onSubjectStatus?: (status: 'ready' | 'no-subject' | 'unavailable') => void;

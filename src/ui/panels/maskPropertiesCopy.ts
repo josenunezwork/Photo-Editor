@@ -1,17 +1,20 @@
 import { primaryKeyName } from '@/lib/layer/layerMeta';
 import { altKeyName, currentPlatformLabel } from '@/lib/shell/shortcutLabels';
 
-/** The mask thumbnail gestures, spelled with the platform's modifier names. */
-export function maskPropertiesHint(platform = currentPlatformLabel()): string {
-  const alt = altKeyName(platform);
-  return alt + '-click: view mask · Shift-click: disable · ' + primaryKeyName(platform) + '-click: selection · ' + alt + '-drag: copy';
-}
-
-/** How the modifiers combine when the mask loads as a selection. */
-export function maskPropertiesSelectionHint(platform = currentPlatformLabel()): string {
+/** What the mask thumbnail does with each modifier, spelled with the platform's key names. */
+export function maskThumbnailGestures(platform = currentPlatformLabel()): readonly (readonly [gesture: string, result: string])[] {
   const alt = altKeyName(platform);
   const primary = primaryKeyName(platform);
-  return primary + '+Shift adds; ' + primary + '+' + alt + ' subtracts; ' + primary + '+Shift+' + alt + ' intersects.';
+  return [
+    ['Click', 'Paint on the mask'],
+    ['Shift-click', 'Turn the mask off or on'],
+    [alt + '-click', 'View the mask alone'],
+    [alt + '-drag', 'Copy to another layer'],
+    [primary + '-click', 'Load as a selection'],
+    [primary + '+Shift-click', 'Add to the selection'],
+    [primary + '+' + alt + '-click', 'Subtract from it'],
+    [primary + '+Shift+' + alt + '-click', 'Intersect with it'],
+  ];
 }
 
 export const MASK_PROPERTIES_COPY = {
@@ -19,13 +22,21 @@ export const MASK_PROPERTIES_COPY = {
   close: 'Close mask properties',
   maskTarget: 'Paint goes to the mask',
   pixelTarget: 'Paint goes to the pixels',
+  edits: 'Mask settings',
+  off: 'Mask is off',
+  enable: 'Enable Mask',
   invert: 'Invert Mask',
   feather: 'Mask feather (px)',
   density: 'Mask density (%)',
   linked: 'Unlink Mask',
   unlinked: 'Link Mask',
-  alone: 'Show Mask Alone',
-  overlay: 'Show Mask Overlay',
+  view: 'Mask view',
+  viewLabel: 'View',
+  photo: 'Photo',
+  alone: 'Alone',
+  aloneHint: 'The mask in black and white: black is hidden',
+  overlay: 'Overlay',
+  overlayHint: 'The photo with hidden areas in red',
   copy: 'Copy Mask',
   copyTo: 'Copy mask to layer',
   copyOpen: 'Copy Mask…',
@@ -33,6 +44,6 @@ export const MASK_PROPERTIES_COPY = {
   copied: (name: string) => 'Mask copied to “' + name + '”. Undo restores it.',
   notCopied: 'The mask wasn’t copied. The destination is locked, changed, or too large.',
   copyFailed: 'The mask couldn’t be copied. The destination layer is unchanged.',
-  hint: maskPropertiesHint(),
-  selectionHint: maskPropertiesSelectionHint(),
+  gesturesOpen: 'Thumbnail shortcuts',
+  gestures: maskThumbnailGestures(),
 } as const;

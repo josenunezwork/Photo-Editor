@@ -97,9 +97,9 @@ describe('Refine Selection panel', () => {
     expect(screen.getByRole('status').textContent).toBe(COPY.retired);
     expect(screen.queryByText(COPY.previewFailed)).toBeNull();
   });
-  it('keeps Preview Again on after an apply at 0 px', () => {
+  it('keeps Repeat on after an apply at 0 px', () => {
     renderPanel('grow', 0, { applied: true });
-    expect(screen.getByRole('button', { name: COPY.previewAgain }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: COPY.repeat }).getAttribute('aria-disabled')).toBeNull();
   });
   it('marks only the chosen adjustment, with the pressed style the theme honours', () => {
     renderPanel('shrink', 2);

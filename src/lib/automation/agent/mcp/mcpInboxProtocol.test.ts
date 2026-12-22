@@ -243,7 +243,7 @@ describe('mcpInboxArrivalViewsV1', () => {
     expect(views[0]).toEqual({
       command: 'get-status',
       commandJson: '{"command":"get-status"}',
-      expiresInLabel: 'Expires in 10 minutes',
+      expiresInLabel: 'Expires in 10 min',
       id: 'abcdefgh',
     });
     expect(Object.isFrozen(views)).toBe(true);
@@ -255,8 +255,8 @@ describe('mcpInboxArrivalViewsV1', () => {
     const seconds = mcpInboxArrivalViewsV1([entry('abcdefgh', 0, 30_000)], { now: () => 0 });
     const done = mcpInboxArrivalViewsV1([entry('abcdefgh', 0, 30_000)], { now: () => 30_000 });
 
-    expect(one[0].expiresInLabel).toBe('Expires in 1 minute');
-    expect(seconds[0].expiresInLabel).toBe('Expires in 30 seconds');
+    expect(one[0].expiresInLabel).toBe('Expires in 1 min');
+    expect(seconds[0].expiresInLabel).toBe('Expires in 30 s');
     expect(done[0].expiresInLabel).toBe('Expiring now');
   });
 });

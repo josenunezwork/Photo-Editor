@@ -336,7 +336,7 @@
     border: 0;
     border-radius: 4px;
     background-color: var(--field-fill);
-    box-shadow: inset 0 0 0 1.5px var(--control-track);
+    box-shadow: inset 0 0 0 1.5px var(--control-edge);
     color: var(--on-accent);
     cursor: pointer;
     vertical-align: middle;
@@ -409,7 +409,7 @@
     height: 18px;
     padding: 2px;
     border-radius: 9999px;
-    background-color: var(--control-track);
+    background-color: var(--control-edge);
     box-shadow: none;
   }
 
@@ -423,7 +423,7 @@
     mask: none;
     transform: none;
     animation: none;
-    transition: transform var(--motion-base) cubic-bezier(0.34, 1.45, 0.64, 1), width var(--motion-fast) var(--ease-out);
+    transition: transform var(--motion-base) var(--ease-switch), width var(--motion-fast) var(--ease-out);
   }
 
   :where(input[type='checkbox'][role='switch']):where(:hover)::before {
@@ -445,6 +445,12 @@
 
   :where(input[type='checkbox'][role='switch']:checked):where(:hover)::before {
     transform: translateX(11px);
+  }
+
+  /* A control that names no focus class still gets the shared ring, never the browser's own. */
+  :where(:focus-visible) {
+    outline: 2px solid var(--focus-ring-color, var(--accent-hover));
+    outline-offset: -2px;
   }
 
   :where(input[type='checkbox'], input[type='radio'], input[type='range'], input[type='color'], select:not([multiple], [size])):where(:focus-visible) {
@@ -519,7 +525,7 @@
     border: 0;
     border-radius: var(--radius);
     background-color: var(--field-fill);
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238e8e93' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23a1a1a6' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
     background-position: right 8px center;
     background-repeat: no-repeat;
     background-size: 14px 14px;
@@ -527,6 +533,10 @@
     font-size: 12px;
     cursor: pointer;
     transition: background-color var(--motion-fast) var(--ease-out);
+  }
+
+  :where(:root[data-theme='light'] select:not([multiple], [size])) {
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23707074' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
   }
 
   :where(select:not([multiple], [size])):where(:hover:not(:disabled)) {
@@ -543,12 +553,12 @@
     border: 0;
     border-radius: 7px;
     background: transparent;
-    box-shadow: inset 0 0 0 1px var(--hairline);
+    box-shadow: inset 0 0 0 1px var(--control-edge);
     cursor: pointer;
   }
 
   :where(input[type='color']):where(:hover:not(:disabled)) {
-    box-shadow: inset 0 0 0 1px var(--control-track);
+    box-shadow: inset 0 0 0 1px var(--border-control);
   }
 
   :where(input[type='color'])::-webkit-color-swatch-wrapper {
@@ -715,14 +725,15 @@
 
 	  /*
 	   * The canvas takes keyboard focus from "Skip to canvas" and from Esc in Ask's empty box. Its own outline sits under
-	   * the WebGL canvas and overlays, so the ring is a non-interactive layer above them.
+	   * the WebGL canvas and overlays, so the ring is a non-interactive layer above them. It takes the canvas text tone,
+	   * because the light theme's dark ink vanishes on the dark surround; the inner line shows it over a pale photo.
 	   */
 	  #canvas-workspace:focus-visible::after {
 	    position: absolute;
 	    z-index: 40;
 	    inset: 0;
 	    pointer-events: none;
-	    box-shadow: inset 0 0 0 2px var(--accent-hover);
+	    box-shadow: inset 0 0 0 2px var(--text-on-canvas), inset 0 0 0 3px var(--bg-canvas);
 	    content: '';
 	  }
 
@@ -819,10 +830,10 @@
 
 /*
  * With Ask open, Esc (putting a mark tool down, or in Ask's empty box) hands keyboard focus to the photo. Its ring stays
- * an accent ring for the keyboard, but one hairline, so it does not frame the photo loudly until the next press.
+ * a ring for the keyboard, but one hairline, so it does not frame the photo loudly until the next press.
  */
 [data-ask-stage='true'] #canvas-workspace:focus-visible::after {
-  box-shadow: inset 0 0 0 1px var(--accent-hover);
+  box-shadow: inset 0 0 0 1px var(--text-on-canvas), inset 0 0 0 2px var(--bg-canvas);
 }
 
 /* Ask gives the zoom bar, notifications and Jobs one row inside the canvas seat. */
@@ -1106,10 +1117,13 @@
  * (above, in the components layer) loses to any `shadow-*`, `ring-*` or `!shadow-none` on the same element, and
  * `outline-none` cannot touch an unlayered outline. The inset offset keeps it inside an overflow-hidden parent and
  * follows the element's radius (pill or square). Variants change the hue through --focus-ring-color, never the rule.
+ * `focus-ring-has` rings a card for the control inside it, `focus-ring-peer` rings the face of a hidden `peer` input.
  */
 .focus-ring:focus-visible,
 .focus-ring-danger:focus-visible,
-.ask-focus-ring:focus-visible {
+.ask-focus-ring:focus-visible,
+.focus-ring-has:has(:focus-visible),
+.peer:focus-visible ~ .focus-ring-peer {
   outline: 2px solid var(--focus-ring-color, var(--accent-hover));
   outline-offset: -2px;
 }
@@ -1131,6 +1145,8 @@
 @media (forced-colors: active) {
   .focus-ring:focus-visible,
   .focus-ring-danger:focus-visible,
+  .focus-ring-has:has(:focus-visible),
+  .peer:focus-visible ~ .focus-ring-peer,
   .focus-ring-within:focus-within {
     outline-color: CanvasText;
   }
@@ -1167,7 +1183,7 @@
 /* The draft bar persists through Before and a closed Ask, so chrome follows the visible draft. */
 @media not all and (prefers-contrast: more) {
   :is(#editor-tool-rail, section.graphite-top[data-document-state], [data-ask-panel-rail]) {
-    transition: opacity 150ms ease;
+    transition: opacity var(--motion-fast) var(--ease-out);
   }
 
   :root:not([data-theme='light']) .app-chrome:has(:is([data-ask-draft-bar], #canvas-workspace[data-effect-comparison-mode='peek'])) :is(#editor-tool-rail, section.graphite-top[data-document-state], [data-ask-panel-rail]):not(:hover):not(:focus-within) {
@@ -1226,6 +1242,11 @@
     --tw-shadow-color: var(--shadow-modal);
   }
 
+  /* Wells are white in the light theme, where a white band cannot show; the sweep turns grey on them. */
+  :root[data-theme='light'] :is(.bg-inset, .bg-input, .bg-panel-raised) > [data-skeleton-sheen] {
+    --skeleton-band: rgba(0, 0, 0, 0.08);
+  }
+
   /* An ink ring disappears into an ink fill. The field colour separates focus from the fill. */
   :root[data-theme='light'] .focus-ring.bg-action:focus-visible {
     --focus-ring-color: var(--bg-input);
@@ -1250,8 +1271,8 @@
     background:
       linear-gradient(var(--bg-panel) 30%, transparent) center top / 100% 32px no-repeat local,
       linear-gradient(transparent, var(--bg-panel) 70%) center bottom / 100% 32px no-repeat local,
-      radial-gradient(farthest-side at 50% 0, rgb(0 0 0 / 0.38), transparent) center top / 100% 14px no-repeat scroll,
-      radial-gradient(farthest-side at 50% 100%, rgb(0 0 0 / 0.38), transparent) center bottom / 100% 14px no-repeat scroll;
+      radial-gradient(farthest-side at 50% 0, var(--scroll-edge), transparent) center top / 100% 14px no-repeat scroll,
+      radial-gradient(farthest-side at 50% 100%, var(--scroll-edge), transparent) center bottom / 100% 14px no-repeat scroll;
   }
 }
 

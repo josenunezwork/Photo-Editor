@@ -231,7 +231,7 @@ function ExampleThumbnail({
       {kind !== 'verdict' && example.positive && example.box ? (
         <span
           aria-hidden="true"
-          className="pointer-events-none absolute border-2 border-[#ff7a50] bg-[#ff7a50]/25"
+          className="pointer-events-none absolute border-2 border-ask-action bg-[color-mix(in_srgb,var(--ask-action)_25%,transparent)]"
           style={{
             left: `${(example.box.x / Math.max(1, example.width)) * 100}%`,
             top: `${(example.box.y / Math.max(1, example.height)) * 100}%`,
@@ -770,7 +770,7 @@ function ProjectMethodTeachStepBody({
                   ref={index === 0 ? firstReplacementChoice : undefined}
                   type="radio"
                 />
-                <span className="grid h-full cursor-pointer content-start gap-1 rounded bg-control-fill p-1 text-[11px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover peer-checked:bg-accent-surface peer-checked:shadow-[inset_0_0_0_1.5px_var(--accent)] peer-focus-visible:ring-2 peer-focus-visible:ring-accent peer-disabled:cursor-default">
+                <span className="grid h-full cursor-pointer content-start gap-1 rounded bg-control-fill p-1 text-[11px] text-primary shadow-[inset_0_0_0_1px_var(--hairline)] transition-colors duration-150 ease-pro hover:bg-control-fill-hover peer-checked:bg-accent-surface peer-checked:shadow-[inset_0_0_0_1.5px_var(--accent)] focus-ring-peer peer-disabled:cursor-default">
                   <LibraryThumbnailImage
                     alt=""
                     className="max-h-full max-w-full object-contain"

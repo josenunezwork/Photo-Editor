@@ -1,6 +1,7 @@
 import { automationJobOutcomeLabel, automationJobHasSkippedPhotos, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { formatBytes } from '@/lib/document/documentStats';
+import { exactTimeText, exactTimeTitle, whenText } from '@/lib/shell/timeFormat';
 import {
   Fragment,
   Suspense,
@@ -70,7 +71,7 @@ import {
   automationJobsEmptyPresentation,
   automationJobsArtifactPageSummary,
 } from './automationJobsCopy';
-import { activityRowTime, groupActivityHistory } from './activityHistory';
+import { groupActivityHistory } from './activityHistory';
 import { AutomationJobsHistorySearch } from './AutomationJobsHistorySearch';
 import { filterAutomationJobsHistory } from './automationJobsHistoryFilter';
 import type { ProjectSeriesReviewDecisionRequestV1 } from '@/lib/automation/agent/project/projectSeriesReview';
@@ -143,6 +144,18 @@ import {
 } from './automationJobsHealth';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
+
+/**
+ * The button a review was opened from, in the row Activity rebuilt after the review closed. Its element is new
+ * and the disclosure around it is shut again, so it is found by its words and its disclosures are opened.
+ */
+function reopenedRowControl(row: HTMLElement, label: string | null): HTMLButtonElement | null {
+  if (!label) return null;
+  const control = [...row.querySelectorAll('button')].find((button) => button.textContent === label && !button.disabled);
+  if (!control) return null;
+  for (let fold = control.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) fold.open = true;
+  return control;
+}
 
 // Captured target results and their before/after compare load when a review opens, not with Jobs (ADR 0148).
 const AutomationJobTargetResults = retryableSurface(async () => {
@@ -608,16 +621,7 @@ function statusClass(status: AutomationJobStatus): string {
 }
 
 function formatTime(timestamp: number): string {
-  if (!Number.isFinite(timestamp) || Math.abs(timestamp) > 8.64e15)
-    return 'Time unavailable';
-  try {
-    return new Intl.DateTimeFormat(undefined, {
-      dateStyle: 'medium',
-      timeStyle: 'short',
-    }).format(new Date(timestamp));
-  } catch {
-    return 'Time unavailable';
-  }
+  return exactTimeText(timestamp);
 }
 
 function artifactDescription(
@@ -662,7 +666,7 @@ export function automationJobCancelCopy(
         body: hasQueuedBatchCheckpoint
           ? `The photos that are left will not start. ${browserDownloadCaveat}`
           : isProjectBatch
-            ? `This queued run will not start. No target work or browser download requests have begun. ${browserDownloadCaveat}`
+            ? `This queued run will not start. No photos have been worked on and no browser download requests have begun. ${browserDownloadCaveat}`
             : `This queued run will not start. No work or browser download requests have begun. ${browserDownloadCaveat}`,
         cancelLabel: hasQueuedBatchCheckpoint
           ? 'Keep Running'
@@ -673,9 +677,9 @@ export function automationJobCancelCopy(
       };
     case 'running':
       return {
-        title: 'Cancel Running Run?',
+        title: 'Cancel This Run?',
         body: isProjectBatch
-          ? `The run will stop at a safe target checkpoint. Any target interrupted after dispatch will require review before another run. ${browserDownloadCaveat}`
+          ? `The run will stop at a safe point between photos. Any photo interrupted after dispatch will require review before another run. ${browserDownloadCaveat}`
           : `The run will stop at a safe checkpoint. Work interrupted after dispatch will require review before retrying this run. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Running',
         confirmLabel: 'Cancel Run',
@@ -857,7 +861,7 @@ function MissionScopeDetails({
   return (
     <DetailsPanel summary={<>
       Batch Treatment Scope · {presentation.targetCount.toLocaleString()}{' '}
-      frozen {presentation.targetCount === 1 ? 'target' : 'targets'}
+      frozen {presentation.targetCount === 1 ? 'photo' : 'photos'}
     </>}>
       <div className="mt-2 grid min-w-0 gap-2 leading-4">
         <p>Loaded Library revalidation: current as of this Activity opening.</p>
@@ -867,7 +871,7 @@ function MissionScopeDetails({
           ))}
         </ul>
         <p>
-          Representative: frozen target {presentation.representativeOrdinal} of{' '}
+          Representative: frozen photo {presentation.representativeOrdinal} of{' '}
           {presentation.targetCount}.
         </p>
         <p className="text-muted">
@@ -1101,7 +1105,8 @@ function JobRow({
     : displayName;
   // A finished run has no progress left to show, and its badge already reads the outcome sentence.
   const finishedSteps = !isLook && job.status === 'succeeded';
-  const rowTime = activityRowTime(automationJobEndedAt(job));
+  const rowTime = whenText(automationJobEndedAt(job));
+  const rowExactTime = exactTimeTitle(automationJobEndedAt(job));
   // CR8 — the aggregate pixel-check sentence for a job that settles while this
   // card is mounted. The narration gate decides it rides only the terminal
   // status transition; this hook decides only whether a sentence exists.
@@ -1236,7 +1241,7 @@ function JobRow({
         <h3 className="min-w-0 break-words text-[13px] font-medium" id={'automation-job-' + job.id}>
           {title}
         </h3>
-        {job.outcome ? <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums">{rowTime}</span> : null}
+        {job.outcome ? <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums" title={rowExactTime}>{rowTime}</span> : null}
       </div>
 
       {/*
@@ -1263,7 +1268,7 @@ function JobRow({
             <span className="shrink-0 numeric">{displayedProgress.completed} of {displayedProgress.total} done</span>
           </>}
           <span className={job.status === 'running' || job.status === 'queued' ? 'sr-only'
-            : `shrink-0 rounded border px-2 py-1 text-[10px] font-medium ${automationJobHasSkippedPhotos(job)
+            : `shrink-0 rounded border px-2 py-1 text-[11px] font-medium ${automationJobHasSkippedPhotos(job)
               ? 'border-warn-border bg-warn-surface text-primary' : statusClass(job.status)}`}>
             {automationJobOutcomeLabel(job)}
           </span>
@@ -1426,9 +1431,9 @@ function JobRow({
       />
       <div className="flex items-baseline justify-between gap-3">
         <h3 className="min-w-0 truncate text-[13px] font-medium leading-5" id={'automation-job-' + job.id}>
-          {earlier ? <><span className="sr-only">{title}, </span>{rowTime}</> : title}
+          {earlier ? <><span className="sr-only">{title}, </span><span title={rowExactTime}>{rowTime}</span></> : title}
         </h3>
-        {earlier ? null : <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums">
+        {earlier ? null : <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums" title={rowExactTime}>
           {rowTime}
         </span>}
       </div>
@@ -1914,7 +1919,7 @@ function JobRowMoreDetails({
             ) : null}
             {selectedTargetCount !== null ? (
               <>
-                <dt className="text-muted">Selected Targets</dt>
+                <dt className="text-muted">Selected Photos</dt>
                 <dd>{selectedTargetCount}</dd>
               </>
             ) : null}
@@ -2086,8 +2091,10 @@ export function AutomationJobsDialog({
     ? jobs.find((job) => job.id === targetResultsReview.jobId) ?? null
     : null;
   const targetResultsReturnJobIdRef = useRef<string | null>(null);
+  const targetResultsOpenerLabelRef = useRef<string | null>(null);
+  // Results replace Activity for a while; `open` alone keeps the control that opened Activity as the place to return to.
   useDialogFocusRestore(
-    open && targetResultsReview === null,
+    open,
     () => globalThis.document.getElementById('project-hub'),
   );
   const closeTooltip = useQuietCloseTooltip(open && targetResultsReview === null);
@@ -2145,6 +2152,7 @@ export function AutomationJobsDialog({
   }, [onOpenProjects, retireCheckpointReview, retireHistoryReview, retireStartReview, retireTargetResults]);
   const openTargetResults = useCallback((jobId: string, trigger: HTMLElement) => {
     targetResultsReturnJobIdRef.current = null;
+    targetResultsOpenerLabelRef.current = trigger instanceof HTMLButtonElement ? trigger.textContent : null;
     retireCheckpointReview();
     retireHistoryReview();
     retireStartReview();
@@ -2435,12 +2443,11 @@ export function AutomationJobsDialog({
     const root = contentRef.current;
     if (!root || !root.isConnected) return false;
     const row = root.querySelector<HTMLElement>(`[data-automation-job="${CSS.escape(jobId)}"]`);
-    const destination = row ?? root;
-    if (row) {
-      openEnclosingDisclosures(row);
-      row.scrollIntoView({ block: 'nearest' });
-    }
-    destination.focus({ preventScroll: true });
+    if (row) openEnclosingDisclosures(row);
+    const opener = row ? reopenedRowControl(row, targetResultsOpenerLabelRef.current) : null;
+    row?.scrollIntoView({ block: 'nearest' });
+    opener?.scrollIntoView({ block: 'nearest' });
+    (opener ?? row ?? root).focus({ preventScroll: true });
     if (consume) targetResultsReturnJobIdRef.current = null;
     return true;
   }, []);
@@ -3610,6 +3617,7 @@ export function AutomationJobsDialog({
       <AutomationJobTargetResults
         loadOpen={targetResultsReview !== null}
         review={targetResultsReview}
+        runName={targetResultsJob ? automationJobDisplayName(targetResultsJob) : undefined}
         stale={targetResults.stale}
         feedback={targetResults.reviewFeedback}
         onClose={() => {

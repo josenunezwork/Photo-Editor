@@ -11,7 +11,7 @@ import { ENGINE_DOOR_CONNECTED_CLOSE_MS, EngineDoorBody, closeEngineDoor, openEn
 import { GeneralImageWorkerCaps } from './GeneralImageWorkerCaps';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 
-type Connection = { phase: EngineConnection['phase']; worker: EngineConnection['worker']; needsReconnect?: boolean };
+type Connection = { phase: EngineConnection['phase']; worker: EngineConnection['worker']; needsReconnect?: boolean; seen?: boolean };
 const bus = vi.hoisted(() => ({ listeners: new Set<() => void>(), current: { phase: 'absent', worker: null } as Connection }));
 const publish = (next: Connection) => act(() => { bus.current = next; for (const listener of bus.listeners) listener(); });
 vi.mock('./generalImageConnection', () => ({ generalImageSessionAddress: () => null, generalImageConnection: {
@@ -58,6 +58,20 @@ describe('EngineDoorBody', () => {
     await waitFor(() => expect(onDone).toHaveBeenCalledOnce(), { timeout: ENGINE_DOOR_CONNECTED_CLOSE_MS + 1_000 });
   });
 
+  it('stops saying it waits once the engine is up and asks for its link, and says what the engine is only until the first connection', async () => {
+    vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => {}) } });
+    render(<EngineDoorBody />, { wrapper: TooltipProvider });
+    expect(screen.getByText(COPY.about)).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.action.copyStart })); });
+    expect(screen.getByText(COPY.waiting)).toBeTruthy();
+    publish({ phase: 'proof-required', worker: null });
+    expect(screen.queryByText(COPY.waiting)).toBeNull();
+    expect(document.querySelector('[data-engine-door]')?.getAttribute('data-engine-door')).toBe('proof-required');
+    publish({ phase: 'absent', worker: null, seen: true });
+    expect(screen.queryByText(COPY.about)).toBeNull();
+    expect(screen.getByText(COPY.headline.offAgain)).toBeTruthy();
+  });
+
   it('a found engine ends the wait and leaves pairing to the person’s Connect', async () => {
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText: vi.fn(async () => {}) } });
     const { generalImageConnection } = await import('./generalImageConnection');
@@ -86,7 +100,7 @@ describe('EngineDoorBody', () => {
   });
 
   it('names no element “Enter Address” in any state, and never shows the address field once the engine is on', () => {
-    const phases: Connection['phase'][] = ['checking', 'absent', 'origin-refused', 'proof-required', 'found', 'connected', 'interrupted', 'capacity'];
+    const phases: Connection['phase'][] = ['checking', 'absent', 'origin-refused', 'proof-required', 'wrong-version', 'found', 'connected', 'interrupted', 'capacity'];
     for (const phase of phases) {
       bus.current = { phase, worker: phase === 'connected' ? candidateFixtureStatus : null };
       const view = render(<EngineDoorBody address={<input aria-label="Image Engine address" />} />, { wrapper: TooltipProvider });

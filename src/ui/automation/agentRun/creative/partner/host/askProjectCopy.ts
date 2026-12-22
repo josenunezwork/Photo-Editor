@@ -14,7 +14,7 @@ export const ASK_PROJECT_COPY = {
   exportAgain: 'Export Again',
   reveal: 'Show Exported Files',
   revealMeaning: 'Your browser manages these downloads. Open its Downloads list to reveal files on your device.',
-  downloadAgain: 'Download again',
+  downloadAgain: 'Download Again',
   exportFailed: 'The export could not finish. Review the photos and try again.',
   sourceChanged: 'The project or photo changed. Send the export request again.',
   following: 'Following your project brief',

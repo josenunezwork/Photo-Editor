@@ -49,8 +49,8 @@ function Glyph({ variant, scale, t, dragging, still }: { variant: RadiusGlyphVar
   const dot = blurDotShape(t);
   // Growth is a transform only: the SVG strokes are non-scaling, so a bigger ring never gets a fatter line.
   const grow = { transform: 'scale(' + (variant === 'blur' ? dot.scale : scale).toFixed(3) + ')', transformOrigin: '12px 12px' };
-  const ease = still ? undefined : 'transform 180ms var(--ease-pro, cubic-bezier(0.2, 0, 0, 1))';
-  const halo = still ? undefined : 'opacity 180ms var(--ease-pro, cubic-bezier(0.2, 0, 0, 1))';
+  const ease = still ? undefined : 'transform var(--motion-base) var(--ease-out)';
+  const halo = still ? undefined : 'opacity var(--motion-base) var(--ease-out)';
   const stroke = { vectorEffect: 'non-scaling-stroke' as const, strokeWidth: 1 };
   return <svg aria-hidden="true" className="h-full w-full overflow-visible" fill="none" viewBox="0 0 24 24">
     <defs>

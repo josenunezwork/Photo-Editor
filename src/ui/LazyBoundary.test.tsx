@@ -65,7 +65,7 @@ describe('LazyBoundary', () => {
     expect(screen.queryByTestId('outer-boundary')).toBeNull();
   });
 
-  it('says reloading offers to restore the crash-recovery checkpoint', () => {
+  it('says reloading offers to restore the crash-recovery copy', () => {
     render(
       <CatchAll>
         <LazyBoundary><Thrower error={chunkError()} /></LazyBoundary>
@@ -75,7 +75,7 @@ describe('LazyBoundary', () => {
     const text = screen.getByRole('alert').textContent ?? '';
 
     expect(text).toContain(LAZY_BOUNDARY_COPY.body);
-    expect(text).toContain('crash-recovery checkpoint');
+    expect(text).toContain('crash-recovery copy');
     // Reloading is how the checkpoint comes back, not what discards it.
     expect(text).not.toContain('may be lost');
 

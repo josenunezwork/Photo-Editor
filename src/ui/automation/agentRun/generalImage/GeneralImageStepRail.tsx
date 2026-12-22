@@ -142,7 +142,7 @@ function StepRail({ count, selected, busy, onSelect }: StepRailProps) {
     })}
     {/* After the steps so the spark paints over the rail line; it takes no pointer, so the step under it stays clickable. */}
     <span ref={mark} aria-hidden="true" data-step-rail-mark="true" data-motion={still ? 'still' : 'glide'}
-      className={`pointer-events-none absolute left-0 top-0 opacity-0 ${still ? 'transition-none' : 'transition-transform duration-[160ms] ease-[var(--ease-out)]'}`}>
+      className={`pointer-events-none absolute left-0 top-0 opacity-0 ${still ? 'transition-none' : 'transition-transform duration-[var(--mo-swap)] ease-[var(--ease-out)]'}`}>
       <svg data-ask-glyph="spark" width="8" height="8" viewBox="0 0 16 16" focusable="false" aria-hidden="true" className="absolute left-1/2 top-2.5 -ml-1">
         <path d={SPARK_PATH} fill="var(--ask)" stroke="var(--ask)" strokeWidth={0.75} strokeLinejoin="round" />
       </svg>

@@ -116,7 +116,7 @@ export function SavedSelectionManagementReview(props: SavedSelectionManagementRe
           {problem ? <p className="text-ai-error-raised">{managementRefusal(problem)}</p> : <p className="sr-only">{COPY.renamePreservation}</p>}
         </div>
         <div className="flex flex-wrap justify-end gap-2">
-          <button className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto hover:text-danger'} disabled={!view.ready || view.composing || !selected} type="button"
+          <button className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto hover:text-ai-error-raised'} disabled={!view.ready || view.composing || !selected} type="button"
             onClick={(event) => { requestFocus('delete', event.currentTarget); change({ deleting: true }); }}>{COPY.deleteReview}</button>
           <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={!view.ready || view.composing || !selected || !!problem} type="submit">{COPY.rename}</button>
         </div>

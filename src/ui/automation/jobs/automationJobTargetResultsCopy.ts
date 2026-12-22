@@ -18,18 +18,20 @@ export const AUTOMATION_JOB_TARGET_RESULTS_COPY = Object.freeze({
   preparationFailed: 'Could not prepare the results CSV. No download was requested.',
   downloadUnconfirmed: 'The results CSV download could not be confirmed. Check your browser’s downloads before trying again.',
   noDownload: 'These results have no photos. No download was created.',
-  // The next six are also the CSV's column headings, a file format: the review on screen has its own.
+  // Also CSV column headings, a file format, apart from `name`: the review on screen has its own.
   ordinal: 'Ordinal',
-  name: 'Target Name',
+  name: 'Photo Name',
+  /** The exported CSV's column name: a file format, so it does not follow the on-screen heading. */
+  exportedName: 'Target Name',
   status: 'Status',
   downloads: 'Download Requests',
   reason: 'Reason',
   evidence: 'Evidence',
   unavailable: 'Unavailable',
   noReason: '—',
-  missingEvidence: 'No durable ledger entry is available for this captured target.',
-  corruptEvidence: 'This target’s durable ledger entry could not be validated.',
-  mismatchedEvidence: 'The ledger identity does not match this captured target.',
+  missingEvidence: 'No durable ledger entry is available for this captured photo.',
+  corruptEvidence: 'This photo’s durable ledger entry could not be validated.',
+  mismatchedEvidence: 'The ledger identity does not match this captured photo.',
 });
 
 export function automationJobTargetResultReason(row: AutomationJobTargetResult): string {

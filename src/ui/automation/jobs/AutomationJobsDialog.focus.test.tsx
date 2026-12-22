@@ -285,6 +285,42 @@ it('replaces Activity with target review and returns focus to the job row on clo
   });
 });
 
+it('returns focus to Review Results inside its reopened disclosure, then to what opened Activity', async () => {
+  const job: AutomationJobRecord = {
+    ...recoveredJob(),
+    id: 'opened-from-row',
+    plan: {
+      schemaVersion: 1, kind: 'project-batch-v1', recipeId: 'steps', recipeVersion: '1',
+      recipeSnapshot: { id: 'steps', name: 'Steps', description: '', loop: 'product-cleanup', tags: [], steps: [] },
+      target: { kind: 'project', projectId: 'project-1', projectName: 'Catalogue' },
+      parameters: {}, attachments: [], steps: [],
+    },
+  };
+  useAutomationJobsStore.setState({ jobs: [job], refresh: vi.fn(async () => true) });
+  vi.spyOn(automationJobsDatabase, 'readTargetResultsSnapshot').mockResolvedValue({ status: 'available',
+    snapshot: { jobId: job.id, updatedAt: job.updatedAt, rows: [] } });
+  const opener = document.createElement('button');
+  document.body.append(opener);
+  opener.focus();
+  const view = render(<AutomationJobsDialog onOpenChange={vi.fn()} open runnerConnected />);
+  const reviewButton = async () => (await screen.findByText(AUTOMATION_JOB_TARGET_RESULTS_COPY.review)).closest('button') as HTMLButtonElement;
+  const first = await reviewButton();
+  (first.closest('details') as HTMLDetailsElement).open = true;
+  first.focus();
+  fireEvent.click(first);
+  await screen.findByRole('dialog', { name: AUTOMATION_JOB_TARGET_RESULTS_COPY.title });
+  fireEvent.click(screen.getByRole('button', { name: /^Close$/u }));
+  await waitFor(() => expect(document.querySelector('[data-automation-jobs-dialog]')).not.toBeNull());
+  const second = await reviewButton();
+  expect(second).not.toBe(first);
+  await waitFor(() => expect(document.activeElement).toBe(second));
+  expect((second.closest('details') as HTMLDetailsElement).open).toBe(true);
+
+  view.rerender(<AutomationJobsDialog onOpenChange={vi.fn()} open={false} runnerConnected />);
+  await waitFor(() => expect(document.activeElement).toBe(opener));
+  opener.remove();
+});
+
 it('selects only the matching project targets when requested from Target Results', async () => {
   const batchJob: AutomationJobRecord = {
     ...recoveredJob(),

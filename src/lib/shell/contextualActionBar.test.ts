@@ -162,15 +162,15 @@ describe('contextualActionBarItemMetas', () => {
 describe('contextualActionBarMoreActionsMeta', () => {
   it('builds count- and shortcut-aware command-center metadata', () => {
     expect(contextualActionBarMoreActionsMeta(357, 'Cmd+K')).toEqual({
-      ariaLabel: 'Open command palette for more actions, 357 commands, shortcut Cmd+K',
-      tooltip: 'Search 357 commands in the command palette (Cmd+K)',
+      ariaLabel: 'Open Search Commands for more actions, 357 commands, shortcut Cmd+K',
+      tooltip: 'Search 357 commands (Cmd+K)',
     });
   });
 
   it('normalizes missing count and shortcut context', () => {
     expect(contextualActionBarMoreActionsMeta(Number.NaN, '  ')).toEqual({
-      ariaLabel: 'Open command palette for more actions, all commands',
-      tooltip: 'Search all commands in the command palette',
+      ariaLabel: 'Open Search Commands for more actions, all commands',
+      tooltip: 'Search all commands',
     });
   });
 });

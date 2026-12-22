@@ -206,3 +206,20 @@ it('says no count on the pinned row when no run held the open photo', async () =
   await act(async () => { await Promise.resolve(); });
   expect(pinned.textContent).not.toMatch(/need/u);
 });
+
+it('orders the starters by the project’s own Look and instructions, and by nothing for a photo with no project', async () => {
+  const rows = () => [...document.querySelectorAll<HTMLElement>('[data-ask-job-row]')].map(row => row.dataset.askJobRow);
+  const usual = ['clean-up', 'white-background', 'remove', 'blur-background', 'shadow', 'looks'];
+  mocks.readProjectLookLabels.mockResolvedValue(new Map([[project.id, [{ methodId: 'live-1', name: 'White background', stale: false, contentDigest: 'd' }]]]));
+  const view = renderHost();
+  await waitFor(() => expect(rows()).toEqual(['white-background', 'clean-up', 'remove', 'blur-background', 'shadow', 'looks']));
+  const brief = { objective: '', keep: ['Never change label colours'], avoid: [], successChecks: [], updatedAt: 1 };
+  act(() => { useLibraryStore.setState({ projects: [{ ...project, brief }] as never }); });
+  await waitFor(() => expect(rows()).toEqual(['remove', 'shadow']));
+  view.unmount();
+
+  clearProjectDocumentLinks();
+  useLibraryStore.setState({ projects: [project], hubProjectId: null });
+  renderHost();
+  await waitFor(() => expect(rows()).toEqual(usual));
+});

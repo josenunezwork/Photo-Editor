@@ -1,4 +1,5 @@
 import { countNoun } from '@/lib/shell/copyFormat';
+import { durationText, exactTimeText } from '@/lib/shell/timeFormat';
 import { ASK_STATUS_COPY as STATUS } from '@/ui/automation/agentRun/creative/partner/activity/askStatusCopy';
 
 export const SERIES_COPY = {
@@ -77,7 +78,7 @@ export function seriesCountCopy(total: number, selected: number, attention: numb
 }
 export const seriesKeepCopy = (count: number): string => `Keep These ${count} Drafts`;
 export const seriesBudgetCopy = (count: number, activeMs: number): string =>
-  `${countNoun(Math.floor(activeMs / 1000), 'second')} of work so far on ${countNoun(count, 'photo')}`;
+  `${durationText(activeMs)} of work so far on ${countNoun(count, 'photo')}`;
 export const seriesTargetLabel = (action: string, name: string): string => `${action}: “${name}”`;
 export const seriesComparisonPositionCopy = (index: number, total: number): string => `Photo ${index + 1} of ${total}`;
 export const seriesComparisonSelectedCopy = (count: number): string => `${countNoun(count, 'draft')} selected for the separate Keep review`;
@@ -86,4 +87,4 @@ export const seriesGroupName = (index: number): string => `Lighting Group ${inde
 
 export const seriesUnknownRecordsCopy = (count: number): string => `${count} saved series records couldn’t be read, so whether they finished isn’t known.`;
 
-export const seriesPutBackReviewCopy = (name: string, savedAt: number): string => `Restore the previous version of “${name}”, archived on ${new Date(savedAt).toLocaleString()}. The current saved version will remain in version history.`;
+export const seriesPutBackReviewCopy = (name: string, savedAt: number): string => `Restore the previous version of “${name}”, archived on ${exactTimeText(savedAt)}. The current saved version will remain in version history.`;

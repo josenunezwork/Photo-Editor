@@ -14,7 +14,22 @@ export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
 /** HTML accepts a comma-separated string, unlike File System Access descriptors. */
 export const OPEN_FILE_INPUT_ACCEPT = '.gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,image/*';
 
-export const UNSUPPORTED_OPEN_FILE_MESSAGE = 'This file type can’t be opened. The file is unchanged. Open a JPEG, PNG, WebP, HEIC or TIFF photo, or a GIMPshop, Photoshop or OpenRaster file.';
+const OPENABLE_KINDS = 'Open a JPEG, PNG, WebP, HEIC or TIFF photo, or a GIMPshop, Photoshop or OpenRaster file.';
+
+export const UNSUPPORTED_OPEN_FILE_MESSAGE = `This file type can’t be opened. The file is unchanged. ${OPENABLE_KINDS}`;
+
+export const EMPTY_FOLDER_MESSAGE = 'There is nothing in that folder the editor can open.';
+
+/** Nothing in a pick or drop can open: one file gets its own reason, several share one sentence. */
+export function nothingOpenableMessage(files: readonly Pick<File, 'name' | 'type'>[]): string {
+  if (files.length < 2) return files[0] ? unsupportedOpenFileMessage(files[0]) : UNSUPPORTED_OPEN_FILE_MESSAGE;
+  return `None of these ${countNoun(files.length, 'file')} can be opened. The files are unchanged. ${OPENABLE_KINDS}`;
+}
+
+/** Files of one batch left unopened because the tabs ran out. */
+export function openTabLimitMessage(skipped: number, limit: number): string {
+  return `${countNoun(skipped, 'file')} not opened. Up to ${countNoun(limit, 'document')} can stay open at once. Close some tabs, then open the rest.`;
+}
 
 function isGimpXcfFile(file: Pick<File, 'name' | 'type'>): boolean {
   return file.name.toLowerCase().endsWith('.xcf') || file.type.toLowerCase() === 'image/x-xcf';
@@ -28,6 +43,12 @@ export function unsupportedOpenFileMessage(file: Pick<File, 'name' | 'type'>): s
 }
 
 export const PLACE_IMAGE_UNAVAILABLE_MESSAGE = 'The image could not be placed. Your photo is unchanged. Choose the image again.';
+
+export const OPEN_IN_TAB_LABEL = 'Open in a Tab';
+
+export function placeLayeredRefusalMessage(name: string): string {
+  return `“${name}” has its own layers, so it can’t be placed as one. Your photo is unchanged.`;
+}
 
 export function recentAccessFallbackMessage(name: string): string {
   return `Could not reopen “${name}” automatically. Choose the file again.`;
@@ -61,7 +82,7 @@ export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: st
     : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.`;
 }
 
-export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw' | 'heic-download' | 'xcf';
+export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw' | 'heic-download' | 'xcf' | 'layered';
 
 export interface OpenBatchFailure {
   readonly name: string;
@@ -75,6 +96,7 @@ const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
   stalled: 'stopped responding, try again',
   raw: 'camera RAW: convert to JPEG, PNG or TIFF',
   'heic-download': 'HEIC needs an internet connection the first time',
+  layered: 'has its own layers: open it in a tab',
   xcf: 'GIMP file: export it as .ora, .psd or PNG',
 };
 

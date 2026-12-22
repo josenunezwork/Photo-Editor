@@ -118,7 +118,7 @@ describe('scheduled run notice', () => {
     for (const state of outcomes) expect(show({ id: `e-${state}` }, state)).toBe(true);
     expect(fake.shown).toEqual([
       { title: 'Scheduled run started', body: COPY.startedBody, tag: 'gimpshop-schedule-e-started' },
-      { title: 'A scheduled run did not start', body: 'The saved Look changed or another run was running. Open the project to start it.', tag: 'gimpshop-schedule-e-not-started' },
+      { title: 'A scheduled run did not start', body: 'The saved look changed or another run was running. Open the project to start it.', tag: 'gimpshop-schedule-e-not-started' },
       { title: 'A scheduled run was missed', body: 'The app was closed at that time.', tag: 'gimpshop-schedule-e-missed' },
     ]);
   });

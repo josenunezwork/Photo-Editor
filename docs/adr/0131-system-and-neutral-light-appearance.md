@@ -11,7 +11,7 @@ human UI commands; they do not expand the closed automation surface. System chan
 the compositor surround without document changes or History entries.
 
 Light chrome uses untinted greys: app #e6e6e6, panel #f2f2f2, raised #fafafa, input #ffffff,
-hover #e4e4e4 and active #d8d8d8. Primary #1c1c1c, secondary #505050 and muted #5e5e5e
+hover #e4e4e4 and active #d8d8d8. Primary #1c1c1c, secondary #4a4a4a and muted #555555
 carry prose. The #707070 control boundary clears 3:1 on the control surfaces. Every colour role
 has a light override, including control fills, graphs, states and Ask. Coral #ff7a50 remains the
 Ask action with dark #2a160e labels; light frames and text use deeper coral #a63811. Floating

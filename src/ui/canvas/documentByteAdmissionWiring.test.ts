@@ -144,7 +144,7 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
   it('createNewDocument refuses on the hardware texture size and on the real allocation before it publishes', () => {
     const slice = callbackSlice(DOCUMENT_IO, 'useDocumentIO', 'const createNewDocument = useCallback', 'const createSample = useCallback');
 
-    // A New Document is no longer refused at a fixed byte estimate (local
+    // A New Canvas is no longer refused at a fixed byte estimate (local
     // paging bounds residency). What must still hold is the order: the
     // hardware-dimension refusal comes before any resource work, and the
     // texture is allocated and filled inside the guarded block that disposes
@@ -152,13 +152,14 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
     expect(slice).not.toContain('admitDocumentByteGrowth(');
     const order = [
       'safeWidth > compositor.caps.maxTextureSize',
+      'throw new FileOpenRefusal(IO_COPY.canvasTooLarge(',
       'disposeAll()',
       'try {\n',
       'createLayerTexture(',
       'clearLayer(',
       '} catch {\n',
       'compositor.resources.dispose(layer.id)',
-      'throw new FileOpenRefusal(',
+      'throw new FileOpenRefusal(`This device could not make',
       'setLoadedDocument(',
     ].map((effect) => {
       const index = slice.indexOf(effect);

@@ -29,7 +29,7 @@ below to find the chapter that now owns the topic.
 | Local Region Treatment | [AI & Automation](manual/ai-and-automation.md#mark-regions-locally--local-region-treatment) |
 | Full Project Request | [AI & Automation](manual/ai-and-automation.md#full-project-request--planning-only-always) |
 | Document Tabs | [Documents, tabs, and file formats](manual/documents-and-files.md#document-tabs) |
-| Command Center And Command Palette | [Shortcuts and the command palette](manual/shortcuts-and-command-palette.md) · [Preferences and the shell](manual/preferences-and-shell.md#the-essentials-contextual-action-bar) |
+| Search Commands | [Shortcuts and Search Commands](manual/shortcuts-and-command-palette.md) · [Preferences and the shell](manual/preferences-and-shell.md#the-essentials-contextual-action-bar) |
 | AI Edit And Automation | [Automation, recipes, and batches](manual/automation-recipes.md#ai-edit-deterministic-local-mock-only) |
 | Canvas Navigation | [Canvas and view](manual/canvas-and-view.md) |
 | Layers (stack, multi-selection, blend modes, groups) | [Layers, groups, and masks](manual/layers.md) |
@@ -46,6 +46,6 @@ below to find the chapter that now owns the topic.
 | Vector Layers | [Text and vector layers](manual/text-and-vector.md) |
 | Transform, Crop, And Image Operations | [Transform and crop](manual/transform-and-crop.md) · photo actions in [Filters](manual/filters.md) |
 | Workspace And Panels | [Overview and first run](manual/overview.md#the-app-shell-region-by-region) · [Preferences and the shell](manual/preferences-and-shell.md) · [Canvas and view](manual/canvas-and-view.md) · [History, undo, and the visual scrubber](manual/history-and-undo.md) · [Pixel provenance inspector](manual/provenance-inspector.md) |
-| Shortcuts | [Shortcuts and the command palette](manual/shortcuts-and-command-palette.md#the-full-keyboard-map) |
+| Shortcuts | [Shortcuts and Search Commands](manual/shortcuts-and-command-palette.md#the-full-keyboard-map) |
 | Scopes And Performance | [Colour management](manual/color-management.md#the-scopes-panel-pro) · [Canvas and view](manual/canvas-and-view.md#the-navigator-panel-pro-workspace-only) · [Performance, memory, and privacy](manual/performance-and-privacy.md#the-performance-hud) |
 | Saving And Exporting | [Saving, exporting, and delivery](manual/saving-and-export.md) · crash recovery in [Performance, memory, and privacy](manual/performance-and-privacy.md#crash-recovery-and-the-protection-indicator) |

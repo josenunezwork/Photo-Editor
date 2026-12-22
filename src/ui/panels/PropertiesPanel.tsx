@@ -1,5 +1,5 @@
 import { layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
-import { layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
+import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { croppedLayerRefusal, layerAlignTargetBounds } from '@/lib/layer/layerAlign';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
@@ -115,8 +115,9 @@ import {
 } from '@/lib/shell/panelDock';
 import {
   layerPositionDisabledReason,
-  layerStyleSliderRange,
   pixelLayerFitDisabledReason,
+  inspectorLayerNote,
+  inspectorSelectionNote,
   propertiesPanelEmptyState,
   type PropertiesPanelEmptyAction,
 } from '@/lib/shell/propertiesPanelState';
@@ -137,6 +138,7 @@ import { textCommitRefusalMessage, textInputRefusalMessage, textPlacementCopy } 
 import type { HistogramData } from '@/model/Histogram';
 import { createId, findLayerById, layerSourceSize, layerStyleDefaultParams, MAX_TEXT_BASELINE_SHIFT_PX, MAX_TEXT_PARAGRAPH_METRIC_PX, type Layer, type LayerStyleType } from '@/model/Layer';
 import type { Document } from '@/model/Document';
+import { maxLayoutGutter } from '@/model/LayoutFrame';
 import type { DocumentLutAssets } from '@/model/LutAsset';
 import type { EffectDropPosition } from '@/model/EditorValueTypes';
 import {
@@ -150,7 +152,7 @@ import { untouchedTopEffectId } from '@/lib/effect/untouchedEffect';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { inlineTextDraftAdmission } from '@/ui/canvas/inlineTextDraftAdmission';
 import { CONTACT_SHADOW_COPY } from '@/lib/layer/contactShadowCopy';
-import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, NumberInput, ScrubValue, SearchInput, Select, Slider, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
+import { ColorSwatch as PickerSwatch, ConfirmDialog, DraftNumberInput, SearchInput, Select, ToggleGroup, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { FontBrowser } from './FontBrowser';
 import { BlendIfWidget } from './properties/BlendIfWidget';
 import { ParamControl, ParamControlList } from './properties/ParamControl';
@@ -159,7 +161,7 @@ import { EffectDraftRecovery } from './properties/EffectDraftRecovery';
 import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } from './properties/useEffectDraftGesture';
 import { useInspectorDocument, useLiveEffectNode, useLiveEffectOpacity } from './properties/useInspectorDocument';
 import { HistogramStrip } from './properties/ToneWidgets';
-import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter } from './properties/ParameterSliderControls';
+import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, resetEffectParameter } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
 import { useInspectorEffectSelection } from './properties/useInspectorEffectSelection';
@@ -184,6 +186,7 @@ import { TEXT_METRIC_ENTRY_COPY } from '@/ui/panels/properties/textMetricEntryCo
 import { SELECTED_TEXT_FORMAT_COPY } from '@/ui/panels/properties/selectedTextFormattingCopy';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
+import { LayerStyleParamName, LayerStyleSliderControl } from './properties/LayerStyleParamRow';
 import { LayerStylePresetWorkspace } from './properties/LayerStylePresetWorkspace';
 import { TextStylePresetWorkspace } from './properties/TextStylePresetWorkspace';
 import { STYLE_PRESET_COPY, deleteStylePresetText } from './properties/stylePresetCopy';
@@ -218,7 +221,9 @@ import {
   type InspectorDisclosureProps,
 } from './properties/inspectorPrimitives';
 import { stackMoveTarget } from './stackReorder';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, shortenName } from '@/lib/shell/copyFormat';
+import { exactTimeText } from '@/lib/shell/timeFormat';
+import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 
 /** Parameterised adjustments and filters (excluding imported 3D LUTs) cancel on Escape while fresh and untouched. */
 function isCancelableOnEscape(type: AdjustmentOpType): boolean {
@@ -377,6 +382,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   // the effect row's percentage read the live node themselves.
   const document = useInspectorDocument();
   const activeLayerId = useEditorStore((state) => state.activeLayerId);
+  const selectedLayerCount = useEditorStore((state) => state.selectedLayerIds.length);
   const disclosureFocus = useEditorStore((state) => {
     const request = state.panelDockFocusRequest;
     return request?.panel === 'properties' && request.target?.kind === 'disclosure' ? request.target : null;
@@ -1033,6 +1039,10 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   const layoutFrames = document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null;
   const layoutFramesLead = (document?.layoutFrames.length ?? 0) > 0;
   const position = layerTransformPosition(activeLayer);
+  const notes = [
+    selectedLayerCount > 1 ? inspectorSelectionNote(selectedLayerCount, shortenName(activeLayer.name)) : null,
+    inspectorLayerNote(activeLayer),
+  ].filter((note) => note !== null);
 
   const sourceDetails = activeLayer.type === 'raster' ? (
     <InspectorDisclosure
@@ -1048,6 +1058,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
   return (
     <div className="flex min-h-0 flex-col pb-3" data-inspector-flat="true">
+      {notes.length > 0 ? (
+        <div className="border-b border-border px-3 py-1.5 text-[11px] leading-4 text-secondary" data-inspector-layer-notes="true">
+          {notes.map((note) => <p key={note}>{note}</p>)}
+        </div>
+      ) : null}
       {layoutFramesLead ? layoutFrames : null}
       {activeLayer.text ? (
         <TextEditorSection
@@ -1577,7 +1592,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         id="position"
         onOpenChange={(open) => setInspectorDisclosureOpen('position', open)}
         open={inspectorDisclosures.position}
-        summary={
+        summary={activeLayer.type !== 'raster' ? '' :
           Math.round(position.x).toString()
           + ', '
           + Math.round(position.y).toString()
@@ -1690,7 +1705,7 @@ function RasterSourceDetails({ layer }: { layer: Layer }) {
 
   const modified = provenance.original.lastModified === null
     ? 'Unavailable'
-    : new Date(provenance.original.lastModified).toLocaleString();
+    : exactTimeText(provenance.original.lastModified);
   const exactByteSize = provenance.original.byteSize.toLocaleString() + ' bytes';
 
   return (
@@ -1737,6 +1752,13 @@ function cropDisabledReason(document: Document | null, layer: Layer, target: Lay
     ?? pixelLayerFitDisabledReason(layer, target, hasSelection, 'crop');
 }
 
+/** Reset would change nothing: the same test `resetLayerTransform` applies before it commits. */
+function layerTransformAtRest(layer: Layer): boolean {
+  const source = layerSourceSize(layer);
+  return layer.quad === undefined && layer.offset.x === 0 && layer.offset.y === 0 && Math.abs(layer.rotation) < 1e-6
+    && layer.size.w === source.w && layer.size.h === source.h;
+}
+
 function LayerPositionSection({
   handoffOpen,
   hasSelection,
@@ -1762,15 +1784,19 @@ function LayerPositionSection({
   const setLayerPosition = useEditorStore((state) => state.setLayerPosition);
   const [handoffFormat, setHandoffFormat] = useState<LayerClipboardFormat>('css');
   const [nudgeStep, setNudgeStep] = useState<1 | 10>(1);
-  const canvasDisabledReason = layerPositionDisabledReason(layer, 'canvas', hasSelection);
-  const selectionDisabledReason = layerPositionDisabledReason(layer, 'selection', hasSelection);
-  const fitCanvasDisabledReason = pixelLayerFitDisabledReason(layer, 'canvas', hasSelection);
-  const fitSelectionDisabledReason = pixelLayerFitDisabledReason(layer, 'selection', hasSelection);
-  const fillCanvasDisabledReason = pixelLayerFitDisabledReason(layer, 'canvas', hasSelection, 'fill');
-  const fillSelectionDisabledReason = pixelLayerFitDisabledReason(layer, 'selection', hasSelection, 'fill');
+  // The store refuses these for a layer inside a locked group, so the buttons say so instead of doing nothing.
+  const groupLocked = useEditorStore((state) => !layer.locked && state.document !== null && layerHasLockedAncestry(state.document, layer));
+  const groupReason = groupLocked ? transformGeometryCopy.groupLockedReason : null;
+  const canvasDisabledReason = layerPositionDisabledReason(layer, 'canvas', hasSelection) ?? groupReason;
+  const selectionDisabledReason = layerPositionDisabledReason(layer, 'selection', hasSelection) ?? groupReason;
+  const fitCanvasDisabledReason = pixelLayerFitDisabledReason(layer, 'canvas', hasSelection) ?? groupReason;
+  const fitSelectionDisabledReason = pixelLayerFitDisabledReason(layer, 'selection', hasSelection) ?? groupReason;
+  const fillCanvasDisabledReason = pixelLayerFitDisabledReason(layer, 'canvas', hasSelection, 'fill') ?? groupReason;
+  const fillSelectionDisabledReason = pixelLayerFitDisabledReason(layer, 'selection', hasSelection, 'fill') ?? groupReason;
   const cropCanvasDisabledReason = useEditorStore((state) => cropDisabledReason(state.document, layer, 'canvas', hasSelection));
   const cropSelectionDisabledReason = useEditorStore((state) => cropDisabledReason(state.document, layer, 'selection', hasSelection));
   const canvasDisabled = Boolean(canvasDisabledReason);
+  const atRest = layerTransformAtRest(layer);
   const cssClassName = layerCssClassName(layer.name);
   const handoffPayload = layerClipboardPayload(handoffFormat, layer);
   const handoffFormatLabel = LAYER_HANDOFF_FORMAT_OPTIONS.find((option) => option.value === handoffFormat)?.label ?? 'CSS';
@@ -1821,6 +1847,10 @@ function LayerPositionSection({
       tooltip={placeReason ?? (onSelection ? 'Align layer to selection ' + word : 'Align layer ' + word)}
     />
   );
+
+  if (layer.type !== 'raster') {
+    return <p className="px-3 pb-3 pt-1 text-[11px] leading-4 text-secondary">{transformGeometryCopy.noTransform(layer.type)}</p>;
+  }
 
   return (
     <div className="space-y-2 p-3">
@@ -1876,14 +1906,14 @@ function LayerPositionSection({
           tooltip={canvasDisabledReason ?? 'Rotate layer left 90 degrees'}
         >
           <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
-          -90
+          −90°
         </TooltipButton>
         <TooltipButton
           className="focus-ring inline-flex min-h-8 items-center justify-center gap-1.5 rounded bg-control-fill px-2 text-[11px] text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
-          disabled={canvasDisabled}
+          disabled={canvasDisabled || atRest}
           label="Reset layer transform"
           onClick={() => runInspectorEdit(() => resetLayerTransform(layer.id))}
-          tooltip={canvasDisabledReason ?? 'Reset layer position and rotation'}
+          tooltip={canvasDisabledReason ?? (atRest ? transformGeometryCopy.resetAllDone : transformGeometryCopy.resetAll)}
         >
           Reset
         </TooltipButton>
@@ -1895,7 +1925,7 @@ function LayerPositionSection({
           tooltip={canvasDisabledReason ?? 'Rotate layer right 90 degrees'}
         >
           <RotateCw aria-hidden="true" className="h-3.5 w-3.5" />
-          +90
+          +90°
         </TooltipButton>
       </div>
       <div className="grid grid-cols-2 gap-1">
@@ -2032,11 +2062,42 @@ function LayerPositionSection({
 
 const LAYOUT_FRAME_GHOST_CLASS = 'focus-ring h-6 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary';
 
+const LAYOUT_FRAME_DEFAULTS = { columns: 12, gutter: 24, margin: 64 };
+
+/** One settled entry is one History step; the raw number input it replaces wrote one per keystroke. */
+function LayoutFrameNumber({ label, max, min, onCommit, resetTo, unit, value }: {
+  label: string; max: number; min: number; onCommit: (value: number) => void; resetTo: number; unit?: string; value: number;
+}) {
+  const [clampNotice, setClampNotice] = useState<string | null>(null);
+  // A narrow frame may not hold the usual figure, so its default is the nearest one it can.
+  const initial = Math.min(max, Math.max(min, resetTo));
+  const commit = (next: number) => { setClampNotice(null); if (next !== value) onCommit(next); };
+  return (
+    <div className="[&>label]:justify-between">
+      <DraftNumberInput
+        aria-label={label}
+        label={label}
+        labelReset={{ edited: value !== initial, help: transformGeometryCopy.resetHelp, onReset: () => commit(initial) }}
+        max={max}
+        min={min}
+        onClamp={(typed, committed) => setClampNotice(clampNoticeText(label, typed, committed, unit))}
+        onCommit={commit}
+        step={1}
+        unit={unit}
+        value={value}
+        variant="inline"
+      />
+      <ClampNotice text={clampNotice} />
+    </div>
+  );
+}
+
 function LayoutFramesSection({ document, onChange }: { document: Document; onChange: (frames: Document['layoutFrames']) => void }) {
   const [selectedFrameId, setSelectedFrameId] = useState<string | null>(null);
   const frame = document.layoutFrames.find((candidate) => candidate.id === selectedFrameId) ?? document.layoutFrames[0] ?? null;
   const installFrame = () => {
-    const next = { id: createId('layout'), name: document.layoutFrames.length === 0 ? 'Primary digital layout' : 'Digital layout ' + (document.layoutFrames.length + 1).toString(), x: 0, y: 0, width: document.width, height: document.height, columns: 12, gutter: 24, margin: { top: 64, right: 64, bottom: 64, left: 64 }, safeArea: { top: 96, right: 96, bottom: 96, left: 96 }, visible: true };
+    const { margin } = LAYOUT_FRAME_DEFAULTS;
+    const next = { id: createId('layout'), name: document.layoutFrames.length === 0 ? 'Primary digital layout' : 'Digital layout ' + (document.layoutFrames.length + 1).toString(), x: 0, y: 0, width: document.width, height: document.height, columns: LAYOUT_FRAME_DEFAULTS.columns, gutter: LAYOUT_FRAME_DEFAULTS.gutter, margin: { top: margin, right: margin, bottom: margin, left: margin }, safeArea: { top: 96, right: 96, bottom: 96, left: 96 }, visible: true };
     setSelectedFrameId(next.id); onChange([...document.layoutFrames, next]);
   };
   const update = (patch: Partial<NonNullable<typeof frame>>) => frame && onChange(document.layoutFrames.map((candidate) => candidate.id === frame.id ? { ...candidate, ...patch } : candidate));
@@ -2048,10 +2109,10 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
         {frame ? <div className="flex shrink-0 gap-1"><button className={LAYOUT_FRAME_GHOST_CLASS} onClick={installFrame} type="button">Add</button><button className={LAYOUT_FRAME_GHOST_CLASS} onClick={() => onChange(document.layoutFrames.filter((candidate) => candidate.id !== frame.id))} type="button">Remove</button></div> : <button className={LAYOUT_FRAME_GHOST_CLASS} onClick={installFrame} type="button">Add frame</button>}
       </div>
       {document.layoutFrames.length > 1 ? <div className="mt-1 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className={LAYOUT_FRAME_GHOST_CLASS + ' aria-pressed:bg-accent-surface aria-pressed:text-primary'} key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
-      {frame ? <div className="mt-2 grid grid-cols-3 gap-1.5">
-        <NumberInput label="Columns" max={24} min={1} onChange={(event) => update({ columns: event.currentTarget.valueAsNumber })} step={1} value={frame.columns} />
-        <NumberInput label="Gutter" max={frame.width} min={0} onChange={(event) => update({ gutter: event.currentTarget.valueAsNumber })} step={1} value={frame.gutter} />
-        <NumberInput label="Margin" max={Math.floor(frame.width / 2)} min={0} onChange={(event) => { const next = event.currentTarget.valueAsNumber; update({ margin: { top: next, right: next, bottom: next, left: next } }); }} step={1} value={frame.margin.left} />
+      {frame ? <div className="mt-1 space-y-0.5" key={frame.id}>
+        <LayoutFrameNumber label="Columns" max={24} min={1} onCommit={(columns) => update({ columns })} resetTo={LAYOUT_FRAME_DEFAULTS.columns} value={frame.columns} />
+        <LayoutFrameNumber label="Gutter" max={maxLayoutGutter(frame.columns, Math.max(1, frame.width - frame.margin.left - frame.margin.right))} min={0} onCommit={(gutter) => update({ gutter })} resetTo={LAYOUT_FRAME_DEFAULTS.gutter} unit="px" value={frame.gutter} />
+        <LayoutFrameNumber label="Margin" max={Math.floor(frame.width / 2)} min={0} onCommit={(next) => update({ margin: { top: next, right: next, bottom: next, left: next } })} resetTo={LAYOUT_FRAME_DEFAULTS.margin} unit="px" value={frame.margin.left} />
       </div> : null}
       {frame ? <p className="mt-1.5 pb-1.5 text-[11px] leading-4 text-secondary">Canvas guides show its margins, safe area, and columns. This never crops or moves artwork.</p> : null}
     </div>
@@ -2758,7 +2819,7 @@ function TextEditorSection({
               <Tooltip content={'Delete ' + preset.label} side="bottom">
                 <button
                   aria-label={'Delete ' + preset.label}
-                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-ai-error-raised"
                   onClick={() => textPreset.openDelete(preset.id)}
                   type="button"
                 >
@@ -2843,7 +2904,7 @@ function TextEditorSection({
  *  2. **`destructive` tints at rest, not only on hover.** Colour alone would be a WCAG
  *     1.4.1 problem, so the caller also separates this button behind a rule and a plain
  *     sentence saying what rasterizing costs. The hover treatment
- *     (`hover:bg-danger-surface hover:text-danger`) is the same one
+ *     (`hover:bg-danger-surface hover:text-ai-error-raised`) is the same one
  *     ProjectPanel, ProjectDetail, and SyncControls use for a secondary destructive
  *     control. `min-h-7` (not `h-7`) means a wide font stack wraps instead of clipping.
  */
@@ -2871,7 +2932,7 @@ function TextQuickAction({
         // by which one is written last here. Dropping the danger hover while disabled
         // keeps that outcome out of Tailwind's hands.
         !disabled && (destructive
-          ? 'hover:bg-danger-surface hover:text-danger'
+          ? 'hover:bg-danger-surface hover:text-ai-error-raised'
           : 'hover:bg-control-fill-hover hover:text-primary'),
       )}
       disabled={disabled}
@@ -3111,123 +3172,6 @@ const STYLE_PARAM_SPECS: Record<LayerStyleType, StyleParamSpec[]> = {
 };
 
 type LayerStyleParamGestureOptions = Pick<DocumentMutationOptions, 'coalesceKey' | 'undoDocument'>;
-
-interface LayerStyleSliderControlProps {
-  admitEdit: () => boolean;
-  accessibleLabel: string;
-  spec: StyleParamSpec;
-  styleId: string;
-  value: number;
-  defaultValue?: number;
-  onSet: (value: number, options?: LayerStyleParamGestureOptions) => void;
-}
-
-/** Themed numeric row for a layer-style param, mirroring the Effect node editor's ScalarSliderControl. */
-function LayerStyleSliderControl({ accessibleLabel, admitEdit, spec, styleId, value: storedValue, defaultValue: storedDefault, onSet: setStored }: LayerStyleSliderControlProps) {
-  // Every control below works in display units; only the write divides back to the stored value.
-  const scale = spec.scale ?? 1;
-  const toDisplay = (stored: number) => (scale === 1 ? stored : Number((stored * scale).toFixed(6)));
-  const step = toDisplay(spec.step ?? 1);
-  const value = toDisplay(storedValue);
-  // A scaled style can sit past the slider's usual end; the range widens to it and holds while this control lives.
-  const heldRange = useRef(undefined as { min: number; max: number } | undefined);
-  const { min, max } = heldRange.current = layerStyleSliderRange(toDisplay(spec.min ?? 0), toDisplay(spec.max ?? 100), value, heldRange.current);
-  const defaultValue = storedDefault === undefined ? undefined : toDisplay(storedDefault);
-  const onSet = useCallback((next: number, options?: LayerStyleParamGestureOptions) => {
-    setStored(scale === 1 ? next : next / scale, options);
-  }, [scale, setStored]);
-  const stepDecimals = (String(step).split('.')[1] ?? '').length;
-  const format = spec.suffix ? (next: number) => String(Number(next.toFixed(stepDecimals))) : formatNumber;
-  // The document as it was when this gesture began. `runDocumentCommand` retains it as the merged
-  // command's undo target, so a whole drag collapses to one history entry that returns to the
-  // pre-drag look rather than to the penultimate step. Copied from BlendIfWidget, the shipped
-  // answer for exactly this shape.
-  const gesture = useRef<{ key: string; undoDocument: Document } | null>(null);
-  // Owner changes remount this control, so its first drag must not reuse the previous mount's :1 key.
-  const [gestureInstanceId] = useState(() => createId('style-gesture'));
-  const gestureId = useRef(0);
-  // Why a typed figure became the field's min or max, until the next typed commit.
-  const [clampNotice, setClampNotice] = useState(null as string | null);
-
-  const write = useCallback((next: number) => {
-    if (!admitEdit()) {
-      gesture.current = null;
-      return;
-    }
-    if (!gesture.current) {
-      const document = useEditorStore.getState().document;
-
-      if (!document) {
-        return;
-      }
-
-      gestureId.current += 1;
-      gesture.current = {
-        key: layerStyleParamCoalesceKey(styleId, spec.name, gestureId.current) + ':' + gestureInstanceId,
-        undoDocument: document,
-      };
-    }
-
-    onSet(next, { coalesceKey: gesture.current.key, undoDocument: gesture.current.undoDocument });
-  }, [admitEdit, gestureInstanceId, onSet, spec.name, styleId]);
-
-  // The ref IS the open gesture, so clearing it ends one. A new scrub must also close anything
-  // a cancelled pointer left open, which is why `begin` and `commit` are the same act here.
-  const endGesture = useCallback(() => {
-    gesture.current = null;
-  }, []);
-
-  return (
-    <div className="space-y-1">
-      <div className="flex items-center justify-between text-[11px] text-muted">
-        <span>{spec.label}</span>
-        <ScrubValue
-          begin={endGesture}
-          className="-mr-1"
-          commit={endGesture}
-          defaultValue={defaultValue}
-          format={format}
-          label={spec.label}
-          max={max}
-          min={min}
-          pointerOnly
-          preview={write}
-          step={step}
-          suffix={spec.suffix ?? ''}
-          value={value}
-        />
-      </div>
-      <div className="grid grid-cols-[1fr_68px] items-center gap-2">
-        <Slider
-          label={accessibleLabel}
-          max={max}
-          min={min}
-          onChange={write}
-          onCommit={endGesture}
-          step={step}
-          value={value}
-        />
-        {/* The row above prints the label; a visible copy here overflowed the 68 px cell and pushed the Inspector sideways. */}
-        <DraftNumberInput
-          aria-label={accessibleLabel}
-          label=""
-          max={max}
-          min={min}
-          onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label, typed, committed, spec.suffix?.trim()))}
-          onCommit={(next) => {
-            setClampNotice(null);
-            // A settled numeric edit gets its own history entry after any pointer gesture.
-            endGesture();
-            if (admitEdit()) onSet(next);
-          }}
-          step={step}
-          value={value}
-        />
-      </div>
-      <ClampNotice text={clampNotice} />
-    </div>
-  );
-}
 
 interface LayerStyleColorControlProps {
   admitEdit: () => boolean;
@@ -3619,7 +3563,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
               <Tooltip content={'Delete ' + preset.label} side="bottom">
                 <button
                   aria-label={'Delete ' + preset.label}
-                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-ai-error-raised"
                   onClick={() => stylePreset.openDelete(preset.id)}
                   type="button"
                 >
@@ -3666,7 +3610,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
           const sameTypeStyles = styles.filter((candidate) => candidate.type === style.type);
           const sameTypePosition = sameTypeStyles.findIndex((candidate) => candidate.id === style.id) + 1;
           const styleIdentity = sameTypeStyles.length > 1 ? styleLabel + ' ' + sameTypePosition.toString() : styleLabel;
-          const toggleStyleLabel = (style.enabled ? 'Disable ' : 'Enable ') + styleIdentity;
+          const toggleStyleLabel = (style.enabled ? 'Hide ' : 'Show ') + styleIdentity;
           const duplicateStyleLabel = 'Duplicate ' + styleIdentity;
           const deleteStyleLabel = 'Delete ' + styleIdentity;
           const moveStyleUpLabel = 'Move ' + styleIdentity + ' up';
@@ -3735,7 +3679,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                       <GripVertical aria-hidden="true" className="h-3.5 w-3.5" />
                     </button>
                   </Tooltip>
-                  <div className="min-w-0">
+                  <div className={clsx('min-w-0', !style.enabled && 'opacity-50')}>
                     <div className="truncate text-[12px] font-medium text-primary">{styleIdentity}</div>
                     <div className="truncate text-[11px] text-muted">{layerStyleMetaText(style)}</div>
                   </div>
@@ -3817,12 +3761,16 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
               <div className="space-y-1.5">
                 {STYLE_PARAM_SPECS[style.type].map((spec) => {
                   const value = style.params[spec.name];
+                  const resetParam = () => {
+                    const initial = styleDefaults[spec.name];
+                    if (initial !== undefined) runEdit(() => setLayerStyleParam(style.id, spec.name, initial));
+                  };
 
                   if (spec.kind === 'color') {
                     const hex = typeof value === 'string' ? value : '#000000';
                     return (
                       <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
-                        <span className="text-[11px] text-muted">{spec.label}</span>
+                        <LayerStyleParamName accessibleLabel={styleIdentity + ' ' + spec.label} defaultValue={styleDefaults[spec.name]} label={spec.label} onReset={resetParam} value={value} />
                         <LayerStyleColorControl
                           accessibleLabel={styleIdentity + ' ' + spec.label}
                           admitEdit={admitEdit}
@@ -3839,7 +3787,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   if (spec.kind === 'choice') {
                     return (
                       <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
-                        <span className="text-[11px] text-muted">{spec.label}</span>
+                        <LayerStyleParamName accessibleLabel={styleIdentity + ' ' + spec.label} defaultValue={styleDefaults[spec.name]} label={spec.label} onReset={resetParam} value={value} />
                         <Select label={styleIdentity + ' ' + spec.label} onChange={(next) => runEdit(() => setLayerStyleParam(style.id, spec.name, next))} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
                       </div>
                     );

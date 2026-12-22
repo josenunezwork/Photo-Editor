@@ -46,6 +46,7 @@ import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 import { keptFilePort, recordKeptFiles } from './away/keptFiles';
 import { replacePort, reshotPort } from './away/reshot';
 import { startWatchRuntime } from './away/watchRuntime';
+import { SpokenProgress } from '@/ui/projects/ProgressStatus';
 
 // The project page's watched folder (desktop app only). A person picks the folder, the Look and the
 // output folder name, then starts watching. Nothing renders in a browser: there is no `host.folders`.
@@ -61,10 +62,9 @@ const DANGER_FOOTER_BUTTON_CLASS = `${DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS
 const UI = {
   close: 'Close watch folder dialog',
   cancel: 'Close',
-  done: 'Done',
   openLooks: 'Open Looks…',
   retry: 'Try Again',
-  loadingLooks: 'Loading saved Looks…',
+  loadingLooks: 'Loading saved looks…',
   folderHeading: 'Folder',
   statusHeading: 'Status',
   activityHeading: 'Photos',
@@ -74,7 +74,7 @@ const UI = {
   statSaved: 'Kept and saved',
   statFailed: 'Could not add',
   subtitleSetup: (projectName: string) =>
-    projectName ? `${projectName} · runs locally` : 'Runs a saved Look locally on new photos',
+    projectName ? `${projectName} · runs locally` : 'Runs a saved look locally on new photos',
   subtitleWatching: (projectName: string, outputSubfolder: string) =>
     `${projectName} · saves to ${outputSubfolder}`,
   subtitlePaused: (projectName: string) => `${projectName} · paused`,
@@ -552,7 +552,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
                       ...(status.failed > 0 ? [{ label: UI.statFailed, value: String(status.failed) }] : []),
                     ]}
                   />
-                  <p aria-live="polite" className="sr-only">{COPY.counts(status.queued, status.done, status.failed)}</p>
+                  {/* A failure is spoken at once; saved and waiting counts at most every five seconds. */}
+                  <SpokenProgress phase={`failed-${status.failed.toString()}`} text={COPY.counts(status.queued, status.done, status.failed)} />
                 </section>
 
                 {activeAlert ? (
@@ -737,7 +738,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     ref={emptyPrimaryRef}
                     type="button"
                   >
-                    {UI.done}
+                    {UI.cancel}
                   </button>
                 )}
               </>

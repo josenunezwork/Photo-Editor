@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -132,6 +132,7 @@ describe('Project Hub header title', () => {
     });
     const sectionHeader = container.querySelector('[data-projects-header]')!;
     expect(sectionHeader.querySelector('h2')).toBeNull();
+    expect(within(screen.getByRole('list', { name: PROJECTS_SECTION_COPY.projectGridName })).getAllByRole('listitem')).toHaveLength(44);
     expect(sectionHeader.querySelector('[data-project-count]')).toBeNull();
     expect(sectionHeader.querySelector('[data-project-sort]')).not.toBeNull();
   });
@@ -177,7 +178,7 @@ describe('Project Hub header title', () => {
     });
   });
 
-  it('keeps the top bar unchanged inside an open project (sr-only h1, no project count)', () => {
+  it('keeps the top bar unchanged inside an open project (sr-only h1 naming the project, no project count)', () => {
     useLibraryStore.setState({
       projects: [makeProject('p-0', 'First'), makeProject('p-1', 'Second')],
       hubSection: 'projects',
@@ -186,7 +187,7 @@ describe('Project Hub header title', () => {
     const { container } = renderHub();
 
     expect(container.querySelectorAll('h1')).toHaveLength(1);
-    const h1 = screen.getByRole('heading', { level: 1, name: 'Projects' });
+    const h1 = screen.getByRole('heading', { level: 1, name: 'First' });
     expect(h1.className).toContain('sr-only');
     expect(container.querySelector('[data-hub-header] [data-project-count]')).toBeNull();
   });

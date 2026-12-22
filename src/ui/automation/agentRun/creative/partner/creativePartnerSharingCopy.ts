@@ -1,6 +1,7 @@
 import { formatBytes } from '@/lib/document/documentStats';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
+import { clockTimeText } from '@/lib/shell/timeFormat';
 export const CREATIVE_PARTNER_SHARING_COPY = Object.freeze({
   title: 'Review Model Sharing', send: 'Send Reviewed Request', cancel: 'Cancel', sending: 'Sending reviewed request…',
   detail: 'The model can prepare and check editable drafts within this agreement. Keep applies a draft.',
@@ -9,7 +10,7 @@ export const CREATIVE_PARTNER_SHARING_COPY = Object.freeze({
   noDerived: 'Draft previews are not included in this agreement.',
   limits: 'Up to 6 requests, 3 model draft attempts, 1 automatic revision and 120 seconds of active work. This agreement expires 30 minutes after you send it.',
   retainedLimits: 'The remaining limits and original expiry stay in effect. This review does not renew them.',
-  expiry: (expiresAt: number) => `Agreement expires ${new Date(expiresAt).toLocaleTimeString()}.`,
+  expiry: (expiresAt: number) => `Agreement expires ${clockTimeText(expiresAt, { seconds: true })}.`,
   accounting: 'Failed requests and model draft attempts count toward these limits. Changing involvement or keeping a draft does not renew them.',
   cost: 'Request counts do not specify a price. Your provider may charge for these requests.',
   stale: 'This sharing review can no longer be approved. Cancel to close it.', unavailable: 'This model route is unavailable. Your local draft remains available.',

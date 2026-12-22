@@ -26,7 +26,7 @@ const ASK_EDGE_CHIP_CLASS = `focus-ring ask-focus-ring floating-material inline-
 
 /** The "More…" list: one quiet row per chip it holds, opening above the row toward the photo. */
 const MORE_MENU_CLASS = 'floating-material z-50 flex min-w-40 flex-col gap-0.5 rounded-lg border border-border p-1 shadow-md';
-const MORE_ITEM_CLASS = 'flex h-7 cursor-default select-none items-center justify-between gap-2 rounded px-2 text-[12px] font-medium leading-4 text-secondary outline-none data-[highlighted]:bg-hover data-[highlighted]:text-primary aria-disabled:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:min-h-11';
+const MORE_ITEM_CLASS = 'focus-ring ask-focus-ring flex h-7 cursor-default select-none items-center justify-between gap-2 rounded px-2 text-[12px] font-medium leading-4 text-secondary outline-none data-[highlighted]:bg-hover data-[highlighted]:text-primary aria-disabled:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:min-h-11';
 
 const QUIET_PAID_TAG_CLASS = 'shrink-0 rounded-full bg-button-fill px-1.5 text-[11px] leading-4 text-primary';
 

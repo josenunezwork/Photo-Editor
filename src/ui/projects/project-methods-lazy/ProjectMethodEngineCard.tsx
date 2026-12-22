@@ -45,7 +45,7 @@ export interface ProjectMethodEngineCardProps {
    * request step has a single main button. Without it the primary stays in the card.
    */
   readonly actionHost?: HTMLElement | null;
-  /** Opens the shared engine door. Without it, Turn On Engine opens the Engine Door popover anchored to the button. */
+  /** Opens the shared engine door. Without it, Turn On Image Engine opens the Engine Door popover anchored to the button. */
   readonly onOpenEngineDoor?: () => void;
 }
 
@@ -117,7 +117,7 @@ export function EngineLearningGlyph({ state, previews, count }: Readonly<{ state
   const moving = state === 'working' && !still;
   const frame = useRef<SVGSVGElement>(null);
   useSvgLoopsPauseWhenHidden(frame, moving);
-  const lineStyle: CSSProperties = { stroke: state === 'failed' ? 'var(--warn)' : 'var(--ask)', opacity: state === 'idle' ? 0.35 : 0.55, transition: 'opacity 240ms var(--ease-ai-settle)' };
+  const lineStyle: CSSProperties = { stroke: state === 'failed' ? 'var(--warn)' : 'var(--ask)', opacity: state === 'idle' ? 0.35 : 0.55, transition: 'opacity var(--mo-enter) var(--ease-ai-settle)' };
   const glyphHue = state === 'failed' ? 'var(--warn)' : 'var(--ask)';
   return <span aria-hidden="true" className="inline-flex" data-engine-learning={state} data-engine-learning-motion={moving ? 'moving' : 'still'}>
     <svg ref={frame} viewBox="0 0 132 48" width="132" height="48" focusable="false">
@@ -134,7 +134,7 @@ export function EngineLearningGlyph({ state, previews, count }: Readonly<{ state
         <animate attributeName="opacity" begin={`${String(row.index * 0.25)}s`} dur={MOTION_LOOP_DUR.half} keyTimes="0;0.15;0.85;1" repeatCount="indefinite" values="0;1;1;0" />
       </circle>) : null}
       <rect fill={`color-mix(in srgb, ${glyphHue} 14%, var(--bg-input))`} height="24" rx="6" stroke={glyphHue} strokeWidth="1.5" width="24" x="104" y="12"
-        style={{ transition: 'stroke 240ms var(--ease-ai-settle)' }} />
+        style={{ transition: 'stroke var(--mo-enter) var(--ease-ai-settle)' }} />
       <g transform="translate(116 24)">
         {state === 'done'
           ? <g ref={settle} data-engine-learning-check="true" style={{ transformOrigin: 'center' }}>

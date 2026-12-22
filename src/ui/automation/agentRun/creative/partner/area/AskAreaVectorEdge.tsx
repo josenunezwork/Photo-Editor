@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { REDUCED_MOTION_QUERY, usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
-import { playLoop } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS, playLoop } from '@/ui/primitives/motion';
 import {
   askAreaContourRings,
   askAreaRingPathData,
@@ -9,13 +9,12 @@ import {
 } from './askAreaContourPath';
 import type { AskAreaWashMask } from './askAreaState';
 
-/** Motion tokens this file uses; a later lane swaps this for the shared motion module. */
-const MO = { arrive: 320, handOff: 560, tempo: 2400 } as const;
+const MO = { arrive: MOTION_MS.arrive, handOff: MOTION_MS.handoff, tempo: MOTION_MS.tempo } as const;
 /** The quick pick's dashes march one dash and gap (5 + 4 px) per quarter tempo. */
 const DASH = '5 4';
 const DASH_PERIOD_PX = 9;
 const MARCH_MS = MO.tempo / 4;
-const TRACE_EASE = 'cubic-bezier(0.2, 0, 0, 1)';
+const TRACE_EASE = MOTION_EASE.out;
 /** The light pass is this share of the outline long. */
 const LIGHT_SHARE = 0.08;
 const HALO_STROKE = 'rgb(18 18 24 / 0.85)';

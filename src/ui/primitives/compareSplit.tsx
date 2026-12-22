@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { MOTION_MS } from './motion';
 
 export { usePrefersReducedMotion };
 
@@ -14,8 +15,8 @@ export { usePrefersReducedMotion };
 export const COMPARE_PILL_INSET_PX = 8;
 export const COMPARE_PILL_WIDTH_PX = { before: 56, after: 48 } as const;
 export const COMPARE_PILL_FADE_PX = 28;
-const GROW_MS = 160;
-const EASING = 'var(--ease-pro, cubic-bezier(0.2, 0, 0, 1))';
+const GROW_MS = MOTION_MS.swap;
+const EASING = 'var(--ease-out)';
 
 /** The line that rides the divider: white, with a dark hairline so it reads on both bright and dark photos. */
 export const COMPARE_LINE_CLASS = 'pointer-events-none w-0.5 bg-white shadow-[0_0_0_1px_rgba(0,0,0,0.6)]';

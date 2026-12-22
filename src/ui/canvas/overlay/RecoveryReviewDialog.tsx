@@ -36,11 +36,11 @@ interface RecoveryReviewDialogProps {
 }
 
 /** One copy's facts, the same in the list, the restore progress and the Delete step: name, then age and size, then notes. */
-function CopyFacts({ summary, age, mayMissLatestEdits, newerThanSave }: Pick<RecoveryReviewRow, 'summary' | 'age'> & Partial<Pick<RecoveryReviewRow, 'mayMissLatestEdits' | 'newerThanSave'>>) {
+function CopyFacts({ summary, age, savedAt, mayMissLatestEdits, newerThanSave }: Pick<RecoveryReviewRow, 'summary' | 'age'> & Partial<Pick<RecoveryReviewRow, 'savedAt' | 'mayMissLatestEdits' | 'newerThanSave'>>) {
   const { name, size } = recoverySummaryParts(summary);
   return <>
     <span className="block break-words text-[13px] font-medium leading-5 text-primary">{name}</span>
-    <span className="mt-0.5 block text-[11px] leading-4 tabular-nums text-muted">{copy.autosave(age)}{size ? ' · ' + size : ''}</span>
+    <span className="mt-0.5 block text-[11px] leading-4 tabular-nums text-muted" title={savedAt}>{copy.autosave(age)}{size ? ' · ' + size : ''}</span>
     {recoveryReviewNotes(mayMissLatestEdits, newerThanSave).map((note) => (
       <span className={'mt-0.5 flex items-center gap-1 text-[11px] leading-4 ' + (note.warn ? 'text-primary' : 'text-secondary')} key={note.text}>
         {note.warn ? <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" /> : null}
@@ -156,7 +156,7 @@ export function RecoveryReviewDialog({ open, phase, inventory, rows, notice, onC
                     <>
                       {docTile}
                       <span className="min-w-0">
-                        <CopyFacts age={row.age} mayMissLatestEdits={row.mayMissLatestEdits} newerThanSave={row.newerThanSave} summary={row.summary} />
+                        <CopyFacts age={row.age} savedAt={row.savedAt} mayMissLatestEdits={row.mayMissLatestEdits} newerThanSave={row.newerThanSave} summary={row.summary} />
                       </span>
                     </>
                   );

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { Component, Suspense, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useRef, useState } from 'react';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AskWorkspaceLoadBoundary, retryableLazy } from './AskWorkspaceLoadBoundary';
@@ -123,17 +123,23 @@ describe('Ask optional workspace load recovery', () => {
     expect(onReturnToEditor).not.toHaveBeenCalled();
   });
 
-  it('leaves ordinary rendering faults with the application error boundary', async () => {
+  it('keeps a rendering fault inside Ask, says what may be lost, and draws Ask again', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
-    class ApplicationBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
-      state: { error: Error | null } = { error: null };
-      static getDerivedStateFromError(error: Error) { return { error }; }
-      render() { return this.state.error ? <p role="alert">{this.state.error.message}</p> : this.props.children; }
-    }
-    function InvalidRender(): never { throw new Error('invalid document state'); }
-    render(<ApplicationBoundary><AskWorkspaceLoadBoundary onReturnToEditor={() => undefined}><InvalidRender /></AskWorkspaceLoadBoundary></ApplicationBoundary>);
-    expect((await screen.findByRole('alert')).textContent).toBe('invalid document state');
-    expect(screen.queryByRole('button', { name: COPY.returnToEditor })).toBeNull();
+    let broken = true;
+    const onRetry = vi.fn(), close = vi.fn();
+    function Ask() { if (broken) throw new Error('invalid document state'); return <p>Ask ready</p>; }
+    render(<><textarea aria-label="Document" defaultValue="Unsaved" />
+      <AskWorkspaceLoadBoundary onRetry={onRetry} onReturnToEditor={close}><Ask /></AskWorkspaceLoadBoundary></>);
+    const editor = screen.getByRole('textbox');
+    expect(screen.getByRole('heading').textContent).toBe(COPY.brokenTitle);
+    expect(screen.getByRole('alert').textContent).toBe(COPY.brokenBody);
+    fireEvent.click(screen.getByRole('button', { name: COPY.returnToEditor }));
+    expect(close).toHaveBeenCalledOnce();
+    broken = false;
+    fireEvent.click(screen.getByRole('button', { name: COPY.retry }));
+    expect(screen.getByText('Ask ready')).toBeTruthy();
+    expect(screen.getByRole('textbox')).toBe(editor);
+    expect(onRetry).not.toHaveBeenCalled();
   });
 
   it('keeps offline retries on Try Again and resets automatically when hidden and reopened after reconnect', async () => {

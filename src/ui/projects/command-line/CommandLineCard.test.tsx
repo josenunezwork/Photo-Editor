@@ -42,7 +42,7 @@ describe('CommandLineCard', () => {
     renderCard(vi.fn().mockResolvedValue(undefined));
     const footerButtons = document.querySelectorAll('[data-command-line-footer] button');
     expect(footerButtons).toHaveLength(1);
-    expect(footerButtons[0].textContent).toBe(COPY.done);
+    expect(footerButtons[0].textContent).toBe(COPY.close);
     const well = document.querySelector('[data-command-line-text]')!;
     expect(well.nextElementSibling?.querySelector('[data-command-line-copy]')).toBeTruthy();
     expect(well.className).toContain('bg-inset');

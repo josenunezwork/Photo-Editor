@@ -1,3 +1,4 @@
+import { exactTimeText } from '@/lib/shell/timeFormat';
 import { describe, expect, it } from 'vitest';
 
 import { EXPORT_RECORD_COPY as COPY } from './exportRecordCopy';
@@ -5,7 +6,6 @@ import { EXPORT_RECORD_COPY as COPY } from './exportRecordCopy';
 /** Every string the copy can produce, with sample values in each function. */
 function everyString(): string[] {
   const at = new Date(2026, 11, 17, 14, 5).getTime();
-  const now = new Date(2026, 11, 20, 9, 0).getTime();
   return [
     COPY.show, COPY.hide,
     COPY.notInExport(1), COPY.notInExport(36),
@@ -13,12 +13,12 @@ function everyString(): string[] {
     ...Object.values(COPY.groups).map(group => COPY.groupHeading(group, 3)),
     COPY.unfinished(1), COPY.unfinished(3),
     COPY.leaveOut(1), COPY.leaveOut(3),
-    COPY.when(at, now), COPY.when(at, new Date(2027, 0, 2).getTime()), COPY.title(COPY.when(at, now)), COPY.title(''),
+    COPY.when(at), COPY.title(COPY.when(at)), COPY.title(''),
     ...Object.values(COPY.destinations),
     ...Object.values(COPY.destinations).map(destination => COPY.summary(164, destination)), COPY.summary(1, COPY.destinations.zip),
     COPY.stopped(80, 164), COPY.stopped(0, 1), COPY.unconfirmed, COPY.unhashed(1), COPY.unhashed(2), COPY.noFiles,
     COPY.find, COPY.noMatch, COPY.listLabel, ...Object.values(COPY.columns), COPY.gone, COPY.nameNotKept, COPY.more(364),
-    COPY.notInIt(1), COPY.notInIt(36), COPY.deviceOnly, COPY.done,
+    COPY.notInIt(1), COPY.notInIt(36), COPY.deviceOnly, COPY.close,
   ];
 }
 
@@ -51,12 +51,9 @@ describe('export record copy', () => {
     expect(COPY.nameNotKept).toBe('(name not kept)');
   });
 
-  it('writes the time of an export as "17 Dec, 14:05" and adds the year once it is another year', () => {
+  it('writes the exact date and time of an export, and leaves out a time that cannot be read', () => {
     const at = new Date(2026, 11, 17, 14, 5).getTime();
-    expect(COPY.when(at, new Date(2026, 11, 20).getTime())).toBe('17 Dec, 14:05');
-    expect(COPY.title(COPY.when(at, at))).toBe('Last export · 17 Dec, 14:05');
-    expect(COPY.when(new Date(2026, 0, 3, 9, 7).getTime(), at)).toBe('3 Jan, 09:07');
-    expect(COPY.when(at, new Date(2027, 0, 2).getTime())).toBe('17 Dec 2026, 14:05');
+    expect(COPY.title(COPY.when(at))).toBe(`Last export · ${exactTimeText(at)}`);
     expect(COPY.title(COPY.when(Number.NaN))).toBe('Last export');
   });
 
@@ -75,7 +72,7 @@ describe('export record copy', () => {
   it('reaches every entry of the copy, so a new string cannot skip the word list', () => {
     const called = new Set(['show', 'hide', 'notInExport', 'groups', 'groupHeading', 'unfinished', 'leaveOut', 'when', 'title',
       'destinations', 'summary', 'stopped', 'unconfirmed', 'unhashed', 'noFiles', 'find', 'noMatch', 'listLabel', 'columns', 'gone', 'nameNotKept', 'more', 'notInIt',
-      'deviceOnly', 'done']);
+      'deviceOnly', 'close']);
     expect(Object.keys(COPY).filter(key => !called.has(key))).toEqual([]);
   });
 });

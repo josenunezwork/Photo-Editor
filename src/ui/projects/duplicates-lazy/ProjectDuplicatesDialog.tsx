@@ -10,6 +10,7 @@ import { duplicateExtras, type DuplicatePhoto } from './duplicateGroups';
 import { duplicateRemovalTarget } from './duplicateRemoval';
 import { PROJECT_DUPLICATE_COPY as COPY } from './projectDuplicateCopy';
 import { scanProjectDuplicates } from './projectDuplicateScan';
+import { SpokenProgress } from '@/ui/projects/ProgressStatus';
 
 interface Choices {
   keeper: string;
@@ -102,7 +103,9 @@ export function ProjectDuplicatesDialog({ project, busy, onClose, onRemove }: {
       <button type="button" onClick={retry} className={DIALOG_CANCEL_BUTTON_CLASS + ' text-primary'}>{COPY.tryAgain}</button>
     </div> : !results
       ? <div className="space-y-2 py-2" data-duplicates-checking>
-        <p ref={statusRef} tabIndex={-1} role="status" className="text-[13px] tabular-nums text-secondary outline-none">{COPY.checking(progress.done, progress.total)}</p>
+        <p ref={statusRef} tabIndex={-1} className="text-[13px] tabular-nums text-secondary outline-none">{COPY.checking(progress.done, progress.total)}</p>
+        {/* The line above takes focus after Try Again, so it stays readable; only this one is announced. */}
+        <SpokenProgress phase="checking" text={COPY.checking(progress.done, progress.total)} done={progress.done} total={progress.total} />
         <div aria-hidden="true" className="h-1 overflow-hidden rounded-full bg-control-track">
           <div className="h-full rounded-full bg-accent transition-[width] duration-[var(--motion-base)] ease-pro" style={{ width: `${percent}%` }} />
         </div>

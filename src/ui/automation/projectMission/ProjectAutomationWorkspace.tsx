@@ -530,7 +530,7 @@ export function ProjectAutomationWorkspace({
                         </div>
                         <span
                           className={
-                            'shrink-0 rounded px-2 py-1 text-[10px] font-medium ' +
+                            'shrink-0 rounded px-2 py-1 text-[11px] font-medium ' +
                             sourceBadgeClass(source.status)
                           }
                         >

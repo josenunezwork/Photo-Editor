@@ -229,7 +229,7 @@ export function EnergyMark({ view, ask = true }: Readonly<{ view: EnergyView; as
       {drawn && <g data-energy-mark-lit="true" style={fading ? { opacity: 0, transition: `opacity ${String(MOTION_MS.swap)}ms var(--ease-out)` } : undefined}>
         <circle {...stroke} data-energy-mark-track="true" style={{ stroke: known ? 'var(--border-control)' : 'color-mix(in srgb, var(--ask) 22%, transparent)' }} />
         {known && <circle {...stroke} data-energy-mark-fill="true" transform="rotate(-90 8 8)" strokeDasharray={`${String(fill)} ${String(ARC_PATH_LENGTH)}`}
-          style={{ stroke: 'var(--ask)', transition: 'stroke-dasharray 240ms var(--ease-ai-settle)' }} />}
+          style={{ stroke: 'var(--ask)', transition: 'stroke-dasharray var(--motion-base) var(--ease-ai-settle)' }} />}
         {moving && <g data-energy-mark-comet="true">
           <circle {...stroke} strokeDasharray="14 86" strokeDashoffset="9" style={{ stroke: 'var(--ask)', opacity: 0.35 }} />
           <circle {...stroke} strokeDasharray="7 93" style={{ stroke: 'var(--ask)' }} />

@@ -396,7 +396,7 @@ export function InlineTextEditor({ text, value, zoom, fallbackHeight, pointerToS
     onPointerUp={(event) => endPointerSelection(event, true)}
     style={{ left: hitLeft * zoom, width: hitWidth * zoom, height: height * zoom }}
   >
-    <div className="absolute" data-inline-text-box="true" style={{ left: -hitLeft * zoom, top: 0, width: width * zoom, height: height * zoom, ...(text.boxWidth ? { outline: (1 / safeScreenScale).toString() + 'px ' + (overflowing ? 'dashed var(--warn-border)' : 'solid var(--accent)') } : {}) }}>
+    <div className="absolute" data-inline-text-box="true" style={{ left: -hitLeft * zoom, top: 0, width: width * zoom, height: height * zoom, ...(text.boxWidth ? { outline: (1 / safeScreenScale).toString() + 'px ' + (overflowing ? 'dashed var(--warn-border)' : 'solid var(--accent)'), boxShadow: `0 0 0 ${(2 / safeScreenScale).toString()}px var(--mark-casing)` } : {}) }}>
     <div className="relative" style={{ width, height, transform: 'scale(' + zoom.toString() + ')', transformOrigin: '0 0' }}>
     <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ overflow: layout.clipped ? 'hidden' : 'visible' }} data-inline-text-layout-preview="true">
       <canvas ref={previewRef} data-inline-text-pixels="true" className="absolute" style={{ left: previewLeft, top: previewTop, width: previewWidth, height: previewHeight }} />

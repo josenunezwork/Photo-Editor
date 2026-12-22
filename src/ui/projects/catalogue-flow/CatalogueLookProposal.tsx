@@ -4,7 +4,7 @@ import type { LocalMethodCandidate } from '@/lib/automation/generalImage/methodL
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useThrottledLiveAnnouncement } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { MOTION_EASE, playLoop } from '@/ui/primitives/motion';
+import { MOTION_MS, MOTION_EASE, playLoop } from '@/ui/primitives/motion';
 import { ENERGY_REST, energyView } from '@/ui/primitives/energy';
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
@@ -83,8 +83,8 @@ export function lookSummary(settings: HandBuiltMethodSettings, ownSize = false):
 
 const reducedMotion = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 /** How long a replaced sample takes to slide out, and its replacement to slide in. */
-const SAMPLE_SLIDE_MS = 260;
-const EASE = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
+const SAMPLE_SLIDE_MS = MOTION_MS.enter;
+const EASE = MOTION_EASE.settle;
 
 /**
  * The After frame before its result exists: the Before photo, dimmed, so the pair reads as "this one is next" rather
@@ -111,7 +111,7 @@ function WorkingAfter({ photo, title, active }: {
     role="img">
     <LibraryThumbnailImage alt="" className="absolute inset-0 m-auto h-full w-full object-contain opacity-40" fallback={null}
       value={photo?.thumbnail} wrapperClassName="absolute inset-0" />
-    {active ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-[45%] bg-gradient-to-r from-transparent via-white/20 to-transparent"
+    {active ? <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-[45%] bg-gradient-to-r from-transparent via-white/20 [:root[data-theme=light]_&]:via-black/10 to-transparent"
       ref={band} style={{ left: '-45%' }} /> : null}
   </div>;
 }
@@ -121,13 +121,13 @@ function SettledAfter({ fadeIn, children }: { readonly fadeIn: boolean; readonly
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     if (!fadeIn || reducedMotion() || typeof host.current?.animate !== 'function') return;
-    host.current.animate([{ opacity: 0, filter: 'blur(4px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: 480, easing: EASE });
+    host.current.animate([{ opacity: 0, filter: 'blur(4px)' }, { opacity: 1, filter: 'blur(0)' }], { duration: MOTION_MS.reveal, easing: EASE });
   }, [fadeIn]);
   return <div className="absolute inset-0 grid place-items-center" ref={host}>{children}</div>;
 }
 
 /** The swap token: one result replacing another in place. */
-const SWAP_MS = 160;
+const SWAP_MS = MOTION_MS.swap;
 
 /**
  * When the look changes, the After result it replaces stays on top for one swap and fades out, so the tile is seen
@@ -157,7 +157,7 @@ function LeavingAfter({ pixels, dimmed, label, onDone }: {
 }) {
   const host = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const animation = host.current?.animate?.([{ opacity: dimmed ? 0.4 : 1 }, { opacity: 0 }], { duration: SWAP_MS, easing: 'cubic-bezier(0.2, 0, 0, 1)', fill: 'forwards' });
+    const animation = host.current?.animate?.([{ opacity: dimmed ? 0.4 : 1 }, { opacity: 0 }], { duration: SWAP_MS, easing: MOTION_EASE.out, fill: 'forwards' });
     if (!animation) { onDone(); return; }
     animation.onfinish = onDone;
     return () => animation.cancel();
@@ -317,7 +317,7 @@ function useSampleSlots(ids: readonly string[]): readonly SampleSlot[] {
   });
 }
 
-const WIPE_MS = 160;
+const WIPE_MS = MOTION_MS.swap;
 const WIPE_KEY_STEP = 10;
 
 /** `inset` hides the right part of the Before layer, so it shows from the left edge to `percent`. */
@@ -489,6 +489,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one adoption per dialog close.
     [adopt?.id]);
   const { authoring, step, availability, ready, committing, starting, chips } = proposal;
+  const waitsForModel = modelReady === false;
   // The first look on a device waits on a one-time model download; say so instead of a sample count that does not move.
   const modelDownload = useObjectModelDownload();
   const [adjustOpen, setAdjustOpen] = useState(false);
@@ -556,8 +557,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       // Whenever the model downloads, say so: with few photos the look reads as stuck until it is in (a 3-photo project
       // sat on the too-few line with no progress for 50 s).
       : modelDownload ? COPY.downloadingModel(modelDownload)
-      // Without the model the suggestion does nothing until the question above is answered; it says so instead of "Choosing…".
-      : modelReady === false ? COPY.waitingForModel
+      // Without the model nothing happens here: the page's line above says why and holds the one button.
+      : waitsForModel ? null
       : step.kind === 'stuck' ? (step.reason === 'too-few' ? COPY.tooFew(authoring.suggested.length) : step.reason === 'not-tried' ? COPY.changeNotTried
         : chips.adjusted ? COPY.changeLeftChecks(failedCount) : COPY.stuck(failedCount))
         : step.kind === 'sizing-fix' ? COPY.wideningMargin
@@ -571,7 +572,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
     : modelDownload ? 'downloading'
       : starting ? 'starting'
         : committing ? 'saving'
-          : modelReady === false ? 'waiting-for-model'
+          : waitsForModel ? 'waiting-for-model'
             : step.kind === 'stuck' ? 'stuck'
               : step.kind === 'sizing-fix' ? 'sizing-fix'
                 : trialProgress !== null && current ? 'trying'
@@ -607,7 +608,7 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
   const holdAdjust = !proposal.canAdjust;
   const adjustReason = holdAdjust ? (committing ? COPY.adjustWaitSaving : COPY.adjustWaitSamples) : undefined;
   const lookKey = tried ? lookSummary(tried, ownSize) : '';
-  const adjustable = shown !== null && !nothingToShow;
+  const adjustable = shown !== null && !nothingToShow && !waitsForModel;
   // Under Adjust, at the end of its row, once that row can open; with no Adjust it stays in the quiet row so Ask is never out of reach.
   const changeWithAskButton = onChangeWithAsk ? <button aria-disabled={committing || undefined} className={GHOST} data-catalogue-look-proposal-change-with-ask
     onClick={() => { if (!committing) onChangeWithAsk(proposal.handoff); }} type="button">{COPY.describeChangeInAsk}</button> : null;
@@ -630,8 +631,8 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       })}
       {/* Empty frames sweep only while something is being made; waiting for the person's answer they stay still. */}
       {samples.length === 0 ? [0, 1, 2].map(index => <li aria-hidden="true" className={`grid grid-cols-2 gap-1 ${PAIR}`} key={index}>
-        <span className={FRAME}>{modelReady === false ? null : <SkeletonSheen index={index * 2} />}</span>
-        <span className={FRAME}>{modelReady === false ? null : <SkeletonSheen index={index * 2 + 1} />}</span>
+        <span className={FRAME}>{waitsForModel ? null : <SkeletonSheen index={index * 2} />}</span>
+        <span className={FRAME}>{waitsForModel ? null : <SkeletonSheen index={index * 2 + 1} />}</span>
       </li>) : null}
     </ul>}
     <div className="grid max-w-full shrink-0 content-start gap-1" data-catalogue-look-proposal-actions style={{ width: LOOK_ACTION_COLUMN_WIDTH }}>
@@ -665,16 +666,17 @@ export function CatalogueLookProposal({ project, onStarted, onAvailability, onTr
       </div>
       {/* The download's progress as a hairline under its words; the words are what assistive tech reads. */}
       {modelDownload ? <span aria-hidden="true" className="relative block h-0.5 overflow-hidden rounded-full bg-[var(--border)]" data-catalogue-look-model-bar>
-        <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[240ms] ease-linear motion-reduce:transition-none"
+        <span className="absolute inset-0 origin-left bg-[var(--ask)] transition-transform duration-[var(--motion-base)] ease-pro motion-reduce:transition-none"
           data-catalogue-look-model-bar-fill style={{ transform: `scaleX(${downloaded})` }} />
       </span> : null}
       {/* Samples that did not pass hold the button with its reason (title and refused press), never a silent dead button. */}
-      {nothingToShow || nothingToRun ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
+      {/* While the page's line above asks for the download, its button is the one next step, so this one is not drawn. */}
+      {nothingToShow || nothingToRun || waitsForModel ? null : <button className={`${PRIMARY} w-full`} data-catalogue-look-proposal-use disabled={!ready && !stuckHeld}
         {...busyRefusal(stuckHeld, () => void proposal.applyToAll(), stuckHeld ? COPY.stuck(failedCount) : undefined)} type="button">
         {proposal.pressed ? COPY.applyTo(proposal.pressed.run, proposal.pressed.total) : COPY.applyTo(proposal.runCount, proposal.runCount + leftAloneCount)}
       </button>}
       {nothingToShow ? null : inStripLine && leftAloneLineShows(inStripLine) ? <LeftAloneLine {...inStripLine} variant="in-strip" />
-        : nothingToRun ? null : <p className="text-[11px] leading-4 text-secondary" data-catalogue-look-proposal-until-kept>{COPY.untilKept}</p>}
+        : nothingToRun || waitsForModel ? null : <p className="text-[11px] leading-4 text-secondary" data-catalogue-look-proposal-until-kept>{COPY.untilKept}</p>}
       {/* The filled primary stands alone; the quieter choices share one row under it, Not Now at its right end. */}
       <div className="-mx-3 flex flex-wrap items-center gap-x-1">
         {adjustable ? null : changeWithAskButton}

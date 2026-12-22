@@ -4,11 +4,11 @@ import { JOB_START_REVIEW_MAX_MINUTES } from './jobStartReviewModel';
 
 export const JOB_START_EDITOR_COPY = Object.freeze({
   title: 'Review Earliest Start',
-  description: 'Keep this ordinary project batch queued until the displayed time at the earliest. Opening this review does not pause or reserve the run; a runner may claim it first.',
+  description: 'Keep this run queued until the displayed time at the earliest. Opening this review does not pause or reserve the run; a runner may claim it first.',
   runtime: 'An application tab must stay open. Device sleep, browser throttling and normal runtime prerequisites can delay execution. Saving does not wake the browser or guarantee a start time.',
   concurrency: 'Another tab may change the floor before or after this save. The returned result describes the saved record returned by the call, without exclusive ownership.',
-  job: 'Queued batch',
-  shortened: 'The batch name is shortened for display.',
+  job: 'Queued run',
+  shortened: 'The run name is shortened for display.',
   saved: 'Floor observed when opened',
   noFloor: 'No floor observed',
   draft: 'Fixed Earliest Start in Local Time',

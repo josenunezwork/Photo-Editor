@@ -245,7 +245,7 @@ export function AskAreaComposerBar({
           {download ? (
             // The hairline under the hint fills with the download; the sheen shows it is alive before the first byte is counted.
             <span aria-hidden="true" data-ask-area-selector-hairline="true" className="relative order-last -mt-1 block h-0.5 w-full basis-full overflow-hidden rounded-full bg-border">
-              <span data-ask-area-selector-hairline-fill="true" className="block h-full w-full origin-left bg-[var(--ask)]" style={{ transform: `scaleX(${String(Math.min(100, Math.max(0, percent)) / 100)})`, transition: 'transform 240ms linear' }} />
+              <span data-ask-area-selector-hairline-fill="true" className="block h-full w-full origin-left bg-[var(--ask)]" style={{ transform: `scaleX(${String(Math.min(100, Math.max(0, percent)) / 100)})`, transition: 'transform var(--motion-base) var(--ease-out)' }} />
               {percent === 0 ? <SkeletonSheen /> : null}
             </span>
           ) : null}

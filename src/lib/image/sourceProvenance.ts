@@ -1,4 +1,5 @@
 import { isRecord } from '@/lib/guards';
+import { byteSizeText } from '@/lib/shell/byteFormat';
 import type {
   RasterSourceFingerprintAlgorithm,
   RasterSourceImportMode,
@@ -97,23 +98,7 @@ export function parseRasterSourceProvenance(value: unknown): RasterSourceProvena
 }
 
 export function sourceByteSizeLabel(byteSize: number): string {
-  if (byteSize < 1024) {
-    return byteSize.toLocaleString() + ' B';
-  }
-
-  const units = ['KB', 'MB', 'GB', 'TB'] as const;
-  let value = byteSize / 1024;
-  let unitIndex = 0;
-
-  while (value >= 1024 && unitIndex < units.length - 1) {
-    value /= 1024;
-    unitIndex += 1;
-  }
-
-  return value.toLocaleString(undefined, {
-    maximumFractionDigits: value >= 10 ? 1 : 2,
-    minimumFractionDigits: 0,
-  }) + ' ' + units[unitIndex];
+  return byteSizeText(byteSize);
 }
 
 export function sourceFingerprintLabel(provenance: RasterSourceProvenance): string {

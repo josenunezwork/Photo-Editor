@@ -72,19 +72,9 @@ function styleHistoryLabels(): string[] {
   return useEditorStore.getState().history.undoStack.map((entry) => entry.label);
 }
 
-/**
- * The scrubby readout beside the slider.
- *
- * It used to publish `role="slider"` named `<Param> value`, which is the second slider
- * identity h4-3 removed: two adjacent focusable controls announced the same parameter.
- * It is now `aria-hidden` with the sibling Slider owning the keyboard and the name, so it
- * is reached by its pointer-affordance hook rather than by a role it must not have.
- */
+/** The parameter's name: dragging it scrubs the value and double-clicking resets it, as on an adjustment row. */
 function scrubReadout(param: string): HTMLElement {
-  const node = globalThis.document.querySelector(`[data-scrub-readout="${param}"]`);
-  if (!(node instanceof HTMLElement)) throw new Error(`No scrub readout for ${param}`);
-
-  return node;
+  return screen.getByRole('button', { name: 'Reset Drop Shadow ' + param });
 }
 
 function stubPointerCapture(node: HTMLElement): void {
@@ -98,9 +88,9 @@ function stubPointerCapture(node: HTMLElement): void {
 
 /** One pointer gesture across `steps` moves, exactly as a user drags the readout. */
 function scrub(node: HTMLElement, offsets: readonly number[]): void {
-  fireEvent.pointerDown(node, { pointerId: 1, clientX: 0, button: 0 });
+  fireEvent.pointerDown(node, { pointerId: 1, clientX: 0, button: 0, buttons: 1 });
   for (const offset of offsets) {
-    fireEvent.pointerMove(node, { pointerId: 1, clientX: offset });
+    fireEvent.pointerMove(node, { pointerId: 1, clientX: offset, buttons: 1 });
   }
   fireEvent.pointerUp(node, { pointerId: 1, clientX: offsets[offsets.length - 1] ?? 0 });
 }
@@ -443,10 +433,10 @@ describe('Inspector layer-style slider history', () => {
     const readout = scrubReadout('Distance');
     stubPointerCapture(readout);
     scrub(readout, [8, 16]);
-    expect(hasInlineTextDraft.mock.calls).toEqual(Array.from({ length: 3 }, () => [before.document?.id]));
+    expect(hasInlineTextDraft.mock.calls).toEqual(Array.from({ length: 2 }, () => [before.document?.id]));
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
-    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 3 }, () => [textPlacementCopy.finishCanvasDraft, 'info']));
+    expect(showToast.mock.calls.map(call => call.slice(0, 2))).toEqual(Array.from({ length: 2 }, () => [textPlacementCopy.finishCanvasDraft, 'info']));
 
     hasInlineTextDraft.mockReturnValue(false);
     scrub(readout, [8, 16]);
@@ -460,7 +450,7 @@ describe('Inspector layer-style slider history', () => {
 
   it('keeps Save Layer Styles disabled after styles disappear and refuses a changed owner at submit', () => {
     renderInspectorWithDropShadow();
-    fireEvent.click(screen.getByRole('button', { name: 'Save 1 layer effect as an FX preset' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save 1 layer style as a style preset' }));
     let dialog = screen.getByRole('dialog', { name: 'Save Layer Styles Preset' });
     const styleId = useEditorStore.getState().document?.layers
       .find((layer) => layer.id === useEditorStore.getState().activeLayerId)?.styles[0]?.id;
@@ -472,7 +462,7 @@ describe('Inspector layer-style slider history', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
 
     act(() => useEditorStore.getState().addLayerStyle('drop-shadow'));
-    fireEvent.click(screen.getByRole('button', { name: 'Save 1 layer effect as an FX preset' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save 1 layer style as a style preset' }));
     dialog = screen.getByRole('dialog', { name: 'Save Layer Styles Preset' });
     const originalCount = useEditorStore.getState().customLayerStylePresets.length;
     fireEvent.click(dialog.querySelector<HTMLButtonElement>('button[type="submit"]') as HTMLButtonElement);
@@ -482,7 +472,7 @@ describe('Inspector layer-style slider history', () => {
     expect(screen.getByRole('dialog', { name: STYLE_PRESET_COPY.fxTitle })).toBe(dialog);
     fireEvent.click(screen.getByRole('button', { name: STYLE_PRESET_COPY.done }));
 
-    fireEvent.click(screen.getByRole('button', { name: 'Save 1 layer effect as an FX preset' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Save 1 layer style as a style preset' }));
     dialog = screen.getByRole('dialog', { name: 'Save Layer Styles Preset' });
     const beforeCount = useEditorStore.getState().customLayerStylePresets.length;
     const submit = dialog.querySelector<HTMLButtonElement>('button[type="submit"]');
@@ -624,5 +614,69 @@ describe('Inspector layer-style slider history', () => {
 
     expect(distance()).toBe(8);
     expect(styleHistoryLabels()).toEqual(['Drop Shadow Distance', 'Drop Shadow Distance']);
+  });
+
+  it('shows each number once, and brightens the name only while it is off its default', () => {
+    renderInspectorWithDropShadow();
+    expect(globalThis.document.querySelector('[data-scrub-readout="Distance"]')).toBeNull();
+    const name = scrubReadout('Distance');
+    expect(name.hasAttribute('data-edited')).toBe(false);
+    stubPointerCapture(name);
+    scrub(name, [8, 16]);
+    expect(name.hasAttribute('data-edited')).toBe(true);
+    fireEvent.doubleClick(name);
+    expect(name.hasAttribute('data-edited')).toBe(false);
+  });
+
+  it('Escape during a drag restores the start value and leaves no entry; ending where it began leaves none either', () => {
+    renderInspectorWithDropShadow();
+    const name = scrubReadout('Distance');
+    stubPointerCapture(name);
+    fireEvent.pointerDown(name, { pointerId: 1, clientX: 0, button: 0, buttons: 1 });
+    fireEvent.pointerMove(name, { pointerId: 1, clientX: 40, buttons: 1 });
+    expect(distance()).toBe(18);
+    fireEvent.keyDown(window, { key: 'Escape' });
+    fireEvent.pointerUp(name, { pointerId: 1, clientX: 40 });
+    expect(distance()).toBe(8);
+    expect(styleHistoryLabels()).toEqual([]);
+
+    scrub(name, [40, 0]);
+    expect(distance()).toBe(8);
+    expect(styleHistoryLabels()).toEqual([]);
+  });
+
+  it('an edit that lands mid-drag survives Undo of the rest of the drag', () => {
+    renderInspectorWithDropShadow();
+    const name = scrubReadout('Distance');
+    stubPointerCapture(name);
+    fireEvent.pointerDown(name, { pointerId: 1, clientX: 0, button: 0, buttons: 1 });
+    fireEvent.pointerMove(name, { pointerId: 1, clientX: 8, buttons: 1 });
+    const layerId = useEditorStore.getState().document!.activeLayerId!;
+    act(() => useEditorStore.getState().setLayerOpacity(layerId, 0.25));
+    fireEvent.pointerMove(name, { pointerId: 1, clientX: 40, buttons: 1 });
+    fireEvent.pointerUp(name, { pointerId: 1, clientX: 40 });
+    act(() => useEditorStore.getState().undo());
+    expect(distance()).toBe(10);
+    expect(useEditorStore.getState().document!.layers.find((layer) => layer.id === layerId)!.opacity).toBe(0.25);
+  });
+
+  it('resets a color by its name in one entry', () => {
+    renderInspectorWithDropShadow();
+    pickTicks(colorInput(), ['#110000']);
+    closePicker(colorInput());
+    fireEvent.doubleClick(scrubReadout('Color'));
+    expect(shadowColor()).toBe('#000000');
+    expect(styleHistoryLabels()).toHaveLength(2);
+    fireEvent.doubleClick(scrubReadout('Color'));
+    expect(styleHistoryLabels()).toHaveLength(2);
+  });
+
+  it('hides and shows in the words the Adjust rows use', () => {
+    renderInspectorWithDropShadow();
+    fireEvent.click(screen.getByRole('button', { name: 'Hide Drop Shadow' }));
+    expect(screen.getByRole('region', { name: 'Drop Shadow layer style' }).textContent).toContain('Hidden');
+    fireEvent.click(screen.getByRole('button', { name: /^Show 1 layer style on / }));
+    expect(styleHistoryLabels()).toEqual(['Hide Drop Shadow', 'Show layer styles']);
+    expect(screen.getByRole('button', { name: /^Hide 1 layer style on / })).toBeTruthy();
   });
 });

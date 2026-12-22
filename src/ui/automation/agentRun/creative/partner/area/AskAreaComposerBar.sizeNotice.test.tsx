@@ -96,7 +96,7 @@ describe('AskAreaComposerBar while Point prepares', () => {
 
     act(() => noteAskAreaSelectorProgress(token, { loaded: 50, total: 200 }, () => undefined));
     expect(fill()?.style.transform).toBe('scaleX(0.25)');
-    expect(fill()?.style.transition).toBe('transform 240ms linear');
+    expect(fill()?.style.transition).toBe('transform var(--motion-base) var(--ease-out)');
     expect(document.querySelector('[data-ask-area-selector-hairline] [data-skeleton-sheen]')).toBeNull();
     expect(document.querySelector('[data-ask-area-selector-progress]')?.getAttribute('aria-valuenow')).toBe('50');
 

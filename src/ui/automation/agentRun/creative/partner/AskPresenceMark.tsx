@@ -1,16 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
-import { useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { useEnergyLive } from '@/ui/primitives/energyEdge';
 import { ASK_MARK_PATH, ASK_MARK_WAITING_PATH } from '@/ui/primitives/AskMark';
 import { askPresenceState } from './askPresence';
 
-/** Local copy of the motion tokens this mark uses; a later lane swaps it for the shared module. */
-const MO = { swap: 160, arrive: 320, exit: 120, tempo: 2400 } as const;
-/** Spelled out because Web Animations cannot read `--ease-out` / `--ease-ai`. */
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
-const EASE_AI = 'cubic-bezier(0.32, 0.72, 0, 1)';
+const MO = MOTION_MS;
+const EASE_OUT = MOTION_EASE.out;
+const EASE_AI = MOTION_EASE.ai;
 
 /** `AskMark`'s own spark and waiting satellite, so the header spark is the same spark as the top-bar and rail ones. */
 const SPARK = ASK_MARK_PATH;

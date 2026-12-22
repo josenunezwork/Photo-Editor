@@ -497,6 +497,8 @@ describe('By Product keeps the need-you rows', () => {
     await waitFor(() => expect(document.querySelector('[data-catalogue-need-you-undo]')).not.toBeNull());
     const leftSaid = document.querySelector('[data-catalogue-need-you-message]')!.textContent;
     await waitFor(() => expect(mocks.choices).toHaveLength(2));
+    // Keep takes nothing until the record's answer for the run is in, which can come after the choices.
+    await waitFor(() => expect(bandButton(/^Keep 3$/)).toBeTruthy());
     fireEvent.click(bandButton(/^Keep 3$/)!);
     await waitFor(() => expect(mocks.keepCalls).toHaveLength(1));
     const seen = { heading, plainGrid, usedSaid, undoneSaid, leftSaid, choices: mocks.choices.map(refIds => [...refIds].sort()),

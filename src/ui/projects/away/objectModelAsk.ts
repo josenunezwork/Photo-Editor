@@ -99,7 +99,8 @@ export function allowObjectModelDownload(): () => void {
 /**
  * `unknown` until the cache has been read. `ask`: not here and no yes. `allowed`: not here, but the yes is on record, so
  * nothing is asked and a path the person starts downloads it. `downloading`: a download is running (whoever started it)
- * or the person's click has not heard back yet. `failed`: the person's download ended without the model.
+ * or the person's click has not heard back yet. `failed`: a download the person started, or one started on their recorded
+ * yes, ended without the model.
  */
 export type ObjectModelAskState = 'unknown' | 'ask' | 'allowed' | 'downloading' | 'on-device' | 'failed';
 
@@ -112,6 +113,11 @@ export interface ObjectModelAsk {
   readonly progress: ObjectModelDownload | null;
   /** The suggested look may start the model: it is here, it is coming, or the yes is on record. */
   readonly ready: boolean;
+  /**
+   * How many downloads have ended in `failed` here. A screen whose tries were waiting on the model keys itself on this:
+   * those tries failed with the download, and a later one that works must not leave their results on show.
+   */
+  readonly failures: number;
   /** Wire only to the person's click. */
   download(): void;
 }
@@ -126,6 +132,7 @@ export function useObjectModelAsk(): ObjectModelAsk {
   const [allowed, setAllowed] = useState(objectModelAllowed);
   const [attempt, setAttempt] = useState<'idle' | 'started' | 'failed'>('idle');
   const [offline, setOffline] = useState(false);
+  const [failures, setFailures] = useState(0);
   const reported = useRef(false);
   const attemptAfterSeq = useRef(0);
   const handledExternalSeq = useRef(currentObjectModelDownloadSettlement()?.seq ?? 0);
@@ -153,12 +160,18 @@ export function useObjectModelAsk(): ObjectModelAsk {
         reported.current = false;
         if (settlement) handledExternalSeq.current = Math.max(handledExternalSeq.current, settlement.seq);
         setOnDevice(here);
-        setAttempt(current => here ? 'idle' : current === 'started' ? 'failed' : current);
+        const outcome = settledForAttempt || settledExternal ? settlement?.outcome : undefined;
+        // `ready` without a cached copy is a browser with no room (or no cache): the model is loaded for this visit, so
+        // asking for the download again would never end.
+        const next = here || outcome === 'ready' ? 'idle'
+          : attempt === 'started' || (allowed && outcome === 'failed') ? 'failed' : attempt;
+        setAttempt(next);
+        if (next === 'failed' && (attempt !== 'failed' || ended)) setFailures(count => count + 1);
         setOffline(!here && browserOffline());
       });
     }, immediate ? 0 : OBJECT_MODEL_NO_PROGRESS_MS);
     return () => { live = false; clearTimeout(timer); };
-  }, [progress, attempt, settlement]);
+  }, [progress, attempt, settlement, allowed]);
 
   const state: ObjectModelAskState = progress ? 'downloading'
     : attempt === 'failed' ? 'failed'
@@ -171,6 +184,7 @@ export function useObjectModelAsk(): ObjectModelAsk {
     offline: state === 'failed' && offline,
     megabytes: objectModelMegabytes(),
     progress,
+    failures,
     ready: state === 'on-device' || state === 'downloading' || state === 'allowed',
     download() {
       reported.current = false;

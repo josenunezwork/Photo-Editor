@@ -1453,7 +1453,7 @@ describe('AppShell service-worker update notice', () => {
 
       expect(showToast).toHaveBeenCalledTimes(1);
       const [message, tone, action, , policy] = showToast.mock.calls[0] as [string, string, { label: string; run: () => void }, unknown, { ending: unknown }];
-      expect(message).toBe('A new version of GIMPshop Web is available.');
+      expect(message).toBe('A new version of GIMPshop Web is ready. Reload saves a recovery copy of unsaved work first, but clears Undo history.');
       expect(tone).toBe('info');
       expect(policy.ending).toEqual({ kind: 'condition', key: 'service-worker-update' });
       expect(action.label).toBe('Reload');
@@ -1908,7 +1908,7 @@ describe('AppShell zen entry announcement', () => {
     const status = screen.getByText('Zen mode. Press F or Esc to exit.');
     expect(status.className).toContain('sr-only');
     expect(status.getAttribute('role')).toBe('status');
-    expect(screen.getByRole('button', { name: 'Exit zen mode' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Exit Zen Mode' })).toBeTruthy();
   });
 });
 

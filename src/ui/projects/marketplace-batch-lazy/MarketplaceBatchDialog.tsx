@@ -30,7 +30,7 @@ const projectPromptValue = (ids: readonly string[]) => { let value = '__choose__
 const ids = ['amazon-main', 'shopify', 'ebay', 'walmart'] as const;
 const secondary = BUTTON_SECONDARY_LARGE;
 const quietIcon = 'btn btn-ghost focus-ring flex h-7 w-7 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
-const card = (selected: boolean, unavailable = false, compact = false) => (compact ? 'items-center gap-2 p-2 ' : 'flex-col items-start gap-1 p-3 ') + 'relative flex min-w-0 cursor-pointer rounded-floating text-left transition-colors duration-150 ease-pro has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-accent ' +
+const card = (selected: boolean, unavailable = false, compact = false) => (compact ? 'items-center gap-2 p-2 ' : 'flex-col items-start gap-1 p-3 ') + 'relative flex min-w-0 cursor-pointer rounded-floating text-left transition-colors duration-150 ease-pro focus-ring-has ' +
   (selected ? 'bg-accent-surface-strong' : unavailable ? 'cursor-default bg-control-fill text-muted' : 'bg-control-fill hover:bg-control-fill-hover');
 const checker = { backgroundColor: 'var(--bg-input)', backgroundImage: 'conic-gradient(var(--bg-hover) 25%, transparent 0 50%, var(--bg-hover) 0 75%, transparent 0)', backgroundSize: '12px 12px' };
 const VERDICT_TONES = { error: 'text-danger', fail: 'text-danger', warn: 'text-warn', pass: 'text-success' } as const;
@@ -248,7 +248,7 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
           onDrop={event => { event.preventDefault(); setDragging(false); dropFiles(event.dataTransfer?.files); }}>
           <span aria-hidden="true" className="flex h-8 w-8 shrink-0 items-center justify-center rounded bg-accent-surface text-accent"><ImagePlus className="h-4 w-4" /></span>
           <span className="mr-auto text-[12px] text-secondary">{COPY.dropHint}</span><span className="basis-full sm:hidden" />
-          <label className={secondary + ' inline-flex cursor-pointer items-center focus-within:ring-2 focus-within:ring-accent'}>{COPY.addFiles}<input ref={addInput} className="sr-only" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void add(files.map(file => fileItem(file, 'file'))); }} /></label>
+          <label className={secondary + ' inline-flex cursor-pointer items-center focus-ring-has'}>{COPY.addFiles}<input ref={addInput} className="sr-only" type="file" accept="image/png,image/jpeg" multiple disabled={locked} onChange={event => { const files = Array.from(event.target.files ?? []); event.target.value = ''; void add(files.map(file => fileItem(file, 'file'))); }} /></label>
           {supportsDirectoryPicker() && <button className={secondary} disabled={locked} onClick={() => void folder()}>{COPY.addFolder}</button>}
           <div className="flex min-w-0 basis-full items-center gap-2 pl-10 text-[12px] text-secondary"><span className="shrink-0">{COPY.addProject}</span> <Select className="w-full min-w-0 max-w-64" disabled={locked} label={COPY.addProject} onChange={value => { const project = projects.find(p => p.id === value); if (project) void add(projectDocumentItems(project)); }} options={[{ value: promptValue, label: COPY.chooseProject }, ...projects.map(project => ({ value: project.id, label: project.name }))]} value={promptValue} /></div>
         </div>

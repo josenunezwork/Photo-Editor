@@ -79,7 +79,7 @@ function verdictBanner(verdict: Verdict | null | undefined, checking: boolean | 
     case 'look':
       return { label: COPY.verdictLook, tone: 'text-warn', glyph: 'look' as AskStatusState, state: 'look' };
     case 'partial':
-      return { label: hasDraft ? COPY.verdictPartial : COPY.verdictNoDraft, tone: 'text-danger', glyph: 'cannot' as AskStatusState, state: 'partial' };
+      return { label: hasDraft ? COPY.verdictPartial : COPY.verdictNoDraft, tone: 'text-ai-error-raised', glyph: 'cannot' as AskStatusState, state: 'partial' };
     default:
       // Never claim "Checking…" once nothing is running; an unchecked draft reads "Done · not checked", and with no draft drop the badge.
       return unchecked;

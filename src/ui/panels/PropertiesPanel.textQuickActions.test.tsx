@@ -229,8 +229,10 @@ describe('Inspector text quick actions', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Add' }));
     expect(useEditorStore.getState().document?.layoutFrames).toHaveLength(2);
     fireEvent.click(screen.getByRole('button', { name: 'Digital layout 2' }));
-    fireEvent.change(screen.getByLabelText('Columns'), { target: { value: '6' } });
-    fireEvent.change(screen.getByLabelText('Gutter'), { target: { value: '12' } });
+    for (const [name, value] of [['Columns', '6'], ['Gutter', '12']] as const) {
+      fireEvent.change(screen.getByLabelText(name), { target: { value } });
+      fireEvent.blur(screen.getByLabelText(name));
+    }
     expect(useEditorStore.getState().document?.layoutFrames).toMatchObject([
       expect.objectContaining({ name: 'Primary digital layout', columns: 12 }),
       expect.objectContaining({ name: 'Digital layout 2', columns: 6, gutter: 0 }),
@@ -287,7 +289,7 @@ describe('Inspector text quick actions', () => {
 
     const rasterize = quickAction(DESTRUCTIVE_ACTION);
 
-    expect(rasterize.className).toContain('hover:text-danger');
+    expect(rasterize.className).toContain('hover:text-ai-error-raised');
     expect(rasterize.className).toContain('hover:bg-danger-surface');
     // Colour alone would fail WCAG 1.4.1, so the glyph is tinted AND the button's tooltip says
     // in words what rasterizing costs (one line on hover or focus, not a standing paragraph).

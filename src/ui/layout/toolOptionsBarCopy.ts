@@ -26,9 +26,10 @@ export const toolOptionsBarCopy = {
   askModeEnd: (mode: 'point' | 'brush') => (mode === 'point' ? 'Cancel' : 'Done'),
   /** Shown once when a brush stroke, bucket click or gradient drag runs at 0% opacity and paints nothing. */
   zeroOpacityNoPaint: 'Opacity is 0%, so nothing was painted. Raise Opacity in the options bar.',
-  maskHide: 'Hide · Black',
-  maskReveal: 'Reveal · White',
-  maskSwap: 'Swap Hide and Reveal (X)',
+  maskPaint: 'Mask paint',
+  maskHide: 'Hide',
+  maskReveal: 'Reveal',
+  maskPaintTooltip: (choice: 'Hide' | 'Reveal', black: boolean) => choice + ': paint ' + (black ? 'black' : 'white') + ' (' + SHORTCUTS.swapColors + ' swaps)',
   symmetrySegments: 'Segments',
   controlsLabel: (toolLabel: string) => `${toolLabel} tool options`,
   /** The More button's name; it starts with the visible word (WCAG 2.5.3). */

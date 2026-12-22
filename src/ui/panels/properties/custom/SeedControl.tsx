@@ -98,7 +98,7 @@ export function SeedControl({ label, value, min, max, step = 1, defaultValue, cr
       <Tooltip content={locked ? 'Seed locked' : 'Roll a new seed'} side="bottom">
         <button type="button" aria-label={'Roll a new ' + label.toLowerCase()} aria-disabled={locked || undefined}
           className={button + ' text-secondary ' + (locked ? 'cursor-not-allowed opacity-45 hover:shadow-none hover:text-secondary' : 'hover:text-primary')} onClick={roll}>
-          <span className="grid place-items-center transition-transform duration-200 ease-pro motion-reduce:transition-none" data-testid="seed-dice"
+          <span className="grid place-items-center transition-transform duration-[var(--motion-base)] ease-pro motion-reduce:transition-none" data-testid="seed-dice"
             style={{ transform: 'rotate(' + turns * 180 + 'deg)' }}>
             <DiceGlyph />
           </span>

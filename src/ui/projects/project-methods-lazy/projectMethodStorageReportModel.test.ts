@@ -55,7 +55,7 @@ describe('projectMethodStorageReportView', () => {
       ['superseded', COPY.reason.superseded, '10 MB'],
     ]);
     const ended = view.freeable!.reasons[0]!;
-    expect(ended.rows).toEqual(['2 photos, 15 MB', '1 photo, 5 MB']);
+    expect(ended.rows).toEqual(['2 photos, 15 MB', '1 photo, 5.0 MB']);
     expect(ended.consequences).toEqual([PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE['job-ended']]);
     expect(view.freeable!.reasons[1]!.consequences).toEqual([PROJECT_METHOD_STORAGE_RECLAIM_CONSEQUENCE.superseded]);
   });
@@ -120,7 +120,7 @@ describe('projectMethodStorageReportView', () => {
     const byReason = new Map(view.freeable!.reasons.map(item => [item.key, item.rows]));
     expect(byReason.get('project-deleted')).toEqual([
       'Deleted project · Studio White — 3 photos, 15 MB',
-      '1 photo, 5 MB',
+      '1 photo, 5.0 MB',
     ]);
     expect(byReason.get('job-ended')).toEqual([
       'Spring Shoes · Clean Cutout — 2 photos, 20 MB',
@@ -154,8 +154,8 @@ describe('projectMethodStorageReportView', () => {
     ]);
   });
 
-  it('switches from MB to GB right at the 0.1 GB boundary', () => {
-    expect(formatPreparedResultBytes(Math.floor(0.1 * GB) - 1)).toBe('102 MB');
-    expect(formatPreparedResultBytes(Math.ceil(0.1 * GB))).toBe('0.1 GB');
+  it('writes GB only from one GB, like every other stored size', () => {
+    expect(formatPreparedResultBytes(0.5 * GB)).toBe('512 MB');
+    expect(formatPreparedResultBytes(GB)).toBe('1.0 GB');
   });
 });

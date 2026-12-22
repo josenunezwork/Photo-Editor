@@ -162,7 +162,7 @@ describe('cancelling a live batch', () => {
         if (status === 'succeeded') expect(narration?.textContent).toContain(automationJobOutcomeLabel(batch(status)));
         else {
           expect(narration?.textContent).toContain(status === 'cancelled' ? 'Stopped.' : 'Failed.');
-          expect(narration?.textContent).toContain('1 of 2 targets settled: 1 processed target · 0 skipped targets.');
+          expect(narration?.textContent).toContain('1 of 2 photos settled: 1 processed · 0 skipped.');
         }
       });
     },
@@ -355,7 +355,7 @@ describe('cancelling a live batch', () => {
     render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
 
     expect(
-      screen.getByText(AUTOMATION_JOB_LATE_CANCEL_COPY.batchFinished),
+      screen.getByText(AUTOMATION_JOB_LATE_CANCEL_COPY.finished),
     ).toBeTruthy();
     expect(
       screen.queryByText('Stopping after this photo.'),

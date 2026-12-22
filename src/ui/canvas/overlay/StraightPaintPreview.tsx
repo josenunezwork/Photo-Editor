@@ -23,7 +23,7 @@ export function StraightPaintPreview({ preview, viewport, instructionsVisible }:
       data-straight-paint-preview="true">
       <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="var(--border-strong)" strokeWidth={3} />
       <line x1={start.x} y1={start.y} x2={end.x} y2={end.y} stroke="var(--text-primary)" strokeWidth={1} strokeDasharray="5 3" />
-      <circle cx={start.x} cy={start.y} r={3} fill="var(--bg-canvas)" stroke="var(--text-primary)" />
+      <circle cx={start.x} cy={start.y} r={3} fill="var(--bg-inset)" stroke="var(--text-primary)" />
     </svg> : null}
   </>;
 }

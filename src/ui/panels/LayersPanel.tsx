@@ -1459,9 +1459,11 @@ export function LayersPanel() {
   // Offered only when it would work: a lock on the layer or its group refuses the mask.
   const showSelectionMaskAction = activeLayer && filteredLayerIdSet.has(activeLayer.id)
     && hasSelection && canCreateLayerMask(activeLayer) && !layerMaskEditLockedReason(document, activeLayer);
+  // Said while the mask is being painted, the moment it answers a question; a masked layer at rest needs no standing note.
+  const paintingActiveMask = activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer?.id;
   const showMaskBackdropHint = useMemo(
-    () => Boolean(document && activeLayer && hasVisibleLayerBelowMask(document.layers, activeLayer)),
-    [activeLayer, document],
+    () => Boolean(paintingActiveMask && document && activeLayer && hasVisibleLayerBelowMask(document.layers, activeLayer)),
+    [activeLayer, document, paintingActiveMask],
   );
   const opacity = opacityPercent(activeLayer);
   const activeLayerCanClip = Boolean(
@@ -2400,7 +2402,10 @@ export function LayersPanel() {
         return;
       }
       activateLayerForAction(layer.id);
-      if (event.altKey && document) useMaskViewStore.getState().toggle(document.id, layer.id, 'alone');
+      const maskView = useMaskViewStore.getState();
+      if (event.altKey && document) maskView.toggle(document.id, layer.id, 'alone');
+      // Strokes now go to this mask, so another layer's mask must not stay on the canvas.
+      else if (maskView.layerId !== layer.id) maskView.clear();
       setActiveEditTarget({ kind: 'mask', layerId: layer.id });
     },
     onToggleMaskEnabled: (layer: Layer, button: HTMLButtonElement) => runLayerRowAction(button, layer.id, 'mask-toggle', () => toggleLayerMaskEnabled(layer.id)),
@@ -3495,6 +3500,7 @@ const LayerRow = memo(function LayerRow({
     : visibilityMeta;
   const targetMeta = layerTargetActionMeta(layer, pixelActive);
   const maskMeta = layerMaskActionMeta(layer, maskActive);
+  const maskViewed = useMaskViewStore((state) => state.mode !== null && state.layerId === layer.id);
   const editTargetLabel = maskActive ? LAYER_MASK_TARGET_COPY.editingMask
     // Only a masked layer has two things to paint on; elsewhere the word would repeat the selection.
     : pixelActive && layer.hasMask && layer.type === 'raster' ? LAYER_MASK_TARGET_COPY.editingPixels : null;
@@ -3756,10 +3762,8 @@ const LayerRow = memo(function LayerRow({
                 <button
                   aria-label={maskMeta.ariaLabel}
                   className={clsx(
-                    'focus-ring relative grid h-8 w-8 place-items-center overflow-hidden rounded checkerboard ring-1 ring-inset',
-                    maskActive && 'ring-accent shadow-[0_0_0_1px_var(--accent)]',
-                    !maskActive && layer.maskEnabled && 'ring-border',
-                    !layer.maskEnabled && 'ring-danger opacity-55',
+                    'focus-ring relative grid h-8 w-8 place-items-center overflow-hidden rounded checkerboard ring-1 ring-inset transition-colors duration-150 ease-pro hover:ring-accent motion-reduce:transition-none',
+                    maskActive ? 'ring-accent shadow-[0_0_0_1px_var(--accent)]' : 'ring-border',
                   )}
                   aria-pressed={maskActive}
                   draggable
@@ -3782,7 +3786,15 @@ const LayerRow = memo(function LayerRow({
                   type="button"
                 >
                   {!layer.maskEnabled ? <X aria-hidden="true" className="pointer-events-none absolute inset-0 z-10 h-full w-full text-danger" strokeWidth={1.75} /> : null}
-                  {thumbnailMask ? <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnailMask} /> : <SquareDashed aria-hidden="true" className="h-4 w-4 text-secondary" />}
+                  {/* Off fades the picture only: the ring still says whether strokes land here, and the cross stays crisp. */}
+                  <span className={clsx('grid h-full w-full place-items-center', !layer.maskEnabled && 'opacity-40')}>
+                    {thumbnailMask ? <img alt="" className="h-full w-full object-cover" draggable={false} src={thumbnailMask} /> : <SquareDashed aria-hidden="true" className="h-4 w-4 text-secondary" />}
+                  </span>
+                  {maskViewed ? (
+                    <span aria-hidden="true" className="pointer-events-none absolute bottom-0 right-0 z-10 grid h-3.5 w-3.5 place-items-center rounded-tl bg-elevated text-accent" data-mask-viewed="">
+                      <Eye className="h-2.5 w-2.5" />
+                    </span>
+                  ) : null}
                 </button>
               </Tooltip>
             ) : null}

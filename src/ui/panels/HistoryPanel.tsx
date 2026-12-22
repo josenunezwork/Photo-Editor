@@ -249,7 +249,7 @@ const HISTORY_MORE_MENU_ITEM_CLASS =
   'focus-ring flex min-h-7 cursor-default select-none flex-col items-start justify-center gap-0.5 rounded px-2 py-1 outline-none transition-colors duration-150 ease-pro';
 const HISTORY_MENU_PLAIN_CLASS = 'text-secondary data-[highlighted]:bg-hover data-[highlighted]:text-primary';
 const HISTORY_MENU_ITEM_CLASS = `${HISTORY_MENU_ITEM_BASE_CLASS} ${HISTORY_MENU_PLAIN_CLASS}`;
-const HISTORY_MENU_DANGER_CLASS = 'text-danger data-[highlighted]:bg-danger-surface data-[highlighted]:text-primary';
+const HISTORY_MENU_DANGER_CLASS = 'text-ai-error-raised data-[highlighted]:bg-danger-surface data-[highlighted]:text-primary';
 
 interface HistoryBookmarkPanelState {
   documentId: string | null;
@@ -2391,7 +2391,7 @@ function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string 
   return (
     <span
       aria-label={status === 'unavailable' ? HISTORY_THUMBNAIL_UNAVAILABLE_LABEL : HISTORY_THUMBNAIL_PLACEHOLDER_LABEL}
-      className={clsx('h-7 w-9 shrink-0 rounded bg-panel-raised', status === 'pending' && 'animate-pulse motion-reduce:animate-none')}
+      className={clsx('h-7 w-9 shrink-0 rounded bg-panel-raised [:root[data-theme=light]_&]:bg-control-fill', status === 'pending' && 'animate-pulse motion-reduce:animate-none')}
       data-history-thumbnail-status={status}
       role="img"
     />

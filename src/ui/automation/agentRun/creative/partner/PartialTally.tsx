@@ -1,10 +1,10 @@
 import { useLayoutEffect, useRef } from 'react';
 import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 import { REDUCED_MOTION_QUERY, usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
-/** Motion tokens this leaf uses; a later lane swaps this const for the shared motion module. */
-const MO = { arrive: 320, stagger: 40, staggerSteps: 5 } as const;
-const EASE_OUT = 'cubic-bezier(0.2, 0, 0, 1)';
+const MO = { arrive: MOTION_MS.arrive, stagger: MOTION_MS.stagger, staggerSteps: 5 } as const;
+const EASE_OUT = MOTION_EASE.out;
 
 const SIZE = 16;
 const R = 5.75;

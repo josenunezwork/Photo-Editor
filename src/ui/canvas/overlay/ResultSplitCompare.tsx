@@ -11,13 +11,14 @@ import {
 import { RULER_LEFT_WIDTH, RULER_TOP_HEIGHT } from './overlayPainters';
 import { RESULT_SPLIT_COMPARE_COPY as COPY } from './resultSplitCompareCopy';
 import { CompareGripGlyph } from '@/ui/primitives/compareSplit';
+import { MOTION_MS } from '@/ui/primitives/motion';
 
 const CANVAS_AREA_ID = 'canvas-workspace';
 /** A press on the handle glides the divider to its place; a drag and a view change never wait for it. */
-const SETTLE_MS = 180;
+const SETTLE_MS = MOTION_MS.swap;
 /** The grip's grow under the pointer. */
-const GROW_MS = 160;
-const SETTLE_EASING = 'var(--ease-pro, cubic-bezier(0.2, 0, 0, 1))';
+const GROW_MS = MOTION_MS.swap;
+const SETTLE_EASING = 'var(--ease-out)';
 /** The one-time peek: the divider sweeps out to 40 % and back, 600 ms in all, to show Before and After. */
 const PEEK_OPEN = 0.4;
 const PEEK_DELAY_MS = 300;
@@ -97,7 +98,7 @@ export function ResultSplitCompare({ before, paused = false, peek = false, onPee
   const [dragging, setDragging] = useState(false);
   const [settling, setSettling] = useState(false);
   const [hovering, setHovering] = useState(false);
-  const [glideMs, setGlideMs] = useState(SETTLE_MS);
+  const [glideMs, setGlideMs] = useState<number>(SETTLE_MS);
   const peekState = useRef<'idle' | 'running' | 'done'>('idle');
   const stopPeek = useRef<(() => void) | null>(null);
   const onPeekRef = useRef(onPeek);

@@ -264,7 +264,7 @@ export function SizePairPad({ label, value, min, max, step, defaultValue, onChan
     if (gesture?.preview(withAxis(axis, next, start, ratioOf(start)))) gesture.commit();
   };
 
-  const motion = reduced ? 'transition-none' : dragging ? 'transition-none' : 'transition-transform duration-[170ms] ease-pro';
+  const motion = reduced ? 'transition-none' : dragging ? 'transition-none' : 'transition-transform duration-[var(--motion-base)] ease-pro';
   const still = reduced ? { transition: 'none' } : undefined;
   const rx = half(value.x);
   const ry = half(value.y);

@@ -4,7 +4,7 @@ import type { Layer } from '@/model/Layer';
 import type { MaskFill } from '@/model/EditorValueTypes';
 
 export const LAYER_MASK_TARGET_COPY = {
-  backdrop: 'Visible layers below can show through the mask. Hide them to check transparency.',
+  backdrop: 'Layers below show through the mask. Hide them to check transparency.',
   editingMask: 'Editing Mask',
   editingPixels: 'Editing Pixels',
   fromSelection: 'Mask from Selection',

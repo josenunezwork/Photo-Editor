@@ -39,6 +39,7 @@ function renderDialog({
   onOpenChange = vi.fn(),
   onSubmit = vi.fn(async () => true),
   projectCopy,
+  replacesOpenedFile,
 }: Partial<Parameters<typeof SaveProjectAsDialog>[0]> = {}) {
   render(
     <TooltipProvider>
@@ -51,6 +52,7 @@ function renderDialog({
         onSubmit={onSubmit}
         open
         projectCopy={projectCopy}
+        replacesOpenedFile={replacesOpenedFile}
       />
     </TooltipProvider>,
   );
@@ -449,6 +451,24 @@ describe('SaveProjectAsDialog dialogParts visual language', () => {
     } finally {
       useEditorStore.setState({ document: previousDocument });
     }
+  });
+
+  it('warns about the opened file only when there is one, and ends on one button', async () => {
+    const user = userEvent.setup();
+    const onOpenChange = vi.fn();
+    const onSubmit = vi.fn(async (_onRefusal: (reason: string) => void, onOutcome: ProjectSaveOutcomeObserver) => {
+      onOutcome({ fileName: 'new.gimpshop', delivery: 'download-requested', editorCompletion: 'complete' });
+      return true;
+    });
+    renderDialog({ fileName: 'new.gimpshop', onOpenChange, onSubmit, replacesOpenedFile: false });
+    expect(screen.getByText('Editable project copy')).toBeTruthy();
+    expect(screen.queryByText('Save stops updating opened file')).toBeNull();
+
+    await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
+    const done = await screen.findByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.doneAction });
+    expect(screen.queryByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.cancelAction })).toBeNull();
+    await user.click(done);
+    expect(onOpenChange).toHaveBeenCalledExactlyOnceWith(false);
   });
 
   it('submits the form via Enter in the filename input when the submit button is in the pinned footer', async () => {

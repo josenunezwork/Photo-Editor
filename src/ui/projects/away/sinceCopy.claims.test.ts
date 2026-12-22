@@ -136,7 +136,7 @@ describe('since copy: the lines as the person reads them', () => {
     expect(SINCE_COPY.readySoFar(14, 'since Tuesday', 0)).toBe('14 new photos since Tuesday · none ready so far');
     expect(SINCE_COPY.noLookYet(14, 'since Tuesday', 'White square')).toBe('14 new photos since Tuesday don’t have “White square” yet');
     expect(SINCE_COPY.noLookYet(1, 'since 3 Dec', 'White square')).toBe('1 new photo since 3 Dec doesn’t have “White square” yet');
-    expect(SINCE_COPY.noLookYet(14, 'since Tuesday')).toBe('14 new photos since Tuesday without a saved Look');
+    expect(SINCE_COPY.noLookYet(14, 'since Tuesday')).toBe('14 new photos since Tuesday without a saved look');
   });
 
   it('writes the grid captions and their actions', () => {
@@ -190,7 +190,7 @@ describe('since copy: small and static', () => {
     const imports = [...source.matchAll(/^import (type )?[^;]*? from '([^']+)';$/gm)].map(match => ({ typeOnly: Boolean(match[1]), from: match[2] ?? '' }));
     expect(imports.length).toBeGreaterThan(0);
     const live = imports.filter(entry => !entry.typeOnly).map(entry => entry.from);
-    for (const from of live) expect(['react', './sinceCopy', '@/ui/projects/catalogue-flow/catalogueBandCopy'], from).toContain(from);
+    for (const from of live) expect(['react', './sinceCopy', '@/lib/shell/timeFormat', '@/ui/projects/catalogue-flow/catalogueBandCopy'], from).toContain(from);
     expect(source).not.toMatch(/import\(/);
   });
 });

@@ -21,6 +21,7 @@ import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
 import { earlierVersionCount } from '@/ui/projects/projectPhotoCardMeta';
 import type { ProjectImportResultDialogProps } from './ProjectImportResultDialog';
+import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
 /**
  * Confirms which incoming stem matches should replace existing project photos
@@ -286,11 +287,11 @@ export function ProjectImportUpgradeDialog({ result, review, workflow }: Project
           <div className={DIALOG_PINNED_FOOTER_CLASS}>
             {replacing ? (
               <>
-                <span role="status" aria-live="polite" className="mr-auto text-[12px] tabular-nums text-secondary">
-                  {replacing.stopping
+                <ProgressStatus as="span" className="mr-auto text-[12px] tabular-nums text-secondary" phase={replacing.stopping ? 'stopping' : 'replacing'}
+                  done={replacing.done} total={replacing.total}
+                  text={replacing.stopping
                     ? COPY.stoppingProgress(replacing.done, replacing.total)
-                    : COPY.replacingProgress(replacing.done, replacing.total)}
-                </span>
+                    : COPY.replacingProgress(replacing.done, replacing.total)} />
                 <button
                   type="button"
                   disabled={replacing.stopping}

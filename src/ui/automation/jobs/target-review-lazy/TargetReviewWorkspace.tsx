@@ -5,11 +5,8 @@ import type { BatchResultPreviewRecord } from '@/lib/automation/project/jobs/bat
 import type { AutomationJobTargetResultsSnapshot } from '@/lib/automation/project/jobs/targetResultsSnapshot';
 import type { BatchTargetNativeSource } from '@/ui/automation/jobs/useAutomationJobTargetResults';
 import { BatchTargetResultsGrid } from './BatchTargetResultsGrid';
-import {
-  automationJobTargetResultReason,
-} from '@/ui/automation/jobs/automationJobTargetResultsCopy';
-import { TARGET_RESULTS_REVIEW_COPY, automationJobTargetResultStatus, automationJobTargetResultsPageSummary } from './targetResultsLabels';
-import { automationJobTargetResultNeedsReview } from '@/ui/automation/jobs/automationJobTargetResults';
+import { TargetResultsTable } from './TargetResultsTable';
+import { TARGET_RESULTS_REVIEW_COPY, automationJobTargetResultsPageSummary } from './targetResultsLabels';
 import {
   TARGET_REVIEW_FILTERS,
   TARGET_REVIEW_QUERY_LIMIT,
@@ -75,7 +72,7 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
     setNavigationFeedback(targetReviewOrdinalLocated(Number(ordinalInput)));
   };
 
-  return <section aria-label={copy.title} className="space-y-2">
+  return <section aria-label={copy.title} className="flex flex-col gap-2 has-[table]:min-h-0">
     <p className="sr-only" id={`${id}-scope`}>{copy.scope}</p>
     <div className="flex flex-wrap items-end gap-2">
       <label className="inline-flex w-64 max-w-full flex-col gap-1">
@@ -161,20 +158,7 @@ export function TargetReviewWorkspace({ initialFilter = 'all', snapshot, preview
           rows={page.rows}
           targetSources={targetSources}
         />
-      ) : <div aria-label={basicCopy.title} className="max-h-[45dvh] overflow-auto rounded border border-border" role="region" tabIndex={0}>
-        <table className="w-full min-w-[640px] border-collapse text-left text-[11px]">
-          <thead className="bg-panel-raised text-secondary"><tr>
-            {[basicCopy.ordinal, basicCopy.name, basicCopy.status, basicCopy.downloads, basicCopy.reason].map((label) => <th className="p-2 font-medium" key={label} scope="col">{label}</th>)}
-          </tr></thead>
-          <tbody>{page.rows.map((row) => <tr className="border-t border-border" key={row.ordinal}>
-            <th className={`p-2 align-top font-normal tabular-nums ${automationJobTargetResultNeedsReview(row) ? 'border-l-2 border-warn' : ''}`} scope="row">{(row.ordinal + 1).toLocaleString()}</th>
-            <td className="max-w-[220px] break-words p-2 align-top text-primary">{row.name}</td>
-            <td className="p-2 align-top text-primary">{automationJobTargetResultStatus(row)}</td>
-            <td className="p-2 align-top tabular-nums text-secondary">{row.downloadRequestCount === null ? basicCopy.unavailable : row.downloadRequestCount.toLocaleString()}</td>
-            <td className="max-w-[320px] break-words p-2 align-top text-secondary">{automationJobTargetResultReason(row)}</td>
-          </tr>)}</tbody>
-        </table>
-      </div>}
+      ) : <TargetResultsTable rows={page.rows} />}
     <nav aria-label={basicCopy.title} className="flex flex-wrap items-center justify-between gap-2">
       <button className={CONTROL_CLASS} disabled={page.page === 0} onClick={() => goToPage(page.page - 1)} type="button">{basicCopy.previous}</button>
       <button className={CONTROL_CLASS} disabled={page.page >= page.pageCount - 1} onClick={() => goToPage(page.page + 1)} type="button">{basicCopy.next}</button>

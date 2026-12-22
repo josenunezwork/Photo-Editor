@@ -6,7 +6,9 @@ import {
   automationJobArtifactMetadataPage,
   neutralizeCsvFormula,
   serializeAutomationJobTargetResultsCsv,
+  serializeAutomationJobTargetResultsSnapshotCsv,
 } from './automationJobTargetResults';
+import { AUTOMATION_JOB_TARGET_RESULTS_COPY as COPY, automationJobTargetResultReason } from './automationJobTargetResultsCopy';
 
 function projectBatchPlan(): AutomationJobPlan {
   return {
@@ -37,6 +39,16 @@ function item(overrides: Partial<AutomationJobItem>): AutomationJobItem {
 }
 
 describe('automation job target results CSV', () => {
+  it('keeps the exported column names while the screen speaks of photos', () => {
+    const row = { ordinal: 0, name: 'one.png', evidence: 'missing', status: null, downloadRequestCount: null, reason: null } as const;
+    const { csv } = serializeAutomationJobTargetResultsSnapshotCsv({ jobId: 'job-1', updatedAt: 1, rows: [row] });
+    expect(csv.split('\r\n')[0]).toBe('"Ordinal","Target Name","Status","Download Requests","Reason","Evidence"');
+    expect(COPY.name).toBe('Photo Name');
+    expect(automationJobTargetResultReason(row)).toBe('No durable ledger entry is available for this captured photo.');
+    const { exportedName: _exported, ...onScreen } = COPY;
+    for (const line of Object.values(onScreen)) expect(line).not.toMatch(/\btargets?\b/i);
+  });
+
   it('reaches every retained artifact metadata row through bounded pages', () => {
     const artifacts = Array.from({ length: 123 }, (_, index) => ({
       kind: 'report' as const,

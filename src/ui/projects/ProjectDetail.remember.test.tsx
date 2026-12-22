@@ -51,6 +51,7 @@ const mocks = vi.hoisted(() => ({
   watched: null as null | { grantId: string; name: string; output: string; state: 'watching' | 'paused'; waiting: number; asking: number; willSave: ReadonlySet<string> },
   model: 'on-device' as string,
   awayStamp: null as null | { since: number; back: number },
+  modelFailures: 0,
   modelReadyProps: [] as (boolean | undefined)[],
   remembered: null as null | { touches: { fixId: string; refId: string }[]; applying?: { total: number; done: number } },
   forgetRuns: [] as boolean[],
@@ -89,7 +90,7 @@ vi.mock('./away/unattended', async (original) => ({
 }));
 vi.mock('./away/objectModelAsk', async (original) => ({
   ...(await original<typeof import('./away/objectModelAsk')>()),
-  useObjectModelAsk: () => ({ state: mocks.model, offline: false, megabytes: 176, progress: null,
+  useObjectModelAsk: () => ({ state: mocks.model, offline: false, megabytes: 176, progress: null, failures: mocks.modelFailures,
     ready: mocks.model === 'on-device' || mocks.model === 'allowed' || mocks.model === 'downloading', download: () => undefined }),
 }));
 vi.mock('./away/since', async (original) => ({
@@ -280,6 +281,7 @@ beforeEach(() => {
   mocks.model = 'on-device';
   mocks.awayStamp = null;
   mocks.modelReadyProps = [];
+  mocks.modelFailures = 0;
   mocks.remembered = null;
   mocks.forgetRuns = [];
   mocks.refreshes = 0;

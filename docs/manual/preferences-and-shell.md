@@ -172,7 +172,7 @@ Resting the pointer (or keyboard focus) on **Auto Contrast** or **Apply Vivid Lo
 previews it on the photo, as the Adjust panel's Looks list does: nothing is written to History, and
 moving away restores the exact pixels. Auto Contrast previews the values it would compute from the
 layer, so the preview is what a click keeps. Clicking a suggestion runs that command and records it
-in the palette's **Recents**, exactly as if you had run it from the command center.
+in the palette's **Recents**, exactly as if you had run it from Search Commands.
 
 ### When the bar appears
 
@@ -183,7 +183,7 @@ Seven conditions have to hold at once. Any one of them turns the bar off:
 | Workspace | You are in **Pro** |
 | Document | No document is open |
 | Zen mode | Zen mode is on |
-| Command center | The command center / palette is open |
+| Search Commands | It is open |
 | Active tool | **Crop** or **Transform** is active — those tools own the canvas directly |
 | Suggestions | The current state produced none |
 | A draft on the photo | An Ask draft or engine result is showing and waiting for **Keep** |
@@ -238,7 +238,7 @@ If none of the situational commands are available, the bar falls back to **Add T
 
 ---
 
-## The Editor Handoff Pack
+## The Full Editor Report
 
 One command that copies a plain-text report of the entire current editor state to the clipboard. It
 is what you paste into a bug report, a message to a colleague, or a chat with an assistant that
@@ -252,9 +252,9 @@ not mark the document dirty.
 - **Shift+Cmd/Ctrl+H**
 - The **clipboard-with-list** button in the top bar — **Pro workspace only**. Its tooltip reads
   *Copy workspace, document, Navigator, layer, selection, and history context*, or, with no document
-  open, *Copy editor handoff pack with current workspace state*.
+  open, *Copy full editor report with current workspace state*.
 
-On success a notification says **Copied editor handoff pack.**
+On success a notification says **Copied the full editor report.**
 
 The command works with no document open — the document-specific sections then say *No document
 open* rather than being omitted, which is deliberate: the report always has the same shape.
@@ -285,7 +285,7 @@ Everything in the pack is a summary of editor state. It contains no pixels and n
 ### If the clipboard is blocked
 
 Browsers can refuse a clipboard write — most often because the page is not focused. When that
-happens you get an error notification (*Could not copy editor handoff pack.*, or, if the browser
+happens you get an error notification (*Could not copy the full editor report.*, or, if the browser
 reported the focus case, the same sentence plus *Click inside the editor and try again.*) and a
 fallback dialog titled **Full Editor Report** opens with the full text so nothing is lost. Its
 header shows the size (for example *Clipboard blocked · 214 lines · 8932 characters*), and the
@@ -337,7 +337,7 @@ notifications**. Nothing is lost: every notification is in the bell's history ei
 also sits below the selection HUD and the zoom readout, so a toast no longer covers their buttons.
 
 Each toast has a **✕** to dismiss it, whose accessible name includes the message text. Some carry an
-action button — for example an error that could not open the New Document setup offers **Try
+action button — for example an error that could not open the New Canvas setup offers **Try
 Again**. Pressing the action both dismisses the toast and runs the action.
 
 ### The bell
@@ -350,7 +350,8 @@ e.g. *Recent notifications, 7 total, 2 errors*. A small red count of new errors 
 bell when an error arrives, and goes once you open the panel.
 
 Activating it opens a panel headed **Recent notifications**, newest first, each row showing a
-tone icon, the message, and a relative age — **Just now**, then *3 minutes ago*, *2 hours ago*, *1 day ago*.
+tone icon, the message, and a relative age — **Just now**, *3 min ago*, *2 hr ago*, then
+*Yesterday*, the weekday, and after a week the date. Hover it for the exact time.
 The ages keep up while the panel is open.
 Opening the panel moves keyboard focus to its first enabled action, **Copy diagnostics**. The
 bell identifies the panel for assistive technology and reports whether it is expanded.
@@ -464,7 +465,7 @@ deliberate, so a failure cannot scroll past unread. Dismiss it with its **✕**.
 
 Related reading: [Overview and first run](overview.md) ·
 [Canvas navigation and view](canvas-and-view.md) ·
-[Shortcuts and the command palette](shortcuts-and-command-palette.md) ·
+[Shortcuts and Search Commands](shortcuts-and-command-palette.md) ·
 [Colour, profiles, and scopes](color-management.md) ·
 [Performance, storage, offline, and privacy](performance-and-privacy.md) ·
 [Capability Matrix](../CAPABILITY_MATRIX.md)

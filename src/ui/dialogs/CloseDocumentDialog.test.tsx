@@ -109,6 +109,10 @@ describe('CloseDocumentDialog', () => {
     const resolve = vi.fn();
     render(<CloseDocumentDialog request={{ canSave: false, resolve, title: 'Untitled', feedback: CLOSE_DOCUMENT_DIALOG_COPY.copyRequested }} />);
     expect(screen.getByRole('status').textContent).toBe(CLOSE_DOCUMENT_DIALOG_COPY.copyRequested);
+    // The status line replaces the advice it has just answered; the warning stays.
+    expect(screen.queryByText(CLOSE_DOCUMENT_DIALOG_COPY.noFile)).toBeNull();
+    expect(screen.queryByText(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice)).toBeNull();
+    expect(screen.getByText('“Untitled” has unsaved changes. They will be lost if you close without saving.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(resolve).toHaveBeenCalledWith('cancel');
     expect(resolve).not.toHaveBeenCalledWith('discard');

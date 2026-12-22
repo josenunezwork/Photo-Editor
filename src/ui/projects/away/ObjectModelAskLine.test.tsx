@@ -5,7 +5,7 @@ import { reportObjectModelDownload } from '@/lib/segmentation/objectModelDownloa
 import type { ObjectModelAsk as ObjectModelAskModel } from './objectModelAsk';
 import { ObjectModelAsk, objectModelAskView } from './ObjectModelAskLine';
 import { OBJECT_MODEL_ASK_COPY as COPY } from './objectModelAskCopy';
-import { PRIMARY, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { PRIMARY } from '@/ui/projects/projectButtonStyles';
 
 const client = vi.hoisted(() => ({ fetchEarly: vi.fn(), page: vi.fn(), warm: vi.fn() }));
 vi.mock('@/ui/canvas/segmentation-lazy/objectSegmentationClient', () => ({
@@ -29,12 +29,12 @@ afterEach(() => {
 
 const NEVER_ON_SCREEN = /\b(kind|rule|taught|learned|proof|proven|held|brief|delivery|step|tool|computed|generated|free|confidence|shelf|stale)\b/i;
 const model = (change: Partial<ObjectModelAskModel>): ObjectModelAskModel =>
-  ({ state: 'ask', offline: false, megabytes: 176, progress: null, ready: false, download: vi.fn(), ...change });
+  ({ state: 'ask', offline: false, megabytes: 176, progress: null, failures: 0, ready: false, download: vi.fn(), ...change });
 
 it('asks once with the size and one Download button, and the click downloads once', () => {
   const ask = model({});
   render(<ObjectModelAsk ask={ask} />);
-  expect(screen.getByRole('status').textContent).toBe('To find the product in each photo, this look needs a one-time 176 MB download.');
+  expect(screen.getByRole('status').textContent).toBe('To find the product in each photo, this look needs a one-time 176 MB download. It runs on this device.');
   const button = screen.getByRole('button', { name: 'Download' });
   expect(button.getAttribute('type')).toBe('button');
   fireEvent.click(button);
@@ -64,12 +64,12 @@ it('shows today’s download line, then a retry that names a missing connection'
   cleanup();
   const failed = model({ state: 'failed' });
   render(<ObjectModelAsk ask={failed} />);
-  expect(screen.getByRole('status').textContent).toBe('The download didn’t finish.');
+  expect(screen.getByRole('status').textContent).toBe('The download didn’t finish. Make sure you’re online, then try again.');
   fireEvent.click(screen.getByRole('button', { name: 'Try Again' }));
   expect(failed.download).toHaveBeenCalledTimes(1);
   cleanup();
   render(<ObjectModelAsk ask={model({ state: 'failed', offline: true })} />);
-  expect(screen.getByRole('status').textContent).toBe('The download needs a connection.');
+  expect(screen.getByRole('status').textContent).toBe('You’re offline. Connect to the internet, then try again.');
 });
 
 it('draws one ring before the download sentence: filling with the bytes reported, turning before the first', () => {
@@ -79,8 +79,9 @@ it('draws one ring before the download sentence: filling with the bytes reported
   expect(marks).toHaveLength(1);
   expect(marks[0]!.getAttribute('data-busy-mark')).toBe('known');
   expect(marks[0]!.querySelector('[data-busy-mark-arc]')!.getAttribute('stroke-dasharray')).toBe('25 100');
-  expect(marks[0]!.nextElementSibling).toBe(screen.getByRole('status'));
-  expect(screen.getByRole('status').className.split(/\s+/u)).toContain('tabular-nums');
+  const drawn = marks[0]!.nextElementSibling!;
+  expect(drawn.textContent).toBe(screen.getByRole('status').textContent);
+  expect(drawn.className.split(/\s+/u)).toContain('tabular-nums');
   expect(filling.querySelector('[role="progressbar"]')).toBeNull();
   // The button has left; the line keeps a button's height so nothing under it moves.
   expect(filling.querySelector('[data-object-model-ask]')!.className.split(/\s+/u)).toContain('min-h-7');
@@ -107,7 +108,7 @@ it('puts no never-on-screen word in any sentence it can show', () => {
 
 it('reads its own state when the page gives none, and mounting it downloads nothing', async () => {
   render(<ObjectModelAsk />);
-  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('To find the product in each photo, this look needs a one-time 176 MB download.'));
+  await waitFor(() => expect(screen.getByRole('status').textContent).toBe('To find the product in each photo, this look needs a one-time 176 MB download. It runs on this device.'));
   await new Promise(resolve => setTimeout(resolve, 10));
   expect(client.fetchEarly).not.toHaveBeenCalled();
   expect(client.page).not.toHaveBeenCalled();
@@ -118,13 +119,12 @@ it('reads its own state when the page gives none, and mounting it downloads noth
   expect(screen.getByRole('status').textContent).toBe('Downloading the look model (176 MB, once)… 0%');
 });
 
-it('fills Download as the one forward action while it asks, and leaves Try Again quiet', () => {
+it('fills Download while it asks and Try Again after a failure: each is the one next step', () => {
   render(<ObjectModelAsk ask={model({})} />);
   const download = screen.getByRole('button', { name: 'Download' }).className;
   cleanup();
   render(<ObjectModelAsk ask={model({ state: 'failed' })} />);
   const retry = screen.getByRole('button', { name: 'Try Again' }).className;
-  expect(download).not.toBe(retry);
   expect(download).toContain(PRIMARY);
-  expect(retry).toContain(SECONDARY);
+  expect(retry).toContain(PRIMARY);
 });

@@ -27,10 +27,12 @@ function styleParams(): Record<string, number | string | boolean> {
   return style.params;
 }
 
-function readout(param: string): HTMLElement {
-  const node = globalThis.document.querySelector(`[data-scrub-readout="${param}"]`);
-  if (!(node instanceof HTMLElement)) throw new Error(`No scrub readout for ${param}`);
-  return node;
+/** The row's one figure with the unit printed after it. */
+function readout(param: string): string {
+  const input = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Drop Shadow ' + param });
+  const row = input.closest('[data-layer-style-param]');
+  if (!row) throw new Error('No row for ' + param);
+  return input.value + (row.textContent ?? '').replace(param, '');
 }
 
 function renderDropShadow(): void {
@@ -70,7 +72,7 @@ describe('Inspector layer-style units', () => {
     const input = screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Drop Shadow Opacity' });
     expect(input.value).toBe('75');
     expect(input.max).toBe('100');
-    expect(readout('Opacity').textContent).toContain('75%');
+    expect(readout('Opacity')).toBe('75%');
     const slider = screen.getByRole('slider', { name: 'Drop Shadow Opacity' });
     expect(slider.getAttribute('aria-valuenow')).toBe('75');
   });
@@ -108,7 +110,7 @@ describe('Inspector layer-style units', () => {
     fireEvent.change(input, { target: { value: '-45' } });
     fireEvent.blur(input);
     expect(styleParams().angle).toBe(-45);
-    expect(readout('Angle').textContent).toBe('-45°');
+    expect(readout('Angle')).toBe('-45°');
     act(() => useEditorStore.getState().undo());
     expect(styleParams().angle).toBe(before);
   });
@@ -116,9 +118,9 @@ describe('Inspector layer-style units', () => {
   it('shows degrees on Angle and pixels on Distance and Size, raw values unchanged', () => {
     renderDropShadow();
     const params = styleParams();
-    expect(readout('Angle').textContent).toBe(`${String(params.angle)}°`);
-    expect(readout('Distance').textContent).toBe(`${String(params.distance)} px`);
-    expect(readout('Size').textContent).toBe(`${String(params.size)} px`);
+    expect(readout('Angle')).toBe(`${String(params.angle)}°`);
+    expect(readout('Distance')).toBe(`${String(params.distance)}px`);
+    expect(readout('Size')).toBe(`${String(params.size)}px`);
     expect(screen.getByRole<HTMLInputElement>('spinbutton', { name: 'Drop Shadow Distance' }).value).toBe(String(params.distance));
   });
 });

@@ -245,7 +245,7 @@ describe('SizeOnlyDialog keep-proportions link', () => {
     expect(toggle.className).not.toContain('ring-focus');
   });
 
-  it('is not drawn in New Document', () => {
+  it('is not drawn in New Canvas', () => {
     render(
       <TooltipProvider>
         <DocumentSizeDialog
@@ -260,7 +260,7 @@ describe('SizeOnlyDialog keep-proportions link', () => {
           onWidthChange={vi.fn()}
           open
           setDpi={vi.fn()}
-          title="New Document"
+          title="New Canvas"
           width={1024}
         />
       </TooltipProvider>,

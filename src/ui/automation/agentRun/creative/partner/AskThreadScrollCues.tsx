@@ -4,9 +4,9 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import './askThread.css';
 import { ASK_THREAD_SCROLL_COPY } from './askThreadScrollCopy';
 import { useAskThreadScroll } from './useAskThreadScroll';
+import { MOTION_MS } from '@/ui/primitives/motion';
 
-// Local copy of the motion tokens this surface uses until the shared module lands.
-const MO = { exit: 120 } as const;
+const MO = { exit: MOTION_MS.exit } as const;
 
 /**
  * Mounted as the last child of the thread's scroller: it fades the top edge while more lies above and offers a

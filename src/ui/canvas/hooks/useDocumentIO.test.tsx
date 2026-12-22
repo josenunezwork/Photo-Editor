@@ -40,7 +40,7 @@ import * as documentPaging from './documentTabPaging';
 import { projectSaveTabChangedReason } from './projectSaveCopy';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { useDocumentIO, useDocumentLifecycle, type DocumentLifecyclePorts } from './useDocumentIO';
-import { OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
+import { EMPTY_FOLDER_MESSAGE, OPEN_IN_TAB_LABEL, placeLayeredRefusalMessage, OPEN_BATCH_INFO_POLICY, OPEN_BATCH_NOTICE_POLICY, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, unsupportedOpenFileMessage } from './openImportCopy';
 
 vi.mock('@/lib/project/gimpshop', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/project/gimpshop')>(),
@@ -1043,7 +1043,7 @@ describe('useDocumentLifecycle close ordering', () => {
     expect(useDocumentTabsStore.getState().tabs).toHaveLength(2);
   });
 
-  it('refuses a New Document the GPU cannot allocate before the editor changes, and keeps the exact source', async () => {
+  it('refuses a New Canvas the GPU cannot allocate before the editor changes, and keeps the exact source', async () => {
     const source = createBlankDocument(8, 8, 'Source');
     useEditorStore.getState().setDocument(source, { dirty: true });
     const session = useEditorStore.getState().captureDocumentSession();
@@ -1069,7 +1069,12 @@ describe('useDocumentLifecycle close ordering', () => {
 
     // Past the hardware texture size the request is refused with no allocation at all.
     clearLayer.mockClear();
+    vi.mocked(ports.showToast).mockClear();
     await result.current.createNewDocumentInTab({ width: 20000, height: 10, dpi: 72, fill: 'white' });
+    // One notice, about the size: never a second one blaming a damaged file.
+    expect(vi.mocked(ports.showToast).mock.calls).toEqual([
+      ['A 20000 × 10 px canvas is too large for this device. Each side can be up to 16,384 px.', 'error'],
+    ]);
     expect(clearLayer).not.toHaveBeenCalled();
     expect(useEditorStore.getState().document).toBe(source);
     expect(useDocumentTabsStore.getState().tabs.map(tab => tab.id)).toEqual(['source']);
@@ -1926,8 +1931,10 @@ describe('useDocumentLifecycle close ordering', () => {
     vi.mocked(createGimpshopArchive).mockResolvedValueOnce(new Uint8Array([1, 2, 3]));
     const { result } = renderHook(() => useDocumentLifecycle(ports));
 
+    const tabs = useDocumentTabsStore.getState();
+    tabs.publish(tabs.tabs.map((tab) => tab.id === 'inactive' ? { ...tab, preview: 'data:image/png;base64,AA==' } : tab), tabs.activeTabId);
     const closing = result.current.closeDocumentTab('inactive');
-    expect(captured.current).toMatchObject({ canSave: false, canSwitchToSave: true });
+    expect(captured.current).toMatchObject({ canSave: false, canSwitchToSave: true, thumbnail: 'data:image/png;base64,AA==' });
     captured.current?.resolve('switch-to-save');
     await closing;
 
@@ -2655,6 +2662,22 @@ describe('hub drop of several photos', () => {
     expect(takeDropProjectRequest()?.files).toHaveLength(2);
   });
 
+  it('offers to open a layered file that cannot be placed, and lists it with the others in a batch', async () => {
+    useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Open work'));
+    const { result, openPhotoshop, showToast } = renderDropHook();
+    const psd = new File(['psd'], 'poster.psd');
+
+    await result.current.openPickedFiles([psd], 'place');
+    expect(openPhotoshop).not.toHaveBeenCalled();
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(placeLayeredRefusalMessage('poster.psd'), 'error', { label: OPEN_IN_TAB_LABEL, run: expect.any(Function) });
+    showToast.mock.lastCall?.[2].run();
+    await waitFor(() => expect(openPhotoshop).toHaveBeenCalledWith(psd, expect.anything()));
+
+    showToast.mockClear();
+    await result.current.openPickedFiles([psd, ...photos(1)], 'place');
+    expect(showToast.mock.calls.map(([message]) => message)).toEqual([openBatchFailureMessage([{ name: 'poster.psd', reason: 'layered' }])]);
+  });
+
   it('passes only the first 5,000 loose photos and their matching handles to the drop project', async () => {
     useEditorStore.getState().setHubOpen(true);
     const { result, openImage, showToast } = renderDropHook();
@@ -2816,7 +2839,7 @@ describe('hub drop of several photos', () => {
       }
       expect(openImage).not.toHaveBeenCalled();
       expect(showToast).toHaveBeenCalledWith(folderScanDepthNotice(1, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY);
-      expect(showToast).not.toHaveBeenCalledWith('No supported images found in that folder.', 'info');
+      expect(showToast).not.toHaveBeenCalledWith(EMPTY_FOLDER_MESSAGE, 'info');
     });
 
     it('shows only the depth notice when every photo of a folder dropped on the editor sits too deep', async () => {
@@ -2828,6 +2851,19 @@ describe('hub drop of several photos', () => {
       await result.current.handleCanvasDrop([new File([], 'Client')], [Promise.resolve(root as unknown as FileSystemDirectoryHandle)]);
       expect(openImage).not.toHaveBeenCalled();
       expect(showToast.mock.calls).toEqual([[folderScanDepthNotice(1, DIRECTORY_SCAN_MAX_DEPTH), 'info', undefined, undefined, OPEN_BATCH_INFO_POLICY]]);
+    });
+
+    it('talks about the folder, not a file type, when a dropped folder holds nothing to open or cannot be read', async () => {
+      useEditorStore.getState().setDocument(createBlankDocument(8, 8, 'Open work'));
+      useEditorStore.getState().setHubOpen(false);
+      const { result, showToast } = renderDropHook();
+      const empty = { kind: 'directory', name: 'Empty', async *values() { /* no entries */ } } as unknown as FileSystemDirectoryHandle;
+      await result.current.handleCanvasDrop([new File([], 'Empty')], [Promise.resolve(empty)]);
+      expect(showToast.mock.calls).toEqual([[EMPTY_FOLDER_MESSAGE, 'info']]);
+      showToast.mockClear();
+      const locked = { kind: 'directory', name: 'Locked', values: () => { throw new Error('denied'); } } as unknown as FileSystemDirectoryHandle;
+      await result.current.handleCanvasDrop([new File([], 'Locked')], [Promise.resolve(locked)]);
+      expect(showToast.mock.calls).toEqual([[IO_COPY.openFolder, 'error']]);
     });
 
     it('says how many subfolders a folder dropped on the editor skipped', async () => {

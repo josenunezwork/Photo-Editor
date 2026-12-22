@@ -7,6 +7,7 @@ import { AskMark } from '@/ui/primitives/AskMark';
 import { GHOST } from '@/ui/projects/projectButtonStyles';
 import { useGroupEngineBoard, type GroupEngineBoardPublication } from './groupEngineBoard';
 import { GROUP_ENGINE_BOARD_COPY as COPY, groupEngineSendDate } from './groupEngineBoardCopy';
+import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
 export interface GroupEngineBoardLineProps {
   readonly projectId: string;
@@ -58,10 +59,11 @@ export function GroupEngineBoardLine({ projectId, jobId, onOpenAsk, lastSend }: 
   // stopped and the record of an earlier send keep the still mark.
   const working = live?.phase === 'first-sending' || live?.phase === 'rest-sending';
   return <div className="mo-reveal mt-1.5 flex min-w-0 flex-wrap items-center gap-2 px-0.5 text-[12px] leading-4" data-group-engine-board={live?.phase ?? 'last-send'}>
-    <p role="status" className="numeric inline-flex min-w-0 items-center gap-1.5 text-secondary">
+    <div className="numeric inline-flex min-w-0 items-center gap-1.5 text-secondary">
       {working ? <AskMark size={14} live={{ working: true }} /> : <AskMark size={14} />}
-      <span className="min-w-0">{live ? liveSentence(live, leftToKeep, kept, notKept) : lastSend ? COPY.lastSend(lastSend.count, groupEngineSendDate(lastSend.at), lastSend.spentMicros) : null}</span>
-    </p>
+      <ProgressStatus as="span" className="min-w-0" phase={working ? live.phase : null} done={working ? live.cameBack : undefined} total={live?.count}
+        text={live ? liveSentence(live, leftToKeep, kept, notKept) : lastSend ? COPY.lastSend(lastSend.count, groupEngineSendDate(lastSend.at), lastSend.spentMicros) : ''} />
+    </div>
     {live === null || doneFinished ? null : openNext
       // The result opens in Ask, so Ask is opened first: it may be closed while its group is still published.
       ? <button type="button" className={GHOST} onClick={() => { openAsk(); openNext(); }}>{COPY.openNext}</button>

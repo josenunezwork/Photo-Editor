@@ -178,7 +178,7 @@ describe('ScheduleRunDialog', () => {
     expect(reason.parentElement).toBe(tick.closest('[data-unattended-tick]')!.parentElement);
     expect(before(reason, screen.getByRole('button', { name: COPY.schedule }))).toBe(true);
     expect(scheduled.className).not.toContain('border-t');
-    expect(COPY.subtitle('Shop')).toBe('Runs on photos that don’t have the Look yet · Shop');
+    expect(COPY.subtitle('Shop')).toBe('Runs on photos that don’t have the look yet · Shop');
     const onDevice = screen.getByText('Photos stay on this device. Nothing is uploaded.');
     expect(onDevice.closest('details')).toBeNull();
     expect(before(screen.getByText(COPY.subtitle(project.name)), onDevice)).toBe(true);
@@ -266,7 +266,7 @@ describe('ScheduleRunDialog', () => {
     expect(screen.queryByRole('radiogroup', { name: COPY.whenHeading })).toBeNull();
     const closeButton = screen.getByRole('button', { name: COPY.close });
     expect(document.activeElement).not.toBe(closeButton);
-    expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.done }));
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.cancel }));
   });
 
   it('still shows and cancels existing scheduled runs when no Looks are saved, without leaking raw methodId', async () => {

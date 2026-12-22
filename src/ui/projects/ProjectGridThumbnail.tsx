@@ -13,6 +13,7 @@ import { openProjectsForStorage } from '@/lib/shell/projectHub';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { useLibraryThumbnail } from './useLibraryThumbnailSource';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 
 interface ThumbnailWatch { visible: (visible: boolean) => void; resized: () => void }
 
@@ -48,7 +49,7 @@ function watchThumbnail(element: Element, watch: ThumbnailWatch): () => void {
 }
 
 /** How long the wipe from the original to a new draft takes; long enough to see, short enough not to wait on. */
-const DRAFT_WIPE_MS = 350;
+const DRAFT_WIPE_MS = MOTION_MS.arrive;
 
 /**
  * `preview` is the live editor-tab appearance when the photo is open with edits; it wins over the stored thumbnail.
@@ -95,7 +96,7 @@ export function ProjectGridThumbnail({
     const element = draftImage.current;
     const reduced = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     if (!wipe || reduced || !element || typeof element.animate !== 'function') { setShownDraft(shown); return; }
-    const easing = 'cubic-bezier(0.2, 0.7, 0.2, 1)';
+    const easing = MOTION_EASE.settle;
     const animation = element.animate([{ clipPath: 'inset(0 100% 0 0)' }, { clipPath: 'inset(0 0% 0 0)' }], { duration: DRAFT_WIPE_MS, easing, fill: 'forwards' });
     wipeEdge.current?.animate([{ left: '0%', opacity: 1 }, { left: '100%', opacity: 0.2 }], { duration: DRAFT_WIPE_MS, easing, fill: 'forwards' });
     void animation.finished.then(() => setShownDraft(shown), () => setShownDraft(shown));

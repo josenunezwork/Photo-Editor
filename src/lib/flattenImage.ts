@@ -1,3 +1,4 @@
+import { countNoun } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 
 export interface FlattenImageSummary {
@@ -11,10 +12,6 @@ export interface FlattenImageSummary {
   title: string;
   totalLayerCount: number;
   visibleLayerCount: number;
-}
-
-function countLabel(count: number, singular: string, plural = singular + 's'): string {
-  return count.toString() + ' ' + (count === 1 ? singular : plural);
 }
 
 function formatList(items: string[]): string {
@@ -34,7 +31,7 @@ function formatList(items: string[]): string {
 }
 
 function layerStackLabel(count: number): string {
-  return count === 0 ? 'the empty document' : countLabel(count, 'layer');
+  return count === 0 ? 'the empty document' : countNoun(count, 'layer');
 }
 
 export function flattenImageSummary(document: Document | null): FlattenImageSummary | null {
@@ -51,18 +48,18 @@ export function flattenImageSummary(document: Document | null): FlattenImageSumm
   const styleCount = visibleLayers.reduce((count, layer) => count + layer.styles.length, 0);
   const hasSelection = Boolean(document.selection?.bounds);
   const flattenedParts = [
-    maskCount > 0 ? countLabel(maskCount, 'mask') : null,
-    effectCount > 0 ? countLabel(effectCount, 'live effect') : null,
-    styleCount > 0 ? countLabel(styleCount, 'layer style') : null,
+    maskCount > 0 ? countNoun(maskCount, 'mask') : null,
+    effectCount > 0 ? countNoun(effectCount, 'live effect') : null,
+    styleCount > 0 ? countNoun(styleCount, 'layer style') : null,
   ].filter((part): part is string => part !== null);
   const sourceSentence = visibleLayerCount > 0
     ? 'This captures the current composite from ' +
-      countLabel(visibleLayerCount, 'visible layer') +
+      countNoun(visibleLayerCount, 'visible layer') +
       (flattenedParts.length > 0 ? ', including ' + formatList(flattenedParts) + ',' : '') +
       ' as pixels.'
     : 'This captures the current transparent composite as pixels.';
   const hiddenSentence = hiddenLayerCount > 0
-    ? ' ' + countLabel(hiddenLayerCount, 'hidden layer') + ' will be discarded.'
+    ? ' ' + countNoun(hiddenLayerCount, 'hidden layer') + ' will be discarded.'
     : '';
   const selectionSentence = hasSelection ? ' The active selection will be cleared.' : '';
 

@@ -2,6 +2,7 @@ import type { CreativeAssignmentGraphV1 } from '@/lib/automation/agent/creativeP
 import { CREATIVE_ASSIGNMENT_STEPS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1, creativeAssignmentLookV1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { isOpenEndedStarter, type AskStarter } from './askCopy';
+import type { AskStarterFit } from './askStarterFit';
 import { ASK_JOB_LIST_COPY, ASK_JOB_LIST_MAX, ASK_JOB_LOOKS, ASK_JOB_LOOKS_ID, ASK_JOBS_AREA_ORDER, ASK_JOBS_DEFAULT, ASK_JOBS_MORE, ASK_JOBS_SET,
   type AskJob } from './askJobListCopy';
 
@@ -44,6 +45,8 @@ export type AskJobListInput = Readonly<{
   looks?: Readonly<Record<string, string | null>>;
   /** `jobs: 'set'`: how many photos the set holds; one photo has nothing to make consistent with. */
   setSize?: number;
+  /** What suits the open photo. It shapes the empty box's rows only, so typed words always filter the same catalogue. */
+  fit?: AskStarterFit | null;
 }>;
 
 /** The operation kinds a job produces, for the area test and for `recent`. */
@@ -121,11 +124,15 @@ export function askJobList(input: AskJobListInput): AskJobRow[] | null {
       const pool = [...ASK_JOBS_DEFAULT, ...ASK_JOBS_MORE];
       jobs = ASK_JOBS_AREA_ORDER.flatMap(id => pool.filter(job => job.id === id && offered(job)));
     } else {
-      const looks = ASK_JOBS_DEFAULT.filter(job => job.id === ASK_JOB_LOOKS_ID);
-      const lead = ASK_JOBS_DEFAULT.filter(job => job.id !== ASK_JOB_LOOKS_ID && offered(job));
+      const { hide = [], first = [], last = [] } = input.fit ?? {};
+      const fits = (job: AskJob) => offered(job) && !hide.includes(job.id);
+      const looks = ASK_JOBS_DEFAULT.filter(job => job.id === ASK_JOB_LOOKS_ID && !hide.includes(job.id));
+      const lead = ASK_JOBS_DEFAULT.filter(job => job.id !== ASK_JOB_LOOKS_ID && fits(job));
       // A place a recent job left empty goes to the next plain fix, so the list stays six rows with Looks last.
-      const fill = ASK_JOBS_MORE.filter(job => job.route === 'device' && !job.subject && offered(job));
-      jobs = [...[...lead, ...fill].slice(0, ASK_JOB_LIST_MAX - looks.length), ...looks];
+      const fill = ASK_JOBS_MORE.filter(job => job.route === 'device' && !job.subject && fits(job));
+      // Sort keeps the catalogue's order between equals: `first` in its own order, then the rest, then `last`.
+      const place = (job: AskJob) => first.includes(job.id) ? first.indexOf(job.id) - first.length : last.includes(job.id) ? 1 : 0;
+      jobs = [...[...lead, ...fill].sort((a, b) => place(a) - place(b)).slice(0, ASK_JOB_LIST_MAX - looks.length), ...looks];
     }
     if (jobs.length === 0) return null;
     return jobs.slice(0, ASK_JOB_LIST_MAX).map((job, index) => row(job, input, index === 0 && !input.area && job.route === 'device'));

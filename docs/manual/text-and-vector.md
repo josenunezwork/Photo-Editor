@@ -339,7 +339,7 @@ Six built-in styles ship with the app:
   and **Custom**. Choosing a style rewrites the tool options; the dropdown shows the matching
   style's name whenever the current tool options and foreground color match it exactly, and
   falls back to `None` otherwise.
-- **From the command palette** (Cmd+K / Ctrl+K): the **Type Style Presets** group holds
+- **From Search Commands** (Cmd+K / Ctrl+K): the **Type Style Presets** group holds
   *Apply Hero Type Style*, *Apply Poster Type Style*, *Apply Editorial Type Style*,
   *Apply Caption Type Style*, *Apply Annotation Type Style*, and *Apply Mono Label Type
   Style*.
@@ -393,7 +393,7 @@ These commands change the text's own geometry rather than the layer transform, s
 stays editable afterwards. All of them require an unlocked text layer, and each is one
 History step.
 
-Under **Layer ▸ Specialist Tools ▸ Text** (Pro menu; Command Palette in Essentials):
+Under **Layer ▸ Specialist Tools ▸ Text** (Pro menu; Search Commands in Essentials):
 
 - **Center Text in Canvas**, **Center Text Horizontally**, **Center Text Vertically**
 - **Fit Text to Canvas** — scales the font size so the rendered type fits the document, then
@@ -414,7 +414,7 @@ at these commands instead — the Layers panel says *Use Fit text to canvas for 
 
 ## Turning text into a selection
 
-**Layer ▸ Specialist Tools ▸ Text ▸ Text to Selection** (Pro menu; Command Palette in Essentials) converts the rendered glyph alpha into a live
+**Layer ▸ Specialist Tools ▸ Text ▸ Text to Selection** (Pro menu; Search Commands in Essentials) converts the rendered glyph alpha into a live
 selection. **Add Text to Selection**, **Subtract Text from Selection**, and **Intersect Text
 with Selection** combine it with the current selection; the subtract and intersect variants
 require an existing selection.
@@ -447,8 +447,8 @@ The class name is derived from the layer name: lowercased, non-alphanumeric runs
 `.hero-headline`.
 
 The same five formats are available as **Copy Text Content**, **Copy Text CSS**, **Copy Text
-HTML**, **Copy Text HTML and CSS**, and **Copy Text SVG** under **Layer ▸ Specialist Tools ▸ Copy as Code** (Pro menu; Command Palette in Essentials — below the
-**Copy Layer Position …** entries), in the command palette, and on the text-layer context menu
+HTML**, **Copy Text HTML and CSS**, and **Copy Text SVG** under **Layer ▸ Specialist Tools ▸ Copy as Code** (Pro menu; Search Commands in Essentials — below the
+**Copy Layer Position …** entries), in Search Commands, and on the text-layer context menu
 in the Layers panel. Success toasts read
 `Copied text content`, `Copied text CSS`, `Copied text HTML`, `Copied text HTML and CSS`,
 `Copied text SVG`; failures read `Could not copy text …`.
@@ -460,7 +460,7 @@ exactly this workflow.
 
 ## Rasterizing text
 
-**Layer ▸ Specialist Tools ▸ Text ▸ Rasterize Text Layer** (Pro menu; Command Palette in Essentials — also *Rasterize Text Layer* on the Layers panel context
+**Layer ▸ Specialist Tools ▸ Text ▸ Rasterize Text Layer** (Pro menu; Search Commands in Essentials — also *Rasterize Text Layer* on the Layers panel context
 menu, and the last Adjust quick action) drops the text sidecar and keeps the pixels. The
 layer keeps its id, its type, and everything else about it.
 
@@ -690,7 +690,7 @@ one shape keeps it chosen.
 
 ### Vector path to selection
 
-**Layer ▸ Specialist Tools ▸ Vector ▸ Vector Path to Selection** (Pro menu; Command Palette in Essentials) turns the layer's geometry into a live,
+**Layer ▸ Specialist Tools ▸ Vector ▸ Vector Path to Selection** (Pro menu; Search Commands in Essentials) turns the layer's geometry into a live,
 antialiased selection. It is available on a locked layer, like Text to Selection, and it is
 one History step.
 
@@ -701,7 +701,7 @@ path or use the Shape tool.
 
 ### Rasterize vector layer
 
-**Layer ▸ Specialist Tools ▸ Vector ▸ Rasterize Vector Layer** (Pro menu; Command Palette in Essentials) detaches the geometry and keeps the pixels. The
+**Layer ▸ Specialist Tools ▸ Vector ▸ Rasterize Vector Layer** (Pro menu; Search Commands in Essentials) detaches the geometry and keeps the pixels. The
 pixels on the texture already *are* the rasterization of that geometry, so nothing is
 re-rendered and nothing changes visually.
 
@@ -782,14 +782,14 @@ annotation; if you want words in the picture, use a text layer.
 | Cancel pen path or shape drag | **Esc** |
 | Constrain shape to square/circle | hold **Shift** while dragging |
 | Draw shape from center | hold **Alt** (**Option** on a Mac) while dragging |
-| Command palette | **Cmd+K** / **Ctrl+K** |
+| Search Commands | **Cmd+K** / **Ctrl+K** |
 | Keyboard shortcut reference | **?** |
 
 All four tool keys appear in the shortcut reference under **Tools**.
 
 ---
 
-## Command palette entries
+## Search Commands entries
 
 Open the palette with **Cmd+K** (**Ctrl+K**). In the Pro workspace a **Text** chip
 pre-fills the query `text`; in Essentials an **Add text** chip pre-fills `add headline`.

@@ -432,9 +432,9 @@ model turn; failures, Stop and exhausted limits never trigger that fallback.
 ### Opening the Automation panel
 
 - **Window ▸ Panels ▸ Automation** (a checkable menu item in Pro; toggled on when expanded).
-- The command palette entry **Focus Automation Panel** focuses its current destination (it is not in the Window menu). **Open Ask** opens Ask directly.
+- The Search Commands entry **Focus Automation Panel** focuses its current destination (it is not in the Window menu). **Open Ask** opens Ask directly.
 
-- In the command palette (**Cmd/Ctrl+K**) the two items are titled **Show Automation Panel** / **Hide Automation Panel** (aliased as **Toggle Automation Panel**) and **Focus Automation Panel**.
+- In Search Commands (**Cmd/Ctrl+K**) the two items are titled **Show Automation Panel** / **Hide Automation Panel** (aliased as **Toggle Automation Panel**) and **Focus Automation Panel**.
 
 The panel header carries a **badge** with the number of recipes currently available (built-ins plus
 your saved custom recipes). Its tooltip reads, for example, *5 automation recipes for repeat design
@@ -444,8 +444,8 @@ Pro panel layout.
 ### Essentials versus Pro
 
 The Automation panel is genuinely Pro-only. In the Essentials workspace **Window ▸ Panels** shows
-**Automation in Pro** (registered in the command palette as **Open Automation Panel in Pro
-Workspace**; **Focus Automation Panel in Pro Workspace** is also reachable from the command palette).
+**Automation in Pro** (registered in Search Commands as **Open Automation Panel in Pro
+Workspace**; **Focus Automation Panel in Pro Workspace** is also reachable from Search Commands).
 Choosing either switches the workspace and announces *Pro workspace on, for the Automation
 panel*. Use the top-bar workspace control, **Search Commands (Cmd+K) → Use Essentials Workspace**, or Preferences to
 switch back.
@@ -753,7 +753,7 @@ History is longer than a few rows; Escape clears it, and a second Escape closes 
 | **Acknowledge Alert** | Job needs attention | *Clears this warning only; status, results, and artifacts do not change.* |
 | **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was cancelled | Copies or downloads the bounded report |
 | **Download Results CSV** | Project-batch jobs | One line per photo; reads **Preparing Results…** while it builds |
-| **Review Results** | Ordinary project-batch jobs, including those with no processed targets | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
+| **Review Results** | Ordinary project-batch jobs, including those with no processed photos | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
 | **Pin** / **Unpin** | Always | Saves the returned retention choice and keeps its outcome visible |
 
 Pause, Resume, Start Now, Earliest Start, Pin, Cancel and Acknowledge Alert retain their latest result in the dialog when a job changes section,
@@ -815,10 +815,10 @@ status remain separate facts. Stop remains available while Resume is pending. **
 
 ### Review each photo
 
-**Review Results** reads one consistent snapshot of the local job and its target records.
+**Review Results** reads one consistent snapshot of the local job and its photo records.
 Choose **All** or **Needs Review** and page through up to fifty rows at a time. Missing, unreadable
 or mismatched evidence stays visibly unavailable; it is never treated as a successful or skipped
-target. The review remains open when the job moves between sections.
+photo. The review remains open when the job moves between sections.
 
 If the job changes, the review explains that its snapshot is older. **Refresh** replaces it only
 when you choose. Downloading CSV from the review uses exactly that captured snapshot. Download
@@ -826,19 +826,19 @@ counts describe browser requests, not files confirmed on disk. Reviewing results
 resume or edit authority.
 
 **Find and Filter** adds search over captured names and reasons, literal outcome filters, and a
-separate **original target number** locator. Captured names/reasons may be shortened; this does not
-search full source filenames or the current Library. Original target order and fifty-row pages
+separate **Photo #** locator. Captured names/reasons may be shortened; this does not
+search full source filenames or the current Library. Original photo order and fifty-row pages
 remain. The matching count includes every page. Download the matching CSV to use those captured
 criteria, or keep using the whole-snapshot CSV.
 
 An explicit same-job refresh preserves search/filter choices and anchors to the first visible
-original target where possible. If it no longer matches, the review announces the neighboring page
+original photo where possible. If it no longer matches, the review announces the neighboring page
 or empty result. A failed refresh keeps the previous capture. Closing the review or opening another
 job clears the investigation. If the optional tools cannot load, basic review remains available.
 
-### Inspecting batch history
+### Inspecting run history
 
-For a project batch, choose **Inspect Batch History** to read its retained attempts and current
+For a project batch, choose **Inspect Run History** to read its retained attempts and current
 execution phases. An interrupted attempt can mean a requested pause. Current phases describe the
 captured job state; they do not reconstruct the phases of earlier attempts.
 
@@ -847,7 +847,7 @@ or omitted, and their capture is separate from the job read. They are not assign
 no such identity was stored. **Refresh** rereads the job and only reloads events if you already
 requested them; a failed part keeps its prior capture with failure feedback.
 
-Inspection performs no Resume, retry, cancellation or export. **Return to Activity** returns to the
+Inspection performs no Resume, retry, cancellation or export. **Close** returns to the
 existing controls. The record does not certify that Resume is safe or that downloads reached disk.
 
 ### Health badges
@@ -1121,7 +1121,7 @@ API, Runtime.*).
 | **Download recipe JSON** | `<recipe-id>.gimpshop-recipe.json` |
 | **Download LLM tool manifest** | `gimpshop-llm-tools.json` |
 | **Download agent playbook** | `gimpshop-automation-agent-playbook.md` |
-| **Copy LLM Prompt** | The LLM prompt followed by the full tool manifest |
+| **Copy AI Prompt** | The LLM prompt followed by the full tool manifest |
 | **Copy Agent Playbook** | The Markdown playbook |
 
 Three menu items (Pro menu; Search Commands in Essentials) cover the same ground without opening the panel.
@@ -1131,7 +1131,7 @@ Recipe Pack** and **Download Automation Recipe Pack**) produce one bundle —
 `{ recipes, toolManifest }`, every built-in plus every custom recipe together with the LLM tool
 manifest — copied to the clipboard or saved as `gimpshop-automation-recipes.json`.
 **Edit ▸ Share Details ▸ Copy AI Prompt** (Search Commands: **Copy LLM Automation Prompt**) is the
-same artefact as the panel's **Copy LLM Prompt**. In the command palette these match on
+same artefact as the panel's **Copy AI Prompt**. In Search Commands these match on
 `recipes`, `batch`, `designer loop`, `manifest`, `agent`, and `bridge`.
 
 At the very bottom of the panel a read-only textarea shows the selected recipe rendered as Markdown

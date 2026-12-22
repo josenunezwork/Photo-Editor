@@ -2,7 +2,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
 const status = vi.hoisted(() => vi.fn(async (_signal: AbortSignal) => ({ provider: 'fixture' })));
 const probedAddresses = vi.hoisted(() => [] as string[]);
+// The probe's own copy of the class: `resetModules` gives a later import another one, which `instanceof` refuses.
+const versionError = vi.hoisted(() => ({ create: (): Error => new Error('not loaded') }));
 vi.mock('./generalImageConnectionProbe', async () => {
+  const { GeneralImageWorkerUpdateRequiredError } = await import('@/lib/automation/generalImage/errors');
+  versionError.create = () => new GeneralImageWorkerUpdateRequiredError();
   const { runEngineProbe } = await import('./runEngineProbe');
   return { probeEngineConnection: (input: Parameters<typeof runEngineProbe>[0]) => {
     if (input.kind === 'status') probedAddresses.push(input.address);
@@ -302,4 +306,30 @@ it('drops a stale in-memory pairedAddress when a fresh offer arrives in the same
   expect(connection.get().phase).toBe('connected');
   expect(probedAddresses).toEqual(['http://127.0.0.1:48732#' + newToken]);
   expect(fetcher).not.toHaveBeenCalled();
+});
+
+it('says an engine of another version is that, through later checks, until it is gone or a new link arrives', async () => {
+  let running = true;
+  const fetcher = vi.fn(async (_url: string) => { if (!running) throw Error('offline'); return Response.json({ version: 'engine-connect-v1', challenge: 'b'.repeat(64), proofRequired: true }); });
+  vi.stubGlobal('fetch', fetcher);
+  const { generalImageConnection: connection } = await import('./generalImageConnection');
+  const { generalImageSessionSetup: setup } = await import('./generalImageSessionSetup');
+  status.mockImplementationOnce(async () => { throw versionError.create(); });
+  setup.offer('c'.repeat(64));
+  await connection.discover();
+  expect(connection.get()).toMatchObject({ phase: 'wrong-version', worker: null });
+  // The refused credential is dropped, as for any failed pairing.
+  expect(setup.getOffer()).toBeNull();
+  await connection.discover();
+  expect(connection.get().phase).toBe('wrong-version');
+  running = false;
+  await connection.discover();
+  expect(connection.get().phase).toBe('absent');
+  running = true;
+  await connection.discover();
+  expect(connection.get().phase).toBe('proof-required');
+  setup.offer('d'.repeat(64));
+  await connection.discover();
+  expect(connection.get().phase).toBe('connected');
+  expect(fetcher.mock.calls.every(([url]) => url.endsWith('/discover'))).toBe(true);
 });
