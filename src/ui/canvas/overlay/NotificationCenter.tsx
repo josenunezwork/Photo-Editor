@@ -97,7 +97,7 @@ function HeaderTip({ armed, children, content }: { armed: boolean; children: Rea
   return <Tooltip content={content} onOpenChange={setShown} open={armed && shown} side="top">{children}</Tooltip>;
 }
 
-interface NotificationCenterProps {
+export interface NotificationCenterProps {
   active: readonly EditorNotification[];
   activeDocumentId?: string | null;
   history: readonly EditorNotification[];

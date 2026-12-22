@@ -55,7 +55,9 @@ export function countNoun(count: number, singular: string, plural: string = sing
 
 /** `'12,000'`: a count that stands without its noun ("300 of 12,000"), grouped and clamped as `countNoun` does. */
 export function countText(count: number): string {
-  return (Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0).toLocaleString('en-US');
+  const whole = Number.isFinite(count) ? Math.max(0, Math.floor(count)) : 0;
+  // Locale formatting is slow, and a grid names a small count on every tile.
+  return whole < 1000 ? whole.toString() : whole.toLocaleString('en-US');
 }
 
 /**

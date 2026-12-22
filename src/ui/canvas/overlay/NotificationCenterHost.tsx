@@ -1,12 +1,12 @@
-import { Suspense, useCallback, useEffect, useState, type ComponentProps } from 'react';
+import { Suspense, useCallback, useEffect, useState } from 'react';
 import { notificationAutoDismissDelay, type EditorNotification } from '@/lib/platform/notifications';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNotice } from '@/ui/layout/EditorNoticeSeat';
 import { LazySurfaceBoundary } from '@/ui/layout/LazySurfaceBoundary';
+import type { NotificationCenterProps } from './NotificationCenter';
 import { liveNotificationSlice } from './notificationCenterMount';
 
 const Center = retryableLazy(async () => ({ default: (await import('./NotificationCenter')).NotificationCenter }));
-type CenterProps = ComponentProps<typeof Center>;
 
 const BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press pointer-events-auto min-h-8 shrink-0 rounded bg-button-fill px-2.5 font-medium';
 
@@ -27,7 +27,7 @@ function PlainNotice({ notice, onDismiss }: { notice: EditorNotification; onDism
 }
 
 /** The notices alone. A new notice or a returning connection asks for the full center again. */
-function PlainNotices({ active, onDismiss, onRetry }: Pick<CenterProps, 'active' | 'onDismiss'> & { onRetry?: () => void }) {
+function PlainNotices({ active, onDismiss, onRetry }: Pick<NotificationCenterProps, 'active' | 'onDismiss'> & { onRetry?: () => void }) {
   const newest = active.reduce((id, notice) => Math.max(id, notice.id), 0);
   const [failedAt] = useState(newest);
   useEffect(() => { if (newest > failedAt) onRetry?.(); }, [failedAt, newest, onRetry]);
@@ -43,7 +43,7 @@ function PlainNotices({ active, onDismiss, onRetry }: Pick<CenterProps, 'active'
  * The notification center, on demand. The notice waiting for it is often itself about a file that could not load, so
  * a failed load shows that notice in plain form: a card about the center would hide what went wrong.
  */
-export function NotificationCenterHost(props: CenterProps) {
+export function NotificationCenterHost(props: NotificationCenterProps) {
   const [attempt, setAttempt] = useState(0);
   const retry = useCallback(() => { Center.retry(); setAttempt(count => count + 1); }, []);
   const plain = { active: props.active, onDismiss: props.onDismiss };
