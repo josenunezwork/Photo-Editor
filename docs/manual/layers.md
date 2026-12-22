@@ -268,6 +268,8 @@ shows a dashed overlay reading **Drop image to place as layer, project to open**
   nested row the line starts at that row's name.
 - A ring around a **group** row — the layer drops *inside* that group. This is the middle half of
   the row's height.
+- Rest on a closed group for a moment and it opens, so you can drop between its layers. It closes
+  again when the drag ends, unless you dropped inside it.
 - In the space under the last row — the layer drops at the bottom of the stack.
 
 **Hold Alt/Option** as you drop to leave the layer where it is and put a copy at the line instead; the

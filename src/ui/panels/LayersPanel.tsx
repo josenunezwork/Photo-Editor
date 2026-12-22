@@ -129,6 +129,7 @@ import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 import { LayerMoveDialog } from './LayerMoveDialog';
 import { LAYER_MOVE_COPY, layerMovedByKeyText, layerMoveTitle } from './layerMoveCopy';
 import { captureLayerMoveNoticeWitness, captureLayerMoveOwner, layerMoveNoticeIsCurrent, layerMoveOwnerIsCurrent, performLayerMove, type LayerMoveNoticeWitness, type LayerMoveOwner } from './layerMoveWorkflow';
+import { useSpringOpenGroups } from './useSpringOpenGroups';
 import { useLayerDragWorkflow, type LayerDropAction } from './useLayerDragWorkflow';
 import { LAYER_DRAG_COPY, layerClipLineText } from './layerDragCopy';
 import { useLayerEyeSwipe } from './useLayerEyeSwipe';
@@ -1338,13 +1339,14 @@ export function LayersPanel() {
     return options;
   }, [activeLayer, document]);
   const hasSelection = Boolean(document?.selection?.bounds);
+  const springOpen = useSpringOpenGroups();
   const layerSearchResult = useMemo(
     () => (
       document
-        ? filterLayerTreeTopDown(document, { colorLabel: layerColorFilter, query: layerSearch, ...layerWorkflowFilters })
+        ? filterLayerTreeTopDown(document, { colorLabel: layerColorFilter, openIds: springOpen.openIds, query: layerSearch, ...layerWorkflowFilters })
         : { layers: [], matchingLayerIds: new Set<string>(), query: '', colorLabel: 'all' as const }
     ),
-    [document, layerColorFilter, layerSearch, layerWorkflowFilters],
+    [document, layerColorFilter, layerSearch, layerWorkflowFilters, springOpen.openIds],
   );
   const layers = layerSearchResult.layers;
   // One pass over the stack instead of a `find`-per-ancestor walk and an
@@ -1368,6 +1370,7 @@ export function LayersPanel() {
     overLayerListEnd, dropLayerListEnd, overLayerDropAction, dropOnLayerAction, retireLayerDrag, clearLayerDragHover } = useLayerDragWorkflow(
     document, layerFilterKey, layerFilterActive || layerSearch.trim().length > 0, panelRef, layerListRef, selectionAnchorRef,
     publishLayerDragNotice, reorderLayer, (targetId, position) => useEditorStore.getState().duplicateActiveLayer({ dropAt: { targetId, position } }),
+    springOpen,
   );
   const dropLineRowId = dropIndicator
     ? layerDropLineRowId(layers, layerTreeIndex, dropIndicator.layerId, dropIndicator.position) : null;
@@ -2978,6 +2981,7 @@ export function LayersPanel() {
                   pixelActive={activeEditTarget?.kind === 'layer' && activeEditTarget.layerId === layer.id}
                   renaming={renamingLayerId === layer.id}
                   selected={selected}
+                  springOpen={springOpen.openIds.has(layer.id)}
                   thumbnailLayer={thumbnail?.layer}
                   thumbnailMask={thumbnail?.mask}
                 />
@@ -3639,6 +3643,8 @@ interface LayerRowProps {
   matchedSearch: boolean;
   renaming: boolean;
   selected: boolean;
+  /** A drag is holding this closed group open. */
+  springOpen: boolean;
   thumbnailLayer: string | undefined;
   thumbnailMask: string | undefined;
   maskActive: boolean;
@@ -3695,6 +3701,7 @@ const LayerRow = memo(function LayerRow({
   matchedSearch,
   renaming,
   selected,
+  springOpen,
   thumbnailLayer,
   thumbnailMask,
   maskActive,
@@ -3716,7 +3723,7 @@ const LayerRow = memo(function LayerRow({
     }
   }, [layer.locked]);
   const groupHasChildren = (groupChildCount ?? 0) > 0;
-  const groupVisuallyExpanded = groupHasChildren && (forceExpanded || !layer.collapsed);
+  const groupVisuallyExpanded = groupHasChildren && (forceExpanded || springOpen || !layer.collapsed);
   const FolderIcon = groupVisuallyExpanded ? FolderOpen : Folder;
   const LayerKindGlyph = layer.type === 'adjustment' ? SlidersHorizontal : layer.vector ? Shapes : ImageIcon;
   const Chevron = groupVisuallyExpanded ? ChevronDown : ChevronRight;

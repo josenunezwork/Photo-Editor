@@ -6,6 +6,7 @@ import type { Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { operationLayerIdsForRequestedLayer } from '@/state/layerStateHelpers';
 import { LAYER_DRAG_COPY, layerDragActionText, layerDragDestinationText } from './layerDragCopy';
+import type { SpringOpenGroups } from './useSpringOpenGroups';
 import { captureLayerMoveOwner, layerMoveOwnerIsCurrent, performLayerDuplicate, performLayerMove, type LayerMoveOwner } from './layerMoveWorkflow';
 
 /** Only the local owner can interpret this opaque payload; transferred IDs grant no move. */
@@ -230,24 +231,27 @@ export function useLayerDragWorkflow(
   publishNotice: (notice: string | null) => void,
   reorderLayer: (layerId: string, targetId: string, position: LayerDropPosition) => void,
   duplicateTo: (targetId: string, position: LayerDropPosition) => void,
+  { hover: hoverSpring, close: closeSpring }: Pick<SpringOpenGroups, 'hover' | 'close'>,
 ) {
   const ownerRef = useRef<LayerDragOwner | null>(null);
   const visitRef = useRef<object>({});
   const [presentation, setPresentation] = useState<DragPresentation>(EMPTY_PRESENTATION);
   const clearHover = useCallback(() => {
+    hoverSpring(null);
     setPresentation((current) => current.indicator === null && current.feedback === ''
       ? current : { ...current, indicator: null, feedback: '', hoverKey: null, action: null });
-  }, []);
+  }, [hoverSpring]);
+  const rest = useCallback(() => { closeSpring(); setPresentation(EMPTY_PRESENTATION); }, [closeSpring]);
   const retire = useCallback((notice: string | null = LAYER_DRAG_COPY.cancelled) => {
     const owner = ownerRef.current;
     ownerRef.current = null;
-    setPresentation(EMPTY_PRESENTATION);
+    rest();
     if (owner && notice) publishNotice(notice);
-  }, [publishNotice]);
+  }, [publishNotice, rest]);
 
   useLayoutEffect(() => {
     visitRef.current = {};
-    setPresentation(EMPTY_PRESENTATION);
+    rest();
     const domDocument = globalThis.document;
     const view = domDocument.defaultView;
     const cancel = () => retire();
@@ -285,7 +289,7 @@ export function useLayerDragWorkflow(
       view?.removeEventListener('blur', cancel);
       view?.removeEventListener('pagehide', cancel);
     };
-  }, [listRef, panelRef, retire]);
+  }, [listRef, panelRef, rest, retire]);
 
   useLayoutEffect(() => {
     const owner = ownerRef.current;
@@ -324,6 +328,7 @@ export function useLayerDragWorkflow(
     const invalid = !copies && owner.movingIds.has(layer.id);
     event.dataTransfer.dropEffect = invalid ? 'none' : copies ? 'copy' : 'move';
     if (!invalid) event.preventDefault();
+    hoverSpring(!invalid && position === 'inside' && layer.collapsed ? layer.id : null);
     const hoverKey = layer.id + ':' + (invalid ? 'blocked' : position) + (copies ? ':copy' : '');
     const feedback = invalid ? LAYER_DRAG_COPY.movingDestination
       : layerDragDestinationText(owner.selectedLayerIds.length, layer.name, position, copies);
@@ -346,7 +351,7 @@ export function useLayerDragWorkflow(
     const notice = dropOwnedLayers(event, layer.id, position ?? dropPosition(event, layer, owner), owner, panelRef.current, listRef.current,
       visitRef.current, ownerRef, reorderLayer, duplicateTo);
     if (notice === null) return;
-    setPresentation(EMPTY_PRESENTATION);
+    rest();
     publishNotice(notice);
   };
 
@@ -369,6 +374,7 @@ export function useLayerDragWorkflow(
     event.preventDefault();
     event.stopPropagation();
     event.dataTransfer.dropEffect = 'move';
+    hoverSpring(null);
     const name = document?.layers.find((layer) => layer.id === owner.sourceId)?.name ?? '';
     const feedback = layerDragActionText(action, owner.selectedLayerIds.length, name);
     setPresentation((current) => current.action === action && current.feedback === feedback

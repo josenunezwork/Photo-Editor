@@ -164,6 +164,43 @@ it('Alt copies a group with its layers beside its own row, and into another grou
   expect(layer('G1 copy').parentId).toBe('G2');
 });
 
+it('a closed group opens under a resting drag without touching the document, and closes again unless dropped into', () => {
+  vi.useFakeTimers();
+  try {
+    const group = createGroupLayer({ collapsed: true, height: 32, id: 'G', name: 'G', width: 32 });
+    openStack([raster('A', { parentId: 'G' }), group, raster('B')], 'B');
+    const before = useEditorStore.getState().document;
+    // Rows: B, G.
+    const hold = (data: DataTransfer, ms: number) => {
+      fireEvent.dragStart(row('B'), { dataTransfer: data });
+      drag('dragOver', row('G'), data, ROW + 20);
+      act(() => { vi.advanceTimersByTime(ms); });
+    };
+    let data = transfer();
+    hold(data, 400);
+    // Passing over its edge starts the wait again.
+    drag('dragOver', row('G'), data, ROW + 2);
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(screen.queryByRole('row', { name: 'A' })).toBeNull();
+    drag('dragOver', row('G'), data, ROW + 20);
+    act(() => { vi.advanceTimersByTime(600); });
+    expect(row('G').getAttribute('aria-expanded')).toBe('true');
+    expect(row('A')).toBeTruthy();
+    expect(useEditorStore.getState().document).toBe(before);
+    fireEvent.dragEnd(row('B'), { dataTransfer: data });
+    expect(screen.queryByRole('row', { name: 'A' })).toBeNull();
+
+    data = transfer();
+    hold(data, 600);
+    // Rows: B, G, A.
+    drag('dragOver', row('A'), data, 3 * ROW - 2);
+    drag('drop', row('A'), data, 3 * ROW - 2);
+    expect(layer('B').parentId).toBe('G');
+    expect(layer('G').collapsed).toBe(false);
+    expect(undoLabels()).toEqual(['Reorder layer']);
+  } finally { vi.useRealTimers(); }
+});
+
 it('duplicates or groups layers dropped on those footer buttons, and asks before deleting', async () => {
   openStack([raster('A'), raster('B')], 'A');
   const action = (name: string) => document.querySelector<HTMLElement>(`[data-layer-drop-action="${name}"]`)!;
