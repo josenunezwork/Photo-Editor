@@ -1390,7 +1390,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             placeholder={HISTORY_SEARCH_PLACEHOLDER}
             value={historySearch}
           />
-          {!historySearchDisabled && filteredEntries.length > 0 ? (
+          {!historySearchDisabled && historySearch.trim() && filteredEntries.length > 0 ? (
             <p className="text-[11px] text-muted">{HISTORY_SEARCH_RESULT_HINT}</p>
           ) : null}
           {hasDocument && (hasHistoryCommands || filtering) ? (

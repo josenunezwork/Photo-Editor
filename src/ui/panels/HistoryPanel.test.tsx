@@ -29,6 +29,7 @@ import {
   HISTORY_FIND_LABEL,
   HISTORY_MORE_ACTIONS_LABEL,
   HISTORY_SEARCH_LABEL,
+  HISTORY_SEARCH_RESULT_HINT,
   HISTORY_TIMELINE_LABEL,
   HISTORY_FOOTER_REDO_LABEL,
   HISTORY_FOOTER_UNDO_LABEL,
@@ -792,7 +793,10 @@ describe('Find in History below the threshold', () => {
     expect(find.getAttribute('aria-expanded')).toBe('true');
     expect(find.getAttribute('aria-controls')).toBe(search.closest('[id]')?.id);
 
+    // The arrow-key hint waits for something to have been searched.
+    expect(screen.queryByText(HISTORY_SEARCH_RESULT_HINT)).toBeNull();
     await user.type(search, 'Paint 1');
+    expect(screen.getByText(HISTORY_SEARCH_RESULT_HINT)).toBeTruthy();
     expect(screen.getAllByRole('option')).toHaveLength(1);
 
     await user.click(find);

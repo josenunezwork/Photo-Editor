@@ -233,7 +233,7 @@ search and filters always show.
 
 ### Search
 
-The **Search history, kind or bookmark name** box filters rows by command label, kind and named
+The **Search steps and bookmarks** box filters rows by command label, kind and named
 bookmark. A matching bookmark includes its step in the timeline, once even if several
 names point to it. The bookmark list follows the same filters and shows its matching count
 separately from the total count. Searching `mask`

@@ -7,7 +7,7 @@ export const HISTORY_BOOKMARKS_HEADING = 'Bookmarks';
 
 export const HISTORY_SEARCH_RESULT_HINT = '↓ Focus a result';
 export const HISTORY_SEARCH_LABEL = 'Search history';
-export const HISTORY_SEARCH_PLACEHOLDER = 'Search history, kind or bookmark name';
+export const HISTORY_SEARCH_PLACEHOLDER = 'Search steps and bookmarks';
 export const HISTORY_SEARCH_TOOLTIP = 'Search undo and redo steps by label, kind or named bookmark';
 
 /** The one control that reveals search and the kind filters on a short timeline. */
