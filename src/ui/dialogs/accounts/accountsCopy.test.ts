@@ -42,6 +42,15 @@ describe('where things are kept', () => {
   });
 });
 
+describe('one name for the AI tools', () => {
+  it('heads the section "AI tools" and lists the contents in the dialog\'s own order, in Preferences too', async () => {
+    const { ACCOUNTS_PREFERENCE_COPY } = await import('../preferencesCopy');
+    expect(ACCOUNTS_COPY.clisHeading).toBe('AI tools');
+    expect(ACCOUNTS_COPY.description).toBe('The AI that Ask plans with, AI tools and API keys. Keys stay in this Mac’s keychain.');
+    expect(ACCOUNTS_COPY.description.startsWith(ACCOUNTS_PREFERENCE_COPY.description)).toBe(true);
+  });
+});
+
 describe('one name per tool', () => {
   it('names the rows Claude Code and Antigravity, the same words the planner menu and error sentences use', async () => {
     const { CLI_NAMES, plannerBaseName } = await import('./accountsCopy');

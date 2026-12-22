@@ -76,10 +76,10 @@ const row = (selector: string) => document.querySelector(selector) as HTMLElemen
 afterEach(() => { cleanup(); current.host = null; vi.clearAllMocks(); });
 
 describe('DesktopAccountsDialog', () => {
-  it('orders the sections Image engine, AI command-line tools, API keys, and points a refused key below', async () => {
+  it('orders the sections Image engine, AI tools, API keys, and points a refused key below', async () => {
     await mount(fakeHost());
     expect([...document.querySelectorAll('[data-accounts-section]')].map(section => section.querySelector('h3')?.textContent))
-      .toEqual(['Image engine', 'AI command-line tools', 'API keys']);
+      .toEqual(['Image engine', 'AI tools', 'API keys']);
     expect(plannerReadinessLine({ kind: 'unconfirmed', planner: 'openai', reason: 'key-refused', cli: null, switchTo: null })).toContain('Save a new key below.');
   });
 

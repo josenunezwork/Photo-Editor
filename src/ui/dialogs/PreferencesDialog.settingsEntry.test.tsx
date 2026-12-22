@@ -62,7 +62,7 @@ describe('Accounts opened from Settings…', () => {
     const box = button.parentElement!.parentElement!;
     expect(box.lastElementChild).toBe(button.parentElement);
     expect(within(box.children[box.children.length - 2] as HTMLElement).getByRole('switch', { name: 'Allow paid images' })).toBeTruthy();
-    const line = within(region).getByText('API keys, AI tool sign-ins and the AI that Ask plans with.');
+    const line = within(region).getByText('The AI that Ask plans with, AI tools and API keys.');
     expect(line.parentElement).toBe(button.parentElement);
     expect(button.parentElement?.className.split(' ')).toEqual(expect.arrayContaining(['flex', 'justify-between']));
     expect(button.parentElement?.lastElementChild).toBe(button);

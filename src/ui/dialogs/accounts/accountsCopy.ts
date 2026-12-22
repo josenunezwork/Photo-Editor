@@ -9,7 +9,7 @@ export type KeyTestResult = (typeof DESKTOP_KEY_TEST_RESULTS)[number];
 
 export const ACCOUNTS_COPY = Object.freeze({
   title: 'Accounts',
-  description: 'API keys and AI tools this app can use. Keys stay in this Mac’s keychain.',
+  description: 'The AI that Ask plans with, AI tools and API keys. Keys stay in this Mac’s keychain.',
   keysHeading: 'API keys',
   keyField: (name: string) => `${name} API key`,
   keyPlaceholder: 'Paste a key',
@@ -32,7 +32,7 @@ export const ACCOUNTS_COPY = Object.freeze({
   forgetSwitchKept: 'This key was forgotten, but the image engine setting for this provider could not be turned off. It will apply to the next key you save.',
   keyUseFailed: 'Couldn’t change this setting. Try again.',
   keysUnreadable: 'Couldn’t read the saved keys.',
-  clisHeading: 'AI command-line tools',
+  clisHeading: 'AI tools',
   installed: 'Installed',
   signedIn: 'Signed in',
   notSignedIn: 'Not signed in',

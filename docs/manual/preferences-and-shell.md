@@ -120,8 +120,8 @@ The last section:
 
 ### Accounts
 
-In the desktop app, the **Ask** section has one more row, reading *API keys, AI tool sign-ins and the AI
-that Ask plans with.*, with an **Accounts…** button at its right edge. The button
+In the desktop app, the **Ask** section has one more row, reading *The AI that Ask plans with, AI tools
+and API keys.*, with an **Accounts…** button at its right edge. The button
 closes Preferences and opens the Accounts dialog, the same one **Settings…** opens, where you save,
 test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this device?*
 Choose **Forget** to confirm or **Don’t forget** (or press **Esc**) to leave the key as it is.
