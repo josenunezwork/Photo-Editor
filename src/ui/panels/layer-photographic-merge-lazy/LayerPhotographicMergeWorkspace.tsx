@@ -1,4 +1,4 @@
-import { useId, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { Aperture, Layers, SunMedium, X } from 'lucide-react';
 
@@ -9,6 +9,7 @@ import type { LayerPhotographicMergePhase } from '@/ui/panels/useLayerPhotograph
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY as WORKFLOW } from '@/ui/panels/layerPhotographicMergeWorkflowCopy';
 import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
+import { BusyMark } from '@/ui/primitives/BusyMark';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogChoiceCards, DialogDetails, DialogIconTile, DialogPreviewStrip,
   type DialogChoice, type DialogFact } from '@/ui/primitives/dialogParts';
@@ -46,9 +47,17 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   const settled = phase === 'confirmed' || phase === 'refused' || phase === 'retired' || phase === 'unconfirmed';
   const proposal = review.proposals[kind];
   const start = page * PAGE_SIZE, end = Math.min(review.members.length, start + PAGE_SIZE);
-  const refreshable = settled && phase !== 'unconfirmed';
+  // A finished merge leaves its own new layer selected, so there is nothing left to review.
+  const refreshable = phase === 'refused' || phase === 'retired';
   const blocked = !enabled || Boolean(review.reason) || !proposal;
-  const closeLabel = settled ? WORKFLOW.done : WORKFLOW.close;
+  const closeLabel = phase === 'confirmed' ? WORKFLOW.done : WORKFLOW.close;
+  const statusId = fieldId + '-status';
+  const primaryRef = useRef<HTMLButtonElement>(null);
+  // The merge button leaves with the outcome; focus moves to the button that replaces it, but never from elsewhere.
+  useLayoutEffect(() => {
+    const active = globalThis.document.activeElement;
+    if (settled && (active === globalThis.document.body || active === contentRef.current)) primaryRef.current?.focus({ preventScroll: true });
+  }, [settled]);
   const closeMeta = dialogCloseMeta(COPY.title);
   const closeTooltip = useQuietCloseTooltip(true);
   const close = () => { if (!composingRef.current) onClose(); };
@@ -65,7 +74,8 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
     { label: COPY.dimensions(review.width, review.height), tone: 'muted' },
     { label: COPY.sources, tone: 'success' },
   ];
-  const status = message || review.reason || COPY.ready;
+  const status = message || review.reason || '';
+  const statusTone = phase === 'running' ? 'bg-control-fill' : phase === 'confirmed' ? 'bg-success-surface' : 'bg-warn-surface';
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open && !composingRef.current) onClose(); }}>
     <DialogPrimitive.Portal>
       <DialogPrimitive.Overlay className={DIALOG_OVERLAY_CLASS + ' backdrop-blur-[2px]'} />
@@ -115,6 +125,13 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
             <h3 className={DIALOG_SECTION_LABEL_CLASS} id={fieldId + '-result'}>{COPY.placement}</h3>
             <DialogChecklist facts={facts} label={COPY.resultList} />
           </section>
+          {/* Mounted while empty: a live region that arrives with its words is not read out. */}
+          <div className={status ? 'flex items-start gap-2 rounded-floating px-3 py-2 ' + statusTone : 'sr-only'}>
+            {phase === 'running' ? <span className="flex h-5 shrink-0 items-center"><BusyMark size={14} /></span> : null}
+            <p aria-atomic="true" className="min-w-0 flex-1 break-words text-[12px] leading-5 text-primary" data-merge-status={phase} id={statusId} role="status">
+              {status}
+            </p>
+          </div>
           <DialogDetails summary={COPY.howItWorks}>
             <div className="space-y-2 leading-5">
               <p>{COPY.complete}</p>
@@ -146,16 +163,15 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
               <p aria-live="polite" className="text-[12px] text-secondary">{COPY.page(start + 1, end, review.members.length)}</p>
             </div> : null}
           </DialogDetails>
-          <p aria-atomic="true" className={'min-h-5 break-words rounded-floating px-3 py-2 text-[12px] leading-5 text-primary ' + (message || review.reason ? 'bg-warn-surface' : 'bg-accent-surface')}
-            data-merge-status="true" role="status">
-            {status}
-          </p>
         </div>
         <div className={DIALOG_PINNED_FOOTER_CLASS}>
-          {refreshable ? <button className={DIALOG_CANCEL_BUTTON_CLASS + ' mr-auto text-accent hover:text-accent'} onClick={() => { if (!composingRef.current) onRefresh(); }} type="button">{WORKFLOW.fresh}</button> : null}
-          <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={close} type="button">{closeLabel}</button>
-          <button aria-disabled={blocked} className={DIALOG_SUBMIT_BUTTON_CLASS}
-            onClick={() => { if (!blocked && !composingRef.current) onApply(kind); }} type="button">{COPY.create}</button>
+          <button className={phase === 'confirmed' ? DIALOG_SUBMIT_BUTTON_CLASS : DIALOG_CANCEL_BUTTON_CLASS} onClick={close}
+            ref={settled && !refreshable ? primaryRef : undefined} type="button">{closeLabel}</button>
+          {refreshable ? <button className={DIALOG_SUBMIT_BUTTON_CLASS} onClick={() => { if (!composingRef.current) onRefresh(); }}
+            ref={primaryRef} type="button">{WORKFLOW.fresh}</button> : null}
+          {settled ? null : <button aria-describedby={blocked && status ? statusId : undefined} aria-disabled={blocked}
+            className={DIALOG_SUBMIT_BUTTON_CLASS + ' aria-disabled:hover:ring-0 aria-disabled:active:scale-100'}
+            onClick={() => { if (!blocked && !composingRef.current) onApply(kind); }} type="button">{phase === 'running' ? COPY.creating : COPY.create}</button>}
         </div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
