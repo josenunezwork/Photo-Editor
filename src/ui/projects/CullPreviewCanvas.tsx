@@ -21,12 +21,15 @@ function clamp(value: number, min: number, max: number): number {
 
 export function readCullZoomPosition(viewport: HTMLDivElement | null): CullZoomPosition | null {
   const canvas = viewport?.querySelector<HTMLCanvasElement>('[data-cull-preview-zoom="100"]');
-  if (!viewport || !canvas || canvas.width <= 0 || canvas.height <= 0) return null;
+  // The box, not the bitmap: a fitted preview stands in at the photo's full size until its own pixels arrive.
+  const width = Number(canvas?.dataset.cullBoxWidth);
+  const height = Number(canvas?.dataset.cullBoxHeight);
+  if (!viewport || !(width > 0) || !(height > 0)) return null;
   const { clientWidth, clientHeight, scrollLeft, scrollTop } = viewport;
   if (clientWidth <= 0 || clientHeight <= 0) return null;
   return {
-    normX: clamp((scrollLeft + Math.min(clientWidth, canvas.width) / 2) / canvas.width, 0, 1),
-    normY: clamp((scrollTop + Math.min(clientHeight, canvas.height) / 2) / canvas.height, 0, 1),
+    normX: clamp((scrollLeft + Math.min(clientWidth, width) / 2) / width, 0, 1),
+    normY: clamp((scrollTop + Math.min(clientHeight, height) / 2) / height, 0, 1),
   };
 }
 
@@ -100,6 +103,7 @@ export interface CullZoomPointerState {
 /** A definite viewport box fits portraits independently of the canvas's intrinsic bitmap size. */
 export function CullPreviewCanvas({
   documentId,
+  fullSize,
   pixels,
   pointerRef,
   viewportRef,
@@ -110,6 +114,8 @@ export function CullPreviewCanvas({
   selectLabel,
 }: {
   documentId: string;
+  /** The photo's own size while `pixels` is only its fitted preview, so 100% is 100% from the first frame. */
+  fullSize?: { readonly width: number; readonly height: number };
   pixels: PixelBuffer;
   pointerRef: RefObject<CullZoomPointerState>;
   viewportRef: RefObject<HTMLDivElement>;
@@ -119,14 +125,15 @@ export function CullPreviewCanvas({
   onToggleZoom: () => void;
   selectLabel?: string;
 }) {
+  const { width: boxWidth, height: boxHeight } = fullSize ?? pixels;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const anchorRef = useRef<CullZoomAnchor | null>(null);
   const userPannedRef = useRef(false);
   const prevStateRef = useRef<{ documentId: string; zoomed: boolean; width: number; height: number }>({
     documentId,
     zoomed: false,
-    width: pixels.width,
-    height: pixels.height,
+    width: boxWidth,
+    height: boxHeight,
   });
   const pan = useScrollViewportPan(viewportRef, zoomed, () => { userPannedRef.current = true; });
 
@@ -145,7 +152,7 @@ export function CullPreviewCanvas({
     const viewport = viewportRef.current;
     const prev = prevStateRef.current;
     const sameDoc = prev.documentId === documentId;
-    prevStateRef.current = { documentId, zoomed, width: pixels.width, height: pixels.height };
+    prevStateRef.current = { documentId, zoomed, width: boxWidth, height: boxHeight };
 
     if (!viewport) return;
 
@@ -171,20 +178,20 @@ export function CullPreviewCanvas({
         viewportHeight: vh,
         viewportLeft: rect.left,
         viewportTop: rect.top,
-        imageWidth: pixels.width,
-        imageHeight: pixels.height,
+        imageWidth: boxWidth,
+        imageHeight: boxHeight,
         pointer: clickPointer ?? pointerRef.current?.hover ?? null,
         fromClick: clickPointer !== null,
       });
       anchorRef.current = anchor;
       userPannedRef.current = false;
-      const next = computeCullZoomScroll(anchor, pixels.width, pixels.height, vw, vh);
+      const next = computeCullZoomScroll(anchor, boxWidth, boxHeight, vw, vh);
       viewport.scrollLeft = next.scrollLeft;
       viewport.scrollTop = next.scrollTop;
       return;
     }
 
-    if (prev.width !== pixels.width || prev.height !== pixels.height) {
+    if (prev.width !== boxWidth || prev.height !== boxHeight) {
       const anchor: CullZoomAnchor =
         userPannedRef.current && prev.width > 0 && prev.height > 0
           ? {
@@ -195,11 +202,11 @@ export function CullPreviewCanvas({
             }
           : carriedAnchor ?? anchorRef.current ?? { normX: 0.5, normY: 0.5, viewOffsetX: vw / 2, viewOffsetY: vh / 2 };
       anchorRef.current = anchor;
-      const next = computeCullZoomScroll(anchor, pixels.width, pixels.height, vw, vh);
+      const next = computeCullZoomScroll(anchor, boxWidth, boxHeight, vw, vh);
       viewport.scrollLeft = next.scrollLeft;
       viewport.scrollTop = next.scrollTop;
     }
-  }, [documentId, pixels.height, pixels.width, pointerRef, position, viewportRef, zoomed]);
+  }, [boxHeight, boxWidth, documentId, pointerRef, position, viewportRef, zoomed]);
 
   const handlePointerMove = (event: PointerEvent<HTMLButtonElement>) => {
     if (pointerRef.current) pointerRef.current.hover = { clientX: event.clientX, clientY: event.clientY };
@@ -233,11 +240,13 @@ export function CullPreviewCanvas({
         onPointerDown={pan.onPointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={pan.onPointerUp}
-        style={zoomed ? { width: pixels.width, height: pixels.height } : undefined}
+        style={zoomed ? { width: boxWidth, height: boxHeight } : undefined}
         type="button"
       >
         <canvas
           className="absolute inset-0 h-full w-full object-contain"
+          data-cull-box-height={boxHeight}
+          data-cull-box-width={boxWidth}
           data-cull-preview-canvas="true"
           data-cull-preview-zoom={zoomed ? '100' : 'fit'}
           height={pixels.height}

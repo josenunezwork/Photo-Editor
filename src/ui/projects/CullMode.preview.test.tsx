@@ -449,9 +449,29 @@ describe('automatic linked-photo previews', () => {
     fireEvent.keyDown(window, { key: 'z' });
     await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="100"]')).toBeTruthy());
     await waitFor(() => expect(decode.mock.calls.some(([, options]) => options.resizeWidth === undefined)).toBe(true));
+    await waitFor(() => expect(document.querySelector<HTMLCanvasElement>('[data-cull-preview-canvas]')?.width).toBe(6000));
     expect(document.querySelector('[data-cull-load-preview]')).toBeNull();
     fireEvent.keyDown(window, { key: 'ArrowRight' });
     await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="fit"]')).toBeTruthy());
+  });
+
+  it('shows the fitted preview at the photo’s full size until its own pixels arrive, so the view does not jump', async () => {
+    const full = deferred<{ width: number; height: number; close: () => void }>();
+    vi.stubGlobal('createImageBitmap', vi.fn(async (_file: Blob, options: ImageBitmapOptions) => options.resizeWidth
+      ? { width: options.resizeWidth, height: options.resizeHeight!, close: vi.fn() } : full.promise));
+    open([{ ...handleDocument('first'), width: 6000, height: 4000 }]);
+    await waitFor(() => expect(document.querySelector('[data-cull-preview-zoom="fit"]')).toBeTruthy());
+    const viewport = document.querySelector<HTMLDivElement>('[data-cull-preview-viewport]')!;
+    Object.defineProperty(viewport, 'clientWidth', { value: 600 });
+    Object.defineProperty(viewport, 'clientHeight', { value: 400 });
+    fireEvent.keyDown(window, { key: 'z' });
+    const canvas = () => document.querySelector<HTMLCanvasElement>('[data-cull-preview-zoom="100"]')!;
+    expect(canvas().width).toBe(1600);
+    expect(canvas().closest('button')!.style.width).toBe('6000px');
+    expect([viewport.scrollLeft, viewport.scrollTop]).toEqual([2700, 1800]);
+    await act(async () => full.resolve({ width: 6000, height: 4000, close: vi.fn() }));
+    await waitFor(() => expect(canvas().width).toBe(6000));
+    expect([viewport.scrollLeft, viewport.scrollTop]).toEqual([2700, 1800]);
   });
 
   it('zooms 100% to the viewed centre on Z and anchors around a hovered photo point, with drag-to-pan', async () => {

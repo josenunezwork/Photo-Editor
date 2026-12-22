@@ -107,6 +107,7 @@ export function CullPreviewPane({
         {preview.pixels ? (
           <CullPreviewCanvas
             documentId={current.id}
+            fullSize={preview.showingDisplayFallback && preview.pixels.width < current.width ? current : undefined}
             onSelect={select}
             onToggleZoom={onZoom}
             pixels={preview.pixels}
