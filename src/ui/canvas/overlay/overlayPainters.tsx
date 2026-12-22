@@ -26,7 +26,7 @@ import type { Guide } from '@/model/Guide';
 import type { Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
-import { inkAlpha, inkCasing, inkHandleFill, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
+import { inkAlpha, inkCasing, inkHandleFill, strokeInk, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
 
 import { RulerPointerMark } from './RulerPointerMark';
@@ -93,6 +93,8 @@ export function strokeDocumentPolylines(
   context: CanvasRenderingContext2D,
   toScreen: (point: LocalPoint) => LocalPoint,
   polylines: readonly OverlayPolyline[],
+  canvasInk: CanvasInk,
+  alpha = 1,
 ): void {
   for (const polyline of polylines) {
     if (polyline.points.length < 2) {
@@ -114,7 +116,7 @@ export function strokeDocumentPolylines(
       context.closePath();
     }
 
-    context.stroke();
+    strokeInk(context, canvasInk, alpha);
   }
 }
 
@@ -157,11 +159,10 @@ export function drawPenAnchors(
       const handleScreen = toScreen(handle);
       context.setLineDash([]);
       context.lineWidth = 1;
-      context.strokeStyle = inkAlpha(ink, 0.8);
       context.beginPath();
       context.moveTo(screen.x, screen.y);
       context.lineTo(handleScreen.x, handleScreen.y);
-      context.stroke();
+      strokeInk(context, canvasInk, 0.8);
       context.fillStyle = ink;
       context.beginPath();
       context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);
@@ -235,11 +236,10 @@ export function drawVectorEditAnchors(
       const handleScreen = toScreen(handle);
       context.setLineDash([]);
       context.lineWidth = 1;
-      context.strokeStyle = inkAlpha(ink, 0.8);
       context.beginPath();
       context.moveTo(screen.x, screen.y);
       context.lineTo(handleScreen.x, handleScreen.y);
-      context.stroke();
+      strokeInk(context, canvasInk, 0.8);
       context.fillStyle = ink;
       context.beginPath();
       context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);

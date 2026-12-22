@@ -1200,14 +1200,18 @@ export function LayersPanel() {
       if (!row || viewport.clientHeight === 0) return;
       // The Pro panel body scrolls on its own, so the panel's bottom padding is part of the tail.
       const panelStyle = getComputedStyle(panel);
+      // The closed Layer tools row counts too, or the sticky footer covers it; opened, its contents scroll.
+      const rowGap = parseFloat(panelStyle.rowGap) || 0;
+      const tools = panel.querySelector<HTMLElement>('[data-layer-tools] > summary')?.getBoundingClientRect().height ?? 0;
+      const maskSlot = panel.querySelector<HTMLElement>('[data-layer-mask-slot]')?.getBoundingClientRect().height ?? 0;
       const tail = viewport.hasAttribute('data-pro-dock-scroll')
-        ? footer.getBoundingClientRect().height + (parseFloat(panelStyle.rowGap) || 0) + (parseFloat(panelStyle.paddingBottom) || 0)
+        ? footer.getBoundingClientRect().height + rowGap + (maskSlot ? maskSlot + rowGap : 0) + (tools ? tools + 1 + 2 * rowGap : 0) + (parseFloat(panelStyle.paddingBottom) || 0)
         // The Essentials panel fills its viewport, so its own bottom edge includes slack that is not chrome:
         // count what follows the list (the footer, the status line, any review) plus its gaps and padding.
         : (() => {
           let following = parseFloat(panelStyle.paddingBottom) || 0;
           for (let node = box.nextElementSibling; node; node = node.nextElementSibling) {
-            following += node.getBoundingClientRect().height + (parseFloat(panelStyle.rowGap) || 0);
+            following += node.getBoundingClientRect().height + rowGap;
           }
           return following;
         })();
@@ -1245,7 +1249,7 @@ export function LayersPanel() {
     observer.observe(panel);
     observer.observe(list);
     return () => { observer.disconnect(); cancelAnimationFrame(revealFrame); };
-  }, [document?.id, layerFilterKey, activeLayerId, findLayersRevealed, layerToolsOpen, layerFiltersExpanded, activeLayerHasMask, hasDocumentSelection]);
+  }, [document?.id, layerFilterKey, activeLayerId, findLayersRevealed, layerToolsOpen, layerFiltersExpanded, activeLayerHasMask, activeEditTarget?.kind, hasDocumentSelection]);
   const maskReuseWorkflow = useMaskReuseWorkflow(panelRef, layerListRef);
   const MaskReuseWorkspace = maskReuseWorkflow.presentation?.workspace;
   const clippingWorkflow = useLayerClippingWorkflow(panelRef);
@@ -1997,7 +2001,7 @@ export function LayersPanel() {
   };
   // A double-click on a layer name belongs to the name it started on. The first
   // press selects that layer, and selecting can reflow the dock under a still
-  // pointer (the mask hint above the list, a taller Inspector, the active row
+  // pointer (a taller Inspector, the active row
   // scrolled into view), so the second press may land on another row or on the
   // footer's Delete button, and the native dblclick never reaches the name.
   // The name records its press; a second press at the same spot within the
@@ -2640,30 +2644,6 @@ export function LayersPanel() {
       ) : null}
       </div>
 
-      {showSelectionMaskAction ? (
-        <button
-          className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 self-start rounded px-2.5 text-[12px] font-medium bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-          onClick={() => {
-            const state = useEditorStore.getState();
-            if (state.document !== document || !activeLayer || state.activeLayerId !== activeLayer.id) return;
-            addLayerMask('selection');
-            if (useEditorStore.getState().activeEditTarget?.kind === 'mask') focusLayerRow(activeLayer.id);
-          }}
-          type="button"
-        >
-          {LAYER_MASK_TARGET_COPY.fromSelection}
-        </button>
-      ) : null}
-      {activeLayer?.hasMask && document ? (
-        <div className="flex shrink-0 items-center" data-layer-mask-properties-slot="true">
-          <MaskProperties layer={activeLayer} documentId={document.id}
-            maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} />
-        </div>
-      ) : null}
-      {showMaskBackdropHint ? (
-        <p className="px-1 text-[11px] leading-4 text-secondary">{LAYER_MASK_TARGET_COPY.backdrop}</p>
-      ) : null}
-
       <ScrollArea.Root
         className={clsx(
           'relative min-h-10 flex-1 overflow-hidden rounded border transition-colors duration-150 ease-pro',
@@ -2790,12 +2770,42 @@ export function LayersPanel() {
         </ScrollArea.Scrollbar>
       </ScrollArea.Root>
 
+      {/* Below the list, so making a selection or a mask never moves the rows. Its button and Mask Properties are one height. */}
+      {showSelectionMaskAction || (activeLayer?.hasMask && document) ? (
+        <div className="flex shrink-0 flex-col items-start gap-1.5" data-layer-mask-slot="">
+          {showSelectionMaskAction ? (
+            <button
+              className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 self-start rounded px-2.5 text-[12px] font-medium bg-button-fill text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+              onClick={() => {
+                const state = useEditorStore.getState();
+                if (state.document !== document || !activeLayer || state.activeLayerId !== activeLayer.id) return;
+                addLayerMask('selection');
+                if (useEditorStore.getState().activeEditTarget?.kind === 'mask') focusLayerRow(activeLayer.id);
+              }}
+              type="button"
+            >
+              {LAYER_MASK_TARGET_COPY.fromSelection}
+            </button>
+          ) : null}
+          {activeLayer?.hasMask && document ? (
+            <div className="flex max-w-full shrink-0 items-center" data-layer-mask-properties-slot="true">
+              <MaskProperties layer={activeLayer} documentId={document.id}
+                maskActive={activeEditTarget?.kind === 'mask' && activeEditTarget.layerId === activeLayer.id} />
+            </div>
+          ) : null}
+          {showMaskBackdropHint ? (
+            <p className="px-1 text-[11px] leading-4 text-secondary">{LAYER_MASK_TARGET_COPY.backdrop}</p>
+          ) : null}
+        </div>
+      ) : null}
+
       <div className="relative">
         <p
           aria-atomic="true"
           className={clsx(
-            'break-words text-[12px] text-secondary',
-            dragFeedback && 'pointer-events-none absolute bottom-full left-0 right-0 z-10 mb-2 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
+            'break-words px-1 text-[12px] text-secondary',
+            // Below the list, never over it: the last row is a drop target too.
+            dragFeedback && 'pointer-events-none absolute left-0 right-0 top-0 z-20 line-clamp-2 rounded border px-2 py-1.5 shadow-sm shadow-black/20',
             dragFeedback && (dropIndicator ? 'border-accent bg-panel' : 'border-warn bg-warn-surface'),
           )}
           role="status"

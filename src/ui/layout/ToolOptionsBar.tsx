@@ -2407,7 +2407,17 @@ function CloneSourceStatus({
       ? (tool === 'heal' ? toolOptionsBarCopy.healSourceReady : toolOptionsBarCopy.cloneSourceReady)
       : toolOptionsBarCopy.cloneSourceInvalid;
   }
-  const statusLine = <span className="shrink-0 whitespace-nowrap text-[11px] text-secondary" id={id} role="status">{text}</span>;
+  // Always as wide as the longest thing it says while a source is set, so the controls after it never move.
+  const statusLine = (
+    <span
+      className="inline-grid shrink-0 whitespace-nowrap text-[11px] text-secondary after:invisible after:h-0 after:overflow-hidden after:content-[attr(data-reserve)]"
+      data-reserve={toolOptionsBarCopy.cloneSourcePicking}
+      id={id}
+      role="status"
+    >
+      {text}
+    </span>
+  );
   // Healing's key hint rides the "needed" line as a tooltip; the line itself reads the same as Clone's.
   return tool === 'heal' && text === toolOptionsBarCopy.healSourceNeeded
     ? <Tooltip content={toolOptionsBarCopy.healSourceHint()} side="bottom">{statusLine}</Tooltip>

@@ -22,8 +22,9 @@ export function geometryEditFailedMessage(operation: DocumentGeometryOperation):
   return `${geometryEditHistoryLabel(operation)} could not be applied.`;
 }
 
-export function geometryEditSuccessMessage(operation: DocumentGeometryOperation): string {
-  return `${geometryEditHistoryLabel(operation)} applied.`;
+/** Only a resample is announced: at Fit it looks unchanged. A crop, flip, rotation or new canvas shows itself, and ⌘Z undoes it. */
+export function geometryEditSuccessMessage(operation: DocumentGeometryOperation): string | null {
+  return operation.kind === 'scale-image' ? `${geometryEditHistoryLabel(operation)} applied.` : null;
 }
 
 export function geometryEditCanvasLimitMessage(limit: number): string {

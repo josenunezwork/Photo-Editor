@@ -59,7 +59,7 @@ function Canvas({ initialCrop }: { initialCrop: CanvasInteraction }) {
       ref={containerRef}
       tabIndex={-1}
     >
-      {draft && <output aria-label="Crop draft">{draft.rect.w} × {draft.rect.h}</output>}
+      {draft && <output aria-label="Crop draft" data-angle={draft.angle}>{draft.rect.w} × {draft.rect.h}</output>}
     </section>
   );
 }
@@ -140,6 +140,21 @@ describe('keyboard ownership of Crop pointer gestures', () => {
     expect(useEditorStore.getState().activeTool).toBe('crop');
     expect(useEditorStore.getState().document).toBe(before.document);
     expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
+  it.each([
+    { name: 'a click', end: [5, 5] },
+    { name: 'a flat drag', end: [40, 5] },
+    { name: 'a few pixels of slip', end: [8, 9] },
+  ] as const)('keeps the finished crop and its straighten angle after $name beside it', ({ end }) => {
+    const { canvas } = openEditor({ ...crop, angle: 3 });
+    pointer(canvas, 'pointerdown', [5, 5]);
+    pointer(canvas, 'pointermove', end);
+    pointer(canvas, 'pointerup', end);
+    const draft = screen.getByRole('status', { name: 'Crop draft' });
+    expect(draft.textContent).toBe('50 × 50');
+    expect(draft.dataset.angle).toBe('3');
+    expect(canvas.dataset.gesture).toBeUndefined();
   });
 
   it('leaves navigation with the rail for a pan or an off-photo press', () => {

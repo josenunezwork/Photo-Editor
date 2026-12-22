@@ -266,6 +266,43 @@ describe('Slider', () => {
     expect(onCommit).toHaveBeenLastCalledWith(20);
   });
 
+  it('a thumb held off-centre keeps its spot under the pointer all along the track, and commits once', () => {
+    const onChange = vi.fn();
+    const onCommit = vi.fn();
+    function Host() {
+      const [value, setValue] = useState(50);
+      return <Slider fineDrag label="Hue" max={100} min={0} onChange={(next) => { onChange(next); setValue(next); }} onCommit={onCommit} value={value} />;
+    }
+    const { container } = render(<Host />);
+    const root = container.firstElementChild as HTMLElement;
+    const thumb = screen.getByRole('slider');
+    vi.spyOn(root, 'getBoundingClientRect').mockReturnValue({ left: 0, right: 116, top: 0, bottom: 20, width: 116, height: 20, x: 0, y: 0, toJSON: () => ({}) });
+    // The 16px dot covers 100px of a 116px track, so one px is one value.
+    vi.spyOn(thumb.querySelector<HTMLElement>('[data-slider-dot]')!, 'offsetWidth', 'get').mockReturnValue(16);
+
+    fireEvent.pointerDown(thumb, { button: 0, clientX: 63, clientY: 10, pointerId: 1 });
+    expect(onChange).not.toHaveBeenCalled();
+    fireEvent.pointerMove(thumb, { clientX: 64, clientY: 10, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith(51);
+    fireEvent.pointerMove(thumb, { clientX: 23, clientY: 10, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith(10);
+    // Past the end and back: the thumb waits for the spot it was held by.
+    fireEvent.pointerMove(thumb, { clientX: 3, clientY: 10, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith(0);
+    fireEvent.pointerMove(thumb, { clientX: 13, clientY: 10, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith(0);
+    fireEvent.pointerMove(thumb, { clientX: 33, clientY: 10, pointerId: 1 });
+    expect(onChange).toHaveBeenLastCalledWith(20);
+    // Shift slows it from where it is, without a jump.
+    fireEvent.pointerMove(thumb, { clientX: 33, clientY: 10, pointerId: 1, shiftKey: true });
+    fireEvent.pointerMove(thumb, { clientX: 53, clientY: 10, pointerId: 1, shiftKey: true });
+    expect(onChange).toHaveBeenLastCalledWith(25);
+    expect(onCommit).not.toHaveBeenCalled();
+    fireEvent.pointerUp(thumb, { button: 0, clientX: 53, clientY: 10, pointerId: 1 });
+    expect(onCommit).toHaveBeenCalledTimes(1);
+    expect(onCommit).toHaveBeenLastCalledWith(25);
+  });
+
   describe('one commit per keyboard gesture', () => {
     function Host({ onCommit, ...rest }: { onCommit: (value: number) => void; max?: number; min?: number; trackSpan?: readonly [number, number] }) {
       const [value, setValue] = useState(4);

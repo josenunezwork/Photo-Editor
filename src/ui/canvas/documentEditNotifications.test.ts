@@ -33,6 +33,13 @@ beforeEach(() => { useEditorStore.setState({ hubOpen: false }); });
 afterEach(() => { useEditorStore.getState().setDocument(null); });
 
 describe('document edit success toasts offer Undo of the exact command', () => {
+  it('shows nothing for an edit that has no message', () => {
+    seed();
+    const notify = vi.fn();
+    showDocumentEditSuccess(notify, null, rename('First'));
+    expect(notify).not.toHaveBeenCalled();
+  });
+
   it('witness branch: Undo removes exactly the published command', () => {
     seed();
     const witness = rename('First');
