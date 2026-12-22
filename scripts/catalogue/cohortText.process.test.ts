@@ -4,18 +4,21 @@ import { join, resolve } from 'node:path';
 import { promisify } from 'node:util';
 import { expect, it } from 'vitest';
 import { resolveIsolatedPython } from '../gate/pythonRuntime.mjs';
+import { skipWithoutPillow } from './pillow.testFixture';
 
 const execute = promisify(execFile);
 const pythonTests = 'scripts/catalogue/cohortTextTests.py';
 const cli = 'scripts/catalogue/consistencyCli.ts';
 const env = { ...process.env, OPENBLAS_NUM_THREADS: '1', OMP_NUM_THREADS: '1' };
 
-it.concurrent('identifies both layers in varied scenes and retains touching colour at both raster scales', async () => {
+it.concurrent('identifies both layers in varied scenes and retains touching colour at both raster scales', async context => {
+  skipWithoutPillow(context);
   await mkdir('.tmp', { recursive: true });
   await execute(resolveIsolatedPython(), ['-B', pythonTests], { timeout: 30_000, env });
 }, 35_000);
 
-it.concurrent('runs text estimation only by explicit opt-in and copies unlabelled source bytes', async () => {
+it.concurrent('runs text estimation only by explicit opt-in and copies unlabelled source bytes', async context => {
+  skipWithoutPillow(context);
   await mkdir('.tmp', { recursive: true });
   const base = resolve(await mkdtemp('.tmp/catalogue-cohort-text-'));
   const input = join(base, 'input'), out = join(base, 'out'), census = join(base, 'census.json');
