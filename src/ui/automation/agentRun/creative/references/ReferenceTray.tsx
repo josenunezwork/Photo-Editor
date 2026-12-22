@@ -25,25 +25,25 @@ export function ReferenceTray({ reference, provenance, previewUrl, available = t
   const statusId = status === undefined ? undefined : descriptionId + '-status';
   const describedBy = [purposeId, guidanceId, statusId].filter(Boolean).join(' ') || undefined;
   return <section aria-labelledby={labelId} className="space-y-2 rounded border border-border bg-panel p-3">
-    <h3 id={labelId} className="text-sm text-primary">{copy.heading}</h3>
-    {reference === null ? <p id={purposeId} className="text-xs text-secondary">{purpose ?? copy.empty}</p> : <>
+    <h3 id={labelId} className="text-[13px] font-semibold leading-5 text-primary">{copy.heading}</h3>
+    {reference === null ? <p id={purposeId} className="text-[12px] leading-4 text-secondary">{purpose ?? copy.empty}</p> : <>
       {available && previewUrl ? <img src={previewUrl} alt={copy.previewAlt} className="max-h-40 max-w-full rounded object-contain" /> : null}
-      <p id={purposeId} className="text-xs text-secondary">{purpose ?? copy.sessionOnly}</p>
+      <p id={purposeId} className="text-[12px] leading-4 text-secondary">{purpose ?? copy.sessionOnly}</p>
     </>}
     {provenance ? <ReferenceProvenance provenance={provenance} available={available} /> : null}
-    {guidance !== undefined ? <p id={guidanceId} className="text-xs text-secondary">{guidance}</p> : null}
-    {status !== undefined ? <p id={statusId} role="status" className="text-xs text-secondary">{status}</p> : null}
-    <label htmlFor={inputId} className="block text-xs text-secondary">{reference ? copy.replace : copy.choose}</label>
+    {guidance !== undefined ? <p id={guidanceId} className="text-[12px] leading-4 text-secondary">{guidance}</p> : null}
+    {status !== undefined ? <p id={statusId} role="status" className="text-[12px] leading-4 text-secondary">{status}</p> : null}
+    <label htmlFor={inputId} className="block text-[12px] leading-4 text-secondary">{reference ? copy.replace : copy.choose}</label>
     <input id={inputId} aria-describedby={describedBy} type="file" accept="image/png,image/jpeg,image/webp" disabled={busy}
-      className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 max-w-full text-xs text-primary"
+      className="focus-ring min-h-7 [@media(pointer:coarse)]:min-h-11 max-w-full text-[12px] leading-4 text-primary"
       onChange={(event) => {
         const file = event.currentTarget.files?.[0];
         event.currentTarget.value = '';
         if (file) onSelect(file);
       }} />
     {reference ? <div className="flex flex-wrap gap-2">
-      <button type="button" disabled={busy} onClick={onRemove} className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-xs font-medium text-primary hover:bg-button-fill-hover">{copy.remove}</button>
-      {onSave ? <button type="button" disabled={busy || !available} onClick={onSave} className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-xs font-medium text-primary hover:bg-button-fill-hover">{copy.save}</button> : null}
+      <button type="button" disabled={busy} onClick={onRemove} className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] leading-4 font-medium text-primary hover:bg-button-fill-hover">{copy.remove}</button>
+      {onSave ? <button type="button" disabled={busy || !available} onClick={onSave} className="btn btn-quiet focus-ring mo-press min-h-7 [@media(pointer:coarse)]:min-h-11 py-1 rounded border border-transparent bg-button-fill px-3 text-[12px] leading-4 font-medium text-primary hover:bg-button-fill-hover">{copy.save}</button> : null}
     </div> : null}
   </section>;
 }
