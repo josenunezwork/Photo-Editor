@@ -672,9 +672,11 @@ export function automationJobCancelCopy(
             ? `This queued batch will not start. No target work or browser download requests have begun. ${browserDownloadCaveat}`
             : `This queued run will not start. No work or browser download requests have begun. ${browserDownloadCaveat}`,
         cancelLabel: hasQueuedBatchCheckpoint
-          ? 'Keep Remaining Batch'
+          ? 'Keep Running'
           : 'Keep Queued',
-        confirmLabel: `Cancel ${subject}`,
+        confirmLabel: hasQueuedBatchCheckpoint
+          ? 'Stop Remaining Photos'
+          : `Cancel ${subject}`,
       };
     case 'running':
       return {
