@@ -159,6 +159,7 @@ import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
 import { recordSavedRevertFile } from './savedRevertSource';
+import { DOCUMENT_TAB_MENU_COPY } from '@/ui/layout/documentTabStripCopy';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
 import {
   recoveryCleanupFailureMessage,
@@ -2472,6 +2473,38 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     }
   }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
+  // The copy travels the project format, so it holds what a saved file would: layers, masks and saved selections, with
+  // its own History and no project or file link. It opens unsaved, so closing it asks first.
+  const duplicateDocumentTab = useCallback(async (tabId: string): Promise<void> => {
+    if (activeDocumentTabIdRef.current !== tabId) {
+      await switchDocumentTab(tabId);
+      if (activeDocumentTabIdRef.current !== tabId) return;
+    }
+    const compositor = compositorRef.current;
+    const document = useEditorStore.getState().document;
+    const tab = documentTabsRef.current.find((candidate) => candidate.id === tabId);
+    if (!compositor || !document || !tab) return;
+    if (fullResolutionBlockReason(document.id) !== null) {
+      try { await awaitPendingFullResolutionUpgrade(document.id); }
+      catch { showToast(FULL_RESOLUTION_COPY.failed, 'error'); return; }
+    }
+    const { captureDocumentCopy, duplicateDocumentName } = await import('./duplicateDocument');
+    const name = duplicateDocumentName(tab.title, documentTabsRef.current.map((candidate) => candidate.title));
+    let copy: File | null = null;
+    await runAsNewDocumentTab(name, async (transitionToken) => {
+      await openProject(copy!, { dirty: true, savedProjectName: null, recordRecent: false, announce: false, transitionToken });
+    }, {
+      allowSessionByteCeiling: true,
+      // Read before the new tab exists: opening it pages the source's pixels out of the renderer.
+      beforePending: async (_token, source) => {
+        if (source.tabId !== tabId) throw new Error('The active tab changed before it could be duplicated.');
+        acquireTabBusy();
+        copy = await captureDocumentCopy(compositor, tabId, name);
+      },
+      onFailure: () => showToast(DOCUMENT_TAB_MENU_COPY.duplicateFailed(tab.title), 'error'),
+    });
+  }, [acquireTabBusy, activeDocumentTabIdRef, compositorRef, documentTabsRef, openProject, runAsNewDocumentTab, showToast, switchDocumentTab]);
+
   const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string, storagePressure = false): Promise<
     | { action: 'cancel' | 'discard' }
     | { action: 'save-to-project'; document: EditorDocument; link: ProjectDocumentLink }
@@ -3673,6 +3706,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     createNewDocumentInTab,
     createSample,
     createSampleInTab,
+    duplicateDocumentTab,
     exportFlattenedOpenRaster,
     exportOpenRaster,
     exportPhotoshop,
