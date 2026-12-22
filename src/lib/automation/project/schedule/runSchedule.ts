@@ -88,8 +88,26 @@ function writeRunSchedule(storage: ScheduleStorage | null, list: readonly Schedu
   }
 }
 
-/** What a run start gave. `busy`: a run for that project is already reading photos. */
-export type ScheduledRunStartResult = 'started' | 'busy' | 'failed';
+/** Why a run did not start. Each needs its own sentence in the system notice. Never stored: the entry keeps only its state. */
+export const SCHEDULED_RUN_NOT_STARTED_CAUSES = [
+  'not-turned-on', // the person's tick is off
+  'setting-unreadable', // the tick could not be read
+  'nothing-new',
+  'project-deleted', // in Recently deleted, or gone
+  'project-unreadable', // its saved looks, or which photos have the look, could not be read
+  'look-missing',
+  'look-outdated', // made with an earlier version of the editor
+  'model-not-on-device',
+  'busy', // a run for that project is already reading photos
+  'failed', // anything else
+] as const;
+export type ScheduledRunNotStartedCause = (typeof SCHEDULED_RUN_NOT_STARTED_CAUSES)[number];
+
+/**
+ * What a run start gave. `cancelled`: the person withdrew it before it was submitted; the entry goes, as with Cancel
+ * Run, and no outcome is reported.
+ */
+export type ScheduledRunStartResult = 'started' | 'cancelled' | ScheduledRunNotStartedCause;
 
 export interface RunSchedulerDeps {
   readonly storage: ScheduleStorage | null;
@@ -107,9 +125,10 @@ export interface RunSchedulerDeps {
   onChange?(): void;
   /**
    * Called once per entry after the scheduler itself stored `started`, `not-started` or `missed` for it; never for
-   * `waiting`, `starting` or `interrupted`, and never again for the same entry id from this scheduler.
+   * `waiting`, `starting` or `interrupted`, and never again for the same entry id from this scheduler. `cause` comes
+   * with `not-started` only.
    */
-  onOutcome?(entry: ScheduledRun, state: ScheduledRunOutcome): void;
+  onOutcome?(entry: ScheduledRun, state: ScheduledRunOutcome, cause?: ScheduledRunNotStartedCause): void;
   newId?(): string;
 }
 
@@ -146,10 +165,10 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
     save(readRunSchedule(deps.storage).map(entry => (entry.id === id ? { ...entry, state } : entry)));
   };
 
-  const report = (entry: ScheduledRun, state: ScheduledRunOutcome): void => {
+  const report = (entry: ScheduledRun, state: ScheduledRunOutcome, cause?: ScheduledRunNotStartedCause): void => {
     if (!deps.onOutcome || reported.has(entry.id)) return;
     reported.add(entry.id);
-    try { deps.onOutcome({ ...entry, state }, state); } catch { /* A notice that fails never stops the scheduler. */ }
+    try { deps.onOutcome({ ...entry, state }, state, cause); } catch { /* A notice that fails never stops the scheduler. */ }
   };
 
   const arm = (): void => {
@@ -184,9 +203,10 @@ export function createRunScheduler(deps: RunSchedulerDeps): RunScheduler {
     } finally {
       try { release?.(); } catch { /* A hold the shell already dropped has nothing left to release. */ }
     }
+    if (result === 'cancelled') { save(readRunSchedule(deps.storage).filter(stored => stored.id !== entry.id)); return; }
     const outcome = result === 'started' ? 'started' : 'not-started';
     patch(entry.id, outcome);
-    report(entry, outcome);
+    report(entry, outcome, result === 'started' ? undefined : result);
   };
 
   const evaluate = async (): Promise<void> => {

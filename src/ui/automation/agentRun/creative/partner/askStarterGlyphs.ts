@@ -17,16 +17,3 @@ export function askStarterGlyph(starter: Readonly<{ id: string }>): AskGlyphName
   if (named) return named;
   return NO_KIND.has(starter.id) || !starter.id ? null : 'tone';
 }
-
-const GLYPH_BY_CHANGE_KIND: Readonly<Record<string, AskGlyphName>> = Object.freeze({
-  exposure: 'relight', 'brightness-contrast': 'relight', 'shadows-highlights': 'relight', curves: 'relight',
-  temperature: 'recolour', vibrance: 'recolour', recolor: 'recolour', 'split-tone': 'recolour', sepia: 'recolour', 'color-range': 'recolour',
-  crop: 'reframe', straighten: 'reframe', 'frame-subject': 'reframe',
-  'mark-removal': 'remove', 'color-fill': 'background', 'floor-shadow': 'background',
-  sharpen: 'tone', clarity: 'tone', denoise: 'tone', 'gaussian-blur': 'tone', 'film-grain': 'tone', glow: 'tone', vignette: 'tone', pixelate: 'tone',
-});
-
-/** The family glyph for an operation kind in the change list; the Ask spark when no kind picture fits. */
-export function askChangeKindGlyph(kind: string): AskGlyphName {
-  return GLYPH_BY_CHANGE_KIND[kind] ?? 'spark';
-}

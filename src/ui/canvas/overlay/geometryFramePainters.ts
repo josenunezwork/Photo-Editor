@@ -4,6 +4,8 @@
  */
 
 import type { LocalPoint, RectDragKind } from '@/ui/canvas/geometry/rectTransform';
+import type { CanvasInk } from './canvasInk';
+import { crisp, drawHandle, strokeCased } from './markPainters';
 
 export interface ScreenBox {
   x: number;
@@ -15,7 +17,6 @@ export interface ScreenBox {
 /** Drawn under every light or coloured outline, so it reads on a white product shot and on a dark one. */
 const FRAME_CASING = 'rgba(14,14,16,0.6)';
 const FRAME_INK = '#ffffff';
-const HORIZON_INK = '#ffd60a';
 const GRIP_LENGTH = 18;
 /** Below this side length the middle grips would touch the corner ones, so only the corners are drawn. */
 const MIDDLE_GRIP_MIN_SIDE = 72;
@@ -25,9 +26,26 @@ export function cropShadeFill(dragging: boolean): string {
   return dragging ? 'rgba(0,0,0,0.42)' : 'rgba(0,0,0,0.62)';
 }
 
-/** The rule-of-thirds lines: a placement aid during a drag, barely there once the box is at rest. */
-export function cropThirdsInk(dragging: boolean): string {
-  return dragging ? 'rgba(236,236,240,0.55)' : 'rgba(236,236,240,0.22)';
+type CropGridMode = 'rest' | 'dragging' | 'turning';
+
+/** Thirds to place the subject by, barely there at rest; a finer grid while the photo turns, to level its edges against. */
+export function drawCropGrid(context: CanvasRenderingContext2D, box: ScreenBox, mode: CropGridMode): void {
+  const parts = mode === 'turning' ? 9 : 3;
+  context.save();
+  context.setLineDash([]);
+  context.lineWidth = 1;
+  context.strokeStyle = mode === 'rest' ? 'rgba(236,236,240,0.22)' : mode === 'dragging' ? 'rgba(236,236,240,0.55)' : 'rgba(236,236,240,0.4)';
+  context.beginPath();
+  for (let part = 1; part < parts; part += 1) {
+    const x = box.x + (box.w * part) / parts;
+    const y = box.y + (box.h * part) / parts;
+    context.moveTo(x, box.y);
+    context.lineTo(x, box.y + box.h);
+    context.moveTo(box.x, y);
+    context.lineTo(box.x + box.w, y);
+  }
+  context.stroke();
+  context.restore();
 }
 
 type CropGrip = Exclude<RectDragKind, 'draw' | 'move'>;
@@ -66,8 +84,12 @@ function tracePath(context: CanvasRenderingContext2D, points: readonly LocalPoin
   });
 }
 
-/** The crop box: a white line in a dark casing with a grip on every handle. The held grip is heavier. */
-export function drawCropFrame(context: CanvasRenderingContext2D, box: ScreenBox, held: RectDragKind | null): void {
+/** The crop box: a white line in a dark casing with a grip on every handle, heavier under the pointer and again when held. */
+export function drawCropFrame(context: CanvasRenderingContext2D, crop: ScreenBox, held: RectDragKind | null, hovered: RectDragKind | null = null): void {
+  // Whole pixels, so the hairline is one crisp row at 1x.
+  const left = crisp(crop.x);
+  const top = crisp(crop.y);
+  const box = { x: left, y: top, w: crisp(crop.x + crop.w) - left, h: crisp(crop.y + crop.h) - top };
   context.save();
   context.setLineDash([]);
   context.lineCap = 'butt';
@@ -80,7 +102,7 @@ export function drawCropFrame(context: CanvasRenderingContext2D, box: ScreenBox,
   context.strokeRect(box.x, box.y, box.w, box.h);
   context.lineCap = 'square';
   for (const { grip, points } of cropGripPaths(box)) {
-    const width = grip === held ? 5 : 3;
+    const width = grip === held ? 5 : grip === hovered ? 4 : 3;
     tracePath(context, points);
     context.strokeStyle = FRAME_CASING;
     context.lineWidth = width + 2;
@@ -100,17 +122,25 @@ export function drawHorizonLine(context: CanvasRenderingContext2D, start: LocalP
   context.strokeStyle = FRAME_CASING;
   context.lineWidth = 4;
   context.stroke();
-  context.strokeStyle = HORIZON_INK;
+  context.strokeStyle = FRAME_INK;
   context.lineWidth = 2;
   context.stroke();
   for (const point of [start, end]) {
     context.beginPath();
     context.arc(point.x, point.y, 4, 0, Math.PI * 2);
-    context.fillStyle = HORIZON_INK;
+    context.fillStyle = FRAME_INK;
     context.fill();
     context.strokeStyle = FRAME_CASING;
     context.lineWidth = 1;
     context.stroke();
   }
   context.restore();
+}
+
+/** The line a Gradient drag is drawing; the end being dragged is the filled one. The HTML handles take its place on release. */
+export function drawGradientLine(context: CanvasRenderingContext2D, start: LocalPoint, end: LocalPoint, canvasInk: CanvasInk): void {
+  tracePath(context, [start, end]);
+  strokeCased(context, canvasInk);
+  drawHandle(context, 'round', start, canvasInk);
+  drawHandle(context, 'round', end, canvasInk, 'active');
 }

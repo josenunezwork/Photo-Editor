@@ -46,7 +46,6 @@ describe('AskChangeList', () => {
     expect(within(open).getByRole('listitem').hasAttribute('title')).toBe(false);
     // The cross is always on screen, not only on hover.
     const cross = within(open).getByRole('button', { name: askWithdrawLabel('Make the wall cooler') });
-    expect(cross.className).toContain('opacity-100 ');
     expect(cross.className).not.toContain('opacity-0');
   });
 

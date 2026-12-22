@@ -57,6 +57,15 @@
             "humanOnly": true
           },
           {
+            "label": "Document Info…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.document-info",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
             "label": "Close Document",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -88,6 +97,14 @@
             "commandId": "editor.file.save-project-as",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "Revert to Saved",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.revert-to-saved",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -714,6 +731,13 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "Trim…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
           },
           {
             "label": "-"
@@ -2101,6 +2125,12 @@
             "opensDialog": true
           },
           {
+            "label": "Smooth…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
             "label": "-"
           },
           {
@@ -2828,6 +2858,15 @@
             "humanOnly": true
           },
           {
+            "label": "Document Info…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.document-info",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
             "label": "Close Document",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -2859,6 +2898,14 @@
             "commandId": "editor.file.save-project-as",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "Revert to Saved",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.revert-to-saved",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -3576,6 +3623,13 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "Trim…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
           },
           {
             "label": "-"
@@ -4994,6 +5048,12 @@
             "opensDialog": true
           },
           {
+            "label": "Smooth…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "opensDialog": true
+          },
+          {
             "label": "-"
           },
           {
@@ -5726,6 +5786,14 @@
             "humanOnly": true
           },
           {
+            "label": "Document Info…",
+            "disabled": false,
+            "commandId": "editor.file.document-info",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
             "label": "Close Document",
             "disabled": false,
             "commandId": "editor.file.close-document",
@@ -5753,6 +5821,14 @@
             "commandId": "editor.file.save-project-as",
             "sideEffect": "external",
             "opensDialog": true
+          },
+          {
+            "label": "Revert to Saved",
+            "disabled": true,
+            "disabledReason": "There is no saved copy to go back to",
+            "commandId": "editor.file.revert-to-saved",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -6444,6 +6520,12 @@
             "disabled": true,
             "disabledReason": "Make a selection first (M)",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "Trim…",
+            "disabled": false,
+            "sideEffect": "reversible-edit",
+            "opensDialog": true
           },
           {
             "label": "-"
@@ -7740,7 +7822,8 @@
           {
             "label": "Invert",
             "shortcut": "Shift+Ctrl+I",
-            "disabled": false
+            "disabled": true,
+            "disabledReason": "Make a selection first"
           },
           {
             "label": "Luminosity",
@@ -7832,6 +7915,12 @@
             "label": "Border…",
             "disabled": true,
             "disabledReason": "Make a selection first (M)",
+            "opensDialog": true
+          },
+          {
+            "label": "Smooth…",
+            "disabled": true,
+            "disabledReason": "Not available right now",
             "opensDialog": true
           },
           {

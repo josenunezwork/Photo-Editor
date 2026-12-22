@@ -39,11 +39,12 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useLibraryThumbnail } from '@/ui/projects/useLibraryThumbnailSource';
 import { CHIP, GHOST, ICON_GHOST } from '@/ui/projects/projectButtonStyles';
 import { shortenCardNames } from './projectMethodCardNames';
+import { storedTextForDetails } from '@/ui/automation/jobs/storedRunReason';
 import type { ProjectMethodResultRow, ProjectMethodSourceReader } from './projectMethodFlow';
 import { projectMethodCheckListName } from './projectMethodCheckListName';
 import { ProjectContextWhyLine } from './ProjectContextWhyLine';
 import { useProjectContextNotes } from './useProjectContextNotes';
-import { canPointCutoutFix, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, sameLookRetryIds, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
+import { canPointCutoutFix, canvasEnlargement, formatNeedCheckCsv, groupNeedCheckRows, needCheckCardDetail, needCheckDeliveryChoices, needCheckPlainBackground, needCheckStoredReason, sameLookRetryIds, splitFixedByYou, splitNeedCheckDecisions, type ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 import { PROJECT_METHOD_STORAGE_RELEASE_COPY as RELEASE_COPY } from './projectMethodStorageFullCopy';
 import {
   eligibleMarginTextOrdinals,
@@ -73,6 +74,8 @@ import { useRovingResultSection } from './useRovingResultSection';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { MenuReasonTip } from '@/ui/primitives/menuParts';
+import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS, REFUSED_ROW_PROPS } from '@/ui/primitives/menuStyles';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
 import { ProjectMethodGroupDecision } from './ProjectMethodGroupDecision';
@@ -120,8 +123,7 @@ const CARD_GRID = 'grid grid-cols-[repeat(auto-fill,minmax(15rem,1fr))] gap-x-2 
 const FRAME_LABEL = 'pointer-events-none absolute left-2 top-2 rounded-full bg-[var(--bg-floating)] px-2 py-0.5 text-[11px] leading-4 text-secondary backdrop-blur-sm';
 // About what a 260 px card shows at 12 px; names differ at their end, so the middle goes.
 const CARD_NAME_MAX = 36;
-const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded-floating border border-border bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]';
-const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
+const MENU_ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
 /** Review pins its own header above this view; this view's step row pins directly under it. */
 const REVIEW_STICKY_HEADERS = '[data-project-method-run-banner], [data-project-method-review-navigation]';
 const DRAFT_PREVIEW_EDGE = 360;
@@ -1384,7 +1386,8 @@ export function ProjectMethodNeedCheckGroups({
         })
       : null;
     const cardNotes = cardMarks && cardMarks.visible.length ? cardMarks.visible.join(' · ') : null;
-    const extraCardDetails = cardMarks ? [...cardMarks.overflow, ...cardMarks.details] : [];
+    const storedReason = needCheckStoredReason(row, group);
+    const extraCardDetails = [...(cardMarks ? [...cardMarks.overflow, ...cardMarks.details] : []), ...(storedReason === null ? [] : [storedTextForDetails(storedReason)])];
 
     const maskFrame = inspectableMask ? (
       <div className={FRAME} data-project-method-mask-frame={row.documentRefId}>
@@ -1944,17 +1947,20 @@ export function ProjectMethodNeedCheckGroups({
                     </button>
                   </DropdownMenu.Trigger>
                   <DropdownMenu.Portal>
-                    <DropdownMenu.Content align="start" className={MENU_CONTENT} side="bottom" sideOffset={4}>
-                      {moreActions.map(action => <DropdownMenu.Item aria-describedby={action.describedBy} className={MENU_ITEM}
-                        data-project-method-group-action={action.action} disabled={action.disabled || action.unavailable}
-                        key={action.key} onSelect={() => {
+                    <DropdownMenu.Content align="start" {...MENU_PLACEMENT} className={'min-w-[220px] ' + MENU_SURFACE_CLASS} side="bottom" sideOffset={4}>
+                      {moreActions.map(action => <MenuReasonTip key={action.key} reason={action.unavailable ? action.title : null}><DropdownMenu.Item
+                        aria-describedby={action.describedBy} aria-label={action.unavailable && action.title ? `${action.label}, unavailable: ${action.title}` : undefined}
+                        className={MENU_ITEM} data-project-method-group-action={action.action} disabled={action.disabled}
+                        {...(action.unavailable ? REFUSED_ROW_PROPS : {})}
+                        onSelect={event => {
+                          if (action.unavailable) { event.preventDefault(); return; }
                           // The menu closes on select; a dialog this opens returns focus to More.
                           const opener = moreTrigger();
                           if (opener) action.run(opener);
-                        }} title={action.title}>
+                        }} title={action.unavailable ? undefined : action.title}>
                         {action.label}
-                      </DropdownMenu.Item>)}
-                      {moreActions.length ? <DropdownMenu.Separator className="my-1 h-px bg-hairline" /> : null}
+                      </DropdownMenu.Item></MenuReasonTip>)}
+                      {moreActions.length ? <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} /> : null}
                       {canSelectInProject ? <DropdownMenu.Item className={MENU_ITEM} disabled={busy}
                         onSelect={() => onSelectInProject?.(groupPhotoIds)}>
                         {COPY.selectGroupInProject(groupPhotoIds.length)}

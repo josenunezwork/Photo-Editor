@@ -66,13 +66,15 @@ const EXCEPTIONS: readonly Exception[] = [
       'automation/agentRun/generalImage/GeneralImageCanvasResult.tsx': ['bg-black/70', 'bg-white', 'border-white', 'rgba(0,0,0,0.6)', 'rgba(0,0,0,0.65)', 'rgba(0,0,0,0.75)', 'white'],
       'automation/agentRun/generalImage/GeneralImageCompareView.tsx': ['bg-black/70', 'bg-white', 'rgba(0,0,0,0.6)'],
       'automation/agentRun/generalImage/GeneralImageRegionSpotlight.tsx': ['rgb(18 18 24 / .85)', 'text-white', 'white'],
-      'canvas/CanvasView.tsx': ['#1f1f22', '#a6a6b0', '#ececf0', '#ffffff', 'bg-black/60', 'bg-white', 'rgba(0,0,0,0.7)', 'rgba(14,14,16,0.9)', 'rgba(236, 236, 240, 0.38)', 'rgba(236,236,240,0.55)', 'rgba(236,236,240,0.85)', 'rgba(236,236,240,0.95)', 'rgba(239,68,68,0.55)', 'rgba(239,68,68,0.95)', 'rgba(31,31,34,0.94)', 'rgba(58,58,66,0.95)', 'rgba(58,58,66,0.98)'],
+      'canvas/CanvasView.tsx': ['#ececf0', '#ef4444', '#ffffff', 'bg-black/60', 'bg-white'],
+      'canvas/overlay/GradientLineOverlay.tsx': ['border-white'],
       'canvas/overlay/ResultSplitCompare.tsx': ['bg-black/70', 'bg-white', 'rgba(0,0,0,0.6)'],
-      'canvas/overlay/overlayPainters.tsx': ['#8b8b90', '#ffffff', 'rgba(0,0,0,0.7)', 'rgba(236,236,240,0.95)', 'rgba(255,255,255,0.16)', 'rgba(255,255,255,0.24)'],
+      'canvas/overlay/overlayPainters.tsx': ['#8b8b90', 'rgba(0,0,0,0.7)', 'rgba(236,236,240,0.95)'],
       'canvas/segmentation-lazy/SamSelectionHost.tsx': ['#181818', '#34d399', '#ef4444', '#fbbf24'],
       'panels/NavigatorPanel.tsx': ['rgba(0, 0, 0, 0.4)', 'rgba(0, 0, 0, 0.55)'],
       'panels/palette-extraction-lazy/ExtractedPaletteReview.tsx': ['bg-black/30', 'ring-white/60'],
-      'primitives/compareSplit.tsx': ['bg-black/70', 'bg-white', 'rgba(0,0,0,0.6)'],
+      'primitives/beforeCompare.tsx': ['bg-black/70'],
+      'primitives/compareSplit.tsx': ['bg-white', 'rgba(0,0,0,0.6)'],
       'projects/ProjectGridThumbnail.tsx': ['bg-white', 'rgba(255,255,255,0.75)'],
       'projects/project-methods-lazy/ProjectMethodInspectorViewport.tsx': ['border-white/80'],
       'projects/project-methods-lazy/ProjectMethodNeedCheckGroups.tsx': ['bg-black', 'border-white'],
@@ -85,6 +87,7 @@ const EXCEPTIONS: readonly Exception[] = [
     files: {
       'automation/agentRun/creative/partner/AskSetReviewSurface.tsx': ['bg-white'],
       'canvas/overlay/BackgroundReplacementDialog.tsx': ['#b4b4be', '#e8ecf2', '#ffffff', 'rgba(116,120,130,0.78)', 'rgba(255,255,255,0.72)'],
+      'dialogs/CanvasSizeDialog.tsx': ['#ffffff'],
       'dialogs/ExportDialog.tsx': ['#050505', '#d5d5d8', '#f7f7f8', '#ffffff', 'bg-black/30'],
       'dialogs/LayerFillChoice.tsx': ['#b8b8b8', '#ffffff', 'rgba(255,255,255,0.18)'],
       'dialogs/MaskCommandDialog.tsx': ['#18181b', '#ffffff', 'bg-white'],
@@ -133,18 +136,16 @@ const EXCEPTIONS: readonly Exception[] = [
   {
     why: 'A white thumb or knob, set off from its track by --thumb-shadow or a shadow of its own.',
     files: {
-      'dialogs/accounts/DesktopAccountsDialog.tsx': ['bg-white'],
       'panels/blend-if-review-lazy/BlendIfReview.tsx': ['bg-white'],
       'primitives/Slider.tsx': ['bg-white'],
-      'projects/SyncControls.tsx': ['bg-white'],
-      'projects/project-methods-lazy/ProjectMethodCapabilitySteps.tsx': ['bg-white'],
+      'primitives/Switch.tsx': ['bg-white'],
     },
   },
   {
     why: 'A scrim. It dims whatever is behind it in both appearances (docs/design/dialog-language.md).',
     files: {
       'canvas/GeometryProgressDialog.tsx': ['bg-black/15'],
-      'layout/AppShell.tsx': ['bg-black/20', 'bg-black/45'],
+      'layout/AppShell.tsx': ['bg-black/20'],
       'panels/recorded-lazy/RecordedAutomationSheet.tsx': ['bg-black/15'],
     },
   },
@@ -153,15 +154,14 @@ const EXCEPTIONS: readonly Exception[] = [
     files: {
       'automation/agentRun/creative/partner/AskDraftBarGlyphs.tsx': ['bg-white'],
       'automation/agentRun/creative/partner/AskStrength.tsx': ['#fff'],
-      'dialogs/SizeOnlyDialog.tsx': ['rgba(255,255,255,0.22)'],
       'dialogs/saved-selection-management-lazy/SavedSelectionManagementReview.tsx': ['rgba(255,255,255,0.18)'],
       'projects/duplicates-lazy/ProjectDuplicatesDialog.tsx': ['text-white'],
     },
   },
   {
-    why: 'A dialog scrim, and the lit top edge of its solid action.',
+    why: 'The lit top edge of the dialog primary.',
     files: {
-      'primitives/dialogLayout.tsx': ['bg-black/55', 'rgba(255,255,255,0.18)'],
+      'primitives/dialogLayout.tsx': ['rgba(255,255,255,0.18)'],
     },
   },
   {
@@ -175,14 +175,7 @@ const EXCEPTIONS: readonly Exception[] = [
     why: 'A mask, where only the opacity counts, or a sweep over a solid bar.',
     files: {
       'automation/agentRun/creative/partner/AskConversation.tsx': ['#000'],
-      'automation/agentRun/generalImage/GeneralImageStepRail.tsx': ['#000'],
       'projects/catalogue-flow/CatalogueBand.tsx': ['black', 'white'],
-    },
-  },
-  {
-    why: 'Grey words inside an image, which cannot read a token; the light theme darkens the image.',
-    files: {
-      'projects/project-methods-lazy/ProjectMethodShareList.tsx': ['#9ca3af'],
     },
   },
 ];

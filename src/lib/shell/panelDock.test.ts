@@ -29,6 +29,7 @@ import {
   proPanelDockColorHeight,
   proPanelDockHistoryHeight,
   proPanelDockUserStackMinimum,
+  PRO_PANEL_DOCK_STACK_GAPS_PX,
   wholeLayerListHeight,
   hasSavedProPanelDockSplit,
   clampProPanelDockSplitPercent,
@@ -265,9 +266,9 @@ describe('adaptive panel dock geometry', () => {
         expect(height - 24 - stack).toBeGreaterThanOrEqual(37);
       });
       it('keeps History its whole reserve at the divider\'s top extreme', () => {
-        expect(proPanelDockUserStackMinimum({ layers: true, history: true, color: false, historyReserve: history })).toBe(216 + history + 37);
-        expect(proPanelDockUserStackMinimum({ layers: true, history: false, color: true, historyReserve: null })).toBe(216 + 37 + 84);
-        expect(proPanelDockUserStackMinimum({ layers: false, history: true, color: false, historyReserve: null })).toBe(37 + 84 + 37);
+        expect(proPanelDockUserStackMinimum({ layers: true, history: true, color: false, historyReserve: history })).toBe(216 + history + 37 + PRO_PANEL_DOCK_STACK_GAPS_PX);
+        expect(proPanelDockUserStackMinimum({ layers: true, history: false, color: true, historyReserve: null })).toBe(216 + 37 + 84 + PRO_PANEL_DOCK_STACK_GAPS_PX);
+        expect(proPanelDockUserStackMinimum({ layers: false, history: true, color: false, historyReserve: null })).toBe(37 + 84 + 37 + PRO_PANEL_DOCK_STACK_GAPS_PX);
       });
       it.each([612, 792])('leaves the divider a real range both ways from the default in a %i px dock', height => {
         const stack = proPanelDockStackHeight({ ...open, height, layerCount: 2 })!;

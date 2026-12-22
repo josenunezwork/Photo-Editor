@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import 'fake-indexeddb/auto';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { methodJobTestSetup } from '@/lib/automation/project/jobs/projectMethodTestFixtures';
@@ -11,6 +11,10 @@ import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
 import type { ProjectMethodFullSizeResult } from '@/ui/projects/project-methods-lazy/projectMethodKeepHost';
 import { PROJECT_RECORD_MIN_GAP_MS, startProjectRecordSession, useProjectRecord, type ProjectRecordView } from './useProjectRecord';
+import { passTime, skippableClock } from '@/test/skippableClock';
+import { waitForHook as waitFor } from '@/test/waitForHook';
+
+beforeEach(skippableClock);
 
 // The keep host is mocked so a test can play the part of Keep's full-size pass.
 const host = vi.hoisted(() => ({ listeners: new Set<(result: ProjectMethodFullSizeResult) => void>() }));
@@ -77,7 +81,7 @@ describe('useProjectRecord', () => {
       ? { ...ref, source: { kind: 'snapshot' as const, tileDocumentId: 'tile-replacement' } } : ref)) } as LibraryProject;
     const { result } = renderHook(() => useProjectRecord(replaced, jobId));
     await waitFor(() => expect(result.current.evidence).toHaveLength(1));
-    await new Promise(resolve => setTimeout(resolve, 100));
+    await passTime(100);
     expect(result.current.evidence.map(row => row.refId)).toEqual(['ref-0']);
   });
 
@@ -86,7 +90,7 @@ describe('useProjectRecord', () => {
     useAutomationJobsStore.setState({ jobs: [plain] });
     const none = renderHook(() => useProjectRecord(project, null));
     const notLook = renderHook(() => useProjectRecord(project, 'plain'));
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await passTime(50);
     expect(none.result.current).toMatchObject({ evidence: [], unreadable: 0 });
     expect(notLook.result.current).toMatchObject({ evidence: [], unreadable: 0 });
     await expect(none.result.current.recordMeasured({ jobId: 'plain', ordinal: 0, receipt: fullReceipt })).resolves.toBeUndefined();
@@ -98,6 +102,7 @@ describe('useProjectRecord', () => {
     await waitFor(() => expect(result.current.evidence).toHaveLength(2));
     items = [item(0, { methodKeep: { operationId: 'op-1', state: 'kept' } } as Partial<AutomationJobItem>), item(1)];
     act(() => { useAutomationJobsStore.setState(state => ({ jobs: state.jobs.map(job => ({ ...job })) })); });
+    await passTime(PROJECT_RECORD_MIN_GAP_MS);
     const key = { projectId: project.id, projectCreatedAt: project.createdAt };
     await waitFor(async () => expect((await projectRecord().readEventsOfPhoto(key, 'ref-0')).rows.map(e => e.type)).toEqual(['result-kept']), { timeout: 4_000 });
   });
@@ -111,10 +116,11 @@ describe('useProjectRecord', () => {
     expect(listener!({ jobId, ordinal: 0, receipt: fullReceipt })).toBeUndefined();
     listener!({ jobId: 'another-job', ordinal: 1, receipt: fullReceipt });
     // Keep has not decided yet: nothing is written for its measurement.
-    await new Promise(resolve => setTimeout(resolve, PROJECT_RECORD_MIN_GAP_MS + 200));
+    await passTime(PROJECT_RECORD_MIN_GAP_MS + 200);
     expect(result.current.evidence.filter(row => row.stage === 'full-size')).toEqual([]);
     items = [item(0, { methodKeep: { operationId: 'op-1', state: 'kept' } } as Partial<AutomationJobItem>), item(1)];
     act(() => { useAutomationJobsStore.setState(state => ({ jobs: state.jobs.map(job => ({ ...job })) })); });
+    await passTime(PROJECT_RECORD_MIN_GAP_MS);
     await waitFor(() => expect(result.current.evidence).toHaveLength(3), { timeout: 4_000 });
     const full = result.current.evidence.find(row => row.stage === 'full-size')!;
     expect(full.refId).toBe('ref-0');
@@ -130,7 +136,7 @@ describe('useProjectRecord', () => {
     [...host.listeners][0]!({ jobId, ordinal: 1, receipt: fullReceipt });
     // Keep refused: its journal never says kept, while the jobs list still refreshes.
     act(() => { useAutomationJobsStore.setState(state => ({ jobs: state.jobs.map(job => ({ ...job })) })); });
-    await new Promise(resolve => setTimeout(resolve, 2 * PROJECT_RECORD_MIN_GAP_MS + 300));
+    await passTime(2 * PROJECT_RECORD_MIN_GAP_MS + 300);
     expect(result.current.evidence.filter(row => row.stage === 'full-size')).toEqual([]);
   }, 10_000);
 });
@@ -145,8 +151,9 @@ describe('useProjectRecord: what it reads', () => {
     const [listener] = [...host.listeners];
     listener!({ jobId, ordinal: 1, receipt: fullReceipt });
     listener!({ jobId, ordinal: 0, receipt: fullReceipt });
+    await passTime(PROJECT_RECORD_MIN_GAP_MS);
     await waitFor(() => expect(result.current.evidence).toHaveLength(4), { timeout: 4_000 });
-    await new Promise(resolve => setTimeout(resolve, PROJECT_RECORD_MIN_GAP_MS + 200));
+    await passTime(PROJECT_RECORD_MIN_GAP_MS + 200);
     expect(automationJobsDatabase.listItems).not.toHaveBeenCalled();
     expect(vi.mocked(automationJobsDatabase.loadItemWithJob).mock.calls.map(call => call[1])).toEqual([1, 0]);
   });
@@ -157,11 +164,12 @@ describe('useProjectRecord: what it reads', () => {
     });
     live('running');
     const { result } = renderHook(() => useProjectRecord(project, jobId));
-    await new Promise(resolve => setTimeout(resolve, 300));
+    await passTime(300);
     live('running');
-    await new Promise(resolve => setTimeout(resolve, PROJECT_RECORD_MIN_GAP_MS + 300));
+    await passTime(PROJECT_RECORD_MIN_GAP_MS + 300);
     expect(automationJobsDatabase.listItems).not.toHaveBeenCalled();
     live('succeeded');
+    await passTime(PROJECT_RECORD_MIN_GAP_MS);
     await waitFor(() => expect(result.current.evidence).toHaveLength(2), { timeout: 4_000 });
     expect(automationJobsDatabase.listItems).toHaveBeenCalledTimes(1);
   }, 10_000);
@@ -202,13 +210,14 @@ describe('startProjectRecordSession', () => {
     await waitFor(() => expect(views).toHaveLength(1));
     // Five more requests right after a pass become one more pass, after the minimum gap.
     for (let i = 0; i < 5; i += 1) session.refresh();
+    await passTime(PROJECT_RECORD_MIN_GAP_MS);
     await waitFor(() => expect(views).toHaveLength(2), { timeout: 4_000 });
-    await new Promise(resolve => setTimeout(resolve, PROJECT_RECORD_MIN_GAP_MS + 200));
+    await passTime(PROJECT_RECORD_MIN_GAP_MS + 200);
     expect(views).toHaveLength(2);
     expect(vi.mocked(automationJobsDatabase.listItems).mock.calls.length).toBe(2);
     session.stop();
     session.refresh();
-    await new Promise(resolve => setTimeout(resolve, 50));
+    await passTime(50);
     expect(views).toHaveLength(2);
   });
 });

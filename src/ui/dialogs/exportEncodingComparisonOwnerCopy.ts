@@ -1,9 +1,9 @@
 export const EXPORT_ENCODING_COMPARISON_OWNER_COPY = {
   launch: 'Compare Formats…',
   loading: 'Loading encoding comparison…',
-  failed: 'Encoding comparison could not load. Ordinary export remains available.',
+  failed: 'Compare Formats could not load. You can still export.',
   retry: 'Retry Comparison',
   validating: 'Checking the encoded preview format before comparison.',
-  mismatch: 'The encoded preview does not match the requested format. Comparison is unavailable. Choose another format or retry the preview.',
-  validationFailed: 'The encoded preview format could not be verified. Comparison is unavailable. Retry the preview or choose another format.',
+  mismatch: 'The preview came back in a different format, so it can’t be compared. Try again or choose another format.',
+  validationFailed: 'The preview’s format could not be checked, so it can’t be compared. Try again or choose another format.',
 };

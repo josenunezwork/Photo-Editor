@@ -28,13 +28,13 @@ describe('HistoryRecorderDetails', () => {
 
     const { container } = render(<HistoryRecorderDetails steps={steps} />);
 
-    expect(screen.getByText('1. Add adjustment: exposure')).toBeTruthy();
+    expect(screen.getByText('1. Exposure')).toBeTruthy();
     expect(screen.getByText(COPY.replayDocument)).toBeTruthy();
-    expect(screen.getAllByText('exposure')).toHaveLength(2);
+    expect(screen.getAllByText('exposure')).toHaveLength(1);
     expect(screen.getByText('0.35')).toBeTruthy();
     expect(screen.getByText(COPY.notStored)).toBeTruthy();
 
-    expect(screen.getByText('2. Set layer properties')).toBeTruthy();
+    expect(screen.getByText('2. Layer opacity 42%')).toBeTruthy();
     expect(screen.getByText(COPY.replayLayer)).toBeTruthy();
     expect(screen.getByText('42%')).toBeTruthy();
     expect(screen.getAllByText(COPY.unchanged)).toHaveLength(2);

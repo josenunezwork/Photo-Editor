@@ -1,7 +1,7 @@
 import { generalImageConnection, generalImageSessionAddress } from './generalImageConnection';
 import type { GeneralImageTaskCompletion } from './generalImageTaskCompletion';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
-import { Suspense, useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import type { GeneralImageCollectionHandoff } from './generalImageCollectionHandoff';
 import { collectionLearningRequestGoal } from './generalImageCollectionLearningCopy';
 import type { GeneralImageCapture, GeneralImageWorkerPort, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
@@ -23,6 +23,7 @@ import {
   resolveProjectProgramMemoryStorage,
 } from '@/lib/automation/generalImage/programMemoryStorage';
 import { GeneralImageTaskPanel } from './GeneralImageTaskPanel';
+import { createGeneralImageKeepAgainCanvas } from './generalImageKeepAgainCanvas';
 import { readGeneralImageAsset } from './generalImageAsset';
 import { COLLECTION_COPY } from './collection/collectionCopy';
 import { createAskPhotoPreviewUrl, sampleAskPhotoPreviewPixels } from '@/ui/automation/agentRun/creative/partner/askPhotoPreview';
@@ -108,6 +109,14 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
       return null;
     }).catch(() => { /* Capture still reports preparation failures through the task panel. */ });
   }, []);
+  const hostCanvas = actions?.generalImage;
+  const keeping = useMemo(() => {
+    if (!hostCanvas) return null;
+    const next = createGeneralImageKeepAgainCanvas(hostCanvas);
+    // Ask took this capture itself, before the task opened, with these options.
+    if (localFrameCapture) next.adopt(localFrameCapture, { selection: 'ignore', providerTarget: null });
+    return next;
+  }, [hostCanvas, localFrameCapture]);
   const [handoff, setHandoff] = useState<GeneralImageCollectionHandoff | null>(null);
   const [learningPairingAddress, setLearningPairingAddress] = useState('');
   const [methodLibraryRefreshToken, setMethodLibraryRefreshToken] = useState(0);
@@ -166,20 +175,21 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
       memoryForProject(id)?.clear();
       setMemoryVersion(value => value + 1);
     }}
-    createLocalUpscaleController={actions?.generalImage && !handoff
-      ? () => createGeneralImageTaskController(localOnlyWorker, actions.generalImage!)
+    lastKeep={keeping?.last}
+    createLocalUpscaleController={keeping && !handoff
+      ? () => createGeneralImageTaskController(localOnlyWorker, keeping.canvas)
       : undefined}
     confirmFromAsk={confirmFromAsk && !handoff} reviewBeforeSend={reviewBeforeSend && !handoff}
     renderQuickVersion={handoff ? undefined : renderQuickVersion}
     // The card's picture is Ask's own on-device preview of the open photo: display only, nothing is captured or sent.
     previewPhoto={() => createAskPhotoPreviewUrl(sampleAskPhotoPreviewPixels(actions?.sampleMergedPixels, 240), 240)}
     captureCurrentPhoto={async (selection, signal, localUpscale, allowImageServices = false) => {
-      if (!actions?.generalImage) return null;
+      if (!keeping) return null;
       const workerStatus = lastWorkerStatus.current ?? generalImageConnection.get().worker;
       const providerTarget = askCaptureProviderTarget(workerStatus ?? null, allowImageServices);
       const activeArea = selection !== 'ignore' ? resolveActiveAskArea(useEditorStore.getState().document) : null;
       const effectiveSelection = activeArea?.ignoredDocumentSelection ? 'ignore' : selection;
-      return actions.generalImage.capture(signal, {
+      return keeping.canvas.capture(signal, {
         selection: effectiveSelection,
         areaMask: effectiveSelection !== 'ignore' ? activeArea?.featheredMask ?? null : null,
         ...(localUpscale ? {} : { providerTarget }),
@@ -187,7 +197,7 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
       });
     }}
     pairWorker={async (pairingAddress, signal) => {
-      if (!actions?.generalImage) return null;
+      if (!keeping) return null;
       const worker = createGeneralImageWorkerClient(pairingAddress, () => generalImageConnection.transportFailed());
       const status = await worker.status(signal).catch((error: unknown) => {
         if (!signal.aborted && pairingAddress === generalImageSessionAddress()) generalImageConnection.transportFailed();
@@ -203,7 +213,7 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
       const taskWorker = handoff ? worker : pinGeneralImageFollowupWorker(worker, status);
       // The paid routes the panel words its controls with (`GENERAL_IMAGE_SCREEN_PAID_ROUTES`); a one-call follow-up pass
       // (begun from Ask's composer, which shows no paid line of its own) gets no near-miss slot.
-      const createController = (turn?: GeneralImageFollowupPassTurn) => createGeneralImageTaskController(taskWorker, actions.generalImage!, {
+      const createController = (turn?: GeneralImageFollowupPassTurn) => createGeneralImageTaskController(taskWorker, keeping.canvas, {
         ...screenControllerPaidOptions(turn),
         programMemoryForProject: memoryForProject,
         includeLocalVariants: !handoff,
@@ -212,6 +222,6 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
         yieldAfterDraft: () => yieldToAskInput(),
         ...(deliveryPolicy ? { deliveryPolicy } : {}),
       });
-      return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, actions.generalImage, status.modelRouting.routine.maxCostMicrosPerCall), status };
+      return { controller: handoff ? createController() : createGeneralImageFollowupController(createController, keeping.canvas, status.modelRouting.routine.maxCostMicrosPerCall), status };
     }} /> : null}</div>;
 }

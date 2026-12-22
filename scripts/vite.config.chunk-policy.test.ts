@@ -46,6 +46,10 @@ import {
   AGENT_PROVIDER_ON_DEMAND_CHUNK_NAMES,
   AGENT_RUN_ON_DEMAND_CHUNK_NAMES,
   EDITOR_BOOT_COLOCATION_SOURCE_PATHS,
+  EDITOR_FIRST_USE_SOURCE_PATHS,
+  FORM_CONTROLS_SOURCE_PATHS,
+  IMAGE_FILE_HEADER_SOURCE_PATHS,
+  SHORTCUT_SHEET_SOURCE_PATHS,
   RENDERER_FIRST_USE_SOURCE_PATHS,
   AUTOMATION_RUNTIME_SOURCE_PATHS,
   CREATIVE_STUDIO_ON_DEMAND_CHUNK_NAMES,
@@ -257,8 +261,8 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('co-locates only the measured editor boot sources without widening the rule', () => {
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(196);
-    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(196);
+    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toHaveLength(193);
+    expect(new Set(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).size).toBe(193);
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/libraryNotifications.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/lib/library/projectPhotoHead.ts');
     expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain('src/ui/projects/projectDocumentLinkage.ts');
@@ -285,21 +289,36 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
   });
 
   it('loads the renderer closure with the document without delaying a stroke or Undo', () => {
-    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(33);
+    expect(RENDERER_FIRST_USE_SOURCE_PATHS).toHaveLength(40);
     for (const path of RENDERER_FIRST_USE_SOURCE_PATHS) {
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
       for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
         expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe('renderer');
       }
     }
-    expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).toContain('src/engine/ops/gaussianPyramid.ts');
+    expect(EDITOR_FIRST_USE_SOURCE_PATHS).toContain('src/engine/ops/gaussianPyramid.ts');
     expect(manualChunkForPinnedSource('/project/src/lib/shell/programWarmupRequest.ts')).toBe('editor-core');
     expect(emittedChunkFileName('renderer')).toBe('assets/[name]-[hash].js');
   });
 
+  it.each([
+    ['editor-first-use', EDITOR_FIRST_USE_SOURCE_PATHS],
+    ['form-controls', FORM_CONTROLS_SOURCE_PATHS],
+    ['shortcut-sheet', SHORTCUT_SHEET_SOURCE_PATHS],
+    ['image-file-headers', IMAGE_FILE_HEADER_SOURCE_PATHS],
+  ])('keeps %s out of the start-up chunks in every build', (chunk, paths) => {
+    for (const path of paths) {
+      expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
+      for (const mode of ['standalone', 'hosted', 'agentic'] as const) {
+        expect(manualChunkForPinnedSource(`/project/${path}`, mode)).toBe(chunk);
+      }
+    }
+    expect(emittedChunkFileName(chunk)).toBe('assets/[name]-[hash].js');
+  });
+
   it('co-locates only the already unconditional automation host closure', () => {
-    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(88);
-    expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(88);
+    expect(AUTOMATION_RUNTIME_SOURCE_PATHS).toHaveLength(89);
+    expect(new Set(AUTOMATION_RUNTIME_SOURCE_PATHS).size).toBe(89);
     for (const path of AUTOMATION_RUNTIME_SOURCE_PATHS) {
       expect(manualChunkForPinnedSource(`/project/${path}`)).toBe(SHARED_SOURCE_OVERRIDES[path] ?? 'AutomationRoot');
       expect(EDITOR_BOOT_COLOCATION_SOURCE_PATHS).not.toContain(path);
@@ -683,7 +702,7 @@ describe('vite.config.ts chunk-name → emitted-root mapping', () => {
     expect(manifest).toContain('./assets/document-geometry-resources-abc123.js');
     expect(manualChunkForPinnedSource('/project/src/ui/canvas/agent/agentDocumentGeometryExecutionExtra.ts'))
       .toBeUndefined();
-    expect(manualChunkForPinnedSource('/project/src/engine/agentResourceSnapshot.ts')).toBe('editor-core');
+    expect(manualChunkForPinnedSource('/project/src/engine/agentResourceSnapshot.ts')).toBe('editor-first-use');
   });
 
   it('keeps the native text executor and its Agent-only shared leaves in the existing Agent root', () => {
@@ -1239,6 +1258,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/automation/generalImage/imageVariantBounds.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/imageVariantProtocol.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/imageVariantTypes.ts': ['project-method-contracts', 'agent-image-task'],
+  'src/lib/automation/generalImage/keepAgain.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/layerProgramAdjustments.ts': ['agent-image-kernels', 'agent-image-task'],
   'src/lib/automation/generalImage/layerProgramContract.ts': ['project-method-contracts', 'agent-image-task'],
   'src/lib/automation/generalImage/layerProgramCopy.ts': ['agent-pixel-math', 'agent-image-task'],
@@ -1392,7 +1412,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/lib/homography.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/image/colorProfile.ts': ['look-photo-analysis', 'image-open'],
   'src/lib/image/documentColorSettings.ts': ['worker-codec-core', 'editor-core'],
-  'src/lib/image/srgbSource.ts': ['worker-codec-core', 'image-open'],
+  'src/lib/image/srgbSource.ts': ['image-file-headers', 'image-open'],
   'src/lib/layer/layerQuad.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/layer/layerTransform.ts': ['worker-codec-core', 'editor-core'],
   'src/lib/marketplace/brandMarks.ts': ['project-method-engine', 'marketplace-batch'],
@@ -1456,9 +1476,11 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/AskReferencePill.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskRefineRow.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetCompareView.tsx': ['ask-set-compare', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskSetEnginePhotoChoice.tsx': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetProjectLookSave.tsx': ['project-methods', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetReviewSurface.tsx': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetRuntime.tsx': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/AskSetScopeLine.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetSheet.tsx': ['agent-ask-replay', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskSetStartingPoints.tsx': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/AskVersionsStrip.tsx': ['agent-ask-surfaces', 'agent-run'],
@@ -1544,6 +1566,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/creative/partner/useAskSetInspection.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/useAskSetKeepUndo.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/useAskSetPreparation.ts': ['agent-ask-set', 'agent-run'],
+  'src/ui/automation/agentRun/creative/partner/useAskSetReviewLeave.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/useAskSetScope.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/useAskSetSession.ts': ['agent-ask-set', 'agent-run'],
   'src/ui/automation/agentRun/creative/partner/useAskSetTiles.ts': ['agent-ask-set', 'agent-run'],
@@ -1682,6 +1705,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageFailureHelp.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageFollowupCauseCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageInspectorCopy.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageKeepAgainCanvas.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageKeepable.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageLedgerCopy.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageLiveLine.ts': ['agent-image-task', 'agent-run'],
@@ -1708,6 +1732,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/generalImageResultPlacement.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageRouteOffer.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageSendCardCopy.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/generalImageSendCardKeys.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageSessionSetup.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/generalImageSetupCopy.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/generalImage/generalImageStageTiming.ts': ['agent-leaf', 'agent-image-task', 'agent-run'],
@@ -1722,6 +1747,7 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/generalImage/runEngineProbe.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useCandidateImageUrl.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useGeneralImageArrivalNotice.ts': ['agent-image-task', 'agent-run'],
+  'src/ui/automation/agentRun/generalImage/useGeneralImageKeepAgain.ts': ['agent-image-task', 'agent-run'],
   'src/ui/automation/agentRun/generalImage/useGeneralImageKeptUndo.ts': ['agent-run', 'agent-image-task'],
   'src/ui/automation/agentRun/project/ProjectSeriesContinuationPanel.tsx': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/ProjectSeriesManifest.tsx': ['agent-project', 'agent-run'],
@@ -1734,8 +1760,8 @@ const EXPECTED_AMBIGUOUS_PIN_RESOLUTIONS = {
   'src/ui/automation/agentRun/project/projectSeriesManifestCopy.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/projectSeriesRehearsalAdapter.ts': ['agent-project', 'agent-run'],
   'src/ui/automation/agentRun/project/projectSeriesReviewModel.ts': ['agent-project', 'agent-run'],
-  'src/ui/automation/agentRun/projectBriefDrafts.ts': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/projectBriefEditorCopy.ts': ['agent-ask-surfaces', 'agent-run'],
+  'src/ui/automation/agentRun/projectBriefProtection.ts': ['agent-ask-surfaces', 'agent-run'],
   'src/ui/automation/agentRun/proposal/agentProposalStrengthSession.ts': ['agent-review', 'agent-run'],
   'src/ui/canvas/agent/partner/askPreparation.worker.ts': ['askPreparation.worker', 'agent-run'],
   'src/ui/canvas/agent/partner/askPreparationWorkerClient.ts': ['agent-leaf', 'agent-run'],
@@ -1942,7 +1968,7 @@ const REVIEWED_WORKFLOW_SOURCE_OVERRIDES = [
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/selection/subjectBackgroundFill.ts' },
   { chunk: 'ask-set-compare', match: 'exact', path: 'src/lib/marketplace/setSummary.ts' },
   { chunk: 'snapshot-open-identity', match: 'exact', path: 'src/ui/projects/snapshot-open-lazy/snapshotOpenTabIdentity.ts' },
-  { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
+  { chunk: 'image-file-headers', match: 'exact', path: 'src/lib/image/srgbSource.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/sizePack.worker.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/contract.ts' },
   { chunk: 'codec-worker-pack', match: 'exact', path: 'src/lib/export/pngSizePack/workerProtocol.ts' },
@@ -2433,8 +2459,8 @@ function resolveSourceImports(path: string, specifiers: readonly string[]): stri
   return specifiers.flatMap(specifier => {
     const base = specifier.startsWith('@/') ? resolve(process.cwd(), 'src', specifier.slice(2))
       : specifier.startsWith('.') ? resolve(process.cwd(), path, '..', specifier) : undefined;
-    // A side-effect stylesheet import evaluates no module, so it adds no load edge.
-    if (base === undefined || specifier.includes('?') || specifier.endsWith('.css')) return [];
+    // A stylesheet or a picture (imported as its URL) evaluates no module, so it adds no load edge.
+    if (base === undefined || specifier.includes('?') || /\.(?:css|jpg)$/u.test(specifier)) return [];
     for (const candidate of [`${base}.ts`, `${base}.tsx`, `${base}/index.ts`]) {
       try { readFileSync(candidate); return [relative(process.cwd(), candidate)]; } catch { /* next */ }
     }
@@ -2706,6 +2732,7 @@ describe('first-use routing of the recorded-automation surface and Brand Kits', 
     ['src/lib/automation/recorded/recordedStepContext.ts', 'recorded-automation', 'history-recorder-lazy/'],
     ['src/lib/automation/recorded/recordedBatch.ts', 'recorded-automation', 'history-recorder-lazy/'],
     ['src/ui/hub/BrandKitsDialog.tsx', 'brand-kits', 'project-methods-lazy/'],
+    ['src/ui/projects/SavedLookThumbnail.tsx', 'brand-kits', 'project-methods-lazy/'],
   ])('%s joins %s under %s', (path, chunk, root) => {
     expect(manualChunkForPinnedSource(`/repo/${path}`)).toBe(chunk);
     expect(emittedChunkFileName(chunk).startsWith(root)).toBe(true);

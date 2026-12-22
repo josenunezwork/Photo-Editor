@@ -3,9 +3,13 @@ import type { DocumentTabSummary } from '@/lib/document/documentTabs';
 export const DOCUMENT_TAB_STRIP_COPY = {
   origin: (origin: DocumentTabSummary['origin']) => {
     if (!origin) return '';
-    const source = origin.kind === 'recovered' ? 'Recovered' : origin.kind === 'project' ? 'Opened project' : 'Opened file';
+    // A .gimpshop is a file here: "project" on this strip is the collection the photo belongs to.
+    const source = origin.kind === 'recovered' ? 'Recovered' : 'Opened file';
     return source + (origin.name ? ': ' + origin.name : '');
   },
+  /** The project a photo belongs to; the photo's own name there only when the tab shows another. */
+  inProject: (projectName: string, photoName?: string) => photoName
+    ? `“${photoName}” in “${projectName}”` : `In “${projectName}”`,
   /** Longest name a tab prints whole; a longer one keeps both ends (shortenName). The title attribute holds the full name. */
   nameMax: 24,
   projects: 'Projects',

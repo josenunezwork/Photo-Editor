@@ -86,12 +86,13 @@ describe('project export dialog layout', () => {
     expect(COPY.moreOptionsSummary('Keep both', true, false)).toBe('If a file is already there: keep both · List (CSV)');
   });
 
-  it('shows the kept-look line only when a count is non-zero', () => {
+  it('shows the kept-look line only when it adds to the summary under the scope', () => {
     const { unmount } = show();
     expect(document.querySelector('[data-batch-export-appearance]')!.textContent).not.toContain('kept look');
     unmount();
     show(new Map(photos.map(photo => [photo.id, 'kept'] as const)));
-    expect(document.querySelector('[data-batch-export-appearance]')!.textContent).toContain('30 photos with a kept look');
+    expect(document.querySelector('[data-batch-export-appearance]')!.textContent).not.toContain('kept look');
+    expect(document.querySelector('[data-batch-export-gap-line="not-in-export"]')!.textContent).toBe('30 photos · every photo in this project');
   });
 
   it('ends in a quiet Cancel and one primary export action only, with Save to and Save as Preset… in the body', () => {

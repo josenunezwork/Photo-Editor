@@ -12,9 +12,12 @@ import {
 } from 'react';
 import { clsx } from 'clsx';
 import {
-  ChevronDown, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock, Cpu, Download, KeyRound, Lock, LogIn, SquareTerminal, UserRoundCog, WifiOff, type LucideIcon,
+  ChevronDown, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock, Cpu, Download, KeyRound, Lock, LogIn,
+  SquareTerminal, WifiOff, type LucideIcon,
 } from 'lucide-react';
+import { UserCog } from '@/ui/icons/moreIcons';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { BUSY_OVERLAY, BUSY_UNDER } from '@/ui/primitives/buttonStyles';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
@@ -30,6 +33,9 @@ import {
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions } from './desktopAccountsActions';
 import { hasDesktopAccounts, providerKeyStoreForAccounts, useDesktopAccounts, type AccountsKeyStore } from './useDesktopAccounts';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SwitchFace } from '@/ui/primitives/Switch';
+import { FIELD_CLASS } from '@/ui/primitives/textFieldClass';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 
 // Feature code reaches the host only through platformHost, so the contract is imported for types only; these lists are
 // pinned to its literals at compile time (a provider or tool added there fails the typecheck here).
@@ -42,7 +48,7 @@ const DANGER_BUTTON = `btn btn-solid btn-danger focus-ring-danger mo-press ${DIA
 // answers Keep instead of closing the whole dialog.
 const OWNS_ESCAPE = { [DRAFT_ACTIVE_ATTRIBUTE]: 'true' } as const;
 // Filled, not recessed (docs/design/dialog-language.md): no border at rest, the fill lifts on hover.
-const FIELD = 'focus-ring h-8 min-w-0 flex-1 rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
+const FIELD = FIELD_CLASS.dialog + ' flex-1';
 // Glyphs sit beside the words, never instead of them: each is hidden from screen readers and the sentence stays visible.
 function Glyph({ icon: Icon, name, className }: Readonly<{ icon: LucideIcon; name: string; className?: string }>) {
   return <Icon aria-hidden="true" focusable="false" data-accounts-icon={name} size={14} strokeWidth={2}
@@ -127,7 +133,7 @@ export function DesktopAccountsDialog({
       {onOpenPreferences ? (
         <div className="mr-auto flex items-center">
           <button
-            className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
+            className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary`}
             onClick={onOpenPreferences}
             type="button"
           >
@@ -142,7 +148,7 @@ export function DesktopAccountsDialog({
   );
 
   return (
-    <Dialog open={open} onOpenChange={onOpenChange} footer={footer} title={COPY.title} description={COPY.description} icon={UserRoundCog} tone="ask"
+    <Dialog open={open} onOpenChange={onOpenChange} footer={footer} title={COPY.title} description={COPY.description} icon={UserCog} tone="ask"
       surfaceWidthClass="w-[min(620px,calc(100vw-32px))]" initialFocusRef={bodyRef as RefObject<HTMLElement>}>
       <div ref={bodyRef} tabIndex={-1} className="grid gap-4 pt-2 text-[12px] text-secondary outline-none" data-desktop-accounts="true">
         {readiness !== null && setup !== null ? <PlannerNotice readiness={readiness} clis={clis ?? undefined} canCheck={host.accounts !== null}
@@ -291,22 +297,22 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
       </div> : saved ? <>
         <Glyph icon={KeyRound} name="key" />
         <ShortStatus full={COPY.saved(hint)} lead={hint ? `${COPY.saved(null)} · ` : ''} shown={hint ? `Ends in ${hint}` : COPY.saved(null)} />
-        <button ref={refs.test as RefObject<HTMLButtonElement>} type="button" className={BUTTON} disabled={busy !== null} onClick={event => void test(event)}>{busy === 'test' ? COPY.testing : COPY.test}</button>
+        <button ref={refs.test as RefObject<HTMLButtonElement>} type="button" className={BUTTON} disabled={busy !== null} onClick={event => void test(event)}><SteadyLabel busy={busy === 'test'} rest={COPY.test} working={COPY.testing} /></button>
         <button ref={refs.forget as RefObject<HTMLButtonElement>} type="button" className={BUTTON} disabled={busy !== null} onClick={askForget}>{COPY.forget}</button>
       </> : <form className="flex min-w-0 flex-1 items-center gap-2" onSubmit={event => void save(event)}>
         <label htmlFor={fieldId} className="sr-only">{COPY.keyField(name)}</label>
         <input ref={refs.field as RefObject<HTMLInputElement>} id={fieldId} type="password" className={FIELD} placeholder={COPY.keyPlaceholder} autoComplete="off" spellCheck={false}
           disabled={!loaded || busy !== null} value={draft} onChange={event => setDraft(event.currentTarget.value)} />
-        <button type="submit" className={BUTTON} disabled={!loaded || busy !== null || draft.trim() === ''}>{busy === 'save' ? COPY.saving : COPY.save}</button>
+        <button type="submit" className={BUTTON} disabled={!loaded || busy !== null || draft.trim() === ''}><SteadyLabel busy={busy === 'save'} rest={COPY.save} working={COPY.saving} /></button>
       </form>}
     </div>
     {tested !== null ? <p role="status" data-key-test={tested} className={clsx('flex items-center gap-1.5', UNDER_STATUS)}>
       <Glyph icon={KEY_TEST_GLYPH[tested][0]} name={KEY_TEST_GLYPH[tested][1]} className={KEY_TEST_GLYPH[tested][2]} />{KEY_TEST_COPY[tested]}</p> : null}
     {saved && setup !== null ? <div className={clsx('flex items-start gap-2', UNDER_STATUS)}>
       <button ref={refs.switch as RefObject<HTMLButtonElement>} type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} aria-describedby={keyUseSpendId} disabled={busy !== null}
-        className={clsx('focus-ring mt-px h-[18px] w-[30px] shrink-0 rounded-full p-0.5 transition-colors duration-150 ease-pro disabled:opacity-40', allowed ? 'bg-accent' : 'bg-[var(--control-edge)]')}
+        className="focus-ring mt-px shrink-0 rounded-full disabled:opacity-40"
         onClick={event => void toggle(event)}>
-        <span aria-hidden="true" className={clsx('block h-3.5 w-3.5 rounded-full [box-shadow:var(--thumb-shadow)] transition-transform duration-150 ease-pro', allowed ? 'translate-x-3 bg-on-accent' : 'translate-x-0 bg-white')} />
+        <SwitchFace on={allowed} />
       </button>
       <span className="min-w-0 leading-5 text-primary">{COPY.keyUse}<span className="block text-[11px] leading-snug text-muted" id={keyUseSpendId}>{COPY.keyUseSpend}</span>{switched && engineRunning ? <span className="block text-[11px] leading-snug text-muted">{COPY.restartToUse}</span> : null}</span>
     </div> : null}
@@ -340,10 +346,11 @@ function CliRow({ cli, checking, actions, onCheck }: Readonly<{
       <span className="w-28 shrink-0 text-primary">{CLI_NAMES[cli.id]}</span>
       <Glyph icon={cliIcon} name={cliIconName} />
       <ShortStatus full={cliStatusLine(cli)} lead={cliShortStatus(cli) === cliStatusLine(cli) ? '' : `${COPY.installed} · `} shown={cliShortStatus(cli)} />
-      {cli.installed && cli.signedIn === 'no' ? <button type="button" className={clsx(BUTTON, 'inline-flex items-center gap-1.5 aria-disabled:cursor-wait')} aria-disabled={signingIn || undefined} aria-busy={signingIn || undefined}
-        onClick={event => void signIn(event)}>{signingIn ? <span data-accounts-icon="signing-in" aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span> : null}{COPY.signIn}</button> : null}
+      {cli.installed && cli.signedIn === 'no' ? <button type="button" className={clsx(BUTTON, 'relative')} aria-disabled={signingIn || undefined} aria-busy={signingIn || undefined}
+        onClick={event => void signIn(event)}>{signingIn ? <span data-accounts-icon="signing-in" aria-hidden="true" className={BUSY_OVERLAY}><BusyMark size={14} /></span> : null}
+        <span className={signingIn ? BUSY_UNDER : undefined}>{COPY.signIn}</span></button> : null}
       {cli.installed && cli.signedIn === 'unknown' ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
-        {checking ? COPY.checking : COPY.checkAgain}</button> : null}
+        <SteadyLabel busy={checking} rest={COPY.checkAgain} working={COPY.checking} /></button> : null}
     </div>
     {!cli.installed ? <p className="text-muted">{CLI_WHERE[cli.id]}</p> : null}
     {cli.installed && cli.signedIn === 'unknown' ? <p className="text-muted">{cantTellNextStep(cli.id)}</p> : null}
@@ -404,7 +411,7 @@ function EngineSection({ setup, actions, onSetup, onRecheck, clis, confirmed }: 
         {!starting && note === COPY.sandboxFailed ? <Glyph icon={CircleAlert} name="sandbox-failed" /> : null}
         <span className="min-w-0 flex-1">{starting ? COPY.startingSandbox : HELPER_STATE_COPY[setup.sandbox]}</span>
         {setup.sandbox === 'not-installed' ? <button type="button" className={BUTTON} disabled={rechecking} aria-busy={rechecking || undefined}
-          onClick={() => void recheck()}>{rechecking ? COPY.checking : COPY.checkAgain}</button> : null}
+          onClick={() => void recheck()}><SteadyLabel busy={rechecking} rest={COPY.checkAgain} working={COPY.checking} /></button> : null}
         {setup.sandbox === 'not-installed' ? <details className="w-full text-muted">
           <summary className="focus-ring -mx-1 cursor-pointer rounded px-1 py-0.5 transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary">{COPY.sandboxHowToSummary}</summary>
           <p>{COPY.sandboxHowTo}</p>
@@ -460,7 +467,7 @@ function PlannerNotice({ readiness, clis, canCheck, checking, actions, onCheck, 
         className={clsx(BUTTON, 'aria-disabled:cursor-wait')} aria-disabled={signingIn || undefined} aria-busy={signingIn || undefined}
         onClick={event => void signIn(event)}>{COPY.signIn}</button> : null}
       {reason === 'cant-tell' && canCheck ? <button type="button" className={BUTTON} disabled={checking} onClick={() => void onCheck()}>
-        {checking ? COPY.checking : COPY.checkAgain}</button> : null}
+        <SteadyLabel busy={checking} rest={COPY.checkAgain} working={COPY.checking} /></button> : null}
       {switchTo !== null ? <button type="button" className={BUTTON} onClick={event => void use(event)}>{COPY.switchPlanner(plannerBaseName(switchTo))}</button> : null}
     </div>
     {note ? <p>{note}</p> : null}

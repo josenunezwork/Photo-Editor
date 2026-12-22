@@ -24,9 +24,9 @@ export const LOOK_WRITE_REASON_COPY: Readonly<Record<LookPresetWriteReason, stri
   'storage-unavailable': 'Browser storage is unavailable.',
   'storage-write-failed': 'The browser would not save it.',
   'invalid-candidate': 'Nothing in this capture can be saved.',
-  'identity-conflict': 'Another saved preset already uses this ID.',
+  'identity-conflict': 'This clashes with another saved preset.',
   'publication-changed': 'The list of saved presets changed while saving.',
-  'save-unconfirmed': 'The save did not confirm.',
+  'save-unconfirmed': 'Could not confirm the save.',
 };
 
 export const LOOK_EXCLUSION_COPY: Readonly<Record<NonNullable<LookCaptureRow['exclusion']>, string>> = {
@@ -35,10 +35,11 @@ export const LOOK_EXCLUSION_COPY: Readonly<Record<NonNullable<LookCaptureRow['ex
   'unavailable-params': 'Excluded: its settings could not be read.',
 };
 
-export function lookCapturePosition(index: number): string { return `Effect ${index + 1}`; }
 export function defaultLookName(layerName: string): string { return layerName.trim() ? `${layerName.trim()} Preset` : SAVE_LOOK_COPY.custom; }
+/** Only what differs from an effect that is on at full strength; empty otherwise. */
 export function lookCaptureState(enabled: boolean, strength: number): string {
-  return `${enabled ? 'Enabled' : 'Disabled'} · ${Math.round(strength * 100)}% strength`;
+  const percent = Math.round(strength * 100);
+  return [enabled ? '' : 'Off', percent === 100 ? '' : `${percent}% strength`].filter(Boolean).join(' · ');
 }
 export function lookChosenCount(count: number): string { return `${countNoun(count, 'effect')} selected`; }
 export function savedLookText(label: string): string { return `Saved “${label}”.`; }
@@ -47,5 +48,5 @@ export function lookAppliedText(label: string, count: number): string {
 }
 export function lookUndoLabel(label: string): string { return `Apply “${label}”`; }
 export function deleteLookText(label: string | undefined): string {
-  return label ? `Delete “${label}”?` : 'Delete this preset?';
+  return label ? `Delete “${label}”? Photos you used it on stay as they are.` : 'Delete this preset?';
 }

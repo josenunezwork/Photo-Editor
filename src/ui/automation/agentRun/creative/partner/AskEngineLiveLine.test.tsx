@@ -13,7 +13,7 @@ import { ASK_LIVE_LINE_COPY as COPY } from './askLiveLineCopy';
 
 const plain = (text: string | null | undefined) => (text ?? '').replaceAll(' ', ' ');
 const row = () => document.querySelector<HTMLElement>('[data-ask-engine-live-line]')!;
-const dots = () => Array.from(document.querySelectorAll('[data-ask-live-dot]')).map(dot => dot.getAttribute('data-ask-live-dot'));
+const dots = () => Array.from(document.querySelectorAll('[data-ask-step-dot]')).map(dot => dot.getAttribute('data-ask-step-dot'));
 const time = () => plain(document.querySelector('[data-ask-live-time]')?.textContent);
 
 const view = (overrides: Partial<GeneralImageTaskView> = {}): GeneralImageTaskView => ({ taskId: 'task-1', assignmentId: 'assignment-1', step: 1, requirements: [], steps: [], source: null, canContinue: false, canProceed: false, transitionPending: false, phase: 'planning', pace: 'until-accepted', holdRequested: false, holdPoint: null, pendingDirection: null, activeRequest: { kind: 'planner', startedAt: 1_000 }, startedAt: 1_000, deadlineAt: null, tasks: [], notice: null, activeRequirementIds: [], intentRevision: 0, goal: 'Remove the sign', journal: [], observations: [], candidates: [], selectedCandidateId: null, incumbentCandidateId: null, attempts: [], noProgressStreak: 0, question: null, summary: '', unmet: [], experiments: 0, inspections: 0, modelCalls: 0, imageCostMicros: 0, modelCostMicros: 0, modelAllowanceMicros: 5_000_000, modelReceipts: [], error: null, ...overrides });
@@ -69,7 +69,7 @@ describe('AskEngineLiveLine', () => {
   });
 
   it('draws the running step as a pill, hollow when paused, and says Steps with a chevron that turns when open', () => {
-    const dot = (status: string) => document.querySelector<HTMLElement>(`[data-ask-live-dot="${status}"]`)!;
+    const dot = (status: string) => document.querySelector<HTMLElement>(`[data-ask-step-dot="${status}"]`)!;
     const shown = render(<AskEngineLiveLine phase="painting" startedAt={0} usualMs={null} now={() => 5_000}><p>rail</p></AskEngineLiveLine>);
     expect(dot('live').className).toContain('w-3.5');
     expect(dot('live').className).toContain('bg-ask');
@@ -94,7 +94,7 @@ describe('AskEngineLiveLine', () => {
   });
 
   it('joins the dots with lines that fill up to the running step, and holds them where a pause left them', () => {
-    const links = () => [...document.querySelectorAll('[data-ask-live-link]')].map(item => item.getAttribute('data-ask-live-link'));
+    const links = () => [...document.querySelectorAll('[data-ask-step-link]')].map(item => item.getAttribute('data-ask-step-link'));
     const shown = render(<AskEngineLiveLine phase="reading" startedAt={0} usualMs={null} now={() => 0} />);
     expect(links()).toEqual(['ahead', 'ahead', 'ahead']);
     shown.rerender(<AskEngineLiveLine phase="painting" startedAt={0} usualMs={null} now={() => 0} />);
@@ -103,7 +103,7 @@ describe('AskEngineLiveLine', () => {
     expect(links()).toEqual(['reached', 'reached', 'ahead']);
     shown.rerender(<AskEngineLiveLine phase="done" startedAt={0} usualMs={null} now={() => 0} />);
     expect(links()).toEqual(['reached', 'reached', 'reached']);
-    for (const fill of document.querySelectorAll('[data-ask-live-link] > span')) expect(fill.className).toContain('motion-reduce:transition-none');
+    for (const fill of document.querySelectorAll('[data-ask-step-link] > span')) expect(fill.className).toContain('motion-reduce:transition-none');
   });
 
   it('ticks from elapsed alone, to late, to the keep-working sentence said once', () => {

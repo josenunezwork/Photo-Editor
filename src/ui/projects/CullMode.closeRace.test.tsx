@@ -120,6 +120,9 @@ function allSequences(alphabet: readonly Token[], length: number): Token[][] {
   return allSequences(alphabet, length - 1).flatMap((prefix) => alphabet.map((token) => [...prefix, token]));
 }
 
+/** These waits end on a store or a counter, not on the page, so only a poll sees them; the default 50 ms adds minutes over 1,762 cases. */
+const POLL = { interval: 1 };
+
 let caseCounter = 0;
 
 async function runCase(tokens: readonly Token[], closeKind: 'wait' | 'now'): Promise<string | null> {
@@ -191,7 +194,7 @@ async function runCase(tokens: readonly Token[], closeKind: 'wait' | 'now'): Pro
         const release = pending.shift();
         if (release) {
           release();
-          await waitFor(() => { if (finished <= before) throw new Error('write still running'); });
+          await waitFor(() => { if (finished <= before) throw new Error('write still running'); }, POLL);
         }
         await tick();
       }
@@ -210,7 +213,7 @@ async function runCase(tokens: readonly Token[], closeKind: 'wait' | 'now'): Pro
     await waitFor(() => {
       releaseAll();
       if (useLibraryStore.getState().cullRequest !== null) throw new Error('still open');
-    });
+    }, POLL);
     closed = true;
     const undoCallsAtClose = undoCalls.count;
     // Keys pressed once Cull is gone must not write anything.
@@ -220,7 +223,7 @@ async function runCase(tokens: readonly Token[], closeKind: 'wait' | 'now'): Pro
     await waitFor(() => {
       releaseAll();
       if (pending.length > 0 || unloadBlocked()) throw new Error('writes still running');
-    });
+    }, POLL);
     await tick();
 
     if (calls.some((call) => call.afterClose)) return `${label}: a mark write started after Cull closed`;

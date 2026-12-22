@@ -26,7 +26,21 @@ export function requireDriveUrl(raw: string): string {
   return url.href;
 }
 
-/** True when a request URL stays on this machine (or never leaves the page: data:, blob:, about:). */
+/** This machine: localhost, *.localhost, 127.0.0.1 or [::1]. */
+export function isDriveLoopbackHost(hostname: string): boolean {
+  return isLoopbackHost(hostname) || hostname.endsWith('.localhost');
+}
+
+/** One exact host name for the allow list. No wildcard, URL or port: each host let through is named. */
+export function parseAllowHost(raw: string, what = '--allow-host'): string {
+  const host = raw.trim().toLowerCase();
+  if (host.length > 253 || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/u.test(host)) {
+    throw new Error(`${what} needs one exact host name such as models.example.com, with no wildcard, scheme, port or path (got "${raw}").`);
+  }
+  return host;
+}
+
+/** True when a request URL stays on this machine. Only http(s) and ws(s) can leave it. */
 export function isLocalRequestUrl(raw: string): boolean {
   let url: URL;
   try {
@@ -34,8 +48,8 @@ export function isLocalRequestUrl(raw: string): boolean {
   } catch {
     return true;
   }
-  if (url.protocol === 'data:' || url.protocol === 'blob:' || url.protocol === 'about:' || url.protocol === 'chrome-extension:') return true;
-  return isLoopbackHost(url.hostname);
+  if (!/^(?:https?|wss?):$/u.test(url.protocol)) return true;
+  return isDriveLoopbackHost(url.hostname);
 }
 
 /**

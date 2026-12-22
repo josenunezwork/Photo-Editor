@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import type { createGeneralImageWorkerCapsClient } from '@/lib/automation/generalImage/client';
 import { MAX_SANE_IMAGE_CHARGE_MICROS } from '@/lib/automation/generalImage/money';
 import { ASK_CONTROL_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
+import { FIELD_CLASS, FIELD_FIGURE_CLASS } from '@/ui/primitives/textFieldClass';
 import { ENGINE_SPENDING_COPY as COPY } from './generalImageConnectionCopy';
 
 const MICROS_PER_DOLLAR = 1_000_000;
@@ -77,7 +78,7 @@ function WorkerCapsForm({ pairingAddress }: Readonly<{ pairingAddress: string }>
           <div key={key} className="grid min-w-0 content-start gap-1">
             <label className="grid gap-1 text-primary">{label}
               <input type="number" min="0" max={maxSpendDollars()} step="0.000001" inputMode="decimal" required aria-describedby={`${id}-${key}`}
-                className="numeric control-field focus-ring h-7 w-24 rounded bg-control-fill px-2 text-[12px] tabular-nums text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
+                className={FIELD_CLASS.panel + FIELD_FIGURE_CLASS + ' w-24'}
                 value={value} onChange={event => { set(event.currentTarget.value); setStatus('ready'); }} />
             </label>
             <p className="text-muted" id={`${id}-${key}`}>{help}</p>
