@@ -84,7 +84,16 @@ beforeAll(async () => {
       rgba.set([60 + (k % 151), 50 + ((k >> 3) % 163), 40 + ((k >> 5) % 171), 255], (y * width + x) * 4);
     }
     await writeFile(join(dir, 'texture.jpg'), jpeg.encode({ width, height, data: rgba }, 95).data);
-    return q(['--in', dir, '--out', join(root, 'texture-out'), '--profile', 'amazon-main', '--sam', 'none']);
+    const masks = join(root, 'texture-masks');
+    await mkdir(masks);
+    const mask = new PNG({ width, height });
+    for (let i = 0; i < width * height; i++) mask.data.fill(i % width > 100 && i % width < 380 && i > 60 * width && i < 300 * width ? 255 : 0, i * 4, i * 4 + 3).fill(255, i * 4 + 3, i * 4 + 4);
+    await writeFile(join(masks, 'texture.png'), PNG.sync.write(mask));
+    // Delivered with a supplied mask first, then made again without one, into the same folder.
+    const args = ['--in', dir, '--out', join(root, 'texture-out'), '--profile', 'amazon-main', '--sam', 'none'];
+    const delivered = await q([...args, '--mask-dir', masks]);
+    if (!delivered.report.images[0]!.outputs[0]?.path.startsWith('images/')) throw new Error('the masked run delivered no picture');
+    return q([...args, '--resume']);
   })();
   exitCodes = (async () => {
     const out = vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
@@ -301,7 +310,7 @@ describe('marketplace batch subject evidence', () => {
     expect(run.report.images[0]).toMatchObject({ source: { sha256: '' }, error: expect.stringContaining('source-unreadable'), outputs: [] });
     expect(run.report.images.slice(1).map(image => image.outputs.length)).toEqual([0, 1]);
   });
-  it('holds a photo it cannot cut out and writes no framed picture of it', async () => {
+  it('holds a photo it cannot cut out, writes no framed picture of it and withdraws the one an earlier run delivered', async () => {
     const run = await texture;
     const image = run.report.images[0]!;
     expect(image.segmentation).toMatchObject({ route: 'source-retained', status: 'uncertain', reason: expect.stringMatching(/source retained without cropping/) as unknown });

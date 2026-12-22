@@ -3,7 +3,7 @@
 // (lane A); then set summaries, report.json, report.csv and failures-first contact sheets.
 // Every metric and verdict comes from `@/lib/marketplace`; this module only orchestrates and writes.
 import { createHash } from 'node:crypto';
-import { readdir, readFile } from 'node:fs/promises';
+import { readdir, readFile, rename, unlink } from 'node:fs/promises';
 import { basename, dirname, extname, join, sep } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 
@@ -27,7 +27,7 @@ import { encodeOutput, redecode } from './exportImage';
 import { answerPhoto, HOLD_CHECK_REVISION, wouldFramePhoto, type AnsweredImage, type PhotoHold } from './holds';
 import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild';
 import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
-import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, withBatchJournal, type BatchJournal } from '../catalogue/batchJournal';
+import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, verifyBatchArtifacts, withBatchJournal, type BatchArtifact, type BatchJournal } from '../catalogue/batchJournal';
 import { findPhotoDamage, type PhotoDamage, type PhotoVerdict } from '../catalogue/photoDamage';
 import { directory } from '../catalogue/storage';
 import { PersistentPhotoWorker, superviseBatch, WorkerLosses } from '../catalogue/batchSupervisor';
@@ -224,6 +224,17 @@ function serialLock(): <T>(work: () => Promise<T>) => Promise<T> {
 
 interface CachedWork { cellPath: string }
 
+/** A photo held now may have been delivered by an earlier run in this folder: images/ must not keep that picture. */
+async function withdrawPictures(outDir: string, earlier: readonly BatchArtifact[], current: readonly string[]): Promise<void> {
+  for (const picture of earlier) {
+    if (!picture.path.startsWith(join('images', sep)) || current.includes(picture.path) || !await verifyBatchArtifacts(outDir, [picture])) continue;
+    const kept = join('held', picture.path.slice(join('images', sep).length));
+    await directory(join(outDir, 'held')); await directory(dirname(join(outDir, kept)));
+    if (current.includes(kept)) await unlink(join(outDir, picture.path));
+    else await rename(join(outDir, picture.path), join(outDir, kept));
+  }
+}
+
 export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependencies = {}): Promise<BatchResult> {
   const input = await batchInput(args.inDir), outDir = await batchOutputRoot(args.outDir, input);
   if (args.maskDir) await batchInput(args.maskDir);
@@ -323,6 +334,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
         const configuration = batchDigest({ toolRevisions, profiles, presetHash, stem, mask, sam: args.sam, sam31: args.sam31, textPrompt: args.textPrompt,
           extraPrompts: promptMap.get(stem) ?? [], subjectPolicy: args.subjectPolicy, holePolicy: args.holePolicy });
         let imageWork: ImageWork | undefined;
+        const earlier = [...journal.rows()].find(row => row.key === file)?.outputs ?? [];
         const receipt = await journal.run(file, digest, configuration, 'marketplace', async () => {
           imageWork = await run();
           const cellPath = '.cells/' + sha256Hex(file) + '.bin';
@@ -334,6 +346,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
           const reason = imageWork.image.error ?? imageWork.image.segmentation?.reason ?? null;
           return { result: { cellPath }, outputs, status: imageWork.image.error ? 'failed' : reason ? 'abstained' : 'completed', reason };
         });
+        if (imageWork?.hold) await withdrawPictures(outDir, earlier, receipt.outputs.map(output => output.path));
         duration.set(file, receipt.durationMs);
         works[index] = imageWork ?? (receipt.result
           ? deserialize(await batchRead(join(outDir, receipt.result.cellPath))) as ImageWork

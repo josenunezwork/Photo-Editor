@@ -497,7 +497,7 @@ means a rule warned or failed and a person should check it; `held` means do not 
 product could not be cut out is held and gets no picture, instead of the whole photo in a white
 border; one that already stands on white keeps its picture and gets `look`. A cutout that lost, tore
 or whitened a part, or kept old backdrop, is held and written to `held/<profile>/` instead of
-`images/<profile>/` ([the damage check](catalogue-consistency.md#pass-look-or-held)). A supplied
+`images/<profile>/`; a picture an earlier run in the same folder delivered for it is moved there too ([the damage check](catalogue-consistency.md#pass-look-or-held)). A supplied
 `--mask-dir` cutout is not checked for damage. With `--on-error fail`, held photos also exit 2.
 `catalogue:prepare` runs without these holds and keeps its own rules.
 
