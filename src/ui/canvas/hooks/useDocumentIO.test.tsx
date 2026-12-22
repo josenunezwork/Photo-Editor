@@ -1349,6 +1349,59 @@ describe('useDocumentLifecycle close ordering', () => {
     useEditorStore.setState({ resourceBridge: null });
   });
 
+  it('behind the project page, each of two visits reads its own photo, and one that cannot be opened is never read', async () => {
+    const source = createBlankDocument(8, 8, 'Source');
+    const first = createBlankDocument(24, 16, 'First');
+    const second = createBlankDocument(16, 24, 'Second');
+    useEditorStore.setState({ resourceBridge: { disposeLayer: vi.fn(), disposeLayers: vi.fn(), disposeDocument: vi.fn() } as unknown as LayerResourceBridge });
+    useEditorStore.getState().setDocument(source, { dirty: false });
+    useEditorStore.getState().setHubOpen(true);
+    const session = useEditorStore.getState().captureDocumentSession();
+    useDocumentTabsStore.getState().publish([sessionTab('source', session)], 'source');
+    const witness = Object.freeze({});
+    const shade: Record<string, number> = { [source.id]: 1, [first.id]: 90, [second.id]: 180 };
+    const read: string[] = [];
+    const compositor = {
+      caps: { maxTextureSize: 8192 }, resources: { disposeAll: vi.fn() }, invalidate: vi.fn(),
+      readCompositePixelsSrgb: vi.fn((doc: { id: string; width: number; height: number }) => {
+        read.push(doc.id);
+        return { width: doc.width, height: doc.height, data: new Uint8Array(doc.width * doc.height * 4).fill(shade[doc.id] ?? 0) };
+      }),
+      captureDocumentResourceWitness: () => witness, documentResourceWitnessMatches: () => true,
+      captureLayerResourceWitness: () => witness, layerResourceWitnessMatches: () => true,
+    };
+    const ports = lifecyclePorts(source);
+    ports.compositorRef.current = compositor as never;
+    const { result, unmount } = renderHook(() => useDocumentLifecycle(ports));
+    const canvas = createGeneralImageCanvasPort({ compositor: () => compositor as never, generation: () => 1 });
+    const file = (name: string) => new File(['image'], name, { type: 'image/png' });
+    const visit = (name: string) => result.current.withTransientImageDocument(file(name), async lease => ({
+      leased: lease.documentId,
+      captured: await canvas.capture(new AbortController().signal, { selection: 'ignore', areaEdit: false }),
+    }), { preserveHubOnOpen: true });
+    try {
+      for (const photo of [first, second]) {
+        vi.mocked(decodeToDocument).mockResolvedValueOnce({ document: photo, warning: null });
+        const { leased, captured } = await visit(`${photo.name}.png`);
+        expect(leased).toBe(photo.id);
+        expect(captured?.binding.documentId).toBe(photo.id);
+        expect(captured?.asset).toMatchObject({ name: photo.name, width: photo.width, height: photo.height });
+        expect(atob(captured!.asset.rgbaBase64).charCodeAt(0)).toBe(shade[photo.id]);
+        expect(useEditorStore.getState().hubOpen).toBe(true);
+      }
+      expect(new Set(read)).toEqual(new Set([first.id, second.id]));
+      const reads = read.length;
+      vi.mocked(decodeToDocument).mockRejectedValueOnce(new Error('gone'));
+      await expect(visit('gone.png')).rejects.toThrow();
+      expect(read).toHaveLength(reads);
+      // Nothing of the visits is left: no tab the person never opened, no Recent, and their own photo is untouched.
+      expect(useDocumentTabsStore.getState().tabs.map(tab => tab.id)).toEqual(['source']);
+      expect(ports.captureRecentAssetRef.current).not.toHaveBeenCalled();
+      expect(editorDocumentSessionsEqual(useEditorStore.getState().captureDocumentSession(), session)).toBe(true);
+      expect(useEditorStore.getState().hubOpen).toBe(true);
+    } finally { unmount(); useEditorStore.setState({ resourceBridge: null }); }
+  });
+
   it.each([false, true])('flushes the image-loader Recent token and warning after publication (reduced size: %s)', async (resized) => {
     const source = createBlankDocument(8, 8, 'Source');
     const opened = createBlankDocument(8, 8, 'Opened');

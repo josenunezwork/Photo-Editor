@@ -222,6 +222,22 @@ it.each([true, false])('reads no photo before the press, and a project page in v
   expect(open.mock.calls.map(call => call[2])).toEqual(open.mock.calls.map(() => onHub ? { preserveHubOnOpen: true } : {}));
 });
 
+it.each(['cannot be opened', 'is not the one in front'] as const)('from a project page, a photo that %s is neither read nor sent', { timeout: 30_000 }, async how => {
+  useEditorStore.setState({ hubOpen: true });
+  const { hook, seen, actions } = await mountBoth();
+  const open = vi.mocked(actions.withTransientLibrarySnapshotDocument!);
+  const other = createBlankDocument(1, 1, 'Another photo');
+  open.mockImplementation(async (_source, visit) => {
+    if (how === 'cannot be opened') throw new Error('The saved photo could not be opened in a tab.');
+    useEditorStore.getState().setDocument(other);
+    return visit({ documentId: 'the-photo-asked-for', assertActive: () => {} } as never);
+  });
+  act(() => { hook.result.current.group.approve(); });
+  await waitFor(() => expect(open).toHaveBeenCalled(), { timeout: 10_000 });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 300)); });
+  expect(seen).toEqual({ photos: [], assignments: [] });
+});
+
 it('the rest go two at a time under the same assignment once the first picture was shown', { timeout: 30_000 }, async () => {
   const { hook, seen, sent } = await mountBoth();
   act(() => { hook.result.current.group.approve(); });
