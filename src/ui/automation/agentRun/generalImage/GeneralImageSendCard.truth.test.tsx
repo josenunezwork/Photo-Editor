@@ -5,6 +5,7 @@ import { GeneralImageSendCard, buildGeneralImageSendCardRegionData, countFeather
 import { ENGINE_CONNECTION_COPY } from './generalImageConnectionCopy';
 import { generalImagePaidHoldSummary } from './generalImagePaidDisclosure';
 import { GENERAL_IMAGE_SEND_CARD_COPY, describeGeneralImageSendRecipients } from './generalImageSendCardCopy';
+import type { GeneralImageExtraKind } from './generalImageSendDisclosure';
 import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { ASK_AREA_COPY } from '@/ui/automation/agentRun/creative/partner/area/askAreaCopy';
@@ -1000,9 +1001,9 @@ it('says the whole photo needs a separate click only when the app stops and asks
     unmount();
     return text;
   };
-  for (const cap of [500_000, 150_001]) expect(card(cap, 'openai')).toMatch(/^Crops around the marked area.*The whole photo needs a separate click\.$/u);
-  // At $0.15 or less the whole photo costs no more than the crop shown, so no question comes: the card says it may go.
-  for (const cap of [150_000, 100_000]) {
+  for (const cap of [500_000, 200_001]) expect(card(cap, 'openai')).toMatch(/^Crops around the marked area.*The whole photo needs a separate click\.$/u);
+  // At $0.20 or less some call of the run (a second one, for a ticked reference) can take the whole photo with no question.
+  for (const cap of [200_000, 180_000, 150_001, 150_000, 100_000]) {
     expect(card(cap, 'openai')).toMatch(/^Your whole photo or crops of it/u);
     expect(card(cap, 'openai')).not.toMatch(/separate click/u);
   }
@@ -1012,15 +1013,22 @@ it('says the whole photo needs a separate click only when the app stops and asks
   expect(card(150_000, 'gemini')).not.toMatch(/whole photo/iu);
 });
 
-it('names the project’s saved Looks for both Send buttons and in What leaves this device, only when some go along', () => {
-  const card = (savedLooks: boolean) => <GeneralImageSendCard goal="Brighten" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000} savedLooks={savedLooks}
+it('names saved Looks and earlier edits with the Send button they go with, and in What leaves this device', () => {
+  const card = (extraData: { withPreview: readonly GeneralImageExtraKind[]; wordsOnly: readonly GeneralImageExtraKind[] } | undefined) => <GeneralImageSendCard goal="Brighten" worker={readyWorker()} photoUrl={null} maxModelCostMicros={1_500_000} extraData={extraData}
     sending={false} blockedReason={null} onSend={vi.fn()} onMoreOptions={vi.fn()} />;
-  const { container, rerender } = render(card(false));
-  expect(container.textContent).not.toMatch(/Look/u);
-  rerender(card(true));
+  const { container, rerender } = render(card(undefined));
   const planner = () => container.querySelector('[data-general-image-send-planner-recipient]')!.textContent;
-  expect(planner()).toMatch(/Look names and descriptions/u);
-  fireEvent.focus(screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithoutPhoto }));
-  expect(planner()).toMatch(/It does not see the photo\..*Look names and descriptions/u);
-  expect(container.querySelector('details[data-general-image-shared="true"]')?.textContent).toContain(GENERAL_IMAGE_SEND_CARD_COPY.savedLooksSharing);
+  const details = () => container.querySelector('details[data-general-image-shared="true"]')?.textContent;
+  const wordsOnly = screen.getByRole('button', { name: GENERAL_IMAGE_SEND_CARD_COPY.sendWithoutPhoto });
+  expect(container.textContent).not.toMatch(/Look|earlier edit|edit you kept/u);
+  rerender(card({ withPreview: ['looks'], wordsOnly: ['looks', 'earlier-edits'] }));
+  expect(planner()).toMatch(/names and descriptions of your saved Looks/u);
+  expect(planner()).not.toMatch(/earlier edits/u);
+  expect(details()).toContain(GENERAL_IMAGE_SEND_CARD_COPY.savedLooksSharing);
+  expect(details()).toContain(GENERAL_IMAGE_SEND_CARD_COPY.earlierEditsSharing);
+  fireEvent.focus(wordsOnly);
+  expect(planner()).toMatch(/It does not see the photo\..*Looks.*earlier edits/u);
+  rerender(card({ withPreview: ['earlier-edits'], wordsOnly: ['earlier-edits'] }));
+  expect(planner()).toMatch(/Also steps from earlier edits\.$/u);
+  expect(container.textContent).not.toMatch(/Look/u);
 });

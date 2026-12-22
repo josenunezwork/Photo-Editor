@@ -1,8 +1,16 @@
 import type { WholePhotoRoute } from '@/automationRuntime/generalImage/imageRouteAvailability';
 import { countNoun } from '@/lib/shell/copyFormat';
+import type { GeneralImageExtraData, GeneralImageExtraKind } from './generalImageSendDisclosure';
 
 const plusReferences = (count: number) => count > 0 ? `, plus ${countNoun(count, 'reference photo')}` : '';
-const plusLooks = (savedLooks: boolean) => savedLooks ? ' Also Look names and descriptions.' : '';
+/** One shared sentence for everything extra: a second line would cover the price in a short window. */
+const plusExtra = (extra: readonly GeneralImageExtraKind[]) => {
+  const looks = extra.includes('looks'), edits = extra.includes('earlier-edits');
+  if (looks && edits) return ' Also the names and descriptions of your saved Looks, and steps from earlier edits.';
+  return looks ? ' Also the names and descriptions of your saved Looks.' : edits ? ' Also steps from earlier edits.' : '';
+};
+const joinWords = (words: readonly string[]) => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
+const NONE: readonly GeneralImageExtraKind[] = [];
 const serviceInstruction = (references: number) =>
   `sometimes with an outline of where to edit${plusReferences(references)}, and a written instruction based on your words. To remove something, the instruction can name it and up to three things near it.`;
 
@@ -34,15 +42,15 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   plannerRecipientLabel: 'Planner',
   imageServiceRecipientLabel: 'Image service',
   /**
-   * What the planner gets, with one short sentence when saved Looks go along. Its display name and a paid API's limit
+   * What the planner gets, with one short sentence when saved Looks or earlier edits go along. Its display name and a paid API's limit
    * sit beside the row label, so neither adds a line.
    * scripts/generalImageWorker/sendCardOutbound.test.ts reads every recipient sentence here against the requests the engine really builds.
    */
-  plannerRecipient: (approvedReferenceCount = 0, savedLooks = false) =>
-    `Your words, photo size, previews, close-ups, and names, places and colours of things in it${plusReferences(approvedReferenceCount)}.${plusLooks(savedLooks)}`,
+  plannerRecipient: (approvedReferenceCount = 0, extra = NONE) =>
+    `Your words, photo size, previews, close-ups, and names, places and colours of things in it${plusReferences(approvedReferenceCount)}.${plusExtra(extra)}`,
   /** The planner row while the words-only send is pointed at or focused: the planner gets no preview. */
-  plannerRecipientWordsOnly: (savedLooks = false) =>
-    `Your words, photo size, and names, places and colours of things in it. It does not see the photo.${plusLooks(savedLooks)}`,
+  plannerRecipientWordsOnly: (extra = NONE) =>
+    `Your words, photo size, and names, places and colours of things in it. It does not see the photo.${plusExtra(extra)}`,
   plannerCostLimit: (amount: string) => `Costs up to ${amount}`,
   /** An edit mask can limit changes while the service still receives the full source. */
   imageServiceRecipient: (approvedReferenceCount = 0) =>
@@ -63,6 +71,17 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   modelSharing: 'Sending sends your prompt, image names/dimensions and the names, places and colours of things in the photo to the displayed model provider. Model charges may apply: up to 24 model calls per request, 192 across a request and its follow-ups. Generated code may return to the same provider for debugging with visual evidence sharing off. Full images go to the local engine for computation.',
   /** Said after `modelSharing` when the open project has Looks that go along (`plannerReceivesImageMethod`). */
   savedLooksSharing: 'The names and descriptions of this project’s saved Looks go to the displayed model provider too, with either Send button.',
+  /**
+   * Said when a kept edit is close enough by its words (`mayRecallKeptEdit`); whether it also fits the photo is known only
+   * after Send. The engine swaps the old edit's own words for fixed ones first (`projectRememberedLayerProgram`).
+   */
+  earlierEditsSharing: 'If an edit you kept before is close to this request, its steps and settings, such as brightness and colours, go to the planner too. Your earlier words and photo do not.',
+  /** Start found something to send that the card had not named (`notShown`). */
+  notSentYet: (extra: readonly GeneralImageExtraData[]) => `Nothing was sent yet. This also sends ${joinWords([
+    ...(extra.includes('looks') ? ['the names and descriptions of your saved Looks'] : []),
+    ...(extra.includes('earlier-edits') ? ['steps from earlier edits'] : []),
+    ...(extra.some(entry => entry.startsWith('reference:')) ? ['a reference photo'] : []),
+  ])}. Send again if that is OK.`,
   previewsMeaning: 'Approved previews, close-ups, computed maps and local findings go to the displayed provider after you send. Shared maps can increase model usage within your spending limit.',
   /** Names the card's own image-service box, not the setup form's "Allow optional image services". */
   imageServiceOn: 'The image service is on for this request.',
@@ -120,6 +139,9 @@ export const GENERAL_IMAGE_SEND_CARD_COPY = Object.freeze({
   removeArea: 'Remove this area',
 });
 
+/** The two Send buttons can carry different extra data, so each has its own list. */
+export type GeneralImageSendExtraData = Readonly<{ withPreview: readonly GeneralImageExtraKind[]; wordsOnly: readonly GeneralImageExtraKind[] }>;
+
 export interface GeneralImageSendRecipientsDisclosure {
   readonly plannerSentence: string;
   /** The planner sentence for the words-only send, shown while that button is pointed at or focused. */
@@ -147,17 +169,17 @@ export function describeGeneralImageSendRecipients(input: Readonly<{
   cropFirst?: boolean;
   /** What happens to the whole photo beside a marked area (`wholePhotoRoute`). */
   wholePhoto?: WholePhotoRoute;
-  /** True when Start would send the open project's Looks (`plannerReceivesImageMethod`). */
-  savedLooks?: boolean;
+  /** The extra data each Send button would send (`extraDataOf`). */
+  extraData?: GeneralImageSendExtraData;
 }>): GeneralImageSendRecipientsDisclosure {
   const approvedNames = input.imageServiceActive
     ? Object.freeze((input.approvedReferenceNames ?? []).filter(name => name.trim().length > 0))
     : Object.freeze([] as string[]);
-  const count = approvedNames.length, savedLooks = input.savedLooks === true, wholePhoto = input.wholePhoto ?? 'asks-first';
+  const count = approvedNames.length, wholePhoto = input.wholePhoto ?? 'asks-first';
   return Object.freeze({
     // Approved references also go to the planner as previews (with the photo preview), so its row names them too.
-    plannerSentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient(count, savedLooks),
-    plannerWordsOnlySentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipientWordsOnly(savedLooks),
+    plannerSentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipient(count, input.extraData?.withPreview),
+    plannerWordsOnlySentence: GENERAL_IMAGE_SEND_CARD_COPY.plannerRecipientWordsOnly(input.extraData?.wordsOnly),
     plannerCost: input.plannerPaidLimit ? GENERAL_IMAGE_SEND_CARD_COPY.plannerCostLimit(input.plannerPaidLimit) : null,
     imageServiceSentence: input.imageServiceActive
       ? (input.cropFirst && wholePhoto !== 'sent-without-asking'

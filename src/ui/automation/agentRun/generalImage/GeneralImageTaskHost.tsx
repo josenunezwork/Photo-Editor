@@ -15,6 +15,7 @@ import { createGeneralImageTaskController } from '@/automationRuntime/generalIma
 import { yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import {
   createLocalStorageProgramMemoryStore,
+  mayRecallKeptEdit,
   type ProgramMemoryStore,
 } from '@/lib/automation/generalImage/roleProgramMemory';
 import {
@@ -175,6 +176,7 @@ export function GeneralImageTaskHost({ initialGoal, continueGoal, onContinueDecl
     localFrameCapture={handoff ? undefined : localFrameCapture}
     onLocalUpscaleChange={onLocalUpscaleChange}
     countRememberedEdits={id => memoryForProject(id)?.list().length ?? 0}
+    mayRecallKeptEdit={({ projectId: id, ...request }) => mayRecallKeptEdit(memoryForProject(id)?.list() ?? [], request)}
     clearProjectRememberedEdits={id => {
       memoryForProject(id)?.clear();
       setMemoryVersion(value => value + 1);

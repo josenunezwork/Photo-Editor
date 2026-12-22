@@ -14,7 +14,7 @@ import { dimensionText } from '@/lib/shell/copyFormat';
 import { GeneralImagePreviewImage } from './GeneralImagePreviewImage';
 import { imageServiceDisplayName, isPaidApiPlanner, plannerDisplayName } from './generalImageDisplayNames';
 import type { GeneralImageProjectReferencePhoto } from './generalImageProjectReferences';
-import { GENERAL_IMAGE_SEND_CARD_COPY as COPY, describeGeneralImageSendRecipients } from './generalImageSendCardCopy';
+import { GENERAL_IMAGE_SEND_CARD_COPY as COPY, describeGeneralImageSendRecipients, type GeneralImageSendExtraData } from './generalImageSendCardCopy';
 import { GENERAL_IMAGE_PROVIDER_REFUSAL_COPY as PROVIDER_REFUSAL_COPY } from '@/lib/automation/generalImage/imageProviderRefusalCopy';
 import { GENERAL_IMAGE_SETUP_COPY as SETUP_COPY, generalImageModelMoney, generalImageRoutingSummary, generalImageServiceName, generalImageWorkerSummary } from './generalImageSetupCopy';
 import { generalImageMoney } from './generalImageMoney';
@@ -254,8 +254,8 @@ export interface GeneralImageSendCardProps {
   readonly requiredImageHoldMicros?: number;
   /** Regional edits send a focus crop around the marked area first; whole-photo sends remain behind an explicit per-turn click (ADR 0163). */
   readonly regionalCropScope?: boolean;
-  /** True when Start would send the open project's saved Looks to the planner. */
-  readonly savedLooks?: boolean;
+  /** What each Send button would send beyond the fixed sentence (`extraDataOf`). */
+  readonly extraData?: GeneralImageSendExtraData;
   /** True when the current image limit came from a remembered tab setup and sits below the required hold. */
   readonly rememberedAllowance?: boolean;
   /** Remaining image-service allowance shown once next to Send ("· $2.00 left"); defaults to `maxImageCostMicros` when positive. */
@@ -303,7 +303,7 @@ export interface GeneralImageSendCardProps {
  * full form is one step away under More options. One calm surface: header, the image-service switch with its money
  * line and limit, then the optional marking and references, separated by hairlines rather than nested boxes.
  */
-export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, savedLooks = false, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, extraData, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const [editingLimit, setEditingLimit] = useState(false);
   const [limitDraft, setLimitDraft] = useState('');
@@ -339,6 +339,8 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
   const resolvedRegionSummary = regionData?.summary ?? regionSummary;
   const thumbnailMarked = hasMarkedArea || Boolean(areaOverlayUrl) || Boolean(resolvedRegionSummary);
   const cropFirst = Boolean(regionalCropScope ?? (hasMarkedArea || Boolean(regionData)));
+  const wholePhoto = service ? wholePhotoRoute(service) : 'asks-first';
+  const extra = [...(extraData?.withPreview ?? []), ...(extraData?.wordsOnly ?? [])];
   const recipients = describeGeneralImageSendRecipients({
     plannerLabel,
     plannerPaidLimit,
@@ -346,8 +348,8 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
     serviceLabel,
     approvedReferenceNames,
     cropFirst,
-    ...(service ? { wholePhoto: wholePhotoRoute(service) } : {}),
-    savedLooks,
+    ...(service ? { wholePhoto } : {}),
+    ...(extraData ? { extraData } : {}),
   });
   const showReferenceSection = Boolean(onAddReferenceFile || onAddProjectReference || references.length > 0);
   const minSingleImageHoldMicros = service?.maxCostMicrosPerCall ?? 0;
@@ -678,7 +680,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
           <div className="grid gap-2 pb-2 pt-1 text-[11px] leading-4 text-secondary">
             {worker ? <p className="break-words">{generalImageWorkerSummary(worker)}</p> : null}
             {service && rawServiceName ? <p data-general-image-shared-service="true" className="break-words">{
-              cropFirst && effectiveRequiredHoldMicros > 0 && effectiveRequiredHoldMicros < minSingleImageHoldMicros
+              cropFirst && wholePhoto === 'asks-first' && effectiveRequiredHoldMicros > 0 && effectiveRequiredHoldMicros < minSingleImageHoldMicros
                 ? COPY.sharedImageServiceRegionalDetail(rawServiceName, generalImageMoney(effectiveRequiredHoldMicros), generalImageMoney(minSingleImageHoldMicros))
                 : COPY.sharedImageServiceDetail(rawServiceName, generalImageMoney(service.maxCostMicrosPerCall))
             }</p> : null}
@@ -686,7 +688,8 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
             {unapprovedReferenceNames.length > 0 ? <p data-general-image-shared-unapproved-references="true" className="break-words">{COPY.sharedUnapprovedReferences(unapprovedReferenceNames)}</p> : null}
             <p>{COPY.noSharing}</p>
             <p>{COPY.modelSharing}</p>
-            {savedLooks ? <p>{COPY.savedLooksSharing}</p> : null}
+            {extra.includes('looks') ? <p>{COPY.savedLooksSharing}</p> : null}
+            {extra.includes('earlier-edits') ? <p>{COPY.earlierEditsSharing}</p> : null}
             {routing ? <p className="break-words">{routing}</p> : null}
             <p>{COPY.previewsMeaning}</p>
             <p>{imageServiceActive ? COPY.imageServiceOn : COPY.imageServiceOff}</p>

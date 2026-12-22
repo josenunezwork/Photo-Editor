@@ -1,4 +1,5 @@
 import type { GeneralImageImageRouteBlocker, GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { PAID_REGIONAL_SLOT_HOLD_MICROS } from '@/lib/automation/generalImage/paidTurnCalls';
 import type { GeneralImageServiceAvailability } from './generalImageServiceAvailability';
 
 /** The reservation of one matte-registered regional call; never the full-photo headroom. */
@@ -68,11 +69,16 @@ export function wholePhotoCallFitsServiceCeiling(service: ImageServiceDescriptor
 export function wholePhotoNeedsOwnClick(service: ImageServiceDescriptor, shownHoldMicros = regionalImageDisclosedHoldMicros(service)): boolean {
   return service.maxCostMicrosPerCall > shownHoldMicros;
 }
-/** What happens to the whole photo in a request with a marked area: the two tests the engine runs before it sends one. */
+/**
+ * What happens to the whole photo in a request with a marked area. `asks-first` is said only when it holds for every call
+ * of the run: a later call skips that question when it fits an extra slot (a ticked reference declares one, and a later
+ * turn may add one), so the whole photo must also cost more than such a slot holds (`paidTurnCalls.ts`).
+ */
 export type WholePhotoRoute = 'never' | 'asks-first' | 'sent-without-asking';
 export function wholePhotoRoute(service: ImageServiceDescriptor): WholePhotoRoute {
   if (!wholePhotoCallFitsServiceCeiling(service)) return 'never';
-  return wholePhotoNeedsOwnClick(service) ? 'asks-first' : 'sent-without-asking';
+  const cannotTakeAnExtraSlot = service.maxCostMicrosPerCall > PAID_REGIONAL_SLOT_HOLD_MICROS;
+  return wholePhotoNeedsOwnClick(service) && cannotTakeAnExtraSlot ? 'asks-first' : 'sent-without-asking';
 }
 
 export interface ImageRouteAvailabilityInput {
