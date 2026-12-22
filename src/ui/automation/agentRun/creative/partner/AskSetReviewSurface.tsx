@@ -1732,6 +1732,8 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     if (optionsOpen && (!shown || inspectionOpen || confirmClose || !showOptions)) setOptionsOpen(false);
   }, [optionsOpen, shown, inspectionOpen, confirmClose, showOptions]);
 
+  const escapeRef = useRef<(() => void) | null>(null);
+  const leave = useAskSetReviewLeave({ shown, surface: surfaceRef, escape: escapeRef, onClose });
   if (!shown || !view.intent || !counts) return null;
 
   const headerStatus = askSetHeaderStatus(view, modelDownload, stoppedWithEngineTileIds, notSentTileIds);
@@ -1829,7 +1831,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
     else if (choosingShown) cancelChoosingPhoto();
     else requestClose();
   };
-  const leave = useAskSetReviewLeave({ shown, surface: surfaceRef, onEscape: escapeReview, onClose });
+  escapeRef.current = escapeReview;
 
   const surface = (
     <section

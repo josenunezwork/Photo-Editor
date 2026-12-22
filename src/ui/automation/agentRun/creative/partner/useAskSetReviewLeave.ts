@@ -12,13 +12,11 @@ const usable = (element: HTMLElement | null): element is HTMLElement => element 
  * open list, menu or dialog keeps its own Escape. `leave` closes and then gives focus back to that control, or to Ask's
  * box when it is gone; focus the person has moved somewhere else is left alone.
  */
-export function useAskSetReviewLeave({ shown, surface, onEscape, onClose }: Readonly<{
-  shown: boolean; surface: RefObject<HTMLElement | null>; onEscape: () => void; onClose: () => void;
+export function useAskSetReviewLeave({ shown, surface, escape, onClose }: Readonly<{
+  shown: boolean; surface: RefObject<HTMLElement | null>; /** What Escape does now; the review sets it as it draws. */ escape: RefObject<(() => void) | null>; onClose: () => void;
 }>): () => void {
   const opener = useRef<HTMLElement | null>(null);
   const leaving = useRef(false);
-  const escape = useRef(onEscape);
-  escape.current = onEscape;
   useLayoutEffect(() => {
     if (!shown) return undefined;
     leaving.current = false;
@@ -50,10 +48,10 @@ export function useAskSetReviewLeave({ shown, surface, onEscape, onClose }: Read
       if (!surface.current || !sendCardOwnsPageEscape(surface.current)) return;
       event.preventDefault();
       event.stopPropagation();
-      escape.current();
+      escape.current?.();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [shown, surface]);
+  }, [shown, surface, escape]);
   return useCallback(() => { leaving.current = true; onClose(); }, [onClose]);
 }
