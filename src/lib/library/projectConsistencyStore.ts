@@ -101,6 +101,9 @@ function decodeMeasurement(value: unknown): ConsistencyMeasurement | null {
   };
 }
 
+/** Written by a later version of the app: it is never read as ours, nor written over. */
+const newer = (row: unknown) => isRecord(row) && typeof row.v === 'number' && row.v > 1;
+
 /** Rows this version can read, by photo id. A row it cannot read is passed over, and measured again. */
 export async function readConsistencyRows(project: ConsistencyProjectKey): Promise<ReadonlyMap<string, ConsistencyPhotoRow>> {
   const stored = await database.transact(PHOTOS, 'readonly', tx => request(tx.objectStore(PHOTOS).getAll(rowsOf(project)) as IDBRequest<unknown[]>));
@@ -118,6 +121,8 @@ export async function writeConsistencyRows(project: ConsistencyProjectKey, rows:
   await database.transact(PHOTOS, 'readwrite', async tx => {
     const store = tx.objectStore(PHOTOS);
     for (const { refId, sourceKey, measurement } of rows) {
+      const kept = await request(store.get([project.id, project.createdAt, refId]) as IDBRequest<unknown>);
+      if (newer(kept) || (isRecord(kept) && typeof kept.rule === 'number' && kept.rule > CONSISTENCY_RULE)) continue;
       store.put({ v: 1, projectId: project.id, projectCreatedAt: project.createdAt, refId, sourceKey, rule: CONSISTENCY_RULE, measuredAt: now, measurement });
     }
     let extra = await request(store.count()) - MAX_CONSISTENCY_PHOTO_ROWS;
@@ -150,8 +155,10 @@ function decodeTarget(value: unknown): ConsistencyTarget {
   return { kind: 'set' };
 }
 
+/** Rejects when the choices cannot be read, so a caller never writes a fresh start over them. */
 export async function readConsistencySettings(project: ConsistencyProjectKey): Promise<ConsistencySettings> {
   const row = await database.transact(SETTINGS, 'readonly', tx => request(tx.objectStore(SETTINGS).get([project.id, project.createdAt]) as IDBRequest<unknown>));
+  if (newer(row)) throw new Error(FAILED);
   if (!isRecord(row) || row.v !== 1) return DEFAULT_CONSISTENCY_SETTINGS;
   const leftAlone = new Map<string, ReadonlySet<string>>();
   if (Array.isArray(row.leftAlone)) for (const entry of row.leftAlone.slice(0, MAX_LEFT_ALONE_KINDS)) {
@@ -165,7 +172,9 @@ export async function writeConsistencySettings(project: ConsistencyProjectKey, s
   const leftAlone = [...settings.leftAlone].filter(([, ids]) => ids.size > 0).slice(0, MAX_LEFT_ALONE_KINDS)
     .map(([kind, ids]) => ({ kind, refIds: [...ids].slice(0, MAX_LEFT_ALONE_PER_KIND) }));
   await database.transact(SETTINGS, 'readwrite', async tx => {
-    tx.objectStore(SETTINGS).put({ v: 1, projectId: project.id, projectCreatedAt: project.createdAt, target: settings.target, leftAlone, updatedAt: now });
+    const store = tx.objectStore(SETTINGS), kept = await request(store.get([project.id, project.createdAt]) as IDBRequest<unknown>);
+    if (newer(kept)) throw new Error(FAILED);
+    store.put({ ...(isRecord(kept) ? kept : {}), v: 1, projectId: project.id, projectCreatedAt: project.createdAt, target: settings.target, leftAlone, updatedAt: now });
   });
 }
 

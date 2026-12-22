@@ -54,6 +54,20 @@ describe('project consistency store', () => {
     expect(await readConsistencySettings(project)).toEqual({ target: { kind: 'set' }, leftAlone: new Map([['darker', new Set(['b', 'c'])]]) });
   });
 
+  it('never writes over what a later version stored, and keeps fields it does not know', async () => {
+    const settings = { target: { kind: 'photo', refId: 'a' }, leftAlone: new Map() } as const;
+    await writeConsistencySettings(project, settings);
+    await rewrite('settings', ['p1', 10], value => { value.later = 'kept'; });
+    await writeConsistencySettings(project, settings);
+    await rewrite('settings', ['p1', 10], value => { expect(value.later).toBe('kept'); value.v = 2; });
+    await expect(writeConsistencySettings(project, settings)).rejects.toThrow();
+    await expect(readConsistencySettings(project)).rejects.toThrow();
+    await writeConsistencyRows(project, [row('a')]);
+    await rewrite('photos', ['p1', 10, 'a'], value => { value.v = 2; });
+    await writeConsistencyRows(project, [row('a')]);
+    await rewrite('photos', ['p1', 10, 'a'], value => { expect(value.v).toBe(2); });
+  });
+
   it('forgets one project and leaves the others', async () => {
     const other = { id: 'p2', createdAt: 10 };
     for (const key of [project, other]) { await writeConsistencyRows(key, [row('a')]); await writeConsistencySettings(key, { target: { kind: 'photo', refId: 'a' }, leftAlone: new Map() }); }

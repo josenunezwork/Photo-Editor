@@ -34,6 +34,9 @@ const PRIVATE_DATABASES = [
   'gimpshop-project-consistency',
 ] as const;
 
+/** Sent before the databases go, for work that outlives the editor's screens and could write one back. */
+export const WORKSPACE_ERASE_EVENT = 'gimpshop:workspace-erase';
+
 function isGimpshopKey(key: string): boolean {
   return key.startsWith('gimpshop:') || key.startsWith('gimpshop.');
 }
@@ -77,6 +80,7 @@ export interface LocalWorkspaceEraseResult {
  * `PRIVATE_DATABASES`.
  */
 export async function eraseLocalWorkspaceData(): Promise<LocalWorkspaceEraseResult> {
+  globalThis.dispatchEvent?.(new Event(WORKSPACE_ERASE_EVENT));
   let storageCleared = true;
   try {
     clearGimpshopStorage(window.localStorage);
