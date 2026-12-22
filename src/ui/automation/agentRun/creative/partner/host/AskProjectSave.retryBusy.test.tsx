@@ -19,8 +19,8 @@ const project: LibraryProject = {
   id: 'project', name: 'Shop', createdAt: 1, updatedAt: 1,
   documents: [
     { id: 'photo', title: 'Photo', width: 400, height: 300, layerCount: 1, thumbnail: null, addedAt: 1, revisionAtAdd: 0, source: { kind: 'snapshot', tileDocumentId: 'tile-1', fidelity: 'editable' } },
-    { id: 'photo-2', title: 'Photo 2', width: 400, height: 300, layerCount: 1, thumbnail: null, addedAt: 2, revisionAtAdd: 0, source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
-    { id: 'photo-3', title: 'Photo 3', width: 400, height: 300, layerCount: 1, thumbnail: null, addedAt: 3, revisionAtAdd: 0, source: { kind: 'snapshot', tileDocumentId: 'tile-3', fidelity: 'editable' } },
+    { id: 'photo-2', title: 'Photo 2', width: 400, height: 300, layerCount: 1, thumbnail: null, addedAt: -2, revisionAtAdd: 0, source: { kind: 'snapshot', tileDocumentId: 'tile-2', fidelity: 'editable' } },
+    { id: 'photo-3', title: 'Photo 3', width: 400, height: 300, layerCount: 1, thumbnail: null, addedAt: -3, revisionAtAdd: 0, source: { kind: 'snapshot', tileDocumentId: 'tile-3', fidelity: 'editable' } },
   ],
 };
 const open = vi.fn();

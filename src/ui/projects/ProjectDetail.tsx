@@ -98,6 +98,7 @@ import { useProjectPhotoRename } from './ProjectPhotoRename';
 import { PROJECT_PRODUCT_LIST_MENU_COPY, useProjectProductListWorkflow } from './useProjectProductListWorkflow';
 import { PROJECT_GRID_COPY, projectLookStateWord } from './projectGridCopy';
 import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
+import { rememberProjectShownOrder } from './projectShownOrder';
 import { assessProjectSnapshotCapacity, projectDocumentToFile, snapshotBytesForRefs } from '@/lib/library/projectDocuments';
 import { isAnyLinkedSource, linkedFileHandle, readLinkedFile } from '@/lib/library/linkedSource';
 import { pickFolderSource } from '@/lib/platform/folderSource';
@@ -1419,6 +1420,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     cullReturn.current.finish(exit?.kind === 'reveal' ? exit.photoId : null);
   }, [cullExitAction, culling, project.id]);
   const groupedOrderRef = useRef<readonly LibraryDocumentRef[] | null>(null);
+  // Save & Next Photo in the editor walks this order. By Product reports its own once its groups are drawn.
+  useEffect(() => { rememberProjectShownOrder(project, (grid.scope.groupByProduct ? groupedOrderRef.current : null) ?? gridDocuments); },
+    [project, gridDocuments, grid.scope.groupByProduct]);
   const openSessionBlocked = working || versionInspectionBlocked || restoreTarget !== null
     || flattenedAddPending !== null || versionsPopover !== null;
   const openSession = useProjectOpenSessionWorkflow({
@@ -4487,7 +4491,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               setMethodsOpen({ reviewJobId: null, targetPhotoIds: familyPhotos.map(ref => ref.id), makeConsistent: true });
             }}
             onOpenPhoto={(ref, opener) => gridTileHost.current?.open(ref, opener)}
-            onOrderChange={ordered => { groupedOrderRef.current = ordered; }}
+            onOrderChange={ordered => { groupedOrderRef.current = ordered; if (ordered) rememberProjectShownOrder(project, ordered); }}
             onQuickLookPhoto={grid.openQuickLook}
             onInfoPhoto={grid.openInfo}
             onRatePhoto={rateGridPhoto}

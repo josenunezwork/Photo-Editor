@@ -19,6 +19,7 @@ import { ProjectDetail } from './ProjectDetail';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_GRID_COPY } from './projectGridCopy';
 import { writeProjectGridView } from './projectGridViewState';
+import { nextProjectPhoto } from './projectShownOrder';
 
 const mocks = vi.hoisted(() => ({ states: new Map<string, ProjectPhotoResolvedLookState>() }));
 vi.mock('./useProjectPhotoLookStates', async (original) => ({
@@ -262,5 +263,23 @@ describe('focus after an action takes a tile away', () => {
     });
     expect(target(row(), 'h0')).toBeNull();
     expect(document.activeElement).toBe(target(row(), 'h1'));
+  });
+});
+
+describe('the order Save & Next Photo follows', () => {
+  const walk = () => {
+    const ids = ['h0'];
+    for (let next = nextProjectPhoto(page(), 'h0'); next; next = nextProjectPhoto(page(), next.id)) ids.push(next.id);
+    return ids;
+  };
+  it('is the grid order, photos that need a look first', async () => {
+    await mount(false);
+    expect(walk()).toEqual(['h0', 'h1', 'h2', 'r0', 'r1', 'r2', 'r3']);
+  });
+  it('is the product order in By Product', async () => {
+    await mount(true);
+    const drawn = [...families().querySelectorAll('[data-project-photo-target]')].map(tile => tile.getAttribute('data-project-photo-target'));
+    await waitFor(() => expect(walk()).toEqual(drawn.slice(drawn.indexOf('h0'))));
+    expect(walk()).not.toEqual(['h0', 'h1', 'h2', 'r0', 'r1', 'r2', 'r3']);
   });
 });
