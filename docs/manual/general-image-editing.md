@@ -13,8 +13,9 @@ Engine** otherwise. A layered-source
 notice can also offer **Send to the Engine**. Connecting does not share images: open **Image Engine…** to
 check status and use **Turn On Image Engine** on desktop. In a browser, choose **Copy Start Command**, run it in
 Terminal, then open the link it shows; the page that link opens is connected. If the panel offers **Connect
-Image Engine**, choose that instead. Until your first connection the panel also says what the engine is and that
-an edit can cost money. If the engine is a different version from the page, restart it. While
+Image Engine**, choose that instead. Until your first connection the panel also says what the engine is, that
+sending an edit sends your words, and your photo if you choose, to an online AI service, and that an edit can
+cost money. If the engine is a different version from the page, restart it and, in a browser, open its new link. While
 disconnected, the **Image Engine Address** disclosure in Image Engine setup lets you enter a custom address.
 
 For a connected engine's first request, the **Send to the engine** card shows your words, a

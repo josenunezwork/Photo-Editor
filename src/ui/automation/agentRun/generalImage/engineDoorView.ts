@@ -186,7 +186,7 @@ export function engineDoorView(input: EngineDoorInput): EngineDoorView {
     }
     case 'wrong-version': {
       if (desktop) { const restart = desktopRestart(input, COPY.sentence.wrongVersion); return fix(COPY.headline.fix, restart.sentence, restart.action); }
-      return fix(COPY.headline.fix, COPY.sentence.wrongVersion, command(input.startCommand, 'restart', COPY.action.copyRestart));
+      return fix(COPY.headline.fix, COPY.sentence.wrongVersionBrowser, command(input.startCommand, 'restart', COPY.action.copyRestart));
     }
     case 'found':
       return fix(COPY.headline.found, COPY.sentence.found, { kind: 'connect', label: COPY.action.connect, busy: false }, about);

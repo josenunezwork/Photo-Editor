@@ -125,7 +125,7 @@ it('titles a never-connected engine with what to do, not "Engine off"', () => {
 });
 
 describe('the first meeting, and coming back', () => {
-  const ABOUT = 'The image engine runs on this computer and uses an AI model for bigger edits, such as removing an object. Turning it on is free; an edit can cost money, and you set the spending limit.';
+  const ABOUT = 'The image engine runs on this computer and uses an online AI service for bigger edits, such as removing an object. Sending an edit sends your words there. It can send your photo too, and you choose that before you send. Turning it on is free; an edit can cost money, and you set the spending limit.';
   const stopped = { state: 'stopped', pending: false, stopping: false, pairingFailed: false, stopFailed: false } as const;
 
   it('says what the engine is and what it costs before the first connection, once per door', () => {
@@ -168,7 +168,7 @@ describe('the first meeting, and coming back', () => {
 
   it('an engine of another version is restarted, never reported as off or offered a link', () => {
     const browser = engineDoorView({ ...base, state: 'wrong-version', surface: 'browser', needsReconnect: true });
-    expect(browser.sentence).toBe('The image engine is a different version from this page. Restart it to match.');
+    expect(browser.sentence).toBe('The image engine is a different version from this page. Restart it to match, then open the link it shows in Terminal.');
     expect(browser.action.label).toBe('Copy Restart Command');
     expect(engineDoorView({ ...base, state: 'wrong-version', surface: 'desktop', desktop: { ...stopped, state: 'running' } }).action.kind).toBe('restart-engine');
   });
