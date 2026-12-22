@@ -7,11 +7,12 @@ import { projectsInView, type ProjectLifecycleView } from '@/lib/library/project
 import { projectCreationRequestCount, subscribeProjectCreationRequests, takeProjectCreationRequest } from '@/ui/projects/projectCreationRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BrandKitsButton } from './BrandKitsButton';
+import { HubStorageButton } from './HubStorageButton';
 import { GHOST, PRIMARY, SECONDARY, TEXT_LINK } from '@/ui/projects/projectButtonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { Suspense, memo, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 
-import { Cloud, Copy, FolderInput, FolderPlus, HardDrive, LayoutGrid, Pin } from 'lucide-react';
+import { Cloud, Copy, FolderInput, FolderPlus, LayoutGrid, Pin } from 'lucide-react';
 
 import {
   PROJECT_DIRECTORY_SCAN_MAX_DEPTH,
@@ -66,7 +67,6 @@ import {
 import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { inferGridColumnsFromContainer, nextGridIndex } from '@/lib/shell/gridRoving';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
-import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { useProjectImportResults } from '@/ui/projects/useProjectImportResults';
 import type { ProjectShowPhotosRequest } from '@/ui/projects/useProjectNewPhotos';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
@@ -507,7 +507,6 @@ export function ProjectsSection() {
   const [persisted, setPersisted] = useState<boolean | null>(null);
   const [persistOutcome, setPersistOutcome] = useState('');
   const persistRequestInFlightRef = useRef(false);
-  const focusAfterPersistGrantRef = useRef(false);
   const focusAfterFailedLandingRef = useRef(false);
   const isMountedRef = useRef(true);
   useEffect(() => {
@@ -1437,18 +1436,6 @@ export function ProjectsSection() {
     onClick: event => creation.begin(event.currentTarget),
     title: creation.busy ? PROJECT_CREATE_COPY.creating : undefined,
   });
-  // Granting persistence unmounts the Keep button; hand focus to New Project once it commits,
-  // unless the person moved focus elsewhere while the browser decided.
-  useLayoutEffect(() => {
-    if (!focusAfterPersistGrantRef.current || persisted !== true) return;
-    focusAfterPersistGrantRef.current = false;
-    const sectionRoot = sectionRootRef.current;
-    if (!sectionRoot?.isConnected) return;
-    const ownerDocument = sectionRoot.ownerDocument;
-    const activeElement = ownerDocument.activeElement;
-    if (activeElement?.isConnected && activeElement !== ownerDocument.body && activeElement !== ownerDocument.documentElement) return;
-    sectionRoot.querySelector<HTMLButtonElement>('[data-project-create]:not(:disabled)')?.focus();
-  }, [persisted]);
   // The photos landing take the page over, so the button that chose them is gone; a failure gives focus to its successor.
   useLayoutEffect(() => {
     if (dropLanding !== null || !focusAfterFailedLandingRef.current) return;
@@ -1465,7 +1452,6 @@ export function ProjectsSection() {
     void requestBrowserStoragePersistence()
       .then((granted) => {
         if (!isMountedRef.current) return;
-        if (granted) focusAfterPersistGrantRef.current = true;
         setPersisted(granted);
         setPersistOutcome(granted ? LIBRARY_STORAGE_COPY.keepGranted : LIBRARY_STORAGE_COPY.keepRefused);
       })
@@ -1492,14 +1478,15 @@ export function ProjectsSection() {
       ? PROJECTS_SECTION_COPY.projectCountLabel(lifecycleCount, lifecycleCount, 0)
       : null;
   useReportHubProjectsCount(projectsHeaderCount);
+  const showLifecycleView = (view: ProjectLifecycleView) => {
+    if (archivedSearchId) selectHubProject(null);
+    lifecycleViewRef.current = view;
+    setLifecycleView(view);
+  };
   const pageHeader = showProjectActions || showLifecycleNav ? (
     <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2" data-projects-header="true">
       {/* The scope switch only earns its place once something is archived or deleted (or is being viewed). */}
-      {showLifecycleNav ? <ProjectLifecycleNavigation view={lifecycleView} onChange={view => {
-        if (archivedSearchId) selectHubProject(null);
-        lifecycleViewRef.current = view;
-        setLifecycleView(view);
-      }} /> : null}
+      {showLifecycleNav ? <ProjectLifecycleNavigation view={lifecycleView} onChange={showLifecycleView} /> : null}
       {/* On the actions' own row: with a few projects its left side is empty, and a row of its own pushed the cards down. */}
       {showProjectActions && !landingInFlight && projects.length <= FEW_PROJECTS ? (
         <p className="flex min-w-0 items-center gap-1.5 text-[12px] text-secondary" data-hub-drop-hint="true">
@@ -1535,22 +1522,10 @@ export function ProjectsSection() {
           {importFolderButton}
           <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" data-project-header-divider="true" />
           <BrandKitsButton />
-          {/* Offered only when the browser has not granted persistence: on `true` there is nothing
-              to ask for, and on `null` the API is absent so the request would fail silently. One
-              direct icon control with its name in the tooltip, not a menu of one item. */}
-          {persisted === false ? (
-            <Tooltip content={LIBRARY_STORAGE_COPY.keepTooltip} side="bottom">
-              <button
-                aria-label={LIBRARY_STORAGE_COPY.keepLabel}
-                className={BUTTON_ICON}
-                data-project-keep-on-device="true"
-                onClick={keepOnDevice}
-                type="button"
-              >
-                <HardDrive aria-hidden="true" className="h-4 w-4" />
-              </button>
-            </Tooltip>
-          ) : null}
+          {/* Keep on This Device is offered only on `false`: on `true` there is nothing to ask for, and on `null` the
+              API is absent so the request would fail silently. */}
+          <HubStorageButton onKeep={persisted === false ? keepOnDevice : null} onOpenProject={openProject}
+            onShowDeleted={() => showLifecycleView('deleted')} onSortBySize={() => setChosenSortOrder('size')} projects={allProjects} />
           <BrowserRefreshButton />
         </div>
       ) : null}

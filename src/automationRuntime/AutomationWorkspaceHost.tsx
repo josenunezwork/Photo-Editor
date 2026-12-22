@@ -19,7 +19,7 @@ import { AUTOMATION_JOBS_LAUNCHER_ROW_SEAT_CLASS, AUTOMATION_JOBS_LAUNCHER_SEAT_
 import { automationJobsHealth, type AutomationJobsHealth } from '@/ui/automation/jobs/automationJobsHealth';
 import { AiTreatmentRunOverlay } from '@/ui/automation/aiTreatment/AiTreatmentRunOverlay';
 import { automationJobDisplayName, automationJobEndedAt, automationJobSections, automationJobStatCounts } from '@/ui/automation/jobs/automationJobsViewModel';
-import { ACTIVITY_COPY, activityLookRunSummary } from '@/ui/automation/jobs/automationJobsCopy';
+import { ACTIVITY_COPY, activityRunSummary } from '@/ui/automation/jobs/automationJobsCopy';
 import { useLookRunOpenChecks } from '@/ui/automation/jobs/useLookRunOpenChecks';
 import { ACTIVITY_EXPORT_WINDOW_MS } from '@/ui/automation/jobs/activityExportWindow';
 import { readRunningProjectExports, subscribeRunningProjectExports, type RunningProjectExport } from '@/ui/projects/runningProjectExports';
@@ -190,7 +190,7 @@ export function hubActivityLine(
   const finished = hubFinishedLook(jobs, now);
   if (!finished) return null;
   const { batchSummary } = finished;
-  return ACTIVITY_COPY.finishedLook(automationJobDisplayName(finished), activityLookRunSummary(
+  return ACTIVITY_COPY.finishedLook(automationJobDisplayName(finished), activityRunSummary(
     finished.status, automationJobStatCounts(finished, openChecks), batchSummary ? batchSummary.total - batchSummary.completed : 0));
 }
 

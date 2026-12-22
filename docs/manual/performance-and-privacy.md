@@ -306,7 +306,7 @@ or disables storage. Private-browsing modes, aggressive eviction, and "clear sit
 it. Save or export anything you need to keep.
 
 The first time you save a project or a photo, the app asks the browser to keep this site's storage
-(`navigator.storage.persist()`); the icon in the Projects header asks too. Opening the app never
+(`navigator.storage.persist()`); **Keep on This Device** under the Storage icon in the Projects header asks too. Opening the app never
 asks, and a browser that shows a prompt is asked only once. The browser decides, and it may refuse.
 The project page then says *Your browser may clear saved projects when space runs low.*
 

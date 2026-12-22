@@ -4,7 +4,7 @@ import { projectMethodFixHead } from '@/lib/automation/project/jobs/projectMetho
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import * as fixes from '@/ui/projects/projectMethodFixes';
-import { activityLookRunSummary } from './automationJobsCopy';
+import { activityRunSummary } from './automationJobsCopy';
 import { automationJobStatCounts } from './automationJobsViewModel';
 import { watchLookRunOpenChecks } from './lookRunOpenChecks';
 
@@ -50,14 +50,14 @@ it('counts down as the person resolves the photos a run left them, and never pas
   const one = run('run', 10, photos, ['a', 'b']);
   const { latest, onCounts, stop } = watch([one]);
   await vi.waitFor(() => expect(latest()?.get('run')).toBe(2));
-  const line = () => activityLookRunSummary('succeeded', automationJobStatCounts(one.job, latest()?.get('run')));
+  const line = () => activityRunSummary('succeeded', automationJobStatCounts(one.job, latest()?.get('run')));
   expect(line()).toBe('1 done · 2 need you');
   leaveOut(photos[0]!);
   expect(line()).toBe('1 done · 1 resolved · 1 needs you');
   leaveOut(photos[1]!);
   expect(line()).toBe('1 done · 2 resolved');
   // Not read yet, or unreadable: the row keeps what the run recorded.
-  expect(activityLookRunSummary('succeeded', automationJobStatCounts(one.job))).toBe('1 done · 2 need you');
+  expect(activityRunSummary('succeeded', automationJobStatCounts(one.job))).toBe('1 done · 2 need you');
   const calls = onCounts.mock.calls.length;
   stop();
   leaveOut(photos[2]!);

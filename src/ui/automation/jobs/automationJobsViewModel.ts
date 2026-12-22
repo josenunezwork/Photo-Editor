@@ -295,6 +295,9 @@ export function automationJobInterruptedMessage(
   return `This run stopped during ${names}. Its effects are not confirmed and it will not restart automatically.`;
 }
 
+/** What to do before another run when this one's effects are not confirmed. */
+export const AUTOMATION_JOB_REVIEW_FIRST_COPY = 'Review the project before starting another run.';
+
 /** Uncertainty applies equally to failed/cancelled runs: an external export may already exist. */
 export function automationJobUncertaintyMessage(
   job: Pick<AutomationJobRecord, 'steps'>,
@@ -304,7 +307,7 @@ export function automationJobUncertaintyMessage(
   );
   if (uncertainSteps.length === 0) return null;
   const names = uncertainSteps.map((step) => step.label).join(', ');
-  return `Effects or exports from ${names} are not confirmed. Review the project before starting another run.`;
+  return `Effects or exports from ${names} are not confirmed. ${AUTOMATION_JOB_REVIEW_FIRST_COPY}`;
 }
 
 export function automationJobProgress(
