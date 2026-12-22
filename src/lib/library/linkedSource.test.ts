@@ -130,7 +130,8 @@ async function withArchiveReader(during: (read: (ref: LibraryDocumentRef) => Pro
   const hook = renderHook(() => useProjectArchiveWorkflow('p', 1, ports));
   let ran = false;
   seam.inBuild = async read => { ran = true; await during(read); };
-  await act(async () => { await hook.result.current.begin(project, document.createElement('button')); });
+  await act(async () => { await hook.result.current.begin(document.createElement('button')); });
+  await act(async () => { await hook.result.current.start(project); });
   expect(ran).toBe(true);
 }
 
