@@ -78,11 +78,11 @@ export function channelRows(view: ChannelView, target: ChannelTarget): ChannelRo
     id: 'alpha',
     label: 'Alpha',
     // Alpha is inspection only, so its row says so rather than implying a brush target.
-    selectLabel: 'View the composite transparency as greyscale',
+    selectLabel: 'View transparency in gray',
     swatch: CHANNEL_SWATCH.alpha,
     targeted: false,
-    visibilityTooltip: view.alpha ? 'Hide transparency' : 'View the composite transparency',
-    visibilityLabel: view.alpha ? 'Hide transparency' : 'View the composite transparency',
+    visibilityTooltip: view.alpha ? 'Hide transparency' : 'Show transparency',
+    visibilityLabel: view.alpha ? 'Hide transparency' : 'Show transparency',
     visible: view.alpha,
   });
 
@@ -94,14 +94,14 @@ export function channelTargetSummary(target: ChannelTarget): string {
   const names = (['red', 'green', 'blue'] as const).filter((channel) => target[channel]);
 
   if (names.length === 3) {
-    return 'Strokes write every color channel.';
+    return 'Painting changes every color channel.';
   }
 
   if (names.length === 0) {
-    return 'No color channel is selected, so strokes write nothing.';
+    return 'No color channel is chosen, so painting changes nothing.';
   }
 
-  return `Strokes write ${channelList(names)} only.`;
+  return `Painting changes ${channelList(names)} only.`;
 }
 
 function channelList(channels: readonly ColorChannelId[]): string {

@@ -491,8 +491,9 @@ The restriction reaches six tools — **Brush**, **Pencil**, **Eraser**, **Bucke
 Fill**, **Dodge / Burn** and **Sponge** — the ones that write through the paint
 coverage pass, which is where the channel write mask lives. Six others do not:
 **Gradient**, **Clone**, **Healing Brush**, **Blur / Sharpen**, **Smudge** and
-**Liquify** write every colour channel whatever is targeted here. The panel says
-both halves on screen, and reads them from the tool registry rather than from a
+**Liquify** write every colour channel whatever is targeted here. While a
+restriction is on, a line under the rows says what painting changes and its info
+button lists both halves, read from the tool registry rather than from a
 list someone has to remember to update.
 
 Two boundaries worth knowing. The channel view is strictly a **view** — exports,
@@ -502,9 +503,9 @@ work in a single channel without any of them lying to you. And a stroke on a
 **layer mask** or in **Quick Mask** is never restricted: those already have a
 single channel, so there is nothing to restrict.
 
-With no document open the panel reads *Open a document to view or paint into a
-single channel.* — one sentence in place of five controls that cannot be used,
-and nothing inside it takes a Tab stop.
+With no photo open the panel reads *Red, green, blue and transparency appear
+here, to view or paint one at a time.* — in place of five controls that cannot
+be used, and nothing inside it takes a Tab stop.
 
 Spot channels, channel duplication, and saving a channel as a selection are not
 implemented — **Select ▸ Save Selection** already covers stored selections.

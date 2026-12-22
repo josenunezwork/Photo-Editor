@@ -87,7 +87,7 @@ describe('channelRows', () => {
     const alpha = rows.find((row) => row.id === 'alpha');
     expect(alpha?.visible).toBe(true);
     expect(alpha?.targeted).toBe(false);
-    expect(alpha?.selectLabel).toContain('composite transparency');
+    expect(alpha?.selectLabel).toBe('View transparency in gray');
   });
 
   it('gives every row a distinct accessible name for both controls', () => {
@@ -99,14 +99,14 @@ describe('channelRows', () => {
 
 describe('channelTargetSummary', () => {
   it('says plainly what a stroke will write', () => {
-    expect(channelTargetSummary(ALL_CHANNELS_TARGETED)).toBe('Strokes write every color channel.');
-    expect(channelTargetSummary(target({ green: false, blue: false }))).toBe('Strokes write Red only.');
-    expect(channelTargetSummary(target({ blue: false }))).toBe('Strokes write Red and Green only.');
+    expect(channelTargetSummary(ALL_CHANNELS_TARGETED)).toBe('Painting changes every color channel.');
+    expect(channelTargetSummary(target({ green: false, blue: false }))).toBe('Painting changes Red only.');
+    expect(channelTargetSummary(target({ blue: false }))).toBe('Painting changes Red and Green only.');
   });
 
   it('does not pretend an empty selection paints', () => {
     expect(channelTargetSummary(target({ red: false, green: false, blue: false })))
-      .toBe('No color channel is selected, so strokes write nothing.');
+      .toBe('No color channel is chosen, so painting changes nothing.');
   });
 });
 

@@ -34,11 +34,11 @@ function ChannelsPanelBody() {
   }
 
   const rows = channelRows(channelView, channelTarget);
-  const summary = channelTargetSummary(channelTarget);
+  const restricted = !(channelTarget.red && channelTarget.green && channelTarget.blue);
 
   return (
     <div className="flex flex-col gap-2 p-2">
-      <ul className="flex flex-col gap-1" role="list">
+      <ul className="flex flex-col gap-0.5" role="list">
         {rows.map((row) => (
           <ChannelRowItem
             key={row.id}
@@ -85,9 +85,10 @@ function ChannelsPanelBody() {
         that a mask stroke is exempt, which reads as "everything else obeys the target" — and six
         raster tools do not, because the channel write mask lives on the paint-coverage shader
         alone. The names come from the registry so the sentence cannot drift away from the code.
+        Shown only while a restriction is on: unrestricted painting needs no sentence.
       */}
-      <div className="flex items-start gap-1 text-[11px] text-muted">
-        <p className="flex-1">{summary}</p>
+      {restricted ? <div className="flex items-start gap-1 px-1 text-[11px] text-secondary">
+        <p className="flex-1 leading-5">{channelTargetSummary(channelTarget)}</p>
         <Tooltip
           content={(
             <p className="max-w-[260px]">{CHANNEL_RESTRICTION_INFO}</p>
@@ -102,7 +103,7 @@ function ChannelsPanelBody() {
             <Info aria-hidden="true" className="h-3.5 w-3.5" />
           </button>
         </Tooltip>
-      </div>
+      </div> : null}
     </div>
   );
 }
@@ -127,7 +128,12 @@ function ChannelRowItem({
   const VisibilityIcon = row.visible ? Eye : EyeOff;
 
   return (
-    <li className="flex items-center gap-1">
+    <li
+      className={clsx(
+        'flex items-center rounded transition-colors duration-150 ease-pro motion-reduce:transition-none',
+        row.targeted ? 'bg-accent-surface' : 'hover:bg-hover',
+      )}
+    >
       <Tooltip
         content={row.id === 'composite' ? row.visibilityTooltip : `${row.visibilityTooltip}. Shift-click to show only this channel.`}
         side="right"
@@ -136,8 +142,8 @@ function ChannelRowItem({
           aria-label={row.visibilityLabel}
           aria-pressed={row.visible}
           className={clsx(
-            'focus-ring grid h-8 w-8 shrink-0 place-items-center rounded bg-control-fill transition-colors duration-150 ease-pro motion-reduce:transition-none hover:bg-control-fill-hover [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',
-            row.visible ? 'text-primary' : 'text-muted',
+            'focus-ring grid h-8 w-8 shrink-0 place-items-center rounded transition-colors duration-150 ease-pro motion-reduce:transition-none hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11',
+            row.visible ? 'text-secondary' : 'text-muted',
           )}
           data-channel-eye={row.id}
           onClick={(event) => onToggleVisible(event.shiftKey)}
@@ -150,10 +156,8 @@ function ChannelRowItem({
         aria-current={row.targeted ? 'true' : undefined}
         aria-label={row.selectLabel}
         className={clsx(
-          'focus-ring flex min-h-9 flex-1 items-center gap-2 rounded px-2 text-left text-[12px] transition-colors duration-150 ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11',
-          row.targeted
-            ? 'bg-accent-surface text-primary'
-            : 'bg-control-fill text-secondary hover:bg-control-fill-hover hover:text-primary',
+          'focus-ring flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded px-1 text-left text-[12px] transition-colors duration-150 ease-pro motion-reduce:transition-none [@media(pointer:coarse)]:min-h-11',
+          row.targeted ? 'font-medium text-primary' : 'text-secondary hover:text-primary',
         )}
         onClick={onSelect}
         type="button"

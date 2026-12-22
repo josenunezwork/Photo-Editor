@@ -50,7 +50,7 @@ describe('Channels eye solo', () => {
     await user.click(screen.getByRole('button', { name: 'Hide Red' }));
     expect(useEditorStore.getState().channelView).toMatchObject({ red: false, green: true, blue: true });
     await user.keyboard('{Shift>}');
-    await user.click(screen.getByRole('button', { name: 'View the composite transparency' }));
+    await user.click(screen.getByRole('button', { name: 'Show transparency' }));
     await user.keyboard('{/Shift}');
     expect(useEditorStore.getState().channelView.alpha).toBe(true);
     // While alpha is inspected the colour eyes read as hidden.
