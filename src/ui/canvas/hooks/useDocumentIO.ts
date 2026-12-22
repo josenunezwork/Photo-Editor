@@ -1391,7 +1391,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       : sample.document;
 
     setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'sample' } });
-    showInstalledDocumentToast('Opened layered sample project', 'success');
+    showInstalledDocumentToast('Opened the sample document', 'success');
 
     if (hasRemainder) {
       const hydrateRemainder = () => {
