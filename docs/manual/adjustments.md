@@ -687,11 +687,11 @@ version, so it cannot be soloed"*. For a disabled loaded LUT with an unavailable
 ### Compare against no effects at all
 
 Press **Y**, use the split-view button in the canvas controls, or choose **View ▸ Before and
-After**. The left side is labelled **Before effects** and the right side **After**. Drag the
+After**. The left side is labelled **Before** and the right side **After**. Drag the
 divider, or focus it and use Arrow keys (1%), Shift+Arrow (10%), or Home/End. Hold **`\`** for a
 momentary full-canvas Before peek, or hold **`Shift+\`** to peek without the selected adjustment. Escape leaves comparison.
 
-"Before effects" is precise, not a claim about the imported original. Paint, fill, crop, liquify,
+"Before" here is not the imported original. Paint, fill, crop, liquify,
 text, masks, transforms, visibility, opacity, and blend modes are present on both sides. Only enabled
 effect stacks, adjustment layers, and layer styles are bypassed.
 

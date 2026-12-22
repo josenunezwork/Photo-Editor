@@ -76,7 +76,7 @@ describe('effectComparisonSummary', () => {
       styleCount: 1,
       totalCount: 3,
     });
-    expect(summary.scope).toContain('Before effects bypasses 2 effects · 1 style.');
+    expect(summary.scope).toContain('Before leaves out 2 effects · 1 style.');
     expect(summary.scope).toContain('Pixel edits, masks, transforms, opacity, visibility, and blending remain visible.');
   });
 
@@ -295,8 +295,8 @@ describe('effect comparison split controls', () => {
   });
 
   it('provides unambiguous slider value text', () => {
-    expect(effectComparisonSliderValueText(0.375)).toBe('38% Before effects, 62% After');
-    expect(effectComparisonSliderValueText(Number.NaN)).toBe('50% Before effects, 50% After');
+    expect(effectComparisonSliderValueText(0.375)).toBe('38% Before, 62% After');
+    expect(effectComparisonSliderValueText(Number.NaN)).toBe('50% Before, 50% After');
   });
 });
 
@@ -359,11 +359,11 @@ describe('effect comparison metadata', () => {
       checked: false,
       disabled: false,
       disabledReason: null,
-      hudLabel: 'Compare effects',
-      menuLabel: 'Compare Effects',
+      hudLabel: 'Show Before and After',
+      menuLabel: 'Before and After',
       shortcut: 'Y',
     });
-    expect(meta.hudTooltip).toContain('Before effects bypasses 1 effect.');
+    expect(meta.hudTooltip).toContain('Before leaves out 1 effect.');
     expect(meta.hudTooltip).toContain('Pixel edits, masks, transforms, opacity, visibility, and blending remain visible.');
   });
 
@@ -380,7 +380,7 @@ describe('effect comparison metadata', () => {
       checked: true,
       disabled: false,
       disabledReason: null,
-      hudLabel: 'Exit effects comparison',
+      hudLabel: 'Hide Before and After',
     });
   });
 

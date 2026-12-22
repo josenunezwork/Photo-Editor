@@ -526,12 +526,13 @@ describe('shortcut search helpers', () => {
     ]);
 
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'before and after').flatMap((section) => section.rows)).toEqual([
-      { action: 'Compare effects before and after', shortcut: SHORTCUTS.compareEffects },
+      { action: 'Compare Before and After', shortcut: SHORTCUTS.compareEffects },
     ]);
 
-    expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'peek').flatMap((section) => section.rows)).toEqual([
-      { action: 'Mask overlay when targeting a mask; hold to peek before effects on pixels', shortcut: SHORTCUTS.peekBeforeEffects },
-      { action: 'Hold to peek without the selected adjustment', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
+    expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'hold to see before').flatMap((section) => section.rows)).toEqual([
+      { action: 'Hold to see Before', shortcut: 'H' },
+      { action: 'Hold to see Before; with a mask targeted, show its overlay', shortcut: SHORTCUTS.peekBeforeEffects },
+      { action: 'Hold to see Before for the selected adjustment only', shortcut: SHORTCUTS.peekBeforeSelectedEffect },
     ]);
 
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'handoff').flatMap((section) => section.rows)).toEqual([

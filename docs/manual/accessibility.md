@@ -375,7 +375,7 @@ technology reliably announces:
 
 - a nudged guide's new position — the guide's full description stays on the guide's own accessible
   name, so reaching it reads the instructions once and moving it does not repeat them;
-- entering and leaving the Before/After comparison, including *Showing Before effects. Release
+- entering and leaving the Before/After comparison, including *Showing Before. Release
   Backslash to return to After.* while you hold `\`;
 - auditioning a look preset — *Previewing <preset>. <node>. Enter or Space applies. Esc restores.*;
 - entering and leaving an effect solo preview;
