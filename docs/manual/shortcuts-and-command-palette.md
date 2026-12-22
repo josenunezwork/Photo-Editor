@@ -93,8 +93,8 @@ the selected tab. A refused switch keeps the finder and your search available.
 Type anything. Letters match when they run together or start words, so `nl` finds *New Layer* and
 `expim` finds *Export Image* (the legacy phrase `export for web` also still matches through its
 alias). Several words may come in any order and may name the menu or the tool: `blur gaussian`,
-`filter blur`, `text tool` and `invert selection` all find their command. *Color*, *gray* and
-*center* work as well as the American spellings the commands use. Scoring rewards, in rough order of
+`filter blur`, `text tool` and `invert selection` all find their command. *Colour*, *grey* and
+*centre* work as well as the American spellings the commands use. Scoring rewards, in rough order of
 weight: a match at the very start of the label, a match at the start of a word, whole words, and runs
 of consecutive characters; it penalizes large gaps and mildly prefers shorter labels.
 
@@ -276,7 +276,7 @@ Its tooltip is *Clear recent commands*.
 
 | Action | Key |
 | --- | --- |
-| Open or close the palette | Cmd/Ctrl+K |
+| Open the palette | Cmd/Ctrl+K |
 | Close | Esc |
 | Move through results | ↑ / ↓ |
 | First / last result | Cmd/Ctrl+Home / Cmd/Ctrl+End |
@@ -339,9 +339,8 @@ Project Hub's under **Project Hub**.
 | Constrain move to axis | Shift+drag |
 | Nudge the layer, crop, selection or focused gradient handle | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
-| Apply Free Transform | Release drag |
-| Apply a crop, path, or active transform drag | Enter |
-| Cancel a crop, path, lasso, or active transform drag | Esc |
+| Apply a crop, transform, or path | Enter |
+| Cancel a crop, transform, path, or lasso | Esc |
 | Put the gradient handles away and keep the gradient | Enter / Esc |
 | Remove the last lasso point | Delete / Backspace |
 | Remove the focused gradient color stop | Delete / Backspace |
@@ -557,6 +556,7 @@ Shift+Q is GIMP's own Quick Mask binding and needs an open document.
 | Rename focused layer | F2 / Enter |
 | Delete focused layer | Delete / Backspace |
 | Set layer or active paint tool opacity | 1–9, 0 |
+| Next or previous layer blend mode | Shift++ / Shift+- |
 
 Bare digits set the active paint or fill tool's opacity when one is active, or the active layer's
 opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%.
@@ -589,7 +589,8 @@ counts the rows once:
 
 - **Project photos**: Arrow keys (move), Home / End (first/last), Shift+Arrows (extend selection),
   Space (Quick Look), Enter (open in editor), F2 (rename), I (Photo Info), 1–5 (rate), 0 (clear the rating), P (pick),
-  X (reject), U (clear the flag), Cmd/Ctrl+A (select all photos shown), B (hold to see originals while
+  X (reject), U (clear the flag), Cmd/Ctrl+A (select all photos shown), Shift+Cmd/Ctrl+I (invert the
+  selection), Esc (clear the selection), / (find a photo), B (hold to see originals while
   results show), G (make the selected photos one product, in **By Product** view), Cmd/Ctrl+Z (undo last
   project change), Shift+Cmd/Ctrl+Z (redo it).
 - **Quick Look**: Arrow keys (previous/next), B (before/after), I (Photo Info), Space or Esc (close), ? (shortcuts).
@@ -785,7 +786,7 @@ You were outside a text field. Single-letter tool shortcuts are live any time fo
 editable control — this is why Ask declares a keymap boundary around itself.
 
 **The command I searched for is grayed out.**
-Read the reason on the row. The reasons are specific sentences — *Open or create a document before aligning a layer*, *Unlock
+Read the reason on the row. The reasons are specific sentences — *Open or create a document first*, *Unlock
 the active layer first*, *Automation is already focused*. The
 footer repeats the reason for the highlighted row. A disabled command is not
 deferred; it will not run later.

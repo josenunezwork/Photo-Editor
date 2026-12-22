@@ -608,8 +608,8 @@ routed to a Library import before any document sniffing, so it can never be mist
 Hub's Projects section on the imported project, with an **Import Complete** summary.
 
 It is a transfer path, not a guaranteed complete backup: unreadable or remote-only documents can be
-skipped, and per-document version history is excluded by design. Bounds are 512 MiB compressed,
-4,096 entries, 512 manifest documents, 512 MiB per expanded entry, and 1 GiB total expanded data.
+skipped, and per-document version history is excluded by design. Bounds are 5,000
+documents, 512 MiB per expanded entry, and 64 GiB in all.
 See the Projects chapter for the full workflow.
 
 ## Opening flat images
@@ -831,9 +831,8 @@ Automatic cleanup after restore uses the offered modern identity, including on r
 delete a replacement autosave. Older offers without that identity skip automatic deletion, even
 when restoration succeeds.
 
-Recovery is a safety net, not a save. It is bounded (256 MiB per record, 512 MiB aggregate, at most
-24 session records), it normally clears when you save that tab's project or close its tab, and it
-never leaves your device. If cleanup fails, the completed save or close still stands and a warning
+Recovery is a safety net, not a save. The number of copies is limited only by free browser storage.
+It normally clears when you save that tab's project or close its tab, and it never leaves your device. If cleanup fails, the completed save or close still stands and a warning
 explains that a recovery copy remains. Retry is offered only when the editor can identify that exact
 recovery copy; older recovery copies without this identity stay stored and available to restore in the
 recovery prompt. Live tab switching, by contrast, is lossless — the two mechanisms are not

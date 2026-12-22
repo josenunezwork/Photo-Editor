@@ -1,5 +1,5 @@
 import * as Popover from '@radix-ui/react-popover';
-import { Link2, Unlink2, X } from 'lucide-react';
+import { ChevronDown, Link2, Unlink2, X } from 'lucide-react';
 import { SlidersHorizontal } from '@/ui/icons/startupIcons';
 import { useEffect, useId, useRef, useState } from 'react';
 import type { Layer } from '@/model/Layer';
@@ -11,6 +11,7 @@ import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { maskCopyDestinations } from '@/ui/dialogs/maskCommandStore';
 import { shortenName } from '@/lib/shell/copyFormat';
+import { BUTTON_SELECT } from '@/ui/primitives/buttonStyles';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_HEADER_RICH_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_SUBTITLE_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
@@ -280,9 +281,10 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
   };
   return <Popover.Root onOpenChange={() => setCopyResult(null)}>
     <Popover.Trigger asChild>
-      <button type="button" className="focus-ring flex h-7 min-w-0 max-w-full items-center gap-2 rounded bg-control-fill px-2.5 text-left text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover">
-        <span className="shrink-0 font-medium">{COPY.properties}</span>
-        <span role="status" className="min-w-0 truncate text-[11px] text-secondary">{target}</span>
+      <button type="button" className={BUTTON_SELECT + ' max-w-full text-left'}>
+        <span className="shrink-0">{COPY.properties}</span>
+        <span role="status" className="min-w-0 truncate text-[11px] font-normal">{target}</span>
+        <ChevronDown aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />
       </button>
     </Popover.Trigger>
     <Popover.Portal>

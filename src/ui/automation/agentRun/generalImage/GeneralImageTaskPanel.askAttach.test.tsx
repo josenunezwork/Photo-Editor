@@ -14,6 +14,8 @@ import { handoffAskReferenceOnSubmit, peekAskReference, resetAskReferenceAttachm
 import { claimAskTurnInputs, resetAskTurnInputsForTests, useAskTurnInputsLine } from '@/ui/automation/agentRun/creative/partner/askTurnInputs';
 import { GeneralImageTaskPanel, type GeneralImageTaskPanelProps } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from './generalImageSendCardCopy';
+import { GENERAL_IMAGE_COPY as COPY } from './generalImageCopy';
+import { GENERAL_IMAGE_SETUP_COPY } from './generalImageSetupCopy';
 import { generalImageProjectReferences } from './generalImageProjectReferences';
 import { generalImageSessionSetup } from './generalImageSessionSetup';
 
@@ -222,5 +224,51 @@ describe('a reference image attached in Ask', () => {
     view.rerender(element({ continueGoal: { id: 2, goal: 'Now add our logo', send: false } }));
     expect(onContinueDeclined).toHaveBeenCalledExactlyOnceWith('Now add our logo');
     expect(peekAskReference(documentId, 'Now add our logo')?.name).toBe('northwind-badge.png');
+  });
+
+  it.each([
+    ['the same words', 'Place our logo', 'Image: northwind-badge.png'],
+    ['edited words, which are not that turn\'s', 'Place our logo smaller', null],
+  ])('a card closed unsent comes back with its image unticked and nothing sent: %s', async (_case, words, said) => {
+    window.history.replaceState(null, '', `/#engine=${TOKEN}`);
+    act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
+    sendWithBadge(documentId, 'Place our logo');
+    const turn = claimAskTurnInputs(documentId, 'Place our logo', false);
+    const onClose = vi.fn<GeneralImageTaskPanelProps['onClose']>();
+    const first = setup('Place our logo', { confirmFromAsk: true, reviewBeforeSend: true, onClose });
+    await waitFor(() => expect(referenceToggle()).not.toBeNull());
+    fireEvent.click(referenceToggle()!);
+    expect(referenceToggle()!.checked).toBe(true);
+    if (words !== 'Place our logo') {
+      fireEvent.click(screen.getByRole('button', { name: CARD.moreOptions }));
+      fireEvent.click(screen.getByRole('button', { name: GENERAL_IMAGE_SETUP_COPY.changeRequest }));
+      fireEvent.change(screen.getByDisplayValue('Place our logo'), { target: { value: words } });
+    }
+    fireEvent.click(screen.getByRole('button', { name: COPY.backToAsk }));
+    const held = onClose.mock.calls[0]![0]!;
+    expect(held).toEqual({ goal: words, askedGoal: 'Place our logo', references: [badge], askImage: badge });
+    expect(first.controller.start).not.toHaveBeenCalled();
+    cleanup();
+
+    const { result } = renderHook(() => useAskTurnInputsLine(turn));
+    const again = setup(held.goal, { confirmFromAsk: true, reviewBeforeSend: true, restored: held });
+    const card = await screen.findByRole('region', { name: CARD.region });
+    expect(card.textContent).toContain(words);
+    expect(referenceItems()).toHaveLength(1);
+    await waitFor(() => expect(referenceToggle()).not.toBeNull());
+    expect(referenceToggle()!.checked).toBe(false);
+    expect(again.readAsset).not.toHaveBeenCalled();
+    expect(again.captureCurrentPhoto).not.toHaveBeenCalled();
+    expect(again.controller.start).not.toHaveBeenCalled();
+    const send = within(card).getByRole('button', { name: CARD.sendWithPhoto });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(again.controller.start).toHaveBeenCalledTimes(1));
+    const input = vi.mocked(again.controller.start).mock.calls[0]![0];
+    expect(input.goal).toBe(words);
+    expect(input.assets.map(asset => asset.id)).toEqual([source.id, badge.id]);
+    expect(input.approvedImageReferences).toBeUndefined();
+    act(() => again.controller.receive([badge.id]));
+    await waitFor(() => expect(result.current).toBe(said));
   });
 });

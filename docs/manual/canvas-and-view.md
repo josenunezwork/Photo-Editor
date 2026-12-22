@@ -468,7 +468,7 @@ note. Coordinates are image pixels, never screen space.*
 create a note — the click falls through to whatever the active tool would normally do. Switching
 documents also cancels an armed placement.
 
-The menu item is disabled with *Open or create a document before adding an annotation* when nothing
+The menu item is disabled with *Open or create a document first* when nothing
 is open.
 
 ### Working with an existing note
@@ -525,8 +525,8 @@ that pixel. **Escape** cancels the armed click. It has its own chapter; like ann
 operator-only command.
 
 **Zen mode.** **F** (or **View ▸ Zen Mode**) collapses the menu bar, tool options, toolbar, tab
-strip, panels, and status bar, leaving a full-bleed canvas. A hint appears briefly — *Zen mode · F or
-Esc to exit* — and an **Exit Zen Mode** button sits at the top-right. **F** or **Escape** leaves.
+strip, panels, and status bar, leaving a full-bleed canvas. A hint appears briefly — *Zen mode. Press F
+or Esc to exit.* — and an **Exit Zen Mode** button sits at the top-right. **F** or **Escape** leaves.
 
 **Panels and the performance HUD.** **Window ▸ All Panels** collapses or restores the dock; **View ▸
 Performance HUD** (Pro menu; Search Commands in Essentials) adds a frame-timing readout. Both are checkable view toggles.

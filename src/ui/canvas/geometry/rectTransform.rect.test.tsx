@@ -8,6 +8,7 @@ import {
   clampRectToDocument,
   cropCursorClass,
   cropHandlePoint,
+  cropTurnCursor,
   hitCropTarget,
   layerRect,
   normalizedRect,
@@ -18,6 +19,7 @@ import {
   shapeDragRect,
   snappedRotation,
   stepPlacementDrag,
+  turningCursorClass,
   type RectDragKind,
 } from './rectTransform';
 
@@ -169,6 +171,15 @@ describe('crop handles', () => {
     for (const [target, cursor] of expected) {
       expect(cropCursorClass(target)).toBe(cursor);
     }
+  });
+
+  it('turns with the arrow that faces the way the photo goes, as Free Transform does', () => {
+    const photo = { width: 400, height: 200 };
+    const corners = [{ x: 0, y: 0 }, { x: 400, y: 0 }, { x: 400, y: 200 }, { x: 0, y: 200 }] as const;
+    const points = [{ x: 500, y: 100 }, { x: 200, y: 300 }, { x: -100, y: 100 }, { x: 200, y: -100 }];
+    const cursors = points.map((point) => cropCursorClass(cropTurnCursor(point, photo)));
+    expect(cursors).toEqual(points.map((point) => turningCursorClass([...corners], point)));
+    expect(new Set(cursors).size).toBe(4);
   });
 });
 

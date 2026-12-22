@@ -147,6 +147,8 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
       const originTabId = useDocumentTabsStore.getState().activeTabId;
       const wasHubOpen = useEditorStore.getState().hubOpen;
       const releaseHubLease = wasHubOpen ? acquireHubAskTransientLease() : null;
+      // From a project page the photo opens behind it: showing the editor for the save took the page, and focus, away.
+      const stayOnHub = wasHubOpen ? { preserveHubOnOpen: true } as const : {};
       transientLeaseDepthRef.current += 1;
       const subjectNote = tileView.productChosen ? COPY.chosenProductBadge : null;
       const deliveredLabel = activeIntent.backgroundFill && activeIntent.toneMatch !== 'none'
@@ -393,7 +395,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
             savedRef = await actions.withTransientImageDocument(file, async lease => {
               if (engineResult) lease?.assertActive();
               return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
-            }, { allowTextureLimitResize: true });
+            }, { allowTextureLimitResize: true, ...stayOnHub });
           } else if (beforeRef.source.kind === 'snapshot') {
             const snapshotSource = beforeRef.source;
             savedRef = await actions.withTransientLibrarySnapshotDocument(
@@ -402,6 +404,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
                 if (engineResult) lease?.assertActive();
                 return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
               },
+              stayOnHub,
             );
           } else {
             if (boundSource.kind !== 'handle') throw new Error(ASK_SET_COPY.changed);
@@ -412,7 +415,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
                 if (engineResult) lease?.assertActive();
                 return persistProjectDraft(useEditorStore.getState().document, lease?.documentId ?? null, false);
               },
-              { allowTextureLimitResize: Boolean(tileView.smallerVersionAvailable && allowSmallerVersion) },
+              { allowTextureLimitResize: Boolean(tileView.smallerVersionAvailable && allowSmallerVersion), ...stayOnHub },
             );
           }
         } catch (error) {

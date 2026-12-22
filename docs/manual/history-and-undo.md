@@ -428,9 +428,10 @@ One quiet line under the timeline shows the undo and redo counts and memory, suc
 *12 undo · 3 redo* and *Memory 41 MB*.
 
 The Memory readout shows how much is kept, and from half of the limit also the percentage. Its
-tooltip gives the limit: *History memory usage: 41 MB of 512 MB (8%)*.
+tooltip gives the limit: *History memory usage: 41 MB of 1.0 GB (4%)*.
 
-GIMPshop Web keeps about 512 MB of undo history per document. When that fills, the oldest edits are
+GIMPshop Web sizes each document's undo history from your device: between 256 MB and 4 GB, and 1 GB when the browser
+does not say how much memory there is. When that fills, the oldest edits are
 released to make room for new ones, and you are told once: *Undo history is full — the oldest edits
 on this document can no longer be undone.* The Memory readout in the History panel says the same
 thing quietly once the meter is nearly full. Clearing history re-arms the message, so you are told
@@ -440,9 +441,9 @@ again the next time it happens.
 
 | Budget | Default | Notes |
 | --- | --- | --- |
-| Maximum history depth | **120 commands** | Plus the *Starting point* row, so 121 timeline rows |
-| Maximum retained history memory | **512 MiB** | Sum of the `memoryBytes` each retained command declares |
-| Visual thumbnail cache ceiling | **32 MiB**, and never more than the history budget's unused headroom | 6.25% of the undo budget; enough for roughly 250 maximum-size thumbnails |
+| Maximum history depth | **2,000 commands** | Plus the *Starting point* row, so 2,001 timeline rows |
+| Maximum retained history memory | **256 MiB to 4 GiB**, by device | Sum of the `memoryBytes` each retained command declares |
+| Visual thumbnail cache ceiling | **32 MiB**, and never more than the history budget's unused headroom | Enough for roughly 250 maximum-size thumbnails |
 
 The Memory readout includes both the command snapshots and the thumbnail cache. The thumbnail cache
 only ever competes for whatever bytes the commands are not using: its live ceiling is

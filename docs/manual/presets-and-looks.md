@@ -508,8 +508,8 @@ or adjustment layer.
 
 **A saved look is grayed out even with a good layer selected.**
 Its stored nodes reference operation types this build does not have, so nothing survived
-filtering. The tooltip is explicit: *Vivid cannot be previewed or applied because it has no
-supported adjustment nodes*. The preset cannot be repaired from the UI; delete it.
+filtering. The tooltip is explicit: *Vivid cannot be previewed or applied: it has no
+effects this version can use*. The preset cannot be repaired from the UI; delete it.
 
 **Hover does nothing.**
 Three common causes: you are on a touchscreen (tap applies directly — there is no touch

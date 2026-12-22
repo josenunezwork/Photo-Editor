@@ -73,7 +73,8 @@ export interface LayerResourceBridge {
   ) => { before: RawTextureTileSnapshot[]; after: RawTextureTileSnapshot[] };
   restoreDrawableTiles?: (layerId: string, kind: DrawableKind, tiles: readonly RawTextureTileSnapshot[]) => void;
   restoreDrawableTilesChecked?: (layerId: string, kind: DrawableKind, desired: readonly RawTextureTileSnapshot[], expectedCurrent: readonly RawTextureTileSnapshot[]) => void;
-  flipLayer: (layerId: string, horizontal: boolean, vertical: boolean) => void;
+  /** `within`, in top-left source pixels, mirrors only that part of the pixels in place; for a layer without a mask. */
+  flipLayer: (layerId: string, horizontal: boolean, vertical: boolean, within?: { x: number; y: number; w: number; h: number }) => void;
   rotateLayer: (layerId: string, clockwise: boolean) => void;
   /** Writes a group's or adjustment layer's placed mask into the mask itself; false when nothing was written. */
   bakeMaskPlacement?: (layer: Layer) => boolean;

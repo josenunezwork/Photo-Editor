@@ -422,7 +422,7 @@ it.each([
   expect(smallerVisit).not.toHaveBeenCalled();
   await act(() => result.current.keepTile(tile.id));
   expect(storage.materialize).toHaveBeenCalledWith(project.documents[0]);
-  expect(smallerVisit).toHaveBeenCalledExactlyOnceWith(expect.any(File), expect.any(Function), { allowTextureLimitResize: true });
+  expect(smallerVisit).toHaveBeenCalledExactlyOnceWith(expect.any(File), expect.any(Function), { allowTextureLimitResize: true, preserveHubOnOpen: true });
   expect(apply).toHaveBeenCalledOnce();
   expect(result.current.view.tiles[0]?.status).toBe('kept');
 });
@@ -449,13 +449,13 @@ it('requires an explicit smaller-version choice for a linked photo after its tex
   const tile = result.current.view.tiles[0]!;
   expect(tile.status).toBe('ready');
   await act(() => result.current.keepTile(tile.id));
-  expect(visit).toHaveBeenLastCalledWith(file, expect.any(Function), { allowTextureLimitResize: false });
+  expect(visit).toHaveBeenLastCalledWith(file, expect.any(Function), { allowTextureLimitResize: false, preserveHubOnOpen: true });
   expect(result.current.view.tiles[0]?.smallerVersionAvailable).toBe(true);
   expect(apply).not.toHaveBeenCalled();
   await act(() => result.current.keepAll());
   expect(visit).toHaveBeenCalledTimes(1);
   await act(() => result.current.keepTile(tile.id));
-  expect(visit).toHaveBeenLastCalledWith(file, expect.any(Function), { allowTextureLimitResize: true });
+  expect(visit).toHaveBeenLastCalledWith(file, expect.any(Function), { allowTextureLimitResize: true, preserveHubOnOpen: true });
   expect(apply).toHaveBeenCalledOnce();
   expect(result.current.view.tiles[0]?.status).toBe('kept');
 });
