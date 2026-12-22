@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 
 const handle = vi.hoisted(() => ({ projectRecord: vi.fn() }));
 vi.mock('@/lib/automation/project/record/projectRecordHandle', () => handle);
@@ -36,6 +36,20 @@ function db(over: { unreadable?: number; latest?: string | null } = {}) {
   };
 }
 
+// A read passes through a lazy import and a digest, which finish in real time, not in a set number of microtasks. A test
+// that holds the hook's clock still waits for them with the timer taken here, before any fake one.
+const realSetTimeout = globalThis.setTimeout;
+const realPause = (ms = 20) => act(async () => { await new Promise(resolve => realSetTimeout(resolve, ms)); });
+/** Waits in real time until `check` passes, without moving a fake clock (`waitFor` would advance it). */
+async function landed(check: () => void) {
+  const until = performance.now() + 10_000;
+  for (;;) {
+    try { check(); return; } catch (error) { if (performance.now() > until) throw error; }
+    await realPause(1);
+  }
+}
+
+beforeAll(async () => { await import('@/lib/automation/project/record/projectRecordHandle'); });
 beforeEach(() => { handle.projectRecord.mockReset(); localStorage.clear(); });
 afterEach(cleanup);
 
@@ -98,7 +112,7 @@ it('debounces rapid head changes into one re-read instead of reading on every Ke
     handle.projectRecord.mockReturnValue(made);
     const { result, rerender } = renderHook(({ now }) => useExportRecord(project, now), { initialProps: { now: documents } });
     // Initial mount reads immediately.
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    await landed(() => expect([...result.current.sameContent]).toEqual(['a']));
     expect(made.readEventsOfType).toHaveBeenCalledTimes(2);
     expect(made.readPhotoLatest).toHaveBeenCalledTimes(1);
 
@@ -107,6 +121,7 @@ it('debounces rapid head changes into one re-read instead of reading on every Ke
       rerender({ now: [photo(`kept-${i}`, i)] });
       await act(async () => { vi.advanceTimersByTime(50); });
     }
+    await realPause();
     expect(made.readEventsOfType).toHaveBeenCalledTimes(2);
     expect(made.readPhotoLatest).toHaveBeenCalledTimes(1);
 
@@ -114,12 +129,9 @@ it('debounces rapid head changes into one re-read instead of reading on every Ke
     await act(async () => {
       vi.advanceTimersByTime(EXPORT_RECORD_RE_READ_DEBOUNCE_MS);
     });
-    await act(async () => {
-      for (let i = 0; i < 6; i += 1) await Promise.resolve();
-    });
+    await landed(() => expect(result.current.last).not.toBeNull());
     expect(made.readEventsOfType).toHaveBeenCalledTimes(4);
     expect(made.readPhotoLatest).toHaveBeenCalledTimes(2);
-    expect(result.current.last).not.toBeNull();
     expect(result.current.sameContent.size).toBe(0);
   } finally {
     vi.useRealTimers();
@@ -137,25 +149,29 @@ it('aborts an in-flight read before readPhotoLatest and hashing when heads move 
   handle.projectRecord.mockReturnValue({ readEventsOfType, readPhotoLatest });
 
   const digestSpy = vi.spyOn(crypto.subtle, 'digest');
+  // The hook's clock stands still, so the head always moves inside the window of the mount's read.
+  vi.useFakeTimers();
   try {
     const { rerender, unmount } = renderHook(({ now }) => useExportRecord(project, now), { initialProps: { now: documents } });
-    await waitFor(() => expect(pendingExported).toHaveLength(1));
+    await landed(() => expect(pendingExported).toHaveLength(1));
 
     // Move a head while the first read is still waiting on readEventsOfType: it must be aborted before readPhotoLatest or hashing.
     rerender({ now: [photo('moved', 1)] });
     // Resolve the stale page 1 as truncated; page 2 must never be requested and readPhotoLatest/digest must never run.
     pendingExported[0]!({ rows: [exportedRow], unreadable: 0, truncated: true });
-    await new Promise(resolve => setTimeout(resolve, 20));
+    await realPause();
     expect(readEventsOfType).toHaveBeenCalledTimes(2);
     expect(readPhotoLatest).not.toHaveBeenCalled();
     expect(digestSpy).not.toHaveBeenCalled();
 
     // Unmount before the debounced re-read fires: nothing else starts.
     unmount();
-    await new Promise(resolve => setTimeout(resolve, EXPORT_RECORD_RE_READ_DEBOUNCE_MS + 50));
+    vi.advanceTimersByTime(EXPORT_RECORD_RE_READ_DEBOUNCE_MS + 50);
+    await realPause();
     expect(readEventsOfType).toHaveBeenCalledTimes(2);
     expect(readPhotoLatest).not.toHaveBeenCalled();
   } finally {
+    vi.useRealTimers();
     digestSpy.mockRestore();
   }
 });
@@ -165,14 +181,13 @@ it('reads at once on a lone change after a quiet spell, as before the debounce',
   try {
     const made = db();
     handle.projectRecord.mockReturnValue(made);
-    const { rerender } = renderHook(({ now }) => useExportRecord(project, now), { initialProps: { now: documents } });
-    await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
+    const { result, rerender } = renderHook(({ now }) => useExportRecord(project, now), { initialProps: { now: documents } });
+    await landed(() => expect(result.current.last).not.toBeNull());
     expect(made.readEventsOfType).toHaveBeenCalledTimes(2);
     await act(async () => { vi.advanceTimersByTime(EXPORT_RECORD_RE_READ_DEBOUNCE_MS); });
     // One Keep after a quiet spell: the read starts without waiting out the window.
     rerender({ now: [photo('kept-once', 1)] });
-    await act(async () => { for (let i = 0; i < 6; i += 1) await Promise.resolve(); });
-    expect(made.readEventsOfType).toHaveBeenCalledTimes(4);
+    await landed(() => expect(made.readEventsOfType).toHaveBeenCalledTimes(4));
   } finally {
     vi.useRealTimers();
   }
