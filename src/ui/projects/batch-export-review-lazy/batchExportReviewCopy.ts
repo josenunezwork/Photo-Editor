@@ -88,6 +88,18 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   },
   scopeLabel: 'Photos to include',
   scopeOption: (label: string, count: number) => `${label} (${count})`,
+  /** A dimmed choice says why. Kept photos are not known to be none until the look states have been read. */
+  scopeOptionEmpty: (label: string, id: string, lookStatus: 'loading' | 'unavailable' | 'ready') => {
+    if (id !== 'edited-kept' && id !== 'kept') return `${label} · ${id === 'changed' ? 'nothing changed' : 'none to export'}`;
+    return `${label} · ${lookStatus === 'loading' ? 'checking…' : lookStatus === 'unavailable' ? 'couldn’t check' : 'none yet'}`;
+  },
+  /** Why the sheet did not open on the usual choice, and how many photos go out instead. */
+  scopeOpenedElsewhere: (usual: string, count: number, all: boolean) => {
+    const photos = `${all && count > 1 ? 'all ' : ''}${countNoun(count, 'photo')}`;
+    return usual === 'edited-kept' ? `No photos are edited or kept yet. This exports ${photos} as ${count === 1 ? 'it is' : 'they are'}.`
+      : `${usual === 'changed' ? 'Nothing has changed since the last export.' : 'No shown photos to export.'} This exports ${photos}.`;
+  },
+  nothingToExport: 'This project’s photos are on another device, so there is nothing to export here.',
   // With none needing a check in this scope the clause is left out: "0 photos still need a check" read as the
   // whole project being checked while photos outside the scope still were not.
   scopeAppearance: (kept: number, needsCheck: number) => needsCheck === 0 ? `${countNoun(kept, 'photo')} with a kept look`
@@ -254,6 +266,7 @@ export const BATCH_EXPORT_REVIEW_COPY = Object.freeze({
   previewMore: (example: string, remaining: number) =>
     remaining > 0 ? `${example} (+${countNoun(remaining, 'more file')})` : example,
   cancel: 'Cancel',
+  close: 'Close',
   saveToFolder: (count: number) => `Save ${countNoun(count, 'Photo', 'Photos')} to Folder…`,
   whereLabel: 'Save to',
   /** Always shown under Save to: every export file is encoded again and carries only the typed fields. */
