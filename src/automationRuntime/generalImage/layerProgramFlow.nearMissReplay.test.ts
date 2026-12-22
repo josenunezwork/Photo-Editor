@@ -353,7 +353,10 @@ describe('a removal whose first paid patch fails uses the second try the person 
     const [one, two] = requests.map(request => new Set(maskPixels(request)));
     expect(two!.size).toBeGreaterThan(one!.size);
     // Nothing new leaves the device: the same kind of crop-only removal call on the same photo.
-    expect(requests[1]).toMatchObject({ cropOnly: true, patchKind: 'remove', prompt: requests[0]!.prompt });
+    // (the prompt states the crop's size, which is the one thing in it that may differ).
+    const words = (request: GeneralImageServiceRequest) => request.prompt.replace(/\d+/gu, '#');
+    expect(requests[1]).toMatchObject({ cropOnly: true, patchKind: 'remove' });
+    expect(words(requests[1]!)).toBe(words(requests[0]!));
     expect(Object.keys(requests[1]!).sort()).toEqual(Object.keys(requests[0]!).sort());
     expect(requests[1]!.source).toEqual(requests[0]!.source);
     expect('verdict' in outcome && outcome.verdict?.state, attempts).toBe('clean');

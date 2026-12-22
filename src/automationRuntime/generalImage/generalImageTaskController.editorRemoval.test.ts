@@ -3,6 +3,9 @@ import { GENERAL_IMAGE_TEST_POLICY, generalImageTestTurn } from '@/test/generalI
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageCanvasPort, type GeneralImageWorkerPort, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
 import { createGeneralImageTaskController } from './generalImageTaskController';
+import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
+import { describePendingPaidAction, screenControllerPaidOptions } from '@/lib/automation/generalImage/paidActionDisclosure';
+import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
 import { createGeneralImageFollowupController, generalImageFollowups } from './generalImageFollowupController';
 import { REGIONAL_1K_RESERVATION_MICROS } from './imageRouteAvailability';
 import * as flowModule from './layerProgramFlow';
@@ -15,7 +18,7 @@ const SIZE = 32;
 type Dispatch = Parameters<typeof workerSources.createGeneralImageProgramWorkerSources>[1]['dispatchGenerativeSource'];
 
 /** The editor's task shape (GeneralImageTaskHost): the follow-up controller around a task controller with local variants. */
-function editorTask(maxImageCostMicros: number) {
+function editorTask(maxImageCostMicros: number, options: GeneralImageTaskControllerOptions = {}) {
   const source: GeneralImageAsset = { id: 'source', name: 'photo', role: 'source', ...encodeGeneralImagePixels(SIZE, SIZE, new Uint8Array(SIZE * SIZE * 4).fill(120))! };
   const status: GeneralImageWorkerStatus = { version: GENERAL_IMAGE_PROTOCOL, workerId: 'engine', runtime: 'ready', provider: 'openai', model: 'fixture',
     providerReady: true, modelRouting: GENERAL_IMAGE_TEST_POLICY, imageService: gemini, layerProgram: true, layerSources: ['remove-mark', 'donor', 'lama'] };
@@ -41,6 +44,7 @@ function editorTask(maxImageCostMicros: number) {
     createTaskId: () => `task-${++task}`,
     includeLocalVariants: true,
     allowSharedGroundingQuestion: true,
+    ...options,
     createPreview: async (pixels, assetId, role) => ({ assetId, role, width: pixels.width, height: pixels.height, dataUrl: 'data:image/png;base64,AA==' }),
   }), canvas, GENERAL_IMAGE_TEST_POLICY.routine.maxCostMicrosPerCall);
   onTestFinished(() => controller.dispose());
@@ -50,12 +54,12 @@ function editorTask(maxImageCostMicros: number) {
 }
 
 /** One crop-only removal patch over a 6×6 matte, as the regional repair route sends it. */
-async function regionalRemoval(dispatch: Dispatch) {
+async function regionalRemoval(dispatch: Dispatch, secondTry = false) {
   const side = 6;
   const alpha = new Uint8Array(side * side).fill(255);
   const rgbCrop = { width: side, height: side, data: new Uint8Array(side * side * 4).fill(120), roi: { x: 12, y: 12, width: side, height: side } };
   try {
-    await dispatch({ prompt: 'Remove the cable.', refs: [], cropOnly: true, patchKind: 'remove', rgbCrop, alpha, ring: new Uint8Array(side * side) }, null, null);
+    await dispatch({ prompt: 'Remove the cable.', refs: [], cropOnly: true, patchKind: 'remove', rgbCrop, alpha, ring: new Uint8Array(side * side), ...(secondTry ? { nearMiss: true as const } : {}) }, null, null);
     return 'sent';
   } catch {
     return 'refused-or-failed';
@@ -105,5 +109,72 @@ describe('editor removal: the paid regional route after a turn that used its one
     await f.start();
     expect(f.session().snapshot().imageRouteAvailable).toBe(false);
     expect(f.imageEdit).not.toHaveBeenCalled();
+  });
+});
+
+describe("editor removal: the second try shown at Start, through the real controller, program task and ledger", () => {
+  const usage = { textInputTokens: 126, imageInputTokens: 2240, cachedTextInputTokens: 0, cachedImageInputTokens: 0, imageOutputTokens: 0 };
+  /** Drives the flow's own ports in the first turn: what they answer after the first call, and what each further call does. */
+  async function turn(options: GeneralImageTaskControllerOptions, first: 'picture' | 'empty' | 'timeout' = 'picture', allowance = 2_000_000) {
+    let dispatch: Dispatch | null = null;
+    const realSources = workerSources.createGeneralImageProgramWorkerSources;
+    const sourcesSpy = vi.spyOn(workerSources, 'createGeneralImageProgramWorkerSources').mockImplementation((worker, ports) => {
+      dispatch = ports.dispatchGenerativeSource;
+      return realSources(worker, ports);
+    });
+    const f = editorTask(allowance, options);
+    if (first !== 'picture') f.imageEdit.mockImplementationOnce(async request => {
+      throw first === 'timeout' ? new GeneralImageImageServiceError('unknown', 'unknown')
+        : new GeneralImageImageServiceError('invalid', 'sent', { revision: 'general-image-response-diagnostic-v1', reason: 'response-envelope', finishReason: 'INCOMPLETE' }, undefined,
+          { chargedMicros: 2_000, costStatus: 'actual', reservedMicros: request.maxCostMicros, usage });
+    });
+    const seen: { ordinary?: boolean; secondTry?: boolean; second?: string; third?: string; unmarked?: string } = {};
+    const run = flowModule.runLayerProgramFlow;
+    const flowSpy = vi.spyOn(flowModule, 'runLayerProgramFlow').mockImplementation(async input => {
+      if (dispatch && f.imageEdit.mock.calls.length === 0) {
+        await regionalRemoval(dispatch);
+        seen.ordinary = input.maySendAnotherPaidCall?.();
+        seen.secondTry = input.mayRefineNearMiss?.();
+        seen.unmarked = await regionalRemoval(dispatch);
+        seen.second = await regionalRemoval(dispatch, true);
+        seen.third = await regionalRemoval(dispatch, true);
+      }
+      return run(input);
+    });
+    onTestFinished(() => { sourcesSpy.mockRestore(); flowSpy.mockRestore(); });
+    const shown = describePendingPaidAction({ entry: 'start', allowImageServices: true, perImageMicros: gemini.maxCostMicrosPerCall,
+      maxCallHoldMicros: gemini.maxCostMicrosPerCall, view: f.controller.getSnapshot(), remainingAllowanceMicros: allowance });
+    await f.start();
+    const held = f.imageEdit.mock.calls.reduce((sum, [request]) => sum + request.maxCostMicros, 0);
+    expect(f.imageEdit.mock.calls.length).toBeLessThanOrEqual(shown.tries ?? shown.images);
+    expect(held).toBeLessThanOrEqual(shown.heldMicros);
+    return { seen, shown, calls: f.imageEdit.mock.calls.length, held };
+  }
+
+  it('built as the screens build it: two tries are shown and the second try is open once the first picture came back', async () => {
+    const { seen, shown, calls } = await turn(screenControllerPaidOptions());
+    expect(shown).toMatchObject({ images: 1, tries: 2, heldMicros: 700_000 });
+    expect(seen).toEqual({ ordinary: false, secondTry: true, unmarked: 'refused-or-failed', second: 'sent', third: 'refused-or-failed' });
+    expect(calls).toBe(2);
+  });
+
+  it('an empty first reply is retried once and that retry is the second try: no third call', async () => {
+    const { seen, calls } = await turn(screenControllerPaidOptions(), 'empty');
+    expect(calls).toBe(2);
+    expect(seen).toMatchObject({ secondTry: false, second: 'refused-or-failed' });
+  });
+
+  it('a first call that never answered opens no second try', async () => {
+    const { seen, calls } = await turn(screenControllerPaidOptions(), 'timeout');
+    expect(calls).toBe(1);
+    expect(seen).toMatchObject({ secondTry: false, second: 'refused-or-failed' });
+  });
+
+  it('a turn shown as one call sends one call', async () => {
+    for (const options of [{}, screenControllerPaidOptions({ oneCall: true })]) {
+      const { seen, calls } = await turn(options);
+      expect(calls).toBe(1);
+      expect(seen).toMatchObject({ secondTry: false, second: 'refused-or-failed' });
+    }
   });
 });
