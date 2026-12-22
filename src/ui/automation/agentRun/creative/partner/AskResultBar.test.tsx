@@ -299,5 +299,6 @@ describe('the newest part × hands focus to the request box', () => {
     fireEvent.click(remove());
     expect(onRemove).toHaveBeenCalledTimes(1);
     expect(document.activeElement).toBe(remove());
+    box.remove();
   });
 });
