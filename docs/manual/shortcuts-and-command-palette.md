@@ -614,6 +614,7 @@ Toolbar buttons announce themselves to screen readers as *"<Tool> tool, shortcut
 | --- | --- |
 | Brush size down | [ |
 | Brush size up | ] |
+| Resize the brush on the photo; drag up or down for hardness (Control on a Mac too) | Ctrl+Alt+drag |
 | Brush hardness down | Shift+[ |
 | Brush hardness up | Shift+] |
 | Resize the brush on the photo; drag up or down for hardness | Ctrl+Alt+drag |

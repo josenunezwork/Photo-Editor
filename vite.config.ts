@@ -1170,7 +1170,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The project page's catalogue surfaces open through `import()` and are built on the Look dialog's review, run and
   // proposal code. Unpinned, each became an install-precached chunk that statically imports this first-use root.
   ...[
-    'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'catalogueCheckKeys.ts', 'catalogueCheckStripCopy.ts',
+    'CatalogueCheckStrip.tsx', 'useCatalogueCheckQueue.ts', 'deliveryStep.ts', 'catalogueCheckKeys.ts', 'catalogueCheckStripCopy.ts',
     'CatalogueLookProposal.tsx', 'useCatalogueLookProposal.ts', 'useCatalogueLookChips.ts', 'catalogueLookChips.ts',
     'catalogueLookProposalSteps.ts', 'useProjectLookApply.ts', 'useProjectLookAuthoring.ts', 'catalogueKeepAllReady.ts',
     'lookProposalLayout.ts', 'catalogueLookPreviewCopy.ts', 'NeedYouRow.tsx', 'needYouGroups.ts', 'needYouCopy.ts', 'lookRequestRoute.ts',
@@ -1312,6 +1312,17 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/dialogs/preferencesCopy.ts',
     'src/ui/dialogs/EditorHandoffFallbackDialog.tsx',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-dialogs', match: 'exact', path })),
+  // Revert to Saved runs only when asked, through one `import()` whose failure says the document was not reverted.
+  { chunk: 'menu-rare-revert', match: 'exact', path: 'src/ui/canvas/hooks/revertToSaved.ts' },
+  // Watch Folder and Schedule exist only in the desktop app, whose files are always on disk: an installed web copy
+  // would precache them for nothing.
+  ...([
+    'src/ui/projects/HotFolderPanel.tsx',
+    'src/ui/projects/ScheduleRunDialog.tsx',
+    'src/ui/projects/projectMenuOpener.ts',
+    'src/lib/automation/project/schedule/runSchedule.ts',
+    'src/lib/platform/scheduledRunNotice.ts',
+  ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-desktop-runs', match: 'exact', path })),
   // Photo Info and Document Info load on first open. The shared sheet has its own chunk, so the File menu's Document
   // Info never pulls the project page's models in with it.
   ...([

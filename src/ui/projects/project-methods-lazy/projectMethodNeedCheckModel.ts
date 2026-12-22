@@ -340,7 +340,7 @@ function repeatsGroup(line: string, group: Pick<ProjectMethodNeedCheckGroup, 'ki
 
 /** The saved text behind a card's neutral sentence, for its Details; `null` when the card or its group already says it. */
 export function needCheckStoredReason(row: ProjectMethodResultRow, group: Pick<ProjectMethodNeedCheckGroup, 'kind' | 'title' | 'fix'>): string | null {
-  if (row.state !== 'needs-check' || row.peerBusy || row.missing || row.reason === null || repeatsGroup(row.reason, group)) return null;
+  if (row.state !== 'needs-check' || row.peerBusy || row.missing || !row.reason || repeatsGroup(row.reason, group)) return null;
   return projectMethodShownReason(row).stored;
 }
 

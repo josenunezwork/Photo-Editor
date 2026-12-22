@@ -296,11 +296,6 @@ function useHotFolderStatus(projectId: string): HotFolderStatus {
 }
 const OFF: HotFolderStatus = { kind: 'off' };
 
-/** Whether this build can watch a folder: the panel and its ⋯ item exist only where the host has folders. */
-export function hotFolderAvailable(): boolean {
-  return Boolean(getPlatformHost().folders);
-}
-
 /** Renders nothing unless the desktop shell offers folders. */
 export function HotFolderPanel({ project, opener }: { readonly project: LibraryProject; readonly opener?: ProjectMenuOpener }) {
   const folders = getPlatformHost().folders;

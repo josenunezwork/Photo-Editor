@@ -39,6 +39,14 @@ describe('u-raredialogs pins', () => {
     }
   });
 
+  it('keeps Revert to Saved and the desktop-only run panels on demand', () => {
+    expect(manualChunkForPinnedSource('/repo/src/ui/canvas/hooks/revertToSaved.ts')).toBe('menu-rare-revert');
+    for (const file of ['HotFolderPanel.tsx', 'ScheduleRunDialog.tsx']) {
+      expect(manualChunkForPinnedSource(`/repo/src/ui/projects/${file}`)).toBe('menu-rare-desktop-runs');
+    }
+    expect(emittedChunkFileName('menu-rare-desktop-runs')).toBe('menu-rare-lazy/[name]-[hash].js');
+  });
+
   for (const path of KEPT) {
     it(`keeps ${path} in the precached dialog group`, () => {
       expect(manualChunkForPinnedSource(`/repo/${path}`)).toBeUndefined();
