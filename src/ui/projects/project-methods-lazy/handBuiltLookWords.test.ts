@@ -149,7 +149,7 @@ describe('reviseHandBuiltLook', () => {
     expect(result.settings.background).toBe('#f2f2f2');
     expect(result.reply).toBe('Background white → light grey. Skipped “make it pop”.');
     expect(change(revise('more room, transparent background')).reply)
-      .toBe('Margin 29% → 34%. A see-through background is not possible: the look needs a solid colour such as white.');
+      .toBe('Margin 29% → 34%. A see-through background is not possible: the look needs a solid color such as white.');
   });
 
   it('never says "Did not understand" when a change was applied, and names only the words it skipped', () => {
