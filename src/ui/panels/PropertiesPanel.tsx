@@ -469,7 +469,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     suppressLookFocusPreviewRef.current = true;
     try {
       target.focus({ preventScroll: true });
-      if (globalThis.document.activeElement === target) target.scrollIntoView({ block: 'nearest' });
+      if (globalThis.document.activeElement === target) target.scrollIntoView?.({ block: 'nearest' });
     } finally { suppressLookFocusPreviewRef.current = false; }
   });
   /** Focus for a look whose cell a render is about to move or replace; it never starts a preview. */
@@ -1063,7 +1063,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     if (!target) return;
     setRovingLookId(preset.id);
     target.focus({ preventScroll: true });
-    target.scrollIntoView({ block: 'nearest' });
+    target.scrollIntoView?.({ block: 'nearest' });
   };
   const toggleFavoriteLook = (preset: OpPreset, part: 'look' | 'favorite') => {
     lookFocusRequestRef.current = { presetId: preset.id, part };

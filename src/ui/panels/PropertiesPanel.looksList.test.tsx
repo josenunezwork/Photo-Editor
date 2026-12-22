@@ -199,7 +199,7 @@ describe('Saved looks', () => {
     write.mockRestore();
     fireEvent.click(confirm);
     await waitFor(() => { expect(labels()).toEqual([]); });
-    await waitFor(() => { expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search look presets' })); });
+    await waitFor(() => { runFrames(); expect(document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search look presets' })); });
   });
 });
 
