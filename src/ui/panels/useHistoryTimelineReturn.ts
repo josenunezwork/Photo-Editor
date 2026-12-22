@@ -3,7 +3,7 @@ import { useCallback, useLayoutEffect, useRef, useState, type RefObject } from '
 import { HISTORY_BASELINE_LABEL } from '@/lib/history/historyBaselineCopy';
 import { historyThumbnailKey } from '@/lib/history/historyVisuals';
 import type { Document } from '@/model/Document';
-import { useEditorStore } from '@/state/editorStore';
+import { settlingDraftClearsRedo, useEditorStore } from '@/state/editorStore';
 import { currentHistoryIndex, type Command, type HistoryState } from '@/state/history';
 import {
   HISTORY_JUMP_WOULD_CLEAR_REDO,
@@ -68,8 +68,7 @@ function sameTimeline(before: HistoryState, after: HistoryState): boolean {
 
 /** For a jump that did not arrive: whether an open draft held it back to keep the Redo steps. */
 export function draftHeldBackJump(state: LiveState, index: number): boolean {
-  return index < currentHistoryIndex(state.history) && state.history.redoStack.length > 0
-    && (state.opacityDraft?.phase === 'active' || state.effectDraft?.phase === 'active');
+  return index < currentHistoryIndex(state.history) && settlingDraftClearsRedo(state);
 }
 
 function visible(element: HTMLElement | null | undefined): element is HTMLElement {

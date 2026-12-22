@@ -1184,6 +1184,22 @@ function effectNodesEqualByValue(before: AdjustmentNode | null, after: Adjustmen
   );
 }
 
+/**
+ * Whether settling the open opacity or adjustment draft would add a History step, and so clear Redo. The History
+ * panel words its notice from this same answer. A mask property draft is left out on purpose: a click finds one
+ * open only in the short wait after a finished key burst, and that finished edit is about to clear Redo whatever
+ * the jump does.
+ */
+export function settlingDraftClearsRedo(
+  { document, history, opacityDraft, effectDraft }: Pick<EditorState, 'document' | 'history' | 'opacityDraft' | 'effectDraft'>,
+): boolean {
+  if (!document || history.redoStack.length === 0) return false;
+  return (opacityDraft?.phase === 'active' && layerOpacityDraftChanged(opacityDraft, document))
+    || (effectDraft?.phase === 'active' && !effectNodesEqualByValue(
+      findLayerEffect(effectDraft.before, effectDraft.layerId, effectDraft.nodeId),
+      findLayerEffect(document, effectDraft.layerId, effectDraft.nodeId)));
+}
+
 // ── 6. Publication identity registries ───────────────────────────────────────
 
 // Commands with exact before/after document identities can recover the narrow
@@ -1925,19 +1941,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const assertEffectDraftSettled = (): void => {
     if (get().effectDraft) throw new Error(EFFECT_DRAFT_COPY.blocked);
     if (get().opacityDraft) throw new Error(LAYER_OPACITY_DRAFT_COPY.blocked);
-  };
-  /**
-   * Whether settling the open opacity or adjustment draft would add a History step, and so clear Redo. A mask
-   * property draft is left out on purpose: a click finds one open only in the short wait after a finished key
-   * burst, and that finished edit is about to clear Redo whatever the jump does.
-   */
-  const settlingDraftClearsRedo = (): boolean => {
-    const { document, history, opacityDraft, effectDraft } = get();
-    if (!document || history.redoStack.length === 0) return false;
-    return (opacityDraft?.phase === 'active' && layerOpacityDraftChanged(opacityDraft, document))
-      || (effectDraft?.phase === 'active' && !effectNodesEqualByValue(
-        findLayerEffect(effectDraft.before, effectDraft.layerId, effectDraft.nodeId),
-        findLayerEffect(document, effectDraft.layerId, effectDraft.nodeId)));
   };
   // A command whose do/undo closure is currently publishing its document
   // revision. Reentrant subscribers must not dispose it if their follow-up
@@ -5931,7 +5934,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const targetUndoLength = Math.max(0, entryIndex + 1);
       // The first Undo of a backward jump would settle the draft as a new step and drop the Redo steps the
       // person still sees listed, so the jump waits for them to finish or cancel it.
-      if (targetUndoLength < get().history.undoStack.length && settlingDraftClearsRedo()) return 'ran';
+      if (targetUndoLength < get().history.undoStack.length && settlingDraftClearsRedo(get())) return 'ran';
       // A jump names where History ends up, so presses still waiting on a load before it no longer matter.
       queuedHistorySteps = null;
       // Load every step on the path before moving at all. Stepping as far as the first step still on

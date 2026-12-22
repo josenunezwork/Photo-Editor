@@ -220,6 +220,33 @@ describe('HistoryPanel jumps over spilled history and active drafts', () => {
     expect(screen.queryByText((content) => content.includes(HISTORY_JUMP_WOULD_CLEAR_REDO))).toBeNull();
   });
 
+  it('does not blame Redo when an unmoved opacity draft dropped a jump that was loading', async () => {
+    const step = spilledStep();
+    const store = useEditorStore.getState();
+    store.setDocument(createBlankDocument(8, 8, 'Unmoved draft during a load'));
+    const layerId = useEditorStore.getState().activeLayerId!;
+    store.setLayerName(layerId, 'Step 1');
+    store.commitCompletedResourceCommand('Stroke 2', () => undefined, () => undefined, undefined, 1024, {
+      spillController: step.spill,
+    });
+    store.setLayerName(layerId, 'Step 3');
+    store.undo();
+    const before = useEditorStore.getState().history;
+
+    renderPanel();
+    fireEvent.click(screen.getByRole('option', { name: new RegExp(HISTORY_BASELINE_LABEL, 'i') }));
+    expect(step.hydrate).toHaveBeenCalled();
+    act(() => { expect(store.beginLayerOpacityChange(layerId).status).toBe('started'); });
+    act(() => { step.finish(); });
+
+    // Settling an unmoved draft adds no step, so going back would keep Redo.
+    await waitFor(() => {
+      expect(screen.getAllByText((content) => content.includes(HISTORY_TIMELINE_RETURN_REFUSED)).length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByText((content) => content.includes(HISTORY_JUMP_WOULD_CLEAR_REDO))).toBeNull();
+    expect(useEditorStore.getState().history).toBe(before);
+  });
+
   it('says why a Bookmark jump was held back during an active opacity draft', () => {
     const { bookmark } = openOpacityDraftOverRedo();
     const before = useEditorStore.getState().history;
