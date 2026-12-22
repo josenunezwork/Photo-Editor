@@ -16,7 +16,6 @@ export const PROJECT_BACKUP_COPY = {
     'Instructions for Ask and saved decisions',
     'Settings of saved looks, without the photos they were tried on',
     'How the photo grid is sorted and shown',
-    'Other details of the project and its photos that another version of the app saved',
   ],
   outsideTitle: 'Not in the backup',
   outside: [
@@ -25,6 +24,8 @@ export const PROJECT_BACKUP_COPY = {
     'Accounts, keys, spending, and your answers about sending photos',
     'Links to files and folders on this Mac, watched folders and schedules',
     'Export history, export presets and brand kits',
+    'Looks with steps the engine wrote',
+    'Details that only a newer version of the app knows',
     'Photos left out of looks, remembered choices, and the dates photos saved in the project were taken',
   ],
   reader: 'Anyone who opens the file can read everything in it. Original files keep the camera and location details they came with.',
@@ -44,7 +45,7 @@ export const PROJECT_BACKUP_COPY = {
   startFailed: 'Back Up Project could not open. Nothing was saved. Reload the page and try again.',
   looksUnread: 'Some saved looks could not be read, so they are not in this backup.',
   lookLeftOut: (name: string) => `The look “${name}” could not be included.`,
-  fieldsLeftOut: 'Some details another version of the app saved could not be included.',
+  fieldsLeftOut: 'Some project or photo details could not be included.',
   contents: 'Also in the backup',
   leftOut: 'Not included',
 
@@ -68,7 +69,7 @@ export function restoreProgressText(done: number, total: number): string {
 }
 
 function partLines(parts: { families: number; products: number; brief: boolean; decisions: number; looks: number; view: boolean;
-  productSheet: boolean; shots: number; otherFields: boolean }): string[] {
+  productSheet: boolean; shots: number }): string[] {
   return [
     ...(parts.families > 0 ? [`Product groups on ${countNoun(parts.families, 'photo')}`] : []),
     ...(parts.productSheet ? ['Products and their details'] : []),
@@ -78,7 +79,6 @@ function partLines(parts: { families: number; products: number; brief: boolean; 
     ...(parts.decisions > 0 ? [countNoun(parts.decisions, 'saved decision')] : []),
     ...(parts.looks > 0 ? [`Settings of ${countNoun(parts.looks, 'look')}`] : []),
     ...(parts.view ? ['How the photo grid is shown'] : []),
-    ...(parts.otherFields ? ['Other details another version of the app saved'] : []),
   ];
 }
 
@@ -92,8 +92,6 @@ export function backupContentsLines({ project, documents }: Pick<ProjectArchiveM
     view: project.view !== undefined,
     productSheet: project.record?.productSheet !== undefined,
     shots: documents.filter(entry => entry.record?.shot !== undefined).length,
-    otherFields: Object.keys(project.record ?? {}).some(key => key !== 'productSheet')
-      || documents.some(entry => Object.keys(entry.record ?? {}).some(key => key !== 'shot')),
   });
 }
 

@@ -12,7 +12,7 @@ import { loadProjectDocumentSnapshot, saveProjectDocumentSnapshotDetailed } from
 import { syncArchiveToSnapshot } from '@/lib/library/syncArchive';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import {
-  buildProjectArchiveWithManifest, importProjectArchive, openProjectArchive,
+  buildProjectArchiveWithManifest, importProjectArchive, openProjectArchive, projectRecordFieldsLeftOut,
 } from '@/lib/project/projectArchive';
 import { PROJECT_ARCHIVE_LOOK_LIMITS } from '@/lib/project/projectArchiveDetails';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
@@ -248,38 +248,45 @@ describe('a project backup brings the project back', () => {
   });
 });
 
-it('carries the product list, shots and fields no build has named yet as they are, and keeps device fields home', async () => {
+it('carries the product list and shots, and nothing private or unknown in either direction', async () => {
   const source = await richProject();
   const productSheet = {
     version: 7, rowsByPhoto: { 'ref-a': [1, null] }, shots: [{ id: 'front', label: 'Front', hint: 'x' }],
     products: [{ id: 'manual:ref-c:2', name: 'Blue box', code: 'B-1', note: 'n', supplier: { city: 'Oslo' } }, 'not a row'],
   };
+  const planted = { apiToken: 't', authState: 1, sharedWith: ['a'], localPath: '/a', handleId: 'h', paidUsd: 2, allowSend: true };
   const [first, second, ...rest] = (await loadProjectStrict('source'))!.documents;
   const stored = {
-    ...source, productSheet, calendar: ['mon'], apiKey: 'sk-x', consentLog: [1], deviceFile: new Map(),
+    ...source, productSheet: { ...productSheet, ...planted, shots: [{ ...productSheet.shots[0], deep: [{ ...planted }] }] }, calendar: ['mon'], apiKey: 'sk-x', consentLog: [1], deviceFile: new Map(),
     documents: [{ ...first!, shot: 'front', crop: { of: 'ref-b' }, sourcePath: '/a/b' }, second!, ...rest],
   } as unknown as LibraryProject;
   const { archive, manifest } = await backUp(stored);
-  expect(Object.keys(manifest.project.record!)).toEqual(['productSheet', 'calendar']);
-  expect(manifest.project.record!.productSheet).toEqual(productSheet);
-  expect(manifest.documents[0]!.record).toEqual({ shot: 'front', crop: { of: 'ref-b' } });
+  expect(Object.keys(manifest.project.record!)).toEqual(['productSheet']);
+  const clean = { ...productSheet, shots: [{ ...productSheet.shots[0], deep: [{}] }] };
+  expect(manifest.project.record!.productSheet).toEqual(clean);
+  expect(manifest.documents[0]!.record).toEqual({ shot: 'front' });
+  expect(projectRecordFieldsLeftOut(stored)).toBe(true);
+  expect(projectRecordFieldsLeftOut((await loadProjectStrict('source'))!)).toBe(false);
 
   freshDevice();
   // A file may not set what a backup would never write.
   const tampered = await repacked(archive, file => {
-    Object.assign(file.project.record, { id: 'source', sync: { enabled: true }, folderSource: { kind: 'grant' }, apiKey: 'x' });
-    Object.assign(file.documents[0].record, { source: { kind: 'handle' }, versions: [], title: 'Other' });
+    Object.assign(file.project.record, { id: 'source', sync: { enabled: true }, folderSource: { kind: 'grant' }, apiKey: 'x', autoSend: true });
+    Object.assign(file.project.record.productSheet, planted, JSON.parse('{"__proto__":{"polluted":1},"constructor":{"prototype":{}}}'));
+    Object.defineProperty(file.project.record.productSheet, '__proto__', { value: { polluted: 1 }, enumerable: true });
+    Object.assign(file.documents[0].record, { source: { kind: 'handle' }, versions: [], title: 'Other', thumbnailRev: 'x' });
   });
   const result = await restore(tampered);
-  expect(result).toMatchObject({ added: 4, skipped: [], details: { productSheet: true, shots: 1, otherFields: true, unread: { fields: 7 } } });
+  expect(result).toMatchObject({ added: 4, skipped: [], details: { productSheet: true, shots: 1, unread: { fields: 18 } } });
+  expect(({} as Record<string, unknown>).polluted).toBeUndefined();
   const restored = (await loadProjectStrict(result.projectId))! as LibraryProject & Record<string, unknown>;
-  const [a, b, c] = restored.documents.map(ref => ref.id) as [string, string, string];
+  const [a, , c] = restored.documents.map(ref => ref.id) as [string, string, string];
   // Only the photo ids move, so each product still finds its photos.
-  expect(restored.productSheet).toEqual({ ...productSheet, rowsByPhoto: { [a]: [1, null] },
+  expect(restored.productSheet).toEqual({ ...clean, rowsByPhoto: { [a]: [1, null] },
     products: [{ ...productSheet.products[0] as object, id: `manual:${c}:2` }, 'not a row'] });
-  expect(restored.documents[0]).toMatchObject({ title: 'ref-a.png', shot: 'front', crop: { of: b }, productFamily: { id: `manual:${c}:2` }, source: { kind: 'snapshot' } });
-  expect(restored).toMatchObject({ id: result.projectId, calendar: ['mon'] });
-  for (const key of ['sync', 'folderSource', 'apiKey', 'consentLog', 'deviceFile']) expect(restored).not.toHaveProperty(key);
+  expect(restored.documents[0]).toMatchObject({ title: 'ref-a.png', shot: 'front', productFamily: { id: `manual:${c}:2` }, source: { kind: 'snapshot' } });
+  expect(restored.id).toBe(result.projectId);
+  for (const key of ['calendar', 'autoSend', 'sync', 'folderSource', 'apiKey', 'consentLog', 'deviceFile']) expect(restored).not.toHaveProperty(key);
 });
 
 describe('backup files this build did not write', () => {
@@ -328,6 +335,7 @@ describe('backup files this build did not write', () => {
         { at: 1, verdict: 'maybe', note: '' }, { at: 2, verdict: 'kept', note: 'n'.repeat(161) }];
       manifest.project.view = { sort: 'constructor', size: 40 };
       manifest.project.looks = [{ name: 'A', text: '{}' }, { name: '', text: '{"schema":"general-image-method-v6"}' }, 4,
+        { name: 'Program', text: '{"schema":"general-image-method-v6","artifact":{"capabilities":[{"source":"run()"}]}}' },
         { name: 'Big', text: 'x'.repeat(300_000) }, { name: 'Fine', text: '{"schema":"general-image-method-v6"}' }];
       manifest.documents[0].product = { sku: 'x'.repeat(5_000) };
       manifest.documents[0].productFamily = { kind: 'family', id: '', label: 'x' };
@@ -338,7 +346,7 @@ describe('backup files this build did not write', () => {
     freshDevice();
     const result = await restore(damaged);
     expect(result).toMatchObject({ added: 5, skipped: [], details: { brief: false, decisions: 1, view: false, looks: 1,
-      unread: { source: 'current', brief: true, decisions: 5, view: true, looks: 4, products: 1, families: 2, marks: 2 } } });
+      unread: { source: 'current', brief: true, decisions: 5, view: true, looks: 5, products: 1, families: 2, marks: 2 } } });
     const restored = (await loadProjectStrict(result.projectId))!;
     expect(restored.brief).toBeUndefined();
     expect(restored.decisions).toHaveLength(1);

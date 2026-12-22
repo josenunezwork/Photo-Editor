@@ -349,7 +349,7 @@ export async function buildProjectArchiveWithManifest(
   }, documents, excluded);
 }
 
-/** Whether the project or a photo has a stored field that no rule names and that a backup cannot hold. */
+/** Whether the project or a photo has something stored that no rule lets into a backup and the person should hear about. */
 export function projectRecordFieldsLeftOut(project: LibraryProject): boolean {
   return archiveRecordOf('project', project).leftOut > 0 || project.documents.some(ref => archiveRecordOf('document', ref).leftOut > 0);
 }
@@ -459,8 +459,6 @@ export interface RestoredProjectDetails {
   /** The project's product list, and photos that came back with their shot. */
   readonly productSheet: boolean;
   shots: number;
-  /** Fields another build saved, on the project or a photo. */
-  otherFields: boolean;
 }
 
 /** Skip reason for documents an import never reached because storage ran out. */
@@ -515,7 +513,6 @@ export async function importProjectArchive(
     products: 0,
     families: 0,
     productSheet: record?.productSheet !== undefined && !unsaved.includes('record'),
-    otherFields: record !== undefined && !unsaved.includes('record') && Object.keys(record).some(key => key !== 'productSheet'),
     shots: 0,
   };
 
@@ -539,7 +536,6 @@ export async function importProjectArchive(
       if (product) details.products += 1;
       if (productFamily) details.families += 1;
       if (documentRecord?.shot !== undefined) details.shots += 1;
-      if (documentRecord && Object.keys(documentRecord).some(key => key !== 'shot')) details.otherFields = true;
     };
     let full: string | null = null;
     deps.onProgress?.(index, total);
@@ -797,7 +793,8 @@ function parseManifest(value: unknown): { manifest: ProjectArchiveManifest; unre
       ...parseProjectDetails(project, unread),
     },
     documents: parseDocuments(value.documents, unread),
-    excluded: parseArray(value.excluded, 'excluded').map(parseExclusion),
+    // Every row is listed on screen, and a manifest has room for millions of them.
+    excluded: parseArray(value.excluded, 'excluded').slice(0, MAX_PROJECT_ARCHIVE_DOCUMENTS).map(parseExclusion),
   };
   return { manifest, unread };
 }

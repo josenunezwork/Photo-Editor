@@ -3,8 +3,8 @@
  * saved looks, and each photo's product details and product group. Every part is optional in the manifest and is read
  * by itself, so one unreadable part is counted and left out while the rest of the project still comes back.
  *
- * The types name every field written here, and the readers copy only those. The rest of the stored record travels as
- * `record`, whose rules (`projectArchiveRecord.ts`) keep accounts, keys, consent, spending and device links home.
+ * The types name every field written here, and the readers copy only those. `record` holds the few fields copied without
+ * being read; `projectArchiveRecord.ts` names them, and every other field stays home.
  */
 
 import { isRecord } from '@/lib/guards';
@@ -240,9 +240,15 @@ function isLookShape(value: unknown): value is ProjectArchiveLook {
   return isRecord(value) && typeof value.name === 'string' && typeof value.text === 'string';
 }
 
+/** A look with engine-written steps holds their program text, and a file from someone else must not bring a program. */
 function isArchiveLook({ name, text }: ProjectArchiveLook): boolean {
   return name.trim().length > 0 && name.length <= PROJECT_ARCHIVE_LOOK_LIMITS.maxNameChars
-    && text.length <= BRAND_KIT_LIMITS.maxLookBytes && validBrandKitLookText(text);
+    && text.length <= BRAND_KIT_LIMITS.maxLookBytes && validBrandKitLookText(text) && !hasWrittenSteps(text);
+}
+
+function hasWrittenSteps(validLookText: string): boolean {
+  const { artifact } = JSON.parse(validLookText) as { artifact?: unknown };
+  return isRecord(artifact) && artifact.capabilities !== undefined;
 }
 
 export function isArchiveTime(value: unknown): value is number {

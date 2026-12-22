@@ -958,7 +958,7 @@ file holds and what it leaves out; press **Back Up** to make it. The dialog show
 - the project's metadata — name, notes, color tag, timestamps;
 - per-document metadata **including each document's rating and flag**;
 - each photo's **product group** and its details from a product list (SKU, web handle, title, image position);
-- **products** with their codes, notes and shots, and any other project or photo details another version of the app saved;
+- **products** with their codes, notes and shots;
 - the **Instructions for Ask** and **Saved Decisions**;
 - the settings of **saved looks**, as the same text a look file holds: no sample photos, photo names or proof;
 - how the photo grid is shown: sort order, photo size, square photos and Group by Product;
@@ -970,7 +970,8 @@ Anyone who opens the file can read all of it.
 Deliberately excluded: per-document **version history** (history-class data that stays
 local); Ask conversations, drafts and past runs; accounts, keys, spending and answers about sending photos; links to
 files and folders on this device, watched folders and schedules; export history, export presets and brand kits; photos
-left out of looks and remembered choices; the date a photo saved in the project was taken; device-local analytics such as stored bytes and open
+left out of looks and remembered choices; looks with steps the engine wrote, and details only a newer version of the
+app knows (the result says so); the date a photo saved in the project was taken; device-local analytics such as stored bytes and open
 counts; and documents whose bytes are not on this device.
 
 ### Move a project to another Mac

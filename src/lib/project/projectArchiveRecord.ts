@@ -1,12 +1,12 @@
 /**
- * The rest of a stored project or photo record: fields the archive has no named place for, copied as they are so that
- * a field added by another build is not lost on restore. Every field a build knows must be given a rule here, or the
- * typecheck fails; a stored field with no rule travels, unless its name or its value says it belongs to this device.
+ * Fields of a stored project or photo record that the archive copies without a named place for them. Every field a
+ * build knows must be given a rule here, or the typecheck fails. A stored field with no rule stays home, both ways:
+ * this build cannot know what it says about the person, and a file must not plant a value a later build would trust.
  */
 import { isRecord } from '@/lib/guards';
-import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { LibraryProject, StoredLibraryDocumentRef } from '@/lib/library/types';
 
-/** `own`: written by name elsewhere in the archive. `never`: stays on this device. `raw`: copied without being read. */
+/** `own`: written by name elsewhere in the archive. `never`: stays on this device. `raw`: copied without being read, except for {@link PRIVATE_KEY}. */
 type FieldRule = 'own' | 'never' | 'raw';
 export type ProjectArchiveRecord = Readonly<Record<string, unknown>>;
 
@@ -16,31 +16,33 @@ const PROJECT_FIELDS: Readonly<Record<keyof LibraryProject | 'productSheet', Fie
   productSheet: 'raw',
 };
 
-const DOCUMENT_FIELDS: Readonly<Record<keyof LibraryDocumentRef | 'shot', FieldRule>> = {
+const DOCUMENT_FIELDS: Readonly<Record<keyof StoredLibraryDocumentRef | 'shot', FieldRule>> = {
   id: 'own', title: 'own', width: 'own', height: 'own', layerCount: 'own', thumbnail: 'own', source: 'own', addedAt: 'own', rating: 'own', flag: 'own',
   product: 'own', productFamily: 'own', revisionAtAdd: 'own', storageBytes: 'own',
   originalHandle: 'never', originalFolder: 'never', lastOpenedAt: 'never', openCount: 'never', versions: 'never', capture: 'never',
-  photoMeasurements: 'never', replacedSource: 'never', sourceByteHash: 'never', importedSnapshot: 'never',
+  photoMeasurements: 'never', replacedSource: 'never', sourceByteHash: 'never', importedSnapshot: 'never', thumbnailRev: 'never',
   shot: 'raw',
 };
 
-/** A field no rule names is kept home when its name suggests an account, a key, money, consent or a link to this device. */
-const DEVICE_FIELD = /account|consent|credential|secret|token|password|api.?key|spend|cost|payment|receipt|handle|grant|folder|path|sync|revision|hash|history|versions|conversation|lastOpened|openCount|__/iu;
+/** Dropped at any depth inside a `raw` field: an account, a key, money, consent, a link to this device, or a prototype. */
+const PRIVATE_KEY = /account|auth(?!or)|session|cookie|consent|permission|allow|credential|secret|token|passw|api.?key|private|spend|paid|cost|payment|billing|usd|receipt|handle|grant|folder|path|device|sync|revision|hash|history|versions|conversation|shared|lastOpened|openCount|^(?:__.*|constructor|prototype)$/iu;
 const LIMITS = { project: 2_000_000, document: 64_000 };
 const MAX_DEPTH = 32;
 
 export function archiveRecordOf(kind: 'project' | 'document', stored: object): { record?: ProjectArchiveRecord; leftOut: number } {
-  const rules: Readonly<Record<string, FieldRule>> = kind === 'project' ? PROJECT_FIELDS : DOCUMENT_FIELDS;
   const kept: [string, unknown][] = [];
   let leftOut = 0;
   let room = LIMITS[kind];
   for (const [key, value] of Object.entries(stored)) {
-    const rule = Object.hasOwn(rules, key) ? rules[key] : undefined;
+    const rule = ruleOf(kind, key);
     if (rule === 'own' || rule === 'never' || value === undefined) continue;
-    const size = (rule === 'raw' || !DEVICE_FIELD.test(key)) && isPlainJson(value, MAX_DEPTH) ? key.length + JSON.stringify(value).length : Infinity;
+    if (rule !== 'raw' || !isPlainJson(value, MAX_DEPTH)) { leftOut += 1; continue; }
+    const { value: copy, dropped } = withoutPrivateKeys(value);
+    leftOut += dropped;
+    const size = key.length + JSON.stringify(copy).length;
     if (size > room) { leftOut += 1; continue; }
     room -= size;
-    kept.push([key, value]);
+    kept.push([key, copy]);
   }
   return { ...(kept.length > 0 ? { record: Object.fromEntries(kept) } : {}), leftOut };
 }
@@ -49,8 +51,28 @@ export function archiveRecordOf(kind: 'project' | 'document', stored: object): {
 export function parseArchiveRecord(kind: 'project' | 'document', value: unknown): { record?: ProjectArchiveRecord; leftOut: number } {
   if (value === undefined) return { leftOut: 0 };
   if (!isRecord(value)) return { leftOut: 1 };
-  const { record } = archiveRecordOf(kind, value);
-  return { ...(record ? { record } : {}), leftOut: Object.keys(value).length - Object.keys(record ?? {}).length };
+  const { record, leftOut } = archiveRecordOf(kind, value);
+  const misplaced = Object.keys(value).filter(key => ruleOf(kind, key) === 'own' || ruleOf(kind, key) === 'never').length;
+  return { ...(record ? { record } : {}), leftOut: leftOut + misplaced };
+}
+
+function ruleOf(kind: 'project' | 'document', key: string): FieldRule | undefined {
+  const rules: Readonly<Record<string, FieldRule>> = kind === 'project' ? PROJECT_FIELDS : DOCUMENT_FIELDS;
+  return Object.hasOwn(rules, key) ? rules[key] : undefined;
+}
+
+function withoutPrivateKeys(value: unknown): { value: unknown; dropped: number } {
+  let dropped = 0;
+  const copy = (item: unknown): unknown => {
+    if (Array.isArray(item)) return item.map(copy);
+    if (!isRecord(item)) return item;
+    return Object.fromEntries(Object.entries(item).flatMap(([key, inner]) => {
+      if (!PRIVATE_KEY.test(key)) return [[key, copy(inner)]];
+      dropped += 1;
+      return [];
+    }));
+  };
+  return { value: copy(value), dropped };
 }
 
 /**
@@ -94,5 +116,5 @@ function isPlainJson(value: unknown, depth: number): boolean {
   if (Array.isArray(value)) return value.every(item => isPlainJson(item, depth - 1));
   const prototype: unknown = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null) return false;
-  return Object.entries(value).every(([key, item]) => key !== '__proto__' && (item === undefined || isPlainJson(item, depth - 1)));
+  return Object.entries(value).every(([, item]) => item === undefined || isPlainJson(item, depth - 1));
 }
