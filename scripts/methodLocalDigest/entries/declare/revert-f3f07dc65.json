@@ -1,9 +1,0 @@
-{
-  "lane": "revert-f3f07dc65",
-  "files": [
-    "scripts/catalogue/localMethod.ts",
-    "scripts/catalogue/methodWorker.ts"
-  ],
-  "kind": "identity-change",
-  "reason": "Automatic revert of f3f07dc65 (Merge branch cx/bat-enlarge) after a red post-merge gate. The revert restores earlier bytes of covered files, so saved Looks are qualified again instead of being assumed unchanged."
-}
