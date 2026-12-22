@@ -104,15 +104,16 @@ it('says how many photos a stopped run never reached, and why a run whose projec
   expect(within(row('orphan')).queryByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults })).toBeNull();
 });
 
-it('shows finished recorded steps by their outcome alone: no full progress bar and no sentence said twice', () => {
+it('shows ended recorded steps as one compact line: no progress bar and no sentence said twice', () => {
   const steps = run('steps', 1_000, { kind: 'project-batch-v1', done: 9 });
   open([steps]);
   expect(within(row('steps')).queryByRole('progressbar')).toBeNull();
-  expect(within(row('steps')).getAllByText('Done: 9 processed')).toHaveLength(1);
+  expect(within(row('steps')).getAllByText('9 done')).toHaveLength(1);
   expect(within(row('steps')).getByText(whenText(1_000))).toBeTruthy();
   cleanup();
   open([{ ...steps, status: 'cancelled', outcome: { kind: 'cancelled', completedAt: 1_000, reason: null } } as AutomationJobRecord]);
-  expect(within(row('steps')).getByRole('progressbar')).toBeTruthy();
+  expect(within(row('steps')).getByText('Stopped · 9 done')).toBeTruthy();
+  expect(within(row('steps')).queryByRole('progressbar')).toBeNull();
 });
 
 it('names the project on recorded steps too, and keeps the solid button for runs that need you', () => {

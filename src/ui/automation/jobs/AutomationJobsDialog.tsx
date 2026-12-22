@@ -1131,8 +1131,6 @@ function JobRow({
       ? ACTIVITY_COPY.applyingLook(displayName, project.name)
       : ACTIVITY_COPY.lookInProject(displayName, project.name)
     : displayName;
-  // A finished run has no progress left to show, and its badge already reads the outcome sentence.
-  const finishedSteps = !isLook && job.status === 'succeeded';
   const rowMoment = automationJobRowTime(job);
   const rowWhen = whenText(rowMoment.at);
   const rowTime = rowMoment.word ? `${rowMoment.word} ${whenFragment(rowWhen)}` : rowWhen;
@@ -1295,17 +1293,16 @@ function JobRow({
       />
       <div className="mt-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-secondary">
-          {finishedSteps ? null : isLook ? <span className="numeric">{progressLabel}</span> : <>
+          {isLook ? <span className="numeric">{progressLabel}</span> : <>
             <span>{batchProgress ? 'Photo progress' : currentStep?.label ?? 'Step progress'}</span>
             <span className="shrink-0 numeric">{displayedProgress.completed.toLocaleString('en-US')} of {displayedProgress.total.toLocaleString('en-US')} done</span>
           </>}
           <span className={job.status === 'running' || job.status === 'queued' ? 'sr-only'
-            : `shrink-0 rounded border px-2 py-1 text-[11px] font-medium ${automationJobHasSkippedPhotos(job)
-              ? 'border-warn-border bg-warn-surface text-primary' : statusClass(job.status)}`}>
+            : `shrink-0 rounded border px-2 py-1 text-[11px] font-medium ${statusClass(job.status)}`}>
             {automationJobOutcomeLabel(job)}
           </span>
         </div>
-        {finishedSteps ? null : <div
+        <div
           aria-label={progressLabel}
           aria-valuemax={progressMaximum}
           aria-valuemin={0}
@@ -1314,12 +1311,12 @@ function JobRow({
           role="progressbar"
         >
           <ProgressFill percent={displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100} />
-        </div>}
+        </div>
       </div>
 
       {batchStats ? <div className="mt-3"><DialogStatRow label="Photo counts" stats={batchStats} /></div> : null}
       {/* Without counts of its own the sentence only repeats the stat row above it. */}
-      {outcomeSummary && !isLook && !finishedSteps && (outcomeSummary.hasMetrics || !batchStats) ? (
+      {outcomeSummary && !isLook && (outcomeSummary.hasMetrics || !batchStats) ? (
         <p
           className={
             'mt-3 text-[12px] leading-4 ' +
