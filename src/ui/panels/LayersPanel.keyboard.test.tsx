@@ -186,7 +186,7 @@ it('describes what the eye, padlock and gray line show, and says nothing for an 
 
 it('goes from the search box to the first match: Down moves there, Enter picks it', () => {
   openStack([raster('Base'), raster('Hero')], 'Hero');
-  fireEvent.click(screen.getByRole('button', { name: 'Find layers' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Find' }));
   const search = screen.getByRole('searchbox', { name: 'Search layers' });
   fireEvent.change(search, { target: { value: 'bas' } });
   fireEvent.keyDown(search, { key: 'ArrowDown' });
