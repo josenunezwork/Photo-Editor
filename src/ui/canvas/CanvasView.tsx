@@ -477,6 +477,7 @@ import {
 } from './pixelOps/regionTileHistory';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from './pixelOps/boundedRegionPixelOpTransaction';
 import { applySelectionEdit } from './pixelOps/selectionEdit';
+import { brushStampOptions } from './pixelOps/strokeSamples';
 import { createTransientGpuTrimController, type TransientGpuTrimController } from './transientGpuTrim';
 import { scopedExportPixelsAsync, scopedExportPixels, selectedLayerClipboardRegion, selectedLayerPixelsToClipboardBuffer } from './snapshot/exportRegions';
 import {
@@ -490,6 +491,7 @@ import {
 } from './snapshot/snapshotEncode';
 import {
   CANVAS_GUIDE_DRAFT_ID,
+  drawBrushCursorRing,
   drawLiquifyRingMarks,
   drawPenAnchors,
   drawVectorEditAnchors,
@@ -2090,6 +2092,11 @@ export function CanvasView() {
   const setViewport = useEditorStore((state) => state.setViewport);
   const zoomAtPoint = useEditorStore((state) => state.zoomAtPoint);
   const fitToWindow = useEditorStore((state) => state.fitToWindow);
+  // The tip whose outline the brush ring draws. A tip that turns with the stroke has no one angle, so it keeps the circle.
+  const brushCursorTip = useEditorStore((state) => {
+    const { tip, tipFollowDirection } = brushStampOptions(state.activeTool, state.toolOptions);
+    return tip && !tipFollowDirection ? tip : null;
+  });
   // Cmd/Ctrl+1 holds the detail under the pointer. A click on a menu or button has left the photo, so it has no pointer.
   const actualSize = useCallback(() => {
     const state = useEditorStore.getState();
@@ -5395,7 +5402,7 @@ export function CanvasView() {
       // tool, so this gate is only a data-availability check.
       if (toolHasFamily(activeTool, 'brush-cursor') && brushCursorRef.current && document && !pressBlockedRef.current) {
         const cursor = brushCursorRef.current;
-        const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom);
+        const metrics = brushCursorMetrics(activeTool, toolOptions, viewport.zoom, brushCursorTip);
 
         if (metrics) {
           context.setLineDash([]);
@@ -5405,9 +5412,7 @@ export function CanvasView() {
             : activeTool === 'clone' || activeTool === 'heal'
               ? inkAlpha(canvasInk.ink, 0.95)
               : 'rgba(236,236,240,0.95)';
-          context.beginPath();
-          context.arc(cursor.x, cursor.y, metrics.outerRadius, 0, Math.PI * 2);
-          context.stroke();
+          drawBrushCursorRing(context, cursor, metrics, 0);
 
           if (metrics.innerRadius) {
             context.setLineDash([3, 3]);
@@ -5423,9 +5428,7 @@ export function CanvasView() {
           }
 
           context.strokeStyle = 'rgba(0,0,0,0.7)';
-          context.beginPath();
-          context.arc(cursor.x, cursor.y, metrics.outerRadius + 1, 0, Math.PI * 2);
-          context.stroke();
+          drawBrushCursorRing(context, cursor, metrics, 1);
           drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
         }
       }
@@ -5440,7 +5443,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, activeEditTarget, activeTool, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, quickMaskActive, quickMaskStrokeRef, selectionRefinement.view?.preview, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, vectorSelection, wandPreviewSelection]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;

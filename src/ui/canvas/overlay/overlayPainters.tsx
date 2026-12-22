@@ -16,7 +16,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 
 import { APPEARANCE_RESOLVED_EVENT } from '@/lib/platform/appearance';
-import type { LiquifyRingMark } from '@/lib/shell/brushCursor';
+import type { BrushCursorMetrics, LiquifyRingMark } from '@/lib/shell/brushCursor';
 import { penDraftCanClose } from '@/lib/shell/penDraft';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { projectVectorAnchors, projectVectorPolylines } from '@/lib/vector/vectorPathProjection';
@@ -327,6 +327,17 @@ const RULER_MINOR_TICK = 4;
 /** Ticks are the label ink, softened: the theme's hairline border is 6% white in Dark, which no one could see here. */
 const RULER_TICK_ALPHA = 0.55;
 const RULER_FONT = "10px -apple-system, BlinkMacSystemFont, 'SF Pro Text', Inter, system-ui, sans-serif";
+
+/** Strokes the outer brush ring, `grow` pixels outside the edge of the stamp. */
+export function drawBrushCursorRing(context: CanvasRenderingContext2D, cursor: { x: number; y: number }, metrics: BrushCursorMetrics, grow: number): void {
+  context.beginPath();
+  if (metrics.ellipse) {
+    context.ellipse(cursor.x, cursor.y, metrics.ellipse.radiusX + grow, metrics.ellipse.radiusY + grow, metrics.ellipse.angle, 0, Math.PI * 2);
+  } else {
+    context.arc(cursor.x, cursor.y, metrics.outerRadius + grow, 0, Math.PI * 2);
+  }
+  context.stroke();
+}
 
 // ── 2. Ruler chrome ───────────────────────────────────────────────────────
 
