@@ -197,7 +197,7 @@ export const PROJECT_METHODS_COPY = Object.freeze({
     `${background}, ${formatPercent(margin)} margin, ${width === height ? `${width} px` : dimensionText(width, height)}`,
   engineNameFallback: 'Catalogue look',
   handSummary: (background: string, margin: number, shadow: 'keep' | 'remove' | 'add', anchorClipped: boolean, width: number, height: number, logoSummary?: string | null, marginTextSummary?: string | null, referenceTone = false) =>
-    `${background} background, product centred with ${formatPercent(margin)} margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
+    `${background} background, product centered with ${formatPercent(margin)} margin, shadow ${shadow === 'keep' ? 'kept' : shadow === 'remove' ? 'removed' : 'added'}${logoSummary ? `, ${logoSummary}` : ''}${marginTextSummary ? `, ${marginTextSummary}` : ''}${referenceTone ? ', lighting matched to a reference photo' : ''}, ${dimensionText(width, height)}.${anchorClipped ? ' Cut edges stay flush on photos with transparent backgrounds.' : ''}`,
   logoSummaryRemoved: 'logo removed',
   logoSummaryMatched: 'new logo in the original position',
   logoSummaryReplaced: (corner: string) => `new logo, ${corner}`,
