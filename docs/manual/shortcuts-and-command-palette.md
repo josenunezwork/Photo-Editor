@@ -185,7 +185,7 @@ broaden the search explicitly, or type a new query.
 
 ### When nothing matches
 
-The list is replaced by **No commands match “<query>”**, the line *Try a shorter word, such as “blur” or
+The list is replaced by **No commands match “<query>”.**, the line *Try a shorter word, such as “blur” or
 “export”.* (the same in both workspaces) and a **Clear Search** button.
 
 ### Requests in Search Commands

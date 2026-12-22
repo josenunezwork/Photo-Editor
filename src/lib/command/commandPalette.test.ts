@@ -429,7 +429,7 @@ describe('commandPaletteEmptyState', () => {
 
   it('names the failed query using commands wording', () => {
     const state = commandPaletteEmptyState('zzz');
-    expect(state?.title).toBe('No commands match “zzz”');
+    expect(state?.title).toBe('No commands match “zzz”.');
     expect(state?.body).toBe('Try a shorter word, such as “blur” or “export”.');
     expect(state?.body).not.toMatch(/\bactions?\b/i);
     expect(state?.actionLabel).toBe('Clear Search');
@@ -439,7 +439,7 @@ describe('commandPaletteEmptyState', () => {
     expect(commandPaletteEmptyState('  mystery edit  ', 'essentials')).toEqual({
       actionLabel: 'Clear Search',
       body: 'Try a shorter word, such as “blur” or “export”.',
-      title: 'No commands match “mystery edit”',
+      title: 'No commands match “mystery edit”.',
     });
     expect(commandPaletteEmptyState('mystery edit', 'essentials')).toEqual(commandPaletteEmptyState('mystery edit', 'pro'));
     expect(commandPaletteEmptyState('zzz', 'essentials')?.body).not.toContain('actions');
