@@ -172,6 +172,26 @@ function searchWords(
     .map(({ match }) => match);
 }
 
+export const COMMAND_PALETTE_UNAVAILABLE_SECTION = 'Unavailable';
+
+/** The heading a row sits under when nothing is typed; null for a recent one, which the Recent chips above already name. */
+export function commandPaletteHomeSection(match: PaletteCommandMatch): string | null {
+  if (!match.command.enabled) return COMMAND_PALETTE_UNAVAILABLE_SECTION;
+  return match.recent ? null : match.command.group;
+}
+
+/** Commands registered outside their menu (Histogram, in View) join it, so each heading appears once. */
+function inSections(matches: readonly PaletteCommandMatch[]): PaletteCommandMatch[] {
+  const sections = new Map<string | null, PaletteCommandMatch[]>();
+  for (const match of matches) {
+    const section = commandPaletteHomeSection(match);
+    const rows = sections.get(section);
+    if (rows) rows.push(match);
+    else sections.set(section, [match]);
+  }
+  return [...sections.values()].flat();
+}
+
 export function searchPaletteCommands(
   commands: readonly PaletteCommand[],
   query: string,
@@ -179,7 +199,8 @@ export function searchPaletteCommands(
   displayTitle: (command: PaletteCommand) => string,
 ): PaletteSearchResult {
   if (query.trim().length === 0) {
-    return { matches: rankPaletteCommands(commands, query, commands.length, recentCommandIds, displayTitle), correctedQuery: null };
+    const listed = rankPaletteCommands(commands, query, commands.length, recentCommandIds, displayTitle);
+    return { matches: inSections(listed), correctedQuery: null };
   }
   const spelled = query.replace(WORD, (word) => SPELLINGS[word.toLowerCase()] ?? word);
   const matches = searchWords(commands, spelled, recentCommandIds, displayTitle);

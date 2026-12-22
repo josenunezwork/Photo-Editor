@@ -79,6 +79,9 @@ phrases instead: **Enhance**, **Remove object**, **Crop**, **Add text**, **Expor
 The starter row appears only when there is no pinned, recent or previous-search row, and it offers only
 searches that find at least one command you can run now.
 
+Below that, the list is a browse of every command: recent ones first, then each menu under its own
+heading, then **Unavailable**.
+
 Clicking a starter chip fills the search box with its query (`layer`, `export for web`, and so on)
 and returns focus to the input.
 

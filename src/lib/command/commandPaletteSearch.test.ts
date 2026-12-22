@@ -6,7 +6,7 @@ import { describe, expect, it } from 'vitest';
 import { commandAliasKeywords } from './commandAliases';
 import type { PaletteCommand } from './commandPalette';
 import { commandPaletteDisplayTitle } from './commandPaletteCopy';
-import { searchPaletteCommands } from './commandPaletteSearch';
+import { commandPaletteHomeSection, searchPaletteCommands } from './commandPaletteSearch';
 
 interface PinnedItem { label: string; commandId?: string; menuOnly?: boolean; children?: PinnedItem[] }
 interface PinnedSurface { surface: string; menus: Array<{ label: string; items: PinnedItem[]; paletteOnly?: PinnedItem[] }> }
@@ -90,6 +90,14 @@ describe('searchPaletteCommands', () => {
       commandPaletteDisplayTitle(search(command.title).matches[0]!.command).toLowerCase() !== commandPaletteDisplayTitle(command).toLowerCase()
     ));
     expect(missed.map((command) => command.title)).toEqual([]);
+  });
+
+  it('lists each menu once with nothing typed, recents first and unavailable commands last', () => {
+    const row = (id: string, group: string, enabled = true): PaletteCommand => ({ id, title: id, group, enabled, run: () => {} });
+    const home = searchPaletteCommands([row('a', 'File'), row('dead', 'File', false), row('b', 'View'), row('c', 'File'), row('d', 'Help')], '', ['d'], commandPaletteDisplayTitle);
+    expect(home.matches.map((match) => [match.command.id, commandPaletteHomeSection(match)])).toEqual([
+      ['d', null], ['a', 'File'], ['c', 'File'], ['b', 'View'], ['dead', 'Unavailable'],
+    ]);
   });
 
   it('returns every command, runnable first, when nothing is typed', () => {

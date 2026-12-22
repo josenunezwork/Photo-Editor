@@ -100,4 +100,30 @@ describe('CommandPalette search', () => {
     expect(document.querySelector('.bg-dialog-footer')!.textContent).toContain('Select a layer first');
     expect(footerIcon()).toBeNull();
   });
+
+  it('names each menu once over its rows with nothing typed, and leaves the star rail the same gap', () => {
+    const open = command({ id: 'file.open', title: 'Open', group: 'File' });
+    const dead = command({ id: 'layer.dead', title: 'Dead Command', group: 'Layer', enabled: false, disabledReason: 'Select a layer first' });
+    renderPalette([blur, open, box, dead]);
+    const headings = () => Array.from(document.querySelectorAll('[data-command-palette-heading]'), (heading) => heading.textContent);
+    expect(headings()).toEqual(['Filter', 'File', 'Unavailable']);
+    const rows = screen.getAllByRole('option');
+    expect(rows.map((row) => row.textContent)).toEqual(['Gaussian Blur', 'Box Blur', 'Open', 'Dead CommandSelect a layer firstLayer']);
+    expect(rows[0]!.getAttribute('aria-label')).toContain('Filter');
+    const listed = Array.from(document.querySelector('[role="listbox"]')!.children, (child) => child.getAttribute('role') === 'option');
+    const rail = Array.from(screen.getByRole('group', { name: 'Pin controls' }).children, (child) => child.tagName === 'BUTTON');
+    expect(rail).toEqual(listed);
+
+    type('blur');
+    expect(headings()).toEqual([]);
+  });
+
+  it('drops the menu name from the rows once a menu chip is chosen', () => {
+    const motion = command({ id: 'filter.motion-blur', title: 'Motion Blur', group: 'Filter' });
+    renderPalette([motion, box, ...['One Blur', 'Two Blur'].map((title) => command({ id: title, title, group: 'Image' }))]);
+    type('blur');
+    expect(screen.getAllByRole('option')[0]!.textContent).toContain('Filter');
+    fireEvent.click(document.querySelector('[data-command-palette-filter-chip="Filter"]')!);
+    expect(screen.getAllByRole('option').map((row) => row.textContent)).toEqual(expect.arrayContaining(['Motion Blur', 'Box Blur']));
+  });
 });

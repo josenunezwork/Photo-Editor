@@ -44,7 +44,7 @@ import {
   type PaletteEmptyState,
   type PaletteQueryInsight,
 } from '@/lib/command/commandPalette';
-import { searchPaletteCommands } from '@/lib/command/commandPaletteSearch';
+import { commandPaletteHomeSection, searchPaletteCommands } from '@/lib/command/commandPaletteSearch';
 import { loadCommandPaletteRequestProbe, type CommandPaletteRequestProbe } from '@/lib/command/commandPaletteRequestProbe';
 import { commandPaletteAskDraftMatch, commandPaletteAskOffer, commandPaletteAskOfferIndex, commandPaletteAskRequestMatch } from './commandPaletteAgentOffer';
 import type { ContextualCommandSuggestion } from '@/lib/shell/contextualCommands';
@@ -360,6 +360,16 @@ export function CommandPalette({
   const listRendered = !showContextualHome && !(displayMatches.length === 0 && emptyState);
   const sharedReasonLine = !listRendered ? null : homeHiddenLine ?? (
     scopedMatches.reduce<string | null>((line, match) => line ?? commandPaletteSharedReasonLine(commandPaletteDisabledReasonLabel(match.command)), null));
+  // With nothing typed the list is a browse of the menus, so it carries their names once each. A page starts with
+  // its own heading. The star rail leaves the same gap, or its stars would drift off their rows.
+  const browsing = !hasQuery && groupFilter === null;
+  const headingAt = (index: number): string | null => {
+    const match = browsing ? displayMatches[index] : undefined;
+    if (!match) return null;
+    const section = commandPaletteHomeSection(match);
+    const previous = displayMatches[index - 1];
+    return previous && commandPaletteHomeSection(previous) === section ? null : section;
+  };
   const selectionMissing = reconciledNavigation.navigation.missing;
   const missingSelectionNotice = missingGroup
     ? COMMAND_PALETTE_CONTINUITY_COPY.selectionMissingGroup
@@ -986,6 +996,10 @@ export function CommandPalette({
                 const canActivateByPointer = canActivatePaletteResultByPointer(displayMatches, index);
                 const disabledReasonLabel = commandPaletteDisabledReasonLabel(command);
                 const keywordCue = commandPaletteKeywordCue(match);
+                const heading = headingAt(index);
+                // The menu's name is already on screen: over the row, or on the chosen chip.
+                const groupNamed = command.menuLocation === undefined
+                  && (activeGroupFilter !== null || (browsing && commandPaletteHomeSection(match) === command.group));
                 const isAgentOffer = command.id === COMMAND_PALETTE_AGENT_OFFER_ROW_ID;
 
                 if (isAgentOffer && agentOfferGoal !== null) {
@@ -1061,12 +1075,19 @@ export function CommandPalette({
                 }
 
                 return (
+                  <Fragment key={command.id}>
+                  {heading !== null ? (
+                    <li aria-hidden="true" className="flex h-7 items-end px-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-muted" data-command-palette-heading={heading} role="presentation">
+                      {heading}
+                    </li>
+                  ) : null}
                   <li
                     aria-disabled={!command.enabled}
                     aria-label={commandPaletteOptionAriaLabel(match)}
                     aria-selected={active}
                     className={clsx(
                       'flex min-h-9 items-center rounded transition-colors duration-150 ease-pro',
+                      heading !== null && 'scroll-mt-7',
                       active && 'bg-control-fill',
                       // Dropdown.tsx:70-74: dimming the whole row composited the
                       // unavailable-reason chip down to about 2.74 against the
@@ -1078,7 +1099,6 @@ export function CommandPalette({
                     )}
                     data-active={active}
                     id={`command-option-${index}`}
-                    key={command.id}
                     onClick={() => {
                       inspectResult(index);
                       runCommand(command);
@@ -1121,11 +1141,12 @@ export function CommandPalette({
                             {COMMAND_PALETTE_EFFECT_COPY.applies}
                           </span>
                         ) : null}
-                        <span className={clsx('max-w-[120px] shrink-0 truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.menuLocation ?? command.group}</span>
+                        {groupNamed ? null : <span className={clsx('max-w-[120px] shrink-0 truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.menuLocation ?? command.group}</span>}
                         {command.shortcut ? <span className={clsx('numeric shrink-0 whitespace-nowrap rounded bg-control-fill px-1.5 py-0.5 text-[11px] text-muted', !command.enabled && 'opacity-55')}>{shortcutGlyphLabel(command.shortcut)}</span> : null}
                       </span>
                     </div>
                   </li>
+                  </Fragment>
                 );
                 })}
               </ul>
@@ -1140,6 +1161,8 @@ export function CommandPalette({
                   const favorite = isFavoriteCommand(favoriteCommandIds, match.command.id);
 
                   return (
+                    <Fragment key={match.command.id + ':' + (favorite ? 'pinned' : 'unpinned')}>
+                    {headingAt(index) !== null ? <div aria-hidden="true" className="h-7" /> : null}
                     <button
                       aria-label={(favorite ? 'Unpin ' : 'Pin ') + commandPaletteDisplayTitle(match.command)}
                       aria-pressed={favorite}
@@ -1149,7 +1172,6 @@ export function CommandPalette({
                         favorite ? 'text-accent-hover' : index === activeIndex ? 'text-muted opacity-55' : 'text-muted opacity-0',
                       )}
                       data-command-palette-favorite-toggle={match.command.id}
-                      key={match.command.id + ':' + (favorite ? 'pinned' : 'unpinned')}
                       onClick={(event) => {
                         // Pointer input is handled on pointer-down so the
                         // button can safely remount when its pressed state
@@ -1177,6 +1199,7 @@ export function CommandPalette({
                     >
                       <Star aria-hidden="true" className={clsx('h-3.5 w-3.5', favorite && 'fill-accent-hover')} />
                     </button>
+                    </Fragment>
                   );
                 })}
               </div>
