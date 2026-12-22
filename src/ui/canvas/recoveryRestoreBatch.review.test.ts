@@ -3,6 +3,7 @@ import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { loadRecoverySession, readRecoveryInventory, saveTiledRecoverySession, type StoredSession } from '@/lib/platform/sessionRecovery';
 import { createDocument } from '@/model/Document';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -142,5 +143,30 @@ describe('recovery review Stop ownership', () => {
     expect(nativeRestore).toHaveBeenCalledTimes(1);
     expect(batch.statuses).toEqual(['restored', 'unattempted', 'unattempted']);
     expect(batch.unattempted.map((session) => session.tabId)).toEqual(['second', 'third']);
+  });
+
+  it('reports one confirmed deletion once, even when the review closes while it runs, and none when nothing went', async () => {
+    await seed();
+    const onDeleted = vi.fn();
+    const { result } = renderHook(() => useRecoveryReview(vi.fn(), undefined, onDeleted));
+    await openReview(result, 3);
+    act(() => { result.current.reviewAllDeletion(); });
+    expect(onDeleted).not.toHaveBeenCalled();
+    act(() => { result.current.confirmDeletion(); });
+    act(() => { result.current.close(); });
+    await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));
+    for (const tabId of ['first', 'second', 'third']) await expect(loadRecoverySession(tabId)).resolves.toBeNull();
+    await act(async () => { await Promise.resolve(); });
+    expect(onDeleted).toHaveBeenCalledTimes(1);
+
+    await seed();
+    act(() => { result.current.review(); });
+    await waitFor(() => expect(result.current.open && result.current.phase === 'ready' && result.current.rows.length === 3).toBe(true));
+    // Every copy's document is open by now, so each deletion is refused and no room was made.
+    act(() => { result.current.reviewAllDeletion(); });
+    useDocumentTabsStore.getState().publish(['first', 'second', 'third'].map((id) => createEmptyDocumentTab(id)), 'first');
+    act(() => { result.current.confirmDeletion(); });
+    await waitFor(() => expect(result.current.deletion?.rows.every((row) => row.outcome === 'protected')).toBe(true));
+    expect(onDeleted).toHaveBeenCalledTimes(1);
   });
 });
