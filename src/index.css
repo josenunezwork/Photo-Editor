@@ -825,6 +825,11 @@
   box-shadow: inset 0 0 0 1px var(--accent-hover);
 }
 
+/* Cull fills the screen and its filmstrip runs to the right edge, where the Activity button would cover photos. */
+:root:has([data-cull-mode='true']) [data-automation-jobs-launcher] {
+  display: none;
+}
+
 /* Ask gives the zoom bar, notifications and Jobs one row inside the canvas seat. */
 [data-ask-stage='true'] [data-canvas-bottom-controls] {
   right: 7.75rem;
