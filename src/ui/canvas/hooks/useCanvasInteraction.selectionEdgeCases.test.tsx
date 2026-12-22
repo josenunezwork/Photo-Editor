@@ -239,6 +239,21 @@ describe('Drawing with nothing selected', () => {
   });
 });
 
+describe('Space while drawing', () => {
+  it('carries a Lasso outline being drawn, then drawing goes on from there', () => {
+    const { canvas } = mountEditor('lasso');
+    const space = (type: 'keyDown' | 'keyUp') => act(() => { fireEvent[type](window, { key: ' ', code: 'Space' }); });
+    pointerEvent(canvas, 'pointerdown', { x: 10, y: 10 });
+    pointerEvent(canvas, 'pointermove', { x: 50, y: 10 });
+    space('keyDown');
+    pointerEvent(canvas, 'pointermove', { x: 80, y: 30 });
+    space('keyUp');
+    pointerEvent(canvas, 'pointermove', { x: 80, y: 60 });
+    pointerEvent(canvas, 'pointerup', { x: 80, y: 60 });
+    expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 40, y: 30, w: 40, h: 30 });
+  });
+});
+
 describe('Polygon Lasso keys', () => {
   function polygon() {
     const { canvas } = mountEditor('lasso');

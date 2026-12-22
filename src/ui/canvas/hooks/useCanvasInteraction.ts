@@ -2491,6 +2491,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   } | null>(null);
   /** Where the pointer really is while Shift holds the Polygon Lasso preview on a 45° line. */
   const polygonPointerRef = useRef<LocalPoint | null>(null);
+  /** The pointer's last place in a held Lasso drag, so Space can carry the outline by the difference. */
+  const lassoPointerRef = useRef<LocalPoint | null>(null);
   const cancelledSelectionPointerIdRef = useRef<number | null>(null);
   const zoomPressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
   /** The pointer rests where a selection-tool press would carry the outline. */
@@ -2591,6 +2593,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setSpacePanning,
     ownsActiveCanvasDrag: () => marqueeGestureRef.current !== null
       || (interactionRef.current?.type === 'marquee' && Boolean(interactionRef.current.drag))
+      || (interactionRef.current?.type === 'lasso' && interactionRef.current.mode !== 'polygon')
       || interactionRef.current?.type === 'shape' || interactionRef.current?.type === 'text-placement',
     openImage: async (file: File, mode: 'open' | 'place') => { await openImageInDocumentTab(file, mode); },
     showError: () => showToast(EDITOR_ERROR.paste, 'error'),
@@ -7598,12 +7601,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           pointerId: event.pointerId,
         };
       } else if (circleItRingRef.current?.armed) {
+        lassoPointerRef.current = docPoint;
         // A new press abandons whatever ring was staged before it. Starting a
         // ring is never an acceptance of the previous one — the phone's
         // "second touch cancels" rule (cr7 § 4) and the desktop's are one rule.
         circleItRingRef.current.onRingCleared();
         setInteraction({ type: 'lasso', mode: 'ring-assist', points: [docPoint] });
       } else {
+        lassoPointerRef.current = docPoint;
         setInteraction({ type: 'lasso', mode: 'freehand', points: [docPoint] });
         lassoGestureRef.current = beginLassoSelectionGesture(
           event.pointerId,
@@ -8190,6 +8195,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (liveInteraction.mode === 'polygon') {
         polygonPointerRef.current = docPoint;
         liveInteraction.preview = polygonCorner(liveInteraction.points, docPoint, event.shiftKey);
+        event.preventDefault();
+        return;
+      }
+
+      const from = lassoPointerRef.current ?? docPoint;
+      lassoPointerRef.current = docPoint;
+      if (spacePressedRef.current) {
+        const { points } = liveInteraction;
+        for (let index = 0; index < points.length; index += 1) {
+          points[index] = { x: points[index]!.x + docPoint.x - from.x, y: points[index]!.y + docPoint.y - from.y };
+        }
         event.preventDefault();
         return;
       }
@@ -9428,7 +9444,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     ? guideAxis === 'vertical' ? 'cursor-ew-resize' : 'cursor-ns-resize'
     : isPanning
       ? 'cursor-grabbing'
-      : interaction?.type === 'marquee' && activeSelectionCursorClass
+      : (interaction?.type === 'marquee' || (interaction?.type === 'lasso' && interaction.mode !== 'polygon')) && activeSelectionCursorClass
         ? activeSelectionCursorClass
         : (activeTool === 'hand' || spacePanning) && interaction?.type !== 'shape' && interaction?.type !== 'text-placement'
           ? 'cursor-grab'
