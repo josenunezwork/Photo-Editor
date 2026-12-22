@@ -54,6 +54,9 @@ jobs:
           TEST_CPU_BUDGET_SCALE: '3'
         run: npm run test:coverage:ci -- --parallel --testTimeout=90000
 
+      - name: Full-size (heavy) tests
+        run: npm run test:heavy
+
       - name: Upload unit gate evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -1,4 +1,4 @@
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 import { createHash } from 'node:crypto';
 import { content, literal } from '../productFeatures/contract';
 import { parseJson } from '../studioProof/contract';
@@ -12,7 +12,8 @@ const hash = (v: string) => createHash('sha256').update(v).digest('base64');
 const btn = (id: string, label: string, extra = '') => `<button type="button" id="${id}" ${extra}>${escape(label)}</button>`;
 export function html(context: Context, images: Buffer[]): string {
   const copySource = '{' + Object.entries(c).map(([k, v]) => `${safeJson(k)}:${typeof v === 'function' ? v.toString() : safeJson(v)}`).join(',') + '}';
-  const script = `class Hold extends Error {}\n${content.toString()}\n${literal.toString()}\n(${start.toString()})(${safeJson({ context, images: images.map(b => 'data:image/png;base64,' + b.toString('base64')) })},(${contract.toString()})(literal),${copySource},${parseJson.toString()},{countNoun:${countNoun.toString()},dimensionText:${dimensionText.toString()}});`;
+  // Inlined as source text, so a helper these functions call (countNoun calls countText) has to be inlined by name too.
+  const script = `class Hold extends Error {}\n${content.toString()}\n${literal.toString()}\n${countText.toString()}\n(${start.toString()})(${safeJson({ context, images: images.map(b => 'data:image/png;base64,' + b.toString('base64')) })},(${contract.toString()})(literal),${copySource},${parseJson.toString()},{countNoun:${countNoun.toString()},dimensionText:${dimensionText.toString()}});`;
   const csp = `default-src 'none'; script-src 'sha256-${hash(script)}'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'`;
   const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="${escape(csp)}"><meta name="referrer" content="no-referrer"><title>${c.title}</title><style>${CSS}</style></head><body>
 <header><h1>${c.title}</h1><strong id="progress" role="status"></strong></header>

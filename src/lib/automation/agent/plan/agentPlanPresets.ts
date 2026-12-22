@@ -11,7 +11,7 @@
  * renders the CONCRETE values before approval, and execution flows solely
  * through the unchanged ADR 0021 `approvedPlanStep` channel afterwards.
  *
- * Value provenance (pinned by `agentPlanPresets.test.ts`): every parameter
+ * Value provenance: every parameter
  * value below is derived from the local planner's lexicon —
  *
  * - composite-recipe fixed literals where a recipe ships the value

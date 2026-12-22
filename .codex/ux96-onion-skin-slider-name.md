@@ -26,7 +26,7 @@ affected membership/touch/SHA/routing pin is identified by source inspection.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/agentRun/AgentDiffViewer.test.tsx src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts
+npm test -- AgentDiffViewer.test.tsx src/ui/automation/agentRun/workspace/touchConsentInvariant.test.ts
 npm run verify:quick
 npm run gate
 ```

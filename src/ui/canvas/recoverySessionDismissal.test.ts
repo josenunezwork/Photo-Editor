@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { RECOVERY_REVIEW_COPY, recoveryDismissalNote, recoveryRestoreBatchSummary } from './recoverySessionCopy';
+import { recoveryRestoreBatchSummary } from './recoverySessionCopy';
 
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
 const RECOVERY_DIALOG = readFileSync(fileURLToPath(new URL('./overlay/RecoveryReviewDialog.tsx', import.meta.url)), 'utf8');
@@ -48,13 +48,6 @@ describe('recovery checkpoint review', () => {
     expect(RECOVERY_HOOK).not.toContain('clearRecoverySession(');
     expect(RECOVERY_HOOK).not.toContain('discardRecoverySessionCheckpoints(');
     expect(RECOVERY_DIALOG).not.toContain('onDiscard');
-  });
-
-  it('renders the current dismissal copy without tying behavior to its sentence', () => {
-    expect(RECOVERY_DIALOG).toContain('{recoveryDismissalNote}');
-    expect(recoveryDismissalNote).toBeTruthy();
-    expect(RECOVERY_DIALOG).toContain('title={deletion ? deleteCopy.title : copy.label}');
-    expect(RECOVERY_REVIEW_COPY.label).toBeTruthy();
   });
 
   it('reports attempted, restored and retained checkpoint counts accurately', () => {

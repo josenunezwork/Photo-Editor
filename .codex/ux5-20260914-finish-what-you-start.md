@@ -164,7 +164,7 @@ ADR 0017 forbids claiming.
 
 Owns: `src/ui/layout/MenuBar.tsx`, `src/ui/layout/MenuBar.test.tsx`,
 `src/ui/layout/MenuBar.menuTreePin.test.tsx`,
-`src/ui/layout/MenuBar.exportBatch.test.tsx`, `src/ui/dialogs/ExportDialog.tsx`,
+`MenuBar.exportBatch.test.tsx`, `src/ui/dialogs/ExportDialog.tsx`,
 `src/ui/dialogs/ExportDialog.test.tsx` and 5 more.
 
 ### Lane R5-D — The hand the device has: pointer sessions and the Clone Stamp on touch (L)
@@ -184,8 +184,8 @@ its own name, not to the list.
 
 Owns: `src/ui/canvas/hooks/useCanvasInteraction.ts`,
 `src/ui/canvas/hooks/useCanvasInteraction.secondPointer.test.ts`,
-`src/ui/canvas/hooks/useCanvasInteraction.refusalHints.test.tsx`,
-`src/ui/layout/ToolOptionsBar.tsx`, `src/ui/layout/ToolOptionsBar.test.tsx`,
+`useCanvasInteraction.refusalHints.test.tsx`,
+`src/ui/layout/ToolOptionsBar.tsx`, `ToolOptionsBar.test.tsx`,
 `src/ui/layout/toolOptionsBarCopy.ts` and 2 more.
 
 ### Lane R5-E — The Layers panel says what a layer is and where it went (L)
@@ -223,7 +223,7 @@ change is presentation or an existing store call.
 is locked.
 
 Owns: `src/ui/automation/agentRun/creative/partner/AskHeader.tsx`,
-`src/ui/automation/agentRun/creative/partner/AskHeader.test.tsx`,
+`AskHeader.test.tsx`,
 `src/ui/automation/agentRun/creative/partner/askCopy.ts`,
 `src/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.tsx`, `sr
 c/ui/automation/agentRun/creative/partner/host/CreativePartnerWorkspaceHost.test.tsx`,
@@ -265,7 +265,7 @@ selection without saying so, and opens on the close button.
 
 Owns: `src/ui/primitives/dialogLayout.tsx`, `src/ui/primitives/dialogLayout.test.ts`,
 `src/ui/dialogs/dialogActionTargets.test.tsx`,
-`src/ui/dialogs/dialogNameInputs.test.tsx`, `src/ui/dialogs/CloseDocumentDialog.tsx`,
+`dialogNameInputs.test.tsx`, `src/ui/dialogs/CloseDocumentDialog.tsx`,
 `src/ui/dialogs/RecentFilesDialog.tsx` and 13 more.
 
 ### Lane R5-I — CanvasView: name the edit, announce the wait, and let a finger finish a crop (L)
@@ -696,7 +696,7 @@ spec's integration instructions are recorded last.
 > states the 40 px reason in a comment.
 
 > **DEVIATION (implementation, 2026-09-14): item 2 required repairing
-> `src/ui/canvas/hooks/spotHealBoundedWiring.test.ts`, an existing test outside my
+> `spotHealBoundedWiring.test.ts`, an existing test outside my
 > positive ownership list.** That guard reads `useCanvasInteraction.ts` as text and
 > asserted `toContain('For healing brushes above 32 px, Alt-click to set a checked
 > source.')` — it quoted the very sentence item 2 rewrites, which is also the anti-

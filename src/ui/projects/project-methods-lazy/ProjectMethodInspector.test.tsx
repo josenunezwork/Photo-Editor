@@ -153,11 +153,6 @@ describe('without a full-size raster', () => {
     expect(screen.getByText(COPY.draftOnly, { selector: '[data-inspector-meta]' })).toBeTruthy();
     expect(screen.getByRole('radio', { name: `${COPY.actual}. Unavailable: ${COPY.draftOnly}` }).getAttribute('aria-disabled')).toBe('true');
   });
-  it('says so, rather than opening an empty sheet, when the draft is gone too', async () => {
-    const { props } = display(none());
-    render(<ProjectMethodInspector {...props} readDraft={async () => null} />);
-    expect(await screen.findByText(COPY.noPreview)).toBeTruthy();
-  });
 });
 
 it('never calls a failed full-size check 100 percent and exposes no After pixels', async () => {

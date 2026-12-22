@@ -10,9 +10,7 @@
  * `CreativeStudioLayoutFrameV1` — a nine-field authored frame carrying a role, a
  * palette token and an emphasis — and a V2 frame has none of those. Widening
  * V1's parameter type would put a V2 concern inside the V1 grammar's file for
- * the sake of four numbers. `frameMappingV2.test.ts` asserts the two agree on a
- * table of frames and canvases, so the duplication is pinned rather than
- * trusted.
+ * the sake of four numbers. The two must agree on every frame and canvas.
  */
 import type { DesignFrameV2 } from '@/lib/automation/studio/grammar/designSpecV2';
 

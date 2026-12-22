@@ -69,8 +69,8 @@ export const AGENT_BROWSER_PROVIDERS_V1: readonly AgentBrowserProviderV1[] = Obj
  * Fixed per-vendor routes, pinned exactly as the hosted core pins its own: the
  * model is part of a run's provenance, so it belongs to the artifact rather
  * than to whatever a caller passes in. Both values come from their existing
- * single source — `providerDefaults.ts` for Gemini (a bare model literal
- * outside it fails `scripts/gemini-model-literal.test.ts`) and the Responses
+ * single source — `providerDefaults.ts` for Gemini (never a bare model
+ * literal here) and the Responses
  * protocol for OpenAI.
  */
 export const AGENT_BROWSER_PROVIDER_MODELS_V1: Readonly<Record<AgentBrowserProviderV1, string>> = Object.freeze({

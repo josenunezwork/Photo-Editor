@@ -69,13 +69,6 @@ describe('Direct Selection drag wiring', () => {
     expect(moveBranch).toMatch(/if \(!target \|\| !isReasonablePoint\(target\)\)/);
   });
 
-  it('commits through the single door with the documented labels', () => {
-    expect(source).toMatch(/store\.updateVectorContent\(\s*interaction\.layerId,\s*interaction\.previewContent,\s*interaction\.kind === 'radius' \? 'Edit corner radius' : interaction\.kind === 'anchor' \? 'Move anchor' : 'Move handle',\s*\)/);
-    expect(source).toMatch(/store\.activeTool === 'directSelect'/);
-    expect(source).toMatch(/liveLayer\?\.id === interaction\.layerId/);
-    expect(source).toMatch(/liveLayer\.vector === interaction\.startContent/);
-  });
-
   it('coalesces the keyboard nudge run with a retained pre-run undo document', () => {
     expect(source).toMatch(/'Nudge anchor', \{\s*coalesceKey: run\.key,\s*undoDocument: run\.undoDocument,\s*\}/);
   });

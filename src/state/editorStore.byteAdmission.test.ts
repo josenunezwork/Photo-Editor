@@ -4,12 +4,13 @@ import { admitPredictedDocumentByteGrowth, DOCUMENT_BYTE_ADMISSION_CEILING_BYTES
 import { planDocumentGeometry } from '@/lib/document/documentGeometry';
 import { autoEnhanceHistogramRefusalMessage } from '@/lib/shell/autoEnhanceCopy';
 import { estimateDocumentRetainedBytes, estimateDocumentSessionBytes, historyBilledLiveSelectionBytes } from '@/lib/document/documentTabs';
-import { createDocument, type Document } from '@/model/Document';
+import { createDocument, type Document, createBlankDocument } from '@/model/Document';
 import type { HistogramData } from '@/model/Histogram';
 import { createAdjustmentLayer, createGroupLayer, createRasterLayer } from '@/model/Layer';
 
-import { useEditorStore, type LayerResourceBridge } from './editorStore';
+import { useEditorStore, type LayerResourceBridge, commandPublishedForDocument } from './editorStore';
 import { createHistoryState } from './history';
+import { createFullSelection } from '@/model/Selection';
 
 function createResourceBridgeMock(overrides: Partial<LayerResourceBridge> = {}): LayerResourceBridge {
   return {
@@ -387,4 +388,243 @@ describe('the live selection mask is charged once beside history', () => {
     expect(currentWarning()).toBeNull();
     expect(duplicateLayer).toHaveBeenCalledTimes(1);
   }, 120_000); // Four 96 MB masks: about 25 s on an idle Mac.
+});
+
+describe('editorStore.agentResourceRetirement', () => {
+  function commitAgentResourceCommand(
+    label: string,
+    onRetire: (() => void) | undefined,
+  ): void {
+    const before = useEditorStore.getState().document;
+    if (!before) throw new Error('Expected a source document.');
+
+    useEditorStore.getState().commitCompletedDocumentResourceCommand(
+      label,
+      before,
+      { ...before, name: label },
+      () => undefined,
+      () => undefined,
+      undefined,
+      0,
+      { disposeRetainedSnapshots: onRetire },
+    );
+  }
+
+  describe('completed Agent resource command retirement', () => {
+    beforeEach(() => {
+      useEditorStore.getState().setResourceBridge(null);
+      useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Agent resource source'));
+    });
+
+    it('keeps retained Agent snapshots through commit, undo, and redo, then releases them once on clear', () => {
+      const retire = vi.fn();
+
+      commitAgentResourceCommand('Retained Agent edit', retire);
+      expect(retire).not.toHaveBeenCalled();
+
+      useEditorStore.getState().undo();
+      expect(retire).not.toHaveBeenCalled();
+
+      useEditorStore.getState().redo();
+      expect(retire).not.toHaveBeenCalled();
+
+      useEditorStore.getState().clearHistory();
+      useEditorStore.getState().clearHistory();
+      expect(retire).toHaveBeenCalledOnce();
+    });
+
+    it('retires a divergent redo command but leaves the new retained command alive', () => {
+      const retiredRedo = vi.fn();
+      const retained = vi.fn();
+
+      commitAgentResourceCommand('First Agent edit', retiredRedo);
+      useEditorStore.getState().undo();
+      commitAgentResourceCommand('Divergent Agent edit', retained);
+
+      expect(retiredRedo).toHaveBeenCalledOnce();
+      expect(retained).not.toHaveBeenCalled();
+
+      useEditorStore.getState().clearHistory();
+      expect(retiredRedo).toHaveBeenCalledOnce();
+      expect(retained).toHaveBeenCalledOnce();
+    });
+
+    it('releases retained snapshots when a detached document session is disposed', () => {
+      const retire = vi.fn();
+
+      commitAgentResourceCommand('Disposable Agent session edit', retire);
+      const session = useEditorStore.getState().captureDocumentSession();
+      useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Replacement document'));
+
+      useEditorStore.getState().disposeDocumentSession(session);
+      expect(retire).toHaveBeenCalledOnce();
+    });
+
+    it('runs backup and retained-snapshot cleanup even when backup cleanup fails', () => {
+      const disposeBackup = vi.fn(() => { throw new Error('backup release failed'); });
+      const retire = vi.fn();
+      useEditorStore.getState().setResourceBridge({ disposeBackup } as unknown as LayerResourceBridge);
+
+      const before = useEditorStore.getState().document;
+      if (!before) throw new Error('Expected a source document.');
+      useEditorStore.getState().commitCompletedDocumentResourceCommand(
+        'Backup plus Agent snapshots',
+        before,
+        { ...before, name: 'Backup plus Agent snapshots' },
+        () => undefined,
+        () => undefined,
+        ['agent-backup'],
+        0,
+        { onRetire: retire },
+      );
+
+      expect(() => useEditorStore.getState().clearHistory()).toThrow();
+      expect(disposeBackup).toHaveBeenCalledWith('agent-backup');
+      expect(disposeBackup).toHaveBeenCalledOnce();
+      expect(retire).toHaveBeenCalledOnce();
+    });
+  });
+});
+
+describe('editorStore.agentPublication', () => {
+  describe('executeCommand publication recovery', () => {
+    beforeEach(() => {
+      useEditorStore.getState().setResourceBridge(null);
+      useEditorStore.getState().setDocument(createBlankDocument(20, 20, 'Publication source'));
+    });
+
+    it('refuses a completed command when its exact predecessor was replaced at the same revision', () => {
+      const before = useEditorStore.getState().document!;
+      const plannedAfter = { ...before, layers: before.layers.map((layer, index) => index === 0 ? { ...layer, opacity: 0.4 } : layer) };
+      const replacement = { ...before, layers: [...before.layers] };
+      useEditorStore.getState().setDocument(replacement);
+      const historyBefore = useEditorStore.getState().history;
+      expect(useEditorStore.getState().commitDocumentChange('Exact predecessor fence', before, plannedAfter)).toBeNull();
+      expect(useEditorStore.getState().document).toBe(replacement);
+      expect(useEditorStore.getState().history).toBe(historyBefore);
+    });
+
+    it('publishes one command and its exact witness when a subscriber throws after document publication', () => {
+      const retiredDispose = vi.fn();
+      const retired = { label: 'Retired redo', do: () => undefined, undo: () => undefined, dispose: retiredDispose };
+      useEditorStore.setState({ history: { ...createHistoryState(), redoStack: [retired] } });
+      let thrown = false;
+      const unsubscribe = useEditorStore.subscribe((state, previous) => {
+        if (!thrown && state.document !== previous.document) {
+          thrown = true;
+          throw new Error('subscriber failed after document publication');
+        }
+      });
+
+      expect(() => useEditorStore.getState().setSelectionDirect(createFullSelection(20, 20), 'Atomic selection')).not.toThrow();
+      unsubscribe();
+
+      const state = useEditorStore.getState();
+      const command = state.history.undoStack[0];
+      expect(state.history.undoStack).toHaveLength(1);
+      expect(command?.label).toBe('Atomic selection');
+      expect(state.history.redoStack).toEqual([]);
+      expect(commandPublishedForDocument(state.document)).toBe(command);
+      expect(retiredDispose).toHaveBeenCalledOnce();
+    });
+
+    it('keeps the nested-mutation fence when a subscriber catches its rejected follow-up', () => {
+      let nestedError: unknown = null;
+      const unsubscribe = useEditorStore.subscribe((state, previous) => {
+        if (state.document !== previous.document) {
+          try {
+            useEditorStore.getState().setSelectionDirect(createFullSelection(20, 20), 'Rejected nested selection');
+          } catch (error) {
+            nestedError = error;
+          }
+        }
+      });
+
+      useEditorStore.getState().setSelectionDirect(createFullSelection(20, 20), 'Outer selection');
+      unsubscribe();
+
+      expect(nestedError).toBeInstanceOf(Error);
+      expect((nestedError as Error).message).toContain('undo or redo transition');
+      expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['Outer selection']);
+    });
+
+    it('recovers the outer command when a subscriber propagates a rejected nested mutation', () => {
+      let attempted = false;
+      const unsubscribe = useEditorStore.subscribe((state, previous) => {
+        if (!attempted && state.document !== previous.document) {
+          attempted = true;
+          useEditorStore.getState().setSelectionDirect(createFullSelection(20, 20), 'Rejected nested selection');
+        }
+      });
+
+      expect(() => useEditorStore.getState().setSelectionDirect(createFullSelection(20, 20), 'Outer selection')).not.toThrow();
+      unsubscribe();
+
+      const state = useEditorStore.getState();
+      expect(attempted).toBe(true);
+      expect(state.history.undoStack.map((command) => command.label)).toEqual(['Outer selection']);
+      expect(commandPublishedForDocument(state.document)).toBe(state.history.undoStack[0]);
+    });
+
+    it('does not turn a direct state substitution into a command witness', () => {
+      let substituted = false;
+      const unsubscribe = useEditorStore.subscribe((state, previous) => {
+        if (!substituted && state.document !== previous.document && state.document) {
+          substituted = true;
+          useEditorStore.setState({ document: { ...state.document } });
+          throw new Error('subscriber substituted the published document');
+        }
+      });
+
+      expect(() => useEditorStore.getState().setSelectionDirect(createFullSelection(20, 20), 'Substituted selection')).toThrow('subscriber substituted');
+      unsubscribe();
+
+      const state = useEditorStore.getState();
+      expect(substituted).toBe(true);
+      expect(state.history.undoStack).toEqual([]);
+      expect(commandPublishedForDocument(state.document)).toBeNull();
+
+      // The failed attempt's local evidence is cleared in finally: a later
+      // official publisher starts a fresh history transaction and witness.
+      useEditorStore.getState().setSelectionDirect(null, 'Cleanup selection');
+      expect(useEditorStore.getState().history.undoStack.map((command) => command.label)).toEqual(['Cleanup selection']);
+      expect(commandPublishedForDocument(useEditorStore.getState().document)).toBe(useEditorStore.getState().history.undoStack[0]);
+    });
+
+    it('leaves document and history untouched when a command fails before publication', () => {
+      const before = useEditorStore.getState().document;
+      const bridge = {
+        createLayer: () => { throw new Error('resource allocation failed'); },
+        disposeLayer: () => undefined,
+      } as unknown as LayerResourceBridge;
+      useEditorStore.getState().setResourceBridge(bridge);
+
+      expect(() => useEditorStore.getState().addLayer()).toThrow('resource allocation failed');
+
+      expect(useEditorStore.getState().document).toBe(before);
+      expect(useEditorStore.getState().history.undoStack).toEqual([]);
+      expect(commandPublishedForDocument(useEditorStore.getState().document)).toBeNull();
+    });
+
+    it('does not let an undo-restored prior witness satisfy a later failed invocation', () => {
+      useEditorStore.getState().setSelectionDirect(createFullSelection(20, 20), 'First selection');
+      const firstDocument = useEditorStore.getState().document;
+      const firstCommand = useEditorStore.getState().history.undoStack[0];
+      useEditorStore.getState().undo();
+      useEditorStore.getState().redo();
+
+      const bridge = {
+        createLayer: () => { throw new Error('second resource allocation failed'); },
+        disposeLayer: () => undefined,
+      } as unknown as LayerResourceBridge;
+      useEditorStore.getState().setResourceBridge(bridge);
+
+      expect(useEditorStore.getState().document).toBe(firstDocument);
+      expect(commandPublishedForDocument(firstDocument)).toBe(firstCommand);
+      expect(() => useEditorStore.getState().addLayer()).toThrow('second resource allocation failed');
+      expect(useEditorStore.getState().document).toBe(firstDocument);
+      expect(useEditorStore.getState().history.undoStack).toEqual([firstCommand]);
+      expect(commandPublishedForDocument(useEditorStore.getState().document)).toBe(firstCommand);
+    });
+  });
 });

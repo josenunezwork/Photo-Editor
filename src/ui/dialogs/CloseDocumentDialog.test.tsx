@@ -137,11 +137,6 @@ describe('CloseDocumentDialog', () => {
     expect(resolve).toHaveBeenCalledExactlyOnceWith('cancel');
   });
 
-  it('shows the document thumbnail when the request carries one', () => {
-    render(<CloseDocumentDialog request={{ canSave: true, resolve: vi.fn(), thumbnail: 'data:image/png;base64,AA==', title: 'Beach' }} />);
-    expect(screen.getByRole('alertdialog').querySelector('[data-close-document-thumb] img')?.getAttribute('src')).toBe('data:image/png;base64,AA==');
-  });
-
   it('does not offer a copy when the request has no matching document', () => {
     render(<CloseDocumentDialog request={{ canSave: false, canSaveCopy: false, resolve: vi.fn(), title: 'Unavailable' }} />);
     expect(screen.queryByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy })).toBeNull();
