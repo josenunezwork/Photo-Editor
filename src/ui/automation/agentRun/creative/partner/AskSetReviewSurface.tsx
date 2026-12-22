@@ -806,7 +806,7 @@ const SetTileCard = memo(function SetTileCard({
       data-ask-set-tile-status={tile.status}
       data-ask-set-needs-check={reviewLabel ? 'true' : undefined}
       data-ask-set-subject-review={tile.subjectReview ?? undefined}
-      className={`group/tile flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-3 text-[12px] ${tile.skipped ? 'opacity-70' : ''}`}
+      className={`group/tile flex min-w-0 flex-col gap-2 rounded border ${cardBorder} bg-panel p-3 text-[12px]`}
     >
       <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
         {/* One in/out control per tile: the checkbox while included, the Include button once skipped; an undone tile has none. */}
@@ -863,7 +863,7 @@ const SetTileCard = memo(function SetTileCard({
       </div>
 
       {onePicture ? (
-        <div className="group/pic relative aspect-[4/3] overflow-hidden rounded bg-panel-raised">
+        <div className={`group/pic relative aspect-[4/3] overflow-hidden rounded bg-panel-raised ${tile.skipped ? 'opacity-60' : ''}`}>
           {tile.afterUrl ? (
             <img
               key={tile.enginePreviewCandidateId}
@@ -897,7 +897,7 @@ const SetTileCard = memo(function SetTileCard({
           {inspectPicture}
         </div>
       ) : (
-      <div className={engineWorking ? 'relative grid grid-cols-1' : needsEngine || originalOnly ? 'grid grid-cols-1' : 'grid grid-cols-2 gap-1.5'}>
+      <div className={`${engineWorking ? 'relative grid grid-cols-1' : needsEngine || originalOnly ? 'grid grid-cols-1' : 'grid grid-cols-2 gap-1.5'} ${tile.skipped ? 'opacity-60' : ''}`}>
         {/* The light sits outside the picture box (which clips) and is out of grid flow, so the box neither moves nor
             loses a pixel; the grid holds only this one box while the engine works, so the two outlines match. */}
         {engineWorking ? <span aria-hidden="true" data-ask-set-working-edge={tile.ordinal} className="pointer-events-none absolute inset-0 rounded">
