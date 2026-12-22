@@ -742,6 +742,25 @@ export class LayerStyleRenderer {
     return cached.box.texture;
   }
 
+  /**
+   * The box of a layer source's pixels with any opacity, read back as (min x, min y, max x, max y) in GL rows; null
+   * when every pixel is clear. Only one texel is read back. The caller saves GL state.
+   */
+  readVisibleBounds(source: Texture): readonly [number, number, number, number] | null {
+    const gl = this.gl;
+    const box = this.createBoundsTarget(1, 1);
+    try {
+      this.measureVisibleBounds(box, source, false, source.width, source.height);
+      box.bind();
+      const read = new Uint32Array(4);
+      gl.readPixels(0, 0, 1, 1, gl.RGBA_INTEGER, gl.UNSIGNED_INT, read);
+      const [x0, y0, x1, y1] = read as unknown as [number, number, number, number];
+      return x1 > x0 && y1 > y0 ? [x0, y0, x1, y1] : null;
+    } finally {
+      box.destroy();
+    }
+  }
+
   private createBoundsTarget(width: number, height: number): Framebuffer {
     const gl = this.gl;
     return Framebuffer.create(gl, {

@@ -1,7 +1,8 @@
 import { FIRST_RUN_EMPTY_COPY } from './firstRunEmptyCopy';
 import { layerRowMetaText, layerRowMetaTooltip, layerTypeLabel } from '@/lib/layer/layerMeta';
 import { quadTransform } from '@/lib/layer/layerQuad';
-import { layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { layerContentBounds } from '@/lib/layer/layerContentBounds';
+import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { selectionBoundsFootprintPercent } from '@/lib/selection/selectionHud';
 import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
@@ -211,7 +212,7 @@ export function statusBarGeometryMeta(layer: Layer | null): StatusBarMeta | null
   }
 
   if (layer.type === 'raster' && quadTransform(layer)) {
-    const bounds = layerDocumentBounds(layer);
+    const bounds = layerContentBounds(layer);
     const position = 'x ' + rounded(bounds.x) + ', y ' + rounded(bounds.y);
     const size = dimensionText(rounded(bounds.w), rounded(bounds.h));
 
@@ -223,8 +224,9 @@ export function statusBarGeometryMeta(layer: Layer | null): StatusBarMeta | null
   }
 
   const rotationDegrees = layer.rotation * RAD_TO_DEG;
-  const position = 'x ' + rounded(layer.offset.x) + ', y ' + rounded(layer.offset.y);
-  const size = dimensionText(rounded(layer.size.w), rounded(layer.size.h));
+  const frame = layerContentFrame(layer);
+  const position = 'x ' + rounded(frame.offset.x) + ', y ' + rounded(frame.offset.y);
+  const size = dimensionText(rounded(frame.size.w), rounded(frame.size.h));
   const rotation = Math.abs(rotationDegrees) > 1e-6 ? ' · ' + rounded(rotationDegrees, 1) + '°' : '';
   const label = position + ' · ' + size + rotation;
 

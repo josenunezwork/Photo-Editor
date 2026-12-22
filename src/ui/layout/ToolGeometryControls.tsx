@@ -3,7 +3,7 @@ import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { LayerTransformFields, normalizedDegrees } from './LayerTransformFields';
 import { transformGeometryCopy } from '@/lib/shell/transformGeometryCopy';
 import { geometryControlMeta } from '@/lib/shell/toolStatus';
-import { layerTransformPosition } from '@/lib/layer/layerQuad';
+import { layerContentPosition } from '@/lib/layer/layerContentGeometry';
 import type { Layer } from '@/model/Layer';
 import { NumberInput } from '@/ui/primitives/NumberInput';
 
@@ -19,7 +19,7 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
   const updateToolOptions = useEditorStore((state) => state.updateToolOptions);
   const workflow = useToolGeometryDraft();
   const disabled = !layer || layer.type !== 'raster' || layer.locked;
-  const position = layer ? layerTransformPosition(layer) : null;
+  const position = layer ? layerContentPosition(layer) : null;
   const xMeta = geometryControlMeta('x', layer);
   const yMeta = geometryControlMeta('y', layer);
   const angleMeta = geometryControlMeta('angle', layer);

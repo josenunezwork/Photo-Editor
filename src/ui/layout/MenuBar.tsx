@@ -74,7 +74,7 @@ import { layerMaskApplyDisabledReason, layerMaskCreateOptions, layerMaskEditLock
 import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
-import { layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
 import { LayerDuplicateLoadBoundary } from '@/ui/layout/menuBar/LayerDuplicateLoadBoundary';
 import { activeLayerStatusCopyText } from '@/lib/layer/layerMeta';
@@ -2349,7 +2349,7 @@ export function MenuBar() {
       return;
     }
 
-    fitViewToTarget(layerDocumentBounds(layer));
+    fitViewToTarget(layerContentBounds(layer));
   }, [fitViewToTarget]);
 
   const copyNavigatorViewSummary = useCallback(() => {

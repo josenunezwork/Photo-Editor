@@ -83,7 +83,8 @@ history command labelled **Move layer** (or **Move group** when the target is a 
   - `Off` — the drag always moves the currently active layer, regardless of what is under the pointer.
   - `Layer` — the topmost visible, unlocked raster layer under the pointer becomes active and moves.
   - `Group` — the same hit test, but the drag moves the hit layer's nearest enclosing group as a unit.
-- **X / Y** numeric fields for the active layer's offset. These are shared with the Free Transform tool.
+- **X / Y** numeric fields for where the layer's artwork starts: its words, shape or paint, not an empty
+  document-sized frame. These are shared with the Free Transform tool, whose box fits the artwork too.
 - **Align to** — `Canvas` / `Selection` / `Each other`, then six align buttons and two distribute
   buttons. With several layers selected they line up with each other unless you choose otherwise.
   Distribute leaves equal gaps: it needs three layers, or two across the canvas or a selection. A
@@ -256,9 +257,9 @@ first"*, *"Use the Text fit controls for editable text"*.
   centre, bottom right — in one undoable step. In the row context menu they are the **Snap to Canvas** and
   **Snap to Selection** submenus.
 
-All of these move the layer's offset only; nothing is resampled or cropped. They read the layer's
-raw offset/size box rather than its rotated outline, and the `…to Selection` variants require an
-active selection.
+All of these move the layer's offset only; nothing is resampled or cropped. They go by
+what you see of the layer: its words, shape or paint, turned as it is. The `…to Selection` variants
+require an active selection.
 
 ---
 

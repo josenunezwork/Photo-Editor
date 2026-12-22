@@ -1,3 +1,4 @@
+import { layerContentPosition, layerContentVisibleSize } from '@/lib/layer/layerContentGeometry';
 import { layerTransformPosition, layerVisibleBoxSize } from '@/lib/layer/layerQuad';
 import type { DodgeBurnRange, ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily, toolPaintChipLabel } from '@/model/toolRegistry';
@@ -788,14 +789,19 @@ function roundedDegrees(value: number): string {
   return (Math.round(value * RAD_TO_DEG * 10) / 10).toString();
 }
 
+/** A full layer can be measured by its artwork; a caller's bare geometry only by its frame. */
+function isFullLayer(layer: GeometryGuideLayer): layer is Layer {
+  return 'id' in layer && 'sourceSize' in layer;
+}
+
 /** The size of the box the X and Y fields describe, so a turned layer reads as it looks. */
-function visibleSizeText(layer: Pick<GeometryGuideLayer, 'rotation' | 'size' | 'quad'>): string {
-  const size = layerVisibleBoxSize(layer);
+function visibleSizeText(layer: GeometryGuideLayer): string {
+  const size = isFullLayer(layer) ? layerContentVisibleSize(layer) : layerVisibleBoxSize(layer);
   return dimensionText(roundedInteger(size.w), roundedInteger(size.h));
 }
 
-function geometryLabel(layer: Pick<GeometryGuideLayer, 'offset' | 'rotation' | 'size' | 'quad'>, includeRotation: boolean): string {
-  const position = layerTransformPosition(layer);
+function geometryLabel(layer: GeometryGuideLayer, includeRotation: boolean): string {
+  const position = isFullLayer(layer) ? layerContentPosition(layer) : layerTransformPosition(layer);
   const parts = [
     'x ' + roundedInteger(position.x) + ', y ' + roundedInteger(position.y),
     visibleSizeText(layer),

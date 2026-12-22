@@ -2,6 +2,7 @@ import type { Document as EditorDocument } from '@/model/Document';
 import type { Layer } from '@/model/Layer';
 import type { RectShape } from '@/model/Selection';
 import type { VectorShapeKind } from '@/model/VectorContent';
+import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import { layerDocumentCorners, type LayerGeometry } from '@/lib/layer/layerTransform';
 import { constrainedRectFromPoints, type RectResizeHandle } from '@/lib/rect';
 
@@ -105,13 +106,10 @@ export function shapeDragHasExtent(kind: VectorShapeKind, rect: RectShape): bool
   return kind === 'line' ? Math.hypot(rect.w, rect.h) >= 1 : rectHasArea(rect);
 }
 
+/** The unturned box of the layer's artwork, about its own centre. */
 export function layerRect(layer: Layer): RectShape {
-  return {
-    x: layer.offset.x,
-    y: layer.offset.y,
-    w: layer.size.w,
-    h: layer.size.h,
-  };
+  const { offset, size } = layerContentFrame(layer);
+  return { x: offset.x, y: offset.y, w: size.w, h: size.h };
 }
 
 export function rectCenter(rect: RectShape): LocalPoint {

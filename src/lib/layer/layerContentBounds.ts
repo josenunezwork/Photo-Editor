@@ -1,21 +1,30 @@
 /**
- * Where a layer's artwork really is. Text and shape layers are usually as large
- * as the document, so their own frame says nothing about where the words or the
- * shape sit; aligning, snapping and outlining by that frame would do nothing.
+ * Where a layer's artwork really is. Text, shape and painted layers are usually
+ * as large as the document, so their own frame says nothing about where the
+ * words, the shape or the paint sit; measuring, aligning, snapping and
+ * outlining by that frame would do nothing. Everything here is derived on
+ * demand: no document stores it.
  */
 import { layerDocumentBounds, layerDocumentCorners, tryDocumentToSourcePoint, trySourceToDocumentPoint } from '@/lib/layer/layerTransform';
+import { quadTransform } from '@/lib/layer/layerQuad';
 import { measureTextInkBounds } from '@/lib/text/text';
 import { flattenVectorPath } from '@/lib/vector/vector';
-import { layerSourceSize, type Layer } from '@/model/Layer';
+import { vectorPaintHull, vectorStrokeReach } from '@/lib/vector/vectorPaintHull';
+import { layerSourceSize, type Layer, type TextContent } from '@/model/Layer';
 import type { Point } from '@/model/types';
-import type { VectorContent, VectorStroke } from '@/model/VectorContent';
 
 export interface ContentBox { x: number; y: number; w: number; h: number }
 
-/** How far a stroke paints outside its path. */
-function strokeReach(stroke: VectorStroke): number {
-  if (!stroke.enabled || stroke.align === 'inside') return 0;
-  return stroke.align === 'outside' ? stroke.width : stroke.width / 2;
+type LayerPixelBoundsReader = (layer: Layer) => ContentBox | null;
+let readPixelBounds: LayerPixelBoundsReader | null = null;
+
+/**
+ * The canvas host answers for layers with no geometry of their own: the box of
+ * the pixels with any opacity, in top-left source pixels, cached per pixel
+ * revision there. Without a host a pixel layer is measured by its own frame.
+ */
+export function setLayerPixelBoundsReader(reader: LayerPixelBoundsReader | null): void {
+  readPixelBounds = reader;
 }
 
 function boxOf(points: readonly Point[]): ContentBox | null {
@@ -31,43 +40,91 @@ export function unionBox(boxes: readonly ContentBox[]): ContentBox | null {
   return boxOf(boxes.flatMap(({ x, y, w, h }) => [{ x, y }, { x: x + w, y: y + h }]));
 }
 
-const vectorBoxes = new WeakMap<VectorContent, ContentBox | null>();
+const textInk = new WeakMap<TextContent, { epoch: string; box: ContentBox | null }>();
+let fontLoads = 0;
+let watchedFonts: FontFaceSet | null = null;
 
-function vectorSourceBox(vector: VectorContent): ContentBox | null {
-  const known = vectorBoxes.get(vector);
-  if (known !== undefined) return known;
-  const box = unionBox(vector.shapes.flatMap((shape) => {
-    const path = boxOf(flattenVectorPath(shape.path).flatMap(({ points }) => points));
-    const reach = strokeReach(shape.stroke);
-    return path ? [{ x: path.x - reach, y: path.y - reach, w: path.w + reach * 2, h: path.h + reach * 2 }] : [];
-  }));
-  vectorBoxes.set(vector, box);
+/** Changes whenever a font arrives, because the same text then measures differently. */
+function fontEpoch(): string {
+  const fonts = typeof document === 'undefined' ? undefined : document.fonts as FontFaceSet | undefined;
+  if (!fonts) return '';
+  if (watchedFonts !== fonts) {
+    watchedFonts = fonts;
+    fonts.addEventListener?.('loadingdone', () => { fontLoads += 1; });
+  }
+  return fontLoads + ':' + fonts.size;
+}
+
+function textSourceBox(text: TextContent): ContentBox | null {
+  const epoch = fontEpoch();
+  const known = textInk.get(text);
+  if (known?.epoch === epoch) return known.box;
+  const ink = measureTextInkBounds(text, 0);
+  let box = ink && ink.right > ink.left && ink.bottom > ink.top
+    ? { x: ink.left, y: ink.top, w: ink.right - ink.left, h: ink.bottom - ink.top } : null;
+  if (box && (text.overflow === 'clip' || text.overflow === 'auto-fit') && text.boxWidth && text.boxHeight) {
+    box = overlap(box, { x: text.x, y: text.y, w: text.boxWidth, h: text.boxHeight });
+  }
+  textInk.set(text, { epoch, box });
   return box;
 }
 
-/** The words' or the shape's box in source pixels; null for a pixel layer, or when nothing can be measured. */
-function contentSourceBox(layer: Layer): ContentBox | null {
-  if (layer.vector) return vectorSourceBox(layer.vector);
-  // Never cached: the same text measures differently once its font has loaded.
-  const ink = layer.text ? measureTextInkBounds(layer.text, 0) : null;
-  return ink && ink.right > ink.left && ink.bottom > ink.top
-    ? { x: ink.left, y: ink.top, w: ink.right - ink.left, h: ink.bottom - ink.top } : null;
+function overlap(a: ContentBox, b: ContentBox): ContentBox | null {
+  const x = Math.max(a.x, b.x), y = Math.max(a.y, b.y);
+  const w = Math.min(a.x + a.w, b.x + b.w) - x, h = Math.min(a.y + a.h, b.y + b.h) - y;
+  return w > 0 && h > 0 ? { x, y, w, h } : null;
 }
 
-/** The four corners to outline, turned with the layer. */
-export function layerContentCorners(layer: Layer): Point[] {
-  const box = contentSourceBox(layer);
-  const corners = box ? [
+/** An edge this close to a pixel boundary paints nothing visible in the next pixel. */
+const PIXEL_SLACK = 1 / 64;
+
+/** The whole pixels a box touches, so a crisp shape measures in whole pixels and moves by them. */
+function wholePixels({ x, y, w, h }: ContentBox): ContentBox {
+  const x0 = Math.floor(x + PIXEL_SLACK), y0 = Math.floor(y + PIXEL_SLACK);
+  return {
+    x: x0, y: y0,
+    w: Math.max(1, Math.ceil(x + w - PIXEL_SLACK) - x0),
+    h: Math.max(1, Math.ceil(y + h - PIXEL_SLACK) - y0),
+  };
+}
+
+/**
+ * The artwork's box in source pixels, inside the layer's own frame (what lies
+ * outside that is never drawn). Null when the artwork fills the frame or cannot
+ * be measured, so such a layer keeps exactly the frame arithmetic it had.
+ */
+export function layerContentSourceBox(layer: Layer): ContentBox | null {
+  if (layer.type !== 'raster') return null;
+  const source = layerSourceSize(layer);
+  if (!(source.w > 0) || !(source.h > 0) || !(layer.size.w > 0) || !(layer.size.h > 0)) return null;
+  const frame = { x: 0, y: 0, w: source.w, h: source.h };
+  const measured = layer.vector ? boxOf(vectorPaintHull(layer.vector))
+    : layer.text ? textSourceBox(layer.text) : readPixelBounds?.(layer) ?? null;
+  const box = measured && overlap(wholePixels(measured), frame);
+  return box && (box.w < source.w || box.h < source.h) ? box : null;
+}
+
+/** The four corners of the artwork's own frame, turned and bent with the layer: top left, top right, bottom right, bottom left. */
+export function layerContentCorners(layer: Layer): [Point, Point, Point, Point] {
+  const box = layerContentSourceBox(layer);
+  if (!box) return layerDocumentCorners(layer);
+  const corners = [
     { x: box.x, y: box.y }, { x: box.x + box.w, y: box.y },
     { x: box.x + box.w, y: box.y + box.h }, { x: box.x, y: box.y + box.h },
-  ].map((point) => trySourceToDocumentPoint(layer, point)) : [];
-  const shown = corners.filter((point): point is Point => point !== null);
-  return shown.length === 4 ? shown : layerDocumentCorners(layer);
+  ].map((point) => trySourceToDocumentPoint(layer, point));
+  return corners.every((point) => point !== null) ? corners as [Point, Point, Point, Point] : layerDocumentCorners(layer);
 }
 
 /** The upright document box around what a person sees of this layer. */
 export function layerContentBounds(layer: Layer): ContentBox {
-  return (layer.vector || layer.text ? boxOf(layerContentCorners(layer)) : null) ?? layerDocumentBounds(layer);
+  const source = layerContentSourceBox(layer);
+  if (!source) return layerDocumentBounds(layer);
+  const frame = boxOf(layerContentCorners(layer))!;
+  if (!layer.vector || (!quadTransform(layer) && Math.abs(layer.rotation) <= 1e-12)) return frame;
+  // A turned shape is measured by its outline: the box around a turned box would leave a gap beside a circle.
+  const outline = vectorPaintHull(layer.vector).map((point) => trySourceToDocumentPoint(layer, point));
+  const tight = outline.every((point) => point !== null) ? boxOf(outline as Point[]) : null;
+  return (tight && overlap(tight, frame)) ?? frame;
 }
 
 function segmentDistance(point: Point, a: Point, b: Point): number {
@@ -88,7 +145,7 @@ export function shapeContainsDocumentPoint(layer: Layer, documentPoint: Point): 
   if (!layer.vector || !point) return false;
   const grab = SHAPE_GRAB_PX * Math.max(1, layerSourceSize(layer).w / Math.max(1, layer.size.w));
   return layer.vector.shapes.some((shape) => {
-    const near = strokeReach(shape.stroke) + grab;
+    const near = vectorStrokeReach(shape) + grab;
     let inside = false;
     for (const { points, closed } of flattenVectorPath(shape.path)) {
       for (let index = 0; index < points.length; index += 1) {

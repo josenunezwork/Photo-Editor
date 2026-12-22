@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { layerContentBounds, layerContentCorners } from '@/lib/layer/layerContentBounds';
+import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import { createBlankDocument, updateLayer } from '@/model/Document';
 import { activeLayerOf, createTextContent, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -320,9 +322,9 @@ describe('Free Transform pointer admission around the document edge', () => {
 
     it('keeps text proportions by default, scales fontSize crisply with quad undefined and size === sourceSize, and undoes in one step', () => {
       const { canvas, before, layer } = openTextCanvas(36);
-      const bottomRight = transformCorners(layer)[2]!;
-      // Drag diagonally with non-square delta (dx = +120 => 3x width, dy = +5 => would stretch without aspect lock).
-      const end = { x: bottomRight.x + 120, y: bottomRight.y + 5 };
+      const [topLeft, , bottomRight] = layerContentCorners(layer);
+      // Drag diagonally with non-square delta (dx => 3x the words' width, dy = +5 => would stretch without aspect lock).
+      const end = { x: bottomRight.x + 2 * (bottomRight.x - topLeft.x), y: bottomRight.y + 5 };
 
       pointer(canvas, 'pointerdown', bottomRight);
       expect(canvas.dataset.transform).toBe('corner');
@@ -442,5 +444,52 @@ describe('Free Transform pointer admission around the document edge', () => {
       pointer(canvas, 'pointerup', end);
       expect(activeLayerOf(useEditorStore.getState().document)!.rotation).toBeCloseTo(deg(190));
     });
+  });
+});
+
+describe('Free Transform on a shape in a document-sized layer', () => {
+  afterEach(() => {
+    cleanup();
+    useEditorStore.getState().setDocument(null);
+  });
+  // A 40 x 30 shape at 60, 50 inside the 200 x 200 layer.
+  const vector = { shapes: [{
+    id: 'shape', path: shapePathFromRect('rect', { x: 60, y: 50, w: 40, h: 30 }), fill: createVectorFill(), stroke: createVectorStroke(),
+  }] };
+  const seen = () => layerContentBounds(activeLayerOf(useEditorStore.getState().document)!);
+
+  it('scales from the corner of the shape and keeps the opposite corner still', () => {
+    const { canvas, before } = openCanvas({ vector });
+    pointer(canvas, 'pointerdown', { x: 100, y: 80 });
+    expect(canvas.dataset.transform).toBe('corner');
+    pointer(canvas, 'pointermove', { x: 140, y: 110 });
+    pointer(canvas, 'pointerup', { x: 140, y: 110 });
+    const box = seen();
+    expect([box.x, box.y, box.w, box.h].map((value) => Math.round(value * 1e6) / 1e6)).toEqual([60, 50, 80, 60]);
+    expectOneCommandAndUndo(before);
+  });
+
+  it('turns the shape about its own middle', () => {
+    const { canvas, before, layer } = openCanvas({ vector });
+    const corners = layerContentCorners(layer);
+    const start = transformRotateHandles(corners, viewport.zoom)[2]!;
+    const end = rotateAround(start, quadCentroid(corners), Math.PI / 2);
+    pointer(canvas, 'pointerdown', start);
+    expect(canvas.dataset.transform).toBe('rotate');
+    pointer(canvas, 'pointermove', end);
+    pointer(canvas, 'pointerup', end);
+    const box = seen();
+    expect([box.x, box.y, box.w, box.h].map((value) => Math.round(value * 1e6) / 1e6)).toEqual([65, 45, 30, 40]);
+    expectOneCommandAndUndo(before);
+  });
+
+  it('records nothing for a corner drag that comes back to where it began', () => {
+    const { canvas, before } = openCanvas({ vector });
+    pointer(canvas, 'pointerdown', { x: 100, y: 80 });
+    pointer(canvas, 'pointermove', { x: 120, y: 95 });
+    pointer(canvas, 'pointermove', { x: 100, y: 80 });
+    pointer(canvas, 'pointerup', { x: 100, y: 80 });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().document).toEqual(before);
   });
 });

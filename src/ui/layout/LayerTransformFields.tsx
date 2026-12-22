@@ -2,8 +2,9 @@ import { useEffect, useId, useRef, useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { FlipHorizontal, FlipVertical, Link2, RotateCcw, RotateCw, Unlink2 } from 'lucide-react';
 
-import { layerQuadFromCorners, layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
-import { layerDocumentCorners, layerHasLockedAncestry } from '@/lib/layer/layerTransform';
+import { layerContentCorners, layerContentSourceBox } from '@/lib/layer/layerContentBounds';
+import { layerContentPosition, layerContentSize, layerWithContentCorners } from '@/lib/layer/layerContentGeometry';
+import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
@@ -34,10 +35,10 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
   const mode = useEditorStore((state) => state.toolOptions.transformMode ?? 'scale');
   const actions = useCanvasActions();
   const source = useRef(useEditorStore.getState().document);
-  const size = layerTransformSize(layer);
-  const position = showPosition ? layerTransformPosition(layer) : layer.offset;
-  const original = layerSourceSize(layer);
-  const corners = layerDocumentCorners(layer);
+  const size = layerContentSize(layer);
+  const position = showPosition ? layerContentPosition(layer) : layer.offset;
+  const original = layerContentSourceBox(layer) ?? layerSourceSize(layer);
+  const corners = layerContentCorners(layer);
   const [refusal, setRefusal] = useState('');
   // The field whose typed value was refused; it carries aria-invalid until the document or a later edit moves on.
   const [invalidField, setInvalidField] = useState<string | null>(null);
@@ -129,8 +130,9 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
                   unit="px"
                   onCommit={(value) => guard(() => {
                     const nextPoint = { ...corner, [axis]: value };
-                    const nextCorners = corners.map((candidate, candidateIndex) => candidateIndex === index ? nextPoint : candidate);
-                    if (!layerQuadFromCorners(nextCorners)) {
+                    const nextCorners: typeof corners = [...corners];
+                    nextCorners[index] = nextPoint;
+                    if (!layerWithContentCorners(layer, nextCorners)) {
                       refuse(cornerField, copy.invalidCorner);
                       return;
                     }

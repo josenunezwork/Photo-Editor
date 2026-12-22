@@ -179,6 +179,8 @@ import {
 import { composeQuickMaskSelection, type QuickMaskStrokeSession } from '@/tools/paint/quickMaskStroke';
 import { BoundedRegionPixelOpIntegrityError, commitBoundedRegionPixelOpTransaction } from '@/ui/canvas/pixelOps/boundedRegionPixelOpTransaction';
 
+import { layerContentCorners, layerContentSourceBox } from '@/lib/layer/layerContentBounds';
+import { layerContentRotatedTo, layerWithContentCorners, layerWithContentFrame } from '@/lib/layer/layerContentGeometry';
 import { detectUniformTextCornerScale } from '@/state/textStateHelpers';
 import type { OpenImageFileOptions, ToastAction } from '@/ui/canvas/CanvasActionsContext';
 import { sessionCropRatio, useCropSession } from '@/tools/cropSession';
@@ -6340,18 +6342,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const nextWidth = Math.max(1, Math.round(rect.w));
       const nextHeight = Math.max(1, Math.round(rect.h));
 
-      if (
-        nextX === layer.offset.x
-        && nextY === layer.offset.y
-        && nextWidth === layer.size.w
-        && nextHeight === layer.size.h
-      ) {
+      const frame = layerRect(layer);
+      if (nextX === frame.x && nextY === frame.y && nextWidth === frame.w && nextHeight === frame.h) {
         setInteraction(null);
         return;
       }
 
-      const after = updateLayer(currentDocument, layer.id, (current) => ({
-        ...current,
+      const after = updateLayer(currentDocument, layer.id, (current) => layerWithContentFrame(current, {
         offset: { x: nextX, y: nextY },
         size: { w: nextWidth, h: nextHeight },
       }));
@@ -6395,7 +6392,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         candidate = cornersTranslated(startCorners, dx, dy);
       }
 
-      return isRenderableQuad(candidate) ? candidate : null;
+      if (!isRenderableQuad(candidate)) return null;
+      // The handles sit on the artwork; the layer's own frame reaches further and must stay drawable too.
+      const layer = findLayerById(draft.before.layers, draft.layerId);
+      return !layer || draft.mode === 'quad-move' || layerWithContentCorners(layer, candidate) ? candidate : null;
     },
     [],
   );
@@ -6418,7 +6418,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           : layer.maskProperties;
         return {
           ...layer,
-          quad: { corners },
+          // A body drag shifts the layer's own corners exactly; every other drag carries them along with the artwork's.
+          quad: draft.mode === 'quad-move' && layerContentSourceBox(layer)
+            ? { corners: cornersTranslated(transformCorners(layer), corners[0].x - start[0].x, corners[0].y - start[0].y) }
+            : layerWithContentCorners(layer, corners)?.quad ?? { corners },
           rotation: draft.mode === 'rotate' ? draft.startRotation + delta : layer.rotation,
           ...(maskProperties !== layer.maskProperties ? { maskProperties } : {}),
         };
@@ -7142,7 +7145,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     const transformLayer = activeTool === 'transform' ? activeRasterLayer(document) : null;
-    const transformStartCorners = transformLayer && transformCorners(transformLayer);
+    const transformStartCorners = transformLayer && layerContentCorners(transformLayer);
     const transformHandle = transformStartCorners && hitTransformHandle(transformStartCorners, docPoint, viewport.zoom);
     const outsideDocument = docPoint.x < 0 || docPoint.y < 0 || docPoint.x >= document.width || docPoint.y >= document.height;
     // The transform overlay can extend past the image. A hit there owns the
@@ -7743,7 +7746,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       const rotate = handle?.kind === 'rotate';
-      const start = rotate ? docPoint : { x: layer.offset.x, y: layer.offset.y };
+      const start = rotate ? docPoint : { x: rect.x, y: rect.y };
 
       setInteraction({
         type: 'transform',
@@ -7925,7 +7928,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const transformHoverLayer = activeTool === 'transform' && !interaction && document ? activeRasterLayer(document) : null;
     const transformHover = transformHoverLayer
       ? (() => {
-          const corners = transformCorners(transformHoverLayer);
+          const corners = layerContentCorners(transformHoverLayer);
           return cursorClassForTransformHandle(hitTransformHandle(corners, docPoint, viewport.zoom), corners) ?? 'cursor-default';
         })()
       : null;
@@ -8232,10 +8235,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         });
         schedulePreviewDocument(
           interaction.before,
-          updateLayer(interaction.before, interaction.layerId, (layer) => ({
-            ...layer,
-            rotation,
-          })),
+          updateLayer(interaction.before, interaction.layerId, (layer) => layerContentRotatedTo(layer, rotation)),
         );
         event.preventDefault();
         return;

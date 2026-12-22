@@ -1,4 +1,4 @@
-import { layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
+import { layerContentPosition, layerContentSize } from '@/lib/layer/layerContentGeometry';
 import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { croppedLayerRefusal, layerAlignTargetBounds } from '@/lib/layer/layerAlign';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
@@ -1040,7 +1040,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   // See the empty branch: the layout frame leads only when the document has one.
   const layoutFrames = document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null;
   const layoutFramesLead = (document?.layoutFrames.length ?? 0) > 0;
-  const position = layerTransformPosition(activeLayer);
+  const position = layerContentPosition(activeLayer);
   const notes = [
     selectedLayerCount > 1 ? inspectorSelectionNote(selectedLayerCount, shortenName(activeLayer.name)) : null,
     inspectorLayerNote(activeLayer),
@@ -1599,9 +1599,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           + ', '
           + Math.round(position.y).toString()
           + ' · '
-          + Math.round(layerTransformSize(activeLayer).w).toString()
+          + Math.round(layerContentSize(activeLayer).w).toString()
           + '×'
-          + Math.round(layerTransformSize(activeLayer).h).toString()
+          + Math.round(layerContentSize(activeLayer).h).toString()
         }
         title={activeLayer.text ? textPlacementCopy.canvasPosition : 'Position & transform'}
       >
@@ -1811,7 +1811,7 @@ function LayerPositionSection({
     }
   };
   const nudgeLayer = (axis: 'x' | 'y', delta: number) => {
-    runInspectorEdit(() => setLayerPosition(layer.id, axis, layerTransformPosition(layer)[axis] + delta));
+    runInspectorEdit(() => setLayerPosition(layer.id, axis, layerContentPosition(layer)[axis] + delta));
   };
   // One "Relative to" choice drives Fit, Fill, Crop, Center, Anchor and Align. It lives here only: the buttons call
   // the same store actions the canvas and selection twins called, so one press is still one History command.

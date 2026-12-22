@@ -3,6 +3,7 @@ import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { CullWait } from '@/ui/projects/CullWait';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { layerTransformSize } from '@/lib/layer/layerQuad';
+import { layerContentCorners } from '@/lib/layer/layerContentBounds';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus } from './hooks/useInlineTextBox';
 import { InlineTextInput } from './overlay/InlineTextInput';
@@ -3552,6 +3553,7 @@ export function CanvasView() {
           compositor.readEffectiveMaskPixelsSrgbAsync(layer, signal, () => !sourceDocumentEditIsActive()),
         isDocumentEditActive: sourceDocumentEditIsActive,
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+        readLayerPixelBounds: (layer) => compositor.readLayerPixelBounds(layer),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readLayerSelectionPixelsAsync: (layer, alpha, signal) =>
           compositor.readLayerSelectionPixelsAsync(layer, alpha, signal, () => !sourceDocumentEditIsActive()),
@@ -5200,8 +5202,9 @@ export function CanvasView() {
         const layer = activeRasterLayer(document);
 
         if (layer) {
-          drawTransformQuad(transformCorners(layer));
-          const measured = layer.quad ? transformMeasurement(transformCorners(layer)) : null;
+          const corners = layerContentCorners(layer);
+          drawTransformQuad(corners);
+          const measured = layer.quad ? transformMeasurement(corners) : null;
           drawRectMeasurement(measured?.rect ?? layerRect(layer), measured?.size);
         }
       }
