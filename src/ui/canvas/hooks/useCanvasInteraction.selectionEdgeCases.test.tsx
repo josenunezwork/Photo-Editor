@@ -259,7 +259,7 @@ describe('Combine mode shown in the options bar', () => {
     pointerEvent(canvas, 'pointerdown', { x: 10, y: 10 });
     pointerEvent(canvas, 'pointermove', { x: 50, y: 50 });
     pointerEvent(canvas, 'pointerup', { x: 50, y: 50 });
-    expect(held()).toBe('replace');
+    expect(held()).toBe('none');
     key('keyDown', { shiftKey: true });
     expect(held()).toBe('add');
     key('keyDown', { shiftKey: true, altKey: true });
@@ -272,7 +272,7 @@ describe('Combine mode shown in the options bar', () => {
     key('keyDown', { shiftKey: true });
     expect(held()).toBe('subtract');
     pointerEvent(canvas, 'pointerup', { x: 30, y: 30 });
-    expect(held()).toBe('replace');
+    expect(held()).toBe('none');
     expect(useEditorStore.getState().toolOptions.selectionMode).toBe('replace');
   });
 });

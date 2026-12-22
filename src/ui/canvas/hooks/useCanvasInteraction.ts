@@ -9440,10 +9440,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
   const activeSelectionCursorClass = selectionCursorClass(selectionGestureView);
   // Only with a selection to combine with; a capital typed in a field is not a held modifier.
-  const heldCombineMode = isSelectionTool(activeTool) && !quickMaskActive && selectionGestureView.hasActiveSelection
+  const gestureCombineMode = isSelectionTool(activeTool) && !quickMaskActive && selectionGestureView.hasActiveSelection
     && !selectionGestureView.ringArmed && !globalThis.document.activeElement?.matches('input, textarea, [contenteditable="true"]')
     ? selectionGestureCombineMode(selectionGestureView)
     : null;
+  // Null while the stored mode already says it, so picking a mode in the bar never waits for this effect.
+  const heldCombineMode = gestureCombineMode === toolOptions.selectionMode ? null : gestureCombineMode;
   useEffect(() => publishHeldCombineMode(heldCombineMode), [heldCombineMode]);
   useEffect(() => () => publishHeldCombineMode(null), []);
   // Inside the selection a plain press with its own tool carries the outline.
