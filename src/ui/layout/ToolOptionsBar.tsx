@@ -2750,7 +2750,7 @@ function SliderField({
 }
 
 /**
- * Why a typed number became a different one: "Spacing set to the 200 % maximum."
+ * Why a typed number became a different one: "Spacing set to the 200% maximum."
  * The shared leaf primitive's sentence, so the bar never loads a dialog chunk for it.
  */
 function compactClampNotice(field: string, typed: number, committed: number, unit?: string): string {
