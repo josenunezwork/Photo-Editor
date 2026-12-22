@@ -152,13 +152,18 @@ describe('NeedYouRow lines', () => {
     expect(document.querySelector<HTMLElement>('[data-need-you-row] [data-need-you-action]')?.textContent).toBe('Put Back');
   });
 
-  it('does not close with a ready hint (the band\'s Keep already says it), and its count heading is screen-reader only', () => {
+  it('does not close with a ready hint (the band\'s Keep already says it), and its count heading is screen-reader only beside a visible title', () => {
     for (const readyCount of [156, 0, undefined]) {
       const view = mount({ held: EIGHT, readyCount });
       expect(document.querySelector('[data-need-you-waits]')).toBeNull();
       expect(document.body.textContent).not.toContain('You can keep the ready ones now.');
       const heading = document.querySelector<HTMLElement>('[data-need-you-heading]')!;
       expect(heading.className).toContain('sr-only');
+      const title = document.querySelector<HTMLElement>('[data-need-you-title]')!;
+      expect(title.textContent).toBe('Needs youDecide these now or after you keep the ready ones.');
+      expect(title.className).toContain('text-[12px]');
+      expect(title.firstElementChild!.className).toContain('font-medium');
+      expect(title.lastElementChild!.className).toContain('text-secondary');
       expect(document.querySelector('[data-need-you-row]')?.getAttribute('aria-labelledby')).toBe(heading.id);
       view.unmount();
     }
