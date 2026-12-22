@@ -113,16 +113,22 @@ it('deletes only after confirmation', async () => {
   expect(saveBrandKit({ name: 'Keep Me', swatches: [], lookName: 'Pure White', lookText }, storage).status).toBe('saved');
   renderDialog(storage);
 
+  const spoken = screen.getByRole('status');
+  expect(spoken.textContent).toBe('');
+  screen.getByRole('button', { name: `${COPY.delete} Keep Me` }).focus();
   fireEvent.click(screen.getByRole('button', { name: `${COPY.delete} Keep Me` }));
   const confirm = await screen.findByRole('alertdialog');
+  expect(confirm.contains(document.activeElement)).toBe(true);
   expect(kitsOf(storage)).toHaveLength(1);
   fireEvent.click(within(confirm).getByRole('button', { name: 'Cancel' }));
   await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
   expect(kitsOf(storage)).toHaveLength(1);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: `${COPY.delete} Keep Me` })));
 
   fireEvent.click(screen.getByRole('button', { name: `${COPY.delete} Keep Me` }));
   fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: COPY.deleteConfirm }));
   await screen.findByText(COPY.deleted('Keep Me'));
+  expect(spoken.textContent).toBe(COPY.deleted('Keep Me'));
   expect(kitsOf(storage)).toEqual([]);
 });
 
@@ -209,7 +215,7 @@ it('reopening clears the last saved or error line', async () => {
   await screen.findByRole('dialog');
   expect(screen.queryByText(COPY.errors.fileInvalid)).toBeNull();
   expect(screen.queryByRole('alert')).toBeNull();
-  expect(screen.queryByRole('status')).toBeNull();
+  expect(screen.getByRole('status').textContent).toBe('');
 });
 
 it('shows an unreadable store and refuses changes on buttons that say why', () => {

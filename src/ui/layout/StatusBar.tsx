@@ -33,6 +33,7 @@ import { Dialog, Tooltip } from '@/ui/primitives';
 import { LayerName } from '@/ui/primitives/LayerName';
 import { AutosaveProtectionIndicator } from '@/ui/layout/AutosaveProtectionIndicator';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
+import { savesGoStraightToDownloads } from '@/ui/canvas/hooks/projectSaveCopy';
 import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
 import { isModulePreloadError } from '@/lib/platform/errorLog';
 import { retryableLazy } from '@/lib/platform/retryableLazy';
@@ -96,7 +97,7 @@ function SaveDetailsEntry({ meta, className, savedProjectName, linked }: {
   useLayoutEffect(() => { if (visit && !currentVisit) setVisit(null); }, [currentVisit, visit]);
   const close = () => setVisit(null);
   return <>
-    <Tooltip content={linked ? meta.tooltip : SAVE_COPY.entry} side="top">
+    <Tooltip content={meta.tooltip} side="top">
       <button type="button" className={'focus-ring relative rounded px-1 transition-colors duration-150 ease-pro hover:bg-hover ' + (unsaved ? 'text-primary' : className)}
         aria-label={meta.ariaLabel + ' ' + (linked ? SAVE_COPY.projectEntry : SAVE_COPY.entry)} aria-haspopup="dialog" aria-expanded={currentVisit}
         aria-disabled={!actions} onClick={(event) => {
@@ -113,7 +114,7 @@ function SaveDetailsEntry({ meta, className, savedProjectName, linked }: {
     </Tooltip>
     {currentVisit && visit && Details ? <SaveDetailsLoadBoundary onClose={close} onRetry={() => Details.retry()}>
       <Suspense fallback={<DialogWait name={SAVE_COPY.title} shape={{ widthClass: 'w-[min(460px,calc(100vw-32px))]', rows: 4 }} onClose={close} />}>
-        <Details visit={visit} onClose={close} savepointLabel={projectSavePresentationText(meta.ariaLabel)} savedProjectName={savedProjectName} />
+        <Details visit={visit} onClose={close} savepointLabel={projectSavePresentationText(meta.tooltip)} savedProjectName={savedProjectName} />
       </Suspense>
     </SaveDetailsLoadBoundary> : null}
   </>;
@@ -316,7 +317,7 @@ export function StatusBar() {
   const linkedProject = useLibraryStore((state) => linkedProjectId ? state.projects.find((entry) => entry.id === linkedProjectId) ?? null : null);
   useProjectCollectionSaveStore((state) => linkedProjectId ? state.epoch : 0);
   const projectCollectionStatus = resolveProjectCollectionSaveStatus(document, linkedProject ? [linkedProject] : []);
-  const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination, projectCollectionStatus);
+  const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination, projectCollectionStatus, savesGoStraightToDownloads());
   const memoryMeta = documentMemoryStatusMeta(document, history);
   const transformMode = useEditorStore((state) => state.toolOptions.transformMode);
   // An armed Ask Point or Brush has its one hint in the tool options bar, so the

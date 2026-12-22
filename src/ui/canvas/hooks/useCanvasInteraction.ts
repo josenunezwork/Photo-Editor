@@ -87,7 +87,8 @@ import { shortcutPlatform } from '@/lib/shell/shortcutLabels';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
-import { snapZoomStep } from '@/lib/shell/viewportZoom';
+import { glideViewportChange } from '@/lib/shell/viewportGlide';
+import { nextZoomPercent, snapZoomStep, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { fitToWindowViewport, hasMeasuredCanvas } from '@/state/slices/viewportSlice';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, snapRectToPixels } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
@@ -339,6 +340,8 @@ const RULER_LEFT_WIDTH = 28;
 const GUIDE_DRAG_SLOP_PX = 2;
 /** Screen px a drawn crop box must reach; a smaller one is a click. */
 const CROP_CLICK_SLOP = 6;
+/** Sideways travel of a Zoom tool Alt-drag that doubles or halves the zoom. */
+const ZOOM_SCRUB_DOUBLE_PX = 120;
 
 function pointIsOnRulers(point: LocalPoint): boolean {
   return (point.y >= 0 && point.y < RULER_TOP_HEIGHT) || (point.x >= 0 && point.x < RULER_LEFT_WIDTH);
@@ -2520,6 +2523,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const lassoPointerRef = useRef<LocalPoint | null>(null);
   const cancelledSelectionPointerIdRef = useRef<number | null>(null);
   const zoomPressRef = useRef<{ pointerId: number; x: number; y: number } | null>(null);
+  /** An Alt press with the Zoom tool: a click zooms out on release, a sideways drag zooms smoothly about the press. */
+  const zoomScrubRef = useRef<{ pointerId: number; x: number; y: number; camera: Viewport; moved: boolean } | null>(null);
   /** The pointer rests where a selection-tool press would carry the outline. */
   const [selectionMoveHover, setSelectionMoveHover] = useState(false);
   const [vectorEditHover, setVectorEditHover] = useState(false);
@@ -6866,6 +6871,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     showZoomReadout(useEditorStore.getState().viewport.zoom);
   };
 
+  /** One Zoom tool click: the same stops as the zoom keys, about the clicked point. */
+  const zoomStepAt = (direction: ZoomStepDirection, at: LocalPoint) => {
+    glideViewportChange(useEditorStore.getState, () => {
+      zoomAtPoint(at.x, at.y, nextZoomPercent(useEditorStore.getState().viewport.zoom, direction) / 100);
+      showZoomReadout(useEditorStore.getState().viewport.zoom);
+    });
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     remeasure();
     lassoTracePressRef.current = null;
@@ -7065,8 +7078,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     // A Zoom tool press with a mouse or pen may become a framing drag, so its
-    // click zoom waits for the release (endPointer); Alt-click zooms out at once.
+    // click zoom waits for the release (endPointer), as an Alt press waits to be a click or a scrub.
     zoomPressRef.current = null;
+    zoomScrubRef.current = null;
+    if (activeTool === 'zoom' && event.button === 0 && event.altKey && (event.pointerType === 'mouse' || event.pointerType === 'pen')) {
+      zoomScrubRef.current = { pointerId: event.pointerId, x: point.x, y: point.y, camera: viewport, moved: false };
+      event.currentTarget.setPointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
     if (zoomRegionGesture && activeTool === 'zoom' && event.button === 0 && !event.altKey
       && (event.pointerType === 'mouse' || event.pointerType === 'pen')) {
       if (zoomRegionGesture.begin(event, docPoint, viewport)) {
@@ -7519,7 +7539,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'zoom') {
       // Live zoom, not this render's: rapid clicks step from the latest view,
       // and the readout names the zoom reached after the limits.
-      zoomByAt(event.altKey ? 1 / 1.25 : 1.25, point);
+      zoomStepAt(event.altKey ? 'out' : 'in', point);
       event.preventDefault();
       return;
     }
@@ -7934,6 +7954,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
     if (spacePressedRef.current) straightPaintGesture?.leave();
     else straightPaintGesture?.move(event, docPoint, strokeRef.current !== null);
+    const scrub = zoomScrubRef.current;
+    if (scrub?.pointerId === event.pointerId) {
+      scrub.moved ||= !isZoomClick(scrub, point);
+      if (scrub.moved && event.buttons & 1) {
+        const live = useEditorStore.getState().viewport.zoom;
+        zoomAtPoint(scrub.x, scrub.y, snapZoomStep(live, scrub.camera.zoom * 2 ** ((point.x - scrub.x) / ZOOM_SCRUB_DOUBLE_PX)));
+        showZoomReadout(useEditorStore.getState().viewport.zoom);
+      }
+      event.preventDefault();
+      return;
+    }
     if (zoomRegionGesture?.move(event, docPoint)) {
       event.preventDefault();
       return;
@@ -8460,6 +8491,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    const scrub = zoomScrubRef.current;
+    if (scrub?.pointerId === event.pointerId) {
+      zoomScrubRef.current = null;
+      if (event.type === 'pointerup' && !scrub.moved) zoomStepAt('out', scrub);
+      event.preventDefault();
+      return;
+    }
     const zoomPress = zoomPressRef.current;
     if (zoomPress?.pointerId === event.pointerId) {
       zoomPressRef.current = null;
@@ -8468,7 +8506,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // in as a click always has. A frame Escape already retired stays retired.
       if (event.type === 'pointerup' && isZoomClick(zoomPress, released) && zoomRegionGesture?.cancel(event.pointerId)) {
         zoomRegionGesture.end(event, screenToDocument(released), false);
-        zoomByAt(1.25, zoomPress);
+        zoomStepAt('in', zoomPress);
         event.preventDefault();
         return;
       }
@@ -8937,6 +8975,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (event.key !== 'Escape' && !event.isComposing && event.keyCode !== 229) {
         straightPaintGesture?.shift(event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey
           && !spacePressedRef.current && event.code !== 'Space');
+      }
+
+      if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && zoomScrubRef.current) {
+        const { camera, moved, pointerId } = zoomScrubRef.current;
+        zoomScrubRef.current = null;
+        if (moved) useEditorStore.getState().setViewport(camera);
+        if (containerRef.current?.hasPointerCapture?.(pointerId)) containerRef.current.releasePointerCapture(pointerId);
+        event.preventDefault();
+        return;
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229 && zoomRegionGesture?.cancel()) {

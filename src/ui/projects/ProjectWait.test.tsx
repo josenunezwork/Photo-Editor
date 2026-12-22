@@ -16,7 +16,7 @@ it('the project page waits in the shape of its own photo grid, and only after th
   const tiles = container.querySelector<HTMLElement>('[data-project-tiles-wait]');
   // jsdom drops minmax(); the source states the same columns, gap and row height as `data-project-doc-grid`.
   const detail = readFileSync('src/ui/projects/ProjectDetail.tsx', 'utf8');
-  expect(detail).toContain('className="mt-1.5 grid items-start gap-2"');
+  expect(detail).toContain('className="relative mt-1.5 grid items-start gap-2"');
   expect(tiles?.className).toBe('wait-quiet mt-1.5 grid items-start gap-2');
   expect((tiles?.firstElementChild?.firstElementChild as HTMLElement).style.height).toBe(`${String(PROJECT_GRID_SIZES[1].height)}px`);
   expect(container.querySelector('.animate-pulse')).toBeNull();

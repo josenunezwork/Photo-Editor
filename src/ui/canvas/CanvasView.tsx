@@ -173,6 +173,7 @@ import {
 import { readPixelOnlyDocumentOutput, type PixelOutputPurpose } from '@/lib/pixelOutput';
 import { isAskUserTyping, yieldToAskInput } from '@/lib/shell/askIdleScheduler';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
+import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import {
   createEmptyDocumentTab,
   documentTabTitle,
@@ -325,6 +326,7 @@ import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
+import { drawPixelGridLines } from '@/ui/canvas/overlay/pixelGridPainter';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
 import { drawsStraightLines, useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
 import { StraightPaintPreview } from '@/ui/canvas/overlay/StraightPaintPreview';
@@ -3301,7 +3303,7 @@ export function CanvasView() {
 
   const hubProjectName = useLibraryStore((state) => state.hubProjectId === null ? null : state.projects.find(project => project.id === state.hubProjectId)?.name ?? null);
   const hubSection = useLibraryStore((state) => state.hubSection);
-  // A save to the linked Project clears the tab dot; the title's `*` follows the same rule.
+  // A save to the linked Project clears the tab dot; the title's dot follows the same rule.
   const projectSaveEpoch = useProjectCollectionSaveStore((state) => state.epoch);
   const libraryProjects = useLibraryStore((state) => state.projects);
   useEffect(() => {
@@ -4597,45 +4599,7 @@ export function CanvasView() {
     };
 
     const drawPixelGrid = () => {
-      if (!document || !showPixelGrid || viewport.zoom < PIXEL_GRID_MIN_ZOOM) {
-        return;
-      }
-
-      const left = viewport.panX;
-      const top = viewport.panY;
-      const right = viewport.panX + document.width * viewport.zoom;
-      const bottom = viewport.panY + document.height * viewport.zoom;
-      const startX = Math.max(0, Math.floor((0 - viewport.panX) / viewport.zoom));
-      const endX = Math.min(document.width, Math.ceil((canvasSize.width - viewport.panX) / viewport.zoom));
-      const startY = Math.max(0, Math.floor((0 - viewport.panY) / viewport.zoom));
-      const endY = Math.min(document.height, Math.ceil((canvasSize.height - viewport.panY) / viewport.zoom));
-      const minY = Math.max(0, top);
-      const maxY = Math.min(canvasSize.height, bottom);
-      const minX = Math.max(0, left);
-      const maxX = Math.min(canvasSize.width, right);
-
-      if (minX >= maxX || minY >= maxY) {
-        return;
-      }
-
-      context.setLineDash([]);
-      context.lineWidth = 1;
-      context.strokeStyle = viewport.zoom >= 16 ? 'rgba(236,236,240,0.18)' : 'rgba(236,236,240,0.11)';
-      context.beginPath();
-
-      for (let x = startX; x <= endX; x += 1) {
-        const screenX = Math.round(viewport.panX + x * viewport.zoom) + 0.5;
-        context.moveTo(screenX, minY);
-        context.lineTo(screenX, maxY);
-      }
-
-      for (let y = startY; y <= endY; y += 1) {
-        const screenY = Math.round(viewport.panY + y * viewport.zoom) + 0.5;
-        context.moveTo(minX, screenY);
-        context.lineTo(maxX, screenY);
-      }
-
-      context.stroke();
+      if (document && showPixelGrid) drawPixelGridLines(context, document, viewport, canvasSize);
     };
 
     let snapMarks: readonly GuideSnapMark[] | null = null;
@@ -7476,7 +7440,7 @@ export function CanvasView() {
       return;
     }
 
-    setViewport(nextViewport);
+    glideViewportChange(useEditorStore.getState, () => setViewport(nextViewport));
   }, [canvasSize.height, canvasSize.width, document, setViewport, showToast]);
 
   const cutPixelsToClipboard = useCallback(async (requestedScale?: ClipboardImageScale) => {

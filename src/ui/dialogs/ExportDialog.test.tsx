@@ -105,6 +105,7 @@ import {
 import { EXPORT_BATCH_ENCODING_LABEL, EXPORT_BATCH_STOP_LABEL, exportBatchEncodingLabel, exportBatchFailureMessage, exportBatchOutcomeMessage, type ExportBatchControls } from './exportBatchCopy';
 import type { EncodeOptions, PixelBuffer } from '@/lib/export/encode';
 import type { ExportBackground } from '@/lib/export/summary';
+import { installPlatformHost, webPlatformHost } from '@/lib/platform/host/platformHost';
 import { contrastRatio, TEXT_CONTRAST_FLOOR } from '@/lib/platform/appearance';
 import {
   CanvasActionsProvider,
@@ -2521,6 +2522,27 @@ describe('ExportDialog historical delivery and fresh submission', () => {
       expect(screen.getByRole('region', { name: EXPORT_WORKSPACE_COPY.manifestTitle })).toBeTruthy();
       expect(screen.getByRole('button', { name: exportRecoveryChoiceLabel(EXPORT_WORKSPACE_COPY.retryFile, 'campaign.png') })).toBeTruthy();
     }
+  });
+
+  it('offers Show in Finder after a single export only where the app can show the file', async () => {
+    const user = userEvent.setup({ delay: null });
+    const reveal = vi.fn(async () => undefined);
+    installPlatformHost({ ...webPlatformHost, files: { reveal } } as unknown as Parameters<typeof installPlatformHost>[0]);
+    try {
+      const onSubmit = vi.fn(requestDownloads);
+      renderExportDialog({ onSubmit });
+      await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+      await screen.findByRole('button', { name: RECEIPT_COPY.done });
+      await user.click(screen.getByRole('button', { name: 'Show in Finder' }));
+      expect(reveal).toHaveBeenCalledExactlyOnceWith({ name: onSubmit.mock.calls[0]![0].targets[0]!.fileName });
+    } finally {
+      cleanup();
+      installPlatformHost(webPlatformHost);
+    }
+    renderExportDialog({ onSubmit: vi.fn(requestDownloads) });
+    await clickWhenEnabled(user, screen.getByRole('button', { name: exportSelectedActionLabel(1) }));
+    await screen.findByRole('button', { name: RECEIPT_COPY.done });
+    expect(screen.queryByRole('button', { name: 'Show in Finder' })).toBeNull();
   });
 
   it('keeps the terminal primary seat, refuses implicit submit and requires a fresh export gesture', async () => {

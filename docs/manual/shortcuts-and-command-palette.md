@@ -354,6 +354,8 @@ Project Hub's under **Project Hub**.
 | Zoom out with the Zoom tool | Alt+click |
 | Bold or italic while typing text on the photo | Cmd/Ctrl+B / Cmd/Ctrl+I |
 | Move the text you are typing | Cmd/Ctrl+drag |
+| Zoom smoothly with the Zoom tool | Alt+drag |
+| Put the view back during a Zoom tool drag | Esc |
 | Zoom and pan the canvas by touch | Pinch or drag with two fingers |
 
 Brush, Pencil, Bucket Fill, and Gradient also support **Alt/Option-click** on the canvas as a

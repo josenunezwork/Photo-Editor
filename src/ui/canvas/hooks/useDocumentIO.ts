@@ -76,7 +76,7 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
-import { reportLostMasks, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
+import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
 import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
@@ -2529,6 +2529,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         canSwitchToSave: !copyRequired && Boolean(switchSaveDocument && switchSaveHandle),
         canSaveCopy: Boolean(saveDocument || switchSaveDocument),
         saveToProject: link ? projectName || 'Project' : undefined,
+        saveFileName: saveDocument && saveHandle ? projectSavePresentationText(saveHandle.name, 256) : undefined,
         feedback: feedback ?? (detachedFrom ? PROJECT_LINKED_COPY.photoRemoved(detachedFrom) : undefined),
         copyRequired,
         storagePressure,
@@ -3357,6 +3358,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             ? `Saved to ${fileName} · on disk`
             : projectSaveDownloadedCopy(fileName), 'success');
           reportLostMasks(stored, 'saved', showToast);
+          refusalReason = savedWithoutMasksReason(stored);
           editorComplete = true;
           return true;
         } else {

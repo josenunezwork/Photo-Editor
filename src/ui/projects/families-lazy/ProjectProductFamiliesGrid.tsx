@@ -2,6 +2,7 @@ import {
   memo,
   useCallback,
   useEffect,
+  useId,
   useImperativeHandle,
   useLayoutEffect,
   useMemo,
@@ -32,6 +33,8 @@ import { ProjectPhotoContextMenu } from '@/ui/projects/ProjectPhotoContextMenu';
 import { PROJECT_PLACEHOLDER_REFUSAL } from '@/ui/projects/refusedProjectControlCopy';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from '@/ui/projects/projectDetailCopy';
 import { PROJECT_GRID_COPY } from '@/ui/projects/projectGridCopy';
+import { ProjectGridRow, projectGridCellId } from '@/ui/projects/ProjectGridRow';
+import { projectTileSpokenName } from '@/ui/projects/projectTileSpokenName';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { useProjectChanges } from '@/state/projectChangeOrder';
 import { undoProjectGridChange } from '@/ui/projects/projectGridUndo';
@@ -154,6 +157,8 @@ function readDraggedPhotoId(event: DragEvent, expectedProjectId: string): string
 interface FamilyTile {
   readonly photo: LibraryDocumentRef;
   readonly owningFamilyId: string | null;
+  readonly cellId: string;
+  readonly column: number;
   readonly top: number;
   readonly left: number;
   readonly selected: boolean;
@@ -869,7 +874,7 @@ export function ProjectProductFamiliesGrid({
     () => ({ projectId, working, saving, selectionMode, square, reserveProductSlot, width: tileSize.width, height: tileSize.height }),
     [projectId, working, saving, selectionMode, square, reserveProductSlot, tileSize.width, tileSize.height],
   );
-  const renderVariantTile = ({ photo, owningFamilyId, top, left, selected, lookState, fixKind, tabStop, lifted: inHand, moveTargets, menuSelection }: FamilyTile) => {
+  const renderVariantTile = ({ photo, owningFamilyId, cellId, column, top, left, selected, lookState, fixKind, tabStop, lifted: inHand, moveTargets, menuSelection }: FamilyTile) => {
     const productLabel = projectPhotoProductLabel(photo);
     const isPlaceholder = photo.source.kind === 'placeholder';
     const rating = documentRating(photo);
@@ -897,6 +902,9 @@ export function ProjectProductFamiliesGrid({
           + (selected ? 'ring-2 ring-accent' : '') + (inHand ? ' opacity-50' : '')
         }
         data-product-family-lifted={inHand ? 'true' : undefined}
+        aria-colindex={column + 1}
+        id={cellId}
+        role="gridcell"
         data-product-family-tile={photo.id}
         data-project-doc-flag={flag ?? 'none'}
         data-project-doc-rating={(rating ?? 0).toString()}
@@ -960,7 +968,7 @@ export function ProjectProductFamiliesGrid({
         >
           <button
             aria-disabled={working || undefined}
-            aria-label={PROJECT_GRID_COPY.select(photo.title)}
+            aria-label={projectTileSpokenName(photo, { lookState, fixKind })}
             aria-pressed={selected}
             className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')}
             data-project-photo-target={photo.id}
@@ -1157,11 +1165,35 @@ export function ProjectProductFamiliesGrid({
   const drawTile = useRef(renderVariantTile);
   drawTile.current = renderVariantTile;
 
-  const renderRows = (id: string, members: readonly LibraryDocumentRef[], familyId: string | null) => (
-    <div data-product-family-body={id} className="relative gap-2" style={{ height: layout.heights.get(id) ?? 0, overflowAnchor: 'none' }}>
+  const gridId = useId();
+  /**
+   * Each open section's place, row count and widest row. A folded section has no rows, and so no grid. The place is
+   * counted over folded sections too: a cell id that changed when another product folded would redraw every tile.
+   */
+  const gridShapes = useMemo(() => {
+    const shapes = new Map<string, { place: number; rows: number; columns: number }>();
+    const places = new Map(sections.map((section, index) => [section.id, index]));
+    for (const row of layout.rows) {
+      const shape = shapes.get(row.sectionId);
+      if (shape) shape.rows += 1;
+      else shapes.set(row.sectionId, { place: places.get(row.sectionId) ?? 0, rows: 1, columns: row.end - row.start });
+    }
+    return shapes;
+  }, [layout, sections]);
+  const renderRows = (id: string, members: readonly LibraryDocumentRef[], familyId: string | null, label: string) => {
+    const shape = gridShapes.get(id);
+    const sectionGridId = `${gridId}-${(shape?.place ?? 0).toString()}`;
+    return (
+    <div {...(shape ? { role: 'grid', 'aria-label': label, 'aria-rowcount': shape.rows, 'aria-colcount': shape.columns } : {})}
+      data-product-family-body={id} className="relative gap-2" style={{ height: layout.heights.get(id) ?? 0, overflowAnchor: 'none' }}>
+      {shape ? windowRowsBySection.get(id)?.map(row => (
+        <ProjectGridRow end={row.end} gridId={sectionGridId} key={row.key} row={Math.floor(row.start / shape.columns)} start={row.start} />
+      )) : null}
       {windowRowsBySection.get(id)?.flatMap(row =>
         members.slice(row.start, row.end).map((photo, column) => (
           <ProductFamilyTile
+            cellId={projectGridCellId(sectionGridId, row.start + column)}
+            column={column}
             draw={drawTile}
             fixKind={fixKinds?.get(photo.id)}
             key={photo.id}
@@ -1194,7 +1226,8 @@ export function ProjectProductFamiliesGrid({
         ) : null;
       })}
     </div>
-  );
+    );
+  };
 
   // ── 6. Grid drawing ────────────────────────────────────────────────────────
   return (
@@ -1444,7 +1477,7 @@ export function ProjectProductFamiliesGrid({
                   />
                 </div>
               </div>
-              {renderRows(familySection(family.id), isFolded ? [] : family.photos, family.id)}
+              {renderRows(familySection(family.id), isFolded ? [] : family.photos, family.id, family.label)}
             </section>
           );
         })}
@@ -1505,7 +1538,7 @@ export function ProjectProductFamiliesGrid({
               </div>
             </div>
             {projection.loose.length > 0 ? (
-              renderRows(LOOSE_SECTION, folded.has(LOOSE_SECTION) ? [] : projection.loose, null)
+              renderRows(LOOSE_SECTION, folded.has(LOOSE_SECTION) ? [] : projection.loose, null, COPY.looseTitle)
             ) : null}
           </section>
         ) : null}

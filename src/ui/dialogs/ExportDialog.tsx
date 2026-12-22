@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
+import { revealSavedFileAction } from '@/ui/canvas/hooks/projectSaveCopy';
 import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 
@@ -1626,6 +1627,9 @@ export function ExportDialog({
   const canStopExportBatch = exporting;
   const exportFooterAction = exportFooterActionMeta(exporting, exportProgress?.stopRequested);
   const successfulCompletion = exportCompletedSuccessfully(partialBatch, exportError);
+  // The desktop app can show the file it just saved; a browser offers no such action.
+  const revealExport = successfulCompletion && partialBatch?.files.length === 1
+    ? revealSavedFileAction(partialBatch.files[0]!.fileName) : undefined;
   const settledComplete = partialBatch !== null && exportRemainingIndices(partialBatch).length === 0;
   useLayoutEffect(() => {
     if (exporting) return;
@@ -2523,6 +2527,9 @@ export function ExportDialog({
                     {partialBatch ? EXPORT_DELIVERY_RECEIPT_OWNER_COPY.done : exportFooterAction.label}
                   </button>
                 </Tooltip>}
+                {revealExport ? <button
+                  className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
+                  onClick={revealExport.run} type="button">{revealExport.label}</button> : null}
                 {successfulCompletion ? <button
                   className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover`}
                   onClick={(event) => configureNewDelivery(event.currentTarget)} title={EXPORT_DELIVERY_RECEIPT_OWNER_COPY.configureHint} type="button">{EXPORT_DELIVERY_RECEIPT_OWNER_COPY.exportAgain}</button> : null}

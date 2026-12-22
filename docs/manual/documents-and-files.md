@@ -288,14 +288,14 @@ Close with the tab's **×** (tooltip **Close Document**, or **Close Document (un
 dirty), by middle-clicking the tab, or via **File ▸ Close Document** — which is classed as a
 *destructive* command because it discards the document with its layers and undo history.
 
-A dirty tab raises the **Close Document** dialog: *Close “&lt;title&gt;”? Unsaved changes will be
-lost.* with **Cancel** and **Close Without Saving**. Clean tabs close immediately.
+A dirty tab raises the **Close Document** dialog: *“&lt;title&gt;” has unsaved changes. They will be
+lost if you close without saving.* with **Cancel** and **Close Without Saving**. Clean tabs close immediately.
 
 **Save and Close** appears only for a project opened from a file on this device through the File
 System Access API; it is then the one primary, last, with **Close Without Saving · Cancel · Save and
-Close** in the footer. In Firefox and Safari, and for any new canvas, imported image or recovered
-tab, the dialog offers **Save a Copy…** instead (**Close Without Saving · Cancel · Save a Copy…**)
-with two short lines — *Save a copy to keep your work before closing.* and *Save a Copy downloads a file. This document stays open until you close it.* Choosing **Save a Copy…** sends
+Close** in the footer, and the dialog names the file it writes. In Firefox and Safari, and for any new canvas, imported image or recovered
+tab, the dialog offers **Save a Copy** instead (**Close Without Saving · Cancel · Save a Copy**)
+and says *Save a Copy downloads a file. This document stays open until you close it.* Choosing **Save a Copy** sends
 the copy to browser downloads and returns to the close decision with your unsaved state and recovery
 data intact until a confirmed on-disk write. A background tab whose opened file can be rechecked
 also offers **Save and Close**: it switches to that tab, saves its file, then closes it.
@@ -365,9 +365,9 @@ For documents opened outside a Library project, use these file commands.
   Save stops updating any file on this device that this document was opened from."*, and a
   **Save Copy** button (**Save Copy as Download** in a browser). While saving, the dialog shows progress and prevents duplicate
   submission or dismissal. Before delivery, refusal keeps the typed name and a retryable error.
-  After delivery, a terminal receipt shows the captured filename, requested or uncertain download,
-  and any editor follow-up. Check browser downloads, then choose **Done**;
-  a new copy requires reopening Save As. **Cancel** remains available before submission.
+  After delivery, the dialog closes and a notice names the file and where it went. When the result is
+  uncertain, or the editor could not finish every step, the dialog stays open to say so until you
+  choose **Done**; a new copy requires reopening Save As. **Cancel** remains available before submission.
 
 An unfinished effect adjustment blocks saving with guidance to **Adjust**. Finish or cancel the
 adjustment, or choose **Keep Current State** if its context changed, then save again. Recovery does

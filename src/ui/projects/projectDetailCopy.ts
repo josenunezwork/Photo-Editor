@@ -241,6 +241,7 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   selectShown: 'Select Shown',
   clearSelection: 'Clear Selection',
   reveal: 'Reveal Hidden',
+  selectionCleared: 'Selection cleared',
   selected: (total: number, hidden: number) => `${total} selected${hidden > 0 ? ` · ${hidden} hidden` : ''}`,
   /** The More menu's first row while filters hide some selected photos: every action below reaches them too. */
   appliesToHidden: (total: number, hidden: number) => `Applies to all ${total} selected, including ${hidden} hidden`,
@@ -342,7 +343,6 @@ export const PROJECT_DOCUMENT_SELECTION_COPY = {
   },
   retryNotice: 'Retries only the photos that failed here and are still in this project.',
   retryUnavailable: 'The photos that failed are no longer in this project',
-  busy: 'Finish the current photo work before starting another action.',
   previous: 'Previous Photos',
   next: 'Next Photos',
   page: (page: number, total: number) => `Page ${page.toString()} of ${total.toString()}`,

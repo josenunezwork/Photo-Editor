@@ -25,7 +25,10 @@ export const PROJECT_GRID_COPY = {
   heldPrefix: (state: string) => `${state}: `,
   details: (title: string) => `Photo details: ${title}`,
   photoIdentity: (title: string, productLabel: string) => `${productLabel} · ${title}`,
-  select: (title: string) => `Select photo: ${title}`,
+  /** Said after a photo's name when its tile takes focus; the other words are the caption's own. */
+  spoken: { ready: 'ready, not kept', picked: 'picked', rejected: 'rejected', edited: 'edited' },
+  /** The caption button's name: the tile above it already carries the photo's own. */
+  renameNamed: (identity: string) => `Rename ${identity}`,
   rename: 'Rename Photos', renameOne: 'Rename Photo', renameMenu: 'Rename Photos…', renameMenuOne: 'Rename Photo…', name: 'Display name', pattern: 'Name pattern',
   patternHelp: 'Use {n} for consecutive numbers. Only display names change; files on disk keep their names.',
   save: 'Rename', cancel: 'Cancel', undo: 'Undo Rename',

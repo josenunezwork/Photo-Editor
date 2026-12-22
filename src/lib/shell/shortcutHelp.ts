@@ -105,6 +105,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Zoom out with the Zoom tool', shortcut: 'Alt+click' },
       { action: 'Bold or italic while typing text on the photo', shortcut: TEXT_STYLE_SHORTCUT },
       { action: 'Move the text you are typing', shortcut: TEXT_MOVE_SHORTCUT },
+      { action: 'Zoom smoothly with the Zoom tool', shortcut: 'Alt+drag' },
+      { action: 'Put the view back during a Zoom tool drag', shortcut: 'Esc' },
       // The canvas has honoured pinch-zoom and two-finger pan since
       // `viewportForPinch`, and no user-facing string in the product said so:
       // a phone opens the sample at 13% with a 28px zoom stepper as the only

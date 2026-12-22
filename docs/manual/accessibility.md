@@ -80,6 +80,10 @@ While **Ask** is open, **Skip to Ask** follows **Skip to canvas** and puts the c
 press **Esc** in the empty box when nothing is waiting on the photo: focus returns to the canvas, which shows a
 blue ring while it holds keyboard focus.
 
+On the projects screen the first link reads **Skip to Projects**. While a project with photos is open,
+**Skip to photos** follows it and moves focus to a photo in the grid (the last one you were on, if it is in
+view), or to the project itself when a filter hides every photo.
+
 ### Landmarks
 
 The editor shell is built from real landmark elements, so a screen reader's landmark rotor is a
