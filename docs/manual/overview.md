@@ -355,8 +355,8 @@ document and age, or gives the number of documents. The notice offers **Review�
 (or **Restore** and **Review…** on a single-copy notice).
 A browser download request can leave a recovery copy available for the same document.
 **Review…** opens **Review Recovery Copies**; for a single checkpoint, **Restore** restores it directly.
-**Not Now** hides the notice for this session and keeps the checkpoints; the Hub's **Review Recovery
-Copies** button and **File ▸ Review Recovery Copies…** (also in Search Commands) still offer them. A checkpoint list that could not be read is stated in the same
+**Not Now** hides the notice for this session and keeps the checkpoints; the Hub rail's **Recovery Copies…**
+button and **File ▸ Review Recovery Copies…** (also in Search Commands) still offer them. A checkpoint list that could not be read is stated in the same
 notice. The review says that visible pixels, masks and selection
 come back; **About recovery** adds that they are 8-bit and that Undo history and full float precision
 do not survive. **Restore** restores the checked checkpoints, or every offered one when none is

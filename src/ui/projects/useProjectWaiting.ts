@@ -187,6 +187,8 @@ export function useProjectWaiting(project: LibraryProject, { jobs = NO_JOBS, loo
       const signature = await sha256Text(JSON.stringify([project.createdAt, [...photoIds].sort().map(id => [id, heads.get(id) ?? null])]));
       if (current) setNewPhotos({ project, looks, replacedOnly: replacedOnlyMode, waiting: {
         label: since ? SINCE_COPY.noLookYet(photoIds.length, since, look?.name) : (arrivalIds.length ? COPY.newPhotos : COPY.photosToTry)(photoIds.length, look?.name),
+        // Only arrivals are "new": the "photos waiting to try" sentence keeps its own words on the card.
+        ...(since || arrivalIds.length ? { compactLabel: COPY.newPhotosCard(photoIds.length) } : {}),
         destination: { kind: 'new-photos', methodId: look?.methodId, photoIds, signature, arrivals: arrivalIds.length > 0 },
       } });
     })().catch(() => { if (current) setNewPhotos(undefined); });

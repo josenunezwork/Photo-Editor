@@ -112,7 +112,7 @@ number, *Tab 2*, *Tab 3*, matching its place in the editor's tab strip.
 
 **Recovery checkpoints.** At startup, waiting checkpoints are told by the one-line notice under the
 header (**Restore** · **Dismiss**). Otherwise, when a checkpoint is waiting for a tab that is not open,
-a **Review Recovery Copies** button appears there. It is hidden while the notice or the recovery
+a **Recovery Copies…** button appears at the bottom of the left rail. It is hidden while the notice or the recovery
 review itself is open and returns when you dismiss the notice or close the review with checkpoints
 still waiting.
 
@@ -234,24 +234,24 @@ Reach it by choosing **Projects** in the rail, or from the Pro **Project** panel
 the Projects browser** button, which opens the hub directly on that project.
 
 **The toolbar** sits above the grid, and only over the grid — never over a project's detail
-view, and never over the empty state. It carries the project count (*"1 project"* /
-*"N projects"*), the colour-tag filter chips, a **Sort projects** control, **Brand Kits**, **New Project…**,
-**Import Folder…** (the one filled button) and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
-Once a colour filter narrows the grid the count follows it (*"2 of 12 projects"*), and a signed-in
-account with cloud-only projects sees them named too (*"2 of 12 projects · 3 in cloud"*). A **Keep on
-This Device** button appears just before **New Project…** when this browser has not agreed to keep your
+view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the colour-tag filter chips, a **Sort** control (named *Sort projects* for screen readers), **New Project…**,
+**Import Folder…** (the one filled button), a divider, then **Brand Kits** and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
+Once a colour filter narrows the grid the count follows it (*"2 of 12"*), and a signed-in
+account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*). A **Keep on
+This Device** button appears just after **Brand Kits** when this browser has not agreed to keep your
 Library storage; pressing it asks the browser, and says what the browser answered.
 
-**Sorting** offers **Updated** (the default), **Name**, **Created**, and **Stored Size**. Updated
-and Created sort newest first; Name is case-insensitive A→Z. **Stored Size** sorts largest-first
+**Sorting** offers **Needs you first**, **Last edited** (the default when nothing is waiting), **Name**, **Date created**, and **Stored size**. Last edited
+and Date created sort newest first; Name is case-insensitive A→Z. **Stored size** sorts largest-first
 by the complete known local Library footprint: snapshot heads and retained versions are counted
 once per stored tile, with project metadata included. A legacy record whose snapshot size is not
 known sorts after measured projects rather than pretending it is zero bytes.
 
-**Colour filter chips** render only the colours actually in use across your projects, with
-an **All** chip appearing once at least one tag is in use. Picking colours narrows the grid
-to projects carrying those tags, ANDed with whatever the header search matches; **All** clears
-the colour filter. When a filter matches nothing you get *"No projects match the red color
+**Colour filter chips** render only the colours actually in use across your projects, after the
+status chips and a thin divider. Picking colours narrows the grid
+to projects carrying those tags, ANDed with whatever the header search matches; a pressed colour
+toggles off on a second click, and **Show All Projects** at the end of the row clears the status
+and colour filters together. When a filter matches nothing you get *"No projects match the red color
 tag."* (or the multi-tag / generic variant), with **Show All Projects** to clear the filter.
 If a selected colour is no longer used by any project, it is removed from the filter; any remaining
 valid colours stay selected. On a narrow window the toolbar wraps gracefully:

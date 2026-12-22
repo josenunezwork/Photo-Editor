@@ -98,20 +98,32 @@ describe('the Library load-failure pane', () => {
 });
 
 describe('the Projects toolbar count', () => {
-  it('returns the shipped wording verbatim when nothing narrows the grid', () => {
-    expect(PROJECTS_SECTION_COPY.projectCountLabel(1, 1, 0)).toBe('1 project');
-    expect(PROJECTS_SECTION_COPY.projectCountLabel(12, 12, 0)).toBe('12 projects');
-    expect(PROJECTS_SECTION_COPY.projectCountLabel(0, 0, 0)).toBe('0 projects');
+  it('is the number alone when nothing narrows the grid', () => {
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(1, 1, 0)).toBe('1');
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(30, 30, 0)).toBe('30');
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(0, 0, 0)).toBe('0');
   });
 
   it('counts the set the grid shows once a filter narrows it', () => {
-    expect(PROJECTS_SECTION_COPY.projectCountLabel(2, 12, 0)).toBe('2 of 12 projects');
-    expect(PROJECTS_SECTION_COPY.projectCountLabel(0, 12, 0)).toBe('0 of 12 projects');
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(12, 30, 0)).toBe('12 of 30');
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(0, 12, 0)).toBe('0 of 12');
   });
 
   it('names cloud-only cards the toolbar would otherwise deny', () => {
-    expect(PROJECTS_SECTION_COPY.projectCountLabel(0, 0, 5)).toBe('0 projects · 5 in cloud');
-    expect(PROJECTS_SECTION_COPY.projectCountLabel(2, 12, 3)).toBe('2 of 12 projects · 3 in cloud');
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(30, 30, 5)).toBe('30 · 5 in cloud');
+    expect(PROJECTS_SECTION_COPY.projectCountLabel(0, 0, 5)).toBe('0 · 5 in cloud');
+  });
+
+  it('still speaks the full wording to a screen reader', () => {
+    const spoken = (shown: number, total: number, cloud: number) =>
+      PROJECTS_SECTION_COPY.projectCountSpoken(PROJECTS_SECTION_COPY.projectCountLabel(shown, total, cloud));
+    expect(spoken(1, 1, 0)).toBe('1 project');
+    expect(spoken(30, 30, 0)).toBe('30 projects');
+    expect(spoken(0, 0, 0)).toBe('0 projects');
+    expect(spoken(2, 12, 0)).toBe('2 of 12 projects');
+    expect(spoken(0, 12, 0)).toBe('0 of 12 projects');
+    expect(spoken(30, 30, 5)).toBe('30 projects · 5 in cloud');
+    expect(spoken(2, 12, 3)).toBe('2 of 12 projects · 3 in cloud');
   });
 });
 
@@ -195,7 +207,9 @@ describe('hub status rollup helpers', () => {
 
   it('describes color, status and combined filter empty states', () => {
     expect(PROJECTS_SECTION_COPY.filteredEmpty(['red'])).toBe('No projects match the red color label.');
-    expect(PROJECTS_SECTION_COPY.filteredEmpty([], ['review'])).toBe('No projects match the Needs you status.');
+    // The chip counts only projects with photos to review; "Needs you first" (the sort) also lifts running and stale ones.
+    expect(PROJECTS_SECTION_COPY.statusChipLabel('review')).toBe('To review');
+    expect(PROJECTS_SECTION_COPY.filteredEmpty([], ['review'])).toBe('No projects match the To review status.');
     expect(PROJECTS_SECTION_COPY.filteredEmpty(['blue'], ['running', 'stopped'])).toBe(
       'No projects match the Running, Stopped statuses and the blue color label.',
     );

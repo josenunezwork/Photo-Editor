@@ -82,6 +82,14 @@ afterEach(() => {
 });
 
 describe('hub search keyboard recovery', () => {
+  it('gives the field 280 px at desktop widths, room for its whole placeholder', () => {
+    renderHub(sunsets(2));
+    const field = document.querySelector<HTMLInputElement>('[data-hub-search]')!;
+    expect(field.className).toContain('sm:w-[280px]');
+    expect(field.className).not.toContain('sm:w-[200px]');
+    expect(field.placeholder).toBe('Search projects and photos');
+  });
+
   it('finds archived projects when the active library is empty and selects the archived ID', () => {
     const archived = { ...sunsets(1)[0], id: 'archive', name: 'Clearance 2025', archivedAt: 3_000 };
     const deleted = { ...archived, id: 'deleted', deletedAt: 4_000 };

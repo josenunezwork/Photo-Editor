@@ -36,7 +36,7 @@ import { isAutomationWorkspaceTarget } from '@/lib/shell/keymap';
 
 import { ContinueStrip } from './ContinueStrip';
 import { DocumentNavigator } from '@/ui/layout/DocumentNavigator';
-import { RECOVERY_REVIEW_LABEL, RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/recoverySessionCopy';
+import { RECOVERY_RAIL_LABEL, RECOVERY_STARTUP_NOTICE_COPY } from '@/ui/canvas/recoverySessionCopy';
 import type { RecoveryStartupNoticeView } from '@/ui/canvas/hooks/useRecoveryReview';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 import { PROJECT_HUB_SEARCH_COPY } from './projectHubSearchCopy';
@@ -177,7 +177,16 @@ function splitRecoveryNoticeMessage(message: string): { primary: string; seconda
  * page status band surface, radius and height so only the leading icon carries the warning tone.
  */
 function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView | null }) {
-  const text = notice ? splitRecoveryNoticeMessage(notice.message) : null;
+  const split = notice ? splitRecoveryNoticeMessage(notice.message) : null;
+  // The single-copy sentence about Restore moves onto the Restore button as its tooltip (it stays in `title` and the toast).
+  const hasRestoreNote = split !== null && split.secondary.includes(RECOVERY_STARTUP_NOTICE_COPY.restoreNote);
+  const text = split && hasRestoreNote
+    ? { primary: split.primary, secondary: split.secondary.replace(RECOVERY_STARTUP_NOTICE_COPY.restoreNote, '').replace(/\s{2,}/gu, ' ').replace(/^\s+$/u, '') }
+    : split;
+  const restoreButton = notice ? (
+    <button aria-disabled={notice.busy} className={SECONDARY}
+      onClick={() => { if (!notice.busy) notice.onRestore(); }} type="button">{notice.actionLabel}</button>
+  ) : null;
   return (
     <div aria-label={notice ? RECOVERY_STARTUP_NOTICE_COPY.region : undefined}
       className={notice ? 'mx-3 mt-2 flex min-h-9 min-w-0 items-center gap-2 rounded-panel bg-panel py-1.5 pl-3 pr-1 text-[13px] text-primary' : 'contents'}
@@ -188,8 +197,9 @@ function RecoveryStartupNotice({ notice }: { notice: RecoveryStartupNoticeView |
       </p>
       {notice ? (
         <span className="flex shrink-0 items-center gap-1">
-          <button aria-disabled={notice.busy} className={SECONDARY}
-            onClick={() => { if (!notice.busy) notice.onRestore(); }} type="button">{notice.actionLabel}</button>
+          {hasRestoreNote
+            ? <Tooltip content={RECOVERY_STARTUP_NOTICE_COPY.restoreHint} side="bottom">{restoreButton}</Tooltip>
+            : restoreButton}
           {notice.onReview ? (
             <button aria-disabled={notice.busy} className={GHOST}
               onClick={() => { if (!notice.busy) notice.onReview?.(); }} type="button">{RECOVERY_STARTUP_NOTICE_COPY.reviewCopy}</button>
@@ -924,6 +934,8 @@ export function ProjectHub(props: ProjectHubProps) {
         {projectsCountLabel ? (
           <span
             className={clsx('numeric shrink-0 whitespace-nowrap text-[11px] text-secondary', mobileSearchOpen && 'max-sm:hidden')}
+            aria-label={PROJECTS_SECTION_COPY.projectCountSpoken(projectsCountLabel)}
+            role="img"
             data-project-count
           >
             {projectsCountLabel}
@@ -971,7 +983,7 @@ export function ProjectHub(props: ProjectHubProps) {
               aria-expanded={searchActive}
               aria-label={PROJECT_HUB_SEARCH_COPY.ariaLabel}
               autoComplete="off"
-              className="control-field focus-ring h-7 w-[168px] rounded bg-control-fill pl-7 pr-7 text-[12px] text-primary placeholder-shown:pr-2 transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[200px] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:pr-12"
+              className="control-field focus-ring h-7 w-[168px] rounded bg-control-fill pl-7 pr-7 text-[12px] text-primary placeholder-shown:pr-2 transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover focus:bg-control-fill-hover max-sm:w-[calc(100vw-1rem)] sm:w-[280px] [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:pr-12"
               data-hub-search
               onChange={(event) => {
                 setSearchResultLimit(HUB_SEARCH_PAGE_SIZE);
@@ -1182,24 +1194,27 @@ export function ProjectHub(props: ProjectHubProps) {
       </div>
 
       <div className="flex min-h-0 flex-1">
-        <nav
-          aria-label="Project Hub sections"
-          className={clsx('w-[168px] shrink-0 flex-col gap-1 bg-app p-2',
-            askProjectId === null ? 'hidden sm:flex' : 'project-detail-side-nav')}
-          onKeyDown={(event) => handleRailKeyDown(event, desktopRailRefs)}
-        >
-          {renderRailItems(false, desktopRailRefs)}
-        </nav>
+        <div className={clsx('w-[168px] shrink-0 flex-col bg-app',
+          askProjectId === null ? 'hidden sm:flex' : 'project-detail-side-nav')}>
+          <nav
+            aria-label="Project Hub sections"
+            className="flex flex-col gap-1 p-2"
+            onKeyDown={(event) => handleRailKeyDown(event, desktopRailRefs)}
+          >
+            {renderRailItems(false, desktopRailRefs)}
+          </nav>
+          {/* Outside the nav on purpose: the rail's arrow keys rove its sections only; this is one more Tab stop after them. */}
+          {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen && !props.recoveryNotice ? (
+            <button className={clsx(GHOST, 'mx-2 mb-2 mt-auto')}
+              onClick={props.onReviewRecovery} type="button">
+              <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+              {RECOVERY_RAIL_LABEL}
+            </button>
+          ) : null}
+        </div>
 
         <div className="flex min-h-0 min-w-0 flex-1 flex-col">
           <RecoveryStartupNotice notice={props.recoveryNotice ?? null} />
-          {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen && !props.recoveryNotice ? (
-            <button className={clsx(GHOST, 'mx-4 my-1 self-start')}
-              onClick={props.onReviewRecovery} type="button">
-              <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-              {RECOVERY_REVIEW_LABEL + '…'}
-            </button>
-          ) : null}
           <ContinueStrip activeTabId={props.activeTabId ?? null} onContinue={handleContinue} tabs={visibleContinueTabs} />
           <ProjectCleanupNotice />
 

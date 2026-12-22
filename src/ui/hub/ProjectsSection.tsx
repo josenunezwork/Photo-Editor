@@ -181,7 +181,7 @@ export function filterProjectsByStatus(
 
 /**
  * The hub sort Select options (`data-project-sort`). "Needs you first" sits ahead
- * of Updated so typeahead from Updated still jumps forward to Name.
+ * of Last edited so typeahead from Last edited still jumps forward to Name.
  */
 const PROJECT_SORT_OPTIONS: { value: ProjectSortOrder; label: string }[] = [
   { value: 'needs-you', label: PROJECTS_SECTION_COPY.sortNeedsYou },
@@ -1275,7 +1275,7 @@ export function ProjectsSection() {
     if (activeElement?.isConnected && activeElement !== ownerDocument.body && activeElement !== ownerDocument.documentElement) return;
     const target = [
       'button[data-project-status-chip]',
-      'button[data-project-color-all]',
+      'button[data-project-color-chip]',
       'button[data-project-card]',
       '[data-project-sort] button',
     ].map((selector) => sectionRoot.querySelector<HTMLButtonElement>(`${selector}:not(:disabled)`))
@@ -1403,14 +1403,28 @@ export function ProjectsSection() {
       {showProjectActions ? (
         <div className="ml-auto flex flex-wrap items-center gap-2">
           <div className="flex items-center gap-1 text-[12px] text-secondary" data-project-sort={sortOrder}>
+            <span aria-hidden="true" data-project-sort-label="true">{PROJECTS_SECTION_COPY.sortLabel}</span>
             <Select
-              className="w-32"
+              className="w-36"
               label="Sort projects"
               onChange={(value) => setChosenSortOrder(value as ProjectSortOrder)}
               options={PROJECT_SORT_OPTIONS}
               value={sortOrder}
             />
           </div>
+          <button
+            aria-busy={creation.pending}
+            className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-transparent px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-hover [@media(pointer:coarse)]:h-11"
+            data-project-create="true"
+            disabled={creation.busy}
+            onClick={event => creation.begin(event.currentTarget)}
+            type="button"
+          >
+            <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
+          </button>
+          {importFolderButton}
+          <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" data-project-header-divider="true" />
           <BrandKitsButton />
           {/* Offered only when the browser has not granted persistence: on `true` there is nothing
               to ask for, and on `null` the API is absent so the request would fail silently. One
@@ -1428,18 +1442,6 @@ export function ProjectsSection() {
               </button>
             </Tooltip>
           ) : null}
-          <button
-            aria-busy={creation.pending}
-            className="btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center gap-1.5 whitespace-nowrap rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:h-11"
-            data-project-create="true"
-            disabled={creation.busy}
-            onClick={event => creation.begin(event.currentTarget)}
-            type="button"
-          >
-            <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-            {creation.pending ? PROJECT_CREATE_COPY.creating : PROJECTS_SECTION_COPY.newProject}
-          </button>
-          {importFolderButton}
           <BrowserRefreshButton />
         </div>
       ) : null}
@@ -1586,7 +1588,7 @@ export function ProjectsSection() {
         <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-8" data-project-list-scroll="true"
           onScroll={() => listPlaceRef.current.capture()} ref={listScrollRef}>
           <div className="flex min-h-full flex-col">
-          {!hasNothing && !landingInFlight ? (
+          {!hasNothing && !landingInFlight && projects.length <= 3 ? (
             <p className="flex items-center gap-1.5 pb-3 text-[12px] text-secondary" data-hub-drop-hint="true">
               <FolderInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
               {PROJECTS_SECTION_COPY.dropHint}
@@ -1625,17 +1627,10 @@ export function ProjectsSection() {
                       </button>
                     );
                   })}
-                  {statusFilterActive ? (
-                    <button
-                      className={TEXT_LINK}
-                      data-project-status-reset="true"
-                      onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
-                      type="button"
-                    >
-                      {PROJECTS_SECTION_COPY.showAll}
-                    </button>
-                  ) : null}
                 </div>
+              ) : null}
+              {usedColorTags.length > 0 && (visibleRollupKinds.length > 0 || statusFilterActive) ? (
+                <span aria-hidden="true" className="h-4 w-px shrink-0 bg-hairline" data-project-filter-divider="true" />
               ) : null}
               {usedColorTags.length > 0 ? (
                 <div
@@ -1644,21 +1639,6 @@ export function ProjectsSection() {
                   data-project-color-filter="true"
                   role="group"
                 >
-                  <button
-                    aria-label="Show all project colors"
-                    aria-pressed={!colorFilterActive}
-                    className={
-                      'focus-ring h-6 rounded-full px-2.5 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-10 ' +
-                      (colorFilterActive
-                        ? 'text-secondary hover:bg-hover hover:text-primary'
-                        : 'bg-accent-surface text-primary')
-                    }
-                    data-project-color-all="true"
-                    onClick={() => setColorFilter(new Set())}
-                    type="button"
-                  >
-                    All
-                  </button>
                   {usedColorTags.map((tag) => {
                     const active = colorFilter.has(tag);
                     return (
@@ -1685,6 +1665,16 @@ export function ProjectsSection() {
                     );
                   })}
                 </div>
+              ) : null}
+              {statusFilterActive || colorFilterActive ? (
+                <button
+                  className={TEXT_LINK}
+                  data-project-status-reset="true"
+                  onClick={(event) => { claimFilterFocus(event.currentTarget); clearAllFilters(); }}
+                  type="button"
+                >
+                  {PROJECTS_SECTION_COPY.showAll}
+                </button>
               ) : null}
             </div>
           ) : null}
@@ -1714,10 +1704,10 @@ export function ProjectsSection() {
               {landingInFlight && landingInView ? <DropLandingGrid landing={landingInView} /> : null}
               {visibleProjects.length > 0 ? (
                 <div
-                  className="grid gap-x-6 gap-y-8"
+                  className="grid gap-x-5 gap-y-6"
                   data-project-grid="true"
                   ref={projectGridRef}
-                  style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(224px, 1fr))' }}
+                  style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))' }}
                 >
                   {visibleProjects.map((project) => (
                     <ProjectCard
@@ -1772,8 +1762,8 @@ export function ProjectsSection() {
                     In cloud
                   </h3>
                   <div
-                    className="grid gap-x-6 gap-y-8"
-                    style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(224px, 1fr))' }}
+                    className="grid gap-x-5 gap-y-6"
+                    style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))' }}
                   >
                     {remoteProjects.map((remote) => (
                       <div

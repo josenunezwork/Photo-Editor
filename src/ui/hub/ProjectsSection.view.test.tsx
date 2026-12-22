@@ -183,19 +183,41 @@ it('shows one empty state on an empty device, with no second photo hero, and no 
   expect(screen.queryByRole('heading', { name: START_SECTION_COPY.dropHeadline })).toBeNull();
 });
 
-it('orders the Projects header select, icon-only Brand Kits, New Project…, then Import Folder… as the one filled button', () => {
+it('keeps the drop hint for a small library and drops it once there are four projects (the drag itself says it then)', () => {
+  seed([1, 2, 3].map(n => project({ id: `p${n}`, name: `Set ${n}` })));
+  const small = renderSection();
+  expect(small.container.querySelector('[data-hub-drop-hint="true"]')).not.toBeNull();
+  small.unmount();
+  seed([1, 2, 3, 4].map(n => project({ id: `p${n}`, name: `Set ${n}` })));
+  const four = renderSection();
+  expect(four.container.querySelector('[data-hub-drop-hint="true"]')).toBeNull();
+});
+
+it('orders the Projects header select, ghost New Project…, Import Folder… as the one filled button, a divider, then icon-only Brand Kits', () => {
   seed([project({ id: 'row', name: 'Catalogue' })]);
   const { container } = renderSection();
   const header = container.querySelector<HTMLElement>('[data-projects-header="true"]')!;
   expect(header.textContent).not.toContain('Sort:');
+  // The select reads "Sort" on screen, and its options say what they sort by in sentence case.
+  expect(header.querySelector('[data-project-sort-label]')?.textContent).toBe('Sort');
+  expect([PROJECTS_SECTION_COPY.sortNeedsYou, PROJECTS_SECTION_COPY.sortUpdated, PROJECTS_SECTION_COPY.sortName, PROJECTS_SECTION_COPY.sortCreated, PROJECTS_SECTION_COPY.sortSize])
+    .toEqual(['Needs you first', 'Last edited', 'Name', 'Date created', 'Stored size']);
+  expect(screen.getByRole('combobox', { name: 'Sort projects' }).className).toContain('w-36');
   expect(screen.getByRole('combobox', { name: 'Sort projects' })).toBeTruthy();
   const create = header.querySelector('[data-project-create]')!;
   const folder = header.querySelector('[data-project-import-folder]')!;
   const kits = screen.getByRole('button', { name: 'Brand Kits' });
   expect(kits.textContent).toBe('');
   expect(kits.className).toContain('w-7');
-  expect(kits.compareDocumentPosition(create) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  const divider = header.querySelector('[data-project-header-divider]')!;
   expect(create.compareDocumentPosition(folder) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(folder.compareDocumentPosition(divider) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(divider.compareDocumentPosition(kits) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  expect(divider.className).toContain('bg-hairline');
+  // New Project… is the quiet one: no fill at rest, the hover wash only.
+  expect(create.className).toContain('bg-transparent');
+  expect(create.className).toContain('hover:bg-hover');
+  expect(create.className).not.toContain('bg-button-fill');
   // Only Import Folder… leads, at the same 28 px height as its neighbours.
   expect(folder.className).toBe(PRIMARY);
   expect(folder.className).toContain('min-h-7');
@@ -291,11 +313,11 @@ describe('what the Projects pane shows while the library loads', () => {
       expect(tile.getAttribute('aria-hidden')).toBe('true');
     });
 
-    // The skeleton has the real grid's shape (24/32 px gaps, 224 px columns, floating-radius covers), so the swap moves nothing.
+    // The skeleton has the real grid's shape (20/24 px gaps, 184 px columns, floating-radius covers), so the swap moves nothing.
     const grid = tiles[0].parentElement as HTMLElement;
-    expect(grid.className).toContain('gap-x-6');
-    expect(grid.className).toContain('gap-y-8');
-    expect(grid.style.gridTemplateColumns).toContain('224px');
+    expect(grid.className).toContain('gap-x-5');
+    expect(grid.className).toContain('gap-y-6');
+    expect(grid.style.gridTemplateColumns).toContain('184px');
     expect(tiles[0].firstElementChild?.className).toContain('rounded-floating');
   });
 
@@ -307,6 +329,19 @@ describe('what the Projects pane shows while the library loads', () => {
       expect(container.querySelector('[data-project-grid="true"]')).not.toBeNull();
     });
     expect(container.querySelector('[data-projects-loading="true"]')).toBeNull();
+  });
+
+  it('packs the real grid at 184 px columns with 20/24 px gaps, so 30 projects show more whole cards', async () => {
+    seed([project({ id: 'p1', name: 'Yosemite' })]);
+    const { container } = renderSection();
+
+    await waitFor(() => {
+      expect(container.querySelector('[data-project-grid="true"]')).not.toBeNull();
+    });
+    const grid = container.querySelector<HTMLElement>('[data-project-grid="true"]') as HTMLElement;
+    expect(grid.className).toContain('gap-x-5');
+    expect(grid.className).toContain('gap-y-6');
+    expect(grid.style.gridTemplateColumns).toBe('repeat(auto-fill, minmax(184px, 1fr))');
   });
 });
 
@@ -481,6 +516,31 @@ describe('the Projects toolbar count', () => {
     expect(container.querySelectorAll('[data-project-grid="true"] > *')).toHaveLength(2);
   });
 
+  it('has no All pill: one Show All Projects link appears for a colour filter alone and clears it', async () => {
+    seed([
+      project({ id: 'p1', name: 'Yosemite', colorTag: 'red' }),
+      project({ id: 'p2', name: 'Tahoe', colorTag: 'blue' }),
+    ]);
+    const { container } = renderSection();
+    await screen.findByRole('button', { name: 'Filter by red' });
+    expect(screen.queryByRole('button', { name: 'Show all project colors' })).toBeNull();
+    expect(container.querySelector('[data-project-color-all]')).toBeNull();
+    expect(screen.queryByRole('button', { name: PROJECTS_SECTION_COPY.showAll })).toBeNull();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Filter by red' }));
+    const reset = await screen.findByRole('button', { name: PROJECTS_SECTION_COPY.showAll });
+    expect(container.querySelectorAll('[data-project-grid="true"] > *')).toHaveLength(1);
+
+    await userEvent.click(reset);
+    expect(container.querySelectorAll('[data-project-grid="true"] > *')).toHaveLength(2);
+    expect(screen.queryByRole('button', { name: PROJECTS_SECTION_COPY.showAll })).toBeNull();
+
+    // A second click on a pressed dot still toggles it off.
+    await userEvent.click(screen.getByRole('button', { name: 'Filter by red' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Filter by red' }));
+    expect(container.querySelectorAll('[data-project-grid="true"] > *')).toHaveLength(2);
+  });
+
   it('keeps deletion focus through color-filter reconciliation when the deleted card was the final Red project', async () => {
     seed([
       project({ id: 'red', name: 'Red project', colorTag: 'red' }),
@@ -617,7 +677,7 @@ describe('status rollup chips, Needs-you sort and folder-first empty state', () 
       await user.click(container.querySelector<HTMLButtonElement>('[data-project-filter-reset="true"]')!);
       expect(cardIds(container)).toEqual(['p-run', 'p-stop', 'p-rev', 'p-idle']);
 
-      // Explicitly choosing Updated overrides the Needs you first default.
+      // Explicitly choosing Last edited overrides the Needs you first default.
       const sortTrigger = screen.getByRole('combobox', { name: 'Sort projects' });
       sortTrigger.focus();
       await user.keyboard('{Enter}');
