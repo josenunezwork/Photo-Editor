@@ -96,8 +96,17 @@ export interface LookPhotoAdaptation {
   safeTemperaturePermille(wantedTemperaturePermille: number, tintPermille: number): number;
 }
 
-/** Materialize a validated preset stack with deterministic ids and procedural seeds. */
-export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string, statistics?: LookPhotoAdaptation | null): AdjustmentNode[] {
+/**
+ * Materialize a validated preset stack with deterministic ids and procedural seeds. `strength` (0..1) fades every
+ * node by the same share; it is the caller's choice for one use and is never part of a stored preset.
+ */
+export function instantiateOpPresetNodes(
+  preset: OpPreset,
+  instanceKey: string,
+  statistics?: LookPhotoAdaptation | null,
+  strength = 1,
+): AdjustmentNode[] {
+  const fade = Number.isFinite(strength) ? Math.min(1, Math.max(0, strength)) : 1;
   const builtin = OP_PRESETS.some(entry => entry.id === preset.id && JSON.stringify(entry.nodes) === JSON.stringify(preset.nodes));
   return preset.nodes
     .filter(isSupportedOpPresetNode)
@@ -134,7 +143,7 @@ export function instantiateOpPresetNodes(preset: OpPreset, instanceKey: string, 
         id: stablePresetNodeId(nodeKey),
         opacity: (builtin && statistics && adapted.type === 'clarity' && Number(adapted.params.amount) > 0 ? .55 : 1) * (typeof entryOpacity === 'number' && Number.isFinite(entryOpacity)
           ? Math.min(1, Math.max(0, entryOpacity))
-          : (node.opacity ?? 1)) * legacyGradientMix,
+          : (node.opacity ?? 1)) * legacyGradientMix * fade,
         params: adapted.params,
       };
     });
@@ -175,8 +184,8 @@ export function validOpPresetNodeCount(preset: Pick<OpPreset, 'nodes'>): number 
   return preset.nodes.filter(isSupportedOpPresetNode).length;
 }
 
-function editableNodeCountLabel(count: number): string {
-  return count.toString() + ' editable adjustment ' + (count === 1 ? 'node' : 'nodes');
+function effectCountLabel(count: number): string {
+  return count.toString() + (count === 1 ? ' effect' : ' effects');
 }
 
 export function opPresetButtonMeta(preset: Pick<OpPreset, 'label' | 'nodes'>, canApplyToLayer: boolean): OpPresetButtonMeta {
@@ -190,16 +199,16 @@ export function opPresetButtonMeta(preset: Pick<OpPreset, 'label' | 'nodes'>, ca
   const validNodeCount = validOpPresetNodeCount(preset);
   if (validNodeCount === 0) {
     return {
-      ariaLabel: preset.label + ' look preset has no supported adjustment nodes',
-      tooltip: preset.label + ' cannot be previewed or applied because it has no supported adjustment nodes',
+      ariaLabel: preset.label + ' has no effects this version can use',
+      tooltip: preset.label + ' cannot be previewed or applied: it has no effects this version can use',
     };
   }
 
-  const nodeCount = editableNodeCountLabel(validNodeCount);
+  const nodeCount = effectCountLabel(validNodeCount);
 
   return {
-    ariaLabel: 'Apply ' + preset.label + ' look preset, ' + nodeCount,
-    tooltip: 'Apply ' + preset.label + ' - appends ' + nodeCount + ' to the active layer',
+    ariaLabel: 'Apply ' + preset.label + ', ' + nodeCount,
+    tooltip: 'Apply ' + preset.label + ' - adds ' + nodeCount + ' to the active layer',
   };
 }
 

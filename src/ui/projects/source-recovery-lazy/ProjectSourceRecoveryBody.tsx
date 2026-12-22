@@ -1,5 +1,5 @@
 import { useState, useSyncExternalStore } from 'react';
-import { ExternalLink, FolderCheck } from 'lucide-react';
+import { ExternalLink } from 'lucide-react';
 import { Checkbox } from '@/ui/primitives';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -31,7 +31,7 @@ export function ProjectSourceRecoveryBody({ controller }: { controller: SourceRe
       </div>
     </DialogDetails>
     {view.rows.length > 0 ? <p className="text-[12px] text-primary" role="status">{view.message}</p>
-      : <div className="rounded-floating bg-control-fill" role="status"><DialogEmptyState icon={FolderCheck} message={view.message} /></div>}
+      : <div className="rounded-floating bg-control-fill" role="status"><DialogEmptyState spot="projectFolder" message={view.message} /></div>}
     {view.rows.length > 0 ? <p className={DIALOG_SECTION_LABEL_CLASS}>{COPY.sourcesLabel}</p> : null}
     <ul className="max-h-72 space-y-2 overflow-auto pb-2">
       {view.rows.slice(start, start + PAGE_SIZE).map(row => <li key={row.target.id} className="rounded-floating bg-control-fill p-3 text-[12px] text-primary">

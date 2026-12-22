@@ -9,7 +9,6 @@ import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { projectMethodRunSubmission, startProjectMethodRun } from '@/ui/projects/project-methods-lazy/projectMethodFlow';
 import { PROJECT_METHODS_COPY as COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { readSource, type ProjectLookSaved, type SizeScopeChoice } from './useProjectLookAuthoring';
-import { OBJECT_MODEL_ASK_COPY } from '@/ui/projects/away/objectModelAskCopy';
 import { bindPersonStartedRun } from '@/ui/projects/useRememberedChoices';
 
 // Apply for one project: the saved Look a run is about to use, and the one function that starts that run. Lifted out
@@ -68,6 +67,8 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
   // eslint-disable-next-line react-hooks/rules-of-hooks -- the hook calls every hook it uses before it throws, so the order never changes
   try { coordinator = useAutomationJobCoordinator(); } catch { /* not published yet */ }
   const [runTarget, setRunTarget] = useState<ProjectLookRunTarget | null>(null);
+  // Kept with the target it was asked for, so choosing another look or leaving the step drops the question with it.
+  const [modelAskedFor, setModelAskedFor] = useState<ProjectLookRunTarget | null>(null);
   /**
    * Starts the run of `target` on `ids`. Resolves with the run-start outcome, or null when nothing was started
    * (the Look went stale, the retry is refused, or a start is already reading photos).
@@ -84,10 +85,10 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
     }
     if (!live.current) return null;
     // A look that needs the on-device object model runs only once the model is here, coming, or its download is
-    // allowed: the run never starts the 176 MB download itself. The page's own line asks.
+    // allowed: the run never starts the 176 MB download itself. The host shows the question with its Download button.
     const model = await import('@/ui/projects/away/objectModelAsk');
     if (await model.lookNeedsObjectModel(target.version.definition) && !(await model.objectModelReady())) {
-      if (live.current) setMessage(OBJECT_MODEL_ASK_COPY.ask(model.objectModelMegabytes()));
+      if (live.current) { setMessage(null); setModelAskedFor(target); }
       return null;
     }
     if (!live.current) return null;
@@ -114,5 +115,10 @@ export function useProjectLookApply({ project, live, setMessage }: ProjectLookAp
       return { jobId: result.job.id, unreadable };
     });
   };
-  return { runTarget, setRunTarget, applyLook };
+  return {
+    runTarget, setRunTarget, applyLook,
+    /** The last Apply of this target started nothing because the look model is not here: draw `ObjectModelAsk`. */
+    asksForModel: modelAskedFor !== null && modelAskedFor === runTarget,
+    dismissModelAsk: () => setModelAskedFor(null),
+  };
 }

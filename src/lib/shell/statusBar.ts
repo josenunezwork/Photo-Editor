@@ -1,7 +1,7 @@
 import { FIRST_RUN_EMPTY_COPY } from './firstRunEmptyCopy';
 import { layerRowMetaText, layerRowMetaTooltip, layerTypeLabel } from '@/lib/layer/layerMeta';
 import { quadTransform } from '@/lib/layer/layerQuad';
-import { layerDocumentBounds } from '@/lib/layer/layerTransform';
+import { layerDocumentBounds, type LayerDocumentBounds } from '@/lib/layer/layerTransform';
 import { selectionBoundsFootprintPercent } from '@/lib/selection/selectionHud';
 import type { Selection } from '@/model/Selection';
 import type { Layer } from '@/model/Layer';
@@ -43,7 +43,7 @@ function pickerTargetLongLabel(target: PickedColorReadout['target']): string {
 }
 
 function pickerSourceShortLabel(source: PickedColorReadout['source']): string {
-  return source === 'merged' ? 'Merged' : 'Layer';
+  return source === 'merged' ? 'All layers' : 'This layer';
 }
 
 function pickerSourceLongLabel(source: PickedColorReadout['source']): string {
@@ -111,8 +111,8 @@ export function statusBarEffectComparisonMeta(
 
   if (peek) {
     return {
-      ariaLabel: 'Without effects preview is active',
-      label: 'Without effects',
+      ariaLabel: 'Showing Before, without effects',
+      label: 'Before',
       tooltip: 'Showing the photo without effects',
     };
   }
@@ -120,9 +120,9 @@ export function statusBarEffectComparisonMeta(
   const splitPercent = Math.round(normalizeEffectComparisonSplit(split) * 100).toString() + '%';
 
   return {
-    ariaLabel: 'Without effects and with effects comparison, split at ' + splitPercent,
-    label: 'Without effects ' + splitPercent + ' · With effects',
-    tooltip: 'Without effects on the left, with effects on the right · split at ' + splitPercent,
+    ariaLabel: 'Before and After comparison, split at ' + splitPercent,
+    label: 'Before ' + splitPercent + ' · After',
+    tooltip: 'Before, without effects, on the left; After on the right · split at ' + splitPercent,
   };
 }
 
@@ -205,9 +205,16 @@ export function statusBarTargetMeta(
   };
 }
 
-export function statusBarGeometryMeta(layer: Layer | null): StatusBarMeta | null {
+/** `groupBounds` is where a group's layers sit; a group's own stored offset never moves, so it is not shown. */
+export function statusBarGeometryMeta(layer: Layer | null, groupBounds: LayerDocumentBounds | null = null): StatusBarMeta | null {
   if (!layer) {
     return null;
+  }
+
+  if (layer.type === 'group') {
+    if (!groupBounds) return null;
+    const label = 'x ' + rounded(groupBounds.x) + ', y ' + rounded(groupBounds.y) + ' · ' + dimensionText(rounded(groupBounds.w), rounded(groupBounds.h));
+    return { ariaLabel: 'Group contents for ' + layer.name + ': ' + label, label, tooltip: 'Group contents for ' + layer.name + ' · ' + label };
   }
 
   if (layer.type === 'raster' && quadTransform(layer)) {

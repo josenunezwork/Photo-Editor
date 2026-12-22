@@ -1,7 +1,11 @@
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
+import { WaitBlock } from '@/ui/primitives/Waiting';
 import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type DragEvent, type KeyboardEvent as ReactKeyboardEvent, type MouseEvent, type ReactNode } from 'react';
 
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
-import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, Pencil, Trash2, type LucideIcon } from 'lucide-react';
+import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, type LucideIcon } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
+import { Pencil } from '@/ui/icons/toolIcons';
 
 import { formatBytes } from '@/lib/document/documentStats';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
@@ -11,12 +15,20 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
+import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
+import { PROJECT_CHANGE_STILL_FINISHING } from './refusedProjectControlCopy';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import {
+  MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_ROW_ICON_CLASS, MENU_SEPARATOR_CLASS,
+  MENU_SURFACE_CLASS, REFUSED_ROW_PROPS,
+} from '@/ui/primitives/menuStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
-import { pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, type ProjectSortOrder } from './browserModel';
+import { pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, projectOpenedAt, type ProjectSortOrder } from './browserModel';
 import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
-import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
+import { useLibraryThumbnail } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
@@ -67,7 +79,7 @@ function farFromCoverAspect(aspect: number | null): boolean {
 function ProjectCardCoverImage({ coverProjectId, document, showWholePhoto }: {
   coverProjectId?: string; document: LibraryDocumentRef; showWholePhoto: boolean;
 }) {
-  const source = useLibraryThumbnailSource(document.thumbnail);
+  const { source, pending } = useLibraryThumbnail(document.thumbnail);
   // Stored size first so an extreme photo does not jump on load; the loaded thumbnail wins.
   const [loadedAspect, setLoadedAspect] = useState(null as number | null);
   const aspect = loadedAspect ?? coverAspect(document.width, document.height);
@@ -75,7 +87,7 @@ function ProjectCardCoverImage({ coverProjectId, document, showWholePhoto }: {
   return source ? (
     <img alt="" className={`block h-full w-full ${fitWhole ? 'object-contain' : 'object-cover'}`} data-project-card-cover={coverProjectId} decoding="async"
       onLoad={(event) => setLoadedAspect(coverAspect(event.currentTarget.naturalWidth, event.currentTarget.naturalHeight))} src={source} />
-  ) : null;
+  ) : pending ? <div className="wait-quiet h-full"><WaitBlock className="h-full !rounded-none" /></div> : null;
 }
 
 function ProjectCardMosaic({ cover, projectId, showWholePhoto }: {
@@ -104,7 +116,7 @@ interface ProjectCardProps {
    * and never runs the waiting hook itself. Without it the card runs the hook as before.
    */
   hubStatus?: boolean;
-  /** The list's sort: Date created and Stored size put their own value on the meta line, so the order can be read. */
+  /** The list's sort: Last opened, Date created and Stored size put their own value on the meta line, so the order can be read. */
   sortedBy?: ProjectSortOrder;
   /** An accepted parent visit owns focus after the overflow menu closes. */
   onDuplicate: (id: string, name: string, opener: HTMLButtonElement | null) => boolean;
@@ -207,8 +219,8 @@ function focusAfterCardLeaves(ownerDocument: Document, archivedId: string, neigh
 }
 
 /** The card menu's rows: the same 14 px icon column as the project page's Project options menu. */
-const MENU_ITEM = 'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro aria-disabled:opacity-60 data-[highlighted]:bg-hover data-[highlighted]:text-primary';
-const DANGER_MENU_ITEM = MENU_ITEM.replace('text-secondary', 'text-ai-error-raised').replace('data-[highlighted]:text-primary', 'data-[highlighted]:text-ai-error-raised');
+const MENU_ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_ICON_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
+const DANGER_MENU_ITEM = `${MENU_ROW_DANGER_CLASS} ${MENU_ROW_ICON_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
 
 /**
  * A card menu row that may be refused. A refused row keeps focus (`aria-disabled`, not `disabled`), so a
@@ -222,7 +234,6 @@ function RefusableMenuItem({ children, className, data, label, onSelect, refusal
   const item = (
     <DropdownMenu.Item
       aria-describedby={refusal ? reasonId : undefined}
-      aria-disabled={refusal ? true : undefined}
       // The name stays the label alone; the reason is announced after it as the description.
       aria-label={refusal ? label : undefined}
       className={className}
@@ -230,6 +241,7 @@ function RefusableMenuItem({ children, className, data, label, onSelect, refusal
         if (refusal) { event.preventDefault(); return; }
         onSelect();
       }}
+      {...(refusal ? REFUSED_ROW_PROPS : {})}
       {...data}
     >
       {children}
@@ -249,10 +261,7 @@ export const CARD_RENAME_COPY = {
   unchangedRefusal: 'Type a different name to rename this project.',
 } as const;
 
-const CARD_RENAME_INPUT_CLASS =
-  'focus-ring h-8 w-full min-w-0 rounded border-0 bg-control-fill px-2.5 text-[13px] text-primary '
-  + 'transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover '
-  + 'read-only:opacity-70 [@media(pointer:coarse)]:min-h-11';
+const CARD_RENAME_INPUT_CLASS = TEXT_FIELD_CLASS.dialog;
 
 const CARD_RENAME_SUBMIT_DISABLED_CLASS =
   'aria-disabled:cursor-default aria-disabled:border-transparent aria-disabled:bg-[var(--button-disabled-fill)] aria-disabled:text-[var(--button-disabled-text)] aria-disabled:shadow-none aria-disabled:hover:bg-[var(--button-disabled-fill)] aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
@@ -306,7 +315,7 @@ function CardRenameDialog({ name, onClose, onSave, photoCount, returnFocus }: {
         form={formId}
         type="submit"
       >
-        {saving ? PROJECT_RENAME_COPY.pending : PROJECT_RENAME_COPY.rename}
+        <SteadyLabel busy={saving} rest={PROJECT_RENAME_COPY.rename} working={PROJECT_RENAME_COPY.pending} />
       </button>
     </>
   );
@@ -417,6 +426,7 @@ export function ProjectCard({
   const renameReturnTarget = useRef<() => HTMLElement | null>(() => menuTrigger.current);
   const duplicateHandoff = useRef(false);
   const renameHandoff = useRef(false);
+  const contextOpener = useRef<HTMLElement | null>(null);
   const wrap = useRef<HTMLDivElement>(null);
   // The project the open menu belongs to: a different project under the same id is not it.
   const menuProjectCreatedAt = useRef(project.createdAt);
@@ -432,7 +442,10 @@ export function ProjectCard({
   const cull = projectCullWaiting(summary, documentCount);
   // Only the size walk is worth keeping between renders; the relative times must stay fresh.
   const storedBytes = useMemo(() => sortedBy === 'size' ? projectLocalStorageBytes(project) : null, [project, sortedBy]);
-  const meta = sortedBy === 'created'
+  const openedAt = sortedBy === 'opened' ? projectOpenedAt(project) : null;
+  const meta = openedAt !== null
+    ? PROJECT_CARD_COPY.cardMetaOpened(documentCount, summary.allPhotos, formatRecentRelativeTime(openedAt))
+    : sortedBy === 'created'
     ? PROJECT_CARD_COPY.cardMetaCreated(documentCount, summary.allPhotos, formatRecentRelativeTime(project.createdAt))
     : sortedBy === 'size'
       ? PROJECT_CARD_COPY.cardMetaSize(documentCount, summary.allPhotos, storedBytes === null ? null : formatBytes(storedBytes))
@@ -485,6 +498,8 @@ export function ProjectCard({
     // The keyboard context-menu key reports no pointer button; it keeps the ⋯ anchor.
     const fromPointer = event.button === 2 || event.ctrlKey;
     setPointerAt(fromPointer ? { x: event.clientX, y: event.clientY } : null);
+    const focused = document.activeElement;
+    contextOpener.current = focused instanceof HTMLElement && focused !== menuTrigger.current && wrap.current?.contains(focused) ? focused : cardButton.current;
     setMenuOpen(true);
   };
 
@@ -534,10 +549,12 @@ export function ProjectCard({
   const confirmDelete = async () => {
     const library = useLibraryStore.getState();
     const current = library.projects.find((candidate) => candidate.id === project.id);
-    if (!current || current.createdAt !== menuProjectCreatedAt.current || current.deletedAt !== undefined || shownIngestPhase) {
+    if (!current || current.createdAt !== menuProjectCreatedAt.current || current.deletedAt !== undefined) {
       setDeleting(false);
       return;
     }
+    // Photos began arriving after the dialog opened; closing here would read as deleted.
+    if (shownIngestPhase) throw new ConfirmDialogRefusal(PROJECT_CHANGE_STILL_FINISHING);
     const ownerDocument = wrap.current?.ownerDocument;
     const neighbourId = neighbouringCardId(wrap.current);
     await library.deleteProject(project.id);
@@ -562,7 +579,7 @@ export function ProjectCard({
       onContextMenu={handleContextMenu}
     >
       <button
-        className="focus-ring flex w-full flex-col rounded-floating text-left"
+        className="focus-ring focus-visible:!outline-offset-2 flex w-full flex-col rounded-floating text-left"
         data-project-card={project.id}
         onClick={() => onOpen(project.id)}
         onFocus={onOpenIntent}
@@ -653,10 +670,7 @@ export function ProjectCard({
                 role="progressbar"
               >
                 <div className="h-1 w-full overflow-hidden rounded-full bg-input">
-                  <div
-                    className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
-                    style={{ width: `${progressPercent}%` }}
-                  />
+                  <ProgressFill percent={progressPercent} />
                 </div>
               </div>
               <p className="numeric mt-1 text-[11px] text-secondary" role={shownIngestPhase === 'stopping' ? 'status' : undefined}>
@@ -688,7 +702,7 @@ export function ProjectCard({
       ) : null}
 
       <DropdownMenu.Root onOpenChange={(open) => {
-        if (open) { menuProjectCreatedAt.current = project.createdAt; setPointerAt(null); }
+        if (open) { menuProjectCreatedAt.current = project.createdAt; contextOpener.current = null; setPointerAt(null); }
         setMenuOpen(open);
       }} open={menuOpen}>
         <DropdownMenu.Trigger asChild>
@@ -721,10 +735,19 @@ export function ProjectCard({
         <DropdownMenu.Portal>
           <DropdownMenu.Content
             align={pointerAt ? 'start' : 'end'}
-            className="z-50 min-w-[160px] origin-[var(--radix-dropdown-menu-content-transform-origin)] overflow-hidden floating-material rounded-floating bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+            {...MENU_PLACEMENT}
+            className={'min-w-[160px] ' + MENU_SURFACE_CLASS}
             data-project-card-menu-anchor={pointerAt ? 'pointer' : 'button'}
             sideOffset={pointerAt ? 0 : 4}
             onCloseAutoFocus={event => {
+              const opener = contextOpener.current;
+              contextOpener.current = null;
+              // A right-click anchors the menu to a bare point, which cannot take focus back: return it to the card.
+              const handedOff = duplicateHandoff.current || renameHandoff.current || deleteHandoff.current;
+              if (opener?.isConnected && !handedOff && (!document.activeElement || document.activeElement === document.body)) {
+                event.preventDefault();
+                opener.focus({ preventScroll: true });
+              }
               if (duplicateHandoff.current) { event.preventDefault(); duplicateHandoff.current = false; }
               if (renameHandoff.current) { event.preventDefault(); renameHandoff.current = false; }
               if (deleteHandoff.current) { event.preventDefault(); deleteHandoff.current = false; }
@@ -771,7 +794,7 @@ export function ProjectCard({
               <MenuIcon icon={Archive} />
               {PROJECT_CARD_COPY.cardArchive}
             </RefusableMenuItem>
-            <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
+            <DropdownMenu.Separator className={MENU_SEPARATOR_CLASS} />
             <RefusableMenuItem
               className={DANGER_MENU_ITEM}
               data={{ 'data-project-card-delete': project.id }}

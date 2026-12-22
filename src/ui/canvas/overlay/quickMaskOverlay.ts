@@ -1,4 +1,4 @@
-import type { StrokeCoverageReader } from '@/engine/gl/rawTextureTileSnapshot';
+import type { StrokeCoverageReader } from '@/engine/gl/rasterTileRects';
 import type { Selection } from '@/model/Selection';
 import { clamp01 } from '@/model/Selection';
 import { composeQuickMaskValue } from '@/tools/paint/quickMaskStroke';

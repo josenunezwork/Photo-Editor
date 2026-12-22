@@ -1,3 +1,4 @@
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import { useThrottledLiveAnnouncement, type ThrottledLiveAnnouncementOptions } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import { isExportFinishing } from './projectBatchExportPace';
 import { GHOST } from './projectButtonStyles';
@@ -99,7 +100,7 @@ export function ProjectBatchExportStatus({
         </span>}
     </div>
     {pending && view.total > 0 ? <div aria-hidden="true" className="h-1 w-full overflow-hidden rounded-full bg-control-track">
-      <div className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro" style={{ width: `${Math.min(100, Math.max(0, view.processed / view.total * 100)).toString()}%` }} />
+      <ProgressFill percent={(view.processed / view.total) * 100} />
     </div> : null}
     <p className="min-w-0 max-w-full break-words">{pending ? view.phase === 'running' ? projectBatchExportPendingLine(view, true) : `${COPY[view.phase]} · ${projectBatchExportPendingLine(view, false)}`
       : view.phase === 'unconfirmed' ? projectBatchExportUnconfirmedDetail(view.delivery) : COPY.result(view.requested, view.failed, view.unrequested)}</p>

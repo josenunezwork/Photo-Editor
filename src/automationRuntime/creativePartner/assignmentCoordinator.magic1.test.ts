@@ -89,14 +89,14 @@ describe('MAGIC1 L1: follow-ups through the coordinator', () => {
     const f = fixture();
     await f.say('Make it warmer');
     expect(f.warmth()).toBe(480);
-    expect(f.view().reply).toMatchObject({ kind: 'draft', text: 'Warmer, +48 %' });
+    expect(f.view().reply).toMatchObject({ kind: 'draft', text: 'Warmer, +48%' });
     await f.say('a bit less');
     expect(f.warmth()).toBe(400);
     expect(f.view().reply?.text).toBe('A little less warm');
     // "More" is more of the quality the person named, not more of the correction.
     await f.say('more');
     expect(f.warmth()).toBe(640);
-    expect(f.view().reply?.text).toBe('Warmer, +64 %');
+    expect(f.view().reply?.text).toBe('Warmer, +64%');
     await f.say('undo that');
     expect(f.warmth()).toBe(400);
     expect(f.view().reply?.text).toBe(CREATIVE_ASSIGNMENT_REPLY_COPY_V1.undone('the extra warming'));
@@ -254,7 +254,7 @@ describe('MAGIC1 L2: the strength input', () => {
     f.keep();
     expect(f.view().publication).toBe('committed');
   });
-  it('never compounds: back to 100 % is the request exactly', async () => {
+  it('never compounds: back to 100% is the request exactly', async () => {
     const f = fixture();
     await f.say('Make it warmer');
     const original = f.view().currentDraft!.graphDigest;
@@ -262,7 +262,7 @@ describe('MAGIC1 L2: the strength input', () => {
     f.strength(170); await settled(f.controller);
     f.strength(100); await settled(f.controller);
     expect(f.view().currentDraft!.graphDigest).toBe(original);
-    expect(f.view().reply?.text).toBe('Warmer, +48 %');
+    expect(f.view().reply?.text).toBe('Warmer, +48%');
   });
   it('coalesces a dragged slider to the latest value instead of queuing a render for each', async () => {
     const f = fixture();
@@ -346,7 +346,7 @@ describe('MAGIC1 L2: the strength input', () => {
     f.strength(50); await settled(f.controller);
     expect(f.warmth()).toBe(240);
     expect(f.value('exposure', 'exposureMilliEv')).toBe(350);
-    expect(f.view().reply?.text).toBe('Warmer, +24 %');
+    expect(f.view().reply?.text).toBe('Warmer, +24%');
     await f.say('undo that');
     expect(f.warmth()).toBe(0);
     expect(f.value('exposure', 'exposureMilliEv')).toBe(350);

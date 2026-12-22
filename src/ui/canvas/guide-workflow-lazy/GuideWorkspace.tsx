@@ -14,6 +14,7 @@ import { DialogEmptyState, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
+import { FIELD_FIGURE_CLASS, TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 
 import { GUIDE_WORKFLOW_COPY as COPY, guideBoundsText, guideDeleteText, guideCountText, guidePageText, guideRowText } from './guideWorkflowCopy';
 import { nudgeGuideCoordinate, type GuideFilter } from './guideWorkflowModel';
@@ -82,8 +83,9 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
         aria-describedby={descriptionId} className={dialogSurfaceClass({ widthClass: 'w-[min(640px,calc(100vw-24px))]' })}
         onOpenAutoFocus={(event) => {
           event.preventDefault();
-          if (props.present(props.visit)) surfaceRef.current?.focus({ preventScroll: true });
-          else props.retire();
+          if (!props.present(props.visit)) props.retire();
+          else if (fieldRef.current) { fieldRef.current.focus({ preventScroll: true }); fieldRef.current.select(); }
+          else surfaceRef.current?.focus({ preventScroll: true });
         }}
         onCloseAutoFocus={(event) => event.preventDefault()}
         onKeyDown={(event) => {
@@ -118,7 +120,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
               aria-pressed={selected?.id === row.id} disabled={!editable || draft.deleteReview} onClick={() => workflow.choose(row)} type="button">
               <span className="numeric">{guideRowText(row)}</span>
             </button>)}
-            {inventory.valid && inventory.total === 0 ? <DialogEmptyState icon={Ruler} message={COPY.empty} action={<div className="flex flex-col items-center gap-3">
+            {inventory.valid && inventory.total === 0 ? <DialogEmptyState spot="guides" message={COPY.empty} action={<div className="flex flex-col items-center gap-3">
               <div className="flex flex-wrap items-center justify-center gap-2">
                 <ToggleGroup coarse="floor" items={ORIENTATIONS} label={COPY.newOrientation} value={newOrientation}
                   onValueChange={(value) => setNewOrientation(value as GuideOrientation)} />
@@ -141,7 +143,7 @@ export function GuideWorkspace(props: GuideWorkspaceProps) {
             <input ref={fieldRef} id={fieldId} form="" type="text" inputMode="text" maxLength={64} value={draft.coordinate}
               disabled={!editable || draft.deleteReview} data-draft-active={dirty ? 'true' : undefined}
               aria-invalid={dirty && !workflow.coordinateValid || undefined} aria-describedby={descriptionId}
-              className="focus-ring numeric h-8 w-full rounded bg-elevated px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro disabled:cursor-default disabled:text-[var(--button-disabled-text)] [@media(pointer:coarse)]:min-h-11"
+              className={TEXT_FIELD_CLASS.dialog + FIELD_FIGURE_CLASS}
               onChange={(event) => workflow.setCoordinate(event.target.value)} onCompositionStart={() => { composingRef.current = true; }}
               onCompositionEnd={() => { composingRef.current = false; }} onKeyDown={(event) => {
                 event.stopPropagation();

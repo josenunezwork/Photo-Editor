@@ -5,7 +5,7 @@ import type { LocalFontDiscoveryResult, LocalFontFaceMetadata } from './fontCata
 const discoverLocalFonts = vi.fn<() => Promise<LocalFontDiscoveryResult>>();
 const localFontAccessCapability = vi.fn(() => ({
   status: 'available' as const,
-  message: 'Installed fonts are private until you choose Load local fonts.',
+  message: 'Installed fonts are private until you choose Load Installed Fonts.',
 }));
 
 vi.mock('./fontCatalog', async (importOriginal) => {
@@ -43,7 +43,7 @@ beforeEach(() => {
   localFontAccessCapability.mockReset();
   localFontAccessCapability.mockReturnValue({
     status: 'available',
-    message: 'Installed fonts are private until you choose Load local fonts.',
+    message: 'Installed fonts are private until you choose Load Installed Fonts.',
   });
   resetLocalFontSessionForTests();
 });
@@ -58,7 +58,7 @@ describe('localFontSession', () => {
     expect(initial).toEqual({
       faces: [],
       status: 'idle',
-      message: 'Installed fonts are private until you choose Load local fonts.',
+      message: 'Installed fonts are private until you choose Load Installed Fonts.',
     });
     expect(canLoadSessionLocalFonts(initial.status)).toBe(true);
     expect(discoverLocalFonts).not.toHaveBeenCalled();
@@ -78,13 +78,13 @@ describe('localFontSession', () => {
     expect(discoverLocalFonts).toHaveBeenCalledTimes(1);
     expect(getLocalFontSessionSnapshot().status).toBe('loading');
 
-    pending.resolve({ status: 'loaded', faces: SAMPLE_FACES, message: 'Loaded 1 local font family.' });
+    pending.resolve({ status: 'loaded', faces: SAMPLE_FACES, message: 'Loaded 1 installed font family.' });
     const settled = await first;
 
     expect(settled).toEqual({
       faces: SAMPLE_FACES,
       status: 'loaded',
-      message: 'Loaded 1 local font family.',
+      message: 'Loaded 1 installed font family.',
     });
     expect(statuses).toEqual(['loading', 'loaded']);
     expect(canLoadSessionLocalFonts(settled.status)).toBe(false);
@@ -101,7 +101,7 @@ describe('localFontSession', () => {
     discoverLocalFonts.mockResolvedValueOnce({
       status: 'denied',
       faces: [],
-      message: 'Local font access was not granted. Built-in fonts are still available.',
+      message: 'Access to installed fonts was not granted. Built-in fonts are still available.',
     });
     const denied = await loadSessionLocalFonts();
     expect(denied.status).toBe('denied');
@@ -112,13 +112,13 @@ describe('localFontSession', () => {
     const inFlight = loadSessionLocalFonts();
     resetLocalFontSessionForTests();
 
-    stale.resolve({ status: 'loaded', faces: SAMPLE_FACES, message: 'Loaded 1 local font family.' });
+    stale.resolve({ status: 'loaded', faces: SAMPLE_FACES, message: 'Loaded 1 installed font family.' });
     await inFlight;
 
     expect(getLocalFontSessionSnapshot()).toEqual({
       faces: [],
       status: 'idle',
-      message: 'Installed fonts are private until you choose Load local fonts.',
+      message: 'Installed fonts are private until you choose Load Installed Fonts.',
     });
   });
 
@@ -129,7 +129,7 @@ describe('localFontSession', () => {
     expect(settled).toEqual({
       faces: [],
       status: 'error',
-      message: 'Local fonts could not be loaded. Built-in fonts are still available.',
+      message: 'Installed fonts could not be loaded. Built-in fonts are still available.',
     });
     expect(getLocalFontSessionSnapshot()).toEqual(settled);
     expect(canLoadSessionLocalFonts(settled.status)).toBe(true);
@@ -137,7 +137,7 @@ describe('localFontSession', () => {
     discoverLocalFonts.mockResolvedValueOnce({
       status: 'loaded',
       faces: SAMPLE_FACES,
-      message: 'Loaded 1 local font family.',
+      message: 'Loaded 1 installed font family.',
     });
     const retried = await loadSessionLocalFonts();
     expect(retried.status).toBe('loaded');

@@ -11,7 +11,6 @@ import {
   projectMethodWaiting,
   projectNewLookPhotos,
   projectStaleLookWaiting,
-  projectWaitingMethod,
   projectWaitingMethodsFlow,
   resolveProjectWaitingPair,
   resolveProjectWaitingReview,
@@ -67,11 +66,6 @@ it('prioritizes live progress, ready photos, a stop, and checks in that order', 
   const completed = rows('kept', 'kept', 'undone', 'skipped', 'skipped');
   expect(projectMethodWaiting(application('succeeded'), completed)).toEqual({ label: COPY.checks(2), destination: { kind: 'review', jobId: 'a', section: 'checks' } });
   expect(projectMethodWaiting(application('succeeded'), rows('kept', 'kept', 'undone', 'kept', 'undone'))).toBeNull();
-});
-
-it('opens a currently applying look ahead of a more recent finished one', () => {
-  const live = application('queued');
-  expect(projectWaitingMethod([application('succeeded', 10), live])).toBe(live);
 });
 
 it('targets the Cull filter and only calls photos new if no saved look has tried them', () => {

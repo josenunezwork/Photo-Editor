@@ -1,6 +1,7 @@
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, type PointerEvent } from 'react';
 
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
+import { replayViewportGlide } from '@/lib/shell/viewportGlide';
 import type { Document } from '@/model/Document';
 import type { Viewport } from '@/model/EditorValueTypes';
 import type { RectShape } from '@/model/Selection';
@@ -235,15 +236,18 @@ export function useZoomRegionGesture(ports: {
     setPreview({ rect: null, message: '' });
     // Capture release can synchronously dispatch departure handlers. Keep the
     // observations through native publication, but never reinstall the session.
+    let framedFrom: Viewport | null = null;
     try {
       event.currentTarget.releasePointerCapture(event.pointerId);
       if (!sourceMatches(session) || useEditorStore.getState().viewport !== session.camera.deref()
         || !lifecycleRef.current.mounted || !lifecycleRef.current.enabled || tabOperationBusyRef.current) return true;
       session.publication = next;
+      const from = useEditorStore.getState().viewport;
       useEditorStore.getState().setViewport(next);
       const current = useEditorStore.getState();
       const confirmed = sourceMatches(session) && current.viewport === session.publishedCamera?.deref()
         && cameraMatches(current.viewport, next) && !current.pendingInitialFit && !current.viewportFollowsCanvas;
+      if (confirmed) framedFrom = from;
       if (lifecycleRef.current.mounted && lifecycleRef.current.enabled && !session.retired) {
         setPreview(confirmed ? { rect: null, message: COPY.completed(next.zoom), zoom: next.zoom }
           : { rect: null, message: COPY.refused });
@@ -256,6 +260,8 @@ export function useZoomRegionGesture(ports: {
       session.cleanup();
       session.retired = true;
     }
+    // Only once the session has let go: it reads any later view change as someone else taking over.
+    if (framedFrom) replayViewportGlide(useEditorStore.getState, framedFrom);
     return true;
   }, [cancel, tabOperationBusyRef]);
 

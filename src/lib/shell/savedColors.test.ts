@@ -12,6 +12,7 @@ import {
   savedColorsWithout,
   savedPaletteCssTokensMeta,
   savedPaletteCssTokensText,
+  savedColorsMoved,
   sortSavedColorsByHue,
 } from './savedColors';
 
@@ -203,5 +204,15 @@ describe('saved colors storage', () => {
     vi.stubGlobal('window', blocked);
 
     expect(loadSavedColors()).toEqual([]);
+  });
+});
+
+describe('savedColorsMoved', () => {
+  it('moves one color and keeps the rest in order', () => {
+    const colors = ['#111111', '#222222', '#333333'];
+    expect(savedColorsMoved(colors, '#111111', 2)).toEqual(['#222222', '#333333', '#111111']);
+    expect(savedColorsMoved(colors, '#333333', 0)).toEqual(['#333333', '#111111', '#222222']);
+    expect(savedColorsMoved(colors, '#222222', 99)).toEqual(['#111111', '#333333', '#222222']);
+    expect(savedColorsMoved(colors, '#444444', 0)).toEqual(colors);
   });
 });

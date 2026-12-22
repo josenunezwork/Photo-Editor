@@ -12,6 +12,7 @@ import * as editorSession from './editorSession';
 import { hash, parseListings, type Listing } from './identity';
 import * as framing from './presentationFrameProgram';
 import * as prepareMarkGuard from './prepareMarkGuard';
+import * as rawSource from './rawSource';
 import * as qualifyPool from './releaseQualifyWorkerPool';
 import type { ImageRow } from './report';
 import { runCatalogue } from './run';
@@ -73,6 +74,8 @@ it('reuses CPU separation across a branding revision and reruns placement and en
   await mkdir('.tmp', { recursive: true });
   const root = refuseHeldOutPath(await mkdtemp('.tmp/catalogue-separation-'));
   const decode = vi.spyOn(marketplaceDecode, 'decodeSourceSrgb');
+  // The review page reads its thumbnails through this wrapper, which calls decodeSourceSrgb once per PNG or JPEG.
+  const thumbnailDecode = vi.spyOn(rawSource, 'decodeSourceSrgbOrRaw');
   const segment = vi.spyOn(marketplaceSegmentation, 'segmentSource');
   const frame = vi.spyOn(framing, 'runPresentationFrame');
   const encode = vi.spyOn(marketplaceEncode, 'encodeOutput');
@@ -98,14 +101,18 @@ it('reuses CPU separation across a branding revision and reruns placement and en
     };
     await writeFile(options.spec, JSON.stringify(spec));
     const before = (await runCatalogue(options, () => {}))!;
-    // Triage thumbnails use their own cache and quality setting. Count the marketplace and final image encodes.
-    const counts = () => [decode.mock.calls.length, segment.mock.calls.length, frame.mock.calls.length,
+    // Triage thumbnails use their own cache, decode wrapper and quality setting. Count the marketplace decodes and the
+    // marketplace and final image encodes.
+    const counts = () => [decode.mock.calls.length - thumbnailDecode.mock.calls.length, segment.mock.calls.length, frame.mock.calls.length,
       encode.mock.calls.filter(([, , , , quality]) => quality !== 74).length];
-    const clear = () => [decode, segment, frame, encode].forEach(spy => spy.mockClear());
+    const clear = () => [decode, thumbnailDecode, segment, frame, encode].forEach(spy => spy.mockClear());
     expect(counts()).toEqual([2, 2, 2, 6]);
+    // One before and one after thumbnail for each of the two photos; an unchanged resume reads them from the cache.
+    expect(thumbnailDecode).toHaveBeenCalledTimes(4);
     const same = (await runCatalogue({ ...options, resume: true }, () => {}))!;
     expect(same.rows).toEqual(before.rows);
     expect(counts()).toEqual([2, 2, 2, 6]);
+    expect(thumbnailDecode).toHaveBeenCalledTimes(4);
 
     const revised = { ...spec, mark: { ...spec.mark, opacity: 88 } };
     await writeFile(options.spec, JSON.stringify(revised));

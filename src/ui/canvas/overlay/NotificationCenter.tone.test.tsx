@@ -70,7 +70,7 @@ describe('toast state families', () => {
   });
 
   it('counts errors on the bell instead of showing a bare red dot', () => {
-    render(<TooltipProvider><NotificationCenter active={[]} history={[notice(1, 'error'), notice(2, 'error'), notice(3, 'info')]} onClearHistory={vi.fn()} onDismiss={vi.fn()} /></TooltipProvider>);
+    render(<TooltipProvider><NotificationCenter active={[]} history={[notice(1, 'error'), { ...notice(2, 'error'), message: 'another error.' }, notice(3, 'info')]} onClearHistory={vi.fn()} onDismiss={vi.fn()} /></TooltipProvider>);
     expect(screen.getByRole('button', { name: 'Recent notifications, 3 total, 2 errors' }).textContent).toBe('2');
   });
 

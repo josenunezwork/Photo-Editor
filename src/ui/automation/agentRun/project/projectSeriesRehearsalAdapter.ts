@@ -1,13 +1,7 @@
-import { Compositor } from '@/engine/Compositor';
-import { createBlankDocument } from '@/model/Document';
 import { encodeRgba8Png } from '@/lib/export/pngWriter';
 import { loadProjectDocumentComposite } from '@/lib/library/projectDocuments';
 import { projectLookRehearsalTileSizeV1 } from '@/lib/automation/agent/project/agentProjectRehearsal';
-import {
-  createProjectLookRehearsalHostV1,
-  type ProjectLookRehearsalHostV1,
-  type ProjectLookRehearsalSourceV1,
-} from './agentProjectRehearsalHost';
+import { type ProjectLookRehearsalSourceV1 } from './agentProjectRehearsalHost';
 
 /** A bounded point sample preserves straight-alpha bytes; the actual nodes run in GL. */
 export function projectSeriesRehearsalSampleV1(source: ProjectLookRehearsalSourceV1): ProjectLookRehearsalSourceV1 {
@@ -28,48 +22,6 @@ export function projectSeriesRehearsalSampleV1(source: ProjectLookRehearsalSourc
     }
   }
   return { width, height, data };
-}
-
-/** First-use only. Never installs a document in the editor or writes the Library. */
-export function createProjectSeriesRehearsalHostV1(): ProjectLookRehearsalHostV1 {
-  let compositor: Compositor | null = null;
-  let rasterId: string | null = null;
-  return createProjectLookRehearsalHostV1({
-    createCompositor: () => {
-      try { compositor = new Compositor(document.createElement('canvas')); }
-      catch { return null; }
-      const owned = compositor;
-      return {
-        renderTile: (tile) => owned.readCompositePixelsSrgb(tile),
-        isContextLost: () => owned.isContextLost(),
-        dispose: () => { owned.dispose(); compositor = null; rasterId = null; },
-      };
-    },
-    loadComposite: loadProjectDocumentComposite,
-    createTileDocument: (source, title) => {
-      if (!compositor) throw new Error('Rehearsal compositor unavailable.');
-      if (rasterId) compositor.disposeLayerResource(rasterId);
-      rasterId = null;
-      const sample = projectSeriesRehearsalSampleV1(source);
-      const tile = createBlankDocument(sample.width, sample.height, title);
-      const layer = tile.layers[0];
-      if (!layer || !compositor.installLayerPixelsChecked(layer, sample.width, sample.height, sample.data)) {
-        throw new Error('Rehearsal resource unavailable.');
-      }
-      rasterId = layer.id;
-      return tile;
-    },
-    encodeTileUrl: async (pixels) => URL.createObjectURL(new Blob([new Uint8Array(encodeRgba8Png(pixels))], { type: 'image/png' })),
-    revokeUrl: (url) => URL.revokeObjectURL(url),
-    scheduleIdle: (callback) => {
-      if (typeof window.requestIdleCallback === 'function') {
-        const id = window.requestIdleCallback(callback);
-        return () => window.cancelIdleCallback(id);
-      }
-      const id = window.requestAnimationFrame(callback);
-      return () => window.cancelAnimationFrame(id);
-    },
-  });
 }
 
 /** Read one immutable saved version for human comparison, without opening or changing it. */

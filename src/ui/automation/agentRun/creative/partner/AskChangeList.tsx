@@ -1,10 +1,12 @@
 import { useRef, type CSSProperties } from 'react';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { ASK_BARE_CROSS_PATH } from '@/ui/primitives/askGlyphs';
+import { BUTTON_ICON_MINI } from '@/ui/primitives/buttonStyles';
 import { ASK_COPY, askWithdrawLabel } from './askCopy';
 import { ASK_CHANGE_LIST_COPY } from './askChangeListCopy';
 import { ASK_STEP_COPY } from './askStepCopy';
 import { reducedMotionNow } from './PartialTally';
+import { ASK_RING_RADIUS } from '@/ui/primitives/askSpark';
 import { MOTION_EASE, MOTION_MS, MOTION_STAGGER_STEPS } from '@/ui/primitives/motion';
 
 /** 1.25 screen px at 12 px on the 16-unit grid. */
@@ -36,7 +38,7 @@ function glyphProps(mark: string) {
 /** The shared ring in Ask's hue; its centre fills while the row is hovered or focused. */
 function OpenMark() {
   return <svg {...glyphProps('open')} className="text-ask">
-    <circle cx="8" cy="8" r="5.75" />
+    <circle cx="8" cy="8" r={ASK_RING_RADIUS} />
     <circle cx="8" cy="8" r="2" fill="currentColor" stroke="none"
       className="opacity-0 transition-opacity duration-[var(--mo-swap)] ease-out group-hover:opacity-100 group-focus-within:opacity-100" />
   </svg>;
@@ -113,7 +115,7 @@ export function AskChangeList({ open, withdrawEnabled, onAnswer, answerDisabledR
           {/* CP1 §5: removes only this clause; the same correction a person could type, as one control. */}
           {withdraw ? <button type="button" title={ASK_COPY.withdraw} aria-label={askWithdrawLabel(row.wording)} disabled={!withdrawEnabled}
             onClick={event => { const owner = event.currentTarget.closest('li'); withdraw(); dismiss(owner); }}
-            className="focus-ring grid h-5 w-5 place-items-center rounded text-muted opacity-100 hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 disabled:cursor-not-allowed disabled:text-muted [@media(hover:none)]:opacity-100">
+            className={BUTTON_ICON_MINI}>
             <CrossMark /><span className="sr-only">{ASK_COPY.withdraw}</span>
           </button> : null}
         </li>;

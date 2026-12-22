@@ -1138,8 +1138,8 @@ describe('Ask draft preview warm retention across settle pauses', () => {
       mock.resetCounters();
       compositor.renderComparison(makeExposureDoc('doc-cmp-24mp', W, H, [layer], 0.2, 1), viewport, canvasSize, 0.5);
       const nativeColdPixels = mock.counters.shadedPixels;
-      // 24 MP Before (composite) + 24 MP After (effect + composite) + 2 presents + overlay = 75,888,000 px.
-      expect(nativeColdPixels).toBe(W * H * 3 + 1440 * 900 * 3);
+      // 24 MP After (effect + composite) + 2 presents + overlay = 51,888,000 px; Before is the plain photo's own texture.
+      expect(nativeColdPixels).toBe(W * H * 2 + 1440 * 900 * 3);
 
       // Warm up Split Compare draft drag (two ticks so the effect cache ping-pong pool reaches steady state).
       compositor.renderDraftComparison(makeExposureDoc('doc-cmp-24mp', W, H, [layer], 0.3, -1), viewport, canvasSize, 0.5);
@@ -1160,11 +1160,11 @@ describe('Ask draft preview warm retention across settle pauses', () => {
       expect(warmPeekPixels).toBe(1440 * 900);
       expect(mock.counters.draws).toBe(1);
 
-      // Cold Backslash Peek after an uncached Before (e.g. viewport pan) shades only display-res Before + present (2,511,000 px), skipping 'full'.
+      // Cold Backslash Peek after an uncached Before (e.g. viewport pan) only presents the display-res Before (1,296,000 px), skipping 'full'.
       mock.resetCounters();
       compositor.renderDraftComparison(makeExposureDoc('doc-cmp-24mp', W, H, [layer], 0.4, -3), { ...viewport, panX: 10 }, canvasSize, 1);
       const coldPeekPixels = mock.counters.shadedPixels;
-      expect(coldPeekPixels).toBe(1350 * 900 + 1440 * 900);
+      expect(coldPeekPixels).toBe(1440 * 900);
 
       // Settling on release runs native renderComparison: Before stays cached (0 Before recomposite) and After commits at full 6000x4000.
       mock.resetCounters();

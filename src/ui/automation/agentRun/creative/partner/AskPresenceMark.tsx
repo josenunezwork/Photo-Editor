@@ -4,7 +4,7 @@ import { useCanvasDraftPresent } from '@/lib/shell/canvasDraftPresence';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { useEnergyLive } from '@/ui/primitives/energyEdge';
 import { ASK_MARK_PATH, ASK_MARK_WAITING_PATH } from '@/ui/primitives/AskMark';
-import { askPresenceState } from './askPresence';
+import { askPresenceState, type AskPresenceFacts } from './askPresence';
 
 const MO = MOTION_MS;
 const EASE_OUT = MOTION_EASE.out;
@@ -28,9 +28,11 @@ const DONE_EDGE_GRACE_MS = 600;
 const COMPOSER = 'textarea[data-ask-composer="true"]';
 const PANEL = '[data-ask-experience]';
 const PAUSED = '[data-ask-engine-paused]';
+const NEEDS = '[data-ask-question], [data-ask-waiting], [data-ask-outcome] [data-ask-outcome-mark="needs-you"]';
+const REFUSED = '[data-ask-outcome] [data-ask-outcome-mark="cannot"]';
 
-interface PanelFacts { readonly listening: boolean; readonly held: boolean }
-const NO_FACTS: PanelFacts = { listening: false, held: false };
+type PanelFacts = Pick<AskPresenceFacts, 'listening' | 'held' | 'needs' | 'refused'>;
+const NO_FACTS: PanelFacts = { listening: false, held: false, needs: false, refused: false };
 
 const isComposer = (target: EventTarget | null): target is HTMLTextAreaElement =>
   target instanceof HTMLTextAreaElement && target.matches(COMPOSER);
@@ -41,6 +43,8 @@ function readPanel(panel: Element): PanelFacts {
   return {
     listening: field !== null && panel.ownerDocument.activeElement === field && hasWords(field),
     held: panel.querySelector(PAUSED) !== null,
+    needs: panel.querySelector(NEEDS) !== null,
+    refused: panel.querySelector(REFUSED) !== null,
   };
 }
 
@@ -49,9 +53,10 @@ const about = (cx: number, cy: number, s: number) =>
   `translate(${String(cx)}px, ${String(cy)}px) scale(${String(s)}) translate(${String(-cx)}px, ${String(-cy)}px)`;
 
 /**
- * Ask's face in the open panel's header: the spark shows idle, listening, thinking, done or held with no words.
- * It takes no props. Thinking and done come from the same stores the rest of the chrome reads; listening and held
- * are read from the enclosing Ask panel's own DOM (composer focus and words, the paused-request block), so the
+ * Ask's face in the open panel's header: the spark shows its state with no words. The top-right seat says what waits:
+ * a small spark is a draft, a dot is a question for the person, a level bar is a request Ask cannot do.
+ * It takes no props. Thinking and done come from the same stores the rest of the chrome reads; the others are read
+ * from the enclosing Ask panel's own DOM (composer focus and words, the paused block, the thread's last line), so the
  * mark cannot claim a state the panel is not showing. Decoration only: the heading beside it carries the name.
  */
 export function AskPresenceMark() {
@@ -68,7 +73,7 @@ export function AskPresenceMark() {
   const lastPulse = useRef(-Infinity);
   const previous = useRef<{ state: string; thinkingEndedAt: number }>({ state: 'idle', thinkingEndedAt: -Infinity });
 
-  const state = askPresenceState({ working, draft, listening: facts.listening, held: facts.held });
+  const state = askPresenceState({ working, draft, ...facts });
 
   useEffect(() => { reducedNow.current = reduced; }, [reduced]);
 
@@ -78,12 +83,12 @@ export function AskPresenceMark() {
     const panel = svg.current?.closest(PANEL);
     if (!panel) return undefined;
     const sync = (next: PanelFacts) => {
-      setFacts(current => (current.listening === next.listening && current.held === next.held ? current : next));
+      setFacts(current => (current.listening === next.listening && current.held === next.held && current.needs === next.needs && current.refused === next.refused ? current : next));
     };
     const read = () => { sync(readPanel(panel)); };
     const onFocus = (event: Event) => { if (isComposer(event.target)) read(); };
     // `activeElement` still names the box in some engines while it loses focus, so this does not read it.
-    const onBlur = (event: Event) => { if (isComposer(event.target)) sync({ listening: false, held: panel.querySelector(PAUSED) !== null }); };
+    const onBlur = (event: Event) => { if (isComposer(event.target)) sync({ ...readPanel(panel), listening: false }); };
     const onInput = (event: Event) => {
       if (!isComposer(event.target)) return;
       read();
@@ -139,10 +144,12 @@ export function AskPresenceMark() {
   const thinking = state === 'thinking';
   const moving = thinking && !reduced;
   useSvgLoopsPauseWhenHidden(svg, moving);
-  const hue = held ? 'var(--border-control)' : 'var(--ask)';
+  const refused = state === 'refused';
+  const seated = state === 'done' || state === 'needs' || refused;
+  const hue = held ? 'var(--border-control)' : refused ? 'var(--text-secondary)' : 'var(--ask)';
   const faint = held ? hue : 'color-mix(in srgb, var(--ask) 30%, transparent)';
-  // Done makes room for the satellite by shrinking toward the lower left; listening leans in.
-  const pose = state === 'done' ? about(7, 9, 0.85) : state === 'listening' ? about(8, 8, 1.08) : about(8, 8, 1);
+  // A mark in the top-right seat gets its room from the spark shrinking toward the lower left; listening leans in.
+  const pose = seated ? about(7, 9, 0.85) : state === 'listening' ? about(8, 8, 1.08) : about(8, 8, 1);
   const swap = `${String(MO.swap)}ms var(--ease-out)`;
   const orbit = { cx: 8, cy: 8, r: RING_R, fill: 'none', strokeLinecap: 'round', pathLength: ARC } as const;
 
@@ -168,6 +175,8 @@ export function AskPresenceMark() {
         </g>
       </g>
     </g>
+    {state === 'needs' && <circle data-ask-presence-needs="true" cx={13} cy={3} r={2} style={{ fill: hue }} />}
+    {refused && <path data-ask-presence-refused="true" d="M11 3H14.5" strokeWidth={1.5} style={{ stroke: hue }} />}
     {state === 'done' && <path data-ask-presence-satellite="true" d={SATELLITE} style={{ fill: hue }} />}
   </svg>;
 }

@@ -1,4 +1,4 @@
-export const featureLoadDocumentChanged = 'The active document changed while the tool was loading.';
+export const featureLoadDocumentChanged = 'The photo changed while the tool was loading. Try again.';
 
 /**
  * The canvas busy overlay's own words. The visible pill and the assistive
@@ -7,8 +7,8 @@ export const featureLoadDocumentChanged = 'The active document changed while the
  * control that names the work it stops.
  */
 
-export const selectionLoadFailure = 'Selection could not load.';
-export const selectionOutlineLoadFailure = 'The selection outline could not load.';
+export const selectionLoadFailure = 'The selection tool could not load. Try again.';
+export const selectionOutlineLoadFailure = 'The selection outline could not load. Your selection is unchanged.';
 export const selectionRetryLabel = 'Try Again';
 
 export const selectionOutlineBusyLabel = 'Drawing selection';

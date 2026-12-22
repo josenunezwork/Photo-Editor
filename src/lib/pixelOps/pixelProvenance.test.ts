@@ -196,7 +196,7 @@ describe('inspectPixelProvenance', () => {
 
     expect(inspectPixelProvenance(compositor, document, 0, 0)).toMatchObject({
       status: 'renderer-unavailable',
-      message: expect.stringContaining('renderer is unavailable'),
+      message: expect.stringContaining('photo display is unavailable'),
     });
     expect(sample).not.toHaveBeenCalled();
   });
