@@ -340,7 +340,7 @@ Project Hub's under **Project Hub**.
 | Nudge the layer, crop, selection or focused gradient handle | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
 | Apply Free Transform | Release drag |
-| Apply a crop, path, or active transform drag | Enter |
+| Apply a crop or path, or finish Free Transform | Enter |
 | Cancel a crop, path, lasso, or active transform drag | Esc |
 | Put the gradient handles away and keep the gradient | Enter / Esc |
 | Remove the last lasso point | Delete / Backspace |
