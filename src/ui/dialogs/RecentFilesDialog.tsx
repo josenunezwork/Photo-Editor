@@ -36,7 +36,7 @@ import {
 } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 
-import { recentFilePickAgainLabel, recentFileRemoveLabel, recentFileReopenAction, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
+import { recentFilePickAgainLabel, recentFileRemoveLabel, recentFileReopenLabel, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
 import { useRecentFileReopenWorkflow } from './useRecentFileReopenWorkflow';
 
 /** Below this the whole list is in view at once, and a search field only stands between the person and the newest file. */
@@ -273,7 +273,6 @@ export function RecentFilesDialog({
               const gone = retained && attempt.phase === 'not-found';
               const retry = retained && !busy && !gone;
               const canReopen = !gone && Boolean(handle || link || retained);
-              const reopenMeta = recentFileReopenAction(entry.name, retry);
               const relativeTime = formatRecentWhen(entry.timestamp);
               const fullTime = formatRecentExactTime(entry.timestamp);
               const isoTime = fullTime ? new Date(entry.timestamp).toISOString() : undefined;
@@ -295,7 +294,7 @@ export function RecentFilesDialog({
                 >
                   <button
                     aria-disabled={busy}
-                    aria-label={canReopen ? reopenMeta.ariaLabel : pickMeta.ariaLabel}
+                    aria-label={canReopen ? recentFileReopenLabel(entry.name, retry) : pickMeta.ariaLabel}
                     className="group focus-ring focus-visible:-outline-offset-2 flex w-full items-center gap-3 px-3 py-2.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover active:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:active:bg-transparent [@media(pointer:coarse)]:min-h-14"
                     data-recent-action={canReopen ? 'reopen' : 'pick'}
                     data-recent-row={entry.id}

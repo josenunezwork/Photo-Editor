@@ -129,7 +129,7 @@ if the tab limit is reached partway through, the remainder are skipped with
 
 **File ▸ Open Recent…** lists remembered files. When a re-grantable handle was captured, reopening
 uses that exact handle after a permission re-check. The chosen row and search stay visible while
-the attempt is pending or needs attention. **Retry Reopen** deliberately retries that same handle;
+the attempt is pending or needs attention. **Try Again** retries that same handle;
 **Choose Again…** lets you locate a file yourself when access is unavailable.
 
 The footer offers **Open…** once, for any file; **Clear Recent** appears beside it only when there
