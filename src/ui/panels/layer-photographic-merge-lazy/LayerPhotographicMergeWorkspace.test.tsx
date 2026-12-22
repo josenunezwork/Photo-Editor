@@ -38,7 +38,7 @@ describe('Photographic Merge review', () => {
     expect(fusion.getAttribute('aria-checked')).toBe('true');
     fireEvent.keyDown(fusion, { key: 'ArrowRight' });
     expect(within(group).getByRole('radio', { name: new RegExp(COPY.kinds['focus-stack']) }).getAttribute('aria-checked')).toBe('true');
-    expect(screen.getByText(COPY.name('Focus Stack'))).toBeTruthy();
+    expect(screen.getByText(COPY.name('Focus Stack', 'top path'))).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: COPY.create }));
     expect(onApply).toHaveBeenCalledWith('focus-stack');
   });
@@ -65,10 +65,22 @@ describe('Photographic Merge review', () => {
     expect(screen.getByRole('status').textContent).toBe(COPY.blocked);
     const row = screen.getByText(COPY.blockedRow('top path', COPY.hidden));
     expect(row.closest('details')).toBeNull();
+    expect(screen.getByRole('list', { name: COPY.toFix })).toBeTruthy();
+    // Nothing is promised while the merge is blocked.
+    expect(screen.queryByText(COPY.placement)).toBeNull();
+    expect(screen.queryByText(COPY.name('HDR Merge', 'top path'))).toBeNull();
     const merge = screen.getByRole('button', { name: COPY.create });
     expect(document.getElementById(merge.getAttribute('aria-describedby') ?? '')?.textContent).toBe(COPY.blocked);
     fireEvent.click(merge);
     expect(onApply).not.toHaveBeenCalled();
+  });
+
+  it('says where the layer goes, naming a group only when there is one', () => {
+    open();
+    expect(screen.queryByText(COPY.parent(COPY.root))).toBeNull();
+    cleanup();
+    open({ review: review({ proposals: { 'exposure-fusion': { ...proposal, parent: 'Set' }, 'focus-stack': proposal } }) });
+    expect(screen.getByText(COPY.parent('Set'))).toBeTruthy();
   });
 
   it('moves the explanations behind Details and keeps them reachable', () => {

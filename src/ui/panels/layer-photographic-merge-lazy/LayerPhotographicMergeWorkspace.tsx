@@ -64,16 +64,16 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
   const choices: DialogChoice<MultiLayerMergeKind>[] = (['exposure-fusion', 'focus-stack'] as const).map((value) => ({
     value, label: COPY.kinds[value], hint: COPY.purposes[value], icon: KIND_ICON[value], disabled: !enabled,
   }));
-  const facts: DialogFact[] = [
-    ...review.members.filter((member) => member.block).map((member): DialogFact => ({ label: COPY.blockedRow(member.path, member.block!), tone: 'danger' })),
-    ...(proposal ? [
-      { label: COPY.name(proposal.name), tone: 'success' as const },
-      { label: COPY.position(proposal.above), tone: 'muted' as const },
-      { label: COPY.parent(proposal.parent), tone: 'muted' as const },
-    ] : []),
-    { label: COPY.dimensions(review.width, review.height), tone: 'muted' },
-    { label: COPY.sources, tone: 'success' },
-  ];
+  // While something blocks the merge, only what to fix is listed: a promised result would contradict it.
+  const facts: DialogFact[] = review.reason || !proposal
+    ? review.members.filter((member) => member.block).map((member): DialogFact => ({ label: COPY.blockedRow(member.path, member.block!), tone: 'danger' }))
+    : [
+      { label: COPY.name(proposal.name, proposal.above), tone: 'success' },
+      ...(proposal.parent === COPY.root ? [] : [{ label: COPY.parent(proposal.parent), tone: 'muted' as const }]),
+      { label: COPY.dimensions(review.width, review.height), tone: 'muted' },
+      { label: COPY.sources, tone: 'success' },
+    ];
+  const factsHeading = review.reason || !proposal ? COPY.toFix : COPY.placement;
   const status = message || review.reason || '';
   const statusTone = phase === 'running' ? 'bg-control-fill' : phase === 'confirmed' ? 'bg-success-surface' : 'bg-warn-surface';
   return <DialogPrimitive.Root open onOpenChange={(open) => { if (!open && !composingRef.current) onClose(); }}>
@@ -121,10 +121,10 @@ export function LayerPhotographicMergeWorkspace({ review, documentName, phase, m
               </ul>}
           </section>
           <DialogChoiceCards choices={choices} label={COPY.operation} onChange={(value) => { if (enabled && !composingRef.current) setKind(value); }} value={kind} />
-          <section aria-labelledby={fieldId + '-result'} className="space-y-2">
-            <h3 className={DIALOG_SECTION_LABEL_CLASS} id={fieldId + '-result'}>{COPY.placement}</h3>
-            <DialogChecklist facts={facts} label={COPY.resultList} />
-          </section>
+          {facts.length > 0 ? <section aria-labelledby={fieldId + '-result'} className="space-y-2">
+            <h3 className={DIALOG_SECTION_LABEL_CLASS} id={fieldId + '-result'}>{factsHeading}</h3>
+            <DialogChecklist facts={facts} label={factsHeading} />
+          </section> : null}
           {/* Mounted while empty: a live region that arrives with its words is not read out. */}
           <div className={status ? 'flex items-start gap-2 rounded-floating px-3 py-2 ' + statusTone : 'sr-only'}>
             {phase === 'running' ? <span className="flex h-5 shrink-0 items-center"><BusyMark size={14} /></span> : null}

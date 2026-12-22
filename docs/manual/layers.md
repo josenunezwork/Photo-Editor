@@ -803,11 +803,12 @@ path, whether it is **Ready to merge**, and its order from bottom to top. All of
 raster layers. A hidden or unsupported layer, or one whose group cannot be read, stops the merge
 rather than merging only some of them.
 
-Choose **Exposure Fusion** or **Focus Stack**, then inspect **Result** for the generated name,
-**Placed in** (a group name or **Top level**), placement and document-sized dimensions. The **Image memory** estimates show the existing
+Choose **Exposure Fusion** or **Focus Stack**, then check **Result** for the new layer's name,
+the layer it goes above, its group (**Placed in**, shown only inside a group) and its size. If a layer cannot be merged,
+**Fix first** lists it and why instead. The **Image memory** estimates show the existing
 limits; they are not measured peak usage, and the graphics card, browser and History use more.
 **Merge** runs one merge. Source layers stay where they are, the new layer is inserted
-directly above the topmost source in the place shown under **Placed in**, and only the new layer is selected. You
+directly above the topmost source, and only the new layer is selected. You
 can undo it; Undo removes the new layer and restores the selection.
 
 Each input is rendered **alone in document space**, including its transform, enabled mask, opacity,
