@@ -45,7 +45,10 @@ export function deliveryRun(input: DeliveryRunInput): { review: ConfirmedBatchEx
   const { project, universe, to, now } = input;
   const going = input.planned.filter(entry => entry.photos.length > 0);
   if (going.length === 0) return null;
-  const folders = presetFolderNames(going.map(entry => entry.delivery.destination.name));
+  // Named over every destination, not only those with photos to send: "A/B" and "A:B" share a cleaned name, and the
+  // number that tells them apart must not move to the other one's folder in a later run.
+  const allFolders = presetFolderNames(input.planned.map(entry => entry.delivery.destination.name));
+  const folders = going.map(entry => allFolders[input.planned.indexOf(entry)]!);
   const several = going.length > 1;
   const runs = going.map((entry, index): PresetExportRun & { readonly refs: readonly LibraryDocumentRef[] } => {
     const { destination } = entry.delivery;
@@ -79,7 +82,7 @@ export function deliveryRun(input: DeliveryRunInput): { review: ConfirmedBatchEx
             const version = versions.get(photoId);
             return version ? [{
               v: 1, projectId: project.id, projectCreatedAt: project.createdAt, destinationId: going[part.index]!.delivery.destination.id,
-              photoId, version, recipe: recipes[part.index]!, at: Date.now(), via: part.via, receiptId: part.receiptId,
+              photoId, version, recipe: recipes[part.index]!, at: now.getTime(), via: part.via, receiptId: part.receiptId,
             }] : [];
           });
           input.store.record(rows).catch(() => { unnoted = true; show(); });

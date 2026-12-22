@@ -21,10 +21,13 @@ project, not for the web shop or the marketplace, and the person set size, shape
 - Export settings gain an optional exact canvas and background color. Neither is offered by the Export Photos dialog, and
   settings without them produce the same bytes as before.
 - Rows live in their own database, `gimpshop-project-deliveries`, read one by one: an unreadable or newer row is skipped.
-  They go with the project, and with an erase of the local workspace.
+  They go with the project, and with an erase of the local workspace: that erase keeps only saved projects, and already
+  takes export presets, the project's last-export record and other typed settings kept beside a project. Its dialog names them.
 
 ## Consequences
 
 - Photos with a result nobody has kept stay out, as they do elsewhere. Rejected photos start left out.
-- A linked file changed by another app is not seen as changed.
+- A linked file another app saved over reads as changed when its own time is later than the export's start. The browser
+  must already allow reading it: a file waiting for permission, or one in a desktop folder grant (which gives no time),
+  still reads as it was exported.
 - The report of a run is kept in memory only; saving it is the person's own action.

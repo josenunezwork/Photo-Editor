@@ -20,6 +20,7 @@ export interface DeliveryRow extends DestinationProjectKey {
   readonly version: string;
   /** `recipeFingerprint` when the export started. */
   readonly recipe: string;
+  /** When the export started, so a linked file saved while files were being written reads as changed. */
   readonly at: number;
   readonly via: DeliveryVia;
   /** The export's receipt in Activity. */
@@ -63,7 +64,7 @@ export function parseDeliveryChoiceRow(value: unknown): DeliveryChoiceRow | null
 /**
  * The id of the version a photo shows now, or null for a photo whose file is on another device. Saved photos use the
  * saved picture's id. A linked original has no saved picture, so it is known by when it was linked, its revision and
- * its replacement; a change another app makes to that file on disk is not seen here.
+ * its replacement; `destinationDelivery` also takes the file's own time, because another app can save over it.
  */
 export function photoVersionKey(ref: Pick<LibraryDocumentRef, 'source' | 'addedAt' | 'revisionAtAdd' | 'replacedSource'>): string | null {
   const { source } = ref;
@@ -94,12 +95,16 @@ export interface DestinationDelivery {
   readonly lastAt: number | null;
 }
 
-/** Rows of other photos (removed from the project) are ignored, and answer again if the photo comes back. */
+/**
+ * Rows of other photos (removed from the project) are ignored, and answer again if the photo comes back. `fileTimes` is
+ * when each linked file was last written, for those the browser lets this page read.
+ */
 export function destinationDelivery(
   destination: ProjectDestination,
   documents: readonly LibraryDocumentRef[],
   deliveries: ReadonlyMap<string, DeliveryRow>,
   choices: ReadonlyMap<string, DeliveryChoiceRow>,
+  fileTimes?: ReadonlyMap<string, number>,
 ): DestinationDelivery {
   const here = documents.filter(ref => ref.source.kind !== 'placeholder');
   // As one-click Export does: a project of nothing but rejects has not been culled, so none of them is left out.
@@ -118,7 +123,7 @@ export function destinationDelivery(
       return { ...base, state: 'left-out', why: choice ? 'choice' : 'reject' };
     }
     if (!last) { counts.never += 1; return { ...base, state: 'never' }; }
-    const photo = last.version !== photoVersionKey(ref);
+    const photo = last.version !== photoVersionKey(ref) || (fileTimes?.get(ref.id) ?? 0) > last.at;
     const settings = last.recipe !== recipe;
     if (!photo && !settings) { counts.current += 1; return { ...base, state: 'current' }; }
     counts.changed += 1;

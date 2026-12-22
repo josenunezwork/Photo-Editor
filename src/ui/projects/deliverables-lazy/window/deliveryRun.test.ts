@@ -44,6 +44,14 @@ describe('deliveryRun', () => {
     expect(run!.review.documents.map(ref => ref.id)).toEqual(['a', 'b', 'd']);
   });
 
+  it('keeps each destination’s folder when another one has nothing to send', () => {
+    const slash = destination('slash', 'A/B'), colon = destination('colon', 'A:B');
+    const folders = (planned: readonly PlannedDelivery[]) => start(planned).run!.review.presetRuns!.map(part => [part.presetId, part.folderName]);
+    expect(folders([plan(slash), plan(colon), plan(social)])).toEqual([['slash', 'A_B'], ['colon', 'A_B (2)'], ['social', 'Social']]);
+    const done = plan(slash, universe.map(ref => delivered(slash, ref.id)));
+    expect(folders([done, plan(colon), plan(social)])).toEqual([['colon', 'A_B (2)'], ['social', 'Social']]);
+  });
+
   it('notes exactly the photos a part proved, with the version and settings of the start', () => {
     const { run, record } = start([plan(shop), plan(social)]);
     run!.review.parts!.onPartDelivered!({ index: 1, receiptId: 'r', via: 'folder', photoIds: ['b'] });

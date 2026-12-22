@@ -92,6 +92,9 @@ describe('where a photo stands with a destination', () => {
     expect(parseDeliveryRow(row(linked))).toEqual(row(linked));
     expect(states([linked], rows(row(linked)))).toEqual({ a: 'current' });
     expect(states([{ ...linked, revisionAtAdd: 2 }], rows(row(linked)))).toEqual({ a: 'changed' });
+    // Another app saved over the linked file after the export (at 10).
+    const state = (time: number) => destinationDelivery(shop, [linked], rows(row(linked)), new Map(), new Map([['a', time]])).photos[0]!.state;
+    expect([state(9), state(11)]).toEqual(['current', 'changed']);
   });
 });
 
