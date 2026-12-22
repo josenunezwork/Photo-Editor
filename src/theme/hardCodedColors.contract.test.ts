@@ -179,12 +179,6 @@ const EXCEPTIONS: readonly Exception[] = [
       'projects/catalogue-flow/CatalogueBand.tsx': ['black', 'white'],
     },
   },
-  {
-    why: 'Grey words inside an image, which cannot read a token; the light theme darkens the image.',
-    files: {
-      'projects/project-methods-lazy/ProjectMethodShareList.tsx': ['#9ca3af'],
-    },
-  },
 ];
 
 function componentFiles(): string[] {

@@ -1019,7 +1019,8 @@ describe('the canvas cursor agrees with the press before it happens', () => {
     useEditorStore.setState({
       resourceBridge: resourceBridge(),
       viewport: { zoom: 1, panX: 0, panY: 0 },
-      toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 4, cloneSourceArmed: false },
+      // Wide enough on screen to keep the plain crosshair; a tinier brush has its own cursor (`toolCursor.test.ts`).
+      toolOptions: { ...useEditorStore.getState().toolOptions, brushSize: 16, cloneSourceArmed: false },
     });
   });
   afterEach(() => useEditorStore.getState().setResourceBridge(null));

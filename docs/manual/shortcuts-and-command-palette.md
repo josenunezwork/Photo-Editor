@@ -350,6 +350,8 @@ Project Hub's under **Project Hub**.
 | Sample the opposite color target | Alt+click |
 | Sample color with Eyedropper while painting or filling | Alt+click |
 | Zoom out with the Zoom tool | Alt+click |
+| Bold or italic while typing text on the photo | Cmd/Ctrl+B / Cmd/Ctrl+I |
+| Move the text you are typing | Cmd/Ctrl+drag |
 | Zoom and pan the canvas by touch | Pinch or drag with two fingers |
 
 Brush, Pencil, Bucket Fill, and Gradient also support **Alt/Option-click** on the canvas as a
@@ -649,6 +651,9 @@ intentional and worth memorising:
 | **E** — eraser | **Cmd/Ctrl+E** — merge down |
 | **N** — pencil | **Cmd/Ctrl+N** — new canvas |
 | **0**–**9** — layer or active paint tool opacity | **Cmd/Ctrl+0** / **Cmd/Ctrl+1** — fit / actual size |
+
+While you type text on the photo, **Cmd/Ctrl+B** and **Cmd/Ctrl+I** turn bold and italic on and off
+instead of opening Color Balance or inverting colors.
 
 Note also that **Ctrl+Y** is redo on every platform, but **Cmd+Y** is not — on macOS use
 **Shift+Cmd+Z**.

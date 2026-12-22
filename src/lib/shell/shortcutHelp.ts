@@ -23,6 +23,9 @@ const displayShortcut = (shortcut: string) => shortcutDisplayLabel(shortcut);
 
 const MASK_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click mask');
 const LAYER_ALPHA_TO_SELECTION_SHORTCUT = displayShortcut('Cmd+click / Cmd+Shift+click / Cmd+Alt+click / Cmd+Shift+Alt+click layer thumbnail');
+// These act only while text is being typed on the photo; there Cmd+B and Cmd+I are not Color Balance and Invert.
+const TEXT_STYLE_SHORTCUT = displayShortcut('Cmd+B / Cmd+I');
+const TEXT_MOVE_SHORTCUT = displayShortcut('Cmd+drag');
 
 const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
   ...PRIMARY_SHORTCUT_VALUES,
@@ -31,6 +34,8 @@ const PRIMARY_SEARCH_SHORTCUT_VALUES = new Set<string>([
   SHORTCUTS.fillBackground,
   MASK_TO_SELECTION_SHORTCUT,
   LAYER_ALPHA_TO_SELECTION_SHORTCUT,
+  TEXT_STYLE_SHORTCUT,
+  TEXT_MOVE_SHORTCUT,
   ...[...COMMAND_PALETTE_SHORTCUT_HINTS, ...ASK_SHORTCUT_HINTS]
     .filter(({ shortcut }) => shortcut.startsWith('Cmd+'))
     .map(({ shortcut }) => displayShortcut(shortcut)),
@@ -94,6 +99,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Sample the opposite color target', shortcut: 'Alt+click' },
       { action: 'Sample color with Eyedropper while painting or filling', shortcut: 'Alt+click' },
       { action: 'Zoom out with the Zoom tool', shortcut: 'Alt+click' },
+      { action: 'Bold or italic while typing text on the photo', shortcut: TEXT_STYLE_SHORTCUT },
+      { action: 'Move the text you are typing', shortcut: TEXT_MOVE_SHORTCUT },
       // The canvas has honoured pinch-zoom and two-finger pan since
       // `viewportForPinch`, and no user-facing string in the product said so:
       // a phone opens the sample at 13% with a 28px zoom stepper as the only
