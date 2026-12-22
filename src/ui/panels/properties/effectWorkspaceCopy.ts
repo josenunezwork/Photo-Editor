@@ -22,6 +22,7 @@ export const EFFECT_WORKSPACE_COPY = {
   fullStrength: 'This adjustment is already at 100% strength',
   revealSelected: 'Reveal selected adjustment',
   backToStack: 'Back to adjustments',
+  strength: 'Strength',
   resetStrength: 'Reset strength',
   fullReset: 'Full reset',
   strengthHelp: 'Restore strength to 100% and keep settings and LUT references',

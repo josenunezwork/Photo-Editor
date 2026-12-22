@@ -159,7 +159,7 @@ import { EffectDraftRecovery } from './properties/EffectDraftRecovery';
 import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } from './properties/useEffectDraftGesture';
 import { useInspectorDocument, useLiveEffectNode, useLiveEffectOpacity } from './properties/useInspectorDocument';
 import { HistogramStrip } from './properties/ToneWidgets';
-import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber } from './properties/ParameterSliderControls';
+import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
 import { useInspectorEffectSelection } from './properties/useInspectorEffectSelection';
@@ -4002,6 +4002,8 @@ interface EffectOpacityControlsProps {
   setEffectOpacity: NodeEditorProps['setEffectOpacity'];
 }
 
+const STRENGTH_SCRUB = { min: 0, max: 100, step: 1 };
+
 /**
  * Memoised with stable props and reads the live opacity itself: a parameter drag tick leaves
  * it alone, and an opacity drag tick re-renders only this row, not the node editor.
@@ -4009,27 +4011,37 @@ interface EffectOpacityControlsProps {
 const EffectOpacityControls = memo(function EffectOpacityControls({ createGesture, layerId, nodeId, setEffectOpacity }: EffectOpacityControlsProps) {
   const opacity = useLiveEffectOpacity(layerId, nodeId) ?? 1;
   const opacityPercent = effectOpacityPercent({ opacity });
+  const percentGesture = mapEffectGesture(createGesture, (next: number) => next / 100);
   return <>
-    <div className="flex items-center justify-between text-[11px] text-muted">
-      <EffectParameterLabel createGesture={createGesture} defaultValue={1} label="Strength" value={opacity} />
-      <span className="numeric text-secondary">{opacityPercent}%</span>
+    <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+      <EffectParameterLabel createGesture={percentGesture} defaultValue={100} label={EFFECT_WORKSPACE_COPY.strength}
+        scrub={STRENGTH_SCRUB} value={opacityPercent} />
+      <span className="flex min-w-0 items-center gap-0.5">
+        <EffectNumberInput createGesture={percentGesture} inline
+          label="Effect strength percent" max={100} min={0}
+          onSet={value => setEffectOpacity(layerId, nodeId, clampFinite(value, 0, 100) / 100)}
+          step={1} value={opacityPercent} />
+        <span aria-hidden="true">%</span>
+      </span>
     </div>
-    <div className="mt-1 grid grid-cols-[1fr_56px] items-center gap-2">
-      <EffectDraftSlider
-        createGesture={createGesture}
-        label="Effect strength"
-        max={1}
-        min={0}
-        step={0.01}
-        value={opacity}
-      />
-      <EffectNumberInput createGesture={mapEffectGesture(createGesture, (next: number) => next / 100)}
-        label="Effect strength percent" max={100} min={0}
-        onSet={value => setEffectOpacity(layerId, nodeId, clampFinite(value, 0, 100) / 100)}
-        step={1} value={opacityPercent} />
-    </div>
+    <EffectDraftSlider
+      createGesture={createGesture}
+      label="Effect strength"
+      max={1}
+      min={0}
+      onThumbDoubleClick={() => resetEffectParameter(createGesture, 1, opacity)}
+      step={0.01}
+      value={opacity}
+      valueText={opacityPercent.toString() + '%'}
+    />
   </>;
 });
+
+/** Strength beside the closed "More settings" heading, so a faded adjustment says so; nothing at full strength. */
+function EffectStrengthSummary({ layerId, nodeId }: { layerId: string; nodeId: string }) {
+  const opacityPercent = effectOpacityPercent({ opacity: useLiveEffectOpacity(layerId, nodeId) ?? 1 });
+  return opacityPercent === 100 ? null : <>{EFFECT_WORKSPACE_COPY.strength} {opacityPercent}%</>;
+}
 
 function LutFileLine({ lutAssets, node }: { lutAssets: DocumentLutAssets | undefined; node: AdjustmentNode }) {
   const assetId = typeof node.params.assetId === 'string' ? node.params.assetId : '';
@@ -4107,7 +4119,7 @@ function NodeEditor({
           />
         )}
       </div>
-      <AdjustmentDisclosure id="secondary">
+      <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
         <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
           setEffectOpacity={setEffectOpacity} />
         {definition.params.filter(spec => spec.name === 'space').map(spec => <ParamControl

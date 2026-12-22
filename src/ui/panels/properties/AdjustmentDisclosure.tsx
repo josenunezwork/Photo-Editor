@@ -8,9 +8,11 @@ export const ADJUSTMENT_DISCLOSURE_COPY = {
 } as const;
 
 /** Preferences are chrome only; unavailable storage must never block an adjustment. */
-export function AdjustmentDisclosure({ children, id, title = ADJUSTMENT_DISCLOSURE_COPY.settings }: {
+export function AdjustmentDisclosure({ children, id, summary, title = ADJUSTMENT_DISCLOSURE_COPY.settings }: {
   children: ReactNode;
   id: string;
+  /** Shown at the row's right edge while closed: what the hidden rows would say. */
+  summary?: ReactNode;
   title?: string;
 }) {
   const contentId = useId();
@@ -26,7 +28,8 @@ export function AdjustmentDisclosure({ children, id, title = ADJUSTMENT_DISCLOSU
         const next = !open;
         setOpen(next);
         try { localStorage.setItem(key, String(next)); } catch { /* Storage is optional for panel preferences. */ }
-      }} type="button"><Chevron aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" /><span>{title}</span></button>
+      }} type="button"><Chevron aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" /><span>{title}</span>
+      {summary && !open ? <span aria-hidden="true" className="numeric ml-auto min-w-0 truncate text-[11px] font-normal text-secondary">{summary}</span> : null}</button>
     <div className="space-y-2 pb-2" hidden={!open} id={contentId}>{children}</div>
   </div>;
 }

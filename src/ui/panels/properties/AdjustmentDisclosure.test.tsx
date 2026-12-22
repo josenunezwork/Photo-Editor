@@ -26,6 +26,13 @@ describe('AdjustmentDisclosure', () => {
     expect(screen.queryByRole('textbox', { name: 'Setting' })).toBeNull();
   });
 
+  it('shows its summary only while closed, outside the button name', () => {
+    render(<AdjustmentDisclosure id="secondary" summary="Strength 60%"><input aria-label="Setting" /></AdjustmentDisclosure>);
+    expect(screen.getByText('Strength 60%')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: COPY.settings }));
+    expect(screen.queryByText('Strength 60%')).toBeNull();
+  });
+
   it('keeps independent settings separate and works when persistence is unavailable', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('Unavailable'); });
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('Unavailable'); });
