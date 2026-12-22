@@ -240,7 +240,8 @@ export function ProjectGridName({ name, className = '', skuOf }: { name: string;
   const tail = chars.length > CAPTION_NAME_TAIL ? chars.slice(-CAPTION_NAME_TAIL).join('') : '';
   const head = tail ? chars.slice(0, chars.length - CAPTION_NAME_TAIL).join('') : name;
   return <span className={`flex min-w-0 ${className}`} data-project-doc-sku={skuOf}>
-    <span className="min-w-0 truncate">{head}</span>
+    {/* `pre` over `truncate`'s nowrap: the space where the two parts meet would collapse and join two words. */}
+    <span className="min-w-0 truncate whitespace-pre">{head}</span>
     {tail ? <span className="shrink-0 whitespace-pre">{tail}</span> : null}
   </span>;
 }
