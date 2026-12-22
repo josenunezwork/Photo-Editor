@@ -291,6 +291,7 @@ import {
   textLayerAtDocumentPoint,
   updateMovedLayerOffsets,
 } from './gestureGeometry';
+import { placementSnapLines, snapPlacementPoint } from './placementSnap';
 import { nextWheelRun, panWithinReach, queueWheelStep, wheelStep, type WheelRun, type WheelStep } from './canvasNavigation';
 import { useCanvasInteractionState, type CanvasInteractionState } from './useCanvasInteractionState';
 import { clipboardPasteErrorMessage, useCanvasKeyboardInteraction } from './useCanvasKeyboardInteraction';
@@ -7537,20 +7538,24 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
-      setInteraction({ type: 'text-placement', pointerId: event.pointerId, start: docPoint, current: docPoint, rect: normalizedRect(docPoint, docPoint, false, false) });
+      const snapLines = placementSnapLines(document, { showGuides, snapToGuides });
+      const start = snapPlacementPoint(docPoint, snapLines, viewport.zoom);
+      setInteraction({ type: 'text-placement', pointerId: event.pointerId, press: docPoint, start, current: snapPlacementPoint(docPoint, [], viewport.zoom), rect: normalizedRect(start, start, false, false), snapLines });
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
       return;
     }
 
     if (activeTool === 'shape') {
-      const rect = shapeDragRect(toolOptions.shapeKind, docPoint, docPoint, event.shiftKey, event.altKey);
+      const snapLines = placementSnapLines(document, { showGuides, snapToGuides });
+      const start = snapPlacementPoint(docPoint, snapLines, viewport.zoom);
       setInteraction({
         type: 'shape',
         pointerId: event.pointerId,
-        start: docPoint,
-        current: docPoint,
-        rect,
+        start,
+        current: snapPlacementPoint(docPoint, [], viewport.zoom),
+        rect: shapeDragRect(toolOptions.shapeKind, start, start, event.shiftKey, event.altKey),
+        snapLines,
       });
       event.currentTarget.setPointerCapture(event.pointerId);
       event.preventDefault();
@@ -8548,7 +8553,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           start: interaction.start,
           current: interaction.current,
           rect: interaction.rect,
-          nextDocPoint: docPoint,
+          nextDocPoint: snapPlacementPoint(docPoint, [], viewport.zoom),
+          sizeTo: snapPlacementPoint(docPoint, interaction.snapLines, viewport.zoom),
           spacePressed: spacePressedRef.current,
           shiftKey: event.shiftKey,
           altKey: event.altKey,
@@ -8980,7 +8986,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       setInteraction(null);
     } else if (interaction?.type === 'text-placement' && interaction.pointerId === event.pointerId) {
       const bounded = interaction.rect.w * viewport.zoom >= 4 && interaction.rect.h * viewport.zoom >= 4;
-      beginInlineTextPlacement?.(bounded ? interaction.rect : { ...interaction.rect, ...interaction.start }, bounded);
+      beginInlineTextPlacement?.(bounded ? interaction.rect : { ...interaction.rect, ...interaction.press }, bounded);
       setInteraction(null);
     } else if (interaction?.type === 'transform' && interaction.startCorners) {
       commitQuadTransform(interaction);

@@ -461,6 +461,8 @@ export interface ShapeInteraction {
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;
+  /** What the box can land on, read at the press. */
+  snapLines: readonly SnapLine[];
 }
 
 /**
@@ -523,7 +525,8 @@ export type CanvasInteraction =
   | LassoInteraction
   | MagneticLassoInteraction
   | GradientInteraction
-  | { type: 'text-placement'; pointerId: number; start: LocalPoint; current: LocalPoint; rect: RectShape }
+  /** `press` is the unsnapped point: a click with no drag puts its text exactly there. */
+  | { type: 'text-placement'; pointerId: number; press: LocalPoint; start: LocalPoint; current: LocalPoint; rect: RectShape; snapLines: readonly SnapLine[] }
   | ShapeInteraction
   | PenInteraction
   | VectorEditInteraction
