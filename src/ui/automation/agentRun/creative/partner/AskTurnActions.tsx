@@ -54,6 +54,21 @@ export function AskTurnAgain({ messageId, onUseRequestAsDraft, disabledReason = 
   </button>;
 }
 
+/**
+ * Ask Again as an icon at a closed step row's edge, so a request is reused in one click without opening the row. It
+ * shows on hover and focus (always on a coarse pointer) and keeps its seat, so nothing in the row shifts.
+ */
+export function AskTurnReuse({ messageId, words, onUseRequestAsDraft, disabledReason = null, reasonId, label = ASK_STEP_COPY.askAgainMeaning }: AskTurnAgainProps & { readonly words: string }) {
+  const still = usePrefersReducedMotion();
+  const refused = disabledReason !== null;
+  return <button type="button" data-ask-step-reuse="true" aria-label={`${label}: “${words}”`} title={disabledReason ?? label}
+    aria-disabled={refused ? 'true' : undefined} aria-describedby={refused ? reasonId : undefined}
+    onClick={event => { if (!refused) onUseRequestAsDraft(messageId, event.currentTarget); }}
+    className="group/askagain btn btn-ghost focus-ring inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-secondary opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-button-fill hover:text-primary focus-visible:opacity-100 group-hover/step:opacity-100 aria-disabled:cursor-not-allowed aria-disabled:text-muted aria-disabled:hover:bg-transparent [@media(pointer:coarse)]:opacity-100">
+    <AskAgainGlyph still={still} />
+  </button>;
+}
+
 export interface AskTurnCopyProps {
   /** The person's exact request words to write to the clipboard. */
   readonly text: string;

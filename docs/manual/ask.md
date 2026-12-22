@@ -145,10 +145,19 @@ detail that was clipped out of the source.
 
 ### Revisit and revise a request
 
-The latest request and reply stay prominent. Earlier requests become compact summaries
-with their replies beneath them; hover shortened text to read its full wording.
-Discarding marks the request **Discarded** so its old reply does not look like a current draft.
-The conversation stays available while you continue working in this session.
+The latest request and reply stay prominent. Each earlier request is one line that ends with its
+outcome: **Kept**, **Discarded**, **Undone** or **No change**. Click a line to read the full words and
+reply. **Ask Again**, at the right of a line when you point at it, puts its words back in the box; it
+never sends them.
+
+Each photo has its own conversation, and it follows the photo as you switch; with several photos open,
+the heading over the earlier steps names the photo. A project photo's conversation is there when you
+come back to it later, under **Earlier session**. Only the words are saved, so a line there says
+**Kept** when the photo still carries that edit and otherwise says nothing about the outcome.
+
+**Clear Steps** removes the earlier lines from the conversation, and **Undo** beside
+**Earlier steps cleared.** puts them back until your next request or until you leave the photo. Your
+kept edits and History are not touched.
 
 With an empty composer, **Up arrow** recalls the last request without sending it. Further Up
 presses move through earlier requests; **Down arrow** moves forward and can return to an empty

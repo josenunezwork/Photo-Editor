@@ -10,7 +10,7 @@ import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePar
 import type { AskMessage } from './askPresentationTypes';
 import { useAskTurnInputsLine } from './askTurnInputs';
 import { ASK_ENGINE_TURN_COPY } from './askEngineTurnCopy';
-import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
+import { ASK_CHIP_CLASS, ASK_QUIET_ACTION_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { AskStepStack, type AskStepHistory } from './AskStepRow';
 import { AskTurnAgain, AskTurnCopy, canCopyAskTurn } from './AskTurnActions';
 import { AskWaitingRow } from './AskWaitingRow';
@@ -22,6 +22,7 @@ import { AskProjectEarlierLine } from './AskProjectEarlierLine';
 import { AskTurnGlyph, AskTurnMark, useAskKeepStanding } from './AskTurnGlyph';
 import { askTurnFate } from './askTurnFate';
 import { AskChangeList } from './AskChangeList';
+import { useAskRestoredKeeps } from './useAskRestoredKeeps';
 import { useAskProjectEarlierChoices } from './useAskProjectEarlierChoices';
 import { ASK_WORKING_CLOCK_AFTER_MS, ASK_WORKING_STEPS, askWorkingElapsed } from './askWorkingCopy';
 import { AskOutcomeSeat, askOutcomeKind, useAskOutcomeRetry } from './AskOutcomeMark';
@@ -233,6 +234,24 @@ export interface AskConversationProps {
   readonly rowAction?: (turn: AskMessage) => ReactNode;
   /** The host's Keep Undo (and its Redo twin) for the step rows: the newest kept row carries Undo, the undone one Redo. */
   readonly stepHistory?: AskStepHistory | null;
+  /** The open photo's name while several are open; the steps' heading then says whose they are. */
+  readonly photoName?: string | null;
+  /** Clears these settled turns; absent, the steps offer no Clear. */
+  readonly onClearEarlier?: ((messageIds: readonly string[]) => void) | undefined;
+  /** What was just cleared, said where it stood with Undo beside it. */
+  readonly cleared?: Readonly<{ line: string; onUndo: () => void }> | null;
+}
+
+/** Where cleared steps stood. When Clear was pressed here, focus goes on to Undo, which reads the line out. */
+function AskClearedRow({ line, onUndo, focusUndo }: Readonly<{ line: string; onUndo: () => void; focusUndo: boolean }>) {
+  const lineId = useId();
+  const undo = useRef<HTMLButtonElement>(null);
+  const focusAtMount = useRef(focusUndo);
+  useEffect(() => { if (focusAtMount.current) undo.current?.focus({ preventScroll: true }); }, []);
+  return <div data-ask-cleared="true" className="flex h-6 min-w-0 items-center gap-1 px-1">
+    <p id={lineId} className="min-w-0 truncate text-[12px] leading-5 text-secondary">{line}</p>
+    <button ref={undo} type="button" data-ask-cleared-undo="true" aria-describedby={lineId} className={ASK_QUIET_ACTION_CLASS} onClick={onUndo}>{ASK_STEP_COPY.undo}</button>
+  </div>;
 }
 
 const ASK_WORKING_ENERGY = energyView('working');
@@ -508,7 +527,7 @@ function AskEngineTurnRoute({ on, reveal }: Readonly<{ on: 'engine' | 'device'; 
     className={ASK_CONTROL_CLASS} aria-label={ASK_ENGINE_TURN_COPY.showName[on]} onClick={event => show(event.currentTarget)}>{ASK_ENGINE_TURN_COPY.show}</button>} />;
 }
 
-export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null }: AskConversationProps) {
+export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null, photoName = null, onClearEarlier, cleared = null }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
   // After an Undo, the History button is lit once, with no flight: nothing on the photo moves for it.
   // Only a change of kind while mounted plays either; reopening Ask on an old receipt does not.
@@ -522,6 +541,10 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     if (replyKind === 'undone' && previousKind.current !== 'undone') lightAskHistoryOnce(history());
     previousKind.current = replyKind;
   }, [replyKind]);
+  // Focus goes to Undo only from the press that cleared: the row coming back later must not take it from the box.
+  const clearPressed = useRef(false);
+  const clearedShown = cleared !== null;
+  useEffect(() => { if (clearedShown) clearPressed.current = false; }, [clearedShown]);
   const threadRef = useRef<HTMLDivElement>(null);
   // A turn keeps its row id when the next request is sent, so the glide carries it from the turn in progress down
   // into the stack and the person sees where it went. Under reduced motion it is simply there.
@@ -569,9 +592,13 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const latestDiscarded = latestRequestAt >= 0 && listed[latestRequestAt]!.discarded === true;
   const hasLaterOutcome = listed.length > 0 && listed[listed.length - 1]!.id !== latestRequestId;
   // The record: every turn before the latest request, one line each. The turn in progress: the latest request and
-  // whatever followed it, in full. A thread with no request yet has no record.
-  const settled = latestRequestAt > 0 ? listed.slice(0, latestRequestAt) : [];
-  const inProgress = latestRequestAt > 0 ? listed.slice(latestRequestAt) : listed;
+  // whatever followed it, in full. A thread with no request yet has no record. Turns read back from storage are all
+  // record: nothing of theirs is still going on, so a reopened thread is its rows and the box.
+  const restoredCount = listed.filter(isAskRestoredTurn).length;
+  const settledCount = Math.max(latestRequestAt, restoredCount, 0);
+  const settled = listed.slice(0, settledCount);
+  const inProgress = listed.slice(settledCount);
+  const latestInRecord = latestRequestAt >= 0 && latestRequestAt < settledCount;
   let requestOrdinal = 0;
   const ordinals = new Map<string, number>();
   for (const message of listed) {
@@ -583,7 +610,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const askReplied = reply !== null || messages.some(message => message.role === 'assistant' || !!message.reply);
   const earlierLine = useAskProjectEarlierChoices(askReplied);
   // A kept turn says Kept only while its Keep stands in History; one undone without its draft coming back does not.
-  const keepStanding = useAskKeepStanding();
+  const keepStanding = useAskRestoredKeeps(useAskKeepStanding(), messages);
   /** The photos a turn touched and the versions it saved, for the turn in progress and for an opened step row. */
   const turnDetails = (message: AskMessage): ReactNode => <>
     {message.photoIds?.length ? <details className="text-[11px] text-secondary"><summary className="focus-ring -mx-1 cursor-pointer rounded px-1 transition-colors duration-150 hover:bg-button-fill hover:text-primary">{ASK_PROJECT_COPY.affected(message.photoIds.length)}</summary><ul>{message.photoIds.map(id => <li key={id}>{photoNames.get(id) ?? ASK_PROJECT_COPY.photoUnavailable}</li>)}</ul></details> : null}
@@ -620,15 +647,15 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   );
   const latestSettled = latestRequestId !== null && !latestInFlight && !latestIsActiveDraft && latestHasSettlement;
   const canCopy = canCopyAskTurn();
-  const singleTurnEarlier = settled.length === 0 && inProgress.some(isAskRestoredTurn);
   // E1-3: the thread reads top to bottom, oldest to newest; the frame anchors it to the bottom of the scroll area so
   // the turn in progress sits directly above the composer.
   return <div ref={threadRef} data-ask-conversation="true" className="relative grid min-w-0 grid-cols-1 gap-3 text-[13px] leading-5 text-primary">
     {/* Before a first request this renders nothing: the first screen is the box, and the primer
         (including that nothing changes until Keep) lives in Ask's More Options disclosure. */}
-    <AskStepStack turns={settled} keeps={keepStanding} rowAction={rowAction} history={stepHistory} details={turnDetails} next={inProgress.find(message => message.role === 'user') ?? null}
+    {cleared ? <AskClearedRow line={cleared.line} focusUndo={clearPressed.current} onUndo={cleared.onUndo} /> : null}
+    <AskStepStack turns={settled} photoName={photoName} latestRef={latestInRecord ? latestRequestRef : undefined}
+      onClear={onClearEarlier ? ids => { clearPressed.current = true; onClearEarlier(ids); } : undefined} keeps={keepStanding} rowAction={rowAction} history={stepHistory} details={turnDetails} next={inProgress.find(message => message.role === 'user') ?? null}
       again={reuse ? { onAgain: reuse, review: onReviewRequestReplacement !== undefined, disabledReason: requestDraftDisabledReason, reasonId: requestDraftReasonId } : null} />
-    {singleTurnEarlier ? <p data-ask-step-earlier="true" className="px-1 text-[11px] leading-4 text-muted">{ASK_STEP_COPY.earlierSession}</p> : null}
     {/* The turn in progress: the person's words, whole, then Ask's reply under them. The request's number stays the
         item's name for assistive technology and Latest Request. */}
     {inProgress.length || engineTurnRow ? <ol data-ask-now="true" className="grid min-w-0 grid-cols-1 gap-2">{inProgress.map(message => {
@@ -671,7 +698,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       : workingLeaving ? <AskWorking line={lastWorking.current!.line} action={lastWorking.current!.action} leaving={{ top: workingTop.current }} /> : null}
     {working || seatTaken ? null
       : outcome ? <AskOutcome line={outcome.line} action={outcome.action} reveal={outcome.line !== spoken0.current.outcome} />
-      : messages.length || view.brief ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} reveal={reply !== spoken0.current.reply} /> : null}
+      : messages.length || view.brief ? <AskReply line={hasLaterOutcome || latestInRecord && replyKind !== 'kept' && replyKind !== 'undone' || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} reveal={reply !== spoken0.current.reply} /> : null}
     {turnRoute && turnRoute.requestId === latestRequestId && nowTurn == null && nowReply == null
       ? <p key={turnRoute.requestId} data-ask-turn-route="true" className="min-w-0 break-words px-1 text-[11px] leading-4 text-secondary animate-fade-in motion-reduce:animate-none">{turnRoute.line}</p> : null}
     {askReplied && !working && !question ? <AskProjectEarlierLine line={earlierLine} /> : null}
