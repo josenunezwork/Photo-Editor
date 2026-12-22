@@ -718,6 +718,24 @@ export function promptMaskTouchesBackground(alpha: ArrayLike<number>, width: num
  */
 export const PROMPT_RING_MIN_TEXTURE = 4;
 
+/**
+ * A ring whose colours lie farther than this from their mean (0..441 RGB) is several things at once: past a table's
+ * edges, a dark radiator, a pale floor and the mug in its middle (75, measured; one cloth or one wood reads 6 to 36).
+ * Two of its deviations then take in almost any colour, so it cannot say that most of a mark is background.
+ */
+export const PROMPT_RING_ONE_BACKGROUND = 50;
+/**
+ * Beside a mixed ring colour proves nothing, so the seam has to: this share of a region's outline must meet the
+ * photo without an edge. Over 13 photos a sweater carried in with a mug read 0.79 to 0.98; a shoe's sole and lining, a
+ * jar's rim and a tabletop, all cut or refused at the ordinary half, read 0.50 to 0.76 (2026-12-22).
+ */
+export const PROMPT_MIXED_RING_SEAM_SHARE = 0.75;
+/**
+ * At the ordinary seam share, the region under the click must be this much of the mark for the mark to be background
+ * beside a mixed ring: a carpet or a wall reads 0.82 to 1, a white sneaker with its box behind it 0.54.
+ */
+export const PROMPT_MIXED_RING_MARK_SHARE = 0.8;
+
 export interface PromptPixelCheck {
   /** 'background' when the mark itself is a piece of the background (nothing was changed); else 'object'. */
   readonly verdict: 'object' | 'background';
@@ -861,6 +879,8 @@ export function checkMarkAgainstPhoto(mask: Uint8Array, rgba: ArrayLike<number>,
   if (texture < PROMPT_RING_MIN_TEXTURE) return { verdict: 'object', dropped: 0 };
   const colourLimit = Math.max(PROMPT_RING_COLOUR_FLOOR, PROMPT_RING_COLOUR_SIGMAS * spread);
   const seamLimit = Math.max(PROMPT_SEAM_FLOOR, PROMPT_SEAM_TEXTURE_RATIO * texture);
+  const mixedRing = spread > PROMPT_RING_ONE_BACKGROUND;
+  const seamShare = mixedRing ? PROMPT_MIXED_RING_SEAM_SHARE : PROMPT_SEAM_SHARE;
   const like = new Uint8Array(n);
   for (let i = 0; i < n; i++) if (mask[i] && fromMean(i) <= colourLimit) like[i] = 1;
   // Regions (4-connected) of background-like mark pixels, with their outline and seamless outline pixel counts.
@@ -899,14 +919,15 @@ export function checkMarkAgainstPhoto(mask: Uint8Array, rgba: ArrayLike<number>,
         if (stepAcross(i, edgeDir[0], edgeDir[1]) <= seamLimit) seamless++;
       }
     }
-    const isSeamless = outline > 0 && seamless >= PROMPT_SEAM_SHARE * outline;
+    const isSeamless = outline > 0 && seamless >= seamShare * outline;
     if (holdsClick) {
-      if (isSeamless && ids.length >= PROMPT_BACKGROUND_MARK_SHARE * area) return { verdict: 'background', dropped: 0 };
+      const surface = mixedRing && ids.length >= PROMPT_MIXED_RING_MARK_SHARE * area && seamless >= PROMPT_SEAM_SHARE * outline;
+      if (outline > 0 && (surface || (isSeamless && ids.length >= PROMPT_BACKGROUND_MARK_SHARE * area))) return { verdict: 'background', dropped: 0 };
       continue;
     }
     if (ids.length < PROMPT_MASK_HOLE_FRACTION * area) continue;
     const innerTexture = innerPairs ? inner / innerPairs : texture;
-    const enclosedMatch = outline === 0 && innerTexture <= 2 * texture + PROMPT_SEAM_FLOOR && innerTexture >= texture / 2;
+    const enclosedMatch = !mixedRing && outline === 0 && innerTexture <= 2 * texture + PROMPT_SEAM_FLOOR && innerTexture >= texture / 2;
     if (isSeamless || enclosedMatch) { drops.push(ids); dropped += ids.length; }
   }
   if (!dropped) return { verdict: 'object', dropped: 0 };

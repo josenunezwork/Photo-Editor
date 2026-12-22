@@ -91,6 +91,25 @@ describe('useGlidingMark', () => {
     } finally { vi.unstubAllGlobals(); }
   });
 
+  it('re-seats when it comes into view, after a choice made while a closed disclosure hid it', () => {
+    const views: ((entries: { isIntersecting: boolean }[]) => void)[] = [];
+    vi.stubGlobal('IntersectionObserver', class { constructor(report: (typeof views)[number]) { views.push(report); } observe() { /* fired by hand */ } disconnect() { /* nothing held */ } });
+    try {
+      const view = render(<Rail active="move" />);
+      const mark = view.getByTestId('mark');
+      const writes = recordTransitionWrites(mark);
+      views[0]!([{ isIntersecting: true }]);
+      expect(writes).toEqual([]);
+      view.rerender(<Rail active="brush" />);
+      Object.defineProperty(view.getByText('brush'), 'offsetWidth', { configurable: true, get: () => 90 });
+      views[0]!([{ isIntersecting: false }]);
+      expect(mark.style.width).toBe('36px');
+      views[0]!([{ isIntersecting: true }]);
+      expect(mark.style.width).toBe('90px');
+      expect(writes).toEqual(['none', '']);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it('re-seats on a layout change', () => {
     const view = render(<Rail active="brush" layout="one" />);
     const mark = view.getByTestId('mark');

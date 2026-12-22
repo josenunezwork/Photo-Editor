@@ -31,6 +31,11 @@ export function noteAskAreaModelObject(mask: Float32Array): Float32Array {
   return mask;
 }
 
+/** True for a mask the on-device object selector produced; only such a mask's outline is read again up close. */
+export function isAskAreaModelObject(mask: Float32Array): boolean { return modelObjects.has(mask); }
+
+/** Reads an object's outline again up close, or null to keep it (askAreaSegmentation.ts refinePickedObject). */
+type RefineObject = (object: Float32Array, signal: AbortSignal) => Promise<Float32Array | null>;
 type ResolveObject = (seed: Readonly<{ x: number; y: number }>, signal: AbortSignal) => Promise<Float32Array | null>;
 
 interface BrushEntry {
@@ -38,6 +43,10 @@ interface BrushEntry {
   readonly height: number;
   readonly resolve: ResolveObject;
   readonly path: StrokePath | null;
+  readonly refine: RefineObject | null;
+  /** The object as first found, for the outline shown at once. */
+  first: Promise<Float32Array | null> | null;
+  /** The object requests use: the first one, with its outline refined when that worked. */
   pending: Promise<Float32Array | null> | null;
 }
 
@@ -52,12 +61,13 @@ export function cancelAskAreaBrushObjectResolution(): void {
   if (!current) return;
   current.abort.abort();
   current.entry.pending = null;
+  current.entry.first = null;
 }
 
 /** Records that `mask` came from a Brush stroke; `resolve` outlines the object at a seed point, run only on demand. */
-export function noteAskAreaBrushStroke(mask: Float32Array, width: number, height: number, resolve: ResolveObject, path: StrokePath | null = null): Float32Array {
+export function noteAskAreaBrushStroke(mask: Float32Array, width: number, height: number, resolve: ResolveObject, path: StrokePath | null = null, refine: RefineObject | null = null): Float32Array {
   cancelAskAreaBrushObjectResolution();
-  if (mask.length === width * height) brushed.set(mask, { width, height, resolve, path, pending: null });
+  if (mask.length === width * height) brushed.set(mask, { width, height, resolve, path, refine, first: null, pending: null });
   return mask;
 }
 
@@ -134,20 +144,34 @@ function objectHoldsStroke(mask: Float32Array, object: Float32Array, entry: Brus
 
 /**
  * The object a Brush mark points at, or null when the mark is not a Brush stroke or the rule keeps the mark.
- * The outline is computed once per mark and shared by every request that asks.
+ * The outline is computed once per mark and shared by every request that asks. `onFirst` gets the object as soon as it
+ * is found, before its outline is read again up close.
  */
-export async function resolveAskAreaBrushObject(mask: Float32Array, signal: AbortSignal): Promise<Float32Array | null> {
+export async function resolveAskAreaBrushObject(mask: Float32Array, signal: AbortSignal, onFirst?: (object: Float32Array) => void): Promise<Float32Array | null> {
   const entry = brushed.get(mask);
   if (!entry || signal.aborted) return null;
-  entry.pending ??= (async () => {
-    const seed = brushMarkSeed(mask, entry.width);
-    if (!seed) return null;
+  if (!entry.pending) {
     const run = { entry, abort: new AbortController() };
-    inflight = run;
-    const object = await entry.resolve(seed, run.abort.signal).catch(() => null);
-    if (inflight === run) inflight = null;
-    return object && !run.abort.signal.aborted && objectHoldsStroke(mask, object, entry) ? object : null;
-  })();
+    const first = entry.first = (async () => {
+      const seed = brushMarkSeed(mask, entry.width);
+      if (!seed) return null;
+      inflight = run;
+      const object = await entry.resolve(seed, run.abort.signal).catch(() => null);
+      return object && !run.abort.signal.aborted && objectHoldsStroke(mask, object, entry) ? object : null;
+    })();
+    entry.pending = (async () => {
+      try {
+        const object = await first;
+        if (!object || !entry.refine) return object;
+        const refined = await entry.refine(object, run.abort.signal).catch(() => null);
+        if (run.abort.signal.aborted) return null;
+        return refined && objectHoldsStroke(mask, refined, entry) ? refined : object;
+      } finally {
+        if (inflight === run) inflight = null;
+      }
+    })();
+  }
+  if (onFirst) void entry.first?.then(object => { if (object && !signal.aborted) onFirst(object); });
   const pending = entry.pending;
   return new Promise(resolve => {
     const abort = () => resolve(null);

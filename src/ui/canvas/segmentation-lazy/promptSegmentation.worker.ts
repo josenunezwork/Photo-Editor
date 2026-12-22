@@ -49,6 +49,12 @@ async function handle(request: Exclude<PromptSegmentationRequest, { kind: 'cance
       post({ id, kind: 'mask', mask }, [mask.alpha.buffer as ArrayBuffer]);
       return;
     }
+    case 'refine': {
+      if (!runtime) { post({ id, kind: 'unavailable', reason: 'not-encoded' }); return; }
+      const mask = await runtime.refine(request.sampleKey, request.mask, request.points, signal, request.source ? maxEdge => readSource(id, signal, maxEdge) : undefined);
+      post({ id, kind: 'refined', mask }, [mask.alpha.buffer as ArrayBuffer]);
+      return;
+    }
     case 'release':
       await runtime?.release();
       post({ id, kind: 'ready' });

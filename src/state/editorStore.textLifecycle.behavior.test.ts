@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
+import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer, createTextContent } from '@/model/Layer';
 import { useEditorStore, type LayerResourceBridge } from './editorStore';
@@ -173,8 +174,14 @@ describe('text layer create, transform, style, and rasterise defects', () => {
     expect(flipCalls).toHaveLength(0);
     expect(flipped.text).toBeDefined();
     expect(flipped.quad).toBeDefined();
-    // The 200x80 layer at (40, 30) mirrors about its own centre x = 140.
-    expect(flipped.quad!.corners.map(({ x, y }) => [x, y])).toEqual([[240, 30], [40, 30], [40, 110], [240, 110]]);
+    // The 200x80 layer at (40, 30) mirrors about the middle of its words, which are narrower, so the words stay where they were.
+    const seen = layerContentBounds(layer);
+    expect(seen.w).toBeLessThan(200);
+    const mirrored = 2 * seen.x + seen.w;
+    expect(flipped.quad!.corners.map(({ x, y }) => [x, y])).toEqual([[mirrored - 40, 30], [mirrored - 240, 30], [mirrored - 240, 110], [mirrored - 40, 110]]);
+    const after = layerContentBounds(flipped);
+    expect(after.x).toBeCloseTo(seen.x, 6);
+    expect(after.w).toBeCloseTo(seen.w, 6);
 
     useEditorStore.getState().undo();
     expect(useEditorStore.getState().document!.layers[0]!.quad).toBeUndefined();

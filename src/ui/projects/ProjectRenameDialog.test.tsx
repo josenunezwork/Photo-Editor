@@ -8,7 +8,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 
-import { ProjectRenameDialog } from './ProjectRenameDialog';
+import { ProjectRenameDialog, ProjectRenameOutcome } from './ProjectRenameDialog';
 import { PROJECT_RENAME_COPY as COPY } from './projectRenameCopy';
 import type { ProjectRenameView, ProjectRenameWorkflow } from './useProjectRenameWorkflow';
 
@@ -237,6 +237,16 @@ describe('ProjectRenameDialog', () => {
       .map(button => button.textContent?.trim() ?? '')
       .filter(label => label !== COPY.details && label !== '');
     expect(labels).toEqual(expected);
+  });
+
+  it('only speaks a rename where the page title already shows the name, and says nothing more once the name moves on', () => {
+    const saved = { projectId: 'proj-1', name: 'Fall', edited: false, phase: 'saved', requestedName: 'Fall', storedName: 'Fall' } as const;
+    const { rerender } = render(<ProjectRenameOutcome id="outcome" titleShowsName workflow={makeWorkflow(saved)} />);
+    expect(screen.getByRole('status').className).toBe('sr-only');
+    expect(screen.getByRole('status').textContent).toBe(COPY.saved('Fall'));
+    // Undo put the earlier name back; "Renamed to Fall" is no longer true.
+    rerender(<ProjectRenameOutcome id="outcome" titleShowsName workflow={makeWorkflow({ ...saved, name: 'Spring' })} />);
+    expect(screen.getByRole('status').textContent).toBe('');
   });
 
   it('runs the existing handlers from the two buttons left in different', async () => {

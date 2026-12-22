@@ -175,6 +175,7 @@ import {
 import { centeredTextPosition, fittedTextFontSize, fittedTextFontSizeForBounds, textPositionForBoundsCenter, textToSelection, type TextCenterAxis } from '@/lib/text/textSelection';
 import { featherSelectionFast } from '@/lib/selection/featherSelectionFast';
 import { layerMovedToOffset, layerQuadFromCorners } from '@/lib/layer/layerQuad';
+import { layerContentBounds, layerContentCorners, setLayerPixelBoundsReader } from '@/lib/layer/layerContentBounds';
 import { documentSelectionToSource, layerDocumentCorners, sourceSelectionToDocument, sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import {
   croppedLayerRect,
@@ -3256,6 +3257,8 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     // consumers such as the opened-file save binding.
     const completedDocumentWitness = completedDocumentCommandWitnesses.get(command);
     if (completedDocumentWitness) completedDocumentCommandWitnesses.set(contextual.command, completedDocumentWitness);
+    const gestureUndoDocument = gestureUndoDocuments.get(command);
+    if (gestureUndoDocument) gestureUndoDocuments.set(contextual.command, gestureUndoDocument);
     const completedResourceWitness = completedResourceCommandWitnesses.get(command);
     if (completedResourceWitness) completedResourceCommandWitnesses.set(contextual.command, completedResourceWitness);
     // `bumpRevision` below only replaces the wrapper object, so the selection
@@ -5420,7 +5423,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       // Later redo must publish the corresponding committed revision rather than
       // the pre-commit draft captured by the Agent transaction.
       const committedAfter = bumpRevision(after);
+      // Only a caller that names its run's start gets one; other keyed commits stay unrecorded.
+      const resolved = options?.undoDocument ? resolveGestureUndoOptions(options) : options;
+      const undoDocument = resolved?.undoDocument ?? before;
       const beforeSelectedLayerIds = normalizeSelectedLayerIds(before, get().selectedLayerIds);
+      const undoSelectedLayerIds = undoDocument === before ? beforeSelectedLayerIds : normalizeSelectedLayerIds(undoDocument, beforeSelectedLayerIds);
       const afterSelectedLayerIds = normalizeSelectedLayerIds(
         committedAfter,
         committedAfter.activeLayerId === before.activeLayerId
@@ -5430,17 +5437,18 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       const command: Command = {
         label,
         do: () => setDocumentFromCommand(committedAfter, options?.isolationToken, afterSelectedLayerIds),
-        undo: () => setDocumentFromCommand(before, options?.isolationToken, beforeSelectedLayerIds),
+        undo: () => setDocumentFromCommand(undoDocument, options?.isolationToken, undoSelectedLayerIds),
         ...(options?.recipeMintWitness ? { recipeMintWitness: undefined } : {}),
       };
       if (options?.recipeMintWitness) command.recipeMintWitness = consumeHistoryRecipeMintWitnessV1(options.recipeMintWitness, before, committedAfter, command) ?? undefined;
       completedDocumentCommandWitnesses.set(command, {
-        before,
+        before: undoDocument,
         after: committedAfter,
         initialPublishedAfter: null,
         resourceReplayPublication: null,
       });
-      return pushCompletedCommand(command, options, after, before, afterSelectedLayerIds);
+      if (options?.undoDocument && resolved?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
+      return pushCompletedCommand(command, resolved, after, before, afterSelectedLayerIds);
     },
     commitCompletedDocumentResourceCommand: (label, before, after, redo, undo, backupIds, memoryBytes, options) => {
       const refitViewport = (options?.fitViewportOnSizeChange === true && (before.width !== after.width || before.height !== after.height))
@@ -5890,6 +5898,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (bridge !== get().resourceBridge) {
         flushPendingRasterCommit();
       }
+      setLayerPixelBoundsReader(bridge?.readLayerPixelBounds ?? null);
       set({ resourceBridge: bridge });
     },
     setActiveEditTarget: (target) => {
@@ -6349,11 +6358,11 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         // Text and vector layers re-rasterize from their sidecars on every edit;
         // reflecting the layer quad preserves the flip non-destructively instead of
         // mutating source pixels that the next edit would overwrite.
+        // Mirrored about the middle of the words or shape, not of the document-sized frame, so it stays where it is.
         const corners = layerDocumentCorners(layer);
-        const xs = corners.map((corner) => corner.x);
-        const ys = corners.map((corner) => corner.y);
-        const cx = (Math.min(...xs) + Math.max(...xs)) / 2;
-        const cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+        const seen = layerContentBounds(layer);
+        const cx = seen.x + seen.w / 2;
+        const cy = seen.y + seen.h / 2;
         const quad = layerQuadFromCorners(corners.map((corner) => ({
           x: horizontal ? 2 * cx - corner.x : corner.x,
           y: vertical ? 2 * cy - corner.y : corner.y,
@@ -7181,7 +7190,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       }
 
       const selection = rasterizePolygon(
-        layerDocumentCorners(layer),
+        layerContentCorners(layer),
         { width: document.width, height: document.height, antialias: true },
       );
 

@@ -5,12 +5,53 @@ export type ColourCast = 'blue' | 'yellow' | 'green' | 'magenta' | 'orange' | 'r
 const wordsOf = (text: string) => text.toLowerCase().replace(/[’‘]/gu, "'").trim().replace(/[.!?]+$/u, '')
   .replace(/\s+/gu, ' ').replace(/^(?:(?:please|can you|could you|just) )+/u, '').replace(/ please$/u, '');
 
+/**
+ * Words that name a fault as soon as they are said of the photo ("it's blurry"), and the words that correct each.
+ * Every other quality ("it's sharp", "it's cool") may be praise: see `readPhotoStatement`.
+ */
+const PHOTO_FAULTS: Readonly<Record<string, string>> = Object.freeze({
+  flat: 'more contrast', dull: 'more contrast', 'washed out': 'more contrast', lifeless: 'more contrast',
+  hazy: 'more clarity', muddy: 'more clarity',
+  soft: 'sharper', blurry: 'sharper', blurred: 'sharper', fuzzy: 'sharper', unfocused: 'sharper', unsharp: 'sharper', 'out of focus': 'sharper',
+  harsh: 'softer', noisy: 'too noisy', grainy: 'too grainy',
+  underexposed: 'too dark', dark: 'too dark', dim: 'too dark', gloomy: 'too dark',
+  overexposed: 'too bright', 'blown out': 'too bright', bright: 'too bright',
+  ...Object.fromEntries(['yellow', 'blue', 'red', 'green', 'orange', 'magenta', 'pink', 'warm', 'cold', 'contrasty', 'saturated', 'glaring']
+    .map(word => [word, `too ${word}`])),
+});
+const DEGREE = '(?:(a (?:little |tiny )?(?:bit|little|touch|tad)|slightly|a lot|way|far|much|really|very|so|pretty|quite|rather|kind of|kinda|just) )?';
+const STATEMENT_RE = new RegExp(
+  '^(?:(?:(?:(?:it|this|that|(?:(?:the|this|that|my) )?(?:photo|image|picture|shot|pic)) )?(still )?(?:looks?|is|seems?|feels?|came out|turned out)'
+  + "|(?:it|that|(?:the|this|that|my) (?:photo|image|picture|shot|pic))'s|its) )?(still )?" + DEGREE + '(?:(too|overly) )?([a-z]+(?: [a-z]+){0,2})$', 'u');
+export interface PhotoStatement {
+  readonly quality: string;
+  /** "Too", "overly", "a bit" or "still": the words make any quality a fault, not praise. */
+  readonly fault: boolean;
+  readonly tooMuch: boolean;
+  /** Said of the photo ("it's …", "looks …"). False for "still darker" and "look vintage", which can be requests. */
+  readonly ofPhoto: boolean;
+  readonly degree: 'small' | 'normal' | 'large';
+}
+
+/** Words that say how the photo is ("it's a bit dark", "too warm"), never a request to make it so. */
+export function readPhotoStatement(text: string): PhotoStatement | null {
+  const words = wordsOf(text);
+  const match = STATEMENT_RE.exec(words);
+  if (!match) return null;
+  const [, stillBefore, stillAfter, degree, too, quality] = match;
+  // Without "it's" or "looks", only "too" and "still" tell a statement from a request ("a bit dark").
+  const said = /^(?:(?:it|this|that|the|my|photo|image|picture|shot|pic)(?:'s)? |its |(?:still )?(?:looks?|is|seems?|feels?|came out|turned out) )/u.test(words);
+  const still = stillBefore !== undefined || stillAfter !== undefined;
+  if (!said && !too && !still) return null;
+  const small = degree !== undefined && /^(?:a (?!lot)|slightly)/u.test(degree);
+  return { quality: quality!, fault: too !== undefined || still || small, tooMuch: too !== undefined, ofPhoto: said && !/^(?:look|seem|feel) /u.test(words),
+    degree: small ? 'small' : degree !== undefined && /^(?:a lot|way|far|much)$/u.test(degree) ? 'large' : 'normal' };
+}
+
 /** A complaint names the unwanted state; an explicit styling wish keeps its own direction. */
 export function readPhotoComplaint(text: string): string | null {
-  const words = wordsOf(text);
-  const match = /^(?:(?:(?:it|this|that|(?:(?:the|this|that|my) )?(?:photo|image|picture)) )?(?:looks?|is|seems?|feels?)|it's) (?:too |overly )?(flat|dull|washed out|lifeless|dark|bright|yellow|blue|red|green|orange|magenta|contrasty|saturated|soft|harsh)$/u.exec(words)
-    ?? /^(?:too|overly) (flat|dull|washed out|lifeless|dark|bright|yellow|blue|red|green|orange|magenta|contrasty|saturated|soft|harsh)$/u.exec(words);
-  return match?.[1] ?? null;
+  const statement = readPhotoStatement(text);
+  return statement && Object.hasOwn(PHOTO_FAULTS, statement.quality) ? statement.quality : null;
 }
 
 /** Whole requests only: named casts are white balance, while plural colour ranges keep their meaning. */
@@ -106,9 +147,20 @@ export function colourCastOperations(
   return brightness < 0 ? [{ kind: 'brightness-contrast', brightnessPermille: brightness, contrastPermille: 0 }, correction] : [correction];
 }
 
-export function photoComplaintCorrectionWords(text: string): string {
+/** "It's blurry": sharpening helps, but the reply must not promise the focus back. */
+export function complainsOfLostFocus(text: string): boolean {
+  const problem = readPhotoComplaint(text);
+  return problem !== null && problem !== 'soft' && PHOTO_FAULTS[problem] === 'sharper';
+}
+
+/**
+ * The request that corrects a stated fault, or the text unchanged. `added` names an effect already in Ask's own draft:
+ * "too blurry" about a blur Ask added takes that blur down, and only otherwise sharpens the photo.
+ */
+export function photoComplaintCorrectionWords(text: string, added: Readonly<{ blur?: boolean }> = {}): string {
   const problem = readPhotoComplaint(text);
   if (!problem) return text;
-  if (/^(?:flat|dull|washed out|lifeless)$/u.test(problem)) return 'more contrast';
-  return problem === 'soft' ? 'sharper' : problem === 'harsh' ? 'softer' : `too ${problem}`;
+  const correction = added.blur && PHOTO_FAULTS[problem] === 'sharper' ? 'too blurry' : PHOTO_FAULTS[problem]!;
+  const degree = readPhotoStatement(text)!.degree;
+  return degree === 'small' ? `a bit ${correction}` : degree === 'large' && correction.startsWith('too ') ? `way ${correction}` : correction;
 }

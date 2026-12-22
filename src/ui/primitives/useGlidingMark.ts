@@ -63,7 +63,8 @@ export function useGlidingMark(
       const target = key === null ? null
         : Array.from(container.querySelectorAll<HTMLElement>(`[${GLIDE_TARGET_ATTRIBUTE}]`)).find((node) => node.getAttribute(GLIDE_TARGET_ATTRIBUTE) === key) ?? null;
       if (!target || target.offsetParent !== container) return mark.dataset.glidePlaced !== 'true';
-      return mark.dataset.glidePlaced === 'true' && mark.style.width === `${target.offsetWidth}px` && mark.style.height === `${target.offsetHeight}px`;
+      return mark.dataset.glidePlaced === 'true' && mark.style.width === `${target.offsetWidth}px` && mark.style.height === `${target.offsetHeight}px`
+        && mark.style.transform === `translate(${target.offsetLeft}px, ${target.offsetTop}px)`;
     };
 
     // A layout change (resize, one column to two) re-seats the mark without a glide.
@@ -76,7 +77,13 @@ export function useGlidingMark(
       seen = size;
     });
     resize?.observe(container);
-    return () => { resize?.disconnect(); placeRef.current = null; };
+    // A choice made while a closed disclosure hides the container seats the mark from stale boxes, and opening it at the
+    // same size reports no resize: coming into view is the one signal left.
+    const shown = typeof IntersectionObserver === 'undefined' ? null : new IntersectionObserver(entries => {
+      if (entries.some(entry => entry.isIntersecting) && !seated()) place(false);
+    });
+    shown?.observe(container);
+    return () => { resize?.disconnect(); shown?.disconnect(); placeRef.current = null; };
   }, [containerRef, markRef]);
 
   useLayoutEffect(() => {
