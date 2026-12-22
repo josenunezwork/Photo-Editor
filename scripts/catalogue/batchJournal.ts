@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path';
 import { deserialize, serialize } from 'node:v8';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { canonical, hash } from './identity';
+import { CatalogueUsageError } from './spec';
 import { directory, environmentError, inside, json, message, outputPath } from './storage';
 
 export interface BatchArtifact { path: string; sha256: string }
@@ -58,7 +59,13 @@ export async function batchRead(path: string, maxBytes?: number): Promise<Buffer
 
 function pidAlive(pid: number): boolean {
   try { process.kill(pid, 0); return true; }
-  catch (error) { if ((error as NodeJS.ErrnoException).code === 'ESRCH') return false; throw error; }
+  catch (error) {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === 'ESRCH') return false;
+    // EPERM: the process is there but belongs to somebody else.
+    if (code === 'EPERM') return true;
+    throw error;
+  }
 }
 
 export async function batchLock(root: string): Promise<() => Promise<void>> {
@@ -80,7 +87,10 @@ export async function batchLock(root: string): Promise<() => Promise<void>> {
     for (const other of await readdir(lockDir)) {
       if (other === name) continue;
       const match = /^([1-9]\d*)-[\da-f-]{36}$/u.exec(other);
-      if (!match || pidAlive(Number(match[1]))) throw new Error('Output is locked by another batch process');
+      if (!match || pidAlive(Number(match[1]))) {
+        throw new CatalogueUsageError('--out is locked by another run' + (match ? ` (process ${match[1]})` : '')
+          + '. Wait for it to finish or use another --out. If no run is active, delete ' + join(lockDir, other));
+      }
       await unlink(join(lockDir, other)).catch(error => { if (!missing(error)) throw error; });
     }
   } catch (error) {
@@ -276,7 +286,9 @@ export async function withBatchJournal<T, R>(
   await mkdir(dirname(root), { recursive: true });
   try { await mkdir(root); }
   catch (error) {
-    if (!resume || (error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error;
+    if (!(await lstat(root)).isDirectory()) throw new CatalogueUsageError('--out is a file, not a folder: ' + root);
+    if (!resume) throw new CatalogueUsageError('--out already exists: ' + root + '. Use another --out.');
   }
   const release = await batchLock(root);
   try {
@@ -284,11 +296,14 @@ export async function withBatchJournal<T, R>(
     const expected = json(binding);
     const actual = await batchRead(marker).catch(error => { if (!missing(error)) throw error; });
     if (actual) {
-      if (actual.toString() !== expected) throw new Error('Output belongs to a different batch. Use a fresh directory.');
+      if (actual.toString() !== expected) {
+        throw new CatalogueUsageError('--out holds a run of a different command or photo folder. Use another --out: ' + root);
+      }
     } else {
-      const entries = await readdir(root);
-      if (entries.some(name => name !== '.batch-locks' && name !== '.batch-pending')) {
-        throw new Error('Output has no batch ownership record. Use a fresh directory.');
+      // The record is the first file a run writes, so other files here are not from an interrupted run.
+      const foreign = (await readdir(root)).find(name => name !== '.batch-locks' && name !== '.batch-pending' && name !== '.DS_Store');
+      if (foreign !== undefined) {
+        throw new CatalogueUsageError(`--out holds files that no batch run recorded (${foreign}), and a run could replace them. Use another --out: ${root}`);
       }
       await batchWrite(root, 'batch-run.json', expected);
     }

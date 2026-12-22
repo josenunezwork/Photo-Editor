@@ -26,7 +26,8 @@ import { decodeSourceSrgb, startBrowserColorDecoder, type BrowserColorDecoder } 
 import { encodeOutput, redecode } from './exportImage';
 import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild';
 import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
-import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, withBatchJournal, type BatchJournal } from '../catalogue/batchJournal';
+import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, type BatchJournal } from '../catalogue/batchJournal';
+import { withContinuedBatch, type BatchRun, type BatchSettings } from '../catalogue/batchContinue';
 import { directory } from '../catalogue/storage';
 import { PersistentPhotoWorker, superviseBatch, WorkerLosses } from '../catalogue/batchSupervisor';
 import { marketplaceTriage, writeBatchTriage, type TriagePhoto } from '../catalogue/batchTriage';
@@ -218,29 +219,55 @@ function serialLock(): <T>(work: () => Promise<T>) => Promise<T> {
 
 interface CachedWork { cellPath: string }
 
-export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependencies = {}): Promise<BatchResult> {
-  const input = await batchInput(args.inDir), outDir = await batchOutputRoot(args.outDir, input);
-  if (args.maskDir) await batchInput(args.maskDir);
-  for (const profile of args.profiles) if (profile.endsWith('.json')) await batchInput(profile);
-  if (args.promptMap) await batchInput(args.promptMap);
-  if (deps.nested) {
-    await directory(outDir);
-    return runBatch(args, deps, outDir);
-  }
-  return withBatchJournal<CachedWork, BatchResult>(outDir, { stage: 'marketplace-v1', input }, args.resume ?? false,
-    journal => runBatch(args, deps, outDir, journal));
-}
+interface BatchPlan { readonly preset: ShadowPreset; readonly profiles: readonly MarketplaceProfile[]; readonly promptMap: ReadonlyMap<string, readonly string[]> }
 
-async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string, journal?: BatchJournal<CachedWork>): Promise<BatchResult> {
-  const log = deps.log ?? (() => undefined);
+/** Checks every choice before the output folder is made or touched, so a mistyped one is never recorded as its settings. */
+async function planBatch(args: BatchArgs): Promise<BatchPlan> {
   if (!isShadowPresetId(args.shadow)) throw new UsageError('--shadow must be one of ' + Object.keys(SHADOW_PRESETS).join(', ') + '.');
   const preset: ShadowPreset = SHADOW_PRESETS[args.shadow];
   const profiles = await resolveProfiles(args);
   // Canvases above the shadow helper's 2048 × 2048 bound (Walmart) are shadowed on a reduced grid by
   // the cutout child (spec DEVIATION "Walmart with a shadow", resolved at integration).
   for (const profile of profiles) resolveShadowArgs(preset, profile.exportCanvas);
+  return { preset, profiles, promptMap: await loadPromptMap(args.promptMap) };
+}
+
+/** Concurrency, output format of the messages and the error policy are left out: they change no photo. */
+async function batchSettings(args: BatchArgs): Promise<BatchSettings> {
+  const contents = async (paths: readonly string[]) => paths.length
+    ? batchDigest(await Promise.all(paths.map(path => batchRead(path).then(sha256Hex)))) : null;
+  return {
+    '--profile': args.profiles.join(','),
+    '--profile file contents': await contents(args.profiles.filter(profile => profile.toLowerCase().endsWith('.json'))),
+    '--format': args.format, '--walmart-min': args.walmartMin, '--shadow': args.shadow,
+    '--sam': args.sam, '--sam31-checkpoint': args.sam31?.checkpoint ?? null, '--text-prompt': args.textPrompt,
+    '--prompt-map contents': await contents(args.promptMap ? [args.promptMap] : []),
+    '--mask-dir': args.maskDir && await batchInput(args.maskDir),
+    '--subject-policy': args.subjectPolicy ?? 'auto', '--hole-policy': args.holePolicy ?? 'background',
+    '--limit': args.limit, '--include-webp': args.includeWebp ?? false,
+  };
+}
+
+export async function runMarketplaceBatch(args: BatchArgs, deps: BatchDependencies = {}): Promise<BatchResult> {
+  const input = await batchInput(args.inDir), outDir = await batchOutputRoot(args.outDir, input);
+  if (args.maskDir) await batchInput(args.maskDir);
+  for (const profile of args.profiles) if (profile.endsWith('.json')) await batchInput(profile);
+  if (args.promptMap) await batchInput(args.promptMap);
+  const plan = await planBatch(args);
+  if (deps.nested) {
+    await directory(outDir);
+    return runBatch(args, deps, outDir, plan);
+  }
+  return withContinuedBatch<CachedWork, BatchResult>(outDir, { stage: 'marketplace-v1', input }, await batchSettings(args),
+    { resume: args.resume, fresh: args.fresh, log: deps.log ?? (() => undefined) },
+    (journal, run) => runBatch(args, deps, outDir, plan, { journal, run }));
+}
+
+async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string, { preset, profiles, promptMap }: BatchPlan,
+  recorded?: { readonly journal: BatchJournal<CachedWork>; readonly run: BatchRun }): Promise<BatchResult> {
+  const log = deps.log ?? (() => undefined);
+  const journal = recorded?.journal;
   const layoutMode: LayoutMode = 'centre';
-  const promptMap = await loadPromptMap(args.promptMap);
   const { files, skippedWebp } = await listInputs(args.inDir, args.limit, args.includeWebp ?? false);
   const stems = uniqueStems(files);
   await directory(join(outDir, 'images'));
@@ -304,7 +331,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
         for (const { path, bytes } of files) await publish(path, bytes);
         return image;
       };
-      if (journal) {
+      if (recorded) {
         const maskPaths = args.maskDir ? [digest + '.png', stem + '.png'].map(name => join(args.maskDir!, name)) : [];
         const mask = await Promise.all(maskPaths.map(path => batchRead(path).then(sha256Hex, error => {
           if (!missing(error)) throw error;
@@ -313,7 +340,10 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
         const configuration = batchDigest({ toolRevisions, profiles, presetHash, stem, mask, sam: args.sam, sam31: args.sam31, textPrompt: args.textPrompt,
           extraPrompts: promptMap.get(stem) ?? [], subjectPolicy: args.subjectPolicy, holePolicy: args.holePolicy });
         let imageWork: ImageWork | undefined;
-        const receipt = await journal.run(file, digest, configuration, 'marketplace', async () => {
+        let reused = true;
+        const retriesBefore = isolated?.retryCount ?? 0;
+        const receipt = await recorded.journal.run(file, digest, configuration, 'marketplace', async () => {
+          reused = false;
           imageWork = await run();
           const cellPath = '.cells/' + sha256Hex(file) + '.bin';
           const encoded = serialize(imageWork);
@@ -323,11 +353,12 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
           for (const artifact of artifacts) if (artifact) outputs.push(await batchArtifact(outDir, artifact));
           const reason = imageWork.image.error ?? imageWork.image.segmentation?.reason ?? null;
           return { result: { cellPath }, outputs, status: imageWork.image.error ? 'failed' : reason ? 'abstained' : 'completed', reason };
-        });
+        }, !recorded.run.fresh);
         duration.set(file, receipt.durationMs);
         works[index] = imageWork ?? (receipt.result
           ? deserialize(await batchRead(join(outDir, receipt.result.cellPath))) as ImageWork
           : failedWork(stem, sourcePath, digest, receipt.reason ?? 'image failed'));
+        recorded.run.record(file, { reused, retries: (isolated?.retryCount ?? 0) - retriesBefore, failed: works[index]!.image.error });
       } else {
         works[index] = await run();
       }
@@ -374,14 +405,14 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
     await batchWrite(outDir, name, sheets[page]!);
     contactSheets.push(join(outDir, name));
   }
-  if (journal) {
+  if (recorded) {
     const omitted: TriagePhoto[] = skippedWebp.map(photo => ({
       photo, before: join(args.inDir, photo), status: 'abstained', stage: 'intake',
       action: 'Skipped at intake', reasons: ['WebP extension requires --include-webp'], severity: [],
     }));
-    await writeBatchTriage(outDir, 'Marketplace Batch', [
-      ...images.map((image, index) => marketplaceTriage(image, outDir, duration.get(files[index]!))), ...omitted,
-    ]);
+    const judged = images.map((image, index) => marketplaceTriage(image, outDir, duration.get(files[index]!)));
+    recorded.run.judge(judged);
+    await writeBatchTriage(outDir, 'Marketplace Batch', [...judged, ...omitted]);
   }
   const s = report.summary;
   return { reportPath, report, contactSheets, sheetOrder, summaryLine: s.images.toString() + ' images, ' + s.checked.toString() + ' checked: ' + s.passed.toString() + ' pass, ' + s.warned.toString() + ' warn, ' + s.failed.toString() + ' fail, ' + s.errors.toString() + ' errors, ' + s.driftFailures.toString() + ' drift failures' };
