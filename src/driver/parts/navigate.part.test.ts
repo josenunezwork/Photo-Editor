@@ -51,6 +51,8 @@ vi.mock('@/ui/projects/openProjectPhotoGuard', () => ({
     return { ...result, ref: o.ref, projectCreatedAt: o.project.createdAt };
   }),
 }));
+const openTab = vi.hoisted(() => ({ current: null as { show: () => Promise<{ shown: boolean }> } | null }));
+vi.mock('@/ui/projects/openProjectPhotoTab', () => ({ openProjectPhotoTab: () => openTab.current }));
 vi.mock('@/ui/projects/projectDocumentLinkage', () => ({
   projectDocumentLink: (projectId: string, ref: { id: string }) => ({ projectId, refId: ref.id }),
   rememberProjectDocumentLink: vi.fn(),
@@ -136,6 +138,18 @@ describe('goto', () => {
     expect(h.editor.hubOpen).toBe(false);
     expect(h.editor.setExperienceMode).toHaveBeenCalledWith('pro');
     expect(h.workspace.openWorkspace).toHaveBeenCalledTimes(1);
+  });
+
+  it('editor: shows the open tab of a project photo instead of opening it again', async () => {
+    mount('<section data-effect-comparison-active="false"></section>');
+    h.editor.document = { id: 'doc-edited', revision: 4 };
+    const show = vi.fn(async () => ({ shown: true }));
+    openTab.current = { show };
+    try { await goto()('editor', { projectId: 'p1' }); } finally { openTab.current = null; }
+    expect(show).toHaveBeenCalledTimes(1);
+    expect(openProjectPhotoWithGuard).not.toHaveBeenCalled();
+    expect(rememberProjectDocumentLink).not.toHaveBeenCalled();
+    expect(h.editor.hubOpen).toBe(false);
   });
 
   it('editor: refuses with no document, and when the editor has not published its actions', async () => {
