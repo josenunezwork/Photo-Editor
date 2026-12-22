@@ -284,8 +284,14 @@ const CHANGE_WORDS: Readonly<Partial<Record<CreativeAssignmentOperationV1['kind'
   glow: ['glow'],
 };
 
-/** A change's own identity without the instance id, which a removal may renumber. */
-const partId = (part: AskDraftPart): string => `${part.kind}:${part.name}`;
+/** Where a part's change sits and which control makes it: the same words can name one change on the photo and one on an area. */
+function partSlot(graph: CreativeAssignmentGraphV1, part: AskDraftPart): string {
+  const op = graph.operations.find(item => item.instanceId === part.instanceId);
+  return `${op ? scopeKey(op.scope) : part.instanceId}:${part.kind}`;
+}
+/** Every part's own identity without the instance id, which a removal may renumber. */
+const partIds = (graph: CreativeAssignmentGraphV1, parts: readonly AskDraftPart[]): string =>
+  parts.map(part => `${partSlot(graph, part)}:${part.name}`).sort().join('\n');
 
 /** Every value the graph sets, by control, leaving out changes that do nothing. */
 function activeValues(graph: CreativeAssignmentGraphV1): ReadonlyMap<string, string> {
@@ -304,14 +310,17 @@ export function askDraftPartRemovalWords(graph: CreativeAssignmentGraphV1 | null
   preview: (words: string) => CreativeAssignmentGraphV1 | null): string | null {
   const part = parts[index];
   if (!graph || !part) return null;
-  const wanted = parts.filter((_, at) => at !== index).map(partId).sort().join('\n');
+  const others = parts.filter((_, at) => at !== index);
+  const wanted = partIds(graph, others), slot = partSlot(graph, part);
+  const otherSlots = new Set(others.map(other => partSlot(graph, other)).filter(other => other !== slot));
   const before = activeValues(graph);
   const candidates = [COPY.withdrawNewestWords, ...(CHANGE_WORDS[part.kind] ?? []).map(COPY.withdrawNamedWords)];
   return candidates.find(words => {
     const after = preview(words);
-    if (!after || askDraftParts(after).map(partId).sort().join('\n') !== wanted) return false;
+    if (!after || partIds(after, askDraftParts(after)) !== wanted) return false;
     // Nothing may be added or moved to another value; only values that belonged to the removed part may go.
     const left = activeValues(after);
-    return [...left].every(([key, value]) => before.get(key) === value);
+    return [...left].every(([key, value]) => before.get(key) === value)
+      && [...before.keys()].every(key => left.has(key) || !otherSlots.has(key.slice(0, key.lastIndexOf(':'))));
   }) ?? null;
 }

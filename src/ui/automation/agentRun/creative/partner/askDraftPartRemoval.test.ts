@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { createCreativeAssignmentCoordinatorV1 } from '@/automationRuntime/creativePartner/assignmentCoordinator';
 import { createCreativeAssignmentDraftV1 } from '@/lib/automation/agent/creativePartner/assignmentCanonical';
 import { creativeAssignmentAttemptFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
+import type { CreativeAssignmentOperationV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentStagePortsV1 } from '@/lib/automation/agent/creativePartner/assignmentPorts';
 import { interpretCreativeAssignmentLocallyV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { askDraftPartRemovalWords, askDraftParts } from './askDraftParts';
@@ -72,6 +73,30 @@ describe('taking the last part out of a draft', () => {
     expect(ask.lastRemoval()).toBe(words);
     await ask.say(words);
     expect(ask.names()).toEqual(names.slice(0, -1));
+  });
+
+  it('offers no words that would take out a change of the same name somewhere else in the photo', () => {
+    const base = { version: 'creative-assignment-graph-v1' as const, sourceDigest: 'a'.repeat(64), regions: [], protection: null };
+    const brighter = (instanceId: string, scope: CreativeAssignmentOperationV1['scope']) =>
+      ({ kind: 'exposure', exposureMilliEv: 300, instanceId, scope }) as CreativeAssignmentOperationV1;
+    const whole = brighter('whole', { kind: 'whole-photo' }), area = brighter('area', { kind: 'region', regionId: 'area-1' });
+    const graph = { ...base, operations: [whole, area] };
+    const removal = (left: CreativeAssignmentOperationV1) => askDraftPartRemovalWords(graph, askDraftParts(graph), 1, () => ({ ...base, operations: [left] }));
+    expect(askDraftParts(graph).map(part => part.name)).toEqual(['Brighter', 'Brighter']);
+    expect(removal(area)).toBeNull();
+    expect(removal(whole)).toBe('Undo that');
+  });
+
+  it('offers no words that quietly drop part of another change', () => {
+    const base = { version: 'creative-assignment-graph-v1' as const, sourceDigest: 'a'.repeat(64), regions: [], protection: null };
+    const scope = { kind: 'whole-photo' as const };
+    const ranges = { kind: 'color-range', instanceId: 'ranges', scope, redsSaturationPermille: 300, bluesSaturationPermille: 100 };
+    const grain = { kind: 'film-grain', instanceId: 'grain', scope, grainPermille: 200 };
+    const graph = { ...base, operations: [ranges, grain] as unknown as CreativeAssignmentOperationV1[] };
+    const removal = (left: object) => askDraftPartRemovalWords(graph, askDraftParts(graph), 1,
+      () => ({ ...base, operations: [left] as unknown as CreativeAssignmentOperationV1[] }));
+    expect(removal({ ...ranges, bluesSaturationPermille: 0 })).toBeNull();
+    expect(removal(ranges)).toBe('Undo that');
   });
 
   it.each([
