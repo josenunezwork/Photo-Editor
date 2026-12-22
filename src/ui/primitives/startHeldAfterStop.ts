@@ -22,3 +22,31 @@ export function useStartHeldAfterStop(stoppable: boolean): boolean {
   }, [held]);
   return held;
 }
+
+/**
+ * True for the same short while after the control in one place takes another meaning (Keep becomes Undo, Send becomes
+ * Stop), so a press aimed at the old one does nothing. `meaning` names what a press there would do; `null` is nothing
+ * there, and a gap shorter than the hold still counts as one swap. The first meaning is not held, because nothing was
+ * swapped, unless `arrivedInPlace`: the control was mounted where another one stood. Refuse with `busyRefusal`, never
+ * with native `disabled`, which drops focus.
+ */
+export function useHeldAfterSwap(meaning: string | null, arrivedInPlace = false): boolean {
+  const last = useRef<{ meaning: string | null; goneAt: number | null }>({ meaning, goneAt: null });
+  const [held, setHeld] = useState<string | null>(arrivedInPlace ? meaning : null);
+  useLayoutEffect(() => {
+    const before = last.current;
+    if (meaning === null) {
+      if (before.meaning !== null) before.goneAt ??= Date.now();
+      return;
+    }
+    const near = before.goneAt === null || Date.now() - before.goneAt < START_HELD_AFTER_STOP_MS;
+    if (before.meaning !== null && before.meaning !== meaning) setHeld(near ? meaning : null);
+    last.current = { meaning, goneAt: null };
+  }, [meaning]);
+  useEffect(() => {
+    if (held === null) return undefined;
+    const timer = window.setTimeout(setHeld, START_HELD_AFTER_STOP_MS, null);
+    return () => { window.clearTimeout(timer); };
+  }, [held]);
+  return held !== null && held === meaning;
+}
