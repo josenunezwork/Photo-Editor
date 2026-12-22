@@ -84,8 +84,8 @@ const stored = () => {
 it('gives "Too small" Keep Own Size and Smaller Result before Fix with Ask, each with its own count, and no other reason', async () => {
   mount();
   await waitFor(async () => expect(buttons(await group('would-enlarge'))).toEqual(
-    ['Keep Own Size (1)', 'Smaller Result (2)', 'Fix First with Ask', 'Use Originals (2)', 'Leave Out (2)']));
-  expect(buttons(await group('overlay-text'))).toEqual(['Fix with Ask', 'Use Originals (1)', 'Leave Out (1)']);
+    ['Keep Own Size (1)', 'Smaller Result (2)', 'Fix First with Ask', 'Use the Originals (2)', 'Leave Out (2)']));
+  expect(buttons(await group('overlay-text'))).toEqual(['Fix with Ask', 'Use the Original', 'Leave It Out']);
 });
 
 it('Smaller Result runs on the page, refuses the row while it works, and records only the photos that got a draft', async () => {
@@ -96,7 +96,7 @@ it('Smaller Result runs on the page, refuses the row while it works, and records
   await userEvent.click(within(small).getByRole('button', { name: 'Smaller Result (2)' }));
   expect(resolve.calls).toEqual([expect.objectContaining({ jobId: JOB, choice: 'smaller-result', ordinals: [0, 1] })]);
   expect(within(small).getByText('Working…')).toBeTruthy();
-  const originals = within(await group('overlay-text')).getByRole('button', { name: /Use Originals \(1\)/ });
+  const originals = within(await group('overlay-text')).getByRole('button', { name: /Use the Original/ });
   expect(originals.getAttribute('aria-disabled')).toBe('true');
   await userEvent.click(originals);
   expect(stored()).toEqual([]);
@@ -125,8 +125,8 @@ it('a choice that made nothing says so as an alert and records nothing', async (
 it('Use Originals and Leave Out reach the record as the person\'s choices, with each photo\'s own reason', async () => {
   const onChoicesRecorded = vi.fn();
   mount({ onChoicesRecorded });
-  await userEvent.click(within(await group('would-enlarge')).getByRole('button', { name: 'Use Originals (2)' }));
-  await userEvent.click(within(await group('overlay-text')).getByRole('button', { name: 'Leave Out (1)' }));
+  await userEvent.click(within(await group('would-enlarge')).getByRole('button', { name: 'Use the Originals (2)' }));
+  await userEvent.click(within(await group('overlay-text')).getByRole('button', { name: 'Leave It Out' }));
   await waitFor(() => expect(onChoicesRecorded).toHaveBeenCalledTimes(2));
   expect(events().map(({ refId: id, reason, outcome, actor }) => [id, reason, outcome, actor])).toEqual([
     ['p0', 'source-enlargement-required', 'original', 'person'],
@@ -140,7 +140,7 @@ it('a refused decision records nothing', async () => {
   const text = await group('overlay-text');
   localStorage.setItem = () => { throw new Error('full'); };
   try {
-    await userEvent.click(within(text).getByRole('button', { name: 'Leave Out (1)' }));
+    await userEvent.click(within(text).getByRole('button', { name: 'Leave It Out' }));
   } finally {
     // @ts-expect-error -- jsdom's own method comes back from the prototype once the instance property is gone.
     delete localStorage.setItem;

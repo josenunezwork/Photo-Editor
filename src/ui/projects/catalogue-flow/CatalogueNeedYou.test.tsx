@@ -73,8 +73,8 @@ it('groups held photos by reason, each with Fix with Ask, Use Originals (n) and 
   const edge = await group('cropped-at-edge');
   const text = await group('overlay-text');
   const decisions = (line: HTMLElement) => [...line.querySelectorAll('[data-need-you-action]')].map(button => button.textContent);
-  expect(decisions(edge)).toEqual(['Fix First with Ask', 'Use Originals (2)', 'Leave Out (2)']);
-  expect(decisions(text)).toEqual(['Fix with Ask', 'Use Originals (1)', 'Leave Out (1)']);
+  expect(decisions(edge)).toEqual(['Fix First with Ask', 'Use the Originals (2)', 'Leave Out (2)']);
+  expect(decisions(text)).toEqual(['Fix with Ask', 'Use the Original', 'Leave It Out']);
   // One line per reason; the full tiles open under it.
   expect(within(edge).queryAllByTestId(/^tile-/)).toEqual([]);
   await userEvent.click(within(edge).getByRole('button', { name: 'Show photos: Touches the edge' }));
@@ -85,7 +85,7 @@ it('groups held photos by reason, each with Fix with Ask, Use Originals (n) and 
 
 it('Use Originals records Review\'s own decision for every photo of the group, and Undo takes them back', async () => {
   mount();
-  await userEvent.click(within(await group('cropped-at-edge')).getByRole('button', { name: 'Use Originals (2)' }));
+  await userEvent.click(within(await group('cropped-at-edge')).getByRole('button', { name: 'Use the Originals (2)' }));
   expect(stored()).toEqual([['p0', 'original'], ['p2', 'original']]);
   await userEvent.click(screen.getByRole('button', { name: 'Undo' }));
   expect(stored()).toEqual([]);
@@ -93,7 +93,7 @@ it('Use Originals records Review\'s own decision for every photo of the group, a
 
 it('Leave Out records the left-out decision for that group only', async () => {
   mount();
-  await userEvent.click(within(await group('overlay-text')).getByRole('button', { name: 'Leave Out (1)' }));
+  await userEvent.click(within(await group('overlay-text')).getByRole('button', { name: 'Leave It Out' }));
   expect(stored()).toEqual([['p1', 'omit']]);
 });
 
@@ -169,7 +169,7 @@ it('passes thumbnails and a reason\'s extras through to its line', async () => {
 it('after Use Originals takes the last photos off the row, still says what it did and its Undo takes them back', async () => {
   const view = render(<CatalogueNeedYou project={project} jobId={JOB} held={[project.documents[1]!]} runOrdinal={id => Number(id.slice(1))}
     renderTile={ref => <span>{ref.title}</span>} onOpenInAsk={vi.fn(() => true)} />);
-  await userEvent.click(within(await group('overlay-text')).getByRole('button', { name: 'Use Originals (1)' }));
+  await userEvent.click(within(await group('overlay-text')).getByRole('button', { name: 'Use the Original' }));
   // The page then draws the row with no photo: the decision took its only one.
   view.rerender(<CatalogueNeedYou project={project} jobId={JOB} held={[]} runOrdinal={id => Number(id.slice(1))}
     renderTile={ref => <span>{ref.title}</span>} onOpenInAsk={vi.fn(() => true)} />);
@@ -329,7 +329,7 @@ it('puts Open in Full Review… under a reason\'s buttons as a quiet text link, 
   expect(link.closest('[data-need-you-below]')).not.toBeNull();
   expect(link.hasAttribute('data-need-you-action')).toBe(false);
   expect([...line.querySelectorAll('[data-need-you-action]')].map(button => button.textContent))
-    .toEqual(['Fix First with Ask', 'Use Originals (3)', 'Leave Out (3)']);
+    .toEqual(['Fix First with Ask', 'Use the Originals (3)', 'Leave Out (3)']);
   await userEvent.click(link);
   expect(onOpenFullReview).toHaveBeenCalledExactlyOnceWith('p0', link);
 });

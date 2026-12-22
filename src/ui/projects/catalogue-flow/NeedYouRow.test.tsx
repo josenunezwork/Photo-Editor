@@ -69,8 +69,8 @@ describe('NeedYouRow', () => {
       expect(buttons).toHaveLength(3);
       expect(buttons.map(button => button.textContent)).toEqual([
         count > 1 ? NEED_YOU_COPY.fixFirstWithAsk : NEED_YOU_COPY.fixWithAsk,
-        `Use Originals (${count})`,
-        `Leave Out (${count})`,
+        count === 1 ? 'Use the Original' : `Use the Originals (${count})`,
+        count === 1 ? 'Leave It Out' : `Leave Out (${count})`,
       ]);
       // The line's only other button is the chevron; the tiles wait behind it.
       expect(within(header).getAllByRole('button')).toHaveLength(4);
@@ -100,7 +100,7 @@ describe('NeedYouRow', () => {
     expect(handlers.onFixWithAsk).toHaveBeenCalledTimes(1);
     expect(handlers.onFixWithAsk).toHaveBeenCalledWith(photo('first'), 'busy-background');
 
-    fireEvent.click(screen.getByRole('button', { name: 'Use Originals (3)' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Use the Originals (3)' }));
     expect(handlers.onUseOriginals).toHaveBeenCalledTimes(1);
     expect(handlers.onUseOriginals).toHaveBeenCalledWith([photo('first'), photo('middle'), photo('late')]);
 
@@ -119,7 +119,7 @@ describe('NeedYouRow', () => {
     expect(container.querySelectorAll('[data-need-you-group]')).toHaveLength(1);
     // One photo is its own tile, with the same three buttons in their counted form.
     expect(screen.getByTestId('tile-a')).toBeTruthy();
-    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Fix with Ask', 'Use Originals (1)', 'Leave Out (1)']);
+    expect(screen.getAllByRole('button').map(button => button.textContent)).toEqual(['Fix with Ask', 'Use the Original', 'Leave It Out']);
 
     rerender(
       <NeedYouRow

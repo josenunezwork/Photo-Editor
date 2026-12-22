@@ -440,7 +440,7 @@ describe('Use Originals says what it did and keeps its Undo', () => {
   it('keeps the row\'s sentence and Undo on the page after its last photo is decided', async () => {
     await mountBoard(3, 2, new Set([0, 1, 2]));
     const use = await waitFor(() => {
-      const found = [...document.querySelectorAll<HTMLButtonElement>('[data-need-you-row] [data-need-you-action]')].find(item => /^Use Originals/.test(item.textContent ?? ''));
+      const found = [...document.querySelectorAll<HTMLButtonElement>('[data-need-you-row] [data-need-you-action]')].find(item => /^Use the Original/.test(item.textContent ?? ''));
       expect(found).toBeTruthy();
       return found!;
     });
@@ -483,7 +483,7 @@ describe('By Product keeps the need-you rows', () => {
     if (byProduct) writeProjectGridView('project-wave1', { groupByProduct: true });
     await mountDecidable();
     await waitFor(() => expect(document.querySelector('[data-need-you-group="cropped-at-edge"]')).not.toBeNull());
-    const use = needYouButton(/^Use Originals \(2\)$/)!;
+    const use = needYouButton(/^Use the Originals \(2\)$/)!;
     const heading = document.querySelector('[data-need-you-heading]')?.textContent;
     const plainGrid = document.querySelector('[data-project-doc-grid]') !== null;
     fireEvent.click(use);
