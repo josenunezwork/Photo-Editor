@@ -1558,9 +1558,8 @@ describe('layerStateHelpers', () => {
       return createDocument({ ...size, name: 'Solo', layers: [bg, hiddenRef, subject], activeLayerId: subject.id });
     }
     const visibility = () => useEditorStore.getState().document!.layers.map((layer) => [layer.id, layer.visible]);
-    const labels = () => useEditorStore.getState().history.undoStack.map((entry) => entry.label);
 
-    it('restores the pre-solo visibility when the same layer is soloed again, in one undoable step', () => {
+    it('restores the pre-solo visibility when the same layer is soloed again, with no History step', () => {
       useEditorStore.getState().setDocument(soloStack());
 
       useEditorStore.getState().isolateLayerVisibility('subject');
@@ -1568,17 +1567,7 @@ describe('layerStateHelpers', () => {
 
       useEditorStore.getState().isolateLayerVisibility('subject');
       expect(visibility()).toEqual([['bg', true], ['hidden-ref', false], ['subject', true]]);
-      expect(labels()).toEqual(['Show only layer', 'Restore layer visibility']);
-
-      useEditorStore.getState().undo();
-      expect(visibility()).toEqual([['bg', false], ['hidden-ref', false], ['subject', true]]);
-      useEditorStore.getState().undo();
-      expect(visibility()).toEqual([['bg', true], ['hidden-ref', false], ['subject', true]]);
-
-      // Redo back into solo, then toggle off again: the snapshot still applies.
-      useEditorStore.getState().redo();
-      useEditorStore.getState().isolateLayerVisibility('subject');
-      expect(visibility()).toEqual([['bg', true], ['hidden-ref', false], ['subject', true]]);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     });
 
     it('shows every layer when the layer is already the only visible one and nothing was saved', () => {
@@ -1588,7 +1577,6 @@ describe('layerStateHelpers', () => {
       useEditorStore.getState().isolateLayerVisibility('subject');
 
       expect(visibility()).toEqual([['bg', true], ['hidden-ref', true], ['subject', true]]);
-      expect(labels()).toEqual(['Restore layer visibility']);
     });
 
     it('ignores a stale snapshot after the person changed visibility by hand or switched documents', () => {
@@ -1622,7 +1610,7 @@ describe('layerStateHelpers', () => {
       expect(visibility()).toEqual([['bg', false], ['hidden-ref', false], ['subject', true], ['added', false]]);
     });
 
-    it.each([true, false])('keeps the clipping base with original visibility %s and undoes solo in one step', (baseVisible) => {
+    it.each([true, false])('keeps the clipping base with original visibility %s and puts it back when solo ends', (baseVisible) => {
       const size = { height: 40, width: 40 };
       const backdrop = createRasterLayer({ ...size, id: 'backdrop', name: 'Backdrop' });
       const base = createRasterLayer({ ...size, id: 'base', name: 'Base', visible: baseVisible });
@@ -1642,11 +1630,10 @@ describe('layerStateHelpers', () => {
         { ...otherClip, visible: false },
         target,
       ]);
-      expect(useEditorStore.getState().history.undoStack.map((entry) => entry.label)).toEqual(['Show only layer']);
 
-      useEditorStore.getState().undo();
+      useEditorStore.getState().isolateLayerVisibility(target.id);
 
-      expect(useEditorStore.getState().document).toEqual(before);
+      expect(useEditorStore.getState().document!.layers).toEqual(before.layers);
       expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     });
 
