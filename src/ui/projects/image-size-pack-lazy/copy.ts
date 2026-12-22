@@ -36,7 +36,7 @@ export const COPY = {
   files: (count: number) => countNoun(count, 'photo'),
   progress: (done: number, total: number) => `${done} of ${countNoun(total, 'copy', 'copies')} finished`,
   bytes: (bytes: number) => formatBytes(bytes),
-  selected: (count: number, bytes: number) => `${countNoun(count, 'copy', 'copies')} selected · ${formatBytes(bytes)}`,
+  selected: (count: number, bytes: number, held = 0) => `${countNoun(count, 'copy', 'copies')} selected · ${formatBytes(bytes)}${held ? ` · ${held} not made` : ''}`,
   dimensions: dimensionText,
   wrongType: (skipped: number) => `${countNoun(skipped, 'file')} not added. Only PNG and JPEG photos work here.`,
   needFiles: 'Choose PNG or JPEG photos first.',

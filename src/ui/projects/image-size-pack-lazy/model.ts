@@ -28,4 +28,8 @@ export function resultBinding(state: PackState): string | null {
   return JSON.stringify([state.generation, state.outcomes.map(row => [row.id, row.state, row.hash, row.sourceHash, row.filename, row.target, row.bytes?.length])]);
 }
 export const readyRows = (state: PackState): Outcome[] => resultBinding(state) === null ? [] : state.outcomes.filter(row => row.state === 'ready' && !!row.hash && !!row.filename && !!row.bytes);
-export const selectedOutputs = (state: PackState, selection: Selection | null): Outcome[] => selection && selection.binding === resultBinding(state) ? readyRows(state).filter(row => selection.keys.includes(outputKey(row))) : [];
+/** Before anyone ticks or unticks (`null`), every ready copy the person asked for is selected; a selection made for other results is empty. */
+export const selectedOutputs = (state: PackState, selection: Selection | null): Outcome[] => {
+  if (!selection) return readyRows(state);
+  return selection.binding === resultBinding(state) ? readyRows(state).filter(row => selection.keys.includes(outputKey(row))) : [];
+};
