@@ -337,6 +337,14 @@ it('Keep All of three photos behind the project page writes exactly what it writ
     record();
     for (const id of ['photo-2', 'photo-1', 'photo-3']) { await act(() => hook.result.current.undoTile(id)); record(); }
     stop();
+    // What is saved is the full-size result of each photo's own change, over the head that photo had.
+    const finished = await Promise.all(hook.apply.mock.results.map(result => result.value));
+    expect(save.mock.calls.map(call => finished.indexOf(call[2]))).toEqual([0, 1, 2]);
+    expect(save.mock.calls.map(call => [call[0], call[1].id, call[1].source, call[1].revisionAtAdd])).toEqual(
+      [1, 2, 3].map(n => [scope.id, `photo-${n}`, { kind: 'snapshot', tileDocumentId: `tile-${n}` }, 0]));
+    for (const [request] of hook.apply.mock.calls as unknown as [{ label: string; operations: readonly { kind: string }[] }][]) {
+      expect(request).toMatchObject({ label: 'warmer', operations: [{ kind: 'temperature' }] });
+    }
     const written = { saves: save.mock.calls, applied: hook.apply.mock.calls, restores: mutate.mock.calls.length, states };
     hook.unmount();
     return { written, switches, held };
