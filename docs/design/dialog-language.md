@@ -54,8 +54,8 @@ Rules:
 - **Type scale (px):** 11 caption / section label · 12 secondary · 13 body and controls · 15 dialog title
   · 20 stat numbers. Weights 400 / 500 / 600 only. Section labels: `text-[11px] font-semibold uppercase
   tracking-wide text-muted`. Numbers: `tabular-nums`.
-- **Spacing rhythm:** 4 px grid. Body padding 18 px; 16 px between groups; 8 px inside a group; header
-  16 / 18 px; footer 12 / 16 px.
+- **Spacing rhythm:** 4 px grid. Body padding 16 px; 16 px between groups; 8 px inside a group; header
+  12 / 16 px; footer 12 / 16 px.
 - **Icons:** lucide only, 16 px in tiles and buttons, 14 px in rows, stroke 2. No emoji, no mixed sets.
 
 ## Colour

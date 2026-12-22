@@ -262,6 +262,8 @@ describe('dialog layout classes', () => {
 
   it('puts the header on the surface and tints only the footer band', () => {
     const header = DIALOG_HEADER_CLASS.split(' ');
+    expect(header).toEqual(expect.arrayContaining(['pl-4', 'pr-3']));
+    expect(header).not.toContain('px-3');
     expect(header).not.toContain('bg-panel-raised');
     expect(header).not.toContain('border-b');
     for (const footer of [DIALOG_FOOTER_CLASS, DIALOG_PINNED_FOOTER_CLASS, DIALOG_SPLIT_FOOTER_CLASS]) {

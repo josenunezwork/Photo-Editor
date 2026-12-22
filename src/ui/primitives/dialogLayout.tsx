@@ -38,7 +38,7 @@ export function dialogSurfaceClass({
 
 /** The header sits on the surface like the body: no grey title bar, no divider. */
 export const DIALOG_HEADER_CLASS =
-  'flex min-h-11 shrink-0 items-center justify-between px-3';
+  'flex min-h-11 shrink-0 items-center justify-between pl-4 pr-3';
 
 export const DIALOG_TITLE_CLASS =
   'min-w-0 flex-1 truncate text-[13px] font-medium';
