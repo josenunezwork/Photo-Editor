@@ -236,6 +236,9 @@ const DEEP_ACTUAL_PIXELS_SCOPE_REASON = 'A 16-bit TIFF this large shows actual p
 const DEEP_ACTUAL_PIXELS_FAILED_REASON = 'A full-size region of this 16-bit TIFF could not be read for the preview.';
 /** How long a changed setting (a Quality drag) must hold before the preview encodes it. */
 const EXPORT_PREVIEW_SETTLE_MS = 120;
+/** A suggestion under the format choice: quiet, because nothing is wrong with the file as set. */
+const QUIET_NOTE_CLASS = 'flex flex-wrap items-center justify-between gap-x-3 gap-y-2 rounded-floating bg-control-fill px-3 py-2 text-[11px] leading-4 text-secondary';
+const QUIET_NOTE_ACTION_CLASS = 'btn btn-quiet focus-ring mo-press min-h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 /** Why Compare Formats is off while the preview is only estimated from sample tiles of a larger output. */
 const EXPORT_SAMPLED_COMPARISON_NOTICE = 'Compare Formats works on outputs up to 2,048 px on the long edge. Choose a smaller size to compare.';
 const EXPORT_PRESET_NONE = '__none__';
@@ -2173,9 +2176,9 @@ export function ExportDialog({
                     </div>
                   ) : null}
                   {deliveryFormats.length > 1 && deliveryQualitySupported && !simple ? <p className="text-[11px] leading-4 text-muted">{EXPORT_FORMAT_SET_COPY.quality}</p> : null}
-                  {offerExactWhite ? <div className="rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary">
-                    <p>{EXPORT_CODEC_COPY.lossyWhite}</p>
-                    <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
+                  {offerExactWhite ? <div className={QUIET_NOTE_CLASS}>
+                    <p className="min-w-0 flex-1 basis-40">{EXPORT_CODEC_COPY.lossyWhite}</p>
+                    <button type="button" className={QUIET_NOTE_ACTION_CLASS}
                       onClick={(event) => {
                         const section = event.currentTarget.closest('section');
                         rememberFormatDraft();
@@ -2185,9 +2188,9 @@ export function ExportDialog({
                         requestAnimationFrame(() => section?.querySelector<HTMLElement>('[data-export-format-cards] [role="radio"][aria-checked="true"]')?.focus());
                       }}>{EXPORT_CODEC_COPY.useWhitePng}</button>
                   </div> : null}
-                  {offerLosslessWebp ? <div className="rounded-floating bg-warn-surface px-3 py-2 text-[11px] leading-4 text-primary">
-                    <p>{EXPORT_CODEC_COPY.lossyTones}</p>
-                    <button type="button" className="focus-ring min-h-8 rounded text-primary underline underline-offset-2"
+                  {offerLosslessWebp ? <div className={QUIET_NOTE_CLASS}>
+                    <p className="min-w-0 flex-1 basis-40">{EXPORT_CODEC_COPY.lossyTones}</p>
+                    <button type="button" className={QUIET_NOTE_ACTION_CLASS}
                       onClick={(event) => {
                         const section = event.currentTarget.closest('section');
                         onQualityChange(1);
