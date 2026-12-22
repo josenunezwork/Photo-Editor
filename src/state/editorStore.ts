@@ -5353,7 +5353,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           throw new Error('The document-transition rollback session cannot be disposed.');
         }
       }
-      if (session.document) forgetFullResolutionUpgrade(session.document.id);
+      if (session.document) {
+        forgetFullResolutionUpgrade(session.document.id);
+        groupFolds.forget(session.document.id);
+      }
       const errors: unknown[] = [];
       try {
         clearHistoryState(session.history);

@@ -21,6 +21,10 @@ export function createGroupFoldHistory() {
         if (previous.get(layer.id) !== layer.collapsed) document.set(layer.id, { collapsed: layer.collapsed, at: clock });
       }
     },
+    /** A closed document's folds go with it. */
+    forget(documentId: string): void {
+      folds.delete(documentId);
+    },
     /** A command knows every fold made before it. One that joins a gesture still undoes to the gesture's start. */
     record(history: HistoryState, command: Command): void {
       const top = history.undoStack.at(-1);

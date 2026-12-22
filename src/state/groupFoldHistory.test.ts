@@ -1,9 +1,11 @@
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { createDocument } from '@/model/Document';
 import { createGroupLayer, createRasterLayer, findLayerById } from '@/model/Layer';
 
-import { documentMatchesHistoryCheckpoint, useEditorStore } from './editorStore';
+import { documentMatchesHistoryCheckpoint, useEditorStore, verifiedUndoCommandForDocument } from './editorStore';
+import { createGroupFoldHistory } from './groupFoldHistory';
+import { createHistoryState } from './history';
 
 const state = () => useEditorStore.getState();
 const size = { width: 4, height: 4 };
@@ -96,5 +98,59 @@ describe('folding a layer group is view state', () => {
     state().restoreDocumentSession(session);
     expect(collapsed('a')).toBe(true);
     expect(state().dirty).toBe(false);
+  });
+
+  it('keeps the receipt Ask restores its draft by when a Keep is undone after a fold', () => {
+    const before = state().document!;
+    const install = vi.fn(), remove = vi.fn();
+    state().commitCompletedDocumentResourceCommand('Ask edit', before, {
+      ...before, layers: [...before.layers, createRasterLayer({ ...size, id: 'kept', name: 'Kept' })],
+    }, install, remove, undefined, 64);
+    const keep = state().history.undoStack.at(-1)!;
+    state().toggleGroupCollapsed('a');
+
+    for (let round = 1; round <= 2; round += 1) {
+      state().undo();
+      expect(collapsed('a')).toBe(true);
+      expect(findLayerById(state().document!.layers, 'kept')).toBeUndefined();
+      expect(state().history.redoStack).toEqual([keep]);
+      expect(state().dirty).toBe(false);
+      expect(verifiedUndoCommandForDocument(state().document, state().history)).toBe(keep);
+      state().redo();
+      expect(collapsed('a')).toBe(true);
+      expect(findLayerById(state().document!.layers, 'kept')).toBeTruthy();
+      expect(state().history.undoStack).toEqual([keep]);
+      expect([install.mock.calls.length, remove.mock.calls.length]).toEqual([round, round]);
+    }
+  });
+
+  it('puts a deleted group back as it was folded, and ignores folds of a group that is gone', () => {
+    state().setLayerName('base', 'One');
+    state().toggleGroupCollapsed('b');
+    state().setActiveLayer('b');
+    state().deleteActiveLayer();
+    expect(findLayerById(state().document!.layers, 'b')).toBeUndefined();
+    state().undo();
+    expect(collapsed('b')).toBe(true);
+    state().undo();
+    expect(collapsed('b')).toBe(true);
+    state().redo();
+    state().redo();
+    expect(findLayerById(state().document!.layers, 'b')).toBeUndefined();
+    expect(state().history.redoStack).toHaveLength(0);
+  });
+
+  it('forgets the folds of a closed document and no other', () => {
+    const memory = createGroupFoldHistory();
+    const open = state().document!;
+    const folded = { ...open, layers: open.layers.map((layer) => (layer.id === 'a' ? { ...layer, collapsed: true } : layer)) };
+    const other = { ...folded, id: 'other' };
+    const command = { label: 'Rename', do: () => {}, undo: () => {} };
+    memory.record(createHistoryState(), command);
+    memory.fold(open, folded);
+    memory.fold({ ...open, id: 'other' }, other);
+    memory.forget(open.id);
+    expect(memory.keep(command, open)).toBe(open);
+    expect(findLayerById(memory.keep(command, { ...open, id: 'other' }).layers, 'a')!.collapsed).toBe(true);
   });
 });
