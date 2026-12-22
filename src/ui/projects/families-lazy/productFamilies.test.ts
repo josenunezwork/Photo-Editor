@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { PRODUCT_FAMILY_COPY as COPY } from './productFamilyCopy';
-import { customFamilyForPair, groupProductFamilies, parseProductNameStem } from './productFamilies';
-import { assessFamilyFraming, extractProductShape, sameProductShape, shapeOverlap } from './productFamilyShapes';
+import { customFamilyForPair, groupProductFamilies, newProductForPhotos, parseProductNameStem } from './productFamilies';
+import { assessFamilyFraming, extractProductShape, sameProductShape, shapeOverlap, type ProductShapeSignature } from './productFamilyShapes';
 
 function makePhoto(
   id: string,
@@ -290,5 +290,47 @@ describe('colour-invariant product shapes and framing checks', () => {
     ]);
     expect(singletonAfterFilter.families).toEqual([]);
     expect(singletonAfterFilter.loose.map(photo => photo.id)).toEqual(['extra']);
+  });
+});
+
+describe('names and ids a person gives', () => {
+  const named = (photo: LibraryDocumentRef, id: string, label: string): LibraryDocumentRef => ({ ...photo, productFamily: { kind: 'family', id, label } });
+  const door = (id: string, finish: string) => makePhoto(id, `01-custom-door-engraving-${finish}.jpg`);
+
+  it('keeps a renamed product together when photos of it arrive later', () => {
+    const id = 'stem:door-engraving';
+    const renamed = [named(door('a', 'silver'), id, 'Brass Plate'), named(door('b', 'black'), id, 'Brass Plate')];
+    for (const arrivals of [[door('c', 'green')], [door('c', 'green'), door('d', 'gray'), door('e', 'tan')]]) {
+      const { families, loose } = groupProductFamilies([...renamed, ...arrivals]);
+      expect(families.map(family => [family.label, family.photos.length])).toEqual([['Brass Plate', 2 + arrivals.length]]);
+      expect(loose).toEqual([]);
+    }
+  });
+
+  it('does not take the automatic name stored on a moved photo for a chosen one', () => {
+    const locker = (id: string, sku: string) => makePhoto(id, `01-${sku}GY-A_f1.jpg`);
+    const moved = named(makePhoto('x', '99-lobby.jpg'), 'sku-series:6-36', 'Models 61362 – 62362');
+    const { families } = groupProductFamilies([locker('a', '61362'), locker('b', '63362'), moved]);
+    expect(families[0]!.label).toBe('Models 61362 – 63362');
+  });
+
+  it('gives a split a fresh id and an unused name, even when an old product still holds the photo’s id', () => {
+    const photos = [door('a', 'silver'), door('b', 'black')];
+    expect(newProductForPhotos(photos, new Set(['stem:door-engraving', 'manual:a']), new Set(['Door Engraving', 'Door Engraving 2'])))
+      .toEqual({ id: 'manual:a:2', label: 'Door Engraving 3' });
+  });
+
+  it('keeps room scenes apart from a renamed product of cutouts', () => {
+    const id = 'stem:door-engraving';
+    const studio: ProductShapeSignature = {
+      box: { x: 0.1, y: 0.1, width: 0.8, height: 0.8 }, pixelAspect: 1, fill: 0.8, centreX: 0.5, centreY: 0.5,
+      baselineY: 0.9, grid: new Float32Array(256).fill(1), solidness: 0.9, bottomBandFill: 0.85, plainStudio: true,
+    };
+    const scene = { ...studio, plainStudio: false };
+    const photos = [named(door('a', 'silver'), id, 'Brass Plate'), named(door('b', 'black'), id, 'Brass Plate'), door('s1', 'green'), door('s2', 'gray')];
+    const { families } = groupProductFamilies(photos, new Map([['a', studio], ['b', studio], ['s1', scene], ['s2', scene]]));
+    expect(families.map(family => [family.label, family.photos.map(photo => photo.id)])).toEqual([
+      ['Brass Plate', ['a', 'b']], ['Door Engraving (Scenes)', ['s1', 's2']],
+    ]);
   });
 });
