@@ -173,7 +173,7 @@ export function layerListEmptyState({
   if (trimmedQuery || hasColorFilter || workflowFiltersActive) {
     return {
       body: workflowFiltersActive
-        ? 'No layers match the current search, label, type, and state filters. Clear filters to show the full stack.'
+        ? 'No layer matches all of these filters.'
         : layerFilterEmptyBody(trimmedQuery, colorLabel),
       kind: 'clear-filters',
       title: 'No matching layers',
@@ -232,18 +232,15 @@ function layerFilterEmptyBody(query: string, colorLabel: LayerListColorFilter): 
   const labelText = colorLabel === 'all'
     ? ''
     : colorLabel === 'none'
-      ? 'unlabeled layers'
-      : layerColorLabelName(colorLabel) + ' labeled layers';
+      ? 'without a label'
+      : 'labeled ' + layerColorLabelName(colorLabel);
 
-  if (query && labelText) {
-    return 'No layers match “' + query + '” within ' + labelText + '. Clear Search or label filters to show the full stack.';
-  }
-
+  // The Clear Filters button under this line is the way back, so the line only says what was looked for.
   if (query) {
-    return 'No layers match “' + query + '”. Clear Search to show the full stack.';
+    return 'No layer ' + (labelText ? labelText + ' ' : '') + 'matches “' + query + '”.';
   }
 
-  return 'No ' + labelText + ' found. Clear label filters to show the full stack.';
+  return colorLabel === 'none' ? 'Every layer has a label.' : 'No layer is ' + labelText + '.';
 }
 
 function opacityPercent(opacity: number): string {

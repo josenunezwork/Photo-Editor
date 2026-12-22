@@ -58,7 +58,7 @@ it('the Add layer tooltip shows its key as a chip, not in parentheses', async ()
   expect(document.querySelector('[data-gimpshop-tooltip]')?.textContent).not.toContain('(');
 });
 
-it.each([['Add layer', 'Layer 1'], ['Add group', 'Group 1']] as const)(
+it.each([['New Layer', 'Layer 1'], ['New Group', 'Group 1']] as const)(
   '%s from the empty stack focuses the new row', async (buttonName, rowName) => {
     openStack([], -1);
     const add = screen.getByRole('button', { name: buttonName });

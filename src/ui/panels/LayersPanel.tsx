@@ -2695,25 +2695,26 @@ export function LayersPanel() {
                   type="button"
                 >
                   <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                  Add layer
+                  New Layer
                 </button>
                 <button
-                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                  className="btn btn-ghost focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                   onClick={() => addFromEmptyStack(() => addGroup())}
                   type="button"
                 >
                   <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                  Add group
+                  New Group
                 </button>
               </div>
             ) : null}
-            {emptyState.kind === 'clear-filters' ? (
+            {/* The notice above the list already carries this same action when the selection is filtered out. */}
+            {emptyState.kind === 'clear-filters' && !filteredViewNotice ? (
               <button
                 className="btn btn-quiet focus-ring mo-press mt-3 min-h-7 [@media(pointer:coarse)]:min-h-11 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 onClick={clearLayerFilters}
                 type="button"
               >
-                Clear filters
+                Clear Filters
               </button>
             ) : null}
           </div>

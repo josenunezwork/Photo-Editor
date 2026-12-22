@@ -113,7 +113,7 @@ describe('layerListEmptyState', () => {
 
   it('names the failed layer search query in filter recovery', () => {
     expect(layerListEmptyState({ hasDocument: true, query: '  retouch  ' })).toEqual({
-      body: 'No layers match “retouch”. Clear Search to show the full stack.',
+      body: 'No layer matches “retouch”.',
       kind: 'clear-filters',
       title: 'No matching layers',
     });
@@ -121,12 +121,12 @@ describe('layerListEmptyState', () => {
 
   it('names the active color label filter in recovery copy', () => {
     expect(layerListEmptyState({ colorLabel: 'blue', hasDocument: true })).toEqual({
-      body: 'No Blue labeled layers found. Clear label filters to show the full stack.',
+      body: 'No layer is labeled Blue.',
       kind: 'clear-filters',
       title: 'No matching layers',
     });
     expect(layerListEmptyState({ colorLabel: 'none', hasDocument: true })).toEqual({
-      body: 'No unlabeled layers found. Clear label filters to show the full stack.',
+      body: 'Every layer has a label.',
       kind: 'clear-filters',
       title: 'No matching layers',
     });
@@ -134,7 +134,7 @@ describe('layerListEmptyState', () => {
 
   it('combines search and label context when both filters are active', () => {
     expect(layerListEmptyState({ colorLabel: 'purple', hasDocument: true, query: 'glow' })).toEqual({
-      body: 'No layers match “glow” within Purple labeled layers. Clear Search or label filters to show the full stack.',
+      body: 'No layer labeled Purple matches “glow”.',
       kind: 'clear-filters',
       title: 'No matching layers',
     });

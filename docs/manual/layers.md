@@ -243,8 +243,8 @@ entered name stays available for reference, but **Review Current Layer** is requ
 duplication decision. A refused or uncertain operation keeps its outcome available for inspection.
 The structural result does not establish pixel equivalence; inspect the copy on canvas as well.
 
-When the layer list is empty the panel shows **No layers yet** — "Add a raster layer or group to
-start building the stack." — with **Add layer** and **Add group** buttons. With no document open it
+When the layer list is empty the panel shows **No layers yet** — "Add a layer to paint on, or a group to
+organize your layers." — with **New Layer** and **New Group** buttons. With no document open it
 shows **No photo open** — "Layers let you edit parts of a photo separately." (no button; the canvas is where you open a photo).
 
 You can also drop a file straight onto the layer list. While an OS file drag is over it, the list

@@ -1409,10 +1409,11 @@ describe('LayersPanel groups, filters, and rename', () => {
 
     await user.type(screen.getByRole('searchbox', { name: 'Search layers' }), 'background');
     expect(screen.getByText('No matching layers')).toBeTruthy();
-    expect(screen.getByText('No layers match “background” within Red labeled layers. Clear Search or label filters to show the full stack.')).toBeTruthy();
+    expect(screen.getByText('No layer labeled Red matches “background”.')).toBeTruthy();
     expect(screen.queryByRole('treegrid', { name: 'Layers' })).toBeNull();
 
-    await user.click(screen.getByRole('button', { name: 'Clear filters' }));
+    // One button: the filtered-out selection's notice already offers it.
+    await user.click(screen.getByRole('button', { name: 'Clear Filters' }));
     const recoveryDisclosure = screen.getByRole('button', { name: FIND_COPY.reveal });
     await waitFor(() => expect(document.activeElement).toBe(recoveryDisclosure));
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
@@ -1525,7 +1526,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
 
     expect(screen.getByText('No layers yet')).toBeTruthy();
     expect(screen.getByText(FIRST_RUN_EMPTY_COPY.layersEmptyBody)).toBeTruthy();
-    await user.click(screen.getByRole('button', { name: 'Add layer' }));
+    await user.click(screen.getByRole('button', { name: 'New Layer' }));
     expect(useEditorStore.getState().document?.layers).toHaveLength(1);
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('1');
     expect(screen.getByRole('button', { name: /^Duplicate layer / })).toBeTruthy();
