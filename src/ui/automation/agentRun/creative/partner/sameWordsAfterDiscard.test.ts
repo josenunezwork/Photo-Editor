@@ -82,7 +82,9 @@ function newTask() {
 }
 
 function session(): CreativePartnerCanvasSessionV1 {
-  const view = creativeAssignmentViewFixtureV1({ brief: null });
+  const fixture = creativeAssignmentViewFixtureV1({ brief: null });
+  // No draft of Ask's own: words for the engine go as a first request, not as a correction.
+  const view = { ...fixture, actions: { ...fixture.actions, steer: { ...fixture.actions.steer, enabled: false } } } as typeof fixture;
   const client = { getView: () => view, subscribe: () => () => undefined, getReviewedRegions: () => null, dispatch: () => ({ code: 'accepted' as const }) };
   const recovery = { retirement: null, busy: false, failure: null, notice: null };
   const provider = { route: 'local', provider: 'openai', model: 'test', available: false, status: 'idle', failure: null, review: null } as const;
