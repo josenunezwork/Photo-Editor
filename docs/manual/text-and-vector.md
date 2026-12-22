@@ -671,7 +671,8 @@ For a layer with several shapes, choose an **Appearance shape** by its ordinal o
 **Use Selected Anchor’s Shape** explicitly adopts the shape of the selected anchor. Moving an anchor
 selection alone keeps the appearance target unchanged, so unfinished fill and stroke entries stay
 with the chosen shape. Each edit preserves the other shapes; an edit that would normalize untouched
-authored fields is refused. A changed or replaced target requires choosing a shape again.
+authored fields is refused. After an undo or an edit elsewhere, choose a shape again; a layer with
+one shape keeps it chosen.
 
 - **Path to Selection and Rasterize apply to the whole layer**, regardless of the appearance target.
 - Every fill/stroke control — and **Rasterize vector layer** — is disabled on a locked layer,

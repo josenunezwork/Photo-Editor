@@ -171,13 +171,12 @@ describe('Vector colour pick history', () => {
     act(() => useEditorStore.getState().setLayerOpacity(layerId, 0.25));
     const afterInterleaved = labels().length;
     expect(afterInterleaved).toBe(before + 2);
-    // The interleaved edit retires the appearance target and unmounts the picker with its gesture.
-    expect(screen.queryByRole('button', { name: COPY.fillColor })).toBeNull();
-    expect(screen.getByText(COPY.stale)).toBeTruthy();
-
-    // A fresh pick after re-choosing starts from the current document, not the old pre-pick one.
-    act(() => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFirst })); });
+    // The interleaved edit closes the picker with its gesture; the layer's one shape stays editable.
     const fill = input(COPY.fillColor);
+    expect(fill.getAttribute('aria-expanded')).toBe('false');
+    expect(screen.queryByText(COPY.stale)).toBeNull();
+
+    // A fresh pick starts from the current document, not the old pre-pick one.
     pickTicks(fill, ['#440000', '#550000']);
     closePick(fill);
     expect(labels().length).toBe(afterInterleaved + 1);
@@ -191,17 +190,26 @@ describe('Vector colour pick history', () => {
     expect(labels().length).toBe(before);
   });
 
+  it('still asks which shape after an undo when the layer has several', () => {
+    const layerId = renderShapeInspector();
+    const only = shape();
+    act(() => useEditorStore.getState().updateVectorContent(layerId, { shapes: [only, { ...only, id: 'second' }] }, 'Two shapes'));
+    act(() => useEditorStore.getState().setLayerOpacity(layerId, 0.5));
+    expect(screen.queryByRole('button', { name: COPY.fillColor })).toBeNull();
+    expect(screen.getByRole('button', { name: COPY.chooseFirst })).toBeTruthy();
+    expect(screen.getByText(COPY.stale)).toBeTruthy();
+  });
+
   it('undo mid-pick then a new pick does not resurrect the undone ticks', () => {
     renderShapeInspector();
     const before = labels().length;
     pickTicks(input(COPY.fillColor), ['#110000']);
     act(() => useEditorStore.getState().undo());
     expect(shape().fill.color).toBe('#ff0000');
-    expect(screen.queryByRole('button', { name: COPY.fillColor })).toBeNull();
     expect(labels().length).toBe(before);
 
-    act(() => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFirst })); });
     const fill = input(COPY.fillColor);
+    expect(fill.getAttribute('aria-expanded')).toBe('false');
     pickTicks(fill, ['#440000']);
     closePick(fill);
     expect(labels().length).toBe(before + 1);
