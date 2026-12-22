@@ -1737,6 +1737,7 @@ export function CullMode() {
         <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-hairline sm:block" />
 
         <div className="flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5 max-[479px]:order-4" role="group" aria-label={CULL_FLAG_GROUP} data-cull-flag="true">
+          {/* `!`: the photo's flag still shows on the end band, where the buttons are disabled and would lose their fill. */}
           <Tooltip content="Flag as pick (P)" letterKeys side="bottom">
             <button
               aria-disabled={headerControlsBlocked}
@@ -1745,7 +1746,7 @@ export function CullMode() {
               className={
                 'btn btn-ghost focus-ring mo-press inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
                 (flag === 'pick'
-                  ? 'bg-accent-surface-strong text-primary'
+                  ? '!bg-accent-surface-strong text-primary'
                   : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
               }
               data-cull-flag-pick="true"
@@ -1765,7 +1766,7 @@ export function CullMode() {
               className={
                 'btn btn-ghost focus-ring mo-press inline-flex h-6 min-w-7 items-center gap-1 rounded px-2 text-[12px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:min-w-10 ' +
                 (flag === 'reject'
-                  ? 'bg-danger-surface-strong text-primary'
+                  ? '!bg-danger-surface-strong text-primary'
                   : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
               }
               data-cull-flag-reject="true"

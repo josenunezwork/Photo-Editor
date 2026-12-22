@@ -7,6 +7,7 @@ import { peelProjectDetailEscape } from './projectDetailEscape';
 import { projectPhotoActiveFilters, projectPhotoHidingFilter } from './projectPhotoActiveFilters';
 import { EMPTY_PROJECT_PHOTO_QUERY, filterProjectPhotos, projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY as COPY, projectPhotoCullTooltip, projectPhotoShownCount } from './projectPhotoQueryCopy';
+import { ProjectPhotoQuickFilters } from './ProjectPhotoQuickFilters';
 import { projectSourceInventory } from './projectSourceDiscoveryModel';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 
@@ -357,4 +358,10 @@ describe('the grid toolbar row', () => {
     expect(row.classList.contains('flex-wrap')).toBe(true);
     expect(container.querySelector('[data-right-group]')!.parentElement!.classList.contains('basis-full')).toBe(true);
   });
+});
+
+it('writes a quick filter with photos to show brighter than one with none', () => {
+  render(<ProjectPhotoQuickFilters query={EMPTY_PROJECT_PHOTO_QUERY} onChange={() => undefined} count={query => query.flag === 'pick' ? 2 : 0} />);
+  const bright = screen.getAllByRole('button').filter(button => button.querySelector('.text-primary'));
+  expect(bright.map(button => button.textContent)).toEqual([`${COPY.picks} 2`]);
 });

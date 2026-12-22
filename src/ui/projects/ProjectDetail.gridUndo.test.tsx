@@ -394,7 +394,7 @@ describe('one undo order in the project grid', () => {
       refId, productFamily: { kind: 'family', id: 'door', label: 'Door' } }))); });
     await leaveOut('Alpha');
     await waitFor(async () => expect((await stored(id, 'a')).productFamily).toEqual({ kind: 'loose' }));
-    await screen.findByText(PRODUCT_FAMILY_COPY.savedCorrection);
+    await screen.findByText(PRODUCT_FAMILY_COPY.ungrouped(1), { exact: false });
     const arrange = async (choice: string) => {
       await user.click(screen.getByRole('button', { name: new RegExp(`^(${PROJECT_GRID_COPY.view}|${PROJECT_GRID_COPY.viewGrouped})$`) }));
       await user.click(await screen.findByRole('button', { name: choice }));
@@ -408,7 +408,7 @@ describe('one undo order in the project grid', () => {
     await arrange(PROJECT_GRID_COPY.byProduct);
     await leaveOut('Beta');
     await waitFor(async () => expect((await stored(id, 'b')).productFamily).toEqual({ kind: 'loose' }));
-    await screen.findByText(PRODUCT_FAMILY_COPY.savedCorrection);
+    await screen.findByText(PRODUCT_FAMILY_COPY.ungrouped(1), { exact: false });
     const newer = { kind: 'family' as const, id: 'lock', label: 'Lock' };
     await elsewhere(id, 'b', { productFamily: newer });
     await undoKey();
@@ -553,7 +553,7 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
     await elsewhere(id, 'a', { productFamily: family('lock') });
     await user.click(await screen.findByRole('button', { name: PROJECT_GRID_COPY.details('Alpha') }));
     await user.click(await screen.findByRole('menuitem', { name: PRODUCT_FAMILY_COPY.notThisProduct }));
-    await screen.findByText(PRODUCT_FAMILY_COPY.savedCorrection);
+    await screen.findByText(PRODUCT_FAMILY_COPY.ungrouped(1), { exact: false });
     await undoKey();
     await waitFor(async () => expect((await stored(id, 'a')).productFamily).toEqual(family('lock')));
   });

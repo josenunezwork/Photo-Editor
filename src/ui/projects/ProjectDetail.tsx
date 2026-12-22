@@ -3430,6 +3430,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       rename: ref => grid.beginRename(ref, [ref]),
       info: grid.openInfo,
       quickLook: grid.openQuickLook,
+      selecting: () => selection.enabled,
       menuTargets: ref => selection.ids.has(ref.id) ? selection.ids.size : 1,
       menuMarks: ref => sharedMenuMarks(selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref]),
       flagFromMenu: (ref, value) => {
@@ -4172,7 +4173,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                   </Tooltip>
                 ) : null}
                 {selectionToggle}
-                <ProjectGridShortcutsButton />
+                <ProjectGridShortcutsButton byProduct={grid.scope.groupByProduct} />
               </div>
             </ProjectPhotoFilterBar>
           ) : null}
@@ -4520,6 +4521,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             undoPort={familyUndoPort}
             focusPort={familyFocusPort}
             photos={visibleDocuments}
+            projectPhotos={project.documents}
             projectId={project.id}
             selectedIds={selection.ids}
             selectionMode={selection.enabled}
