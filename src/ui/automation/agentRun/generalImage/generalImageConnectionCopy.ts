@@ -164,6 +164,11 @@ const PROVIDER_STATE_NAMES: Readonly<Record<string, string>> = Object.freeze({
   gemini: 'Gemini', openai: 'OpenAI', anthropic: 'Anthropic', 'claude-cli': 'Claude', 'codex-cli': 'Codex', 'agy-cli': 'Antigravity',
 });
 
+/** Provider ids joined with a comma ("openai, gemini") as the names a person knows; an id with no name stays as it is. */
+export function engineProviderNames(recipients: string): string {
+  return recipients.split(',').map(id => { const key = id.trim(); return Object.hasOwn(PROVIDER_STATE_NAMES, key) ? PROVIDER_STATE_NAMES[key] : key; }).join(', ');
+}
+
 /**
  * What the engine's provider state means for the person, naming the provider when the planner and critic share one.
  * Null when the engine reports no provider state. This module stays free of runtime imports from the engine's

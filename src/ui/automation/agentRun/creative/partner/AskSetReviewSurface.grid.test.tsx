@@ -88,11 +88,11 @@ it('with set drafts and a grid, no in-panel review node is rendered and the comp
   expect(replies.join(' ')).not.toMatch(/initially included|Set Draft Review/u);
 });
 
-it('Discard takes back the line that announced the drafts and says nothing was kept', async () => {
+it('Discard takes back the line that announced the drafts and says no photo changed', async () => {
   const { replies } = await askWarmer(true);
   await waitFor(() => expect(askSetGridFor('project')?.tiles.filter(tile => tile.status === 'ready')).toHaveLength(6));
   act(() => { askSetGridFor('project')!.onDiscard(); });
-  expect(replies.at(-1)).toBe('Discarded the drafts. Nothing was kept.');
+  expect(replies.at(-1)).toBe('Drafts discarded. No photo changed.');
   expect(askSetGridFor('project')).toBeNull();
 });
 
@@ -127,4 +127,12 @@ it('a set on the grid stays live, so follow-up words reach it and leave the othe
   expect(tiles.filter(tile => tile.status === 'ready')).toHaveLength(6);
   expect(askSetGridResults(tiles).keepAllTileIds).not.toContain(first!.id);
   expect(askSetGridResults(tiles).keepAllTileIds).toHaveLength(4);
+});
+
+it('after Discard the request says the drafts are gone, never that they are on the grid', async () => {
+  const { replies } = await askWarmer(true);
+  await waitFor(() => expect(replies.at(-1)).toBe('Made all 6 warmer. Check them on the grid.'));
+  act(() => { askSetGridFor('project')!.onDiscard(); });
+  expect(askSetGridFor('project')).toBeNull();
+  expect(replies.at(-1)).toBe('Drafts discarded. No photo changed.');
 });

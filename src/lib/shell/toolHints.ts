@@ -183,7 +183,7 @@ export function askAreaHintText(
 ): string {
   if (state.finder === 'downloading') {
     // No Esc words: Esc ends the mode but not the download, which Ask's own Cancel stops.
-    return 'Finding what you clicked (first time only)…';
+    return 'Downloading the object finder…';
   }
   if (state.finder === 'finding') {
     return 'Finding the object…';

@@ -23,7 +23,10 @@ export const ASK_SET_GRID_COPY = {
     const word = titleWord(label);
     return word ? `${kept} kept · ${word}` : `${kept} kept`;
   },
+  /** Said by the grid's bar, the set review and Ask's thread alike, over one count (`askSetPreparedCount`). */
   preparing: (done: number, total: number) => `Making drafts: ${done} of ${total}…`,
+  /** The line a request is answered with as its set starts; the thread shows the live count in its place. */
+  isPreparingStart: (line: string) => /^Making drafts: 0 of \d+…$/u.test(line),
   keepAll: 'Keep All',
   /** The filled button once some drafts are ticked: it keeps those, and says how many. */
   keepCount: (count: number) => `Keep ${count} Selected`,

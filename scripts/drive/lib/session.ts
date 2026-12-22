@@ -82,7 +82,7 @@ export async function driveScenario(options: DriveOptions, log: (line: string) =
     if (options.serve === 'dev') server = await startDevServer(REPO_ROOT, log);
     const url = server?.url ?? options.url!;
     const sha = await buildSha(url);
-    const events = emptyRunEvents();
+    const events = emptyRunEvents([...(scenario.allowHosts ?? []), ...options.allowHosts]);
     browser = await launchDriveBrowser(options, events, new URL(url).origin, log);
     await browser.page.goto(url, { waitUntil: 'domcontentloaded', timeout: 120_000 });
     // The driver installs after the app mounts; give it the time a cold dev server needs.

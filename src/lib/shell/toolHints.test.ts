@@ -392,7 +392,7 @@ describe('toolHintText while Ask marks the photo', () => {
   const POINT_HINT = 'Click an object or background on the photo · Esc cancels';
   const BRUSH_HINT = 'Brush over the part to change · Esc finishes';
   const BRUSH_REFINE_HINT_MAC = 'Drag to add · ⌥-drag to take away · Esc finishes';
-  const DOWNLOAD_HINT = 'Finding what you clicked (first time only)…';
+  const DOWNLOAD_HINT = 'Downloading the object finder…';
   const FINDING_HINT = 'Finding the object…';
   // The contexts that send other tools down their own branches; an armed Ask
   // mode outranks every one of them, because the canvas gives Ask the gesture.

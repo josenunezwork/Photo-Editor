@@ -264,6 +264,8 @@ export interface AskExperienceProps {
    * instead of Ask's own input. Returns whether the engine took them; taken words leave the box.
    */
   readonly onEngineFollowUp?: (text: string) => boolean;
+  /** The engine's panel shows the card that starts its request, so the box may point at it. */
+  readonly engineStartShown?: boolean;
   /** The live displayed progressive draft, if one is on screen right now. */
   readonly progressive?: AskProgressiveDisplay | null;
   readonly messages?: readonly AskMessage[];

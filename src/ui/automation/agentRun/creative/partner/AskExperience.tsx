@@ -36,6 +36,7 @@ import { AskEnginePausedLine, askEngineHeldReply } from './AskEnginePausedLine';
 import { askGlareOffer } from './AskGlareOffer';
 import { AskOpenPhotoTarget } from './AskOpenPhotoTarget';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
+import { holdSendForWaitingMark } from './area/askAreaFinderQuestion';
 import {
   beginAskAreaPendingRequest,
   cancelAskAreaPendingRequest,
@@ -108,6 +109,7 @@ const ASK_RUNNING_PHASES: readonly CreativeAssignmentViewV1['execution'][] = ['i
 
 const AskDraftStrength = retryableSurface(async () => ({ default: (await import('./AskStrength')).AskDraftStrength }), 'Draft Strength', 'inline');
 const AskSetStartingPoints = retryableSurface(async () => ({ default: (await import('./AskSetStartingPoints')).AskSetStartingPoints }), 'Set Starting Points', 'inline');
+const AskSetStarters = retryableSurface(async () => ({ default: (await import('./AskSetStartingPoints')).AskSetStarters }), 'Set Starters', 'inline');
 const AskBeforePreview = retryableSurface(async () => ({ default: (await import('./AskBeforePreview')).AskBeforePreview }), 'Before Preview', 'inline');
 // A crop or straighten draft's frame and its two small choices draw only for that draft; agent-ask-surfaces, preloaded
 // with the draft's rows once Ask has painted (preloadAskOpenSurfaces).
@@ -826,6 +828,9 @@ export function AskExperience(props: AskExperienceProps) {
 
   // ── 5. Draft and Keep ──────────────────────────────────────────────────────────────────────────
 
+  // Only the box's request about the open photo reads the mark; a project request, “keep it” and the engine's queue do not.
+  const holdSend = (repeat: boolean) => !taskWorkspaceActive && !setReviewOpen && hasOpenPhoto && !projectRequestReady
+    && !isAskKeepConfirmation(draft.text) && holdSendForWaitingMark(repeat);
   const submitComposer = () => {
     // The engine's turn is open: the box never reaches Ask's own input. While its run is live the words join the
     // engine's queue; before the run (its Send card) or after it nothing is sent, so the person's own Start stays the
@@ -905,8 +910,9 @@ export function AskExperience(props: AskExperienceProps) {
   // back by its Undo), the bar leaves its operations out of the name and the count.
   const keptOperations = lastKept.current && keptUndo?.available === true && keptUndo.undone !== true && view.currentDraft
     ? unchangedKeptOperations(lastKept.current.operations, view.currentDraft.graph) : null;
-  const draftGraph = view.currentDraft && keptOperations && lastKept.current
-    ? graphSinceKeep(lastKept.current.operations, view.currentDraft.graph) : view.currentDraft?.graph ?? null;
+  const keptBefore = keptOperations ? lastKept.current?.operations ?? null : null;
+  const draftGraph = view.currentDraft && keptBefore
+    ? graphSinceKeep(keptBefore, view.currentDraft.graph) : view.currentDraft?.graph ?? null;
   // Once committed, the Keep holds the name it was kept under: read again here, the kept graph is no longer told apart
   // from the earlier Keep it was built on, and its largest value would name this one.
   if (view.currentDraft !== null && draftGraph !== null && !(view.publication === 'committed' && keptSummary.current !== null)) {
@@ -919,7 +925,7 @@ export function AskExperience(props: AskExperienceProps) {
     const ownSummary = keptOperations ? describeCreativeAssignmentGraphSummaryV1(ownGraph, { maxItems: 4, capitalise: true }) : graphSummary;
     keptSummary.current = draftName.current && !/^undid\b/iu.test(draftName.current)
       ? stripDraftBarTrailingPeriod(draftName.current) : ownSummary ?? draftName.current;
-    keepName.current = keptSummary.current = keptSummary.current && askDraftBarName(keptSummary.current, ownGraph);
+    keepName.current = keptSummary.current = keptSummary.current && askDraftBarName(keptSummary.current, ownGraph, keptBefore);
     // A new layer from the area leaves the photo looking the same: the kept line says where it went.
     const newLayer = view.currentDraft.graph.operations.length === 1 ? view.currentDraft.graph.operations[0] : undefined;
     if (newLayer?.kind === 'layer-from-area') keptSummary.current = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.keptOnNewLayer(newLayer.cut === 1);
@@ -1328,12 +1334,15 @@ export function AskExperience(props: AskExperienceProps) {
   const nextMoment = unkeptDraft ? null : kept && !undone && !setReviewOpen ? 'kept' as const : discardedTurn ? 'discarded' as const : null;
   // After Keep with no context to send against, a step is written into the box instead of sent.
   const nextWrites = nextMoment === 'kept' && view.inputContext === null;
+  // Under a Keep the line saying where the turn ran joins the row's one quiet line, so the two never stack.
+  // Only the turn that was just kept: after a Redo the Keep may be another turn's, the engine's included.
+  const keptRouteLine = nextMoment === 'kept' && keptUndo?.redone !== true && latestMessage?.replyDrafted !== false && latestMessage?.discarded !== true && waiting === null && !props.engineTurn && !taskWorkspaceActive && props.turnRoute?.requestId === latestMessage?.id ? props.turnRoute?.line ?? null : null;
   const nextWordsRow = nextMoment ? <AskNextWords key={nextMoment} moment={nextMoment} turnId={`${view.sessionId}:${latestMessage?.id ?? ''}`}
     graph={nextGraph.current} discardedWords={latestWords} stack={suggestionStack}
     disabled={nextWrites ? wordsUnsafe : !wordsSendable} describedBy={wordsUnsafeReasonId} onSend={nextWrites ? writeStarter : text => sendWords(text)}
     onEdit={text => { if (draft.text.trim().length === 0 || draft.text.trim() === text) writeStarter(text); else focusAnswer(); }}
     onSameOnOtherPhotos={props.onApplyToOtherPhotos} onExport={exportCommand ? openKeptExport : undefined}
-    exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} exportQuiet={props.exportQuiet} offers={keptOffers} /> : null;
+    exportDisabled={!exportCommand?.enabled} exportsPng={exportsPng} exportQuiet={props.exportQuiet} offers={keptOffers} routeLine={keptRouteLine} /> : null;
   // After Keep the save line sits under the kept reply, above Export…: Save is the photo's next step, not an afterthought.
   const keptNoteFirst = kept && !undone && !setReviewOpen && !taskWorkspaceActive;
   // The note's save line and next step hand their buttons to the Next row only where that row is drawn beside them.
@@ -1782,7 +1791,7 @@ export function AskExperience(props: AskExperienceProps) {
         {/* A set's photos and starting points load as their own small chunk; selecting photos in a project warms it. */}
         {!view.source && canAdmitProjectSet && !setReviewOpen ? <Suspense fallback={null}><AskSetStartingPoints
           pinned={hasRequests} label={projectSetLabel} sendable={starterSendable} onChoose={chooseStarter}
-          onMakeConsistent={props.onMakeConsistent} renderChip={starterButton} ideasOpen={jobListOpen || draft.text.trim().length > 0} imageRouteAvailable={props.imageRouteAvailable === true} onLeave={onClose} /></Suspense> : null}
+          onMakeConsistent={props.onMakeConsistent} renderChip={starterButton} imageRouteAvailable={props.imageRouteAvailable === true} onLeave={onClose} /></Suspense> : null}
         {!view.source && canAdmitProjectSet && !setReviewOpen && !jobListOpen && props.imageRouteNote ? <p data-ask-image-route-note="true" className="text-[11px] leading-4 text-secondary">{props.imageRouteNote}</p> : null}
         {!view.source && !unboundAdmission && !checkingPhoto ? <AskOpenPhotoTarget onOpenPhoto={onOpenPhoto}
           onCreateDocument={onCreateDocument} onTrySample={onTrySample} waitingWords={Boolean(draft.text)} /> : null}
@@ -1815,7 +1824,7 @@ export function AskExperience(props: AskExperienceProps) {
           reply={needsAreaPromptShown || engineNeededReply ? null : replyLine} replyKind={replyKind} replyDetail={!setReviewOpen && kept && !undone ? ((keptUndo?.redone && historyTop ? ASK_KEPT_LINE_NAMES.get(historyTop) : undefined) ?? keptSummary.current ?? draftName.current) : null} replyAction={replyActionWithArea}
           question={questionInConversation ? question : null} questionActions={questionInConversation ? answerButtons : null}
           working={shownWorkingLine === null || !hasRequests ? null : { line: shownWorkingLine, action: null }}
-          nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack} turnRoute={setReviewOpen ? null : props.turnRoute ?? null}
+          nowReply={props.engineTurn ? props.engineTurn.live : null} nowBelow={bringBack} turnRoute={setReviewOpen || keptRouteLine !== null ? null : props.turnRoute ?? null}
           nowTurn={taskWorkspaceActive ? <div ref={setEngineTurnAnchor} data-ask-engine-turn="true" className="grid min-w-0" /> : null}
           outcome={outcomeLine === null ? null : { line: outcomeLine, action: outcomeChips ?? outcomeRetry ?? (continueInOutcome ? <div className="flex flex-wrap gap-2">{continueButton}</div> : null), retry: outcomeChips === null && outcomeRetry !== null }}
           showDraftDetails={!setReviewOpen} followUps={setReviewOpen ? null : <><AskKeptSeatContext.Provider value={keptSeat}>{keptNoteFirst ? slots?.conversationNote : null}{followUps}</AskKeptSeatContext.Provider>{compoundEngineAction}{compoundUpscaleAction}{enginePrompt.kind === 'one-line' && enginePrompt.forCompoundRemainder ? <div className="px-1" data-ask-engine-remainder="true">{engineOneLineLink}</div> : null}{replySettled && needsAreaHint && hasOpenPhoto && (!canDraftInRegion || activeAskArea.toolMode === 'idle') ? <div className="flex flex-wrap gap-2 px-1" data-ask-needs-area-actions="true"><button type="button" className={ASK_CONTROL_CLASS} onClick={() => {
@@ -1838,7 +1847,9 @@ export function AskExperience(props: AskExperienceProps) {
         {!taskWorkspaceActive && !keptNoteFirst ? slots?.conversationNote : null}
         {hasTools && engineReplyShown && !onSendToEngine && !retouchReply ? <div className="mt-2" data-ask-help="engine"><button type="button" className={`${ASK_CONTROL_CLASS} w-fit`} onClick={() => onOpenEngine?.(engineWords)}>{engineOpenLabel(engineWords)}</button></div> : null}
         {!taskWorkspaceActive ? slots?.engineSetup : null}
-        <div ref={engineEntryAnchor} data-ask-engine-entry="true" hidden={!engineEntryShown || taskWorkspaceActive} className={engineEntryShown && !taskWorkspaceActive ? 'contents' : 'hidden'}>{createPortal(<div data-automation-workspace-host="true" className="contents">{slots?.workspaceSwitch ?? null}</div>, engineNode)}</div>
+        {/* Stays displayed while the task is open: the task takes focus while its node is still in here, one commit before
+            the move to the Now turn, and a browser refuses focus inside anything hidden. Once moved out it is empty. */}
+        <div ref={engineEntryAnchor} data-ask-engine-entry="true" hidden={!engineEntryShown} className={engineEntryShown ? 'contents' : 'hidden'}>{createPortal(<div data-automation-workspace-host="true" className="contents">{slots?.workspaceSwitch ?? null}</div>, engineNode)}</div>
         {!setReviewOpen && view.currentDraft && view.publication !== 'committed' ? slots?.selectedAreaAction : null}
         {/* The answer to a request the quick edits cannot serve. A starter writes the composer and focuses it; it sends nothing. */}
         {showHelp ? <section aria-label={ASK_COPY.help} data-ask-help="unsupported" className="mt-3 grid gap-2 border-t border-border pt-3 text-[12px] leading-5">
@@ -1912,6 +1923,9 @@ export function AskExperience(props: AskExperienceProps) {
           fit={photo?.starterFit ?? null} />
         {jobListOpen && props.imageRouteNote ? <p data-ask-image-route-note="true" className="px-2 pb-1 pt-1.5 text-[11px] leading-4 text-secondary">{props.imageRouteNote}</p> : null}
       </div> : null}
+      {/* The Ideas rows offer the same jobs, and typed words are a request of their own: the chips stand down for both. */}
+      {!view.source && canAdmitProjectSet && !setReviewOpen && !hasRequests && !jobListOpen && draft.text.trim().length === 0 ? <Suspense fallback={null}>
+        <AskSetStarters sendable={starterSendable} renderChip={starterButton} /></Suspense> : null}
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />
       {slots?.setScope}
       <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null}
@@ -1922,13 +1936,13 @@ export function AskExperience(props: AskExperienceProps) {
         areaControls={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
         areaTools={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}
         requestHistory={messages.filter(message => message.role === 'user').map(message => message.text)} requestSessionId={view.sessionId}
-        disabledReason={taskWorkspaceActive ? (onEngineFollowUp === undefined ? ASK_COPY.engineIdleComposer : null) : projectRequestReady ? null : disabledReason}
+        disabledReason={taskWorkspaceActive ? (onEngineFollowUp !== undefined ? null : props.engineStartShown ? ASK_COPY.engineIdleComposer : draft.text.trim() ? ASK_COPY.engineOpenComposer : null) : projectRequestReady ? null : disabledReason}
         reasonId={!taskWorkspaceActive && duplicateReason ? (disabledReason === currentFailure ? statusId : stageId) : undefined}
         primary={view.decision === null && view.publicationReview === null}
         submitLabel={needsAnswer || action === 'steer' ? ASK_COPY.submit : slots?.submitLabel ?? ASK_COPY.submit}
         submitKind={needsAnswer ? 'reply' : action === 'steer' ? 'steer' : 'show'}
         onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
-        onSubmit={submitComposer} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
+        onSubmit={submitComposer} holdSend={holdSend} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
         holdSendWhileReloading={hasOpenPhoto && view.sourceStatus === 'changed' && view.publication !== 'uncertain'}
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);
@@ -1937,7 +1951,7 @@ export function AskExperience(props: AskExperienceProps) {
         listOpen={jobListOpen} onListKey={key => { if (key === 'down') { if (jobListSeated) openJobList(true); } else setJobListState('closed'); }}
         onKeepDraft={keepControl.keep} onUndoKeep={keptUndo?.available ? keptUndo.onUndo : undefined} draftArrivedAt={draftArrivedAt}
         keepChecking={keepControl.checking} beforeShown={holding} onEnterKeepsChange={setEnterKeeps} onStop={composerStop} stopsEngine={Boolean(props.engineTurn)} sendRoute={props.sendRoute} />
-      {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : draftGraph} keep={keepControl} keptOperations={keptOperations}
+      {draftOnPhoto || settledPill ? <AskDraftBar name={barName || ASK_COPY.draftBar} graph={showProgressive ? null : draftGraph} keep={keepControl} keptOperations={keptOperations} keptBefore={keptBefore}
         refine={deviceRefine} enterKeeps={enterKeeps} settled={draftOnPhoto ? null : settledPill}
         strengthLook={view.strength?.earlierLook ?? null}
         strength={view.strength ? <Suspense fallback={null}><AskDraftStrength view={view} dispatch={onInput} onPending={setStrengthPending} /></Suspense>

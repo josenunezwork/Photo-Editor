@@ -5,6 +5,7 @@ import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import type { CreativeAssignmentClauseV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { CreativeAssignmentInputV1 } from '@/lib/automation/agent/creativePartner/assignmentEvents';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
+import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AskMessage } from './askPresentationTypes';
@@ -36,6 +37,9 @@ import { ASK_CONTROL_CLASS, ASK_MENU_ROW_CLASS, ASK_COPY, ASK_SUPPORT_COPY, ASK_
 function normalizeUnmetWording(text: string): string {
   return text.trim().toLowerCase().replace(/[.!?]+$/u, '').replace(/\s+/gu, ' ');
 }
+
+/** A request's words and a clause's wording on one footing: the clause drops "please" and the like. */
+const askOpenWords = (text: string) => normalizeUnmetWording(stripConversationalEdgesV1(text));
 
 /**
  * The clauses this assignment has not served. Steering words and served requests are never unmet items,
@@ -600,6 +604,11 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
   const settled = listed.slice(0, settledCount);
   const inProgress = listed.slice(settledCount);
   const latestInRecord = latestRequestAt >= 0 && latestRequestAt < settledCount;
+  // An earlier request Ask refused is still open on the next draft, so Not Done lists it with its reason and its
+  // Withdraw. While it does, the record leaves out that request's own row; the row is back once the list lets it go.
+  const openWords = new Set(unmet.map(clause => askOpenWords(clause.wording)));
+  const stackTurns = openWords.size === 0 ? settled : settled.filter(message => !(message.role === 'user' && message.replyDrafted === false
+    && !message.discarded && !message.photoIds?.length && !message.savedPhotos?.length && openWords.has(askOpenWords(message.text))));
   let requestOrdinal = 0;
   const ordinals = new Map<string, number>();
   for (const message of listed) {
@@ -654,7 +663,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
     {/* Before a first request this renders nothing: the first screen is the box, and the primer
         (including that nothing changes until Keep) lives in Ask's More Options disclosure. */}
     {cleared ? <AskClearedRow line={cleared.line} focusUndo={clearPressed.current} onUndo={cleared.onUndo} /> : null}
-    <AskStepStack turns={settled} photoName={photoName} latestRef={latestInRecord ? latestRequestRef : undefined}
+    <AskStepStack turns={stackTurns} photoName={photoName} latestRef={latestInRecord ? latestRequestRef : undefined}
       onClear={onClearEarlier ? ids => { clearPressed.current = true; onClearEarlier(ids); } : undefined} keeps={keepStanding} rowAction={rowAction} history={stepHistory} details={turnDetails} next={inProgress.find(message => message.role === 'user') ?? null}
       again={reuse ? { onAgain: reuse, review: onReviewRequestReplacement !== undefined, disabledReason: requestDraftDisabledReason, reasonId: requestDraftReasonId } : null} />
     {/* The turn in progress: the person's words, whole, then Ask's reply under them. The request's number stays the

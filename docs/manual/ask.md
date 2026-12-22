@@ -370,7 +370,8 @@ before reloading the editor.
 ## What leaves your device
 
 On-device interpretation, photo statistics, subject masks, draft checks and saved Ask context
-stay on this device. Downloading the local model is not uploading your photo. Optional model or
+stay on this device. Downloading the local model is not uploading your photo, and the one behind **Point** and
+**Brush** marks downloads only after you press **Download**. Optional model or
 image-engine work uses the explicit sharing choices described above. Including saved context
 never authorizes a send on its own. Cloud backup has its own separate per-project opt-in.
 
