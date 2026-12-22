@@ -440,9 +440,9 @@ The opacity control sits at the top right of the panel: a slider plus a scrubbab
 showing a percentage. Drag either; the canvas previews continuously and the change commits as one
 **Change layer opacity** history step when you release. The numeric field behaves like every other
 scrubby readout in the app: drag left/right, hold **Shift** for ×10 steps or **Alt** for ×0.1 steps,
-and double-click to reset to the default. It takes no keyboard focus of its own — the slider beside
-it owns the keyboard and the accessible name, so the two do not read as one value announced twice.
-Use the arrow keys on that slider.
+and double-click to reset to the default. Click it to type a number (sums such as `*2` work too):
+**Enter** keeps it as one History step and **Esc** drops it. The figure is not a Tab stop; from the
+keyboard, use the arrow keys on the slider beside it, or press a digit there to type.
 
 The preview belongs to the layer selection and editing context where the gesture began. Escape
 cancels an owned preview. **Finish Opacity** and **Cancel Opacity** let you settle an outstanding
@@ -807,7 +807,7 @@ single color channel, see the Channels panel in
 
 **Merge Down** (**Cmd/Ctrl+E**, **Layer ▸ Merge Down**, or **Merge Down** in a row's context menu)
 rasterizes the visible composite of the active layer and the same-level layer below it into a new
-layer named `<lower layer name> merged`. It asks first, and the confirmation states exactly what is
+layer named `<lower layer name> merged` (a lower layer already named that way keeps its name). It asks first, and the confirmation states exactly what is
 being baked, for example: "Merge "Type" down into "Sky"? The current visible composite of the two
 layers will be rasterized into "Sky merged". This bakes 1 mask and 2 live effects into pixels. This
 can be undone from History."
