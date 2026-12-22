@@ -8,6 +8,7 @@ import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { rasterizePolygon } from '@/model/Selection';
 import { type LayerResourceBridge, useEditorStore, type EditorState } from '@/state/editorStore';
+import { expectEscapeLeavesNoTrace, seedRedoStep } from '@/test/cancelledGesture';
 import type { CanvasInteraction } from './interactionTypes';
 import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
@@ -447,15 +448,15 @@ describe('Guide drags', () => {
     ['a guide pulled from the ruler', undefined, [60, 10]],
     ['an existing guide', { orientation: 'horizontal', position: 50 }, [150, 150]],
   ] as const)('Escape cancels %s, and the release changes nothing', (_name, guide, start) => {
-    const { canvas, history } = openGuides(guide);
-    const before = useEditorStore.getState().document;
-    pointer(canvas, 'pointerdown', start);
-    pointer(canvas, 'pointermove', [150, 170]);
-    expect(key({ key: 'Escape' }).defaultPrevented).toBe(true);
+    const { canvas } = openGuides(guide);
+    seedRedoStep();
+    expectEscapeLeavesNoTrace({
+      drag: () => { pointer(canvas, 'pointerdown', start); pointer(canvas, 'pointermove', [150, 170]); },
+      isLive: () => canvas.dataset.guideDrag !== undefined,
+      release: () => { pointer(canvas, 'pointermove', [150, 180]); pointer(canvas, 'pointerup', [150, 180]); },
+    });
     expect(canvas.releasePointerCapture).toHaveBeenCalledWith(1);
-    pointer(canvas, 'pointerup', [150, 170]);
-    expect(useEditorStore.getState().document).toBe(before);
-    expect(useEditorStore.getState().history).toBe(history);
+    expect(canvas.dataset.guideDrag).toBeUndefined();
   });
 });
 

@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { useRef } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createBlankDocument, updateLayer } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { expectEscapeLeavesNoTrace, seedRedoStep } from '@/test/cancelledGesture';
 import { transformCorners, type LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import {
   useCanvasInteraction, useCanvasInteractionState, type CanvasInteractionPorts,
@@ -83,11 +84,15 @@ function pointer(
   }), { pointerId: 1, pointerType: 'mouse' }));
 }
 
+/** A drag draws on the next frame and reaches the store once the pointer rests; both happen here. */
+const rest = () => act(() => { vi.advanceTimersByTime(1000); });
+
 const offsetNow = () => activeLayerOf(useEditorStore.getState().document)?.offset;
 const undoLabels = () => useEditorStore.getState().history.undoStack.map(({ label }) => label);
 
 afterEach(() => {
   cleanup();
+  vi.useRealTimers();
   useEditorStore.getState().setDocument(null);
 });
 
@@ -115,18 +120,36 @@ describe('Move tool drag', () => {
   });
 
   it('Escape puts the layer back and the release commits nothing', () => {
-    const { canvas, before } = openCanvas({}, 'move');
+    const { canvas } = openCanvas({}, 'move');
+    seedRedoStep();
+    vi.useFakeTimers();
+    expectEscapeLeavesNoTrace({
+      drag: () => { pointer(canvas, 'pointerdown', { x: 100, y: 100 }); pointer(canvas, 'pointermove', { x: 140, y: 120 }); rest(); },
+      release: () => { pointer(canvas, 'pointermove', { x: 150, y: 130 }); rest(); pointer(canvas, 'pointerup', { x: 150, y: 130 }); },
+    });
+  });
+});
 
-    pointer(canvas, 'pointerdown', { x: 100, y: 100 });
-    pointer(canvas, 'pointermove', { x: 140, y: 120 });
-    fireEvent.keyDown(window, { key: 'Escape' });
-    expect(useEditorStore.getState().document).toBe(before);
-
-    pointer(canvas, 'pointermove', { x: 150, y: 130 });
-    pointer(canvas, 'pointerup', { x: 150, y: 130 });
-
-    expect(useEditorStore.getState().document).toBe(before);
-    expect(undoLabels()).toEqual([]);
+describe('Free Transform drag', () => {
+  it.each([
+    ['quad-move', { x: 100, y: 80 }],
+    ['corner', { x: 160, y: 120 }],
+    ['rotate', { x: 192, y: 152 }],
+  ])('Escape during a %s drag leaves the layer and History as they were', (mode, start) => {
+    const { canvas } = openCanvas({ offset: { x: 40, y: 40 }, size: { w: 120, h: 80 } });
+    seedRedoStep();
+    vi.useFakeTimers();
+    const to = (travel: number) => ({ x: start.x - travel, y: start.y + travel / 2 });
+    expectEscapeLeavesNoTrace({
+      drag: () => {
+        pointer(canvas, 'pointerdown', start);
+        expect(canvas.dataset.transform).toBe(mode);
+        pointer(canvas, 'pointermove', to(20));
+        pointer(canvas, 'pointermove', to(40));
+        rest();
+      },
+      release: () => { pointer(canvas, 'pointermove', to(50)); rest(); pointer(canvas, 'pointerup', to(50)); },
+    });
   });
 });
 
