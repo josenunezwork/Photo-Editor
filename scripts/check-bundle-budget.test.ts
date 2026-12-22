@@ -44,7 +44,6 @@ import {
   classifyBundleArtifactMode,
   computeFirstUseStaticClosures,
   computeGroupDiffs,
-  decodeVlqSegment,
   defaultBundleBudgetForMode,
   evaluateAgentCompanionArtifactAbsence,
   evaluateBundleBudget,
@@ -82,6 +81,7 @@ import {
   type WasmBudget,
   type WasmReport,
 } from './check-bundle-budget';
+import { decodeVlqSegment } from './source-map-segments';
 import { WORKER_OUTPUT_FILE_KINDS, workerOutputFileName } from './chunk-policy';
 import { buildPrecacheManifest } from './sw-build';
 import { buildCspMetaValue } from '@/lib/security/cspPolicy';
