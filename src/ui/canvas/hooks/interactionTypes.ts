@@ -17,7 +17,7 @@ import type { SnapLine } from '@/lib/layer/layerSnapLines';
 import type { PointShape, RectShape, Selection, SelectionBounds } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
-import type { BrushSample, BrushStroke } from '@/tools/paint/brush';
+import type { BrushSample, BrushStroke, StrokeCoverageStore } from '@/tools/paint/brush';
 import type { ConvolveMode } from '@/tools/paint/convolve';
 import type { StrokeSmoother } from '@/tools/paint/strokeSmoothing';
 import type { RadialSymmetryOptions, SymmetryMode } from '@/tools/paint/symmetry';
@@ -54,6 +54,10 @@ export interface StrokeSession {
   straightSegment?: boolean;
   /** Shift held during the drag: the straight line the stroke is kept on. */
   axisLock?: StrokeAxisLock | null;
+  /** The coverage this Shift-click line builds on; after it is drawn, the two together. */
+  joined?: StrokeCoverageStore;
+  /** Painting over this stroke's end again would show: see-through paint, or a tool that shifts tones. */
+  seeThrough?: boolean;
   /** Mouse/pen paint participates in endpoint ownership; touch stays native. */
   straightPaintPointer?: boolean;
   pointerId: number;
@@ -75,6 +79,7 @@ export interface StrokeSession {
 }
 
 export interface HealSession {
+  axisLock?: StrokeAxisLock | null;
   pointerId: number;
   layerId: string;
   document: EditorDocument;
@@ -100,6 +105,7 @@ export interface HealSession {
 }
 
 export interface CloneSession {
+  axisLock?: StrokeAxisLock | null;
   pointerId: number;
   layerId: string;
   mode: 'clone' | 'heal';
@@ -178,6 +184,7 @@ export interface RasterFrameFlush {
 }
 
 export interface ConvolveSession {
+  axisLock?: StrokeAxisLock | null;
   pointerId: number;
   layerId: string;
   /** A Shift-click line takes both ends on press and ignores later movement. */
@@ -224,6 +231,7 @@ export interface ConvolveSession {
 }
 
 export interface SmudgeSession {
+  axisLock?: StrokeAxisLock | null;
   pointerId: number;
   layerId: string;
   /** A Shift-click line takes both ends on press and ignores later movement. */
