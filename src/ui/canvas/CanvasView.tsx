@@ -458,7 +458,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine } from './overlay/geometryFramePainters';
+import { cropShadeFill, cropThirdsInk, drawCropFrame, drawGradientLine, drawHorizonLine } from './overlay/geometryFramePainters';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
@@ -5152,18 +5152,10 @@ export function CanvasView() {
         const firstAnchor = interaction.anchors[0];
         if (closeCue && firstAnchor) drawHudPill(closeCue, toScreen(firstAnchor));
       } else if (interaction?.type === 'gradient') {
-        const start = toScreen(interaction.start);
-        const end = toScreen(interaction.current);
-        context.setLineDash([]);
-        context.strokeStyle = canvasInk.ink;
-        context.lineWidth = 1;
-        context.beginPath();
-        context.moveTo(start.x, start.y);
-        context.lineTo(end.x, end.y);
-        context.stroke();
-        context.fillStyle = canvasInk.ink;
-        context.fillRect(start.x - 3, start.y - 3, 6, 6);
-        context.fillRect(end.x - 3, end.y - 3, 6, 6);
+        drawGradientLine(context, toScreen(interaction.start), toScreen(interaction.current), canvasInk);
+        const dx = interaction.current.x - interaction.start.x;
+        const dy = interaction.current.y - interaction.start.y;
+        if (Math.hypot(dx, dy) >= 1) drawHudPill(lineMeasureText(dx, dy), toScreen(interaction.current));
       } else if (interaction?.type === 'crop') {
         const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
 
