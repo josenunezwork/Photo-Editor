@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { engineConnectionState, engineImageServiceOff } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { AskTip } from './AskTip';
 import { askEngineChipKind, type AskEngineChipKind } from './askEngineChipKind';
@@ -52,8 +53,10 @@ export function AskEngineChip({ onOpenEngineOptions, onOpenDoor }: AskEngineChip
   if (folded !== 'hidden') { shown.current = folded; shownStandIn.current = state === 'replay'; }
   else if (state !== 'checking') shown.current = null;
   const kind = shown.current;
-  const imagesOn = (connection.worker?.imageService ?? null) !== null;
-  const images = state === 'connected' || state === 'working' ? (engineImageServiceOff(connection) ? 'off' : imagesOn ? 'on' : null) : null;
+  // As in the door: an engine with an image service still reads "off" once the person turned paid images off.
+  const paidImagesTurnedOff = usePaidImageGenerationPreference(preference => preference.choice) === false;
+  const imagesOn = !paidImagesTurnedOff && (connection.worker?.imageService ?? null) !== null;
+  const images = state === 'connected' || state === 'working' ? (paidImagesTurnedOff || engineImageServiceOff(connection) ? 'off' : imagesOn ? 'on' : null) : null;
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const narrow = useNarrowHeader(buttonRef, kind !== null);
   if (kind === null) return null;
