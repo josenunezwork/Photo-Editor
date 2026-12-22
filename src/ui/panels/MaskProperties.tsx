@@ -14,6 +14,7 @@ import { DialogDetails, DialogIconTile } from '@/ui/primitives/dialogParts';
 import { DraftNumberInput } from '@/ui/primitives/DraftNumberInput';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Select } from '@/ui/primitives/Select';
+import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { FillBar } from './properties/custom/FillBar';
 import { RadiusGlyph } from './properties/custom/RadiusGlyph';
 import type { EffectGesture } from './properties/useEffectDraftGesture';
@@ -249,6 +250,11 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
   const destinationId = destinations.some(candidate => candidate.id === copyTarget) ? copyTarget : destinations[0]?.id ?? '';
   const toggleButton = 'focus-ring inline-flex h-7 items-center justify-center rounded bg-control-fill px-2.5 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[pressed=true]:bg-accent-surface aria-[pressed=true]:text-primary';
   const actionButton = 'btn btn-quiet focus-ring mo-press inline-flex h-7 shrink-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
+  const viewMode = view.documentId === documentId && view.layerId === layer.id && view.mode ? view.mode : 'photo';
+  const changeView = (next: string) => {
+    if (next === 'photo') view.clear();
+    else if (next !== viewMode) view.toggle(documentId, layer.id, next === 'alone' ? 'alone' : 'overlay');
+  };
   const linkLabel = layer.maskLinked ? COPY.linked : COPY.unlinked;
   /** copyLayerMask returns nothing: a published document means it copied; a throw means the upload failed and was rolled back. */
   const copyMask = () => {
@@ -286,6 +292,14 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
           </Popover.Close>
         </div>
         <div className="min-h-0 space-y-3.5 overflow-y-auto px-4 pb-4 pt-1">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-[12px] font-medium text-primary">{COPY.viewLabel}</span>
+            <ToggleGroup label={COPY.view} value={viewMode} onValueChange={changeView} items={[
+              { value: 'photo', label: COPY.photo },
+              { value: 'alone', label: COPY.alone, tooltip: COPY.aloneHint },
+              { value: 'overlay', label: COPY.overlay, tooltip: COPY.overlayHint },
+            ]} />
+          </div>
           <div className="space-y-1.5">
             <div className="flex items-center gap-1.5">
               <button className={toggleButton + ' flex-1'} type="button" aria-pressed={layer.maskProperties?.inverted ?? false}
@@ -304,11 +318,6 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
                 {layer.maskLinked ? <Link2 aria-hidden="true" className="h-3.5 w-3.5" /> : <Unlink2 aria-hidden="true" className="h-3.5 w-3.5" />}
               </IconButton>
             </div>
-            <div className="grid grid-cols-2 gap-1.5">
-              {(['alone', 'overlay'] as const).map(mode => <button key={mode} className={toggleButton} type="button"
-                aria-pressed={view.documentId === documentId && view.layerId === layer.id && view.mode === mode}
-                onClick={() => view.toggle(documentId, layer.id, mode)}>{mode === 'alone' ? COPY.alone : COPY.overlay}</button>)}
-            </div>
           </div>
           <MaskNumber key={layer.id + ':feather'} layerId={layer.id} kind="feather" defaultValue={0} label={COPY.feather} unit="px" max={1000} value={layer.maskProperties?.feather ?? 0} onCommit={feather => setProperties(layer.id, { feather })} />
           <MaskNumber key={layer.id + ':density'} layerId={layer.id} kind="density" defaultValue={100} label={COPY.density} unit="%" max={100} value={Math.round((layer.maskProperties?.density ?? 1) * 1000) / 10} onCommit={density => setProperties(layer.id, { density: density / 100 })} />
@@ -321,10 +330,14 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
             {copyResult ? <p role="status" data-mask-copy-result="" className="mt-1.5 text-[12px] text-primary">{copyResult}</p> : null}
             <p className="mt-1.5 text-[11px] leading-4 text-muted">{COPY.copyHint}</p>
           </DialogDetails> : null}
-        </div>
-        <div className="space-y-1 border-t border-hairline bg-dialog-footer px-4 py-2.5 text-[11px] leading-4 text-muted">
-          <p>{COPY.hint}</p>
-          <p>{COPY.selectionHint}</p>
+          <DialogDetails summary={COPY.gesturesOpen}>
+            <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-[11px] leading-4">
+              {COPY.gestures.map(([gesture, result]) => <div className="contents" key={gesture}>
+                <dt className="whitespace-nowrap text-primary">{gesture}</dt>
+                <dd className="text-secondary">{result}</dd>
+              </div>)}
+            </dl>
+          </DialogDetails>
         </div>
       </Popover.Content>
     </Popover.Portal>

@@ -5,7 +5,8 @@ import { createBlankDocument, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import { MaskProperties } from './MaskProperties';
-import { MASK_PROPERTIES_COPY as COPY } from './maskPropertiesCopy';
+import { MASK_PROPERTIES_COPY as COPY, maskThumbnailGestures } from './maskPropertiesCopy';
+import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 
 afterEach(cleanup);
 it('commits a numeric property once on Enter, cancels Escape, and names the paint target', () => {
@@ -152,4 +153,31 @@ it('renders single-value slider rows with label left, inline value and unit righ
   fireEvent.doubleClick(screen.getByText('Mask feather'));
   expect(useEditorStore.getState().document!.layers[0]!.maskProperties?.feather).toBe(0);
   expect(useEditorStore.getState().history.undoStack).toHaveLength(2);
+});
+
+it('offers the photo, the mask alone and the overlay as one view choice', () => {
+  const document = freshMask();
+  const layer = document.layers[0]!;
+  useMaskViewStore.getState().clear();
+  render(<MaskProperties layer={layer} documentId={document.id} maskActive />);
+  fireEvent.click(screen.getByText(COPY.properties));
+  const pick = (name: string) => fireEvent.click(screen.getByRole('radio', { name }));
+  const checked = () => screen.getAllByRole('radio').filter(node => node.getAttribute('aria-checked') === 'true').map(node => node.textContent);
+  expect(checked()).toEqual([COPY.photo]);
+  pick(COPY.alone);
+  expect(useMaskViewStore.getState()).toMatchObject({ documentId: document.id, layerId: layer.id, mode: 'alone' });
+  pick(COPY.overlay);
+  expect(useMaskViewStore.getState().mode).toBe('overlay');
+  expect(checked()).toEqual([COPY.overlay]);
+  pick(COPY.photo);
+  expect(useMaskViewStore.getState().mode).toBeNull();
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+});
+
+it('spells the thumbnail gestures for the platform', () => {
+  const mac = maskThumbnailGestures('MacIntel').map(([gesture]) => gesture);
+  const windows = maskThumbnailGestures('Win32').map(([gesture]) => gesture);
+  expect(mac).toContain('⌘-click');
+  expect(windows).toContain('Ctrl-click');
+  expect(windows).toContain('Alt-drag');
 });

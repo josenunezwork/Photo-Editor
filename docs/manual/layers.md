@@ -564,6 +564,7 @@ are inspection only and write no History.
 
 The **Mask Properties** button names the current paint target explicitly and opens controls beside the dock, keeping the layer rows reachable. **Invert Mask**,
 **Mask feather (px)** and **Mask density (%)** stay live and leave painted coverage intact.
+**View** switches the canvas between the photo, the mask alone and the red overlay.
 Commit a numeric field with Enter or by leaving it; Escape cancels an uncommitted number.
 Each committed property change has one Undo step. Density 0% reveals everything and 100%
 uses the full mask.
