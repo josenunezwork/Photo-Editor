@@ -9,7 +9,8 @@ import { creativeAssignmentDraftCropFrameV1 } from '@/lib/automation/agent/creat
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1, nameCreativeAssignmentKeepV1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { createDocument, type Document } from '@/model/Document';
-import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer, type Layer } from '@/model/Layer';
+import { parseEffects } from '@/lib/project/gimpshop';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import type { DisplayedTransientFrameV1 } from '@/ui/canvas/agent/agentDisplayedTransientFrameInspection';
@@ -1561,6 +1562,78 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(await h.session.keep(view().publicationReview!)).toMatchObject({ code: 'committed' });
     expect(exposures()).toHaveLength(1);
     expect(exposures()[0]!.params.exposure).toBeGreaterThan(once!.params.exposure as number);
+  });
+
+  /** The photo as a saved project gives it back: a new session, with only the document, its pixels and its masks. */
+  const reopened = (from: ReturnType<typeof createRealSessionHarness>, change: (document: Document) => Document = value => value) => {
+    const document = structuredClone(useEditorStore.getState().document!);
+    const layers = document.layers.map(layer => ({ ...layer, effects: parseEffects(JSON.parse(JSON.stringify(layer.effects))) }));
+    return conversing(from.layerStore.get('base')!.data, h => {
+      for (const layer of layers) if (from.maskStore.has(layer.id)) h.maskStore.set(layer.id, { ...from.maskStore.get(layer.id)!, data: from.maskStore.get(layer.id)!.data.slice() });
+      useEditorStore.getState().setDocument(change({ ...document, layers }));
+    });
+  };
+  const nodes = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects);
+  const horizon = () => createTiltedHorizonPixels(400, 300, 2);
+
+  it.each([
+    { where: 'on the photo', photo: horizon, kept: ['brighten it'], again: 'brighten it', field: 'exposure' },
+    { where: 'kept to the product', photo: () => productPhoto(400, 300).pixels, kept: ['brighten it'], again: 'brighten it', field: 'exposure' },
+    { where: 'kept to the product, sharpened', photo: () => productPhoto(400, 300).pixels, kept: ['sharpen it'], again: 'sharpen it', field: 'scale' },
+    { where: 'in a layer of its own', photo: horizon, kept: ['make it warmer', 'reduce noise', 'Keep', 'brighten it'], again: 'brighten it', field: 'exposure' },
+  ])('changes a look $where that was kept before the photo was reopened, in one Undo step', async ({ photo, kept, again, field }) => {
+    const first = await conversing(photo());
+    for (const text of [...kept, 'Keep']) {
+      if (text === 'Keep') expect(await first.h.session.keep(first.view().publicationReview!)).toMatchObject({ code: 'committed' });
+      else await first.say(text);
+    }
+    const saved = nodes(), once = saved.find(effect => field in effect.params)!;
+    const ask = await reopened(first.h);
+    await ask.say(again);
+    expect(ask.h.shownPreview()!.layers.flatMap(layer => layer.effects).filter(effect => effect.type === once.type)).toHaveLength(1);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const twice = nodes();
+    expect(twice.map(effect => effect.type).sort()).toEqual(saved.map(effect => effect.type).sort());
+    expect(twice.find(effect => effect.type === once.type)!.params[field]).toBeGreaterThan(once.params[field] as number);
+    // A look nobody asked about again stays the very same one.
+    if (kept[0] === 'make it warmer') for (const other of saved.filter(effect => effect !== once)) expect(twice).toContainEqual(other);
+    useEditorStore.getState().undo();
+    expect(nodes()).toEqual(saved);
+    for (const layer of useEditorStore.getState().document!.layers) if (layer.hasMask) expect(ask.h.maskStore.has(layer.id)).toBe(true);
+    useEditorStore.getState().redo();
+    expect(nodes()).toEqual(twice);
+  });
+
+  it.each([
+    { what: 'a look with a value Ask cannot set', change: (layer: Layer): Layer => ({ ...layer, effects: layer.effects.map(effect => effect.type === 'exposure' ? { ...effect, params: { ...effect.params, blackLevel: 0.1 } } : effect) }) },
+    { what: 'a layer made see-through by hand', change: (layer: Layer): Layer => ({ ...layer, opacity: 0.5 }) },
+    { what: 'a look made by hand', change: (layer: Layer): Layer => ({ ...layer, effects: layer.effects.map((effect, index) => ({ ...effect, id: `effect-by-hand-${index}` })) }) },
+  ])('leaves $what alone on a reopened photo, and lays the new look beside it', async ({ change }) => {
+    const first = await conversing(productPhoto(400, 300).pixels);
+    await first.say('brighten it');
+    expect(await first.h.session.keep(first.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const ask = await reopened(first.h, document => ({ ...document, layers: document.layers.map((layer, index) => index ? change(layer) : layer) }));
+    const before = useEditorStore.getState().document!.layers, exposures = () => nodes().filter(effect => effect.type === 'exposure');
+    await ask.say('brighten it');
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(useEditorStore.getState().document!.layers.slice(0, before.length)).toEqual(before);
+    expect(exposures()).toHaveLength(2);
+  });
+
+  it('leaves a look kept in a marked area alone when the whole reopened photo is asked for', async () => {
+    const mask = new Float32Array(400 * 300);
+    for (let y = 100; y < 200; y++) mask.fill(1, y * 400 + 100, y * 400 + 150);
+    const first = await conversing(productPhoto(400, 300).pixels, () => {
+      useEditorStore.setState({ document: { ...useEditorStore.getState().document!, selection: createSelectionFromMask(400, 300, mask, 0) } });
+    });
+    await first.say('make it brighter');
+    expect(await first.h.session.keep(first.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const marked = nodes();
+    const ask = await reopened(first.h, document => ({ ...document, selection: null }));
+    await ask.say('brighten it');
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(nodes().slice(0, marked.length)).toEqual(marked);
+    expect(nodes().filter(effect => effect.type === 'exposure')).toHaveLength(2);
   });
 
   /** A photo reopened with a look already on it: the look is a layer of its own, with or without a mask. */

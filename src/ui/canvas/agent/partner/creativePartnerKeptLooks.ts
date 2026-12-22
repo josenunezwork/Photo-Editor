@@ -1,5 +1,6 @@
 import type { Document } from '@/model/Document';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
+import { readSavedLooksV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from '@/lib/automation/agent/creativePartner/operationOrder';
 import { scaleCreativeAssignmentNodeV1 } from '@/lib/automation/agent/creativePartner/documentUnits';
 import { CREATIVE_ASSIGNMENT_MAPPED_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
@@ -24,6 +25,12 @@ const hasAmount = (operation: CreativeAssignmentOperationV1) => CREATIVE_ASSIGNM
   .some(field => ((operation as unknown as Readonly<Record<string, number>>)[field] ?? 0) !== 0);
 const longEdge = (document: Document) => Math.max(document.width, document.height);
 const effectIdsOf = (document: Document) => new Set(document.layers.flatMap(layer => layer.effects.map(effect => effect.id)));
+
+/** The looks Ask kept before this photo was opened. An area is named by its layer; its mask has not been compared yet. */
+export function savedKeptLooksV1(document: Document): readonly CreativePartnerKeptLookV1[] {
+  return Object.freeze(readSavedLooksV1(document).map(({ operation, effectId, maskedLayerId }) => ({ operation, effectId, edge: longEdge(document),
+    area: maskedLayerId === null ? null : { regionId: maskedLayerId, maskDigests: [] } })));
+}
 
 /** The looks that sit in the photo just published: this draft's own, and earlier ones it left as they were. */
 export function keptLooksAfterV1(input: Readonly<{

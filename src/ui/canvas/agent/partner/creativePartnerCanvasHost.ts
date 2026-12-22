@@ -29,7 +29,8 @@ import { askAreaHideCoverMask, isAskAreaPointPick, noteAskAreaPointEdit } from '
 import { noteAskAreaBrushUse, resolveAskAreaBrushObject } from '@/ui/automation/agentRun/creative/partner/area/askAreaBrushObject';
 import { readAskAreaWordingV1 } from '@/ui/automation/agentRun/creative/partner/area/askAreaWording';
 import { reviewedSelectionAlpha8DigestV1 } from '@/lib/automation/agent/local/agentSelectionScopedAdjustmentPlan';
-import { graphBeforeKeptLooksV1, graphWithKeptLooksV1, settleKeptLooksV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
+import { savedMaskIsProductV1 } from '@/lib/automation/agent/creativePartner/keptLookMemory';
+import { graphBeforeKeptLooksV1, graphWithKeptLooksV1, settleKeptLooksV1, type CreativePartnerKeptLookV1 } from '@/ui/canvas/agent/partner/creativePartnerKeptLooks';
 import { bindCreativePartnerSeriesSourceV1 } from '@/ui/automation/agentRun/creative/partner/creativePartnerSeriesHost';
 import { sha256Blob } from '@/lib/automation/core/index';
 import { applyCreativeAssignmentContextV1, creativeAssignmentConsumedContextDependenciesV1 } from '@/lib/automation/agent/creativePartner/contextInfluence';
@@ -324,6 +325,21 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let lightBackgroundRegion: CreativeAssignmentRegionV1 | null = null;
   /** Automatic product areas whose looks a Keep left inside the photo. */
   const productRegionIds = new Set<string>();
+  const comparedAreas = new WeakSet<object>();
+  /** After a reload only the mask says whether a kept look was held to the product by itself or to an area the person marked. */
+  const recognizeSavedProductLooks = (looks: readonly CreativePartnerKeptLookV1[], sample: Parameters<typeof analyseLightBackground>[0]) => {
+    const live = read(), unknown = looks.flatMap(look => look.area && !look.area.maskDigests.length && !comparedAreas.has(look.area) ? [look.area] : []);
+    const reference = live && unknown.length ? analyseLightBackground(sample) : null;
+    if (!live || !reference) return;
+    const product = lightBackgroundLookMaskV1(sample, reference, subjectBackground?.peekWorking());
+    for (const area of unknown) {
+      comparedAreas.add(area);
+      const layer = live.document.layers.find(value => value.id === area.regionId);
+      const saved = layer && live.bridge.readMaskPixels?.(layer);
+      if (saved && savedMaskIsProductV1(saved, product)) productRegionIds.add(area.regionId);
+      else productRegionIds.delete(area.regionId);
+    }
+  };
   /** New looks that answer a kept whole-photo look, so they cover the whole photo as well. */
   const acrossPhoto: CreativeAssignmentOperationV1[] = [];
   const wholePhotoKeptLooks = () => [...(native?.readKeptLooks?.() ?? []).filter(look => !look.area).map(look => look.operation), ...acrossPhoto];
@@ -1502,6 +1518,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
             straightenProposal, stepOffset });
         // A look kept along with a crop, less noise or a shadow is in the photo itself. Asked for again, it changes there.
         const keptLooks = request.attempt.origin === 'local' ? adapter?.readKeptLooks?.() ?? [] : [];
+        if (sample && !markedAreaRegion) recognizeSavedProductLooks(keptLooks, sample.sample);
         const withKept = graphWithKeptLooksV1(interpretGraph, keptLooks, productRegionIds, markedAreaRegion);
         interpreted = interpretIn(withKept);
         if (withKept !== interpretGraph) {
