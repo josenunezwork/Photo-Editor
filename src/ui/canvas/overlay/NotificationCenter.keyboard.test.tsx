@@ -48,6 +48,24 @@ function center(history: readonly EditorNotification[]) {
 }
 
 describe('Notification Center keyboard access and export', () => {
+  it('clears the red dot once the panel has shown the error, and marks only a newer one', async () => {
+    const user = userEvent.setup();
+    const { container, rerender } = render(center([notification()]));
+    const dot = () => container.querySelector('[data-notification-unseen-error]');
+    const bell = () => screen.getByRole('button', { name: /^Recent notifications, / });
+    expect(dot()).not.toBeNull();
+    await user.click(bell());
+    await user.click(bell());
+    expect(dot()).toBeNull();
+    // Seen is not forgotten: the name still counts the error.
+    expect(bell().getAttribute('aria-label')).toContain('1 error');
+
+    rerender(center([notification(), { ...notification(), id: 2, tone: 'info' }]));
+    expect(dot()).toBeNull();
+    rerender(center([notification(), { ...notification(), id: 3 }]));
+    expect(dot()).not.toBeNull();
+  });
+
   it('keeps ordered import details after dismissal, history reopening and document changes', async () => {
     const user = userEvent.setup();
     const details = Array.from({ length: 30 }, (_, index) => ({

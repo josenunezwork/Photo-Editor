@@ -187,6 +187,12 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
   const panelRef = useRef<HTMLDivElement | null>(null);
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const errorCount = history.filter((notification) => notification.tone === 'error').length;
+  // The red dot says "an error you have not looked at". Opening the panel shows every one, so the dot goes then
+  // and returns only with a newer error; the panel and the accessible name keep the whole count.
+  const newestId = history.reduce((newest, notification) => Math.max(newest, notification.id), 0);
+  const [seenId, setSeenId] = useState(0);
+  if (open && seenId < newestId) setSeenId(newestId);
+  const hasUnseenError = history.some((notification) => notification.tone === 'error' && notification.id > seenId);
   const live = liveNotificationSlice(notificationsForDocument(active, activeDocumentId));
   const stackRef = useRef<HTMLDivElement | null>(null);
   const [pointerInStack, setPointerInStack] = useState(false);
@@ -340,7 +346,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
         <div data-canvas-notification-seat="true" className={'absolute right-3 z-30 ' + NOTIFICATION_TRIGGER_INSET_CLASS}>
           {open ? (
             <div
-              aria-label="Recent notifications"
+              aria-label={NOTIFICATION_CENTER_COPY.title}
               className="absolute bottom-11 right-0 flex max-h-[min(360px,55vh)] w-[min(360px,calc(100vw-80px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] [@media(pointer:coarse)]:bottom-12"
               onKeyDownCapture={() => setTipsArmed(true)}
               onPointerMoveCapture={() => setTipsArmed(true)}
@@ -352,7 +358,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               <header className={DIALOG_HEADER_RICH_CLASS + ' [@media(pointer:coarse)]:flex-wrap'}>
                 <DialogIconTile icon={Bell} tone="tool" />
                 <div className="flex min-w-0 flex-1 flex-col [@media(pointer:coarse)]:min-w-28">
-                  <span className="min-w-0 text-[13px] font-semibold leading-5 text-primary">Recent notifications</span>
+                  <span className="min-w-0 text-[13px] font-semibold leading-5 text-primary">{NOTIFICATION_CENTER_COPY.title}</span>
                   <span className={DIALOG_SUBTITLE_CLASS}>{countNoun(history.length, 'notification')}{errorCount > 0 ? ' · ' + countNoun(errorCount, 'error') : ''}</span>
                 </div>
                 <div className="flex shrink-0 items-center gap-1 [@media(pointer:coarse)]:ml-auto">
@@ -419,7 +425,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
               </div>
             </div>
           ) : null}
-          <Tooltip content="Review recent editor notifications" side="top">
+          <Tooltip content={NOTIFICATION_CENTER_COPY.title} side="top">
             <button
               aria-controls={open ? panelId : undefined}
               aria-expanded={open}
@@ -434,7 +440,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                 <Bell className="h-3.5 w-3.5" />
               </span>
               {live.hidden > 0 ? <span aria-hidden="true" className="numeric absolute -right-1 -top-1 min-w-4 rounded-full bg-accent-surface px-1 text-center text-[11px] font-semibold leading-4 text-primary">{live.hidden}</span> : null}
-              {errorCount > 0 && live.hidden === 0 ? <span aria-hidden="true" className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-danger" /> : null}
+              {hasUnseenError && live.hidden === 0 ? <span aria-hidden="true" data-notification-unseen-error="true" className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-danger" /> : null}
             </button>
           </Tooltip>
         </div>
