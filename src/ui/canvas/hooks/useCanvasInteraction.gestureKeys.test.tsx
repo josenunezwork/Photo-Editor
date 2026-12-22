@@ -461,15 +461,23 @@ describe('Presses on the rulers', () => {
   }
 
   it.each([
-    ['brush', 'the top ruler with guides hidden', false, [60, 10]],
-    ['brush', 'the left ruler with guides hidden', false, [10, 60]],
-    ['brush', 'the corner box', true, [10, 10]],
-    ['marquee', 'the top ruler with guides hidden', false, [60, 10]],
-    ['move', 'the left ruler with guides hidden', false, [10, 60]],
-    ['marquee', 'the corner box', true, [10, 10]],
-  ] as const)('%s pressed on %s changes nothing', (tool, _where, guides, start) => {
-    const { canvas, bridge, before } = openRulers(tool, { rulers: true, guides });
+    ['brush', 'top', [60, 10], 'horizontal'],
+    ['brush', 'left', [10, 60], 'vertical'],
+    ['marquee', 'top', [60, 10], 'horizontal'],
+    ['move', 'left', [10, 60], 'vertical'],
+  ] as const)('%s pulled from the %s ruler with guides hidden adds a guide and reaches no tool underneath', (tool, _ruler, start, orientation) => {
+    const { canvas, bridge, before } = openRulers(tool, { rulers: true, guides: false });
     drag(canvas, start, [70, 70]);
+    expect(bridge.copyLayer).not.toHaveBeenCalled();
+    expect(undoLabels()).toEqual(['Add ' + orientation + ' guide']);
+    const after = useEditorStore.getState().document;
+    expect(after?.layers).toBe(before?.layers);
+    expect(after?.selection).toBe(before?.selection);
+  });
+
+  it.each(['brush', 'marquee'] as const)('%s pressed on the corner box changes nothing', (tool) => {
+    const { canvas, bridge, before } = openRulers(tool, { rulers: true, guides: true });
+    drag(canvas, [10, 10], [70, 70]);
     expect(bridge.copyLayer).not.toHaveBeenCalled();
     expect(undoLabels()).toEqual([]);
     expect(useEditorStore.getState().document).toBe(before);
