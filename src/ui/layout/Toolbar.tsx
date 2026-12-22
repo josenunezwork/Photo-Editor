@@ -558,10 +558,7 @@ export function Toolbar() {
   return (
     <aside
       aria-label="Editor tools"
-      className={clsx(
-        'flex min-h-0 w-toolbar flex-col items-center border-r border-strong bg-panel py-2 transition-colors duration-150 ease-pro',
-        !document && 'bg-app',
-      )}
+      className="flex min-h-0 w-toolbar flex-col items-center border-r border-strong bg-panel py-2 transition-colors duration-150 ease-pro"
       data-document-state={document ? 'ready' : 'empty'}
       data-tool-columns={columns}
       id="editor-tool-rail"
@@ -649,10 +646,7 @@ export function Toolbar() {
         {experienceMode === 'essentials' ? (
           <div
             data-toolbar-more=""
-            className={clsx(
-              'sticky bottom-0 z-10 flex shrink-0 flex-col items-center gap-1 pb-0.5 pt-1',
-              document ? 'bg-panel' : 'bg-app',
-            )}
+            className="sticky bottom-0 z-10 flex shrink-0 flex-col items-center gap-1 bg-panel pb-0.5 pt-1"
           >
             <span aria-hidden="true" className="my-0.5 h-px w-7 shrink-0 bg-border" />
             <Dropdown
