@@ -612,6 +612,7 @@ counts the rows once:
 | Lasso | L |
 | Magnetic lasso | Shift+W |
 | Magic wand | W |
+| Quick selection | Q |
 | Crop | C |
 | Brush | B |
 | Pencil | N |

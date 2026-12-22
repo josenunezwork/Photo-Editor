@@ -119,21 +119,21 @@ Symmetry painting is not applied to Quick Mask strokes.
 These single-key shortcuts are ignored while the focus is in a text field, so typing a layer name or
 a brush-tip name never switches tools.
 
-**Workspace placement.** In the **Pro** workspace the toolbar shows all 26 tools directly. When the
+**Workspace placement.** In the **Pro** workspace the toolbar shows all 27 tools directly. When the
 window is too short for one column, the rail widens to two columns, filled top to bottom (the first
 column, then the second), so with a mouse or trackpad every tool is visible at 1440 × 900 and 1280 × 720. Only if two columns
 still do not fit does a chevron appear above and below the tool list, each disabled once you reach
 that end, with the cut edge faded; the rail can also be scrolled directly. In
 **Essentials** the toolbar shows a shorter set — Move, Free Transform, Marquee, Crop, Brush, Eraser,
 Bucket Fill, Gradient, Text, Color Picker, Zoom, Hand — and the rest live behind the **More tools**
-(`…`) button at the bottom of the palette: Lasso, Magnetic Lasso, Magic Wand, Pencil, Clone, Healing
+(`…`) button at the bottom of the palette: Lasso, Magnetic Lasso, Magic Wand, Quick Selection, Pencil, Clone, Healing
 Brush, Dodge / Burn, Sponge, Blur / Sharpen, Smudge, Liquify, Pen, Direct Selection, Shape. Every
 Essentials tool (including Zoom, Hand, and **More tools**) fits without rail scrolling at
 1280 × 720, with the same 36 px mouse targets. Nothing
 is removed in Essentials, and every keyboard shortcut above still works there. When one of those
 tools is active in Essentials, the `…` button reads **"More tools, <tool name> selected"**; with no
-specialist tool selected its tooltip counts what is behind it — **"14 more tools, including Lasso,
-Magic Wand, Pencil, Clone, and Liquify."**
+specialist tool selected its tooltip counts what is behind it — **"15 more tools, including Lasso,
+Quick Selection, Pencil, Clone, and Liquify."**
 
 **Search Commands.** `Cmd+K` (`Ctrl+K` on Windows/Linux) lists every tool under the **Tools** group
 with its shortcut. Search by name (`brush`, `smudge`, `liquify`) or by a synonym: `paint draw stroke`

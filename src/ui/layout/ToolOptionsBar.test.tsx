@@ -204,6 +204,10 @@ const branchExpectations = {
     present: () => screen.getByRole('button', { name: 'Preview' }),
     absent: () => screen.queryByLabelText('Magnetic lasso edge source'),
   },
+  quickSelect: {
+    present: () => screen.getByLabelText('Quick selection edge source'),
+    absent: () => screen.queryByRole('button', { name: 'Preview' }),
+  },
   crop: {
     present: () => screen.getByRole('combobox', { name: 'Crop aspect ratio' }),
     absent: () => screen.queryByLabelText('Shape kind'),
@@ -313,6 +317,7 @@ const expectedBranchFamily = {
   lasso: 'selection',
   magneticLasso: 'selection',
   wand: 'selection',
+  quickSelect: 'selection',
   crop: 'crop',
   brush: 'paint',
   pencil: 'paint',

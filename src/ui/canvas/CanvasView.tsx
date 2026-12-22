@@ -11,6 +11,7 @@ import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInl
 import { useInlineTextExit } from './hooks/useInlineTextExit';
 import { InlineTextInput } from './overlay/InlineTextInput';
 import { MaskViewNotice } from './overlay/MaskViewNotice';
+import { useMaskTintStore } from '@/lib/layer/maskTint';
 import { useMaskViewStore } from '@/lib/layer/maskViewStore';
 import { GeometryProgressDialog, type GeometryProgressWork } from './GeometryProgressDialog';
 import type { SelectionFillKind } from './pixelOps/selectionFillWorkerProtocol';
@@ -1956,6 +1957,7 @@ export function CanvasView() {
   // the canvas exactly like the wand's hover preview: it renders as provisional
   // marching ants and never becomes document.selection until the dialog submits.
   const [overlayPreviewSelection, setOverlayPreviewSelection] = useState<Selection | null>(null);
+  const [overlayPreviewAlone, setOverlayPreviewAlone] = useState(false);
   const [subjectSelectionPreview, setSubjectSelectionPreview] = useState<Selection | null>(null);
   const backdropPreviewRef = useRef<{ source: EditorDocument; spec: BackdropReplacementPreviewSpec } | null>(null);
   const displayedOverlayPreview = subjectSelectionPreview ?? overlayPreviewSelection;
@@ -2077,6 +2079,7 @@ export function CanvasView() {
   } | null>(null);
   const contextRestoreNoticeRef = useRef<((message: string) => void) | null>(null);
   useEffect(() => useMaskViewStore.subscribe(() => { dirtyRef.current = true; }), []);
+  useEffect(() => useMaskTintStore.subscribe(() => { dirtyRef.current = true; }), []);
   const latestRef = useRef({
     document: useEditorStore.getState().document,
     effectDraft: useEditorStore.getState().effectDraft,
@@ -4056,6 +4059,7 @@ export function CanvasView() {
             compositor.setChannelView(latest.channelView);
             compositor.setChannelTarget(latest.channelTarget);
             compositor.setMaskView(useMaskViewStore.getState());
+            compositor.setMaskTint(useMaskTintStore.getState().tint.rgb);
             compositor.setQuickMaskView(quickMaskGpuActive);
             if (!isCompositeChannelView(latest.channelView)) revokeAllDisplayedTransientFrames();
 
@@ -4365,7 +4369,7 @@ export function CanvasView() {
     // While quick mask is active the committed selection renders as the red
     // tint instead of marching ants, so the boundary extraction is skipped
     // outright; wand/overlay *preview* boundaries keep drawing.
-    let committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && !transformingSelection && document?.selection?.bounds
+    let committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && !transformingSelection && !overlayPreviewAlone && document?.selection?.bounds
       ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
       : null;
     let wandPreviewBoundary = !subjectSelectionPreview && wandPreviewSelection?.bounds
@@ -4441,6 +4445,7 @@ export function CanvasView() {
             canvasSize,
             undefined,
             cache?.tint ?? null,
+            useMaskTintStore.getState().tint.rgb,
           ),
           strokeSession: session,
           strokeRevision: null,
@@ -5014,7 +5019,7 @@ export function CanvasView() {
         || boundaryViewport.zoom !== viewport.zoom
       ) {
         boundaryViewport = viewport;
-        committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && !transformingSelection && document?.selection?.bounds
+        committedSelectionBoundary = !quickMaskActive && !subjectSelectionPreview && !selectionRefinement.view?.preview && !transformingSelection && !overlayPreviewAlone && document?.selection?.bounds
           ? selectionBoundary(document.selection, viewport, canvasSize, 'committed')
           : null;
         wandPreviewBoundary = !subjectSelectionPreview && wandPreviewSelection?.bounds
@@ -5405,7 +5410,7 @@ export function CanvasView() {
       cloneCursorPreview.cancelPending();
     };
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Whole canvasSize/toolOptions objects would restart the load-order-sensitive overlay rAF for unrelated changes; every scalar render input is listed explicitly.
-  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection]);
+  }, [advanceSelectionBoundary, drawMarchingAnts, selectionBoundary, handleChromeYield, showRulers, activeEditTarget, activeTool, backgroundColor, foregroundColor, brushCursorRef, canvasSize.dpr, canvasSize.height, canvasSize.width, cloneAlignedOffsetRef, cloneRef, cloneSource, displayedOverlayPreview, document, guideDraft, healStrokeRef, interaction, lastPickedColor, moveHoverRef, moveRef, quickMaskActive, quickMaskStrokeRef, rulerHover, selectionRefinement.view?.preview, transformingSelection, selectedGuideId, selectionMoveRef, showGuides, showPixelGrid, subjectSelectionPreview, themeMode, toolOptions.brushHardness, toolOptions.brushSize, toolOptions.brushTipId, toolOptions.eraserTipId, brushCursorTip, toolOptions.brushTipAngle, toolOptions.eraserTipAngle, toolOptions.cloneAligned, toolOptions.cloneSampleMerged, toolOptions.healAutomatic, toolOptions.healHardness, toolOptions.liquifySize, toolOptions.pickerSampleMerged, toolOptions.pickerSampleSize, toolOptions.shapeCornerRadius, toolOptions.shapeKind, toolOptions.shapeSides, toolOptions.symmetryMirror, toolOptions.symmetryMode, toolOptions.symmetrySegments, toolOptions.vectorFillEnabled, toolOptions.vectorStrokeEnabled, toolOptions.vectorStrokeWidth, vectorSelection, wandPreviewSelection, overlayPreviewAlone, toolOptions.quickSelectSize]);
 
   const thumbnailDocumentId = document?.id ?? null;
   const thumbnailDocumentRevision = document?.revision ?? null;
@@ -10467,8 +10472,9 @@ export function CanvasView() {
     [guideWorkflowEditIsActive, tabTransitionRef],
   );
 
-  const previewSelectionOverlay = useCallback((selection: Selection | null) => {
+  const previewSelectionOverlay = useCallback((selection: Selection | null, alone = false) => {
     setOverlayPreviewSelection(selection);
+    setOverlayPreviewAlone(alone);
     dirtyRef.current = true;
   }, []);
 

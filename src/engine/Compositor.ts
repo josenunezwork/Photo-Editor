@@ -328,6 +328,7 @@ export class Compositor {
   private readonly processedMasks = new Map<string, { key: string; raw: Texture; result: Framebuffer }>();
   private maskView: { documentId: string | null; layerId: string | null; mode: 'alone' | 'overlay' | null } | null = null;
   private quickMaskView = false;
+  private maskTint: readonly [number, number, number] = [255, 0, 0];
   private readonly readback: CompositorReadback;
   private readonly layerStyles: LayerStyleRenderer;
   private readonly presentProgram: Program;
@@ -1223,6 +1224,7 @@ export class Compositor {
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
     child.setQuickMaskView(this.quickMaskView);
+    child.setMaskTint(this.maskTint);
     child.setDocumentCoordFrame(
       window.cropped
         ? {
@@ -1426,6 +1428,7 @@ export class Compositor {
     child.setChannelView(this.channelView);
     child.setChannelTarget(this.channelTarget);
     child.setQuickMaskView(this.quickMaskView);
+    child.setMaskTint(this.maskTint);
     child.setDocumentCoordFrame(
       window.cropped
         ? {
@@ -2938,6 +2941,7 @@ export class Compositor {
       this.presentProgram.setUniform('uFootprint', [sampledTexture.width / (document.width * screenPixels), sampledTexture.height / (document.height * screenPixels)]);
       this.presentProgram.setUniform('uBackdropSrgb', this.backdrop);
       this.presentProgram.setUniform('uMaskView', { kind: 'int', value: maskViewMode });
+      if (maskViewMode > 1) this.presentProgram.setUniform('uMaskTint', [this.maskTint[0] / 255, this.maskTint[1] / 255, this.maskTint[2] / 255]);
       if (maskInspectActive && inspectMask && inverse) {
         inspectMask.bind(1);
         this.presentProgram.setUniform('uInspectMask', { kind: 'sampler2D', value: 1 });
@@ -5916,6 +5920,13 @@ export class Compositor {
   }
 
   setMaskView(view: typeof this.maskView): void { this.maskView = view; }
+
+  /** The color, in sRGB bytes, both mask overlays paint hidden areas with. */
+  setMaskTint(rgb: readonly [number, number, number]): void {
+    if (this.maskTint === rgb) return;
+    this.maskTint = rgb;
+    this.invalidateComparisonCapture();
+  }
 
   /** Toggle the present-only Quick Mask overlay (`uMaskView == 3`). Never alters document data or caches. */
   setQuickMaskView(active: boolean): void {

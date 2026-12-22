@@ -41,7 +41,7 @@ offline.
 - **Layers**: raster, group, adjustment, text and vector layers, with masks, clipping, opacity,
   locks and non-destructive transforms. A WebGL2 compositor, 61 blend modes, and layer styles
   rendered on the GPU.
-- **Selections**: marquee, lasso, magnetic lasso and magic wand, with add, subtract and intersect
+- **Selections**: marquee, lasso, magnetic lasso, magic wand and quick selection, with add, subtract and intersect
   modes, feather, grow, shrink, Color Range, Quick Mask, saved selections, and on-device Subject,
   Background and (experimental) Sky selection.
 - **Adjustments and filters**: each adjustment and Filter-menu effect is a node in a per-layer effect

@@ -25,6 +25,7 @@ import {
   combineModeWithSelection,
   effectiveLassoCombineMode,
   isSelectionTool,
+  quickSelectCombineMode,
   resolveMarqueeDragConstraints,
   resolveModifierCombineMode,
   resolvePolygonAngleLock,
@@ -308,6 +309,7 @@ import { trackLineStart, CANVAS_PRESS_FOCUS, type StraightPaintGesturePort } fro
 import { copyDrawableTarget, restoreDrawableTarget, useDrawableTarget } from './useDrawableTarget';
 import type { GradientLine } from '@/tools/paint/gradient';
 import { useGradientEdit, type GradientEditControls } from './useGradientEdit';
+import { useQuickSelectGesture, type QuickSelectGesturePorts } from './useQuickSelectGesture';
 import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
 import { DEFAULT_CANVAS_INK, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { useBrushAdjustGesture } from './useBrushAdjustGesture';
@@ -378,7 +380,7 @@ function rulerOrientationAt(point: LocalPoint): GuideOrientation | null {
 
 /** Tools whose drag may start beside the photo and work from where it enters. */
 const OFF_PHOTO_DRAG_TOOLS: ReadonlySet<EditorState['activeTool']> = new Set([
-  'brush', 'pencil', 'eraser', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'gradient',
+  'brush', 'pencil', 'eraser', 'dodgeBurn', 'sponge', 'blurSharpen', 'smudge', 'gradient', 'quickSelect',
 ]);
 
 /**
@@ -429,6 +431,7 @@ const TRANSPARENT_PICK = 'Transparent';
 
 /** Magic Wand in Layer mode when the active layer has no raster pixels. */
 export const BUCKET_OUTSIDE_LAYER_HINT = 'That spot is outside the layer. Click on the layer, or switch Sample to All layers.';
+const QUICK_SELECT_FAILED = 'Could not read the photo to select from it. Paint again.';
 export const WAND_NO_PIXEL_LAYER_HINT = 'Select a pixel layer, or switch Sample to All layers.';
 
 /** The layer a Layer-mode pick reads: the active pixel layer, locked or not. */
@@ -2140,7 +2143,8 @@ export interface CanvasInteractionPorts {
   readonly selectionSourceCacheRef?: MutableRefObject<SelectionSourceCache>;
   readonly resolveWandWorkerHost?: () => Promise<WandSelectWorkerHost | null>;
   readonly beginWandBusyOverlay?: (onCancel: () => void) => () => void;
-  readonly previewSelectionOverlay?: (selection: Selection | null) => void;
+  /** `alone` hides the committed outline, for a preview that already includes it. */
+  readonly previewSelectionOverlay?: (selection: Selection | null, alone?: boolean) => void;
   readonly presentPaintFrameNow?: () => void;
   readonly schedulePaintFrameFlush?: (flush: () => void) => void;
 }
@@ -4775,6 +4779,30 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     cancelActiveWandSelectRef.current();
   }, []);
 
+  const quickSelectPortsRef = useRef<QuickSelectGesturePorts>(null!);
+  quickSelectPortsRef.current = {
+    source: (current) => {
+      const compositor = compositorRef.current;
+      const layer = toolOptions.quickSelectSampleMerged ? null : pickerSampleLayer(current);
+      if (!compositor || (!layer && !toolOptions.quickSelectSampleMerged)) return null;
+      const target = { layer: layer && snapshotRasterLayerGeometry(layer), documentWidth: current.width, documentHeight: current.height };
+      const cache = getSelectionSourceCache();
+      if (!layer) return { target, toSource: (point) => point, scale: 1, read: () => cache.readCompositeAsync(compositor, current) };
+      return {
+        target,
+        toSource: (point) => documentToSourcePoint(layer, point),
+        scale: layerSourceSize(layer).w / Math.max(1, layer.size.w),
+        read: () => cache.readLayerAsync(compositor, layer),
+      };
+    },
+    preview: (selection) => { previewSelectionOverlay?.(selection, selection !== null); },
+    failed: () => {
+      const noLayer = !toolOptions.quickSelectSampleMerged && !pickerSampleLayer(useEditorStore.getState().document);
+      showToast(noLayer ? WAND_NO_PIXEL_LAYER_HINT : QUICK_SELECT_FAILED, noLayer ? 'info' : 'error');
+    },
+  };
+  const quickSelect = useQuickSelectGesture(activeTool === 'quickSelect', quickSelectPortsRef);
+
   const commitOwnedWandSelection = useCallback(
     (expectedDocument: EditorDocument, incoming: Selection, mode: EditorState['toolOptions']['selectionMode']) => {
       const store = useEditorStore.getState();
@@ -6767,14 +6795,15 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const heal = healStrokeRef.current;
     const live = strokeRef.current ?? (heal && !heal.retirePending ? heal : null) ?? cloneRef.current
       ?? convolveRef.current ?? smudgeRef.current ?? liquifyRef.current ?? quickMaskStrokeRef.current;
-    return live?.pointerId ?? gradientLivePointerId();
-  }, [cloneRef, convolveRef, gradientLivePointerId, healStrokeRef, liquifyRef, quickMaskStrokeRef, smudgeRef, strokeRef]);
+    return live?.pointerId ?? quickSelect.pointerId() ?? gradientLivePointerId();
+  }, [cloneRef, convolveRef, gradientLivePointerId, healStrokeRef, liquifyRef, quickMaskStrokeRef, quickSelect, smudgeRef, strokeRef]);
 
   // Escape rolls the live stroke back exactly as a pointercancel would.
   const cancelLiveStroke = useCallback((keepPointerCapture = false): boolean => {
     const pointerId = liveStrokePointerId();
     if (pointerId === null) return false;
     straightPaintGesture?.retire();
+    if (quickSelect.pointerId() === pointerId) quickSelect.cancel();
     if (healStrokeRef.current?.pointerId === pointerId) cancelHealStroke();
     const bridge = useEditorStore.getState().resourceBridge;
     const stroke = strokeRef.current;
@@ -6808,7 +6837,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const container = containerRef.current;
     if (!keepPointerCapture && container?.hasPointerCapture(pointerId)) container.releasePointerCapture(pointerId);
     return true;
-  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, interactionRef, liquifyRef, liveStrokePointerId, rollBackGradient, setInteraction, smudgeRef, straightPaintGesture, strokeRef]);
+  }, [cancelHealStroke, cloneRef, containerRef, convolveRef, dirtyRef, finishQuickMaskPaint, healStrokeRef, interactionRef, liquifyRef, liveStrokePointerId, quickSelect, rollBackGradient, setInteraction, smudgeRef, straightPaintGesture, strokeRef]);
 
   // The store rolls a live stroke back before History moves or a command runs under it. A release is
   // exempt: its finish* calls commit the stroke themselves while the session ref is still set, and a
@@ -6833,6 +6862,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, () => !releasingStrokeRef.current && liveStrokePointerId() !== null), [cancelLiveStroke, cloneRef, convolveRef, healStrokeRef, liquifyRef, liveStrokePointerId, smudgeRef, strokeRef]);
 
   const cancelActiveMutationForTouchGesture = () => {
+    quickSelect.cancel();
     if (pickerDragRef.current?.lastDocPoint) pickerDragRef.current.preview(pickerDragRef.current.original);
     pickerDragRef.current = null;
     straightPaintGesture?.retire();
@@ -7554,6 +7584,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         toolOptions.selectionMode,
       ), Boolean(document.selection?.bounds));
       runWandSelect(docPoint, wandMode);
+      event.preventDefault();
+      return;
+    }
+
+    if (activeTool === 'quickSelect') {
+      const subtract = quickSelectCombineMode(event, toolOptions.quickSelectMode, Boolean(document.selection?.bounds)) === 'subtract';
+      quickSelect.begin(event, docPoint, { size: toolOptions.quickSelectSize, subtract });
       event.preventDefault();
       return;
     }
@@ -8328,10 +8365,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
-    if (continueLiquify(event, docPoint)) {
+    if (continueLiquify(event, docPoint) || quickSelect.move(event, docPoint)) {
       event.preventDefault();
       return;
     }
+    if (activeTool === 'quickSelect' && event.buttons === 0) quickSelect.hover();
 
     if (
       event.buttons === 0
@@ -8919,6 +8957,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         store.setSelectionDirect(translateSelectionMask(selectionMove.selection, delta), 'Move selection');
       }
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      event.preventDefault();
+      return;
+    }
+    if (quickSelect.end(event, cancelled)) {
       event.preventDefault();
       return;
     }
@@ -9565,7 +9607,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       }
 
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) {
-        if (brushAdjust.cancel() || cancelPaintGesture() || cancelLiveStroke() || straightPaintGesture?.retire()) {
+        if (brushAdjust.cancel() || cancelPaintGesture() || cancelLiveStroke() || quickSelect.cancel() || straightPaintGesture?.retire()) {
           event.preventDefault();
           return;
         }
@@ -9819,7 +9861,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, stepCanvasDraft, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, stepCanvasDraft, straightPaintGesture, zoomRegionGesture, quickSelect]);
 
   const applyWheelStep = (step: WheelStep) => {
     if (step.kind === 'zoom') {
@@ -9896,9 +9938,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   const activeHandleCursorClass = activeCropCursorClass ?? activeTransformCursorClass
     ?? (activeTool === 'transform' && !interaction ? transformHoverCursor : null)
     ?? (interaction?.type === 'vectorEdit' ? 'cursor-grabbing' : activeTool === 'directSelect' && !interaction && vectorEditHover ? 'cursor-move' : null);
+  const storedCombineMode = activeTool === 'quickSelect' ? toolOptions.quickSelectMode : toolOptions.selectionMode;
   const selectionGestureView = {
     activeTool,
-    defaultMode: toolOptions.selectionMode,
+    defaultMode: storedCombineMode,
     hasActiveSelection: Boolean(document?.selection?.bounds),
     shiftKey: modifierKeys.shiftKey,
     altKey: modifierKeys.altKey,
@@ -9916,7 +9959,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     ? selectionGestureCombineMode(selectionGestureView)
     : null;
   // Null while the stored mode already says it, so picking a mode in the bar never waits for this effect.
-  const heldCombineMode = gestureCombineMode === toolOptions.selectionMode ? null : gestureCombineMode;
+  const heldCombineMode = gestureCombineMode === storedCombineMode ? null : gestureCombineMode;
   useEffect(() => publishHeldCombineMode(heldCombineMode), [heldCombineMode]);
   useEffect(() => () => publishHeldCombineMode(null), []);
   // Inside the selection a plain press with its own tool carries the outline.

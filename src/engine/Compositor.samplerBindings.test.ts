@@ -145,6 +145,7 @@ describe('GPU Quick Mask present path (uMaskView == 3)', () => {
       channelView: 'all',
       maskView: null,
       quickMaskView: false,
+      maskTint: [255, 0, 0],
       syncedSelectionId: null,
       pendingSelectionSync: null,
       homographyScratch: new Float32Array(9),
@@ -186,6 +187,17 @@ describe('GPU Quick Mask present path (uMaskView == 3)', () => {
     expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskView', { kind: 'int', value: 3 });
     expect(h.shader.setUniform).toHaveBeenCalledWith('uInspectMask', { kind: 'sampler2D', value: 1 });
     expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskSize', [16, 12]);
+  });
+
+  it('presents Quick Mask in the chosen color', () => {
+    const h = createPresentHarness();
+    const layer = createRasterLayer({ id: 'layer', name: 'Layer', width: 16, height: 12 });
+    const doc = createDocument({ id: 'doc', name: 'Doc', width: 16, height: 12, layers: [layer] });
+    h.compositor.setQuickMaskView(true);
+    h.compositor.setMaskTint([0, 255, 51]);
+    expect(h.invalidateComparisonCapture).toHaveBeenCalledTimes(2);
+    h.compositor.present(h.fb, { zoom: 1, panX: 0, panY: 0 }, { width: 100, height: 80, dpr: 1 }, doc);
+    expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskTint', [0, 1, 0.2]);
   });
 
   it('rebinds uInspectMask to unit 0 with uMaskSize [0, 0] when Quick Mask is active and selection is null', () => {
@@ -231,13 +243,13 @@ describe('GPU Quick Mask present path (uMaskView == 3)', () => {
     expect(h.shader.setUniform).toHaveBeenCalledWith('uMaskView', { kind: 'int', value: 3 });
   });
 
-  it('keeps uMaskView == 3 pure red with top-down floor(imagePx) alignment distinct from uMaskView == 2 in shader source', () => {
+  it('keeps uMaskView == 3 on top-down floor(imagePx) alignment, and tints both overlays with the chosen color', () => {
     expect(presentFragmentShader).toContain('if (uMaskView == 1 || uMaskView == 2)');
-    expect(presentFragmentShader).toContain('vec3(1.0, 0.0, 0.12)');
+    expect(presentFragmentShader).toContain('outColor = vec4(mix(display, uMaskTint, (1.0 - coverage) * 0.5), 1.0);');
     expect(presentFragmentShader).toContain('if (uMaskView == 3)');
     expect(presentFragmentShader).toContain('ivec2 docPx = ivec2(floor(imagePx));');
     expect(presentFragmentShader).toContain('texelFetch(uInspectMask, docPx, 0).r');
-    expect(presentFragmentShader).toContain('mix(display, vec3(1.0, 0.0, 0.0), (1.0 - coverage) * 0.5)');
+    expect(presentFragmentShader.split('uMaskTint, (1.0 - coverage) * 0.5')).toHaveLength(3);
     // uMaskView == 3 must execute after uChannelMode computes display so Quick Mask overlays channel views cleanly.
     expect(presentFragmentShader.indexOf('if (uMaskView == 3)')).toBeGreaterThan(presentFragmentShader.indexOf('if (uChannelMode != 0)'));
   });

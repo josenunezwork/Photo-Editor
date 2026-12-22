@@ -1048,6 +1048,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Vite's `?worker` wrapper for the factory's import: its module id carries the query, so only a
   // prefix pin reaches it. Unpinned it becomes a source-less install-precached chunk of its own.
   { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/wandSelect.worker.ts' },
+  { chunk: 'wand-select-host', match: 'prefix', path: 'src/tools/select/quickSelect/' },
   // The Pro panel and the review interfaces load at their own triggers. Shared write guards stay installed.
   { chunk: 'automation-panel', match: 'exact', path: 'src/lib/automation/recipe/recipeRunFeedback.ts' },
   { chunk: 'automation-panel', match: 'exact', path: 'src/ui/panels/AutomationPanel.tsx' },
