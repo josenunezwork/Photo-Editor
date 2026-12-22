@@ -31,7 +31,7 @@ import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { windowTitle } from '@/lib/shell/windowTitle';
-import { restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
+import { recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
   recoveryCleanupFailureMessage,
   recoveryCleanupRetryLabel,
@@ -6532,7 +6532,8 @@ export function CanvasView() {
 
   const restoreSessions = useCallback(async (sessions: StoredSession[], controls: RecoveryRestoreBatchControls): Promise<RecoveryRestoreReviewResult> => {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
-      if (documentTabsRef.current.some((tab) => tab.id === (session.tabId ?? 'current'))) return 'skipped';
+      const refusal = recoveryRestoreRefusal(session, documentTabsRef.current, activeDocumentTabIdRef.current, useEditorStore.getState().document !== null);
+      if (refusal) return refusal;
       const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
       let keepCheckpoint = false;
       let restoredTabId = null as string | null;
@@ -6573,10 +6574,10 @@ export function CanvasView() {
     const notice = recoveryRestoreBatchSummary(result.statuses);
     if (controls.canPresent()) {
       const restored = result.statuses.includes('restored');
-      showToast(notice + (restored ? ' ' + RECOVERY_REVIEW_BOUNDARY : ''), result.retained.length > 0 ? 'error' : 'info');
+      showToast(notice + (restored ? ' ' + RECOVERY_REVIEW_BOUNDARY : ''), result.retained.length > 0 || (!restored && result.statuses.includes('kept')) ? 'error' : 'info');
     }
     return { retained: result.retained, unattempted: result.unattempted, notice };
-  }, [documentTabsRef, openProject, recoverySuccessObserverRef, restoreTiledSession, runAsNewDocumentTab, showToast]);
+  }, [activeDocumentTabIdRef, documentTabsRef, openProject, recoverySuccessObserverRef, restoreTiledSession, runAsNewDocumentTab, showToast]);
 
   const recoveryReview = useRecoveryReview(restoreSessions, showToast);
   const { observeHandled: observeRecoveryHandled } = recoveryReview;

@@ -3,6 +3,7 @@
  * deletion uses exact offered identities; restoration and dismissal do not
  * promise recovery copy cleanup. See sessionRecovery's conditional deletion.
  */
+import { MAX_DOCUMENT_TABS } from '@/lib/document/documentTabs';
 import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 import { NO_TIME } from '@/lib/shell/timeFormat';
 import type { RecoveryRestoreStatus } from './recoveryRestoreBatch';
@@ -26,6 +27,7 @@ export const RECOVERY_RESTORE_BATCH_COPY = {
   restoring: 'Restoring…',
   restored: 'Restored',
   skipped: 'Skipped: already open in a tab',
+  kept: 'Kept: no free tab to open it in',
   unconfirmed: 'Could not confirm it was restored',
   unattempted: 'Not started',
   unconfirmedHelp: 'Check your open tabs before trying again. The document may or may not have changed.',
@@ -33,14 +35,15 @@ export const RECOVERY_RESTORE_BATCH_COPY = {
 } as const;
 
 export function recoveryRestoreBatchSummary(statuses: readonly RecoveryRestoreStatus[]): string {
-  const counts = { waiting: 0, restoring: 0, restored: 0, skipped: 0, unconfirmed: 0, unattempted: 0 };
+  const counts = { waiting: 0, restoring: 0, restored: 0, skipped: 0, kept: 0, unconfirmed: 0, unattempted: 0 };
   for (const status of statuses) counts[status] += 1;
   // Only what happened is said; the first part names the noun and the rest lean on it.
   const parts = ([
-    [counts.restored, 'restored'], [counts.skipped, 'skipped'], [counts.unconfirmed, 'not confirmed'],
+    [counts.restored, 'restored'], [counts.skipped, 'skipped'], [counts.kept, 'kept'], [counts.unconfirmed, 'not confirmed'],
     [counts.restoring, 'restoring'], [counts.waiting, 'waiting'], [counts.unattempted, 'not started'],
   ] as const).filter(([count]) => count > 0);
-  return parts.map(([count, label], index) => (index === 0 ? recoveryCopies(count) : count.toString()) + ' ' + label).join(', ') + (parts.length > 0 ? '.' : '');
+  return parts.map(([count, label], index) => (index === 0 ? recoveryCopies(count) : count.toString()) + ' ' + label).join(', ') + (parts.length > 0 ? '.' : '')
+    + (counts.kept > 0 ? ` Up to ${countNoun(MAX_DOCUMENT_TABS, 'document')} can stay open at once. Save and close a tab, then restore the rest from File → Review Recovery Copies…` : '');
 }
 
 export function recoveryRestoreOutcome(restored: number, total: number): { message: string; tone: 'error' | 'info' } {

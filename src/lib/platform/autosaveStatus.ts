@@ -23,10 +23,11 @@
  *   forbids user data, so only codes and counts are recorded here.
  */
 
+import { formatBytes } from '@/lib/document/documentStats';
 import { countNoun } from '@/lib/shell/copyFormat';
 
 import { recordDiagnostic } from './errorLog';
-import { STORAGE_FULL_OPERATION, storageFullMessage } from './storageFullCopy';
+import { STORAGE_FULL_LEAD, STORAGE_FULL_OPERATION } from './storageFullCopy';
 import type { TiledRecoverySaveStatus } from './sessionRecovery';
 
 /**
@@ -288,7 +289,7 @@ export function autosaveProtectionMeta(state: AutosaveProtectionSnapshot): Autos
     return {
       ariaLabel: 'Crash recovery is out of storage in ' + scope + ' — free space or save the project to keep your work',
       label: 'Storage full',
-      tooltip: 'This browser is out of storage, so the crash-recovery checkpoint could not be written — check the storage meter, export projects you need to keep, then free space and edit again to retry',
+      tooltip: 'This browser is out of storage, so the crash-recovery checkpoint could not be written — delete old copies in File → Review Recovery Copies…, or check the storage meter, export projects you need to keep and free space, then edit again to retry',
     };
   }
 
@@ -317,7 +318,11 @@ export function autosaveDocumentProtectionMessage(
 ): string {
   const name = documentName?.trim() || 'Untitled';
   if (code === 'quota') {
-    return storageFullMessage(`${STORAGE_FULL_OPERATION.recovery} for “${name}”`, requiredBytes) + ' You can also save the project to a file, or delete old copies in File → Review Recovery Copies…';
+    // Not `storageFullMessage`: a notice shows a few lines before it scrolls, and old copies are the first thing to clear here.
+    const needs = requiredBytes !== undefined && Number.isFinite(requiredBytes) && requiredBytes > 0
+      ? ` (about ${formatBytes(requiredBytes)} needed)` : '';
+    return `${STORAGE_FULL_LEAD}, so ${STORAGE_FULL_OPERATION.recovery} for “${name}”. Delete old copies in File → Review Recovery Copies…, `
+      + `remove photos you no longer need in Projects, or save the project to a file${needs}.`;
   }
   if (code === 'unavailable') {
     return `Crash recovery is unavailable in this browser for “${name}”. Save the project to keep your work.`;
