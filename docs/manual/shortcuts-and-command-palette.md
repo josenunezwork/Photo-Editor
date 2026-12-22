@@ -230,9 +230,10 @@ dialog gets a clean, un-conflicted modal.
 
 ### Unavailable rows
 
-Disabled commands stay in the results. They are dimmed, marked `aria-disabled`, and carry a badge
-with the reason — sentences like *Open or create a document before aligning a layer* or *Unlock the
-active layer before aligning it*. A command with no stated reason reads **Unavailable**.
+Disabled commands stay in the results. They are dimmed, marked `aria-disabled`, and carry
+the reason in plain words — sentences like *Open or create a document before aligning a layer* or *Unlock the
+active layer before aligning it*. A command with no stated reason reads **Unavailable**. When commands wait on an open document or on
+the editor, one line under the search field says so for all of them.
 
 You can still arrow onto a disabled row, and the footer explains it by reading the reason alone (or *Unavailable* when none is stated).
 Enter does nothing there. A disabled command is not a queued command; nothing happens later.
@@ -722,7 +723,7 @@ You were outside a text field. Single-letter tool shortcuts are live any time fo
 editable control — this is why Ask declares a keymap boundary around itself.
 
 **The command I searched for is greyed out.**
-Read the badge on the row. The reasons are specific sentences — *Open or create a document before …*,
+Read the reason on the row. The reasons are specific sentences — *Open or create a document before …*,
 *Unlock the active layer before …*, *Make a selection before …*, *Automation is already focused*. The
 footer repeats the reason for the highlighted row. A disabled command is not
 deferred; it will not run later.

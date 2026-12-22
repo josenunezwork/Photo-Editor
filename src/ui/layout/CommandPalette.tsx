@@ -1104,7 +1104,7 @@ export function CommandPalette({
                       </span>
                       <span className="flex max-w-[400px] shrink-0 items-center gap-2">
                         {disabledReasonLabel ? (commandPaletteSharedReasonLine(disabledReasonLabel) !== null ? null : (
-                          <span className="max-w-[200px] truncate rounded-full bg-control-fill px-2 py-0.5 text-[11px] leading-none text-secondary">
+                          <span className="min-w-0 max-w-[240px] truncate text-[11px] text-secondary">
                             {disabledReasonLabel}
                           </span>
                         )) : commandPaletteRowAppliesAtOnce(command) ? (
@@ -1116,7 +1116,7 @@ export function CommandPalette({
                             {COMMAND_PALETTE_EFFECT_COPY.applies}
                           </span>
                         ) : null}
-                        <span className={clsx('max-w-[120px] truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.menuLocation ?? command.group}</span>
+                        <span className={clsx('max-w-[120px] shrink-0 truncate text-[11px] text-muted', !command.enabled && 'opacity-55')}>{command.menuLocation ?? command.group}</span>
                         {command.shortcut ? <span className={clsx('numeric shrink-0 whitespace-nowrap rounded bg-control-fill px-1.5 py-0.5 text-[11px] text-muted', !command.enabled && 'opacity-55')}>{shortcutGlyphLabel(command.shortcut)}</span> : null}
                       </span>
                     </div>
