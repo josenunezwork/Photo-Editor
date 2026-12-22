@@ -1990,7 +1990,7 @@ describe('Ask follow-ups on an automatically protected light background', () => 
 
     // Steer to named colour ("light grey") and then "transparent".
     colored.session.client.dispatch({ type: 'steer', text: 'make the background light grey', context: colored.session.client.getView().inputContext! });
-    await vi.waitFor(() => expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background light gray.' }));
+    await vi.waitFor(() => expect(colored.session.client.getView().reply).toMatchObject({ kind: 'draft', text: 'Made the background light grey.' }));
     expect(colored.session.client.getView().currentDraft!.graph.operations).toEqual([
       expect.objectContaining({ kind: 'color-fill', redByte: 226, greenByte: 228, blueByte: 231, transparentPermille: 0 }),
     ]);
