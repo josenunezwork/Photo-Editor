@@ -3330,10 +3330,10 @@ export function AutomationJobsDialog({
             ) : null}
 
             {loading ? (
-              <div aria-busy="true" className="space-y-3 py-2" data-automation-jobs-loading="true">
+              <div aria-busy="true" className="space-y-3 py-2">
                 <p aria-live="polite" className="sr-only">{AUTOMATION_JOBS_LOADING_COPY}</p>
                 {[0, 1, 2].map(index => (
-                  <div aria-hidden="true" className="relative h-14 overflow-hidden rounded-floating bg-control-track" data-automation-jobs-loading-row="true" key={index}>
+                  <div aria-hidden="true" className="relative h-14 overflow-hidden rounded-floating bg-control-track" key={index}>
                     <SkeletonSheen index={index} />
                   </div>
                 ))}
