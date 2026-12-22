@@ -49,6 +49,14 @@ function renderCard(documents: LibraryDocumentRef[], ingestPhase?: 'preparing') 
 }
 
 describe('ProjectCard cover', () => {
+  it('shows import progress under the name, never over it', () => {
+    const { container } = renderCard([], 'preparing');
+    const progress = container.querySelector('[data-project-card-ingest]')!;
+    expect(progress.className).not.toContain('absolute');
+    const name = container.querySelector('[data-project-card-name]')!;
+    expect(name.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it.each([
     { count: 2, tiles: 2, columns: 'grid-cols-2', rows: 'grid-rows-1' },
     { count: 3, tiles: 3, columns: 'grid-cols-[2fr_1fr]', rows: 'grid-rows-2' },
