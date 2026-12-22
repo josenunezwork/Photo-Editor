@@ -12,6 +12,7 @@ import {
 
 import {
   formatRecentRelativeTime,
+  formatRecentWhen,
   recentAssetHasHandle,
   recentLibraryHandle,
   recentLibraryLink,
@@ -178,7 +179,7 @@ export function RecentsSection({
           const hasHandle = recentAssetHasHandle(recentAssets, entry) || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects);
           const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
           const isRovingActive = entry.id === rovingRecentId;
-          const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentRelativeTime(entry.timestamp)}${hasHandle ? '' : RECENTS_SECTION_COPY.pickAgainMeta}`;
+          const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentWhen(entry.timestamp)}${hasHandle ? '' : RECENTS_SECTION_COPY.pickAgainMeta}`;
 
           return (
             <div

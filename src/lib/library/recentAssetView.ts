@@ -47,6 +47,29 @@ export function formatRecentRelativeTime(timestamp: number, now: number = Date.n
   return `${weeks.toString()} ${weeks === 1 ? 'week' : 'weeks'} ago`;
 }
 
+const RELATIVE_LIMIT_MS = 28 * 24 * 60 * 60_000;
+
+/** A stored timestamp is only checked to be a number, and Intl throws on one outside the Date range. */
+function recentDate(timestamp: number): Date | null {
+  const date = new Date(timestamp);
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+/** When a recent file was last used: relative for four weeks, then the date ("Nov 3", with the year once it differs). */
+export function formatRecentWhen(timestamp: number, now: number = Date.now()): string {
+  const date = recentDate(timestamp);
+  if (!date) return '—';
+  if (now - timestamp < RELATIVE_LIMIT_MS) return formatRecentRelativeTime(timestamp, now);
+  const sameYear = date.getFullYear() === new Date(now).getFullYear();
+  return new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', ...(sameYear ? {} : { year: 'numeric' }) }).format(date);
+}
+
+/** The exact date and time behind {@link formatRecentWhen}, or null when there is none to show. */
+export function formatRecentExactTime(timestamp: number): string | null {
+  const date = recentDate(timestamp);
+  return date ? new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' }).format(date) : null;
+}
+
 /**
  * The preview thumbnail data URL for a recent entry, looked up from the library
  * `recentAssets` side-table by the entry's stable id, or `undefined` when no

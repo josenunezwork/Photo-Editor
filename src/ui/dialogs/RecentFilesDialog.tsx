@@ -13,7 +13,7 @@ import { Box, Clock, FileUp, FolderOpen, Search } from 'lucide-react';
 
 import { supportsFileSystemAccess } from '@/lib/platform/fsAccess';
 import { recentAssetId } from '@/lib/library/libraryDb';
-import { formatRecentRelativeTime, recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
+import { formatRecentExactTime, formatRecentWhen, recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAssetView';
 import {
   filterRecentFiles,
   recentFileKindLabel,
@@ -224,9 +224,9 @@ export function RecentFilesDialog({
               const retry = retained && !busy && !gone;
               const canReopen = !gone && Boolean(handle || link || retained);
               const reopenMeta = recentFileReopenAction(entry.name, retry);
-              const relativeTime = formatRecentRelativeTime(entry.timestamp);
-              const fullTime = formatRecentTime(entry.timestamp);
-              const isoTime = Number.isFinite(entry.timestamp) ? new Date(entry.timestamp).toISOString() : undefined;
+              const relativeTime = formatRecentWhen(entry.timestamp);
+              const fullTime = formatRecentExactTime(entry.timestamp);
+              const isoTime = fullTime ? new Date(entry.timestamp).toISOString() : undefined;
 
               const activateRow = () => {
                 if (canReopen) {
@@ -367,15 +367,4 @@ function RecentFilesEmptyStateView({
       message={state.body}
     />
   );
-}
-
-function formatRecentTime(timestamp: number): string | null {
-  if (!Number.isFinite(timestamp)) {
-    return null;
-  }
-
-  return new Intl.DateTimeFormat(undefined, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-  }).format(new Date(timestamp));
 }

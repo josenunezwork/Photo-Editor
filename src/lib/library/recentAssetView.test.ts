@@ -4,7 +4,9 @@ import type { RecentFileEntry } from '@/lib/recent/recent';
 
 import {
   recentLibraryHandle,
+  formatRecentExactTime,
   formatRecentRelativeTime,
+  formatRecentWhen,
   recentAssetHasHandle,
   recentAssetThumbnail,
 } from './recentAssetView';
@@ -46,6 +48,28 @@ describe('formatRecentRelativeTime', () => {
     expect(formatRecentRelativeTime(NOW - 2 * 24 * 60 * 60_000, NOW)).toBe('2 days ago');
     expect(formatRecentRelativeTime(NOW - 7 * 24 * 60 * 60_000, NOW)).toBe('1 week ago');
     expect(formatRecentRelativeTime(NOW - 21 * 24 * 60 * 60_000, NOW)).toBe('3 weeks ago');
+  });
+});
+
+describe('formatRecentWhen', () => {
+  const DAY = 24 * 60 * 60_000;
+  const at = new Date(2026, 11, 15, 12).getTime();
+  const dated = (timestamp: number, year: boolean) => new Intl.DateTimeFormat(undefined, {
+    month: 'short', day: 'numeric', ...(year ? { year: 'numeric' as const } : {}),
+  }).format(new Date(timestamp));
+
+  it('stays relative for four weeks, then shows the date instead of counting weeks', () => {
+    expect(formatRecentWhen(at - 2 * DAY, at)).toBe('2 days ago');
+    expect(formatRecentWhen(at - 27 * DAY, at)).toBe('3 weeks ago');
+    expect(formatRecentWhen(at - 42 * DAY, at)).toBe(dated(at - 42 * DAY, false));
+    expect(formatRecentWhen(at - 400 * DAY, at)).toBe(dated(at - 400 * DAY, true));
+  });
+
+  it('shows a dash rather than throwing on a time no date can hold', () => {
+    for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, 1e20, -1e20]) {
+      expect(formatRecentWhen(bad, at)).toBe('—');
+      expect(formatRecentExactTime(bad)).toBeNull();
+    }
   });
 });
 
