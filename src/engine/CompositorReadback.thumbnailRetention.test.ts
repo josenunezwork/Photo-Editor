@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  layerThumbnailSize,
   retainLayerThumbnails,
   retainLayerThumbnailsAsync,
   type RetainedLayerThumbnail,
@@ -281,5 +282,17 @@ describe('retainLayerThumbnailsAsync', () => {
     const plan = await retainLayerThumbnailsAsync(['a'], retained, asyncPorts, controller.signal);
     expect(plan).toBeNull();
     expect(retained.size).toBe(0);
+  });
+});
+
+describe('layerThumbnailSize', () => {
+  it('keeps the proportions of the source', () => {
+    expect(layerThumbnailSize({ w: 1600, h: 1067 })).toEqual({ width: 64, height: 43 });
+    expect(layerThumbnailSize({ w: 300, h: 1200 })).toEqual({ width: 16, height: 64 });
+  });
+
+  it('never collapses a very thin or empty layer to nothing', () => {
+    expect(layerThumbnailSize({ w: 4000, h: 2 })).toEqual({ width: 64, height: 4 });
+    expect(layerThumbnailSize({ w: 0, h: 0 })).toEqual({ width: 4, height: 4 });
   });
 });

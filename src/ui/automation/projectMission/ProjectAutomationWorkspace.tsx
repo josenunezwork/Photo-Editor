@@ -8,7 +8,7 @@ import {
 } from 'react';
 
 import { Select } from '@/ui/primitives/Select';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { DialogIconTile } from '@/ui/primitives/dialogParts';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -654,7 +654,7 @@ export function ProjectAutomationWorkspace({
                     ? 'project-automation-close-blocked-status'
                     : undefined
                 }
-                className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center justify-center rounded bg-control-fill px-4 text-[12px] font-medium text-primary transition-colors hover:bg-control-fill-hover disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45`}
+                className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS}
                 aria-disabled={running || undefined}
                 onClick={handleClose}
                 type="button"

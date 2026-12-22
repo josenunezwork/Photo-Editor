@@ -315,6 +315,7 @@ export function GeneralImageLayerProgramPanel({
       {onSteer && steerableControls.length > 0 ? (
         <div
           data-general-image-steer-controls="true"
+          data-ask-pill-avoid="true"
           className="grid gap-2 border-t border-border pt-2"
         >
           <p className="text-[11px] font-medium text-secondary">{COPY.steerHeading}</p>
