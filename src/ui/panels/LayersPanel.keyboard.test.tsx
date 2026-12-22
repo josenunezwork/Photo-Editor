@@ -181,7 +181,7 @@ it('describes what the eye, padlock and gray line show, and says nothing for an 
   openStack([raster('Base'), raster('Hero', { visible: false, locked: true, opacity: 0.5 }), group('Set')], 'Base');
   expect(row('Base').getAttribute('aria-description')).toBeNull();
   expect(row('Hero').getAttribute('aria-description')).toBe('Hidden · Locked · 50%');
-  expect(row('Set').getAttribute('aria-description')).toMatch(/^Group · 0 children/);
+  expect(row('Set').getAttribute('aria-description')).toMatch(/^Group · 0 layers/);
 });
 
 it('goes from the search box to the first match: Down moves there, Enter picks it', () => {
