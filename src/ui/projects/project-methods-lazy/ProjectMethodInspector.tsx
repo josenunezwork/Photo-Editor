@@ -12,6 +12,7 @@ import { useBeforeKeyPeek } from '@/ui/hooks/useBeforePress';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { MOTION_EASE, MOTION_MS, motionStill } from '@/ui/primitives/motion';
 import { BUSY_FULL, KEY_CAP } from '@/ui/projects/projectButtonStyles';
 import { PROJECT_HEADER_PRIMARY, PROJECT_TOOLBAR_GHOST } from '@/ui/projects/projectToolbarStyles';
@@ -103,7 +104,7 @@ const ShortcutsDialog = retryableSurface(
 export function ProjectMethodInspector(props: InspectorProps) {
   const {
     jobId, plan, ordinal, title, rasters, refresh, ready, previous, next,
-    held = false, holdDisabled = false, onHold, keepDisabled = false, keeping = false, onKeep,
+    held = false, holdDisabled = false, onHold, keepDisabled: keepUnavailable = false, keeping = false, onKeep,
     onClose, returnFocus, guides = null, autoAdvance = false, onAutoAdvance, nextOrdinal, previousOrdinal, prefetch, onOpenInEditor, readDraft,
     reference = null, labels, position, onShown, keyHelp = false, notice = null,
   } = props;
@@ -119,6 +120,15 @@ export function ProjectMethodInspector(props: InspectorProps) {
     || identity.refresh !== refresh || identity.revision !== revision || identity.valid !== valid)) {
     setIdentity({ jobId, ordinal, rasters, refresh, revision, valid, sequence: identity.sequence + 1 });
   }
+  // A Keep that lands moves on to the next photo by itself, so that photo's Keep arrives under the same press: the second
+  // click of a double click, or a second Enter, must not keep a result nobody has looked at. Paging is off while a Keep
+  // runs, so a photo that changes straight from keeping is that move; Previous and Next hold nothing.
+  const [seen, setSeen] = useState({ ordinal, keeping, movedOn: 0 });
+  if (seen.ordinal !== ordinal || seen.keeping !== keeping) {
+    setSeen({ ordinal, keeping, movedOn: seen.keeping && seen.ordinal !== ordinal ? seen.movedOn + 1 : seen.movedOn });
+  }
+  const keepHeld = useHeldAfterSwap(`keep-after-${seen.movedOn}`);
+  const keepDisabled = keepUnavailable || keepHeld;
   // Fit and Before/After belong to the inspector, not to one photo, so they survive Previous and Next.
   const [mode, setMode] = useState<InspectorMode>('actual');
   const [side, setSide] = useState<InspectorSide>('after');
@@ -240,7 +250,8 @@ export function ProjectMethodInspector(props: InspectorProps) {
             if (!onKeep || keepDisabled || event.target.closest(INTERACTIVE)) return;
             event.preventDefault();
             event.stopPropagation();
-            onKeep(ordinal);
+            // Held down, Enter would keep photo after photo.
+            if (!event.repeat) onKeep(ordinal);
             return;
           }
           if (key === 'h') {

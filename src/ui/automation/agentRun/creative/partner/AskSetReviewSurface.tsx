@@ -360,6 +360,8 @@ function InspectionOverlay({
   const keepPressedRef = useRef<string | null>(null);
   const keepFromView = useCallback((tileId: string) => { keepPressedRef.current = tileId; onKeepTile(tileId); }, [onKeepTile]);
   const [keepFailedTileId, setKeepFailedTileId] = useState<string | null>(null);
+  /** How many times Keep has moved this view on to the next photo. */
+  const [movedOn, setMovedOn] = useState(0);
   useEffect(() => {
     const watched = keepWatchRef.current;
     const keeping = tile?.busyAction === 'keeping';
@@ -374,7 +376,7 @@ function InspectionOverlay({
     // stays on the photo with its note. The step opens the next photo still to keep (wrapping) or closes the view.
     if (watched.tileId === inspection.tileId && watched.keeping && watched.fromView && !keeping && tile?.status === 'kept') {
       const target = nextToKeep(tiles, index);
-      if (target) onInspect(target.id); else onClose();
+      if (target) { setMovedOn(count => count + 1); onInspect(target.id); } else onClose();
     }
   }, [inspection.tileId, tile?.busyAction, tile?.status, tile?.note, tiles, index, onInspect, onClose, disabled]);
   // The review row below already says the tile's note for an edge or subject check; never say it twice.
@@ -420,7 +422,10 @@ function InspectionOverlay({
     && (tile.busyAction === null || tile.busyAction === 'keeping'),
   );
 
-  const keepRefused = disabled || !tile || !canKeepSetTile(tile) || showingBefore;
+  // Keep moves on to the next photo by itself, so its Keep arrives under the same press: the second click of a double
+  // click, or a second K, must not keep a photo nobody has looked at. Browsing with the arrows holds nothing.
+  const keepHeld = useHeldAfterSwap(showKeep ? `keep-after-${movedOn}` : null);
+  const keepRefused = disabled || !tile || !canKeepSetTile(tile) || showingBefore || keepHeld;
   const heading = (
     <h3 id={headingId} data-ask-set-inspection-heading="true" className="min-w-0 truncate text-[13px] font-semibold text-primary">
       {COPY.inspectHeading(inspection.ordinal, tiles.length, inspection.name)}
@@ -502,7 +507,7 @@ function InspectionOverlay({
               type="button"
               data-ask-set-inspection-keep="true"
               aria-keyshortcuts={ASK_ARIA_KEYS.keep}
-              className={`${ASK_PRIMARY_CLASS} ${BUSY_REFUSED_CLASS}`}
+              className={keepRefused === 'held' ? ASK_PRIMARY_CLASS : `${ASK_PRIMARY_CLASS} ${BUSY_REFUSED_CLASS}`}
               {...busyRefusal(keepRefused, () => keepFromView(tile.id))}
             >
               <SteadyLabel busy={tile.busyAction === 'keeping'} rest={keepLabel} working={COPY.keepingOne} />
@@ -1756,7 +1761,7 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
   const allKept = counts !== null && keepAllCount === 0 && counts.drafts === 0 && counts.kept > 0 && counts.waitingOnAnswer + counts.edgeChecks
     + counts.subjectChoices + counts.scenes + counts.unavailable + counts.withEngine === 0;
   const stopShown = view.preparing || view.keepingAll || view.engineRunning || view.engineStarted && view.tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && tile.engineTaskOpen);
-  // Stop, Done and Keep N share the header's last seat: a late press on one must not press the next.
+  // Stop, Done and Keep N share the header's last seat: a late press on Stop or Done must not keep.
   const headerHeld = useHeldAfterSwap(!counts ? null : stopShown ? 'stop' : allKept ? 'done' : 'keep');
   if (!shown || !view.intent || !counts) return null;
 
@@ -2034,11 +2039,11 @@ export function AskSetReviewSurface(props: AskSetReviewSurfaceProps) {
           ) : null}
 
           {stopShown ? (
-            <button type="button" className={ASK_CONTROL_CLASS} {...busyRefusal(headerHeld, onStop)}>
+            <button type="button" className={ASK_CONTROL_CLASS} onClick={onStop}>
               {COPY.stopPreparing}
             </button>
           ) : allKept ? (
-            <button type="button" {...busyRefusal(headerHeld, requestClose)} className={ASK_PRIMARY_CLASS}>
+            <button type="button" onClick={requestClose} className={ASK_PRIMARY_CLASS}>
               {COPY.done}
             </button>
           ) : (

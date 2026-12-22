@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { passSwapHold } from '@/test/passSwapHold';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { AskSetReviewSurface, type AskSetReviewSurfaceProps } from './AskSetReviewSurface';
 import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
@@ -437,7 +438,7 @@ it('heads the 100% view "#2 of 3 · name" with the size in the heading\'s tip, n
   expect(screen.getAllByText(COPY.inspectDimensions(4000, 3000)).length).toBeGreaterThan(0);
 });
 
-it('after a Keep lands in the 100% view, opens the next photo still to keep, wrapping, and closes when none is left', () => {
+it('after a Keep lands in the 100% view, opens the next photo still to keep, wrapping, and closes when none is left', async () => {
   const onKeepTile = vi.fn();
   const onInspect = vi.fn();
   const onClose = vi.fn();
@@ -459,6 +460,7 @@ it('after a Keep lands in the 100% view, opens the next photo still to keep, wra
 
   // Keeping #1, the last one left, closes the view.
   mounted.rerender(<AskSetReviewSurface {...props(at('t-1', 1), onInspect, onClose, keptThree, { onKeepTile })} />);
+  await passSwapHold();
   fireEvent.click(document.querySelector<HTMLButtonElement>('[data-ask-set-inspection-keep="true"]')!);
   expect(onKeepTile).toHaveBeenCalledTimes(2);
   expect(onKeepTile).toHaveBeenLastCalledWith('t-1');
@@ -495,4 +497,35 @@ it('stays on the photo when its Keep ran from outside the 100% view (Keep All or
   mounted.rerender(<AskSetReviewSurface {...props(current, onInspect, onClose, withTile({ status: 'kept' }))} />);
   expect(onInspect).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it('after Keep moves on, a second click or K does not keep the next photo until it has been on screen a moment', () => {
+  vi.useFakeTimers();
+  try {
+    const onKeepTile = vi.fn();
+    const onInspect = vi.fn();
+    const shown = (tileId: string, ordinal: number, patch: Partial<AskSetTileView> = {}, loading = false) => <AskSetReviewSurface {...props(
+      inspection(tileId, ordinal, loading, loading ? {} : { draftUrl: 'blob:after' }), onInspect, vi.fn(),
+      TILES.map(item => item.id === 't-1' ? { ...item, ...patch } : item), { onKeepTile })} />;
+    const keep = () => document.querySelector<HTMLButtonElement>('[data-ask-set-inspection-keep="true"]')!;
+    const mounted = render(shown('t-1', 1));
+    fireEvent.click(keep());
+    mounted.rerender(shown('t-1', 1, { busyAction: 'keeping' }));
+    mounted.rerender(shown('t-1', 1, { status: 'kept' }));
+    expect(onInspect).toHaveBeenCalledExactlyOnceWith('t-2');
+    mounted.rerender(shown('t-2', 2, { status: 'kept' }, true));
+    mounted.rerender(shown('t-2', 2, { status: 'kept' }));
+    act(() => { vi.advanceTimersByTime(100); });
+    expect(keep().getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(keep());
+    fireEvent.keyDown(document.querySelector('[data-ask-set-inspection-viewport="true"]')!, { key: 'k' });
+    expect(onKeepTile.mock.calls).toEqual([['t-1']]);
+    act(() => { vi.advanceTimersByTime(700); });
+    expect(keep().getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(keep());
+    expect(onKeepTile.mock.calls).toEqual([['t-1'], ['t-2']]);
+    // Browsing there by hand holds nothing.
+    mounted.rerender(shown('t-3', 3, { status: 'kept' }));
+    expect(keep().getAttribute('aria-disabled')).toBeNull();
+  } finally { vi.useRealTimers(); }
 });

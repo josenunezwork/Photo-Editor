@@ -113,9 +113,12 @@ describe('ResultWalk Keep', () => {
 
     await settle({ requested: 1, kept: 1, earlierLook: 0, editorUpdated: 0 });
     await waitFor(() => expect(position()).toBe('Spot check 2 of 13'));
-    // The same button, still focused, ready for the next result: Enter on it keeps again.
+    // The same button, still focused. A second press of the same double click keeps nothing; then it is ready again.
     expect(document.activeElement).toBe(keep);
-    expect(keep.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(keep);
+    expect(keepPort).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(keep.getAttribute('aria-disabled')).toBeNull(), { timeout: 5_000 });
+    expect(document.activeElement).toBe(keep);
     expect(keep.getAttribute('aria-busy')).toBeNull();
     expect(keep.querySelector('[data-busy-mark]')).toBeNull();
     // The last result: nothing comes after it, but Next still closes the walk, so it stays live.
