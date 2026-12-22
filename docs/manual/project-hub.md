@@ -234,7 +234,7 @@ Reach it by choosing **Projects** in the rail, or from the Pro **Project** panel
 the Projects browser** button, which opens the hub directly on that project.
 
 **The toolbar** sits above the grid, and only over the grid — never over a project's detail
-view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the colour-tag filter chips, a **Sort projects** control, **New Project…**,
+view, and never over the empty state. The project count (just the number, *"30"*, read out as *"30 projects"*) sits in the top bar. The toolbar carries the colour-tag filter chips, a **Sort** control (named *Sort projects* for screen readers), **New Project…**,
 **Import Folder…** (the one filled button), a divider, then **Brand Kits** and, in a hosted build with a signed-in account, a **Refresh cloud projects** button.
 Once a colour filter narrows the grid the count follows it (*"2 of 12"*), and a signed-in
 account with cloud-only projects sees them named too (*"2 of 12 · 3 in cloud"*). A **Keep on

@@ -675,7 +675,7 @@ describe('status rollup chips, Needs-you sort and folder-first empty state', () 
       await user.click(container.querySelector<HTMLButtonElement>('[data-project-filter-reset="true"]')!);
       expect(cardIds(container)).toEqual(['p-run', 'p-stop', 'p-rev', 'p-idle']);
 
-      // Explicitly choosing Updated overrides the Needs you first default.
+      // Explicitly choosing Last edited overrides the Needs you first default.
       const sortTrigger = screen.getByRole('combobox', { name: 'Sort projects' });
       sortTrigger.focus();
       await user.keyboard('{Enter}');
