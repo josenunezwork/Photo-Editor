@@ -650,6 +650,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   const actions = useCanvasActions();
   const activeDocument = useEditorStore((state) => state.document);
+  // A run or a Keep may open a set photo behind this page for a moment: it is not the person's open photo, so Add waits.
+  const photoBorrowed = useEditorStore((state) => state.automationDocumentIsolationActive);
   const editorTabs = useDocumentTabsStore(state => state.tabs);
   const editorActiveTabId = useDocumentTabsStore(state => state.activeTabId);
   const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
@@ -1733,7 +1735,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     };
   }, [project.id, snapshotTileSignature]);
 
-  const canAddCurrent = Boolean(actions && activeDocument) && !working;
+  const canAddCurrent = Boolean(actions && activeDocument) && !working && !photoBorrowed;
   const commitTitle = () => {
     if (suppressTitleBlurRef.current) {
       suppressTitleBlurRef.current = false;
@@ -1799,7 +1801,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const activeDocumentName = activeTabTitle?.trim() || activeDocument?.name.trim() || 'Untitled';
 
   const handleAddCurrent = async () => {
-    if (!activeDocument || !actions || documentWorkRef.current || addCurrentRequestRef.current) return;
+    if (!activeDocument || !actions || documentWorkRef.current || addCurrentRequestRef.current
+      || useEditorStore.getState().automationDocumentIsolationActive) return;
     const request: AddCurrentRequest = {
       document: activeDocument,
       phase: 'assessing',
@@ -3252,8 +3255,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }] : []),
     ...(activeDocument ? [{
       key: 'add-current', label: addCurrentLabel,
-      ariaLabel: canAddCurrent ? addCurrentLabel : refusedProjectControlName(addCurrentLabel, working ? PROJECT_BUSY_REFUSAL : null),
-      detail: working ? PROJECT_BUSY_REFUSAL : undefined,
+      ariaLabel: canAddCurrent ? addCurrentLabel : refusedProjectControlName(addCurrentLabel, working || photoBorrowed ? PROJECT_BUSY_REFUSAL : null),
+      detail: working || photoBorrowed ? PROJECT_BUSY_REFUSAL : undefined,
       refused: !canAddCurrent, dataAttribute: 'data-project-add-current', onSelect: () => void handleAddCurrent(),
     }] : []),
     // Adding lives in one place: the empty project's drop box, then the header's Add ▾ menu once photos exist.

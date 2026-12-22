@@ -1,0 +1,6 @@
+{
+  "lane": "cx-mb-s16-b",
+  "files": ["src/ui/projects/project-methods-lazy/projectMethodReviewResolve.ts"],
+  "kind": "equivalent",
+  "reason": "Adds only an optional listener that hears why a photo stayed held, for a sentence on the project page. No branch, run input, receipt, stored row or count depends on it; every existing resolve test passes unchanged, and without the listener each added line is a no-op."
+}

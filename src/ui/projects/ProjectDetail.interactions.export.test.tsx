@@ -696,3 +696,24 @@ describe('Project Detail reviewed selection export', () => {
   });
 });
 
+it('refuses Add for a photo a run opened behind the page, and offers the person\'s own open photo again after', async () => {
+  const user = userEvent.setup();
+  const shown = project('borrowed', [versionedDocument()]);
+  useLibraryStore.setState({ projects: [shown] });
+  const own = createDocument({ name: 'My photo', width: 8, height: 8 });
+  act(() => { useEditorStore.getState().setDocument(own, { dirty: false }); });
+  const add = vi.fn();
+  useLibraryStore.setState({ addDocumentToProject: add });
+  renderDetail(shown, { showToast: vi.fn() } as unknown as CanvasActions);
+  await user.click(screen.getByRole('button', { name: 'Project options' }));
+  const item = () => document.querySelector<HTMLElement>('[data-project-add-current]')!;
+  expect(item().getAttribute('aria-disabled')).not.toBe('true');
+  let token!: ReturnType<ReturnType<typeof useEditorStore.getState>['acquireDocumentIsolation']>;
+  act(() => { token = useEditorStore.getState().acquireDocumentIsolation(own.id, { mode: 'permissive' }); });
+  expect(item().getAttribute('aria-disabled')).toBe('true');
+  expect(item().textContent).toContain(PROJECT_BUSY_REFUSAL);
+  await user.click(item());
+  expect(add).not.toHaveBeenCalled();
+  act(() => { useEditorStore.getState().releaseDocumentIsolation(token, () => true); });
+  expect(item().getAttribute('aria-disabled')).not.toBe('true');
+});
