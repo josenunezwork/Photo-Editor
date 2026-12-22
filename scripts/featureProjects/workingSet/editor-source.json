@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b3ac23c9b6e62b42cb975f416375e115f25b3b5b",
-  "editorRevision": "b3ac23c9b6e62b42cb975f416375e115f25b3b5b",
+  "qualifiedBase": "73927088220a70f2e772d96e0db49e5b051fa15e",
+  "editorRevision": "73927088220a70f2e772d96e0db49e5b051fa15e",
   "files": [
     {
       "path": "index.html",
@@ -15486,8 +15486,8 @@
     },
     {
       "path": "src/ui/automation/jobs/storedRunReason.ts",
-      "sha256": "1ab1cd1a7a467fc0e3ca6f23940c683c5fb6c3df209f6d31910185cbb48dcdbd",
-      "bytes": 38748
+      "sha256": "72b869db61df5d8c1c64915564271901782f6b8791aa4e9ab819a7d583a04ffa",
+      "bytes": 38954
     },
     {
       "path": "src/ui/automation/jobs/target-review-lazy/AutomationJobTargetResultsPanel.tsx",
@@ -16396,7 +16396,7 @@
     },
     {
       "path": "src/ui/canvas/hooks/useInlineTextBox.ts",
-      "sha256": "f6b7400ed1d58f9db23f4f2eeba3d01b183f270613fc500329277510e0c943a0",
+      "sha256": "77d09afa31d220c7a21900612adc8e4457fd59889aa3bb94bc1ea0d05b00f1c4",
       "bytes": 16026
     },
     {
@@ -23266,8 +23266,8 @@
     },
     {
       "path": "vite.config.ts",
-      "sha256": "9194007e7cc5af219b3d7ca8d612e44c19f6e817650fbe77ae5eed3ddb08c268",
-      "bytes": 217465
+      "sha256": "aec72902de0d6ccafad32da865e39cce7f2d5e6b661bd9ae31487bd8357170a5",
+      "bytes": 217588
     }
   ]
 }
