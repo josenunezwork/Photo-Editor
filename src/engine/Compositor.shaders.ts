@@ -284,6 +284,12 @@ out vec4 outColor;
 ${colorManagementGLSL}
 ${utilityGLSL}
 
+// The canvas averages half-float texels; a picture laid over it is read from 8-bit sRGB at full precision. In a smooth
+// ramp the average of two neighbouring levels lies halfway between them, so that rounding decides the level shown.
+vec4 asCanvasStores(vec4 texel) {
+  return vec4(unpackHalf2x16(packHalf2x16(texel.rg)), unpackHalf2x16(packHalf2x16(texel.ba)));
+}
+
 // Zoomed out, a screen pixel shows the average of everything beneath it; otherwise the texture's own filter applies.
 vec4 documentColor(vec2 uv) {
   if (uFootprint.x <= 1.0 && uFootprint.y <= 1.0) {
@@ -309,6 +315,7 @@ vec4 documentColor(vec2 uv) {
       if (uAccumulatorPremul == 1) {
         sum += texel * weight;
       } else {
+        if (uKeepAlpha != 0) texel = asCanvasStores(texel);
         texel = clamp(texel, 0.0, 1.0);
         sum += vec4(texel.rgb * texel.a, texel.a) * weight;
       }
