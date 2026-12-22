@@ -2453,5 +2453,6 @@ function iconComponentForHistoryIcon(icon: HistoryIcon): LucideIcon {
     return FileText;
   }
 
-  return RotateCcw;
+  // Not an arrow: beside the Undo button, a counter-clockwise arrow on a row reads as a control.
+  return Pencil;
 }
