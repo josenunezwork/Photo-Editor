@@ -87,7 +87,7 @@ describe('GroupEngineBoardLine', () => {
     publish({ phase: 'done', count: 5, cameBack: 2, kept: 2, leftToKeep: 0, notKept: 3, onOpenFirst });
     expect(screen.getByRole('status').textContent).toBe('Made by the image engine · 2 kept · 3 not kept');
     expect(screen.queryByRole('button')).toBeNull();
-    const status = screen.getByRole('status');
+    const status = screen.getByRole('status').parentElement!;
     expect(status.className).toContain('text-secondary');
     expect(status.className).not.toMatch(/warn|danger|error/i);
     const mark = line()!.querySelector('[data-ask-mark]')!;
@@ -151,7 +151,7 @@ describe('GroupEngineBoardLine', () => {
     expect(line()!.getAttribute('data-group-engine-board')).toBe(phase);
     const marks = line()!.querySelectorAll('[data-ask-mark]');
     expect(marks).toHaveLength(1);
-    expect(marks[0]!.closest('[role="status"]')).not.toBeNull();
+    expect(marks[0]!.parentElement!.querySelector(':scope > [role="status"]')).not.toBeNull();
     expect(marks[0]!.getAttribute('aria-hidden')).toBe('true');
     expect(marks[0]!.hasAttribute('data-ask-mark-live')).toBe(working);
     expect(marks[0]!.getAttribute('data-ask-mark-working')).toBe(working ? 'true' : null);

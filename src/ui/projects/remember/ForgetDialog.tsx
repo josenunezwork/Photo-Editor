@@ -6,6 +6,7 @@ import { CONFIRM_CANCEL_BUTTON_CLASS, CONFIRM_DANGER_BUTTON_CLASS } from '@/ui/p
 import { Dialog } from '@/ui/primitives/Dialog';
 
 import { FORGET_COPY, type ForgetChoice } from './forgetCopy';
+import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
 export interface ForgetDialogProps {
   readonly choice: ForgetChoice;
@@ -68,10 +69,10 @@ export function ForgetDialog({ choice, drafts, kept, exportedNames, progress, on
       ) : null}
       {/* The last line of the body, not a seat in the footer: the buttons keep their places while photos go back. */}
       {working ? (
-        <p aria-live="polite" className="mt-2 flex items-center gap-1.5 text-[12px] leading-4 text-secondary tabular-nums" role="status">
+        <div className="mt-2 flex items-center gap-1.5 text-[12px] leading-4 text-secondary tabular-nums">
           <BusyMark progress={progress.total ? progress.done / progress.total : null} size={12} />
-          {FORGET_COPY.working(progress.done, progress.total)}
-        </p>
+          <ProgressStatus as="span" phase="working" done={progress.done} total={progress.total} text={FORGET_COPY.working(progress.done, progress.total)} />
+        </div>
       ) : null}
     </Dialog>
   );

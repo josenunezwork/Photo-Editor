@@ -283,6 +283,7 @@ import { PROJECT_IMPORT_RESULT_COPY } from './projectImportResultCopy';
 import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute } from './projectImportResultModel';
+import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
 /** The receipt's scope name for a one-click export of every deliverable photo. */
 const QUICK_EXPORT_SCOPE_NAMES = {
@@ -566,7 +567,9 @@ function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onN
   return <section aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
     className="focus-ring mt-1 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
     data-ask-set-grid-bar="true">
-    <p aria-atomic="true" aria-live="polite" className="min-w-0 flex-1 truncate" title={line}>{line}</p>
+    <ProgressStatus className="min-w-0 flex-1 truncate" title={line} text={line}
+      phase={set.preparing ? 'preparing' : keeping ? 'keeping' : null}
+      done={set.preparing ? set.preparedCount : set.keepProgress?.done} total={set.preparing ? set.tiles.length : set.keepProgress?.total} />
     <CatalogueInlineNotice notice={notice} noticeKey={noticeKey} onDone={onNoticeDone} />
     <span className="flex shrink-0 items-center gap-1">
       {before && results.drafts > 0 ? <CatalogueBeforeButton before={before} /> : null}
@@ -1046,6 +1049,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const windowedDocuments = useMemo(() => resultGrid
     ? [...firstRow.rowIds.size ? resultGrid.ready.filter(ref => !firstRow.rowIds.has(ref.id)) : resultGrid.ready, ...resultGrid.rest]
     : visibleDocuments, [resultGrid, visibleDocuments, firstRow.rowIds]);
+  // Only some rows are mounted, so each tile says its own place and the full count to a screen reader.
+  const gridPositions = useMemo(() => new Map(windowedDocuments.map((ref, index) => [ref.id, index])), [windowedDocuments]);
   const isResultReady = useCallback((id: string) => photoResolvedStates.get(id) === 'ready', [photoResolvedStates]);
   /**
    * Opens the look-through on the first row's walk (or, with `rest`, on the ready results not yet looked at). Returns
@@ -4360,13 +4365,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </>) : (<>
         {renderNeedYouBlock()}
         <div
+          aria-label={PROJECT_DETAIL_COPY.photoGridName(photosOnly)}
           className="mt-1.5 grid items-start gap-2"
           ref={grid.gridRef}
+          role="list"
           style={{ gridTemplateColumns: `repeat(auto-fill,minmax(${grid.size.width}px,1fr))`, paddingTop: grid.window.paddingTop, paddingBottom: grid.window.paddingBottom, overflowAnchor: 'none' }}
           data-project-doc-grid="true"
         >
           {/* Only the rows near the viewport are mounted; padding stands in for the rest, and overflow-anchor: none stops browser scroll anchoring from jumping scrollTop when rows swap. */}
-          {grid.window.items.map(ref => renderGridTile(ref))}
+          {grid.window.items.map(ref => <div aria-posinset={(gridPositions.get(ref.id) ?? 0) + 1} aria-setsize={gridPositions.size}
+            className="min-w-0" key={ref.id} role="listitem">{renderGridTile(ref)}</div>)}
         </div>
       </>)}
 
@@ -4513,6 +4521,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
 
       <div className="mt-5 overflow-hidden rounded bg-input" data-project-brief-section="true">
+        <h2>
         <button
           aria-controls="project-brief-editor"
           aria-expanded={briefOpen}
@@ -4529,6 +4538,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             {briefOpen ? null : project.brief ? projectBriefPreview(project.brief) ?? PROJECT_DETAIL_COPY.instructionsStatus.set : project.decisions?.length ? PROJECT_DETAIL_COPY.instructionsStatus.decisionsOnly : PROJECT_DETAIL_COPY.instructionsStatus.none}
           </span>
         </button>
+        </h2>
         {briefOpen ? (
           <Suspense
             fallback={(
@@ -4550,6 +4560,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </div>
 
       <div className="mt-2 overflow-hidden rounded bg-input" data-project-notes-section="true">
+        <h2>
         <button
           aria-controls="project-notes-input"
           aria-expanded={notesOpen}
@@ -4577,6 +4588,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             </span>
           ) : null}
         </button>
+        </h2>
         {notesOpen ? (
           <div className="p-2.5">
             <textarea
@@ -4749,9 +4761,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         tone="danger"
       >
         {rejectRemovalProgress !== null ? (
-          <p className="mt-2 text-[12px] tabular-nums text-secondary" data-reject-removal-progress="true" role="status">
-            {PROJECT_DOCUMENT_SELECTION_COPY.progress(rejectRemovalProgress.done, rejectRemovalProgress.total)}
-          </p>
+          <ProgressStatus className="mt-2 text-[12px] tabular-nums text-secondary" data-reject-removal-progress="true" phase="removing"
+            done={rejectRemovalProgress.done} total={rejectRemovalProgress.total}
+            text={PROJECT_DOCUMENT_SELECTION_COPY.progress(rejectRemovalProgress.done, rejectRemovalProgress.total)} />
         ) : null}
       </Dialog>
 

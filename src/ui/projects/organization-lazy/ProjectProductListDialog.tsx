@@ -39,6 +39,7 @@ import {
   productListParseErrorMessage,
   PROJECT_PRODUCT_LIST_COPY as COPY,
 } from './projectProductListCopy';
+import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
 const VISIBLE_GROUP_CAP = 60;
 const ABSENT_LIST_CAP = 50;
@@ -517,9 +518,8 @@ export function ProjectProductListDialog({
 
         {phase.kind !== 'idle' ? (
           <div className="flex items-center justify-between gap-3 rounded-floating bg-control-fill px-3.5 py-2.5">
-            <p className="numeric text-[12px] text-secondary" role="status">
-              {phase.kind === 'reading' ? COPY.reading(phase.percent) : COPY.matching}
-            </p>
+            <ProgressStatus className="numeric text-[12px] text-secondary" phase={phase.kind} text={phase.kind === 'reading' ? COPY.reading(phase.percent) : COPY.matching}
+              done={phase.kind === 'reading' ? phase.percent : undefined} total={100} />
             <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={stopParse} type="button">
               {COPY.stop}
             </button>

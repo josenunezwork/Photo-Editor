@@ -83,7 +83,7 @@ describe('ForgetDialog', () => {
     expect(footer.contains(status)).toBe(false);
     expect([...footer.children].map(child => child.tagName)).toEqual(['BUTTON', 'BUTTON', 'BUTTON']);
     expect(screen.getByRole('alertdialog').contains(status)).toBe(true);
-    expect(status.querySelector('[data-busy-mark="known"]')).not.toBeNull();
+    expect(status.parentElement!.querySelector('[data-busy-mark="known"]')).not.toBeNull();
     const buttons = ['Forget and Put Back 5', 'Forget Only', 'Cancel'].map(name => screen.getByRole('button', { name }));
     for (const button of buttons) {
       expect(button.getAttribute('aria-disabled')).toBe('true');

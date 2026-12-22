@@ -46,6 +46,7 @@ import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 import { keptFilePort, recordKeptFiles } from './away/keptFiles';
 import { replacePort, reshotPort } from './away/reshot';
 import { startWatchRuntime } from './away/watchRuntime';
+import { SpokenProgress } from '@/ui/projects/ProgressStatus';
 
 // The project page's watched folder (desktop app only). A person picks the folder, the Look and the
 // output folder name, then starts watching. Nothing renders in a browser: there is no `host.folders`.
@@ -552,7 +553,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
                       ...(status.failed > 0 ? [{ label: UI.statFailed, value: String(status.failed) }] : []),
                     ]}
                   />
-                  <p aria-live="polite" className="sr-only">{COPY.counts(status.queued, status.done, status.failed)}</p>
+                  {/* A failure is spoken at once; saved and waiting counts at most every five seconds. */}
+                  <SpokenProgress phase={`failed-${status.failed.toString()}`} text={COPY.counts(status.queued, status.done, status.failed)} />
                 </section>
 
                 {activeAlert ? (

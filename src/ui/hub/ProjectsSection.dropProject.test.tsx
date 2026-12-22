@@ -470,7 +470,7 @@ describe('several photos dropped on the hub', () => {
     // Stopping keeps the photos already added, so Stop is the ghost button, not an accent link.
     expect(screen.getByRole('button', { name: START_SECTION_COPY.dropProjectStop }).className).toBe(GHOST);
     fireEvent.click(screen.getByRole('button', { name: START_SECTION_COPY.dropProjectStop }));
-    expect(screen.getByText(START_SECTION_COPY.dropProjectStopping)).toBeTruthy();
+    expect(screen.getByText(START_SECTION_COPY.dropProjectStopping, { selector: '[role="status"]' })).toBeTruthy();
     expect(ingest.mock.calls[0]![3]?.signal?.aborted).toBe(true);
     expect(openInTabs).not.toHaveBeenCalled();
     expect(created).toHaveLength(0);

@@ -255,7 +255,8 @@ export function ProjectHub(props: ProjectHubProps) {
   const setHubOpen = useEditorStore.getState().setHubOpen;
   const legacyRunActive = useAgentWorkspaceStore(state => state.liveRunGuard);
 
-  const inProjectDetail = hubSection === 'projects' && projects.some(project => project.id === hubProjectId);
+  const openProjectName = hubSection === 'projects' ? projects.find(project => project.id === hubProjectId)?.name : undefined;
+  const inProjectDetail = openProjectName !== undefined;
   const [reportedProjectsCount, setReportedProjectsCount] = useState<string | null | undefined>(undefined);
   const showProjectsHeaderTitle = hubSection === 'projects' && !inProjectDetail;
   const fallbackProjectsCount = !hubAdaptiveLandingPending
@@ -927,9 +928,10 @@ export function ProjectHub(props: ProjectHubProps) {
         )) : null}
 
         {/* Every top-level hub section shows its h1 here; inside an open project (`inProjectDetail`)
-            ProjectDetail shows the project's own title, so this heading stays sr-only there. */}
+            ProjectDetail shows the title as a text field, so this heading is sr-only there and carries the
+            project's name: it is the page's only heading that says which project this is. */}
         <h1 className={clsx('min-w-[2.5rem] sm:shrink-0 truncate text-[15px] font-semibold text-primary', !projectsCountLabel && 'sm:w-20', inProjectDetail && 'sr-only', mobileSearchOpen && 'max-sm:hidden')}>
-          {activeMeta.label}
+          {openProjectName ?? activeMeta.label}
         </h1>
         {/* The short count is for the eye; a screen reader hears the full words beside it. */}
         {projectsCountLabel ? (
