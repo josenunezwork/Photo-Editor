@@ -4,7 +4,7 @@ export interface DocumentSizePreset {
   label: string;
   width: number;
   height: number;
-  /** The resolution the size is meant for: Print is US Letter at 300 px/in. */
+  /** The resolution the size is meant for: Letter is US Letter at 300 px/in. */
   dpi?: number;
 }
 
@@ -12,7 +12,7 @@ export type DocumentSetupFill = 'transparent' | 'white' | 'foreground' | 'backgr
 
 export const DOCUMENT_SIZE_PRESETS: DocumentSizePreset[] = [
   { label: 'HD', width: 1920, height: 1080, dpi: 72 },
-  { label: 'Print', width: 2550, height: 3300, dpi: 300 },
+  { label: 'Letter', width: 2550, height: 3300, dpi: 300 },
   { label: 'Square', width: 2048, height: 2048, dpi: 72 },
 ];
 

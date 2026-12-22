@@ -81,6 +81,16 @@ describe('resolveGroupOnPage', () => {
   });
 });
 
+it('resolveGroupOnPage gives the entry the evidence its caller watches', async () => {
+  const resolve = vi.fn(async (_input: { subjectEvidence?: unknown }) => ({ promoted: 0, stillNeedsCheck: 1, total: 1 }));
+  const evidence = vi.fn() as unknown as NonNullable<PageResolvePorts['subjectEvidence']>, watched = vi.fn() as unknown as typeof evidence;
+  const ports: PageResolvePorts = { ...fakePorts([], [], resolve as unknown as PageResolvePorts['resolve']), subjectEvidence: evidence };
+  const watchSubject = vi.fn(() => watched);
+  await resolveGroupOnPage({ project, jobId: 'job-1', choice: 'keep-size', ordinals: [1], watchSubject }, ports);
+  expect(watchSubject).toHaveBeenCalledWith(evidence);
+  expect(resolve.mock.calls[0]![0].subjectEvidence).toBe(watched);
+});
+
 describe('resolveGroupOnPage when the entry stops part way', () => {
   for (const error of [new Error('gone'), new DOMException('Aborted', 'AbortError')]) {
     it(`counts the drafts made before a ${error.name} as made`, async () => {

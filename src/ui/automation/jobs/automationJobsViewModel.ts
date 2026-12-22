@@ -255,17 +255,6 @@ export function automationJobMissionScopePresentation(
   }
 }
 
-const STATUS_ORDER: Readonly<Record<AutomationJobStatus, number>> =
-  Object.freeze({
-    running: 0,
-    queued: 1,
-    paused: 2,
-    interrupted: 3,
-    failed: 4,
-    succeeded: 5,
-    cancelled: 6,
-  });
-
 const STATUS_LABEL: Readonly<Record<AutomationJobStatus, string>> =
   Object.freeze({
     queued: 'Queued',
@@ -561,7 +550,7 @@ export function automationJobOutcomeSummary(
     };
   if (job.status === 'cancelled')
     return {
-      text: `This run was cancelled with ${targetLabel}.`,
+      text: `This run was canceled with ${targetLabel}.`,
       hasMetrics: false,
     };
   return {
@@ -810,9 +799,9 @@ export function automationJobModelActivityHandoffText(
  */
 export const AUTOMATION_JOB_LATE_CANCEL_COPY = {
   finished:
-    'This run finished before the cancel applied. Nothing was cancelled.',
+    'This run finished before the cancel applied. Nothing was canceled.',
   stopped:
-    'This run had already stopped before the cancel applied. Nothing was cancelled.',
+    'This run had already stopped before the cancel applied. Nothing was canceled.',
 } as const;
 
 /**
@@ -843,18 +832,6 @@ export function automationJobControlError(
   if (status === 'fenced')
     return 'Another runner now owns this run. Refresh Activity before trying again.';
   return 'That action is no longer safe for this run. Review its current state.';
-}
-
-/** Operational jobs appear before historical outcomes; ties remain newest-first. */
-export function sortAutomationJobs(
-  jobs: readonly AutomationJobRecord[],
-): AutomationJobRecord[] {
-  return [...jobs].sort(
-    (left, right) =>
-      STATUS_ORDER[left.status] - STATUS_ORDER[right.status] ||
-      right.updatedAt - left.updatedAt ||
-      left.id.localeCompare(right.id),
-  );
 }
 
 /**

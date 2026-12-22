@@ -95,9 +95,13 @@ describe('the photo on the Hub while it opens', () => {
       expect(canvas.className).toContain('bg-canvas');
       expect([canvas.style.left, canvas.style.top, canvas.style.right, canvas.style.bottom]).toEqual(['52px', '113px', '416px', '27px']);
       // A slow decode shows the line alone rather than nothing.
-      act(() => { vi.advanceTimersByTime(200); });
+      act(() => { vi.advanceTimersByTime(299); });
+      expect(layer.style.opacity).toBe('0');
+      act(() => { vi.advanceTimersByTime(1); });
       expect(layer.style.opacity).toBe('1');
       expect(screen.getByText(HUB_OPENING_PHOTO_COPY.opening('mug.png')).getAttribute('role')).toBe('status');
+      act(() => { vi.advanceTimersByTime(8000); });
+      expect(screen.getByText('Still opening mug. Large photos take longer.').getAttribute('role')).toBe('status');
       mounted.unmount();
       expect(header.hasAttribute('inert')).toBe(false);
     } finally {

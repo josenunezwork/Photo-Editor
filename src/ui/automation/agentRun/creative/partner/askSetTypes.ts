@@ -1,3 +1,4 @@
+import type { AskSetReplyHandler } from './askSetReplies';
 import type { AskSetHeldFix } from './askSetHeldFix';
 import type { AskSetInspectionRegion } from './askSetInspectionRegions';
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
@@ -5,17 +6,38 @@ import type { PhotoStatistics } from '@/lib/automation/agent/creativePartner/pho
 import type { ReferenceLookProfile } from '@/lib/automation/agent/creativePartner/referenceLookDerivation';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { AskSetProjectRevertReceipt } from './askSetProjectRevert';
-import type { LibraryProject, SnapshotFidelity } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import type { ImageToneAdjustment, ProductToneSample, ToneTarget } from '@/lib/marketplace/toneMatch';
 import type { Document } from '@/model/Document';
 import type { DocumentMutationOptions } from '@/state/editorStore';
 import type { Command } from '@/state/history';
 import type { FaceConfidenceGridV1 } from '@/lib/automation/agent/creativePartner/regions/faceRegionMask';
 import type { AskSetWorkingCutoutSeed } from '@/ui/canvas/agent/partner/askSetFullSizeKeep';
-import type { GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
+import type { GeneralImageAsset, GeneralImagePixels, GeneralImagePublication, GeneralImageTaskController, GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import type { AskSetProjectLookOffer, AskSetProjectLookSample, AskSetProjectLookSettings } from './askSetToProjectLook';
 import type { AskActiveScope } from './askSetProjectScope';
 export type AskSetResolvedScope = 'project' | 'selection' | 'tabs';
+
+/** A request tried on the first photo it covers. The whole set it stands for was resolved then and does not move with the grid's selection. */
+export interface AskSetSample {
+  readonly projectId: string;
+  readonly scope: AskSetResolvedScope;
+  /** Every photo the request covers, the sample first. */
+  readonly refIds: readonly string[];
+  readonly intent: AskSetCompiledIntent;
+  /** The request's own reply line: finishing the sample is the same turn, so its result replaces the sample's words. */
+  readonly reply: AskSetReplyHandler;
+}
+
+/** The sample as Ask's scope line shows it. */
+export interface AskSetSampleView {
+  readonly name: string;
+  readonly total: number;
+  /** The sample shows a result the rest can follow; false while it drafts, when it failed, and while it is left out. */
+  readonly ready: boolean;
+  /** The person picked the product by hand and has not kept it: drafting the set again would lose the pick. */
+  readonly keepFirst: boolean;
+}
 
 export type AskSetTileStatus = 'preparing' | 'ready' | 'needs-engine' | 'kept' | 'undone' | 'error';
 
@@ -135,6 +157,21 @@ export interface AskSetSessionView {
   readonly engineSpendUnavailable?: boolean;
   readonly engineStarted?: boolean;
   readonly projectLook?: AskSetProjectLookOffer;
+  /** Set only while the live set is a sample of a larger one. */
+  readonly sample?: AskSetSampleView;
+}
+
+/** A set photo's live source, as `resolveLiveTileSource` reads it. */
+export type AskSetTileSource =
+  | { readonly kind: 'document'; readonly stamp: string; readonly doc: Document }
+  | { readonly kind: 'snapshot'; readonly stamp: string; readonly project: LibraryProject; readonly ref: LibraryDocumentRef; readonly tileDocumentId: string }
+  | { readonly kind: 'handle'; readonly stamp: string; readonly project: LibraryProject; readonly ref: LibraryDocumentRef; readonly file: File; readonly byteHash: string | null };
+
+export interface AskSetEngineRepublish {
+  readonly available: () => boolean;
+  /** Points the Keep at the photo as its Undo left it, or ends it when that is not the source the result was made from. */
+  readonly refreshSource: (source: AskSetTileSource) => Promise<void>;
+  readonly publish: (signal: AbortSignal) => Promise<GeneralImagePublication>;
 }
 
 export interface InternalTileData {
@@ -190,6 +227,13 @@ export interface InternalTileData {
     failure?: { readonly error: unknown };
   };
   engineDocumentId?: string;
+  /** The open task's way to publish its kept result again; Undo moves it to `engineKept`. */
+  engineRepublish?: AskSetEngineRepublish;
+  /**
+   * An undone engine Keep whose result can be kept again from the pixels already received. Its task is disposed, so
+   * nothing here can reach the engine; it stays through the next Keep, whose own Undo offers it once more.
+   */
+  engineKept?: Readonly<{ pixels: GeneralImagePixels; source: GeneralImageAsset | null; republish: AskSetEngineRepublish }>;
   /** The engine stopped on this photo; Retry sends it again. */
   engineFailed?: boolean;
   /** Preparing this photo on device failed; Retry prepares it again. */

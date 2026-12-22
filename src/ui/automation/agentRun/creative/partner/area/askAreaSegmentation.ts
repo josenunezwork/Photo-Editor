@@ -7,6 +7,11 @@ import { endAskAreaSelectorDownload, noteAskAreaSelectorProgress } from './askAr
 import { noteAskAreaModelObject } from './askAreaBrushObject';
 import { clearDroppedAskAreaCells, keepClickedAskAreaPart } from './askAreaClickedPart';
 import { needsConnection } from '@/lib/segmentation/modelStart';
+import { PROMPT_OBJECT_MODEL_BYTES } from '@/lib/segmentation/promptObjectModelChoice';
+import {
+  allowAskAreaFinder, askAreaFinderDeclined, askForAskAreaFinder, declineAskAreaFinder,
+  noteAskAreaFinderFailure, noteAskAreaMarkStarted, reopenAskAreaFinderQuestion, resetAskAreaFinderQuestionForTests,
+} from './askAreaFinderQuestion';
 
 export { eraseRoughBrushStroke, rasterizeRoughBrushStroke, type AskAreaPoint } from './askAreaBrushRaster';
 
@@ -46,7 +51,7 @@ export interface PickObjectAtPointOptions {
   readonly excludePeople?: boolean;
   /**
    * Try the on-device object selector first (Point click or Brush stroke, points in document pixels). Any answer that
-   * is not a mask (no GPU, offline, cancelled, a background click) falls through to the quick pick below, silently.
+   * is not a mask (no GPU, offline, Not Now, a background click) falls through to the quick pick below, silently.
    * Subject confirmations and a supplied cutout never set this, so their person and portrait rules stay as they are.
    */
   readonly selector?: { readonly mode: 'click' | 'stroke'; readonly points: readonly AskAreaPoint[] };
@@ -182,20 +187,15 @@ function selectorAvailable(options: PickObjectAtPointOptions): boolean {
   return Boolean(options.selector) && !options.computeCutout && options.excludePeople !== true && askAreaSelectorEnvironment();
 }
 
-/**
- * Aborted once the person cancels the selector's download (from a prefetch or a mark). Every selector call listens to
- * it, so a mark waiting behind a cancelled download falls back to the quick pick instead of starting the download
- * again.
- */
-let declined = new AbortController();
-
+/** `signal`, also aborted by the person's Not Now or Cancel, so nothing waiting behind a download starts it again. */
 function withDeclined(signal: AbortSignal): { signal: AbortSignal; release: () => void } {
-  if (signal.aborted || declined.signal.aborted) return { signal: AbortSignal.abort(), release: () => undefined };
+  const declined = askAreaFinderDeclined();
+  if (signal.aborted || declined.aborted) return { signal: AbortSignal.abort(), release: () => undefined };
   const both = new AbortController();
   const stop = () => both.abort();
   signal.addEventListener('abort', stop, { once: true });
-  declined.signal.addEventListener('abort', stop, { once: true });
-  return { signal: both.signal, release: () => { signal.removeEventListener('abort', stop); declined.signal.removeEventListener('abort', stop); } };
+  declined.addEventListener('abort', stop, { once: true });
+  return { signal: both.signal, release: () => { signal.removeEventListener('abort', stop); declined.removeEventListener('abort', stop); } };
 }
 
 let prefetching: Promise<boolean> | null = null;
@@ -204,36 +204,59 @@ let prefetching: Promise<boolean> | null = null;
 let selectorAnswered = false;
 
 /**
- * Starts the selector's chunk and model on their way before the first mark (Point or Brush hovered, focused or armed),
- * so a click usually finds the selector warm; never while the browser asks to save data. Once per session; a failed
- * attempt (offline, say) may be tried again later, a cancelled one never is. Download progress shows through
- * askAreaSelectorDownload.ts like a mark's. Resolves true when the model is ready on this device. Never throws.
+ * Starts the selector's chunk and model on their way before the first mark (Point or Brush armed), so a click usually
+ * finds the selector warm; never while the browser asks to save data. It asks nothing and downloads the model only when
+ * the person's yes is already on record (the worker refuses otherwise). `pressed`: they just pressed Download, so the
+ * save-data hint no longer decides. Once per session; a failed attempt may be tried again later. Download progress
+ * shows through askAreaSelectorDownload.ts like a mark's. Resolves true when the model is ready here. Never throws.
  */
-export function prefetchAskAreaSelector(): Promise<boolean> {
-  if (!askAreaSelectorEnvironment() || declined.signal.aborted) return Promise.resolve(false);
-  if ((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true) return Promise.resolve(false);
+export function prefetchAskAreaSelector(pressed = false): Promise<boolean> {
+  if (!askAreaSelectorEnvironment() || askAreaFinderDeclined().aborted) return Promise.resolve(false);
+  if (!pressed && (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true) return Promise.resolve(false);
   return prefetching ??= (async () => {
     const token = {};
+    const { signal, release } = withDeclined(new AbortController().signal);
+    if (pressed) noteAskAreaSelectorProgress(token, DOWNLOAD_ASKED, declineAskAreaFinder);
     try {
       const { askObjectSelectorDeclined, declineAskObjectSelector } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
-      if (askObjectSelectorDeclined()) { declined.abort(); return false; }
+      if (askObjectSelectorDeclined()) { prefetching = null; return false; }
       const { promptSegmentationClient } = await import('@/ui/canvas/segmentation-lazy/promptSegmentationClient');
-      const local = new AbortController();
-      const cancel = () => { declineAskObjectSelector(); declined.abort(); local.abort(); };
+      const cancel = () => { declineAskObjectSelector(); declineAskAreaFinder(); };
       const prepared = await promptSegmentationClient().prepare({
-        signal: local.signal,
+        signal,
         onProgress: progress => noteAskAreaSelectorProgress(token, progress, cancel),
       });
       // A machine that cannot run the selector keeps that answer for the session; anything else may be tried again.
       if (!prepared.ok && prepared.reason !== 'cpu-only') prefetching = null;
+      if (!prepared.ok && (prepared.reason === 'offline' || prepared.reason === 'download-failed')) noteAskAreaFinderFailure(prepared.reason);
       return prepared.ok;
     } catch {
       prefetching = null;
       return false;
     } finally {
+      release();
       endAskAreaSelectorDownload(token);
     }
   })();
+}
+
+/** The download as the composer shows it from the press on Download until the worker counts its first bytes. */
+const DOWNLOAD_ASKED = { loaded: 0, total: PROMPT_OBJECT_MODEL_BYTES } as const;
+
+/**
+ * The person's press on Download or Try Again: the only thing that records the yes. A mark waiting on the question goes
+ * on with the download; otherwise the download starts here. Never throws.
+ */
+export async function downloadAskAreaFinder(): Promise<void> {
+  if (allowAskAreaFinder()) return;
+  prefetching = null;
+  await prefetchAskAreaSelector(true);
+}
+
+/** After Not Now or Cancel: shows the question again, and lets the selector answer the marks that follow. Starts nothing. */
+export function reconsiderAskAreaFinder(): void {
+  reopenAskAreaFinderQuestion();
+  void import('@/ui/canvas/segmentation-lazy/askObjectSelector').then(({ resumeAskObjectSelector }) => resumeAskObjectSelector()).catch(() => undefined);
 }
 
 let quickPickWarm: Promise<void> | null = null;
@@ -279,7 +302,7 @@ export function prepareAskAreaQuickPick(): void {
 }
 
 /** Test seam: forgets a prefetch and a Cancel, so the next mark or prefetch starts again. */
-export function resetAskAreaSelectorPrefetchForTests(): void { prefetching = null; declined = new AbortController(); selectorAnswered = false; }
+export function resetAskAreaSelectorPrefetchForTests(): void { prefetching = null; resetAskAreaFinderQuestionForTests(); selectorAnswered = false; }
 
 /** The selector's answer when its mask was a piece of the background: no mark, and no quick pick either. */
 const UNCLEAR = new Float32Array(0);
@@ -300,16 +323,24 @@ async function checkWithPhoto(options: PickObjectAtPointOptions, mask: Float32Ar
 async function selectWithModel(options: PickObjectAtPointOptions, selector: NonNullable<PickObjectAtPointOptions['selector']>, onRefused: () => void): Promise<Float32Array | null> {
   const token = {};
   const { signal, release } = withDeclined(options.signal);
+  noteAskAreaMarkStarted();
   try {
     const { selectAskObject } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
-    const result = await selectAskObject({
+    const select = () => selectAskObject({
       sampleKey: options.sampleKey ?? `pick:${anonymousSampleKeys += 1}`,
       read: options.sample, docWidth: options.docWidth, docHeight: options.docHeight,
       ...(options.sampleAt ? { readAt: options.sampleAt } : {}),
       points: selector.points, mode: selector.mode, signal,
-      // The selector's own Cancel declines it for the session; aborting `declined` also releases marks queued behind it.
-      onProgress: (progress, cancel) => noteAskAreaSelectorProgress(token, progress, () => { cancel(); declined.abort(); }),
+      onProgress: (progress, cancel) => noteAskAreaSelectorProgress(token, progress, () => { cancel(); declineAskAreaFinder(); }),
     });
+    let result = await select();
+    // The worker is the one that knows whether the model is here and can run here, so the question comes only after it
+    // said a download is all that is missing. The mark waits; Download goes on with it, Not Now leaves the quick pick.
+    if (!result.ok && result.reason === 'not-allowed' && await askForAskAreaFinder(signal, selector.mode === 'click')) {
+      noteAskAreaSelectorProgress(token, DOWNLOAD_ASKED, declineAskAreaFinder);
+      result = await select();
+    }
+    if (!result.ok && (result.reason === 'offline' || result.reason === 'download-failed')) noteAskAreaFinderFailure(result.reason);
     if (!result.ok) {
       // The finder refused the click as the table or wall it landed on; the quick pick's answer decides the warning.
       if (result.reason === 'no-object' && selector.mode === 'click') onRefused();

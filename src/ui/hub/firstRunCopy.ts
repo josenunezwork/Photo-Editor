@@ -1,3 +1,5 @@
+import { countNoun } from '@/lib/shell/copyFormat';
+
 /** Copy for a first visit: the one door on Start, its sample row, the sample project and the window drop overlay. */
 export const FIRST_RUN_COPY = Object.freeze({
   dropHere: 'Drop photos here',
@@ -10,7 +12,7 @@ export const FIRST_RUN_COPY = Object.freeze({
   more: 'More ways to start',
   groupProjects: 'Projects',
   groupBlankCanvas: 'Without a project',
-  groupCatalogueTools: 'Catalogue tools',
+  groupCatalogueTools: 'Catalog tools',
   groupSamples: 'Samples',
   trySamples: 'Try a Sample Project',
   trySamplesHint: 'Makes a project from six product photos drawn on this device',
@@ -19,5 +21,7 @@ export const FIRST_RUN_COPY = Object.freeze({
   trySamplesBusy: 'Making the sample project…',
   trySamplesFailed: 'Could not make the sample project because this browser could not draw the photos. Try a folder of your own instead.',
   dropTitle: 'Drop photos anywhere',
-  dropDetail: 'Several photos or a folder become one project. One photo opens in the editor.',
+  /** The held files are known photos, so the drag says its one outcome instead of `dropTitle` and `dropDetail`. */
+  dropCounted: (count: number) => count === 1 ? 'Drop to open this photo' : `Drop to start a project with ${countNoun(count, 'photo')}`,
+  dropDetail: 'One photo opens in the editor. Several, or a folder, become a project.',
 });

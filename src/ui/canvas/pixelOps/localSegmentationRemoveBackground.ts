@@ -29,10 +29,10 @@ export function prepareRemoveBackgroundReview(
   resourceBridge: LayerResourceBridge | null,
 ): RemoveBackgroundReviewPreparation {
   if (!document?.selection?.bounds) {
-    return { status: 'unavailable', reason: 'The reviewed subject selection is no longer available.' };
+    return { status: 'unavailable', reason: 'That subject selection is no longer available. Select the subject again.' };
   }
   if (!resourceBridge) {
-    return { status: 'unavailable', reason: 'The canvas backing store is unavailable. Restore the canvas before creating a layer mask.' };
+    return { status: 'unavailable', reason: 'The canvas is not ready, so no mask was added. Try again in a moment.' };
   }
   const layer = activeLayerOf(document);
   if (!layer || layer.type !== 'raster') {

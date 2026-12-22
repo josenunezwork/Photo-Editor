@@ -5,37 +5,21 @@ import { clsx } from 'clsx';
 
 import {
   ArrowLeftRight,
-  Bandage,
-  Blend,
-  Brush,
   ChevronDown,
   ChevronUp,
-  Contrast,
   Crop,
-  Droplets,
-  Eraser,
-  Fingerprint,
-  Focus,
-  Frame,
   Hand,
   Lasso,
-  Magnet,
   MoreHorizontal,
   MousePointer2,
   Move,
-  PaintBucket,
-  Pencil,
-  PenTool,
-  Pipette,
-  Shapes,
   SquareDashed,
-  Stamp,
-  SunMedium,
   Type,
-  WandSparkles,
   Waves,
   ZoomIn,
 } from 'lucide-react';
+import { Contrast } from '@/ui/icons/moreIcons';
+import { Bandage, Brush, DodgeBurn, Droplet, Eraser, GradientSwatch, Magnet, PaintBucket, PenTool, Pencil, Pipette, Shapes, Smudge, Sponge, Stamp, TransformBox, WandSparkles } from '@/ui/icons/toolIcons';
 
 import { useEditorStore } from '@/state/editorStore';
 import { sameDocumentExceptEffectPreview, useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
@@ -45,6 +29,7 @@ import { ESSENTIAL_TOOL_IDS, MORE_TOOL_IDS, TOOL_IDS, toolHasFamily } from '@/mo
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { maskHintState, toolTooltipMeta } from '@/lib/shell/toolHints';
 import { useAskAreaHint } from './askAreaHint';
+import { glideViewportChange } from '@/lib/shell/viewportGlide';
 import { TOOLBAR_MORE_STOP_KEY, type ToolbarStop, toolbarColumnCount, toolbarRovingKeyboardAction } from '@/lib/shell/toolbarNav';
 import {
   toolbarColorAriaLabel,
@@ -60,6 +45,7 @@ import { ACTIVE_MARK_CLASS_NAME } from '@/ui/primitives/IconButton';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
+import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { TOOLBAR_COPY } from './toolbarCopy';
 
 interface ToolbarEntry {
@@ -74,7 +60,7 @@ interface ToolbarEntry {
  */
 export const toolIcons: Record<ToolId, LucideIcon> = {
   move: Move,
-  transform: Frame,
+  transform: TransformBox,
   marquee: SquareDashed,
   lasso: Lasso,
   magneticLasso: Magnet,
@@ -85,13 +71,13 @@ export const toolIcons: Record<ToolId, LucideIcon> = {
   pencil: Pencil,
   eraser: Eraser,
   bucket: PaintBucket,
-  gradient: Blend,
+  gradient: GradientSwatch,
   clone: Stamp,
   heal: Bandage,
-  dodgeBurn: SunMedium,
-  sponge: Droplets,
-  blurSharpen: Focus,
-  smudge: Fingerprint,
+  dodgeBurn: DodgeBurn,
+  sponge: Sponge,
+  blurSharpen: Droplet,
+  smudge: Smudge,
   liquify: Waves,
   text: Type,
   pen: PenTool,
@@ -200,16 +186,14 @@ export function Toolbar() {
   const actualSize = useEditorStore((state) => state.actualSize);
   // The painters' shortcut: double-click Hand to fit the photo, Zoom for 100 %.
   const handleViewToolDoubleClick = useCallback((tool: ToolId) => {
-    if (tool === 'hand') fitToWindow();
-    else if (tool === 'zoom') actualSize();
+    if (tool === 'hand') glideViewportChange(useEditorStore.getState, fitToWindow);
+    else if (tool === 'zoom') glideViewportChange(useEditorStore.getState, actualSize);
   }, [actualSize, fitToWindow]);
   const foregroundColor = useEditorStore(paintForegroundColor);
   const backgroundColor = useEditorStore(paintBackgroundColor);
   const setForegroundColor = useEditorStore((state) => state.setForegroundColor);
   const setBackgroundColor = useEditorStore((state) => state.setBackgroundColor);
-  const publishRecentColor = useEditorStore((state) => state.publishRecentColor);
-  // Each input tick previews the colour without touching Recent; the one native
-  // change event (picker closed) publishes the final colour once.
+  // Each tick previews the colour without touching Recent; ColorSwatch adds the settled colour when it closes.
   const previewForeground = useCallback((color: string) => setForegroundColor(color, false), [setForegroundColor]);
   const previewBackground = useCallback((color: string) => setBackgroundColor(color, false), [setBackgroundColor]);
   const swapColors = useEditorStore((state) => state.swapColors);
@@ -572,7 +556,7 @@ export function Toolbar() {
         <Tooltip content={TOOLBAR_COPY.previous} side="right">
           <button
             aria-label={TOOLBAR_COPY.previous}
-            className="focus-ring mb-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--button-disabled-text)]"
+            className="btn btn-ghost focus-ring mo-press mb-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
             aria-disabled={overflow.atStart ? true : undefined}
             onClick={() => { if (!overflow.atStart) moveTools('previous'); }}
             type="button"
@@ -695,7 +679,7 @@ export function Toolbar() {
         <Tooltip content={TOOLBAR_COPY.next} side="right">
           <button
             aria-label={TOOLBAR_COPY.next}
-            className="focus-ring mt-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-default aria-disabled:text-[var(--button-disabled-text)] aria-disabled:hover:bg-transparent aria-disabled:hover:text-[var(--button-disabled-text)]"
+            className="btn btn-ghost focus-ring mo-press mt-1 grid h-6 w-9 shrink-0 place-items-center rounded text-muted font-medium transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
             aria-disabled={overflow.atEnd ? true : undefined}
             onClick={() => { if (!overflow.atEnd) moveTools('next'); }}
             type="button"
@@ -710,14 +694,12 @@ export function Toolbar() {
             className="focus-ring-within absolute bottom-0 right-0 h-6 w-6 overflow-hidden rounded border border-strong shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={backgroundColor}
             onChange={previewBackground}
-            onCommit={publishRecentColor}
             target="background"
           />
           <ToolbarColorSwatch
             className="focus-ring-within absolute left-0 top-0 h-7 w-7 overflow-hidden rounded border border-primary shadow-sm transition-[border-color,box-shadow] duration-150 ease-pro hover:border-accent-hover"
             color={foregroundColor}
             onChange={previewForeground}
-            onCommit={publishRecentColor}
             target="foreground"
           />
         </div>
@@ -740,7 +722,7 @@ export function Toolbar() {
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.swapColors)}
               aria-label={toolbarSwapColorsAriaLabel(SHORTCUTS.swapColors)}
-              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className={BUTTON_ICON_SMALL}
               onClick={swapColors}
               type="button"
             >
@@ -751,7 +733,7 @@ export function Toolbar() {
             <button
               aria-keyshortcuts={ariaKeyShortcut(SHORTCUTS.defaultColors)}
               aria-label={toolbarResetColorsAriaLabel(SHORTCUTS.defaultColors)}
-              className="focus-ring grid h-6 w-6 place-items-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+              className={BUTTON_ICON_SMALL}
               onClick={() => resetColors()}
               type="button"
             >
@@ -836,13 +818,11 @@ const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
   className,
   color,
   onChange,
-  onCommit,
   target,
 }: {
   className: string;
   color: string;
   onChange: (color: string) => void;
-  onCommit: (color: string) => void;
   target: ToolbarColorTarget;
 }) {
   const label = toolbarColorAriaLabel(target, color);
@@ -852,7 +832,7 @@ const ToolbarColorSwatch = memo(function ToolbarColorSwatch({
   return (
     <Tooltip content={toolbarColorTooltip(target, color)} onOpenChange={(next) => setTipOpen(!pickerOpen && next)} open={!pickerOpen && tipOpen} side="right">
       <span className={className}>
-        <ColorSwatch fill hideLabel label={label} onChange={onChange} onClose={onCommit} onOpenChange={(open) => { setPickerOpen(open); if (open) setTipOpen(false); }} value={color} />
+        <ColorSwatch fill hideLabel label={label} onChange={onChange} onOpenChange={(open) => { setPickerOpen(open); if (open) setTipOpen(false); }} value={color} />
       </span>
     </Tooltip>
   );

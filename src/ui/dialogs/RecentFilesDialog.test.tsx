@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 //
 // A recent file that was moved or deleted is gone: Open Recent says so and
-// leads to Choose Again (and Remove from list where the host offers it),
+// leads to Choose Again or Remove from List,
 // never a Try Again that can only fail the same way. Other read failures keep Try Again.
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { recentAssetId } from '@/lib/library/libraryDb';
@@ -13,9 +13,14 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { TooltipProvider } from '@/ui/primitives';
 
 import { RecentFilesDialog } from './RecentFilesDialog';
-import { recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
+import { recentFileRemoveFailedMessage, recentFileReopenCopy, recentFileReopenMessage } from './recentFileReopenCopy';
 
-const { readLinkedFile } = vi.hoisted(() => ({ readLinkedFile: vi.fn() }));
+const { readLinkedFile, removeRecentFile } = vi.hoisted(() => ({
+  readLinkedFile: vi.fn(),
+  removeRecentFile: vi.fn<(id: string) => Promise<boolean>>(),
+}));
+
+vi.mock('@/state/removeRecentFile', () => ({ removeRecentFile }));
 
 vi.mock('@/lib/library/linkedSource', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/library/linkedSource')>(),
@@ -35,30 +40,33 @@ function stageHandle(getFile: () => Promise<File>): void {
   useLibraryStore.setState({ hydrated: true, projects: [], recentAssets: { [recentAssetId(ENTRY.name, ENTRY.kind)]: { handle } as never } });
 }
 
-function renderDialog(onRemoveEntry?: (entry: RecentFileEntry) => void) {
+function renderDialog(initial: RecentFileEntry[] = [ENTRY]) {
   const onOpenFile = vi.fn().mockResolvedValue({ opened: true });
   const onPickFile = vi.fn();
-  render(
+  const dialog = (entries: RecentFileEntry[]) => (
     <TooltipProvider>
       <RecentFilesDialog
-        entries={[ENTRY]}
+        entries={entries}
         onClear={vi.fn()}
         onOpenChange={vi.fn()}
         onOpenFile={onOpenFile}
         onPickFile={onPickFile}
-        {...(onRemoveEntry ? { onRemoveEntry } : {})}
         open
       />
-    </TooltipProvider>,
+    </TooltipProvider>
   );
-  return { onOpenFile, onPickFile };
+  const view = render(dialog(initial));
+  return { onOpenFile, onPickFile, show: (entries: RecentFileEntry[]) => view.rerender(dialog(entries)) };
 }
 
 function row(): HTMLElement {
   return document.body.querySelector<HTMLElement>('[data-recent-entry] > button')!;
 }
 
-beforeEach(() => readLinkedFile.mockReset());
+beforeEach(() => {
+  readLinkedFile.mockReset();
+  removeRecentFile.mockReset();
+});
 
 afterEach(() => {
   cleanup();
@@ -92,21 +100,45 @@ describe('Open Recent on a file that is gone', () => {
     expect(document.body.textContent).not.toContain(recentFileReopenCopy.retry);
   });
 
-  it('offers Remove from list for a gone file when the host can remove it', async () => {
+  it('removes a gone file once, then moves focus to the next row', async () => {
     stageHandle(() => Promise.reject(new DOMException('gone', 'NotFoundError')));
-    const onRemoveEntry = vi.fn();
-    renderDialog(onRemoveEntry);
+    const next: RecentFileEntry = { ...ENTRY, id: 'image:Dune.jpg', name: 'Dune.jpg' };
+    let finish = (_removed: boolean): void => undefined;
+    removeRecentFile.mockReturnValue(new Promise((resolve) => { finish = resolve; }));
+    const { show } = renderDialog([ENTRY, next]);
 
     fireEvent.click(row());
     const remove = await screen.findByRole('button', { name: `Remove “${ENTRY.name}” from the list` });
     expect(remove.textContent).toBe(recentFileReopenCopy.removeFromList);
+    remove.focus();
     fireEvent.click(remove);
-    expect(onRemoveEntry).toHaveBeenCalledWith(ENTRY);
+    fireEvent.click(remove);
+    expect(removeRecentFile.mock.calls).toEqual([[ENTRY.id]]);
+
+    show([next]);
+    await act(async () => finish(true));
+    expect(document.body.textContent).not.toContain(ENTRY.name);
+    expect((document.activeElement as HTMLElement).dataset.recentRow).toBe(next.id);
+  });
+
+  it('says a removal failed on the row and leaves the button there to try again', async () => {
+    stageHandle(() => Promise.reject(new DOMException('gone', 'NotFoundError')));
+    removeRecentFile.mockResolvedValueOnce(false).mockResolvedValueOnce(true);
+    renderDialog();
+
+    fireEvent.click(row());
+    const remove = await screen.findByRole('button', { name: `Remove “${ENTRY.name}” from the list` });
+    fireEvent.click(remove);
+    await waitFor(() => expect(screen.getByRole('status').textContent).toBe(recentFileRemoveFailedMessage(ENTRY.name)));
+    expect(remove.isConnected).toBe(true);
+    fireEvent.click(remove);
+    await waitFor(() => expect(remove.isConnected).toBe(false));
+    expect(removeRecentFile).toHaveBeenCalledTimes(2);
   });
 
   it('keeps Try Again for a read that failed for another reason', async () => {
     stageHandle(() => Promise.reject(new DOMException('busy', 'NotReadableError')));
-    renderDialog(vi.fn());
+    renderDialog();
 
     fireEvent.click(row());
     await waitFor(() => expect(screen.getByRole('status').textContent).toBe(recentFileReopenMessage(ENTRY.name, 'read-failed')));

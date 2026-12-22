@@ -102,9 +102,22 @@ function boundedFamilyId(id: string, maxChars = MAX_PRODUCT_FAMILY_ID_CHARS): st
   return `${id.slice(0, cut)}${suffix}`;
 }
 
-function titleCaseTokens(words: readonly string[]): string {
+/**
+ * The words a file name writes in capitals ("MB", "MB1001"), lower-cased. In a name that is capitals throughout, only
+ * short words and codes with a digit count: there "MAILBOX" is a word, not an abbreviation.
+ */
+function capitalTokens(name: string): ReadonlySet<string> {
+  const mixed = /[a-z]/u.test(name);
+  return new Set(name.split(/[^A-Za-z0-9]+/u)
+    .filter(token => /^(?=.*[A-Z])[A-Z0-9]{2,}$/u.test(token) && (mixed || token.length <= 3 || /\d/u.test(token)))
+    .map(token => token.toLowerCase()));
+}
+
+const NO_CAPITALS: ReadonlySet<string> = new Set();
+
+function titleCaseTokens(words: readonly string[], capitals: ReadonlySet<string> = NO_CAPITALS): string {
   return words.map((word, index) => {
-    if (ACRONYM_WORDS.test(word)) return word.toUpperCase();
+    if (ACRONYM_WORDS.test(word) || capitals.has(word)) return word.toUpperCase();
     if (index > 0 && SMALL_TITLE_WORDS.has(word)) return word;
     return word.charAt(0).toUpperCase() + word.slice(1);
   }).join(' ');
@@ -149,7 +162,7 @@ export function parseProductNameStem(rawTitle: string): ProductNameStem {
     };
   }
 
-  const expanded = core
+  const separated = core
     .replace(/([a-z])([A-Z])/gu, '$1-$2')
     .replace(/([A-Z]+)([A-Z][a-z])/gu, '$1-$2')
     .replace(/(single|double|triple|four|five|six|eight)(tier|door)/giu, '$1-$2')
@@ -160,8 +173,8 @@ export function parseProductNameStem(rawTitle: string): ProductNameStem {
     .replace(/openaccess/giu, 'open-access')
     .replace(/cellphone/giu, 'cell-phone')
     .replace(/woodlockers/giu, 'wood-lockers')
-    .replace(/gearlockers/giu, 'gear-lockers')
-    .toLowerCase();
+    .replace(/gearlockers/giu, 'gear-lockers');
+  const expanded = separated.toLowerCase();
 
   const rawTokens = expanded.split(/[^a-z0-9]+/u).filter(Boolean);
   if (rawTokens.some(token => token === 'room' || token === 'corridor' || token === 'hallway' || token === 'club' || token === 'gym')) {
@@ -278,7 +291,7 @@ export function parseProductNameStem(rawTitle: string): ProductNameStem {
   return {
     skuCode: null,
     seriesKey: boundedFamilyId(`stem:${normalized.join('-')}`),
-    label: titleCaseTokens(normalized),
+    label: titleCaseTokens(normalized, capitalTokens(separated)),
     category,
     genericName: false,
   };
@@ -291,16 +304,33 @@ function skuSeriesLabel(stems: readonly ProductNameStem[], fallback: string): st
   return `Models ${codes[0]} – ${codes[codes.length - 1]}`;
 }
 
-function cliToneLabel(toneGroup: string): string {
+function cliToneLabel(toneGroup: string, title: string): string {
   const raw = toneGroup.replace(/^(?:sku|folder):/u, '');
   const words = raw.replace(/^\d{1,3}[-_]+/u, '').split(/[-_/]+/u).filter(Boolean);
-  return words.length ? titleCaseTokens(words) : raw;
+  return words.length ? titleCaseTokens(words, capitalTokens(title.replace(/\.[a-z0-9]{2,8}$/iu, ''))) : raw;
 }
 
 function categoriesCompatible(left: ProductFamilyCategory, right: ProductFamilyCategory): boolean {
   if (left === 'diagram' || right === 'diagram') return false;
   if (left === 'other' || left === 'generic' || right === 'other' || right === 'generic') return true;
   return left === right;
+}
+
+/** Labels stored on explicit members, by group. */
+function labelsByFamily(targets: Iterable<{ readonly id: string; readonly label: string }>): Map<string, string[]> {
+  const labels = new Map<string, string[]>();
+  for (const target of targets) labels.set(target.id, [...(labels.get(target.id) ?? []), target.label]);
+  return labels;
+}
+
+/** The automatic name as it was written before it kept capitals ("Mb Series"); a moved photo may still store it. */
+function titleCasedLabel(label: string): string {
+  return label.split(' ').map(word => /^[A-Z0-9]{2,}$/u.test(word) && !ACRONYM_WORDS.test(word) ? word.charAt(0) + word.slice(1).toLowerCase() : word).join(' ');
+}
+
+/** Automatic names that change with the group's members: the SKU range and the shape group's number. */
+function isDerivedLabel(id: string, label: string): boolean {
+  return (id.startsWith('sku-series:') && /^Models? (?:S-)?\d{5}/u.test(label)) || (id.startsWith('shape:') && /^Product \d+$/u.test(label));
 }
 
 export function groupProductFamilies(
@@ -347,12 +377,22 @@ export function groupProductFamilies(
     if (item.toneGroup) toneCounts.set(item.toneGroup, (toneCounts.get(item.toneGroup) ?? 0) + 1);
   }
 
+  const forcedTargetIds = new Set([...forcedFamily.values()].map(target => target.id));
+  const nameKey = (item: Item): string | null => {
+    // A renamed group holds only explicit members, so its id, not a count, says that its file-name group exists.
+    const toneKey = item.toneGroup ? boundedFamilyId(item.toneGroup) : null;
+    if (toneKey && ((toneCounts.get(item.toneGroup!) ?? 0) >= 2 || forcedTargetIds.has(toneKey))) return toneKey;
+    return item.stem.seriesKey ? boundedFamilyId(item.stem.seriesKey) : null;
+  };
+  const isStudio = (item: Item): boolean => Boolean(item.shape?.plainStudio) || !item.hasMeasuredShape;
+  // Groups whose own cutouts are all explicit members (a rename makes them so): room scenes still get a group apart.
+  const explicitStudioIds = new Set(items
+    .filter(item => isStudio(item) && forcedFamily.has(item.photo.id) && forcedFamily.get(item.photo.id)!.id === nameKey(item))
+    .map(item => forcedFamily.get(item.photo.id)!.id));
+
   const stemBuckets = new Map<string, Item[]>();
   for (const item of autoPool) {
-    const rawKey = item.toneGroup && (toneCounts.get(item.toneGroup) ?? 0) >= 2
-      ? item.toneGroup
-      : item.stem.seriesKey;
-    const key = rawKey ? boundedFamilyId(rawKey) : null;
+    const key = nameKey(item);
     if (!key) continue;
     const bucket = stemBuckets.get(key) ?? [];
     bucket.push(item);
@@ -369,7 +409,6 @@ export function groupProductFamilies(
 
   const familyMap = new Map<string, WorkingFamily>();
   const assigned = new Set<string>();
-  const forcedTargetIds = new Set([...forcedFamily.values()].map(target => target.id));
 
   for (const [key, bucket] of stemBuckets) {
     // Only split studio cutouts from non-studio room scenes once shapes have been measured.
@@ -379,7 +418,7 @@ export function groupProductFamilies(
         const label = key.startsWith('sku-series:')
           ? skuSeriesLabel(bucket.map(item => item.stem), bucket[0]!.stem.label)
           : key.startsWith('sku:') || key.startsWith('folder:')
-            ? cliToneLabel(key)
+            ? cliToneLabel(key, bucket[0]!.photo.title)
             : bucket[0]!.stem.label;
         familyMap.set(key, { id: key, label, category: bucket[0]!.stem.category, members: [...bucket], autoCount: bucket.length });
         for (const item of bucket) assigned.add(item.photo.id);
@@ -387,26 +426,26 @@ export function groupProductFamilies(
       continue;
     }
 
-    const studio = bucket.filter(item => item.shape?.plainStudio || !item.hasMeasuredShape);
+    const studio = bucket.filter(isStudio);
     const nonStudio = bucket.filter(item => item.hasMeasuredShape && !item.shape?.plainStudio);
     if (studio.length >= 2 || (studio.length === 1 && forcedTargetIds.has(key))) {
       const label = key.startsWith('sku-series:')
         ? skuSeriesLabel(studio.map(item => item.stem), studio[0]!.stem.label)
         : key.startsWith('sku:') || key.startsWith('folder:')
-          ? cliToneLabel(key)
+          ? cliToneLabel(key, studio[0]!.photo.title)
           : studio[0]!.stem.label;
       familyMap.set(key, { id: key, label, category: studio[0]!.stem.category, members: [...studio], autoCount: studio.length });
       for (const item of studio) assigned.add(item.photo.id);
     }
-    if (nonStudio.length >= 2 || (nonStudio.length === 1 && studio.length === 0 && forcedTargetIds.has(key))) {
-      // Check familyMap.has(key) rather than studio.length >= 2 so a 1-photo studio bucket
-      // created for a manual override is not overwritten by the scenes bucket.
-      const hasStudioFamily = familyMap.has(key);
-      const sceneKey = hasStudioFamily ? boundedFamilyId(`${key}:scenes`) : key;
+    // Check familyMap.has(key) rather than studio.length >= 2 so a 1-photo studio bucket
+    // created for a manual override is not overwritten by the scenes bucket.
+    const hasStudioFamily = familyMap.has(key) || explicitStudioIds.has(key);
+    const sceneKey = hasStudioFamily ? boundedFamilyId(`${key}:scenes`) : key;
+    if (nonStudio.length >= 2 || (nonStudio.length === 1 && studio.length === 0 && forcedTargetIds.has(sceneKey))) {
       const baseLabel = key.startsWith('sku-series:')
         ? skuSeriesLabel(nonStudio.map(item => item.stem), nonStudio[0]!.stem.label)
         : key.startsWith('sku:') || key.startsWith('folder:')
-          ? cliToneLabel(key)
+          ? cliToneLabel(key, nonStudio[0]!.photo.title)
           : nonStudio[0]!.stem.label;
       const label = hasStudioFamily ? `${baseLabel} (Scenes)` : baseLabel;
       familyMap.set(sceneKey, { id: sceneKey, label, category: nonStudio[0]!.stem.category, members: [...nonStudio], autoCount: nonStudio.length });
@@ -473,6 +512,17 @@ export function groupProductFamilies(
     for (const item of clique) assigned.add(item.photo.id);
   });
 
+  // A rename is stored as the label on explicit members, so it must also name the photos that join by themselves later.
+  // A moved photo stores the automatic name of its day, which is no choice and must not freeze a changing one.
+  const chosenLabels = new Map<string, string>();
+  for (const [id, labels] of labelsByFamily(forcedFamily.values())) {
+    const family = familyMap.get(id);
+    if (!family) continue;
+    const derived = new Set([family.label, ...family.members.map(member => member.stem.label)].flatMap(label => [label, titleCasedLabel(label)]));
+    const chosen = labels.find(label => !derived.has(label) && !isDerivedLabel(id, label));
+    if (chosen !== undefined) chosenLabels.set(id, chosen);
+  }
+
   // Apply explicit `{ kind: 'family', id, label }` overrides last so manual moves attach
   // to an existing family or form a pair with another photo sharing that family id.
   for (const item of items) {
@@ -506,7 +556,7 @@ export function groupProductFamilies(
     );
     families.push({
       id: family.id,
-      label: family.label,
+      label: chosenLabels.get(family.id) ?? family.label,
       photos: sortedMembers.map(member => member.photo),
       framingFinding,
       custom: family.autoCount < 2,
@@ -532,4 +582,25 @@ export function customFamilyForPair(anchor: LibraryDocumentRef): { id: string; l
   // manual family rather than reusing stem.seriesKey and merging back into the old group.
   const useManualId = anchor.productFamily?.kind === 'loose' || !stem.seriesKey;
   return { id: boundedFamilyId(useManualId ? `manual:${anchor.id}` : stem.seriesKey!), label };
+}
+
+/**
+ * A new product for photos a person set apart. Its id must be unused: a photo's own file-name id, or a manual id its
+ * old group still carries, would put the photos straight back.
+ */
+export function newProductForPhotos(
+  photos: readonly LibraryDocumentRef[],
+  takenIds: ReadonlySet<string>,
+  takenLabels: ReadonlySet<string>,
+): { id: string; label: string } {
+  const anchor = photos[0]!;
+  const unused = (base: string, taken: ReadonlySet<string>, join: string) => {
+    let value = base;
+    for (let count = 2; taken.has(value); count += 1) value = `${base}${join}${count.toString()}`;
+    return value;
+  };
+  return {
+    id: unused(boundedFamilyId(`manual:${anchor.id}`, MAX_PRODUCT_FAMILY_ID_CHARS - 8), takenIds, ':'),
+    label: unused(customFamilyForPair(anchor).label, takenLabels, ' '),
+  };
 }

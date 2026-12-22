@@ -262,7 +262,7 @@ export function AngleDial({ createGesture, label, value, min, max, step, default
   );
 }
 
-/** The centre figure: click to type (arithmetic allowed), drag sideways to scrub. */
+/** The centre figure: click to type (arithmetic allowed), drag sideways to scrub; Escape mid-scrub puts the start back. */
 function AngleReadout({ createGesture, label, max, min, onClamp, onSet, step, value }: Pick<AngleDialProps, 'createGesture' | 'label' | 'max' | 'min' | 'onSet' | 'step' | 'value'> & { onClamp: (typed: number, committed: number) => void }) {
   const drag = useRef(null as { pointerId: number; x: number; value: number; handle: EffectGesture<number> | null } | null);
   const finish = (cancel = false) => {
@@ -278,6 +278,11 @@ function AngleReadout({ createGesture, label, max, min, onClamp, onSet, step, va
   };
   return <DraftNumberInput aria-label={label + ' value'} className="w-[4.2ch] cursor-ew-resize !px-0 text-right [@media(pointer:coarse)]:min-h-11" label="" math max={max} min={min} step={step}
     variant="inline" value={Number(value.toFixed(3))} onClamp={onClamp} onCommit={onSet}
+    onKeyDown={event => {
+      if (event.key !== 'Escape' || !drag.current?.handle || event.nativeEvent.isComposing) return;
+      event.preventDefault(); event.stopPropagation();
+      finish(true);
+    }}
     onPointerDown={event => {
       if (event.button !== 0 || drag.current || event.currentTarget.dataset.draftActive) return;
       event.currentTarget.setPointerCapture?.(event.pointerId);

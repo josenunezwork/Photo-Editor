@@ -2,6 +2,7 @@ import { recentLibraryHandle, recentLibraryLink } from '@/lib/library/recentAsse
 import { readLinkedFile } from '@/lib/library/linkedSource';
 import { MAX_LIBRARY_PROJECT_DOCUMENTS } from '@/lib/library/libraryDb';
 import { pastedImageName, PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
+import { withoutRepeatedDepthNote } from '@/lib/image/depthNoteOnce';
 import { awaitPendingFullResolutionUpgrade, forgetFullResolutionUpgrade, fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { FULL_RESOLUTION_COPY } from '@/lib/image/fullResolutionCopy';
 import { loadPhotoshop, PhotoshopSupportUnavailableError } from '@/lib/project/photoshopLoader';
@@ -12,6 +13,9 @@ import { CLOSE_DOCUMENT_DIALOG_COPY } from '@/ui/dialogs/CloseDocumentDialog.cop
 import { imageImportIntent } from '@/lib/document/imageImportIntent';
 import { flushSync } from 'react-dom';
 import { announceAskPhotoOpened } from '@/lib/shell/askPhotoOpen';
+import { CLIPBOARD_PASTE_COPY } from '@/lib/clipboard/clipboardCopy';
+import { centredPlacement, lastCopiedRegion, pastePlacement } from '@/lib/clipboard/pastePlacement';
+import { FileOpenRefusal } from './fileOpenRefusal';
 import { replacementMemoryReservation } from './replaceContentsMemory';
 import { smartObjectPreviewCopy } from './smartObjectPreviewCopy';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
@@ -20,7 +24,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type MutableRefObject 
 
 import type { Compositor } from '@/engine/Compositor';
 import type { LayerResourceSnapshot } from '@/engine/ResourceManager';
-import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureSnapshot';
+import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { stageReplaceContents } from './replaceContentsStage';
 import { EFFECT_DRAFT_COPY } from '@/lib/effect/effectDraftCopy';
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
@@ -35,7 +39,8 @@ import {
   recoverySavepointCovers,
   type RecoveryCheckpointWitness,
 } from '@/lib/platform/sessionRecovery';
-import { operationNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
+import { recordDiagnostic } from '@/lib/platform/errorLog';
+import { operationNotificationPolicy, quietNotificationPolicy, snapshotNotificationDetails, type ShowNotification } from '@/lib/platform/notifications';
 import {
   ensureReadPermission,
   ensureReadWritePermission,
@@ -75,7 +80,7 @@ import type { AuthoritativeSavedProjectDocumentSnapshot } from '@/lib/library/pr
 import type { SnapshotFidelity } from '@/lib/library/types';
 import type { ProjectSaveOutcome, ProjectSaveOutcomeObserver } from '@/lib/project/projectSaveOutcome';
 import { projectSavePresentationText, type ProjectSaveDestination } from '@/lib/project/projectSavePresentation';
-import { reportLostMasks, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
+import { reportLostMasks, savedWithoutMasksReason, settleMissingMasks } from '@/ui/canvas/missingLayerMasks';
 import { SNAPSHOT_CAPACITY_COPY, projectSaveDownloadedCopy, projectSaveTabChangedReason, revealSavedFileAction } from './projectSaveCopy';
 import {
   canAddDocumentTab as hasDocumentTabCapacity,
@@ -139,7 +144,7 @@ import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceS
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
-import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshot/snapshotLayerHydration';
+import { ensureSnapshotMaskLayerResource, uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
 import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
@@ -153,6 +158,7 @@ import {
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
+import { recordSavedRevertFile } from './savedRevertSource';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
 import {
   recoveryCleanupFailureMessage,
@@ -193,9 +199,6 @@ class LayeredExportPreflightRefusal extends Error {
     super(message);
   }
 }
-
-/** File admission can supply its own recovery text before decoding begins. */
-class FileOpenRefusal extends Error {}
 
 /** Multi-file opens pass a collector so every failed file lands in one application notice. */
 interface BatchOpenFileOptions extends OpenImageFileOptions {
@@ -546,6 +549,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const showInstalledDocumentToast = useCallback<ShowNotification>((message, tone = 'info', action, details, policy) => {
     showToast(message, tone, action, details, policy ?? operationNotificationPolicy(useEditorStore.getState().document?.id ?? null, tone));
   }, [showToast]);
+  // The photo on the canvas is the confirmation of an open; this is for the panel and a screen reader.
+  const noteOpened = useCallback((message: string) => {
+    showToast(message, 'success', undefined, undefined, quietNotificationPolicy(useEditorStore.getState().document?.id ?? null));
+  }, [showToast]);
   const reportRecoveryCleanupFailure = useCallback((retry: (() => void) | null) => {
     showToast(recoveryCleanupFailureMessage(), 'error', retry ? {
       label: recoveryCleanupRetryLabel,
@@ -647,6 +654,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // handle only after this replacement succeeds.
       documentFileHandlesRef.current.delete(activeDocumentTabIdRef.current);
       documentFileHandleDocumentsRef.current.delete(activeDocumentTabIdRef.current);
+      // Before publication, so the menu's first read of this document already knows its file. A tab that opens
+      // unsaved (a recovery copy) was read from a file the person never saved.
+      const opened = options?.reopenSource;
+      recordSavedRevertFile(nextDocument.id, opened && 'file' in opened && !options?.dirty ? opened : null);
       setDocument(nextDocument, options);
       dirtyRef.current = true;
       // Kept in memory only, until a checkpoint covers the document (CanvasView prunes there).
@@ -773,8 +784,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken);
           }
           if (resized) options.onOpenedSmallerCopy?.(file.name);
-          if (warning) {
-            showToast(warning, 'info', undefined, undefined, resized
+          const notice = withoutRepeatedDepthNote(warning);
+          if (notice) {
+            showToast(notice, 'info', undefined, undefined, resized
               ? { subject: { kind: 'document', documentId: nextDocument.id }, ending: { kind: 'dismissed' } }
               : operationNotificationPolicy(nextDocument.id, 'info'));
           }
@@ -853,31 +865,33 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // Like Photoshop's Place, an image larger than the canvas is scaled to fit
       // inside it. Only the display size changes: the source pixels stay at full
       // resolution, so scaling the layer back up loses nothing.
-      const fit = Math.min(1, currentDocument.width / layer.size.w, currentDocument.height / layer.size.h);
-      const placedSize = fit < 1
-        ? { w: Math.max(1, Math.round(layer.size.w * fit)), h: Math.max(1, Math.round(layer.size.h * fit)) }
-        : layer.size;
+      const { viewport, canvasSize } = useEditorStore.getState();
+      const placement = options.pasted
+        ? pastePlacement({ document: currentDocument, image: layer.size, viewport, canvasSize, copied: lastCopiedRegion() })
+        : centredPlacement(currentDocument, layer.size);
       layers.splice(insertIndex, 0, {
         ...layer,
         parentId,
         name: layer.name === PASTED_IMAGE_NAME ? pastedImageName(currentDocument.layers) : layer.name,
         sourceSize: layerSourceSize(layer),
-        size: placedSize,
-        offset: {
-          x: Math.round((currentDocument.width - placedSize.w) * 0.5),
-          y: Math.round((currentDocument.height - placedSize.h) * 0.5),
-        },
+        size: placement.size,
+        offset: placement.offset,
       });
       const deferredPublication: OpenPublicationEffect[] = [];
       if (options.recordRecent !== false) {
         deferredPublication.push(() => { rememberRecentFile(file.name, 'image'); });
         deferredPublication.push(() => { captureRecentAssetRef.current(file.name, 'image', options.recentCaptureToken); });
       }
-      if (warning) deferredPublication.push(() => { showToast(warning, 'info'); });
+      const scaledPercent = options.pasted && placement.scale < 1 ? Math.max(1, Math.floor(placement.scale * 100)) : null;
+      if (warning || scaledPercent !== null) deferredPublication.push(() => {
+        const notice = withoutRepeatedDepthNote(warning);
+        if (notice) showToast(notice, 'info');
+        else if (scaledPercent !== null) showToast(CLIPBOARD_PASTE_COPY.scaled(scaledPercent), 'info');
+      });
       let commitWitness: ReturnType<typeof commitDocumentChange>;
       try {
         commitWitness = commitDocumentChange(
-          'Place image',
+          options.pasted ? 'Paste image' : 'Place image',
           currentDocument,
           replaceLayers(currentDocument, layers, layer.id),
           { consumesFreshCanvas: true },
@@ -1052,7 +1066,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             rememberRecentFile(file.name, 'project');
             captureRecentAssetRef.current(file.name, 'project', runtimeOptions.recentCaptureToken);
           }
-          if (runtimeOptions.announce !== false) showInstalledDocumentToast('Opened ' + file.name, 'success');
+          if (runtimeOptions.announce !== false) noteOpened('Opened ' + file.name);
         });
       } catch (error) {
         for (const resourceId of createdResourceIds) {
@@ -1063,7 +1077,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         closeLoadedProjectLayers(loadedLayers);
       }
     },
-    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, tabTransitionRef, showInstalledDocumentToast],
+    [captureRecentAssetRef, closeLoadedProjectLayers, compositorRef, confirmDiscardIfNeeded, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, setViewport, tabTransitionRef, noteOpened],
   );
 
   const openOpenRaster = useCallback(
@@ -1285,11 +1299,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         if (warningSummary) {
           showInstalledDocumentToast(`Opened ${file.name} · ${warningSummary}`, 'info', undefined, warningDetails);
         } else {
-          showInstalledDocumentToast(`Opened ${file.name}`, 'success');
+          noteOpened(`Opened ${file.name}`);
         }
       });
     },
-    [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, tabTransitionRef, showInstalledDocumentToast],
+    [captureRecentAssetRef, compositorRef, confirmDiscardIfNeeded, isPhotoshopFileCandidate, remapImportedProjectIds, rememberRecentFile, setLoadedDocument, tabTransitionRef, noteOpened, showInstalledDocumentToast],
   );
 
   const createNewDocument = useCallback(
@@ -1365,7 +1379,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
 
   const createSample = useCallback(async (
     transitionToken?: DocumentTransitionToken,
-    options?: { awaitFullHydration?: boolean },
   ) => {
     const compositor = compositorRef.current;
 
@@ -1405,7 +1418,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       : sample.document;
 
     setLoadedDocument(initialDocument, { dirty: false, savedProjectName: null, transitionToken, reopenSource: { kind: 'sample' } });
-    showInstalledDocumentToast('Opened the sample document', 'success');
+    noteOpened('Opened the sample document');
 
     if (hasRemainder) {
       const hydrateRemainder = () => {
@@ -1496,7 +1509,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         dirtyRef.current = true;
         onSampleLayersHydrated?.();
       };
-      if (!options?.awaitFullHydration && typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
         window.requestAnimationFrame(() => {
           window.requestAnimationFrame(() => {
             window.setTimeout(hydrateRemainder, 50);
@@ -1507,7 +1520,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
     }
     return true;
-  }, [compositorRef, confirmDiscardIfNeeded, dirtyRef, onSampleLayersHydrated, setLoadedDocument, showInstalledDocumentToast, tabTransitionRef]);
+  }, [compositorRef, confirmDiscardIfNeeded, dirtyRef, onSampleLayersHydrated, setLoadedDocument, noteOpened, tabTransitionRef]);
 
   const storageCloseRef = useRef<(tabId: string) => void>(() => {});
   const refreshPagedTabBytes = useCallback(async () => {
@@ -1657,7 +1670,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
   const documentTabChangeBlockedMessage = useCallback((): string => (
     useEditorStore.getState().effectDraft ? EFFECT_DRAFT_COPY.blocked : useEditorStore.getState().opacityDraft ? LAYER_OPACITY_DRAFT_COPY.blocked : sourceDocumentDraftIsActive()
       ? 'Finish or cancel the active edit before changing document tabs.'
-      : 'Finish the active raster edit before changing document tabs.'
+      : 'Finish the edit on the canvas before changing document tabs.'
   ), [sourceDocumentDraftIsActive]);
 
   const runAsNewDocumentTab = useCallback(async (
@@ -2345,9 +2358,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     });
   }, [createNewDocument, runAsNewDocumentTab]);
 
-  const createSampleInTab = useCallback(async (options?: { awaitFullHydration?: boolean }): Promise<boolean> => (
+  const createSampleInTab = useCallback(async (): Promise<boolean> => (
     runAsNewDocumentTab('Layered sample', async (transitionToken) => {
-      await createSample(transitionToken, options);
+      await createSample(transitionToken);
     })
   ), [createSample, runAsNewDocumentTab]);
 
@@ -2427,7 +2440,6 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             } }
             : { disposition: 'unconfirmed', code: 'failure' };
         } catch { /* Optional evidence cannot interrupt native publication. */ }
-        showInstalledDocumentToast(`Switched to ${targetTab.title}`, 'info');
         parkTabId = currentTabId;
       } catch (error) {
         observationError = error;
@@ -2458,10 +2470,9 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         ...outcome, reason: outcome.reason ?? (observationError instanceof Error ? observationError.message : undefined),
       } }));
     }
-  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showInstalledDocumentToast, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
+  }, [acquireTabBusy, activeDocumentTabIdRef, captureLiveDocumentTab, commitDocumentTabState, compositorRef, deferHeavyWorkRef, documentTabChangeBlockedMessage, documentTabsRef, hydratePagedDocument, pageSourceForTransition, parkInactiveDocumentTab, prepareAskSetPaging, releaseTabBusy, restoreLiveDocumentTab, showToast, sourceDocumentEditIsActive, syncLiveDocumentTab, tabOperationBusyRef]);
 
-  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string, storagePressure = false,
-    leavingEditor = false): Promise<
+  const confirmCloseDocumentTab = useCallback(async (tab: DocumentTabSession, feedback?: string, storagePressure = false): Promise<
     | { action: 'cancel' | 'discard' }
     | { action: 'save-to-project'; document: EditorDocument; link: ProjectDocumentLink }
     | { action: 'save-copy'; tabId: string; document: EditorDocument }
@@ -2527,7 +2538,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         canSwitchToSave: !copyRequired && Boolean(switchSaveDocument && switchSaveHandle),
         canSaveCopy: Boolean(saveDocument || switchSaveDocument),
         saveToProject: link ? projectName || 'Project' : undefined,
-        leavingEditor,
+        saveFileName: saveDocument && saveHandle ? projectSavePresentationText(saveHandle.name, 256) : undefined,
         feedback: feedback ?? (detachedFrom ? PROJECT_LINKED_COPY.photoRemoved(detachedFrom) : undefined),
         copyRequired,
         storagePressure,
@@ -3180,10 +3191,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
     if (!compositor || !initialDocument || sourceDocumentEditIsActive() || deferHeavyWorkRef.current.size > 0) {
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
-      if (sourceDocumentEditIsActive()) return refuse('Finish the active raster edit before saving.');
-      if (deferHeavyWorkRef.current.size > 0) return refuse('Wait for the pending editor operation before saving.');
+      if (sourceDocumentEditIsActive()) return refuse('Finish the edit on the canvas before saving.');
+      if (deferHeavyWorkRef.current.size > 0) return refuse('Wait for the current edit to finish before saving.');
       return refuse(initialDocument
-        ? 'The renderer is not ready for saving yet. Try again in a moment.'
+        ? 'The editor isn’t ready to save yet. Your edits are still open. Try again in a moment.'
         : 'Open or create a document before saving.');
     }
     if (expected && (expected.tabId !== savingTabId || expected.document !== initialDocument
@@ -3220,7 +3231,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
       // Covers pointer/resource mutations as well as document transitions. Set
       // it before the permission await so pointerup cannot commit mid-save.
-      if (tabOperationBusyRef.current) return refuse('Wait for the pending document operation before saving.');
+      if (tabOperationBusyRef.current) return refuse('Wait for the current document action to finish before saving.');
       // Mark the fence as owned before any observable projection. If a store
       // subscriber throws while the busy projection is published, `finally`
       // still releases every local and UI flag.
@@ -3254,7 +3265,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const savingSession = useEditorStore.getState().captureDocumentSession();
       const currentDocument = savingSession.document;
       if (!currentDocument || currentDocument !== initialDocument) {
-        return refuse('The document changed before saving could begin. Review it and save again.');
+        return refuse('The document changed before the save could start, so nothing was written. Review it and save again.');
       }
       const savingSavedSelections = useEditorStore.getState().savedSelectionsForDocument(currentDocument.id);
       const exactSaveSource = (): boolean => {
@@ -3267,7 +3278,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       const stored = await settleMissingMasks({ document: currentDocument, tabId: savingTabId, masks: compositor, isCurrent: exactSaveSource });
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
-      if (!exactSaveSource()) return refuse('The document changed before saving could begin. Review it and save again.');
+      if (!exactSaveSource()) return refuse('The document changed before the save could start, so nothing was written. Review it and save again.');
       const archive = await createGimpshopArchive({
         document: stored.document,
         viewport: savingSession.viewport,
@@ -3278,7 +3289,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       archiveByteSize = archive.byteLength;
       if (useEditorStore.getState().effectDraft) return refuse(EFFECT_DRAFT_COPY.blocked);
       if (useEditorStore.getState().opacityDraft) return refuse(LAYER_OPACITY_DRAFT_COPY.blocked);
-      if (!exactSaveSource()) return refuse('The document changed before saving could begin. Review it and save again.');
+      if (!exactSaveSource()) return refuse('The document changed before the save could start, so nothing was written. Review it and save again.');
       const fileName = requestedFileName
         ? normalizeProjectFileName(requestedFileName)
         : savingSession.savedProjectName ?? projectDownloadName(currentDocument);
@@ -3287,10 +3298,14 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       if (writableHandle) {
         if (documentFileHandlesRef.current.get(savingTabId) !== writableHandle
           || documentFileHandleDocumentsRef.current.get(savingTabId) !== currentDocument) {
-          return refuse('The opened file changed before saving completed. The document remains unsaved.');
+          return refuse('The opened file changed before the save could start, so nothing was written. Save again, or use Save Project As…');
         }
         saveStage = 'create-writable';
         await writeFileHandle(writableHandle, archive);
+        // The file the tab was opened from no longer holds those bytes: Revert goes back to these, or to nothing.
+        let written: File | null = null;
+        try { written = await writableHandle.getFile(); } catch { /* The save itself landed; only Revert loses its source. */ }
+        recordSavedRevertFile(currentDocument.id, written?.size === archive.byteLength ? { kind: 'project', file: written } : null);
         deliveredFileName = fileName;
         delivery = 'on-disk';
       } else {
@@ -3363,6 +3378,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
             ? `Saved to ${fileName} · on disk`
             : projectSaveDownloadedCopy(fileName), 'success');
           reportLostMasks(stored, 'saved', showToast);
+          refusalReason = savedWithoutMasksReason(stored);
           editorComplete = true;
           return true;
         } else {
@@ -4296,7 +4312,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       throw new Error('Open or create a document before saving it to a Library project.');
     }
     if (!librarySnapshotIdentityMatches(currentDocument, capturedDocument, request)) {
-      throw new Error('The active document changed before the Library snapshot could be captured. Review the document and try again.');
+      throw new Error('The photo changed before it could be added. Review it and try again.');
     }
     // Never store a progressive open's 2048 px preview as the full-size layer.
     if (fullResolutionBlockReason(capturedDocument.id) !== null) {
@@ -4427,7 +4443,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     }
 
     if (!header) {
-      return { opened: false, reason: 'This Library snapshot is unavailable on this device.' };
+      return { opened: false, reason: 'This photo’s saved copy is not on this device.' };
     }
 
     const runtimeProject = remapImportedProjectIds(header.document);
@@ -4450,43 +4466,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
       try {
         assertDocumentFitsTextureLimit(header.document, compositor.caps.maxTextureSize);
-        // Resource loading is intentionally serial. A large layered document
-        // keeps only one tile-assembled RGBA buffer live while it is uploaded.
-        for (const layer of runtimeDocument.layers) {
-          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-          const sourceSize = layerSourceSize(layer);
-          if (layer.type === 'raster') {
-            const sourceResourceId = sourceLayerId ? header.layerSourceResourceIds.get(sourceLayerId) : undefined;
-            if (!sourceResourceId) {
-              throw new Error(`Library snapshot is corrupt: raster layer “${layer.name}” has no source resource.`);
-            }
-            const source = await loadProjectDocumentSnapshotResource(tileDocumentId, sourceResourceId);
-            if (!source) {
-              throw new Error(`Library snapshot is corrupt: source pixels for “${layer.name}” are unavailable.`);
-            }
-            assertSnapshotResourcePixels(source, sourceSize.w, sourceSize.h, `source for “${layer.name}”`);
-            compositor.uploadPixelsToLayer(layer.id, source.width, source.height, source.data);
-            createdResourceIds.add(layer.id);
-          } else if (ensureSnapshotMaskLayerResource(compositor.resources, layer)) {
-            // Masks belong to every layer kind, but groups and adjustments have
-            // no raster source upload to allocate their ResourceManager entry.
-            // Allocate the backing source texture before upload, exactly as
-            // tiled crash recovery does for a mask-only layer.
-            createdResourceIds.add(layer.id);
-          }
-
-          if (!layer.hasMask) continue;
-          const maskResourceId = sourceLayerId ? header.layerMaskResourceIds.get(sourceLayerId) : undefined;
-          if (!maskResourceId) {
-            throw new Error(`Library snapshot is corrupt: layer mask for “${layer.name}” is unavailable.`);
-          }
-          const mask = await loadProjectDocumentSnapshotResource(tileDocumentId, maskResourceId);
-          if (!mask) {
-            throw new Error(`Library snapshot is corrupt: layer mask for “${layer.name}” is unavailable.`);
-          }
-          assertSnapshotResourcePixels(mask, sourceSize.w, sourceSize.h, `mask for “${layer.name}”`);
-          compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, snapshotRgbaToMask(mask.data, mask.width, mask.height));
-        }
+        await uploadSnapshotLayers(compositor, header, { ...runtimeProject, document: runtimeDocument },
+          (resourceId) => loadProjectDocumentSnapshotResource(tileDocumentId, resourceId),
+          { assertSize: assertSnapshotResourcePixels, toMask: snapshotRgbaToMask },
+          (layerId) => { createdResourceIds.add(layerId); });
 
         if (runtimeDocument.selection) {
           if (
@@ -4558,7 +4541,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       if (!result.opened) throw new Error(result.reason);
     },
     callback,
-    { ...options, openFailureMessage: 'The Library snapshot could not be opened into a document tab.' },
+    { ...options, openFailureMessage: 'The saved photo could not be opened in a tab.' },
   ), [hydrateLibrarySnapshotIntoTab, withTransientDocumentLease]);
 
   // Hydrate an already-constructed document (resources uploaded by the caller)
@@ -4576,27 +4559,27 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
     const currentDocument = useEditorStore.getState().document;
 
     if (!compositor || !currentDocument) {
-      throw new Error('Open a document before replacing layer contents.');
+      throw new FileOpenRefusal('Open a document before replacing layer contents.');
     }
 
     if (!isSupportedImageFile(file) || isPhotoshopFileCandidate(file)) {
-      throw new Error('Replace Contents accepts a PNG, JPEG, or WebP image.');
+      throw new FileOpenRefusal('Replace Contents accepts a PNG, JPEG, or WebP image.');
     }
 
     const target = activeLayerOf(currentDocument);
 
     if (!target || target.type !== 'raster') {
-      throw new Error('Select a raster layer before replacing its contents.');
+      throw new FileOpenRefusal('Select a raster layer before replacing its contents.');
     }
 
     if (target.locked) {
-      throw new Error(`"${target.name}" is locked.`);
+      throw new FileOpenRefusal(`"${target.name}" is locked. Unlock it, then try again.`);
     }
 
     if (target.text || target.vector) {
       // Those layers re-rasterize from their own sidecar on every edit, so replaced pixels would be
       // overwritten by the next content edit without warning.
-      throw new Error('Rasterize the text or shape layer before replacing its contents.');
+      throw new FileOpenRefusal('Rasterize the text or shape layer before replacing its contents.');
     }
 
     const initial = useEditorStore.getState();
@@ -4624,7 +4607,7 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
           && compositor.disposeLayerResource === methods.dispose;
       };
       if (!matches() || (checkSource && !compositor.layerResourceWitnessMatches(sourceWitness)) || !matches()) {
-        throw new Error(REPLACE_CONTENTS_COPY.ownerChanged);
+        throw new FileOpenRefusal(REPLACE_CONTENTS_COPY.ownerChanged);
       }
     };
     assertOwner();
@@ -4656,12 +4639,12 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
       historyBytes: initial.history.estimatedMemoryBytes,
       additionalCommandHistoryBytes: retainedBytes,
     });
-    if (!admission.admitted) throw new Error(admission.refusal.message);
+    if (!admission.admitted) throw new FileOpenRefusal(admission.refusal.message);
     if (![originalSize.w, originalSize.h, nextSource.width, nextSource.height].every(value => Number.isSafeInteger(value) && value > 0)
       || !Number.isSafeInteger(retainedBytes) || !Number.isSafeInteger(workingBytes) || !Number.isSafeInteger(reservation.replay)
       || oldArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES
       || newArea * (target.hasMask ? 20 : 16) > MAX_RAW_TEXTURE_SNAPSHOT_BYTES) {
-      throw new Error(REPLACE_CONTENTS_COPY.tooLarge);
+      throw new FileOpenRefusal(REPLACE_CONTENTS_COPY.tooLarge);
     }
     const opened = await (await import('@/lib/image/open')).openImageFile(file, { maxTextureSize: compositor.caps.maxTextureSize, probe: nextSource }, 'place');
     let beforeSnapshot: LayerResourceSnapshot | null = null;
@@ -4796,7 +4779,13 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
         return;
       }
       // Replace Contents targets one layer, so extra files are ignored rather than opened as tabs.
-      await replaceLayerContents(first);
+      try {
+        await replaceLayerContents(first);
+      } catch (error) {
+        // A refusal says its whole reason on screen; anything else keeps its error family for a bug report.
+        if (!(error instanceof FileOpenRefusal)) recordDiagnostic({ kind: 'error', message: String(error) });
+        showToast(fileOpenFailure(error, REPLACE_CONTENTS_COPY.failed(first.name), first.name), 'error');
+      }
       return;
     }
 

@@ -1,7 +1,8 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef } from 'react';
 
 import { clsx } from 'clsx';
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Layers, Spline, SquareDashed, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Layers, Spline, SquareDashed } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import {
   rasterizeVectorLayerDisabledReason,
@@ -262,8 +263,8 @@ export function VectorSection({ layer }: { layer: Layer }) {
                   tabIndex={tabStop ? 0 : -1}
                   type="button"
                 >
-                  <span className={multiShape ? 'min-w-0 flex-1' : undefined}>
-                    {vectorAnchorRowLabel(ref, index, multiShape)}
+                  <span className={multiShape ? 'min-w-0 flex-1' : 'numeric'}>
+                    {multiShape ? null : <span className="sr-only">Anchor </span>}{vectorAnchorRowLabel(ref, index, multiShape)}
                   </span>
                   <span className="numeric shrink-0 text-[11px] text-muted">
                     {anchor ? `${Math.round(anchor.x).toString()}, ${Math.round(anchor.y).toString()}` : ''}

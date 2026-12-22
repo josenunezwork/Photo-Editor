@@ -116,7 +116,7 @@ describe('RadiusGlyph', () => {
   });
 
   it('one pointer drag away from the centre is one gesture and one commit, relative to the press', () => {
-    const { glyph, createGesture, gesture, onChange } = harness({ value: 10 });
+    const { glyph, createGesture, gesture, onChange } = harness({ value: 10, defaultValue: 50 });
     const el = glyph();
     fireEvent.pointerDown(el, { pointerId: 1, button: 0, clientX: 10, clientY: 0 });
     fireEvent.pointerMove(el, { pointerId: 1, clientX: 11, clientY: 0 });
@@ -134,8 +134,19 @@ describe('RadiusGlyph', () => {
     expect(el.hasAttribute('data-dragging')).toBe(false);
   });
 
+  it('gives the low end of a wide range most of the sweep when the default is small', () => {
+    const { glyph, gesture } = harness({ value: 0, max: 40, step: 0.1, defaultValue: 3 });
+    const el = glyph();
+    fireEvent.pointerDown(el, { pointerId: 1, button: 0, clientX: 10, clientY: 0 });
+    fireEvent.pointerMove(el, { pointerId: 1, clientX: 22, clientY: 0 });
+    expect(gesture.preview).toHaveBeenLastCalledWith(2.5);
+    fireEvent.pointerMove(el, { pointerId: 1, clientX: 58, clientY: 0 });
+    expect(gesture.preview).toHaveBeenLastCalledWith(40);
+    fireEvent.pointerUp(el, { pointerId: 1, clientX: 58, clientY: 0 });
+  });
+
   it('a click without travel opens no gesture, and Shift snaps to tenths of the range', () => {
-    const { glyph, createGesture, gesture } = harness({ value: 10 });
+    const { glyph, createGesture, gesture } = harness({ value: 10, defaultValue: 50 });
     const el = glyph();
     fireEvent.pointerDown(el, { pointerId: 1, button: 0, clientX: 10, clientY: 0 });
     fireEvent.pointerUp(el, { pointerId: 1, clientX: 10, clientY: 0 });

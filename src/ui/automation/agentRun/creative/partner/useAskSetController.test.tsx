@@ -152,7 +152,7 @@ describe('whole-set controller', () => {
     await act(() => result.current.startSetDraft(compile('replace the background with a beach')));
     expect(result.current.view.tiles.map(tile => [tile.status, tile.afterUrl, tile.checked, tile.note]))
       .toEqual(Array.from({ length: 3 }, () => ['needs-engine', null, false, '']));
-    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.replyNeedsEngine, false, expect.any(String));
+    expect(reply).toHaveBeenCalledExactlyOnceWith(COPY.replyNeedsEngine(3), false, expect.any(String));
     await act(() => result.current.keepTile(result.current.view.tiles[0]!.id));
     expect(apply).not.toHaveBeenCalled();
     let handled: boolean | undefined;
@@ -1075,7 +1075,7 @@ it('binds Keep All to its original review and tile revision when a replacement r
   expect(apply).toHaveBeenCalledOnce();
   expect(apply.mock.calls[0]![0].label).toBe('warmer');
 
-  // While photo-1 is mid-save ticked to keep, a replacement Ask request rebuilds the same tile IDs.
+  // While photo-1 is mid-save selected to keep, a replacement Ask request rebuilds the same tile IDs.
   await act(() => result.current.startSetDraft(compile('make all photos cooler')));
   expect(result.current.view.intent?.summaryLabel).toBe('cooler');
   expect(result.current.view.tiles.every(t => t.status === 'ready')).toBe(true);
@@ -1665,6 +1665,17 @@ it('inspectTile100 on an engineDraft tile encodes candidate pixels for After whi
     expect(keptInspection.beforeHeight).toBe(captureHeight);
     expect(await readBlobBytes(keptInspection.beforeUrl!)).toEqual(expectedKeptBeforePng);
     expect(await readBlobBytes(keptInspection.afterUrl!)).toEqual(expectedAfterPng);
+
+    // The undone result, and the same one kept again, are still what this view compares.
+    await act(() => result.current.undoTile(tile.id));
+    await act(() => result.current.inspectTile100(tile.id));
+    expect(await readBlobBytes(result.current.view.inspection!.beforeUrl!)).toEqual(liveBeforePng);
+    expect(await readBlobBytes(result.current.view.inspection!.afterUrl!)).toEqual(expectedAfterPng);
+    await act(() => result.current.keepTile(tile.id));
+    expect(publish).toHaveBeenCalledTimes(2);
+    await act(() => result.current.inspectTile100(tile.id));
+    expect(await readBlobBytes(result.current.view.inspection!.beforeUrl!)).toEqual(expectedKeptBeforePng);
+    expect(await readBlobBytes(result.current.view.inspection!.afterUrl!)).toEqual(expectedAfterPng);
   } finally {
     generalImageSessionSetup.clear();
   }

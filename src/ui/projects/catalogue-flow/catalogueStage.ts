@@ -334,7 +334,7 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
       };
       // A clean export that finished meanwhile is the news until it is dismissed; the run follows as the second line.
       const stage = exportRun && !exportRun.problem ? result('running', exportRun.label || COPY.exportFinished, 'active', stop, waiting.label)
-        : result('running', stopping ? COPY.stoppingRun : pausing ? COPY.pausingRun : counted ? COPY.runCount(split.done, split.total) : waiting.label, 'active', stop,
+        : result('running', stopping ? COPY.stoppingRun : pausing ? COPY.pausingRun : counted ? COPY.runLive(split.done, split.total) : waiting.label, 'active', stop,
           counted ? COPY.runSplit(split.ready, split.held) : undefined);
       return { ...stage, work: { progress: waiting.progress ?? null }, split };
     }
@@ -462,14 +462,6 @@ export function catalogueStage(inputs: CatalogueStageInputs): CatalogueStage {
  */
 export function catalogueBandShown(stage: CatalogueStage): boolean {
   return stage.headline.length > 0 || Boolean(stage.secondary) || stage.secondaryChecks !== undefined;
-}
-
-/**
- * True when a clean import confirmation would not be reachable in the band (either because the band is unmounted
- * while the Look proposal is showing, or because a Look has already run and the band omits plain import receipts).
- */
-export function catalogueStageHidesCleanImport(stage: CatalogueStage): boolean {
-  return !catalogueBandShown(stage) || !stage.details.includes('import');
 }
 
 /** The band's action is an export: the header's own Export Photos… would be a second way in. */

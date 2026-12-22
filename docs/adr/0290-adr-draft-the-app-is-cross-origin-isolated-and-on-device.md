@@ -23,8 +23,18 @@ cross-origin isolated page.
      `scripts/check-isolation-headers.ts` lists the folders from the build itself and fails the build when one has no
      rule, or when the page has the header too early.
   2. A later deploy sends the header once, on `/*` (`PAGE_ISOLATED` in that file), which isolates the page and turns
-     threads on. A rollback from it to step 1 keeps workers starting; `docs/DEPLOYMENT.md` says how to check that step
-     1 is live first.
+     threads on. A rollback from it to step 1 keeps workers starting. `scripts/check-isolation-ready.ts`, run by
+     `deploy-static.yml` before it uploads, refuses step 2 until the live build sends the header on a script in each
+     folder step 2 uses. A folder the live build does not have passes only when the live page is itself isolated.
+
+  The order protects tabs left open on an earlier build. Where nothing has been live yet, a first deployment starts
+  with step 2, and the check passes because it finds no live build.
+- **One rule, not one per folder.** Cloudflare Pages and Netlify apply every rule that matches a path, and `/*` matches
+  files in every folder, so the header on `/*` reaches all workers and the folder rules of step 1 are not needed.
+  Repeating it would be harmful: a host joins two values of one header, and a browser reads `require-corp,
+  require-corp` as no policy. Step 2 therefore sends it once and the build refuses a repeat. The file has 12 rules;
+  the build also fails above Cloudflare Pages' limits of 100 rules and 2,000 characters per header line, which that
+  host enforces by silently ignoring what goes past them.
 - **Hosted.** The hosted build is never isolated: its sign-in frame comes from another site and would be refused. The
   build removes every embedder line there, and `scripts/inspect-hosted-dist.ts` fails if one returns.
 - **Files.** The threaded pair comes unchanged from the installed `@litertjs/core` 2.5.3. It is fetched on first use,

@@ -7,7 +7,7 @@ interface SeparatorProps {
 export function Separator({ orientation = 'horizontal' }: SeparatorProps) {
   return (
     <SeparatorPrimitive.Root
-      className={orientation === 'horizontal' ? 'h-px w-full bg-border' : 'h-full w-px bg-border'}
+      className={orientation === 'horizontal' ? 'h-px w-full bg-hairline' : 'h-full w-px bg-hairline'}
       orientation={orientation}
     />
   );

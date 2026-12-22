@@ -319,13 +319,14 @@ describe('project grid windowing with 2,000 photos', () => {
     renderLargeProject();
     fireEvent.click(target('ref-1')!);
     fireEvent.click(target('ref-2')!, { shiftKey: true });
-    act(() => target('ref-2')!.focus());
-    fireEvent.keyDown(target('ref-2')!, { key: ' ' });
-    expect(document.querySelector('[data-quick-look-counter]')?.textContent).toContain('2');
+    // A photo outside the selection: Quick Look then walks every shown photo.
+    act(() => target('ref-3')!.focus());
+    fireEvent.keyDown(target('ref-3')!, { key: ' ' });
+    expect(document.querySelector('[data-quick-look-counter]')?.textContent).toBe(PROJECT_GRID_COPY.quickLookPosition(3, COUNT));
     for (let step = 0; step < 20; step += 1) {
       fireEvent.keyDown(window, { key: 'ArrowDown' });
     }
-    const finalId = `ref-${(2 + 20 * COLUMNS).toString()}`;
+    const finalId = `ref-${(3 + 20 * COLUMNS).toString()}`;
     expect(target(finalId)).not.toBeNull();
     fireEvent.keyDown(window, { key: ' ' });
     expect(document.querySelector('[data-quick-look-counter]')).toBeNull();
@@ -514,7 +515,7 @@ describe('project grid windowing with 2,000 photos', () => {
     expect(document.querySelector('[data-project-doc-title="ref-999"]')?.textContent).toBe('Product 999');
   });
 
-  it('shows an active filter count pill on the collapsed Filters button only for filters hidden inside the drawer (including More Filters)', () => {
+  it('names every filter that is on beside the collapsed Filters button, each with its own way out', () => {
     writeProjectGridView('catalogue', {
       expanded: false,
       query: {
@@ -536,11 +537,12 @@ describe('project grid windowing with 2,000 photos', () => {
       },
     });
     renderLargeProject(photos(12));
-    const pill = document.querySelector('[data-project-photo-disclosure] [data-project-photo-filter-count]');
-    // Excludes title and always-visible quick chips (flag: 'pick', rating: 4); counts lookState: 'held' and More Filters camera: 'unknown'.
-    expect(pill?.textContent).toBe('2');
+    const chips = () => [...document.querySelectorAll('[data-project-photo-active-filters] button')].map(chip => chip.textContent);
+    // The search field shows its own words, so it has no chip.
+    expect(chips()).toEqual(['Held or set aside', 'Picks', '4★ & Up', 'Unknown camera']);
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-project-photo-disclosure]')!);
-    expect(document.querySelector('[data-project-photo-filter-count]')).toBeNull();
+    // The open drawer shows its own pressed chips; the rest stay named.
+    expect(chips()).toEqual(['Held or set aside', 'Unknown camera']);
   });
 
   it('skips snapshot byte scans and Look job item reloads on rating, flag, and rename edits', async () => {

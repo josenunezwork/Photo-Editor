@@ -13,6 +13,9 @@ import { createCreativePartnerDemonstrationAdapterV1 } from '@/ui/canvas/agent/p
 import type { CreativePartnerCanvasSessionV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { CreativePartnerWorkspaceHost } from './CreativePartnerWorkspaceHost';
+import { passTime, skippableClock } from '@/test/skippableClock';
+
+beforeEach(skippableClock);
 
 // The line under a sent turn says where it ran, read from what the turn did: Ask's own run on its local route says
 // nothing was sent; a turn on a provider route says nothing at all, never a claim it cannot keep.
@@ -94,10 +97,10 @@ async function sendOnDevice(route: 'local' | 'model') {
   useEditorStore.setState({ document: createBlankDocument(100, 100, 'Drawn') });
   renderStrict(<EditorCommandRegistryProvider><TooltipProvider><CreativePartnerWorkspaceHost active presentation="column" /></TooltipProvider></EditorCommandRegistryProvider>);
   const composer = await screen.findByRole('textbox', { name: ASK_COPY.initialLabel });
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 50)); });
+  await act(async () => { await passTime(50); });
   expect(turnLine()).toBeNull();
   fireEvent.change(composer, { target: { value: 'Make it brighter' } });
-  await act(async () => { fireEvent.keyDown(composer, { key: 'Enter' }); await new Promise(resolve => setTimeout(resolve, 600)); });
+  await act(async () => { fireEvent.keyDown(composer, { key: 'Enter' }); await passTime(600); });
 }
 
 beforeEach(() => { vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(null); });

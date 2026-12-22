@@ -8,7 +8,7 @@ import { rememberAskKeepReceipt } from './host/askDocumentConversations';
 
 type Command = ReturnType<typeof useEditorStore.getState>['history']['undoStack'][number];
 
-const kept = { id: 'ask-message-1', text: 'More vivid', reply: 'More vivid, +30 %', replyDrafted: true, unkept: false } as const;
+const kept = { id: 'ask-message-1', text: 'More vivid', reply: 'More vivid, +30%', replyDrafted: true, unkept: false } as const;
 const later = { id: 'ask-message-2', text: 'Warmer', reply: 'Warmer, +12', replyDrafted: true, unkept: true } as const;
 const KEY = askTurnKey(kept);
 const receipts = new Map<string, readonly string[]>([['keep', [KEY]], ['other', [askTurnKey(later)]]]);

@@ -3,7 +3,7 @@
 This chapter covers the repeatable, deterministic side of GIMPshop Web: **recipes** (small JSON
 documents describing a designer loop), the **Automation panel** that runs them, **task packs** and
 **creative briefs** that generate them, **parameters** and **variant queues** that vary them, **run
-reports** that record what happened, and **project batch automation** with its durable **Jobs**
+reports** that record what happened, and **project batch automation** with its durable **Activity**
 ledger, pause, cancel, and recovery.
 
 Recipes are validated locally and execute the same editor actions you can drive by hand. Their exports use the ordinary browser download path. No recipe step contacts a model provider, and this recipe surface accepts no provider key. A recipe cannot enable Cloud backup or use its project upload authority. See [Ask](ask.md) for its separate model and image-engine sharing choices.
@@ -52,11 +52,11 @@ try the look on samples again. Unreadable sources are returned by ID if at least
 
 The receipt identifies the queued job. The standalone CLI keeps its browser open while the job is
 queued or running, for up to 900 seconds (15 minutes) after printing the receipt. Use
-`--timeout-seconds SECONDS` to set a different wait. Timeout and Ctrl+C leave the job in **Jobs**
+`--timeout-seconds SECONDS` to set a different wait. Timeout and Ctrl+C leave the job in **Activity**
 without requesting pause or cancellation. Closing the CLI browser can interrupt a job it was
-running. Reopen **Jobs** to see its state and resume it.
+running. Reopen **Activity** to see its state and resume it.
 
-The job prepares separate results on this device. To keep any of them, open **Jobs → Review Results**
+The job prepares separate results on this device. To keep any of them, open **Activity → Review Results**
 and choose **Keep** in the editor. On a cold cache, preparing a look may fetch the on-device object
 model once from Hugging Face (`huggingface.co`, via `us.aws.cdn.hf.co`), the same download the
 editor uses. The run otherwise makes no external network request. The command-line path skips the
@@ -68,7 +68,7 @@ as RGB 245 on white) outside the product or an approved mark crop; inspect resul
 | --- | --- |
 | 0 | The job finished and prepared at least one result. Read results for any photos that need a check. |
 | 1 | CLI usage or infrastructure error. |
-| 2 | The job paused, was interrupted, failed, was cancelled or finished without preparing any results. |
+| 2 | The job paused, was interrupted, failed, was canceled or finished without preparing any results. |
 | 3 | The run was refused before queueing, for example because the look came from an earlier editor version, the selection exceeded 256 photos or none could be read. |
 | 124 | The wait timed out. |
 | 130 | Ctrl+C stopped the wait. |
@@ -104,7 +104,7 @@ without decoding a photo or updating the measurement cache.
 
 ## Optional General Image Task
 
-**General Image Task** is an optional, local-worker path for a broader request such as
+The image engine is an optional, local-worker path for a broader request such as
 “replace this old logo with the supplied new one,” a targeted repair, an exact composition,
 or a constrained visual correction. It is a first programmable task loop, not a recipe,
 a filesystem batch runner, or a promise that every image request can be completed without
@@ -150,12 +150,29 @@ npm run engine
 the planner and the image service, and reports when missing image-service credentials leave local editing available.
 `npm run engine:doctor` runs only that check. The normal engine offers OpenAI with a $0.50 per-image reservation,
 or $1.50 when Gemini is selected. Override the provider or ceiling in the settings, or set
-`--image-provider none` to turn the service off. To offer the named helpers
-(`recolor_to_target`, `add_contact_shadow` and the rest) to the planner's programs, save
-`--docker-image <toolkit image> --qualified-python-tools installed`: each start reads that image's id from the container
+`--image-provider none` to turn the service off. When no image is saved, the engine uses the installed worker image and
+offers its named helpers (`recolor_to_target`, `add_contact_shadow` and the rest) to the planner's programs. It first
+checks that the image holds the packages they need; an image built before those packages were added runs without the
+helpers, and the check says so. To run a particular image with them, save
+`--docker-image <toolkit image> --qualified-python-tools installed`. Each start reads the image's id from the container
 runtime, writes the qualification to an owner-only temporary file, prints the image id it offers the helpers for, and
-removes the file when the engine stops. Without that setting, tasks run with the planner's own programs. The raw
-`automation:image-worker` script still needs an explicit qualification file.
+removes the file when the engine stops. The raw `automation:image-worker` script still needs an explicit
+qualification file.
+
+#### Add the local fill model
+
+Removals can also fill the gap with a model that runs in the sandbox on your computer (Big LaMa). It is not part of the
+image above. To add it, run:
+
+```sh
+npm run engine:setup-fill
+```
+
+The command first says what it downloads: about 204 MB for the model, from huggingface.co, and about 150 MB more for
+the sandbox's Python image and packages the first time. The finished image takes about 1.5 GB in the container runtime.
+Add `-- --dry-run` to see this without downloading anything. The command uses your saved Docker socket;
+`-- --docker-socket <path>` names another. Restart the engine afterwards: it picks the new image by itself, and
+`npm run engine:doctor` shows which image it uses. The engine never downloads the model on its own.
 
 The worker prints a loopback pairing address with a one-session token. Paste that whole address
 into the task panel; it is held only in the browser session. If the app is served at a different
@@ -194,8 +211,8 @@ other operating systems and runtime configurations need their own qualification.
 ### Run a request
 
 1. Open the link printed by `npm run engine` to open Ask connected to that engine. Alternatively,
-   open **Ask** and choose **Image Engine…**, then
-   **Enter Address**, paste the pairing address, and choose **Connect**. Connecting does not share images.
+   open **Ask**, choose **Image Engine…** and then **Connect Image Engine** when a running engine is found.
+   You can also paste the pairing address the engine prints. Connecting does not share images.
 2. Describe the change in Ask. The first engine send card shows the photo, named provider and
    spending limit. Choose **Send with photo** or **Send only words to the planner** to
    capture the current photo and start. See [General Image Editing](general-image-editing.md).
@@ -203,7 +220,9 @@ other operating systems and runtime configurations need their own qualification.
    In full setup, choose **Use Current Photo** to capture the composite before **Start**.
    **Add Reference** and **Add Mask** attach inputs; **Edit Area** sets the current selection's use. Transparent mask pixels are protected; nontransparent pixels may change. The mask must
    contain both protected and editable pixels.
-4. Read **Sharing and Allowance** alongside the resolved stage models. Familiar methods use Terra — latest, novel methods and repairs use Sol — latest, and independent routine review uses Luna — latest. New or unqualified method examples and every set’s first photo use Sol — latest for decisive review; explicitly ambiguous routine review may also receive Sol review. The separate model allowance defaults to $1.50 for the assignment and can be changed before Start. Independent tasks can overlap their model requests; each task still orders its dependent work. Previously generated code may return to the same model
+4. Read **Sharing and Allowance** alongside the models it names for each stage: familiar planning, method development and repair, routine review, and
+   expert review. New or unqualified method examples and every set’s first photo use the expert review
+   model for decisive review; explicitly ambiguous routine review may also receive expert review. The separate model allowance defaults to $1.50 for the assignment and can be changed before Start. Independent tasks can overlap their model requests; each task still orders its dependent work. Previously generated code may return to the same model
    provider for debugging even when visual evidence sharing is off; local findings and images
    remain withheld in that mode. Select **Share previews of your photo with the model provider** to
    share source/reference/result previews, requested close-ups and local program findings with
@@ -215,11 +234,10 @@ other operating systems and runtime configurations need their own qualification.
    service. Safe program diagnostics can guide repair. The browser measures results independently;
    when visual evidence is shared, a separate reviewing model can inspect and review them. **Stop**
    revokes the task and asks the worker to cancel its active container.
-6. Compare the source and selected result, read **Local Findings**, browser checks and review
-   basis, and send a correction in ordinary language if needed. A result the model review accepted enables
+6. Compare the source and selected result, read its checks and the review's reasons, and send a correction in ordinary language if needed. A result the model review accepted enables
    **Keep**. Without visual evidence, the result is explicitly unreviewed.
-   **Keep — I’ve Checked It** lets you choose a result when the model review is unavailable or disagrees,
-   provided browser checks pass. It cannot override protected-pixel, stale-source or stopped-task checks.
+   You can still choose **Keep** when the model review is unavailable or disagrees, provided browser
+   checks pass. Keep cannot override protected-pixel, stale-source or stopped-task checks.
 7. Review the visible requirement ledger alongside the result. The planner can split a request
    into up to six requirements; the independent model review checks the complete request and every
    requirement. Model and human attribution are shown separately. A kept result is historical
@@ -276,8 +294,8 @@ the cost field has a separate description identifying the total allowance and pe
   working in another dialog. Answering continues the same task within its existing limits.
 - Open **Details**, then **Usage and pace**, to adjust pace or inspect usage and attempts. During an active task, remaining time and any current request stay visible. The caption above the image names the result that Keep will use. Result cards identify the accepted working result separately from your selected alternative.
 - **Each result** holds before model review so you can inspect the result first.
-  It has not yet been reviewed by the model. Resume requests review; **Keep — I’ve Checked It**
-  may publish a result that passes the browser's checks under your explicit review.
+  It has not yet been reviewed by the model. Resume requests review; **Keep** may
+  publish a result that passes the browser's checks under your explicit review.
 - **Send** queues ordinary-language steering while work runs. When a direction is still
   queued, **Replace Queued Direction** submits its replacement, and **Withdraw** removes an undelivered direction. A queued
   direction must be resolved before Keep. New intent invalidates older model acceptance;
@@ -293,7 +311,7 @@ the cost field has a separate description identifying the total allowance and pe
   and 1:1 review of exact local pixels.
 - Requirement states describe current evidence. Kept-step previews and the timestamped activity
   retain historical outcomes. A refused continuation or unavailable worker displays its cause
-  and the next available action. **Stop Task** revokes the task; it is different from Hold.
+  and the next available action. **Stop** revokes the task; it is different from Hold.
 
 Mid-task directions use the same paired model provider and existing sharing choices. Local
 comparison images, step previews, hold state and activity timestamps are not additional uploads.
@@ -358,7 +376,6 @@ open. Distinct-input reuse needs the same artifact, prior verified source
 evidence and a fresh accepted result. Replaying the same source does not prove
 that a method transferred to a different input.
 
-
 The agent can turn a repeatable technique into a bounded method, test its exact
 version, and apply it again with fresh parameters and image bindings. Methods
 can contain sandboxed Python, an existing editable native composition, or a bounded
@@ -368,15 +385,15 @@ one-off edit can use the existing tools directly.
 Open **Methods Used** to inspect purpose, applicability, exclusions, guidance,
 parameters and trial status. **Latest trial passed review** means the current trial passed local
 checks and reviewed requirements; it does not guarantee another image. A new or
-unqualified method example goes directly to **Sol — latest** for decisive review,
-without first buying a duplicate Luna review. An accepted expert example qualifies
+unqualified method example goes directly to the expert review model for decisive
+review, without first buying a duplicate routine review. An accepted expert example qualifies
 that exact method version for the current goal, visual requirements and user
 directions, and, for an image recipe, the disclosed provider, model and adapter
 context. Correcting the intent changes that scope. A changed version, scope or
 service context needs a fresh qualification. Explicit human visual acceptance is
 recorded as a distinct basis, not as an expert verdict.
 
-A qualified method may use **Luna — latest** for a fresh compatible reuse in the
+A qualified method may use the routine review model for a fresh compatible reuse in the
 same scope and context; each result still receives its own review. An accepted
 example is evidence about that example, not a general guarantee. Stronger review
 uses the existing task and aggregate allowances and call caps; it adds no spend
@@ -420,14 +437,13 @@ may include one checked first region or method-load action. A predeclared
 geometric fallback can follow an actual empty text segmentation without another
 model turn; failures, Stop and exhausted limits never trigger that fallback.
 
-
 ## Where automation lives
 
 | Surface | What it is | How to open it |
 | --- | --- | --- |
 | **Automation** panel | The recipe workbench: recipe picker, parameters, variant queue, single run, batch, and (behind a disclosure) every developer/agent integration | Pro right dock, **Adjust and tools** group, between **Adjust** and **Scopes** |
 | **Apply Recorded Steps** | Reviews sources, recipe, variables, and steps, then queues a durable local job | Open a saved project in Project Hub (**Cmd/Ctrl+Shift+P**) and choose **Project options ▸ Apply Recorded Steps…** |
-| **Automation Jobs** | The durable local ledger for queued project work — progress, controls, receipts, and reports | **Jobs** beside the canvas controls, **Activity** in the Hub while work is running or has stopped, **Project options ▸ Project Activity…**, or **View Jobs** after queueing |
+| **Activity** | The durable local ledger for queued project work — progress, controls, receipts, and reports | **Activity** beside the canvas controls (an icon alone when nothing is running), **Activity** in the Hub while work is running or has stopped, **Project options ▸ Project Activity…**, or **View Activity** after queueing |
 
 ### Opening the Automation panel
 
@@ -520,7 +536,7 @@ separately from editable steps in the panel's stats line and in every report.
 Three of them — **Content-Aware Fill**, **Match Color To Below**, and **Extract Palette** — are
 rejected by *project batch* automation specifically, because a durable job has no per-target
 selection, layer topology, or workspace evidence to depend on. See
-[Project batch automation](#project-batch-automation-queue-to-jobs).
+[Project batch automation](#project-batch-automation-queue-to-activity).
 
 ### The stats line
 
@@ -555,7 +571,7 @@ a starting shape for a custom recipe. The templated versions live in the
 2. Open the **Automation** panel and choose a recipe from the **Recipe** select. Custom recipes are
    listed after the built-ins with a ` (Custom)` suffix.
 3. Expand **Review Recipe Steps** and read what it will do.
-4. If the recipe declares parameters, fill in the **Job Parameters** editor (next section).
+4. If the recipe declares parameters, fill in the **Run Parameters** editor (next section).
 5. Choose **Run**. The button reads **Running** while the run is in flight.
 
 On success you get a toast — *Ran Social Pack Starter* — and a **Run Report** card appears in the
@@ -586,9 +602,9 @@ text content, layer names, colors, export suffixes, operator notes:
 Parameter ids must start with a letter and use letters, numbers, dots, underscores, or dashes, and
 must be unique within the recipe.
 
-### The Job Parameters editor
+### The Run Parameters editor
 
-When the selected recipe declares parameters, the panel shows a **Job Parameters** card whose
+When the selected recipe declares parameters, the panel shows a **Run Parameters** card whose
 subtitle lists the ids. The textarea is seeded with a JSON object mapping every parameter id to its
 `defaultValue` (or an empty string). Values may be strings, numbers, or booleans; non-scalar values
 are refused with *Parameter "x" must be a string, number, or boolean.*
@@ -652,86 +668,82 @@ coordination is unavailable.
 
 ---
 
-## Project batch automation (queue to Jobs)
+## Project batch automation (queue to Activity)
 
-A project batch does not run in front of you — it **queues an immutable local job** that the
-durable Jobs runner executes one target at a time. There are two entry points to the same contract.
+A project batch does not run in front of you — it **queues an immutable local run** that a
+durable runner executes one target at a time. There are two entry points to the same contract.
 
 ### From the Automation panel (Pro)
 
 1. In the **Batch** card, switch the source toggle from **Picked files** to **Project documents**.
    (The toggle is Pro-only; Essentials always uses picked files.)
 2. Choose a project from the **Batch project** select. Each option shows its document count.
-3. Read the note: *Project runs continue locally in Jobs. Snapshot documents run as flattened PNGs;
+3. Read the note: *Project runs continue locally. Follow them in Activity. Snapshot documents run as flattened PNGs;
    file-handle documents re-open losslessly.*
 4. Choose **Queue Project Batch**.
 
-The toast reads *Queued "Product Cleanup White BG" for Autumn Catalog. Open Jobs to track it.* — or
+The toast reads *Queued “Product Cleanup White BG” for Autumn Catalog. Open Activity to track it.* — or
 *Already queued …* when the request deduplicated against an identical earlier one.
 
 ### From Apply Recorded Steps on the project grid
 
 Open a saved project from Project Hub and choose **Project options ▸ Apply Recorded Steps…**. A photo selection
-sets the scope. With no selection, the dialog uses the whole project. You can review the sources,
-recipe and steps before queueing:
+sets the starting photos. With no selection, the dialog lists the whole project:
 
-1. **Sources** — every selected document with a status badge, plus a count line such as
-   *8 ready snapshots · 5 permission checks · 1 unavailable*. The heading notes: *No source is
-   opened or materialized during review.*
-2. **Recorded Steps** — **Choose recorded steps** from the same combined built-in and custom list.
-3. **Variables** — one labelled field per declared parameter; required ones are marked with `*`.
-4. **Review Plan** — potential inputs, steps per source, exports per source, operator notes, and the
-   full numbered step list with export settings spelled out (for example *JPEG · 1× · quality 92% ·
-   white background*).
+1. **Steps**: your own saved steps, newest first, then the built-in ones, with every step listed below.
+2. **Fill In**: one labeled field per value the steps ask for; required ones are marked with `*`.
+3. **Photos**: untick any photo to leave it out. A photo that can't be opened here is unticked and says why.
+   When the steps export, a line says how many files each photo also downloads.
 
-Choose **Add to Queue** in the footer. The **Added to Queue** screen shows the receipt and current
-run. Choose **View Activity** for status and results, or **Choose Other Recorded Steps** to set up another run.
-**Technical Details** shows the Run ID.
+Choose **Apply to N Photos** in the footer. The **Run Added** screen shows how many photos are done.
+Choose **View Activity** for status and results, or **Apply Other Steps** to set up another run.
+
+A photo whose selected layer is locked or can't take the steps, or that already has one of the
+changes, is skipped with that reason and the run goes on. Steps that also export files stop the run
+instead, because a file may already have downloaded.
 
 ### What a receipt means, and what it does not
 
 A receipt means **the request was durably stored**. It is not a claim that a document has been
-edited or that a file reached your disk. Progress, results, and the final report live in **Jobs**.
+edited or that a file reached your disk. Progress, results, and the final report live in **Activity**.
 
 ### What a project batch will not run
 
 Recipes containing `content-aware-fill`, `match-color-to-below`, or `extract-palette` are refused
 before queueing with a single stable message:
 
-> Project batch automation cannot run Content-Aware Fill, Match Color To Below, or Extract Palette
-> without durable per-target selection, layer-topology, and workspace evidence. Use the reviewed
-> local region treatment for spatial edits, or choose a context-free photo action.
+> Content-Aware Fill, Match Color To Below and Extract Palette need a choice made on each photo, so
+> steps with them can’t run on many photos. Choose other steps.
 
 Other refusals you may meet at this boundary:
 
-- *Choose recorded steps before reviewing the plan.*
-- *Select one or more current project targets in project order.*
-- *This project has no available documents. Add a saved snapshot or re-grant an original file before
-  queueing automation.*
+- *Choose steps first.*
+- *Choose at least one photo.*
+- *Some photos you selected are no longer in this project. Choose the photos again.*
+- *None of these photos can be opened on this device. Open one and save it to this project first.*
 
 ---
 
-## Jobs: progress, pause, cancel, and reports
+## Activity: progress, pause, stop, and reports
 
-The floating **Jobs** launcher opens the **Automation Jobs** dialog — *Local automation progress,
-reports, and export metadata.* Its accessible name changes with state, for example *Open activity,
+The floating **Activity** launcher opens the **Activity** dialog — *Progress and results saved on this
+device.* Its accessible name changes with state, for example *Open activity,
 2 active* or *Open activity, 1 needs you*.
 
 In the Project Hub, **Activity** shows current or stopped work and offers **Open Project** and
 **Review Results** when available. The project itself shows what is waiting for review.
 
-A privacy panel sits near the top of the dialog:
+The bottom of the dialog says *Activity is saved on this device.* **Learn more** adds:
 
-> Jobs stay on this device and store reviewed recipe metadata, progress, report summaries, and
-> export metadata—not source or output bytes, or provider credentials. Do not put secrets in recipe
-> names, notes, or variables.
+> Activity stores recipe settings, progress, and report and export details on this device. Original and
+> exported photo files and provider credentials stay outside this history. Keep secrets out of recipe
+> names, notes, and variables.
 
-With no jobs yet, **No Automation Jobs Yet** points to **Looks…** and
-**Options → Apply Recorded Steps…**. **Open Projects** takes you back to the Hub.
+With no runs yet, the dialog says **No activity yet** and *Looks you run on a project appear here.* **Open Projects** takes you back to the Hub.
 
 ### Sections and summary
 
-Jobs are grouped into **Needs You**, **Running**, **Queued**, **Paused**, and **History**, and
+Runs are grouped into **Needs You**, **Running**, **Queued**, **Paused**, and **History**, and
 a summary row counts *N running*, *N queued*, *N need you*.
 
 **History** is ordered by when each run ended. Runs of the same Look or recorded steps on the same
@@ -745,13 +757,13 @@ History is longer than a few rows; Escape clears it, and a second Escape closes 
 | **Pause** | Job is queued | Pauses before work starts |
 | **Start Now** | A queued job has a future start floor | Removes that floor so the queued job can start as soon as the local runner admits it |
 | **Set Earliest Start…** / **Change Earliest Start…** | An ordinary project-batch job is queued | Reviews a fixed earliest-start timestamp before saving it |
-| **Pause After Current Target** | Job is running | Lets the active target finish at a safe checkpoint; reads **Pausing After Current Target…** once requested |
+| **Pause After This Photo** | Job is running | Lets the active photo finish at a safe checkpoint; reads **Pausing After This Photo…** once requested |
 | **Resume** | Job is eligible to resume | Resumes only the remaining pending targets |
 | **Stop** | Job can still be stopped | Stops cooperatively at a checkpoint; reads **Stopping…** while pending |
-| **Review Project** | Job needs review and the project is available | Opens the project |
+| **Open Project** / **Review Results** | The project is available | Opens the project; **Review Results** appears for a look |
 | **Review Recovery Checkpoint** | Interactive checkpoint jobs, including interrupted and acknowledged records | Inspect recorded operation outcomes and recovery requirements without starting work |
-| **Acknowledge Alert** | Job needs attention | *Clears this warning only; status, results, and artifacts do not change.* |
-| **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was cancelled | Copies or downloads the bounded report |
+| **Acknowledge Alert** | Job needs attention | Clears this warning only; status, results, and artifacts do not change. |
+| **Copy Report Summary** / **Download Report Summary** | Job succeeded, failed, was interrupted, or was canceled | Copies or downloads the bounded report |
 | **Download Results CSV** | Project-batch jobs | One line per photo; reads **Preparing Results…** while it builds |
 | **Review Results** | Ordinary project-batch jobs, including those with no processed photos | Inspect captured names, original order, outcomes, reasons and browser download-request counts |
 | **Pin** / **Unpin** | Always | Saves the returned retention choice and keeps its outcome visible |
@@ -760,14 +772,14 @@ Pause, Resume, Start Now, Earliest Start, Pin, Cancel and Acknowledge Alert reta
 disappears from a filter or loses that control. A returned result describes the saved request;
 it does not promise that the runner has started or finished. Other eligible jobs remain usable,
 and Cancel keeps its independent checkpoint behavior, including while another control or read is
-pending. Its retained result distinguishes a recorded request, a returned cancelled record and a
+pending. Its retained result distinguishes a recorded request, a returned canceled record and a
 request recorded after the job already finished. None proves which request caused the saved state.
 
 If a control’s result is unconfirmed, **Check Saved State** performs one explicit local read and
 shows the saved status, pending control, pin, start floor and alert acknowledgement marker/time.
 It also states whether that captured record still needs attention. Acknowledgement describes the
 returned record; it does not certify the job's results or make uncertain work safe. The read preserves earlier uncertainty:
-the read does not prove which request caused the state and does not repeat the control. Closing Jobs
+the read does not prove which request caused the state and does not repeat the control. Closing Activity
 retires this feedback while an admitted write can still finish. No automatic retry or polling runs.
 
 **Review Recovery Checkpoint** reads a captured checkpoint only when opened or explicitly refreshed.
@@ -783,7 +795,7 @@ Recorded requirements describe the saved checkpoint. The retired reviewed-run wo
 **Delete This Checkpoint** deletes its local recovery checkpoint and job history, preserving document
 edits and native Undo. This deletion cannot be undone. A changed record is refused and must be
 refreshed and reviewed again. The review retains the actual deleted, already absent, changed,
-corrupt or unconfirmed result while Jobs refreshes; an unconfirmed result asks for inspection before
+corrupt or unconfirmed result while Activity refreshes; an unconfirmed result asks for inspection before
 another attempt. Deletion grants no recovery or execution authority.
 
 While a control is pending the row states it plainly: *Stopping after this photo.* or
@@ -791,7 +803,7 @@ While a control is pending the row states it plainly: *Stopping after this photo
 
 A queued job with a future start floor displays **Starts no earlier than <time>.** **Start Now**
 removes only that scheduling floor; the normal local coordination, lease, and runner checks still
-decide when work begins. Keep a GIMPshop Web tab open for local Jobs execution: closing the tab
+decide when work begins. Keep a GIMPshop Web tab open for local runs: closing the tab
 stops it, and a background-throttled tab or a sleeping device can resume its checks later than the
 displayed floor. Scheduling never supplies consent — work that needs permission or review stays
 parked for you.
@@ -808,7 +820,7 @@ retrying it. Closing the review cannot cancel an admitted write, and job Cancel 
 A status such as **0 ready · 5 need permission** means the browser needs local read access to those
 five on-device File sources when the explicit test or batch starts. It is not provider consent and
 grants no provider access to the originals; missing or revoked sources are skipped with a reason.
-After a successful **Resume**, Jobs retains **Resume saved** even if the row has already moved.
+After a successful **Resume**, Activity retains **Resume saved** even if the row has already moved.
 It announces the returned result once and moves focus to the same job in its new section when
 your current navigation still permits that handoff. The saved request and the row’s current runner
 status remain separate facts. Stop remains available while Resume is pending. **Stop** does not revoke downloads already requested or completed.
@@ -826,7 +838,7 @@ counts describe browser requests, not files confirmed on disk. Reviewing results
 resume or edit authority.
 
 **Find and Filter** adds search over captured names and reasons, literal outcome filters, and a
-separate **Photo #** locator. Captured names/reasons may be shortened; this does not
+separate **Photo #** locator, which follows the original batch order. Captured names/reasons may be shortened; this does not
 search full source filenames or the current Library. Original photo order and fifty-row pages
 remain. The matching count includes every page. Download the matching CSV to use those captured
 criteria, or keep using the whole-snapshot CSV.
@@ -852,9 +864,9 @@ existing controls. The record does not certify that Resume is safe or that downl
 
 ### Health badges
 
-If local Jobs health needs attention, one shared precedence decides what you see: fatal history,
+If local Activity health needs attention, one shared precedence decides what you see: fatal history,
 then an unconfirmed mutation, then runner unavailable, then runner retrying, then a stale snapshot.
-The launcher shows exactly one matching badge and accessible state; inside **Jobs**, grouped fixed
+The launcher shows exactly one matching badge and accessible state; inside **Activity**, grouped fixed
 guidance appears before the privacy boundary without echoing raw infrastructure errors, and the
 footer never claims the runner is ready while health is degraded. Your controls and job authority do
 not change.
@@ -870,7 +882,7 @@ out goals, prompts, tool arguments, raw output, response ids, project/target/job
 pixels, and credentials, and it cannot change job authority, status, or controls.
 
 A job queued from the retired AI Treatment **Batch Treatment Scope** may also carry that scope as
-provenance. Each time you open Jobs it reads one fresh local Library snapshot solely to revalidate
+provenance. Each time you open Activity it reads one fresh local Library snapshot solely to revalidate
 the scope for display — **Batch Treatment Scope · Checking…** while pending, then a redacted summary
 (selected count, rule types, representative position) with title-rule text redacted and document
 ids, names, paths, and the criteria fingerprint hidden. A failed read, missing project, version
@@ -893,7 +905,7 @@ throughout the app become disabled with:
 
 The app fails closed here rather than substituting a weaker in-page lock.
 
-Immediate notifications between tabs are optional. When that channel is unavailable, Jobs keeps
+Immediate notifications between tabs are optional. When that channel is unavailable, Activity keeps
 its existing periodic discovery; another tab's changes may take longer to appear. A notification
 failure does not replay a job, rewrite its result or turn a successful lease renewal into lease loss.
 Database failures and actual coordination loss still use the interruption rules below.
@@ -905,7 +917,7 @@ directly — *This run stopped before completion. Its effects are not confirmed 
 restart automatically.* — or names the step it stopped during. **Nothing is replayed automatically**
 after a failure, cancellation, lease loss, or interruption: review the project and submit a new
 batch. The one exception is bookkeeping — if every target already reached its success checkpoint and
-only report recording was interrupted, Jobs rebuilds that report from the persisted ledger without
+only report recording was interrupted, Activity rebuilds that report from the persisted ledger without
 reopening a source or re-running a target.
 
 Unreadable job records are skipped rather than allowed to poison the rest of the history, and the
@@ -918,7 +930,7 @@ observed throughput and an estimated remaining time. Those estimates use attempt
 queue and pause time; they are observations, not a performance promise. Exported bytes are
 deliberately not retained, and a browser download *request* is not proof that your operating system
 saved the file. The retained-artifacts disclosure pages through all retained metadata rows in groups
-of 50; Jobs never retains the output file bytes.
+of 50; Activity never retains the output file bytes.
 
 ---
 
@@ -928,7 +940,7 @@ Task packs sit one level above recipes: each bundles a canvas preset, a generate
 variables or a variant queue, and the exact Agent Command JSON. They are in the **Developer & Agent
 Integrations** disclosure, under **Designer Loop Packs** with the subtitle *N ready agent commands*.
 
-| Pack | Task | Canvas | Jobs |
+| Pack | Task | Canvas | Runs |
 | --- | --- | --- | --- |
 | **Social Launch Variants** (`social-launch-variant-pack`) | Turn one campaign brief into square social proofs across several headline and accent variants | 1080 × 1080 | 3 |
 | **Thumbnail A/B Test** (`thumbnail-ab-test-pack`) | Produce multiple editable YouTube or course-cover thumbnails from one title concept | 1280 × 720 | 2 |
@@ -956,7 +968,7 @@ A creative brief is the shortest path from "what the client asked for" to a vali
 inside the **Developer & Agent Integrations** disclosure, takes a brief object and plans it into a
 **job sheet** — one task-pack job per deliverable.
 
-Recognised fields: `title` (the only required one), `description`, `campaign`, `client`, `brand`,
+Recognized fields: `title` (the only required one), `description`, `campaign`, `client`, `brand`,
 `headline`, `headlines`, `thumbnailTitle`, `proofLabel`, `accent` (6-digit hex), `outputDir`, and
 `deliverables`.
 
@@ -971,15 +983,15 @@ Buttons:
 | Button | Effect |
 | --- | --- |
 | **Example** | Loads the built-in example brief (a "Northstar launch creative queue") |
-| **Plan** | Validates and plans; toast *Planned creative brief into 4 jobs* |
+| **Plan** | Validates and plans; the summary and job sheet appear below |
 | **Copy Sheet** | Copies the planned job sheet JSON |
 | **Download** | Saves a `.automation-job-sheet.json` file named from the sheet title (falling back to `automation-job-sheet.json`) |
-| **Load First Job Into Agent Command** | Puts the first bundle's `agent-command.json` into the Agent Command box |
+| **Load First Run Into Agent Command** | Puts the first bundle's `agent-command.json` into the Agent Command box |
 
-After planning, a summary line reads for example `4 jobs / 4 bundles / 1 warning`, and the planned
+After planning, a summary line reads for example `4 runs / 4 bundles / 1 warning`, and the planned
 sheet appears in a read-only textarea.
 
-Two behaviours worth knowing:
+Two behaviors worth knowing:
 
 - The social job uses at most the first three headlines. A longer list plans anyway and warns:
   *Social Launch Variants uses the first 3 headlines; split extra headlines into another brief.*
@@ -1001,7 +1013,7 @@ names it. Validation failures list up to three errors inline, each naming the ex
 example `steps[2].export.format must be png, jpeg, or webp.` or
 `parameters[0].id must use letters, numbers, dots, underscores, or dashes and start with a letter.`
 
-Saving normalises the id to lowercase with safe characters, and appends `-2`, `-3`, … if that id is
+Saving normalizes the id to lowercase with safe characters, and appends `-2`, `-3`, … if that id is
 already taken, so importing the same recipe twice never overwrites the first copy. Recipes are
 stored under the browser local-storage key `gimpshop:customAutomationRecipes`; anything unparseable
 there is dropped on load rather than breaking the panel. Custom recipes appear beside the built-ins
@@ -1078,7 +1090,7 @@ Two commands parse only to fail predictably. `get-openai-edit-status` and `run-o
 > handoff.
 
 `run-project-batch` pasted here is deliberately kept query-only — it never triggers a native file
-permission prompt — and reports *Queued project automation job <id>. Open Jobs to track progress and
+permission prompt — and reports *Queued project run <id>. Open Activity to track progress and
 results.*
 
 ### External · MCP arrivals (local development only)
@@ -1131,7 +1143,7 @@ Recipe Pack** and **Download Automation Recipe Pack**) produce one bundle —
 `{ recipes, toolManifest }`, every built-in plus every custom recipe together with the LLM tool
 manifest — copied to the clipboard or saved as `gimpshop-automation-recipes.json`.
 **Edit ▸ Share Details ▸ Copy AI Prompt** (Search Commands: **Copy LLM Automation Prompt**) is the
-same artefact as the panel's **Copy AI Prompt**. In Search Commands these match on
+same artifact as the panel's **Copy AI Prompt**. In Search Commands these match on
 `recipes`, `batch`, `designer loop`, `manifest`, `agent`, and `bridge`.
 
 At the very bottom of the panel a read-only textarea shows the selected recipe rendered as Markdown
@@ -1159,7 +1171,7 @@ letters, numbers, underscores, or hyphens.
 
 ## AI Edit: deterministic local mock only
 
-The **AI Edit** card is labelled *Deterministic local image-edit automation*, and its verification
+The **AI Edit** card is labeled *Deterministic local image-edit automation*, and its verification
 row reads **Provider: External only**. There is no browser provider transport and no field that
 accepts a key.
 
@@ -1212,7 +1224,7 @@ CLI plan is not proof that the browser applied it.
 | **External · MCP** inbox | Local development only (`GIMPSHOP_LOCAL_AI=1 GIMPSHOP_MCP=1` under Vite `serve`); tree-shaken out of static and hosted builds |
 | Project batches | Require the Web Locks API; unavailable rather than degraded without it |
 | Content-Aware Fill / Match Color To Below / Extract Palette | Usable in single and picked-file runs; refused in project batches |
-| Jobs storage | Metadata only — reviewed recipe snapshot, lifecycle, attempts, step status, permission and skip outcomes, export metadata, bounded report summary. Never source bytes, output bytes, raw provider responses, or credentials |
+| Activity storage | Metadata only — reviewed recipe snapshot, lifecycle, attempts, step status, permission and skip outcomes, export metadata, bounded report summary. Never source bytes, output bytes, raw provider responses, or credentials |
 | Exports | Browser download *requests*. Neither a receipt nor a completed request proves the file reached your filesystem |
 | Automatic replay | Deliberately unsupported for a possibly side-effecting project batch after a crash, lease loss, pause, cancellation, or interruption |
 | Background workers | Not shipped. Server-side or background project-batch workers are proposed, not promised |
@@ -1229,7 +1241,7 @@ sentence appears as a runtime error if a recipe reaches the runtime with no docu
 needs a document too, but says so in its own words: *Open or create a document before running
 automation variants.*
 
-**"Job parameters need valid JSON before running."** / **"Variant queue needs valid JSON before
+**"Run parameters need valid JSON before running."** / **"Variant queue needs valid JSON before
 running."**
 The editors are strict JSON. Inline errors name the problem, up to three at a time — for example
 *Parameters must be a JSON object.*, *Variant queue must be a JSON array.*, or
@@ -1250,13 +1262,10 @@ Import validation failed. Read the listed paths; they point at the exact offendi
 project batch."** / **"This project has no documents to batch."**
 The corresponding source has not been chosen, or the chosen project is empty.
 
-**"This project has no available documents. Add a saved snapshot or re-grant an original file before
-queueing automation."**
-Every selected document is unavailable — a revoked file handle or an evicted snapshot. Re-grant or
-re-add before queueing.
+**"None of these photos can be opened on this device. Open one and save it to this project first."**
+Every photo is still in the cloud, on another device, or linked from a folder.
 
-**"Project batch automation cannot run Content-Aware Fill, Match Color To Below, or Extract
-Palette…"**
+**"Content-Aware Fill, Match Color To Below and Extract Palette need a choice made on each photo…"**
 Swap the step for a context-free photo action, or use the reviewed local region treatment for
 spatial work.
 
@@ -1297,7 +1306,7 @@ blocked. Reloading may discard unsaved browser-session work and does not recover
 
 **A recipe ran but the exported file is not where you expected**
 Exports are browser download requests. Check your browser's download destination and any "ask where
-to save" setting. Jobs reports *browser download requests initiated*, which is a truthful count of
+to save" setting. Activity reports *browser download requests initiated*, which is a truthful count of
 requests, not of saved files.
 
 ---

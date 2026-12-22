@@ -25,7 +25,7 @@ export function commandPaletteAskDraftMatch(text: string, run: () => void, manag
 
 /**
  * MAGIC2 P1: the same synthetic row for words the on-device planner serves. Its title is the planner's own reply
- * line ("Warmer, +48 %"), and choosing it sends the words to Ask instead of leaving them in Ask's box.
+ * line ("Warmer, +48%"), and choosing it sends the words to Ask instead of leaving them in Ask's box.
  */
 export function commandPaletteAskRequestMatch(reply: string, run: () => void, managesFocusOnClose = false) {
   const match = commandPaletteAgentOfferMatch(reply, run, managesFocusOnClose);

@@ -38,6 +38,7 @@ const { createGimpshopArchive, parseGimpshopProject } = await import('./gimpshop
 afterEach(() => {
   Object.assign(LIMITS, REAL);
   vi.useRealTimers();
+  vi.unstubAllEnvs();
 });
 
 /** Reader-side helper: a save must reopen through the real archive reader under the same limits. */
@@ -206,8 +207,11 @@ describe('V8 deep assets are budgeted on the archive the save writes (review rou
   });
 
   it('with the setting off, the save is byte-identical to the 8-bit writer on main', async () => {
+    // Zip entries carry the local wall clock, so the digest holds only in the time zone it was recorded in.
+    vi.stubEnv('TZ', 'America/Los_Angeles');
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-12-17T00:00:00.000Z'));
+    expect(new Date().getHours()).toBe(16);
     const a = createRasterLayer({ id: 'a', name: 'A', width: 16, height: 8 });
     const b = createRasterLayer({ id: 'b', name: 'B', width: 16, height: 8 });
     const doc = createDocument({ id: 'doc', name: 'Doc', width: 16, height: 8, layers: [a, b], activeLayerId: a.id });
@@ -215,7 +219,7 @@ describe('V8 deep assets are budgeted on the archive the save writes (review rou
     const omitted = await createGimpshopArchive({ document: doc, viewport, readLayerPixels: rgba8, readMaskPixels: () => null, encodePixels });
     const declined = await createGimpshopArchive({ document: doc, viewport, readLayerPixels: rgba8, readLayerDeepPixels: () => null, readMaskPixels: () => null, encodePixels });
     expect(declined).toEqual(omitted);
-    // Digest of the same save made by origin/main's createGimpshopArchive (2510ef8b59) under the same clock.
+    // Digest of the same save made by origin/main's createGimpshopArchive (2510ef8b59) under the same clock and time zone.
     expect(createHash('sha256').update(omitted).digest('hex')).toBe(MAIN_DIGEST);
     await reopen(omitted);
   });
