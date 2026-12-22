@@ -67,7 +67,9 @@ function press(target: Element, x: number, y = x): void {
 function cancelDragOf(target: Element): void {
   const max = target.getAttribute('aria-valuemax');
   const way = max !== null && max === target.getAttribute('aria-valuenow') ? -1 : 1;
-  const point = (travel: number) => at(100 + way * travel, 100 + travel / 2);
+  // A curve point moves by the pointer's travel, so the one already at the bottom has to be dragged up.
+  const up = /output 0$/.test(name(target)) ? -1 : 1;
+  const point = (travel: number) => at(100 + way * travel, 100 + up * travel / 2);
   expectEscapeLeavesNoTrace({
     drag: () => {
       press(target, 100);

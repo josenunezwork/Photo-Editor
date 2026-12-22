@@ -763,7 +763,7 @@ describe('Levels histogram input markers and pre-Levels input histogram', () => 
     const white = screen.getByRole('slider', { name: 'Input white marker' });
     fireEvent.pointerDown(white, { pointerId: 1, clientX: 195, button: 0 });
     fireEvent.pointerMove(white, { pointerId: 1, clientX: 185 });
-    expect(editor.levels().value.highInput).toBeCloseTo(0.95, 5);
+    expect(editor.levels().value.highInput).toBe(242 / 255);
     fireEvent.pointerUp(white, { pointerId: 1 });
   });
 

@@ -53,7 +53,9 @@ it('searches by words in any order, goes to the first match with Enter, and offe
   await waitFor(() => expect(document.activeElement?.getAttribute('data-project-photo-target')).toBe('a'));
 
   fireEvent.click(screen.getByRole('button', { name: COPY.filters }));
-  fireEvent.click(screen.getByRole('button', { name: COPY.picks }));
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.picks} 0` }));
+  // A second filter, so no single one is to blame and the name search is what brings the photo back.
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.fourStars} 0` }));
   expect(tiles()).toEqual([]);
   fireEvent.click(screen.getByRole('button', { name: COPY.showHiddenMatches(1) }));
   await waitFor(() => expect(tiles()).toEqual(['a']));
