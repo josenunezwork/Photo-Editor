@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "e84ac66f371fc98b7ebb54bf27e07e6b9ebb6e9b",
-  "editorRevision": "e84ac66f371fc98b7ebb54bf27e07e6b9ebb6e9b",
+  "qualifiedBase": "e1bf140ae8262c17dc0154deaaef9adb20c68ff4",
+  "editorRevision": "e1bf140ae8262c17dc0154deaaef9adb20c68ff4",
   "files": [
     {
       "path": "index.html",
@@ -14541,8 +14541,8 @@
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskEntry.tsx",
-      "sha256": "fef9b2ad4c396695f9c58b940d45641215ad9bd1d684422e3257639cf78a51e4",
-      "bytes": 27176
+      "sha256": "4e99c37433d86085ebd649d33776441a181e579ac53dfeec26885ee64c3ca5e7",
+      "bytes": 27248
     },
     {
       "path": "src/ui/automation/agentRun/generalImage/GeneralImageTaskHost.tsx",
@@ -18716,8 +18716,8 @@
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "d83a0e3881b428a96e45f562306aab6e8f69bdba2e4d35a9de61391754827ea2",
-      "bytes": 281680
+      "sha256": "c80b3579a2fa2dee177584698883a82ccc98e3b3eab38e31b7e62a15bbb7fa6b",
+      "bytes": 281719
     },
     {
       "path": "src/ui/layout/MoveArrangeControls.tsx",
