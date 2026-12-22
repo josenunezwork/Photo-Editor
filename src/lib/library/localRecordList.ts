@@ -19,6 +19,11 @@ export interface LocalRecordListOptions<T extends { readonly at: number }> {
   readonly parse: (value: unknown) => T | null;
   /** Records sharing an identity are duplicates; the first one stored wins. */
   readonly identity: (record: T) => string;
+  /**
+   * For a list the person made, rather than a log: a write keeps the rows `parse` refuses, never replaces a list from
+   * another version, and on a full quota fails with the old value in place instead of dropping the oldest half.
+   */
+  readonly keepAll?: boolean;
 }
 
 export interface LocalRecordList<T> {
@@ -53,7 +58,7 @@ export function localStorageOrNull(): Storage | null {
 }
 
 export function createLocalRecordList<T extends { readonly at: number }>(options: LocalRecordListOptions<T>): LocalRecordList<T> {
-  const { key, field, limit, parse, identity } = options;
+  const { key, field, limit, parse, identity, keepAll = false } = options;
   const empty: readonly T[] = Object.freeze([]);
   let cache: { raw: string | null; records: readonly T[] } = { raw: null, records: empty };
   const listeners = new Set<() => void>();
@@ -79,6 +84,15 @@ export function createLocalRecordList<T extends { readonly at: number }>(options
     }
   };
 
+  /** The envelope to write back into and the rows this version cannot read; null when the value is another version's. */
+  const unread = (raw: string | null): { readonly envelope: object; readonly rows: readonly unknown[] } | null => {
+    let stored: unknown;
+    try { stored = JSON.parse(raw ?? 'null'); } catch { stored = null; }
+    if (typeof stored !== 'object' || stored === null) return { envelope: {}, rows: [] };
+    const { version, [field]: rows } = stored as Record<string, unknown>;
+    return version === ENVELOPE_VERSION && Array.isArray(rows) ? { envelope: stored, rows: rows.filter(row => parse(row) === null) } : null;
+  };
+
   return {
     read() {
       let raw: string | null = null;
@@ -91,12 +105,17 @@ export function createLocalRecordList<T extends { readonly at: number }>(options
       const target = localStorageOrNull();
       if (!target) return false;
       let kept = records;
+      let rest: ReturnType<typeof unread> = { envelope: {}, rows: [] };
+      if (keepAll) {
+        try { rest = unread(target.getItem(key)); } catch { return false; }
+        if (!rest) return false;
+      }
       for (let attempt = 0; ; attempt += 1) {
         try {
-          target.setItem(key, JSON.stringify({ version: ENVELOPE_VERSION, [field]: kept }));
+          target.setItem(key, JSON.stringify({ ...rest.envelope, version: ENVELOPE_VERSION, [field]: [...kept, ...rest.rows] }));
           break;
         } catch {
-          if (attempt >= WRITE_SHRINK_RETRIES || kept.length <= 1) return false;
+          if (keepAll || attempt >= WRITE_SHRINK_RETRIES || kept.length <= 1) return false;
           kept = kept.slice(0, Math.max(1, Math.floor(kept.length / 2)));
         }
       }

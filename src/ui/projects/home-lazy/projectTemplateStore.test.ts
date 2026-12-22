@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import { beforeEach, describe, expect, it } from 'vitest';
-import { projectIsPinned, projectStartKey, readProjectPins, setProjectPinned } from '@/lib/library/projectsHomePrefs';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PROJECT_PINS_STORAGE_KEY, projectIsPinned, projectStartKey, readProjectPins, setProjectPinned } from '@/lib/library/projectsHomePrefs';
 import type { LibraryProject } from '@/lib/library/types';
 import { removeProjectDeviceLeftovers } from '@/state/libraryStore';
 import {
@@ -41,6 +41,30 @@ describe('project templates', () => {
 });
 
 describe('what stays beside a project', () => {
+  it('never loses a pin to a full quota, and never drops or writes over what another version stored', () => {
+    const mugs = project('a', 7);
+    const newer = { v: 2, group: 'top' };
+    localStorage.setItem(PROJECT_PINS_STORAGE_KEY, JSON.stringify({ version: 1, order: 'mine', pins: [newer] }));
+    setProjectPinned(mugs, true, 1);
+    setProjectPinned(project('b'), true, 2);
+    const stored = localStorage.getItem(PROJECT_PINS_STORAGE_KEY);
+    expect(JSON.parse(stored!)).toMatchObject({ order: 'mine', pins: [{ projectId: 'b' }, { projectId: 'a' }, newer] });
+    // Refuses the first write only: a list that dropped its oldest half would then be accepted.
+    let refusals = 1;
+    const real = localStorage;
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => real.getItem(key),
+      setItem: (key: string, value: string) => { if (refusals-- > 0) throw new DOMException('full', 'QuotaExceededError'); real.setItem(key, value); },
+    });
+    expect(setProjectPinned(project('c'), true)).toBe(false);
+    vi.unstubAllGlobals();
+    expect(localStorage.getItem(PROJECT_PINS_STORAGE_KEY)).toBe(stored);
+    const other = JSON.stringify({ version: 9, pins: [] });
+    localStorage.setItem(PROJECT_PINS_STORAGE_KEY, other);
+    expect(setProjectPinned(mugs, true)).toBe(false);
+    expect(localStorage.getItem(PROJECT_PINS_STORAGE_KEY)).toBe(other);
+  });
+
   it('goes with the project when it is deleted for good, and never belongs to one recreated under its id', () => {
     const mugs = project('a', 7);
     writeProjectStart(mugs, 'Monthly', setup);

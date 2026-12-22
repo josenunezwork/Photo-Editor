@@ -177,7 +177,10 @@ export function readProjectTemplates(storage: ReadStorage | null = localStorageO
 
 function writeRows(storage: WriteStorage | null, rows: readonly unknown[], template: ProjectTemplateV1 | null): TemplateWrite {
   if (!storage) return { ok: false, reason: 'not-saved' };
-  const value = JSON.stringify({ version: 1, templates: rows });
+  let envelope: unknown = null;
+  try { envelope = JSON.parse(storage.getItem(PROJECT_TEMPLATES_STORAGE_KEY) ?? 'null'); } catch { /* `readRows` already refused a damaged value. */ }
+  // Spreads the stored envelope, so a field a newer version added beside the list survives too.
+  const value = JSON.stringify({ ...(isRecord(envelope) ? envelope : {}), version: 1, templates: rows });
   if (value.length > PROJECT_TEMPLATE_LIMITS.maxStoreChars) return { ok: false, reason: 'full' };
   try { storage.setItem(PROJECT_TEMPLATES_STORAGE_KEY, value); } catch { return { ok: false, reason: 'not-saved' }; }
   return { ok: true, template };

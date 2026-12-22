@@ -33,7 +33,8 @@ export function ProjectStartStrip({ project, hasLook, canTry, onTry, onGone }: {
   }, [start]);
   useEffect(() => {
     if (start && !hasLook) return;
-    clearProjectStart(project);
+    // A record this version cannot read is left in place for the version that wrote it.
+    if (start) clearProjectStart(project);
     onGone();
   }, [hasLook, onGone, project, start]);
   if (!start || hasLook || states === undefined) return null;

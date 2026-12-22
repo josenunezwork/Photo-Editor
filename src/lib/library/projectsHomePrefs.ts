@@ -19,11 +19,12 @@ const pins = createLocalRecordList<ProjectPin>({
   key: PROJECT_PINS_STORAGE_KEY,
   field: 'pins',
   limit: MAX_PROJECT_PINS,
+  keepAll: true,
   parse: value => {
     if (!value || typeof value !== 'object') return null;
     const { at, projectId, projectCreatedAt } = value as Record<string, unknown>;
     return isStoredTime(at) && typeof projectId === 'string' && projectId && isStoredTime(projectCreatedAt)
-      ? { at, projectId, projectCreatedAt } : null;
+      ? { ...value, at, projectId, projectCreatedAt } : null;
   },
   identity: pin => `${pin.projectId}:${pin.projectCreatedAt.toString()}`,
 });
@@ -35,10 +36,10 @@ export function projectIsPinned(list: readonly ProjectPin[], project: ProjectKey
   return list.some(pin => pin.projectId === project.id && pin.projectCreatedAt === project.createdAt);
 }
 
-/** False when this device refused the write, or when the list is full. */
+/** False when this device refused the write, when another version wrote the list, or when it is full. */
 export function setProjectPinned(project: ProjectKey, pinned: boolean, now = Date.now()): boolean {
   const current = pins.read();
-  const rest = current.filter(pin => pin.projectId !== project.id);
+  const rest = current.filter(pin => pin.projectId !== project.id || pin.projectCreatedAt !== project.createdAt);
   if (!pinned) return rest.length === current.length || pins.write(rest);
   if (rest.length >= MAX_PROJECT_PINS) return false;
   return pins.write([{ at: now, projectId: project.id, projectCreatedAt: project.createdAt }, ...rest]);
