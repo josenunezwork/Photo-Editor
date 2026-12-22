@@ -6,6 +6,7 @@
 // (`ring-focus` is not a class: Tailwind emits no rule for it, and an earlier
 // row shipped with no focus indication because of it).
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import { useState } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
