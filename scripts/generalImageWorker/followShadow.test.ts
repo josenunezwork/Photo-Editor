@@ -288,6 +288,13 @@ describe('a composed reply whose colours drifted', () => {
     expect([(out.measurements as Record<string, number>).followedShadowPixels, scene.changed(out.pixels, on)]).toEqual([0, 0]);
   }, 30_000);
 
+  it.each([0, 5])('follows the shadow up to a person it falls on and leaves the person as in the photo, at %d', by => {
+    const on = (x: number, y: number) => x >= 206 && x < 214 && y >= 75 && y < 145, scene = run({ reply: () => 170 + by });
+    const out = scene.compose(true, true, [plane(on)]);
+    expect((out.measurements as Record<string, number>).followedShadowPixels).toBeGreaterThan(400);
+    expect(scene.changed(out.pixels, on)).toBe(0);
+  }, 30_000);
+
   it.each([['plain', plain], ['boards', boards]] as const)('writes nothing past the zone on a person at its edge, no shadow, %s at 7', (_name, surface) => {
     const scene = run({ source: (x, y) => inside(CORE, x, y) ? 235 : surface(x, y), reply: (x, y) => surface(x, y) + 7 });
     const on = (x: number, y: number) => x >= 180 && x < 198 && y >= 75 && y < 145, out = scene.compose(true, true, [plane(on)]);

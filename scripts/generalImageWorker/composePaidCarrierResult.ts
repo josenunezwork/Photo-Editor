@@ -877,13 +877,15 @@ function composeOnce(input: PaidCarrierComposition, followState?: { followed: bo
         lockMeasurements.registrationScaleY = appliedGlobal.scaleY;
       }
     }
-    // The drift was taken out inside the checked area but never on a person, so the follower must not take it out there again.
+    // People and protected pixels: the drift correction skipped them, and following never writes on them either.
+    const untouched = input.follow && personMasks ? Uint8Array.from({ length: target.width * target.height }, (_, i) =>
+      personMasks.some(person => person.length === target.width * target.height ? person[i] : person[i * 4 + 3]) ? 255 : 0) : null;
+    // Elsewhere in the checked area the drift is already out, so the follower must not take it out a second time.
     const corrected = input.follow && drift.pixels.some((value, at) => value !== candidateForDrift[at])
-      ? Uint8Array.from({ length: target.width * target.height }, (_, i) =>
-        personMasks?.some(person => person.length === target.width * target.height ? person[i] : person[i * 4 + 3]) ? 0 : checkMask![i * 4 + 3]!) : null;
+      ? Uint8Array.from({ length: target.width * target.height }, (_, i) => untouched?.[i] ? 0 : checkMask![i * 4 + 3]!) : null;
     const following = checkRegion && input.follow ? followLiftedShadow({ source: target.source, generated: registration.pixels,
       zone: Uint8Array.from({ length: target.width * target.height }, (_, i) => target.mask![i * 4 + 3]!),
-      follow: input.follow, protectedPixels: softZone?.protectedPixels, corrected, width: target.width, height: target.height }) : null;
+      follow: input.follow, protectedPixels: untouched, corrected, width: target.width, height: target.height }) : null;
     const followed = following?.followed ?? null;
     if (following) {
       // Whenever following ran the receipt says what it did, so a shadow left behind names the rule that left it.

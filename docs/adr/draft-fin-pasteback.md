@@ -16,6 +16,7 @@ crumb or a hair in it that the reply had erased went too, though nobody asked fo
   was tried first, and cut letters off faint print.
 - A region is judged with the reply's own colour drift taken out (`replyDrift.ts`), once: the composition has already taken
   it out inside its checked area. Ground the model drew anew is accepted when its grain is like the ground beside it.
+- Following never writes on a person or a protected pixel. A shadow that falls on a person stays there.
 - A region with a spot that its light does not explain is not followed at all (stop code 12).
 
 ## What blocks turning it on
