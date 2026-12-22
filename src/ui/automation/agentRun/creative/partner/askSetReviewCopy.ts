@@ -166,6 +166,9 @@ export const ASK_SET_REVIEW_COPY = {
   referenceBadge: 'Reference',
   includeCheckboxLabel: (ordinal: number, name: string) => `Include #${ordinal} ${name}`,
   notePreparing: 'Measuring photo…',
+  replyMeasuredInstructed: (line: string) => `This project’s Instructions for Ask say “${line}”, so this fix was not started. Change that instruction to use it.`,
+  noteMeasuredChanged: 'This photo changed after the check, so it was left as it is. Save any open changes, then check again.',
+  noteMeasuredHeldBack: 'Corrected as far as its lightest and darkest parts allow',
   noteStoppedDraft: 'Stopped before this draft was finished. Try again to finish it.',
   noteStoppedNoRetry: 'Stopped before this photo was prepared.',
   noteBackgroundReplaced: (label: string) => `${label} background replaced`,
@@ -365,9 +368,11 @@ export const ASK_SET_REVIEW_COPY = {
  * by one, the whole request. Null when nothing is waiting for the engine and the request has no engine step.
  */
 export function askSetEngineWords(
-  intent: { readonly engineStepWords: string | null; readonly originalText: string },
+  intent: { readonly engineStepWords: string | null; readonly originalText: string; readonly photoOperations?: object },
   tiles: readonly { readonly status: string; readonly skipped: boolean; readonly engineTaskOpen?: boolean }[],
 ): string | null {
+  // Corrections measured here have no words for an engine: null keeps every Run, Retry and Send of such a set from starting.
+  if (intent.photoOperations) return null;
   if (intent.engineStepWords) return intent.engineStepWords;
   // A photo whose task an earlier run left open is not waiting for a new run.
   return tiles.some(tile => tile.status === 'needs-engine' && !tile.skipped && !tile.engineTaskOpen) ? intent.originalText.trim() || null : null;

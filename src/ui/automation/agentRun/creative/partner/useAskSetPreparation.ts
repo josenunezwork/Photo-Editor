@@ -24,7 +24,9 @@ import { openProjectHub } from '@/lib/shell/projectHub';
 import { requestProjectMethods } from '@/ui/projects/projectMethodsRequest';
 import { projectAskPhotoStorageKey } from '@/ui/projects/projectAskPhotoMemory';
 import { getProjectDocumentLink } from '@/ui/projects/projectDocumentLinkage';
-import { projectEditorSession } from '@/ui/projects/projectEditorSession';
+import { projectEditorSession, projectSessionHasUnsavedEdit } from '@/ui/projects/projectEditorSession';
+import { photoMeasurementFileKey, photoMeasurementSourceKey } from '@/lib/library/photoMeasurementCache';
+import { measuredCorrectionHeldBack } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
 import { peekReusablePhotoLook } from './host/askDocumentConversations';
 import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { askSetLinkedFileStamp, askSetStampNeedsDigest } from './askSetSourceRevision';
@@ -182,13 +184,18 @@ export function useAskSetSourceReads(needs: AskSetSourceReadsNeeds) {
     async (
       entry: { readonly projectId: string | null; readonly projectRefId: string | null; readonly tabId: string | null },
       projectSnapshot: LibraryProject | null,
-    ): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array; readonly sourceStamp: string; readonly tonePath?: string; readonly sourceSize?: InternalTileData['sourceSize'] }> => {
+    ): Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array; readonly sourceStamp: string; readonly tonePath?: string; readonly measuredKey?: string; readonly sourceSize?: InternalTileData['sourceSize'] }> => {
       const resolved = await resolveLiveTileSource(entry, projectSnapshot);
       if (resolved.kind === 'document') {
         const actions = actionsRef.current;
         if (!actions?.sampleAskSetDocument) throw new Error('Photo source unavailable.');
         const sampled = await actions.sampleAskSetDocument(resolved.doc, WORKING_DECODE_MAX_EDGE);
-        return { ...sampled, sourceStamp: resolved.stamp, sourceSize: { width: resolved.doc.width, height: resolved.doc.height } };
+        // Check Consistency measures the saved photo: an open one with unsaved changes is not what was measured.
+        const ref = (projectSnapshot ?? useLibraryStore.getState().projects.find(item => item.id === entry.projectId))?.documents.find(item => item.id === entry.projectRefId);
+        const tabs = useDocumentTabsStore.getState();
+        const session = ref && entry.projectId ? projectEditorSession(entry.projectId, ref.id, tabs.tabs, tabs.activeTabId, useEditorStore.getState().document) : null;
+        const measuredKey = ref && session?.document === resolved.doc && !projectSessionHasUnsavedEdit(ref, session) ? photoMeasurementSourceKey(ref) : undefined;
+        return { ...sampled, sourceStamp: resolved.stamp, measuredKey, sourceSize: { width: resolved.doc.width, height: resolved.doc.height } };
       }
       if (resolved.kind === 'snapshot') {
         const { loadProjectDocumentComposite } = await loadProjectDocuments();
@@ -198,11 +205,13 @@ export function useAskSetSourceReads(needs: AskSetSourceReadsNeeds) {
           ...downsampleBuffer(comp.data, comp.width, comp.height, WORKING_DECODE_MAX_EDGE),
           sourceStamp: resolved.stamp,
           sourceSize: { width: comp.width, height: comp.height },
+          measuredKey: photoMeasurementSourceKey(resolved.ref),
         };
       }
       return {
         ...(await decodeFileWorkingPixels(resolved.file, WORKING_DECODE_MAX_EDGE)),
         sourceStamp: resolved.stamp,
+        measuredKey: photoMeasurementSourceKey(resolved.ref) + photoMeasurementFileKey(resolved.file),
         tonePath: resolved.file.webkitRelativePath?.split('/').slice(1).join('/') || resolved.file.name,
       };
     },
@@ -224,7 +233,7 @@ interface AskSetPreparationNeeds {
   readonly isTileFrozen: (tileId: string) => boolean;
   readonly commitTiles: (nextOrUpdater: readonly AskSetTileView[] | ((prev: readonly AskSetTileView[]) => readonly AskSetTileView[])) => readonly AskSetTileView[];
   readonly judgementOf: (ctx: { readonly generation: number; }) => AskSetSettledJudgement | null;
-  readonly readWorkingPixelsForTarget: (entry: { readonly projectId: string | null; readonly projectRefId: string | null; readonly tabId: string | null; }, projectSnapshot: LibraryProject | null) => Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array<ArrayBufferLike>; readonly sourceStamp: string; readonly tonePath?: string | undefined; readonly sourceSize?: InternalTileData['sourceSize']; }>;
+  readonly readWorkingPixelsForTarget: (entry: { readonly projectId: string | null; readonly projectRefId: string | null; readonly tabId: string | null; }, projectSnapshot: LibraryProject | null) => Promise<{ readonly width: number; readonly height: number; readonly data: Uint8Array<ArrayBufferLike>; readonly sourceStamp: string; readonly tonePath?: string | undefined; readonly measuredKey?: string | undefined; readonly sourceSize?: InternalTileData['sourceSize']; }>;
   readonly frozenToneSamplesRef: MutableRefObject<ReadonlyMap<string, ProductToneSample>>;
   readonly followUpLogRef: MutableRefObject<SetFollowUpLog>;
   readonly makePngUrl: (pngBytes: Uint8Array<ArrayBufferLike>) => string;
@@ -478,6 +487,9 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         if (read === 'aborted') return 'aborted';
         const { working, cutoutSeed, hasFace, analyzed, pointLanded, isProductCutout, choosableFace, isRefSource, scene, finderOffline } = read;
         internal.sourceStamp = working.sourceStamp;
+        const measuredFrom = internal.projectRefId ? compiled.photoOperations?.[internal.projectRefId]?.sourceKey : undefined;
+        // An open linked photo names its version without its file, hence the prefix; each part closes its own JSON array.
+        internal.measuredCurrent = measuredFrom !== undefined && working.measuredKey !== undefined && measuredFrom.startsWith(working.measuredKey);
         internal.workingWidth = working.width;
         internal.workingHeight = working.height;
         internal.workingRgba = working.data;
@@ -620,8 +632,10 @@ export function useAskSetPreparation(needs: AskSetPreparationNeeds) {
         const reshapes = compiled.directAdjustmentWords !== null && askSetIntentReshapes(compiled) && setWordsReshapePhotos(compiled.directAdjustmentWords);
         const noLine = noChange && reshapes && analyzed.geometry?.straighten.confident === false && /\b(?:straighten|level)\b/iu.test(compiled.directAdjustmentWords ?? '');
         const placement = askSetCropPlacement(internal);
-        internal.defaultNote = noLine ? COPY.noteNoLine : noChange ? reshapes ? COPY.noteAlreadyShape : ASK_SET_COPY.noChange
-          : placement ? `${defaultNote} · ${COPY.noteCropPlacement[placement]}` : defaultNote;
+        const measuredNote = measuredFrom === undefined ? null : !internal.measuredCurrent ? COPY.noteMeasuredChanged
+          : measuredCorrectionHeldBack({ intent: compiled, projectRefId: internal.projectRefId, statistics: internal.statistics }) ? COPY.noteMeasuredHeldBack : null;
+        internal.defaultNote = measuredNote ?? (noLine ? COPY.noteNoLine : noChange ? reshapes ? COPY.noteAlreadyShape : ASK_SET_COPY.noChange
+          : placement ? `${defaultNote} · ${COPY.noteCropPlacement[placement]}` : defaultNote);
         let checked = Boolean(afterUrl) && framingConfidence !== 'low';
         let deliveredNoChange = noChange;
         let toneOutcome: AskSetTileView['toneOutcome'];

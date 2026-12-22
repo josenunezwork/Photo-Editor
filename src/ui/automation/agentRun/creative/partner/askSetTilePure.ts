@@ -262,6 +262,8 @@ export function compileTileOperations(
   const geometry = reshapes ? askSetGeometryEvidence(internal) : null;
   let operations = compileSetPhotoOperations({
     intent,
+    projectRefId: internal.projectRefId,
+    measuredCurrent: internal.measuredCurrent,
     size,
     statistics: internal.statistics,
     sample: internal.statsSample,

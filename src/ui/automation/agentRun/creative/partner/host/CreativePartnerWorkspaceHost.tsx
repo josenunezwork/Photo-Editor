@@ -157,6 +157,7 @@ import { CreativePartnerProviderControls } from './CreativePartnerProviderContro
 import { CREATIVE_PARTNER_HOST_COPY as COPY } from './creativePartnerHostCopy';
 import { ASK_HOST_WIRE_COPY } from './askHostWireCopy';
 import type { Command } from '@/state/history';
+import { useAskSetFixIngress } from './useAskSetFixIngress';
 import { useAskWorkspaceIngress } from './useAskWorkspaceIngress';
 import { useAskInitialRequest, type AskInitialRequest } from './useAskInitialRequest';
 import { afterNextPaint } from './afterNextPaint';
@@ -2262,17 +2263,22 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
   /** The set request whose turn may say it stayed here: this device's words only, and only while the set confirms it. */
   const [deviceSetTurn, setDeviceSetTurn] = useState<string | null>(null);
   const recordSetSubmission = (text: string, onDevice = false): AskSetReplyHandler => {
+    const reply = recordSetRequest(text, onDevice);
+    const next = { text: '', context: null };
+    publishDraft(next);
+    setAskWorkspaceComposerOccupied(false);
+    return reply;
+  };
+  const recordSetRequest = (text: string, onDevice = false): AskSetReplyHandler => {
     conversation.generation++;
     conversation.strength = null;
     const requestId = createId('ask-set');
     setDeviceSetTurn(onDevice ? requestId : null);
     recordMessage(text, requestId);
-    const next = { text: '', context: null };
-    publishDraft(next);
-    setAskWorkspaceComposerOccupied(false);
     setFailure(null);
     return (reply, drafted, _actionId, _savedPhotos, closed) => setMessages(current => retainAskSetRequestReply(current, requestId, reply, drafted, closed));
   };
+  useAskSetFixIngress({ active, projectId: projectScopeId, onRecord: text => recordSetRequest(text, true), onStart: askSet.repeatKeptFix });
   // ── 4. Request Routing ───────────────────────────────────────────────────────
   const projectForTriage = () => askTriageProjectForDocument(currentDocumentId || null)
     ?? sessionRef.current?.context.getConsumed()?.manifest.projectId

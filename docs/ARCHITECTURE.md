@@ -551,7 +551,7 @@ src/ui/automation/jobs/                        durable-job and current-run prese
 src/ui/automation/projectMission/              project recipe runner and batch model
 src/ui/automation/shared/                      cross-lane navigation and presentation helpers
 src/ui/projects/batch-export-review-lazy/      batch export settings, SKU naming, export list, and zip delivery
-src/ui/projects/catalogue-check-lazy/          storefront preview and on-device catalogue findings
+src/ui/projects/catalogue-check-lazy/          on-device photo measurements and the Check Consistency dialog
 src/ui/projects/duplicates-lazy/               on-device duplicate matching and removal review
 src/ui/projects/families-lazy/                 grouped-by-product grid view, shape scanning, and framing checks
 src/ui/projects/organization-lazy/             subset, collection append, import-result, replace-on-import, and product-list dialogs

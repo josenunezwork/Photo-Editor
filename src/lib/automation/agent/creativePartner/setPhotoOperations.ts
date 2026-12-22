@@ -3,6 +3,7 @@ import type { CreativeAssignmentGraphV1, CreativeAssignmentOperationValueV1 } fr
 import { parseCreativeAssignmentOperationValueV1 } from './assignmentValidation';
 import { creativeAssignmentFollowUpV1, interpretCreativeAssignmentLocallyV1 } from './intentCompiler';
 import { CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1 } from './operationOrder';
+import { readMeasuredPhotoCorrection } from './measuredPhotoCorrection';
 import { photoComplaintCorrectionWords } from './namedProblems';
 import {
   safeNegativeExposureMilliEv,
@@ -201,8 +202,58 @@ function compileDirectWords(...request: Parameters<typeof interpretDirectWords>)
     : recenterSetCrop(operations, size, evidence?.subjectBounds ?? null, interpreted.query));
 }
 
+/**
+ * Holds a measured correction inside what this photo can take before its highlights clip or its shadows crush. A photo
+ * whose tones could not be read has no such limit, so it gets no correction.
+ */
+function safeMeasuredOperations(operations: Operations, stats: PhotoStatistics | null): Operations {
+  if (!stats) return [];
+  let highlight = stats.safeHighlightByte;
+  return operations.flatMap(op => {
+    let value: CreativeAssignmentOperationValueV1 = op;
+    if (op.kind === 'exposure') {
+      value = { kind: 'exposure', exposureMilliEv: op.exposureMilliEv > 0
+        ? safePositiveExposureMilliEv(highlight, op.exposureMilliEv)
+        : safeNegativeExposureMilliEv(stats.safeShadowByte, op.exposureMilliEv) };
+    } else if (op.kind === 'temperature') {
+      const tintPermille = safeTintPermille(stats, op.tintPermille);
+      const temperaturePermille = safeTemperaturePermille(stats, op.temperaturePermille, tintPermille);
+      value = { kind: 'temperature', tintPermille, temperaturePermille };
+      // Taking a tint out lowers the channel that led it, which is the room a following exposure may use.
+      if (highlight !== undefined && stats.safeRedHighlightByte !== undefined && stats.safeBlueHighlightByte !== undefined) {
+        const t = temperaturePermille / 1000, n = tintPermille / 1000;
+        const red = stats.safeRedHighlightByte, blue = stats.safeBlueHighlightByte;
+        // Only a highlight above both red and blue can be green's.
+        const green = highlight > Math.max(red, blue) ? highlight * (1 - 0.12 * n) : 0;
+        highlight = Math.min(255, Math.ceil(Math.max(red * (1 + 0.3 * t + 0.06 * n), green, blue * (1 - 0.3 * t + 0.06 * n))));
+      }
+    }
+    // A limit that leaves nothing of a value must not leave an empty adjustment to keep.
+    if (value.kind === 'exposure' ? !value.exposureMilliEv : value.kind === 'temperature' && !value.temperaturePermille && !value.tintPermille) return [];
+    const parsed = parseCreativeAssignmentOperationValueV1(value);
+    return parsed ? [parsed] : [];
+  });
+}
+
+/** Whether this photo's highlights or shadows held its measured correction visibly short of what the set needs. */
+export function measuredCorrectionHeldBack(input: Pick<CompileSetPhotoOperationsInput, 'intent' | 'projectRefId' | 'statistics'>): boolean {
+  const measured = input.projectRefId ? readMeasuredPhotoCorrection(input.intent.photoOperations?.[input.projectRefId]) : null;
+  if (!measured) return false;
+  const safe = safeMeasuredOperations(measured.operations, input.statistics);
+  return measured.operations.some(op => {
+    const kept = safe.find(other => other.kind === op.kind);
+    if (op.kind === 'exposure') return Math.abs(op.exposureMilliEv - (kept?.kind === 'exposure' ? kept.exposureMilliEv : 0)) > 100;
+    return op.kind === 'temperature' && Math.max(Math.abs(op.temperaturePermille - (kept?.kind === 'temperature' ? kept.temperaturePermille : 0)),
+      Math.abs(op.tintPermille - (kept?.kind === 'temperature' ? kept.tintPermille : 0))) > 30;
+  });
+}
+
 export interface CompileSetPhotoOperationsInput {
   readonly intent: AskSetCompiledIntent;
+  /** The project photo this is, for a correction measured for it alone (`intent.photoOperations`). */
+  readonly projectRefId?: string | null;
+  /** The photo is still the version that correction was measured from; without it the correction is left out. */
+  readonly measuredCurrent?: boolean;
   readonly size: { readonly width: number; readonly height: number };
   readonly statistics: PhotoStatistics | null;
   readonly sample?: {
@@ -271,6 +322,8 @@ export function compileSetPhotoOperations(
     if (toneOps.length > 0) lists.push(toneOps);
   }
 
+  const measured = input.projectRefId && input.measuredCurrent ? readMeasuredPhotoCorrection(input.intent.photoOperations?.[input.projectRefId]) : null;
+  if (measured) lists.push(safeMeasuredOperations(measured.operations, input.statistics));
   // Another photo's crop is in that photo's own pixels, so it never travels with its look.
   const reused = withoutSetGeometry(input.intent.reusedOperations ?? []);
   if (input.intent.directAdjustmentWords) {
@@ -293,7 +346,7 @@ export function compileSetPhotoOperations(
     lists.push(input.followUpOperations);
   }
 
-  return mergeOperationList(lists, input.statistics, Boolean(input.intent.directAdjustmentWords || input.intent.reusedOperations?.length));
+  return mergeOperationList(lists, input.statistics, Boolean(input.intent.directAdjustmentWords || input.intent.reusedOperations?.length || measured));
 }
 
 /** Merges an incremental follow-up adjustment onto an existing per-tile operation list. */

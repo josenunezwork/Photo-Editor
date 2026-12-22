@@ -31,7 +31,7 @@ export function askSetInstructions(brief: Brief, intent: AskSetCompiledIntent): 
   const reshapes = askSetIntentReshapes(intent) && intent.directAdjustmentWords !== null && setWordsOnlyReshapePhotos(intent.directAdjustmentWords);
   const fill = intent.backgroundFill;
   const whiteFillAlone = fillsWhite(fill)
-    && !intent.directAdjustmentWords && intent.toneMatch === 'none' && !intent.referenceLook && !intent.reusedOperations?.length;
+    && !intent.directAdjustmentWords && intent.toneMatch === 'none' && !intent.referenceLook && !intent.reusedOperations?.length && !intent.photoOperations;
   const blocked = reshapes ? null
     : rules.protectLabelColours ? ASK_PROJECT_COPY.briefBlocked
       : rules.protectWhiteBackground && !(rules.asksForWhiteBackground && whiteFillAlone) ? ASK_PROJECT_COPY.whiteBlocked : null;
