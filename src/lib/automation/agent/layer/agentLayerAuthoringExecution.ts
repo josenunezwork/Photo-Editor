@@ -18,7 +18,9 @@ function authoringAction(value: AgentManageLayerStackV1): value is Extract<Agent
 export function agentLayerAuthoringByteAdmittedV1(document: Document, historyBytes: number, action: Extract<AgentManageLayerStackV1, { action: 'add-layer' | 'add-adjustment-layer' }>): boolean {
   const layer = action.action === 'add-layer'
     ? createRasterLayer({ name: action.name ?? 'Layer', width: document.width, height: document.height })
-    : createAdjustmentLayer({ name: action.op, width: document.width, height: document.height, effects: [createAdjustmentNode(action.op)] });
+    // The store turns an active selection into the new layer's mask, which costs mask bytes.
+    : { ...createAdjustmentLayer({ name: action.op, width: document.width, height: document.height, effects: [createAdjustmentNode(action.op)] }),
+        hasMask: Boolean(document.selection?.bounds && useEditorStore.getState().resourceBridge) };
   return admitDocumentByteGrowth({ beforeDocument: document, afterDocument: { ...document, layers: [...document.layers, layer] }, historyBytes }).admitted;
 }
 

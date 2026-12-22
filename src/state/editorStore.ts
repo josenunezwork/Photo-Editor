@@ -7712,15 +7712,42 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         parentId: parentForNewLayer(before),
       });
       const index = insertionIndexAboveActive(before, layer.parentId);
-      const after = insertLayer(before, layer, index);
+      // The selection becomes the layer's mask and is cleared: left live it would multiply the soft edges twice,
+      // and without the mask the adjustment would flood the photo on Deselect.
+      const masked = Boolean(before.selection?.bounds && get().resourceBridge);
+      const after = masked
+        ? setDocumentSelection(insertLayer(before, { ...layer, hasMask: true }, index), null)
+        : insertLayer(before, layer, index);
+      if (masked && !admitDocumentGrowthOrWarn(before, after)) return;
+      const liveBridge = (): LayerResourceBridge => {
+        const bridge = get().resourceBridge;
+        if (!bridge) throw new Error('The canvas backing store is unavailable for layer-mask history.');
+        return bridge;
+      };
+      const installMask = (): void => {
+        const bridge = liveBridge();
+        // Read from `before` each time: History already bills and compacts that selection, a copy would be a second one.
+        const coverage = before.selection!;
+        try {
+          bridge.createMask(layer, 1);
+          (bridge.uploadMaskTopDown ?? bridge.uploadMask)(layer.id, coverage.width, coverage.height, coverage.data);
+          if (get().resourceBridge !== bridge) throw new Error('The canvas backing store changed while creating the mask.');
+        } catch (error) {
+          try { bridge.disposeLayer(layer.id); } catch { /* Preserve the allocation/upload failure. */ }
+          throw error;
+        }
+      };
 
       const command: Command = {
         label: 'Add ' + label + ' adjustment layer',
         do: () => {
+          if (masked) installMask();
           setDocumentFromCommand(after, undefined, beforeSelectedLayerIds.length > 1 ? [...beforeSelectedLayerIds, layer.id] : [layer.id]);
           set({ effectSoloTarget: null, selectedEffectId: node.id });
         },
         undo: () => {
+          // disposeLayer, not deleteMask: a non-raster layer's mask also owns a stand-in source texture.
+          if (masked) liveBridge().disposeLayer(layer.id);
           setDocumentFromCommand(before, undefined, beforeSelectedLayerIds, beforeEditTarget);
           set({ effectSoloTarget: null, selectedEffectId: beforeSelectedEffectId });
         },

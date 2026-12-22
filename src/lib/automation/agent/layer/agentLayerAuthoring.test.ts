@@ -1,10 +1,14 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DOCUMENT_BYTE_ADMISSION_CEILING_BYTES } from '@/lib/document/documentByteAdmission';
+import { estimateDocumentRetainedBytes } from '@/lib/document/documentTabs';
 import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
+import { createAdjustmentLayer, createRasterLayer } from '@/model/Layer';
+import { createFullSelection } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
+import type { LayerResourceBridge } from '@/state/layerResourceBridge';
 
-import { executeAgentLayerAuthoringV1 } from './agentLayerAuthoringExecution';
+import { agentLayerAuthoringByteAdmittedV1, executeAgentLayerAuthoringV1 } from './agentLayerAuthoringExecution';
 import { parseAgentManageLayerStackV1 } from './agentLayerStack';
 
 function document() {
@@ -47,6 +51,16 @@ describe('agent layer authoring', () => {
     await expect(executeAgentLayerAuthoringV1({ action: 'add-layer' }, { expectedDocument: before, assertActive: () => true })).resolves.toMatchObject({ code: 'byte-admission-refused' });
     expect(useEditorStore.getState().document).toBe(before);
     expect(useEditorStore.getState().history).toBe(history);
+  });
+
+  it('counts the mask an active selection adds to a new adjustment layer', () => {
+    const before = { ...document(), selection: createFullSelection(8, 8) };
+    const historyBytes = DOCUMENT_BYTE_ADMISSION_CEILING_BYTES
+      - estimateDocumentRetainedBytes({ ...before, layers: [...before.layers, createAdjustmentLayer({ name: 'x', width: 8, height: 8, effects: [] })] });
+    const action = { action: 'add-adjustment-layer', op: 'exposure' } as const;
+    expect(agentLayerAuthoringByteAdmittedV1(before, historyBytes, action)).toBe(true);
+    useEditorStore.setState({ resourceBridge: {} as LayerResourceBridge });
+    expect(agentLayerAuthoringByteAdmittedV1(before, historyBytes, action)).toBe(false);
   });
 
   it('uses the real store history path for both layer types', async () => {

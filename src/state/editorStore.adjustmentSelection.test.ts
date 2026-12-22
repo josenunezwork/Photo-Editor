@@ -1,8 +1,13 @@
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, expect, it, vi } from 'vitest';
+import { createEmptySelection, createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from './editorStore';
+import type { LayerResourceBridge } from './layerResourceBridge';
 
 const store = () => useEditorStore.getState();
-afterEach(() => store().setDocument(null));
+afterEach(() => {
+  useEditorStore.setState({ resourceBridge: null });
+  store().setDocument(null);
+});
 
 it.each([false, true])('selects a new adjustment and preserves deliberate multi-selection: %s', (multiple) => {
   store().newDocument(40, 30, 'white');
@@ -21,4 +26,67 @@ it.each([false, true])('selects a new adjustment and preserves deliberate multi-
   expect(store().selectedLayerIds).toEqual(ids);
   store().redo();
   expect(store().selectedLayerIds).toEqual(multiple ? [...ids, added] : [added]);
+});
+
+const WIDTH = 8;
+const HEIGHT = 6;
+/** Hard, soft and unselected pixels; every value is exact in 8 bits, so History's snapshot returns it unchanged. */
+const softCoverage = () => Float32Array.from({ length: WIDTH * HEIGHT }, (_, index) => (index % 3 === 0 ? 1 : index % 3 === 1 ? 51 / 255 : 0));
+
+function openWithBridge(uploadMaskTopDown = vi.fn()) {
+  store().newDocument(WIDTH, HEIGHT, 'white');
+  const createMask = vi.fn();
+  const disposeLayer = vi.fn();
+  useEditorStore.setState({
+    resourceBridge: { createMask, uploadMaskTopDown, uploadMask: vi.fn(), disposeLayer, disposeBackup: vi.fn() } as unknown as LayerResourceBridge,
+  });
+  return { createMask, uploadMaskTopDown, disposeLayer };
+}
+
+it('turns the selection into the new adjustment layer\'s mask in one undoable step', () => {
+  const uploads: Array<[string, number, number, number[]]> = [];
+  const bridge = openWithBridge(vi.fn((id: string, w: number, h: number, data: Float32Array) => { uploads.push([id, w, h, Array.from(data)]); }));
+  store().setSelectionDirect(createSelectionFromMask(WIDTH, HEIGHT, softCoverage()));
+  store().clearHistory();
+  const before = store().document!;
+  const coverage = Array.from(softCoverage());
+
+  store().addAdjustmentLayer('levels');
+  const added = store().document!.layers.find(layer => layer.id === store().activeLayerId)!;
+  expect(added).toMatchObject({ type: 'adjustment', hasMask: true, maskEnabled: true, maskLinked: true });
+  expect(store().document!.selection).toBeNull();
+  expect(uploads).toEqual([[added.id, WIDTH, HEIGHT, coverage]]);
+  expect(store().history.undoStack).toHaveLength(1);
+
+  store().undo();
+  expect(bridge.disposeLayer.mock.calls).toEqual([[added.id]]);
+  expect(store().document!.layers).toEqual(before.layers);
+  expect(Array.from(store().document!.selection!.data)).toEqual(coverage);
+
+  store().redo();
+  expect(uploads).toHaveLength(2);
+  expect(uploads[1]).toEqual(uploads[0]);
+  expect(store().document!.selection).toBeNull();
+  expect(store().document!.layers.at(-1)!.hasMask).toBe(true);
+});
+
+it('adds nothing and frees the mask when the upload fails', () => {
+  const bridge = openWithBridge(vi.fn(() => { throw new Error('upload failed'); }));
+  store().setSelectionDirect(createSelectionFromMask(WIDTH, HEIGHT, softCoverage()));
+  store().clearHistory();
+  const before = store().document;
+  expect(() => store().addAdjustmentLayer('levels')).toThrow('upload failed');
+  expect(bridge.disposeLayer).toHaveBeenCalledTimes(1);
+  expect(store().document).toBe(before);
+  expect(store().history.undoStack).toHaveLength(0);
+});
+
+it.each(['none', 'empty'] as const)('adds an unmasked adjustment when the selection is %s', (kind) => {
+  const bridge = openWithBridge();
+  if (kind === 'empty') store().setSelectionDirect(createEmptySelection(WIDTH, HEIGHT));
+  const selection = store().document!.selection;
+  store().addAdjustmentLayer('levels');
+  expect(store().document!.layers.at(-1)).toMatchObject({ type: 'adjustment', hasMask: false });
+  expect(store().document!.selection).toBe(selection);
+  expect(bridge.createMask).not.toHaveBeenCalled();
 });

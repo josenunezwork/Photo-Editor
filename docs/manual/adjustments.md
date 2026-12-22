@@ -184,6 +184,10 @@ disabled and read *"Select a raster or adjustment layer to add {Operation} direc
 The node is put on a new layer of its own, inserted above the active layer, named after the
 operation. It re-processes whatever is composited beneath it.
 
+With an active selection, the new layer gets a mask made from it, soft edges included, and the
+selection is cleared, so the adjustment stays where you selected. One Undo removes the layer and
+brings the selection back.
+
 - **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels
   Adjustment Layer**, **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**,
   and **New White Balance Adjustment Layer** directly.
