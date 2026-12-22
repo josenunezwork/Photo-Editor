@@ -1512,11 +1512,13 @@ function createLayerSessionMachine<
     const coalesced = coalescedDocSamples.get(event);
     if (coalesced && coalesced.length > 1) {
       const smoothing = definition.motion.smoothing(ports);
+      let previousRaw = lastRaw;
       for (let i = 0; i < coalesced.length; i += 1) {
         const item = coalesced[i]!;
         const pt = documentToSourcePoint(target.layer, lockedPoint(item.docPoint));
         const itemRaw: BrushSample = { x: pt.x, y: pt.y, pressure: item.pressure };
-        const smoothed = smoothPath(session.smoother, session.lastRaw, itemRaw, smoothing);
+        const smoothed = smoothPath(session.smoother, previousRaw, itemRaw, smoothing);
+        previousRaw = itemRaw;
         session.lastRaw = itemRaw;
         for (const sample of smoothed) definition.motion.applySample(ports, session, target, sample);
       }
@@ -1524,7 +1526,7 @@ function createLayerSessionMachine<
     }
     const layerPoint = documentToSourcePoint(target.layer, lockedPoint(docPoint));
     const raw: BrushSample = { x: layerPoint.x, y: layerPoint.y, pressure: pointerPressure(event) };
-    const smoothed = smoothPath(session.smoother, session.lastRaw, raw, definition.motion.smoothing(ports));
+    const smoothed = smoothPath(session.smoother, lastRaw, raw, definition.motion.smoothing(ports));
     session.lastRaw = raw;
     for (const sample of smoothed) definition.motion.applySample(ports, session, target, sample);
     return true;
