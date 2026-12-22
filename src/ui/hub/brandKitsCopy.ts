@@ -29,6 +29,7 @@ export const BRAND_KITS_COPY = Object.freeze({
   looksRetry: 'Try Again',
   noLooks: 'Save a look in a project first, then make a brand kit from it.',
   swatchesLabel: 'Brand Colors',
+  addColor: 'Pick a Color',
   swatchesHint: 'Up to 8 hex colors, separated by commas',
   save: 'Save Brand Kit',
   saving: 'Saving…',
@@ -36,7 +37,8 @@ export const BRAND_KITS_COPY = Object.freeze({
   errors: Object.freeze({
     name: 'Give the kit a name.',
     look: 'Choose a saved look.',
-    swatches: 'Use up to 8 colors written as hex, such as #f4f3ef.',
+    swatches: (typed: string) => `“${typed}” isn’t a hex color. Write it like #f4f3ef.`,
+    tooManySwatches: 'A kit holds up to 8 colors.',
     lookUnreadable: 'That look can’t be kept in a brand kit.',
     invalid: 'The brand kit could not be saved.',
     tooMany: 'You have the most brand kits this device keeps. Delete one first.',

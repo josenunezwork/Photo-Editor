@@ -75,7 +75,7 @@ it('creates a brand kit from a saved look with swatches, and refuses bad colors 
   fireEvent.change(screen.getByRole('textbox', { name: COPY.nameLabel }), { target: { value: 'Storefront A' } });
   fireEvent.change(screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) }), { target: { value: '#FFFFFF, nothex' } });
   fireEvent.click(screen.getByRole('button', { name: COPY.save }));
-  expect(screen.getByRole('alert').textContent).toBe(COPY.errors.swatches);
+  expect(screen.getByRole('alert').textContent).toBe('“nothex” isn’t a hex color. Write it like #f4f3ef.');
   const colors = screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) });
   expect(colors.getAttribute('aria-invalid')).toBe('true');
   expect(document.getElementById(colors.getAttribute('aria-describedby') ?? '')).toBe(screen.getByRole('alert'));
@@ -289,7 +289,7 @@ it('refuses a kit file whose Look has the v6 schema but does not parse as a meth
 });
 
 it('uses US spelling and points to Looks, not a retired screen name', () => {
-  const text = JSON.stringify([COPY.description, COPY.swatchesLabel, COPY.swatchesHint, COPY.errors.swatches]);
+  const text = JSON.stringify([COPY.description, COPY.swatchesLabel, COPY.swatchesHint, COPY.errors.swatches('x')]);
   expect(text).not.toMatch(/colour/i);
   expect(COPY.description).toBe('One saved look plus your brand colors, to start from in Looks… in any project. Kits stay on this device.');
   expect(COPY.swatchesLabel).toBe('Brand Colors');
@@ -375,4 +375,43 @@ it('with a saved look the Look list is drawn on the control fill and Save Brand 
   expect(screen.queryByText(COPY.noLooks)).toBeNull();
   const save = screen.getByRole('button', { name: COPY.save });
   expect(save.getAttribute('aria-disabled')).toBeNull();
+});
+
+it('reads colors as people write them, keeps the good ones on show, and names the one it cannot read', async () => {
+  const storage = memoryStorage();
+  twoKits(storage);
+  renderDialog(storage);
+  fireEvent.click(screen.getByRole('button', { name: `${COPY.edit} A` }));
+  const field = screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) });
+  fireEvent.change(field, { target: { value: '#FFF 112233; #ffffff, #44' } });
+  expect(screen.getByRole('img', { name: '#ffffff' })).toBeTruthy();
+  expect(screen.getByRole('img', { name: '#112233' })).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  expect(screen.getByRole('alert').textContent).toBe(COPY.errors.swatches('#44'));
+
+  fireEvent.change(field, { target: { value: '#111111,#222222,#333333,#444444,#555555,#666666,#777777,#888888,#999999' } });
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  expect(screen.getByRole('alert').textContent).toBe(COPY.errors.tooManySwatches);
+
+  fireEvent.change(field, { target: { value: '#FFF 112233' } });
+  fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+  await screen.findByText(COPY.saved('A'));
+  expect(kitsOf(storage).find(kit => kit.name === 'A')?.swatches).toEqual(['#ffffff', '#112233']);
+});
+
+it('adds the picked color to the field once, when the picker closes', async () => {
+  renderDialog(memoryStorage());
+  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+  const field = screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) }) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: '#112233, ' } });
+  const swatch = screen.getByRole('button', { name: COPY.addColor });
+  fireEvent.click(swatch);
+  const picker = await screen.findByRole('dialog', { name: `${COPY.addColor} picker` });
+  const hex = within(picker).getAllByRole('textbox')[0]!;
+  fireEvent.change(hex, { target: { value: '#f4f3ef' } });
+  fireEvent.keyDown(hex, { key: 'Enter', code: 'Enter' });
+  expect(field.value).toBe('#112233, ');
+  fireEvent.keyDown(picker, { key: 'Escape', code: 'Escape' });
+  await waitFor(() => expect(field.value).toBe('#112233, #f4f3ef'));
+  expect(screen.getByRole('dialog', { name: COPY.formNewTitle })).toBeTruthy();
 });

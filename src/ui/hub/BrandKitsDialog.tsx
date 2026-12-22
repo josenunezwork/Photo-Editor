@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Download, Palette, Trash2 } from 'lucide-react';
 import {
+  BRAND_KIT_LIMITS,
   brandKitFileName,
   deleteBrandKit,
   MAX_BRAND_KIT_FILE_BYTES,
@@ -16,7 +17,7 @@ import {
 } from '@/lib/library/brandKitStore';
 import { saveTextFile } from '@/lib/export/encode';
 import { useLibraryStore } from '@/state/libraryStore';
-import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
+import { ColorSwatch, ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
@@ -94,10 +95,25 @@ function readFileText(file: Blob): Promise<string> {
   });
 }
 
+/** Where the picker starts when the kit has no color yet. */
+const FIRST_PICK = '#808080';
+
+/** Colors as people write them: commas or spaces between, `#` optional, `#fff` for `#ffffff`. */
+function readTypedColors(text: string): { readonly colors: readonly string[]; readonly unread: string | null } {
+  const colors: string[] = [];
+  let unread: string | null = null;
+  for (const word of text.split(/[\s,;]+/u).filter(Boolean)) {
+    const short = /^#?([0-9a-f])([0-9a-f])([0-9a-f])$/iu.exec(word);
+    const color = normalizeBrandKitSwatches([short ? `#${short.slice(1).map(digit => digit + digit).join('')}` : word])?.[0];
+    if (!color) unread ??= word;
+    else if (!colors.includes(color)) colors.push(color);
+  }
+  return { colors, unread };
+}
+
 function SwatchRow({ swatches }: { readonly swatches: readonly string[] }) {
-  if (!swatches.length) return null;
-  return <span className="flex items-center gap-1">
-    {swatches.map(swatch => <span aria-label={swatch} className="h-4 w-4 rounded-full ring-1 ring-inset ring-hairline" key={swatch}
+  return <span className="flex flex-wrap items-center gap-1.5">
+    {swatches.map(swatch => <span aria-label={swatch} className="h-5 w-5 rounded-full ring-1 ring-inset ring-hairline" key={swatch}
       role="img" style={{ backgroundColor: swatch }} />)}
   </span>;
 }
@@ -122,6 +138,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const [looksFailed, setLooksFailed] = useState(false);
   const [error, setError] = useState<DialogError | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+  /** The color in the open picker, before it joins the field. */
+  const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<BrandKitV1 | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -257,8 +275,9 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     if (!form || busy || noLooksToPick) return;
     const name = form.name.trim();
     if (!name) { refuse('name', COPY.errors.name); return; }
-    const swatches = normalizeBrandKitSwatches(form.swatches.split(','));
-    if (!swatches) { refuse('swatches', COPY.errors.swatches); return; }
+    const { colors: swatches, unread } = readTypedColors(form.swatches);
+    if (unread) { refuse('swatches', COPY.errors.swatches(unread)); return; }
+    if (swatches.length > BRAND_KIT_LIMITS.maxSwatches) { refuse('swatches', COPY.errors.tooManySwatches); return; }
     let lookName: string;
     let lookText: string;
     if (form.lookKey === KEEP_CURRENT && form.editing) {
@@ -353,6 +372,13 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     error?.field === field ? <p className="text-[12px] text-ai-error-raised" id={errorId} role="alert">{error.text}</p> : null;
 
   // The dialog takes the form's title, so the one heading on screen names what is being done.
+  const typedColors = readTypedColors(form?.swatches ?? '').colors;
+  const addPickedColor = (color: string) => {
+    setPicked(null);
+    if (!form || typedColors.includes(color)) return;
+    const typed = form.swatches.trim().replace(/[\s,;]+$/u, '');
+    editForm({ swatches: typed ? `${typed}, ${color}` : color });
+  };
   const formTitle = form ? form.editing ? COPY.formEditTitle : COPY.formNewTitle : undefined;
   const formView = form ? <form aria-label={formTitle} className="grid gap-4" data-brand-kit-form="true" id={formId}
     onSubmit={event => { event.preventDefault(); void submit(); }}>
@@ -397,7 +423,12 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
       </label>
       {fieldError('swatches')}
       {/* Outside the label: the preview's swatch names must not join the field's accessible name. */}
-      <SwatchRow swatches={normalizeBrandKitSwatches(form.swatches.split(',')) ?? []} />
+      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
+        <SwatchRow swatches={typedColors} />
+        {/* The picker reports every tick; the color joins the field once, when it closes. */}
+        <ColorSwatch disabled={busy || typedColors.length >= BRAND_KIT_LIMITS.maxSwatches} disabledReason={busy ? undefined : COPY.errors.tooManySwatches}
+          label={COPY.addColor} onChange={setPicked} onClose={addPickedColor} value={picked ?? typedColors.at(-1) ?? FIRST_PICK} />
+      </div>
     </div>
   </form> : null;
 
