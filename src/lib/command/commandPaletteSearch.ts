@@ -80,7 +80,7 @@ function mergedRanges(ranges: readonly MatchRange[]): MatchRange[] {
   return merged;
 }
 
-/** "select" is the whole first word of Select and Mask, and only the start of Selective Color. */
+/** "select" is the whole first word of Select Object, and only the start of Selective Color. */
 function wholeWordBonus(match: PaletteCommandMatch, title: string): number {
   const first = match.ranges[0];
   if (match.matchClass !== 0 || !first) return 0;

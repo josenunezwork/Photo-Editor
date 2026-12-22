@@ -73,8 +73,10 @@ describe('searchPaletteCommands', () => {
   });
 
   it('puts a whole-word title before one the word only starts', () => {
-    const [first] = titles('select');
-    expect(first).toBe('Layer > Select and Mask');
+    // The menu lists only the dialog row of Select Object, so the pair is written out here.
+    const pair = ['Selective Color', 'Select Object'].map((title): PaletteCommand => ({ id: title, title, group: 'Select', keywords: '', enabled: true, run: () => {} }));
+    const found = searchPaletteCommands(pair, 'select', [], commandPaletteDisplayTitle).matches;
+    expect(found.map((match) => match.command.title)).toEqual(['Select Object', 'Selective Color']);
   });
 
   it.each([
