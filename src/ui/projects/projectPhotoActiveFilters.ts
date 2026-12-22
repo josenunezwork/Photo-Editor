@@ -42,6 +42,7 @@ const SHAPE_LABELS = { square: COPY.square, wide: COPY.wide, tall: COPY.tall } a
 const LOOK_LABELS = {
   kept: COPY.keptLook, ready: COPY.readyLook, held: COPY.heldLook, 'needs-check': COPY.needsCheckLook, fixed: COPY.fixedLook,
   none: COPY.noLookYet, 'left-alone': COPY.leftAloneLook, 'usual-choice': COPY.usualChoiceLook, 'changed-since-export': COPY.changedSinceExport,
+  destination: COPY.destinationPhotos,
 } as const;
 const FLAG_LABELS = { pick: COPY.picks, reject: COPY.rejects, unflagged: COPY.unflagged } as const;
 

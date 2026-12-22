@@ -1,3 +1,4 @@
+import type { ConfiguredBatchExportInput } from './batchExportDelivery';
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { EXPORT_CODEC_COPY } from '@/lib/export/exportCodecCopy';
 
@@ -494,6 +495,8 @@ export interface ConfirmedBatchExportReview {
   readonly presetRuns?: readonly PresetExportRun[];
   /** What the sheet said stays behind ("4 left out: still need you"), repeated on the export's receipt. */
   readonly leftOut?: string;
+  /** A destinations export's own record of its parts; it tells the outcome itself, so no summary message is shown. */
+  readonly parts?: Pick<ConfiguredBatchExportInput, 'onPartDelivered' | 'onPartsSettled'>;
 }
 
 export interface BatchExportReviewRequest {

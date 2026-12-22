@@ -115,7 +115,9 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
       ? [...LOOK_STATE_OPTIONS, { value: 'usual-choice', label: COPY.usualChoiceLook }]
       : query.lookState === 'changed-since-export'
         ? [...LOOK_STATE_OPTIONS, { value: 'changed-since-export', label: COPY.changedSinceExport }]
-        : LOOK_STATE_OPTIONS;
+        : query.lookState === 'destination'
+          ? [...LOOK_STATE_OPTIONS, { value: 'destination', label: COPY.destinationPhotos }]
+          : LOOK_STATE_OPTIONS;
   const showSourceFields = sourceInventory.linkedFiles + sourceInventory.cloudPlaceholders + sourceInventory.otherDeviceFiles > 0
     || query.source !== 'any' || query.structure !== 'any' || query.versions !== 'any';
   useEffect(() => {

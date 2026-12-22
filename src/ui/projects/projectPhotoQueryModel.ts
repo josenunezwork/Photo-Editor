@@ -14,7 +14,8 @@ export type ProjectPhotoShape = 'any' | 'square' | 'wide' | 'tall';
  * `fixed` is the person's own resolution; it is not a Keep and is never counted as kept. `left-alone` is not a resolved
  * state (such a photo resolves to `none`): it keeps the photos the person took out of the look, by id, from the set the
  * caller passes. `usual-choice` likewise keeps, by id, the photos a remembered choice was used on (the caller passes that
- * set in the same place); it is never saved with the grid's view. `changed-since-export` is also ephemeral and keeps, by
+ * set in the same place); it is never saved with the grid's view. `destination` works the same way for the photos one of
+ * the project's destinations still needs, or a check before an export named. `changed-since-export` is also ephemeral and keeps, by
  * id, the photos changed or added since the last export from the `changedIds` set the caller passes.
  */
 export type ProjectPhotoLookStateFilter =
@@ -22,6 +23,7 @@ export type ProjectPhotoLookStateFilter =
   | ProjectPhotoResolvedLookState
   | 'left-alone'
   | 'usual-choice'
+  | 'destination'
   | 'changed-since-export';
 
 /** Camera values are prefixed so a camera named “Unknown” stays distinct from missing metadata. */
@@ -228,7 +230,7 @@ function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, matches
   if (!matchesShape(ref, query.shape)) return false;
   // Without the set nothing is known to belong to it, so the filter shows no photo, never every photo.
   if (query.lookState === 'changed-since-export') { if (!changedIds?.has(ref.id)) return false; }
-  else if (query.lookState === 'left-alone' || query.lookState === 'usual-choice') { if (!leftAlone?.has(ref.id)) return false; }
+  else if (query.lookState === 'left-alone' || query.lookState === 'usual-choice' || query.lookState === 'destination') { if (!leftAlone?.has(ref.id)) return false; }
   else if (query.lookState !== 'any' && (lookStates?.get(ref.id) ?? 'none') !== query.lookState) return false;
   if (!matchesTitle(ref)) return false;
   const flag = documentFlag(ref);

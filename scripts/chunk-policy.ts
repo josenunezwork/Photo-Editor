@@ -937,6 +937,8 @@ export const COLOR_COMPARISON_ON_DEMAND_CHUNK_NAMES = Object.freeze(['color-comp
 /** Explicit Library subset creation; shared Library facades keep their existing residency. */
 export const LIBRARY_ORGANIZATION_ON_DEMAND_CHUNK_NAMES = Object.freeze(['library-organization'] as const);
 export const PROJECT_DUPLICATES_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-duplicates'] as const);
+/** A project's destinations: the strip with its store, and the window that plans, exports and reports. */
+export const PROJECT_DELIVERABLES_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-deliverables', 'project-deliverables-window'] as const);
 export const PROJECT_FAMILIES_ON_DEMAND_CHUNK_NAMES = Object.freeze(['project-families'] as const);
 
 /** Human selection refinement; native algorithms and the compact fallback retain their residency. */
@@ -1137,6 +1139,10 @@ export function libraryOrganizationOnDemandChunkRoot(name: string): string | nul
 
 export function projectDuplicatesOnDemandChunkRoot(name: string): string | null {
   return (PROJECT_DUPLICATES_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? `${name}-lazy` : null;
+}
+
+export function projectDeliverablesOnDemandChunkRoot(name: string): string | null {
+  return (PROJECT_DELIVERABLES_ON_DEMAND_CHUNK_NAMES as readonly string[]).includes(name) ? 'project-deliverables-lazy' : null;
 }
 
 export function projectFamiliesOnDemandChunkRoot(name: string): string | null {

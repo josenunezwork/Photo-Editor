@@ -67,7 +67,7 @@ export function useProjectPhotoQuery(projectId: string, documents: readonly Libr
   // Only the set the chosen look filter reads: a run changes the others about once a second, and with no such filter on
   // that would filter and sort every photo again to the same list. `matchesPhoto` is what decides which filter reads which.
   const changedRead = query.lookState === 'changed-since-export' ? changedIds : undefined;
-  const leftAloneRead = query.lookState === 'left-alone' || query.lookState === 'usual-choice' ? leftAlone : undefined;
+  const leftAloneRead = query.lookState === 'left-alone' || query.lookState === 'usual-choice' || query.lookState === 'destination' ? leftAlone : undefined;
   const statesRead = query.lookState === 'any' || changedRead || leftAloneRead ? undefined : lookStates;
   // Sorted once, then narrowed: filtering keeps the order, so a keystroke never sorts the project again.
   const sortedDocuments = useMemo(() => sortDocuments(documents, sort), [documents, sort]);
