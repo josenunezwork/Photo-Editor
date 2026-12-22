@@ -36,6 +36,7 @@ import { AskEnginePausedLine, askEngineHeldReply } from './AskEnginePausedLine';
 import { askGlareOffer } from './AskGlareOffer';
 import { AskOpenPhotoTarget } from './AskOpenPhotoTarget';
 import { AskAreaComposerBar, AskAreaComposerTools } from './area/AskAreaComposerBar';
+import { holdSendForWaitingMark } from './area/askAreaFinderQuestion';
 import {
   beginAskAreaPendingRequest,
   cancelAskAreaPendingRequest,
@@ -827,6 +828,9 @@ export function AskExperience(props: AskExperienceProps) {
 
   // ── 5. Draft and Keep ──────────────────────────────────────────────────────────────────────────
 
+  // Only the box's request about the open photo reads the mark; a project request, “keep it” and the engine's queue do not.
+  const holdSend = (repeat: boolean) => !taskWorkspaceActive && !setReviewOpen && hasOpenPhoto && !projectRequestReady
+    && !isAskKeepConfirmation(draft.text) && holdSendForWaitingMark(repeat);
   const submitComposer = () => {
     // The engine's turn is open: the box never reaches Ask's own input. While its run is live the words join the
     // engine's queue; before the run (its Send card) or after it nothing is sent, so the person's own Start stays the
@@ -1934,7 +1938,7 @@ export function AskExperience(props: AskExperienceProps) {
         submitLabel={needsAnswer || action === 'steer' ? ASK_COPY.submit : slots?.submitLabel ?? ASK_COPY.submit}
         submitKind={needsAnswer ? 'reply' : action === 'steer' ? 'steer' : 'show'}
         onChange={text => onDraftChange({ text, context: text.length === 0 ? null : draft.text.length > 0 ? draft.context : view.inputContext })}
-        onSubmit={submitComposer} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
+        onSubmit={submitComposer} holdSend={holdSend} inputRef={bindComposer} onClear={clearUnsentWords} composing={composing}
         holdSendWhileReloading={hasOpenPhoto && view.sourceStatus === 'changed' && view.publication !== 'uncertain'}
         onCompositionChange={value => {
           composingRef.current = value; setComposing(value); onComposerCompositionChange?.(value);

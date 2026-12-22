@@ -32,6 +32,7 @@ const { AskAreaComposerBar, preloadAskMarkMenu } = await import('./AskAreaCompos
 const { ASK_AREA_CONTEXT_EVENT, resetAskAreaMenuForTests } = await import('./askAreaMenu');
 const { getAskAreaRawState, clearAskMarkedArea, resetAskAreaState, setAskAreaToolMode } = await import('./askAreaState');
 const { prefetchAskAreaSelector, resetAskAreaSelectorPrefetchForTests } = await import('./askAreaSegmentation');
+const { holdSendForWaitingMark } = await import('./askAreaFinderQuestion');
 const { resetAskObjectSelectorForTests } = await import('@/ui/canvas/segmentation-lazy/askObjectSelector');
 const { promptObjectModelAllowed } = await import('@/lib/segmentation/promptObjectModelChoice');
 
@@ -168,6 +169,23 @@ it('a brushed area is there while the question waits, and stays as brushed after
   await settle();
   expect(getAskAreaRawState().entry!.featheredMask).toBe(brushed);
   expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+it('Send is held for a click that marks nothing yet, not for a stroke that is already the area', async () => {
+  stroke();
+  await asked();
+  expect(holdSendForWaitingMark(false)).toBe(false);
+  act(() => clearAskMarkedArea(useEditorStore.getState().document));
+  await waitFor(() => expect(screen.queryByText(QUESTION)).toBeNull());
+  point();
+  await asked();
+  let held = false;
+  act(() => { held = holdSendForWaitingMark(false); });
+  expect(held).toBe(true);
+  expect(getAskAreaRawState().entry).toBeNull();
+  press('Not Now');
+  await waitFor(() => expect(getAskAreaRawState().entry?.featheredMask).toBe(quickMask));
+  expect(holdSendForWaitingMark(false)).toBe(false);
 });
 
 it('the way back opens the question again and downloads only on its own press', async () => {

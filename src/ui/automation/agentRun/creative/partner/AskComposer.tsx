@@ -47,6 +47,8 @@ export interface AskComposerProps {
   readonly reasonId?: string;
   readonly onChange: (text: string) => void;
   readonly onSubmit: () => void;
+  /** Asked once per press that could send; true holds that press and says why itself. `repeat`: the key is held down. */
+  readonly holdSend?: (repeat: boolean) => boolean;
   readonly onClear: (owner: HTMLButtonElement) => void;
   readonly composing: boolean;
   readonly onCompositionChange: (composing: boolean) => void;
@@ -147,7 +149,7 @@ export { launchAskSendGlyph };
 export const ASK_HELD_SEND_MS = 5000;
 
 /** This component never becomes read-only merely because work is pending. */
-export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, submitKind = 'show', canSubmit, disabledReason, reasonId, onChange, onSubmit,
+export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, submitKind = 'show', canSubmit, disabledReason, reasonId, onChange, onSubmit, holdSend,
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
   onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
   onStop = null, stopsEngine = false, sendRoute, placeholder: situationPlaceholder,
@@ -414,7 +416,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   }, [text]);
   const sendable = canSubmit && text.trim().length > 0;
   const showHint = !sent && !continuation;
-  const submit = (fromHeldRead = false) => {
+  const submit = (fromHeldRead = false, repeat = false) => {
     if (composing.current || compositionActive) return;
     // An image still being read goes with the send: hold it (one hold; more Enters only refresh it) until the read
     // settles. A read that outlives the hold no longer blocks sending.
@@ -433,6 +435,10 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     }
     heldSend.current = null;
     mirrorHeld();
+    if (holdSend?.(repeat)) {
+      if (!repeat) setNudge(count => count + 1);
+      return;
+    }
     recalled.current = null;
     setRecalledAt(null);
     setSent(true);
@@ -570,7 +576,7 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
           onListKey('down');
         } else if (event.key === 'Enter' && (!event.shiftKey || event.metaKey || event.ctrlKey)) {
           event.preventDefault();
-          submit();
+          submit(false, event.repeat);
         }
       }} />
     {/* The field keeps 56 px clear on its right while this shows, so a two-digit "10 / 12" never sits on the words. */}

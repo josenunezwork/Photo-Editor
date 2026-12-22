@@ -27,6 +27,8 @@ export const ASK_AREA_COPY = Object.freeze({
   findingObject: 'Finding object…',
   /** The one question before the object finder's download; the size is the pinned files' own. */
   finderAsk: (megabytes: number) => `To outline the object you mark, Ask needs a one-time ${megabytes} MB download. It runs on this device.`,
+  /** Beside that question when Send was pressed while a clicked object waits on it; the next press sends. */
+  finderSendHeld: 'Your mark is not included until you answer this question; press Send again to send without it.',
   /** After Not Now or Cancel: what is missing, with the way back to the question beside it. */
   finderWithout: 'Without the download, Ask outlines objects less exactly. You can still brush over the part to change.',
   finderAskAgain: 'Download…',

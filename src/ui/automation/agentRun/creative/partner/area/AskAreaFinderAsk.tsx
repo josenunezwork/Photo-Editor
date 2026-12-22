@@ -4,7 +4,7 @@ import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
 import { objectModelMegabytes, type ObjectModelAsk as ObjectModelAskModel } from '@/ui/projects/away/objectModelAsk';
 import { BAND_LINE, GHOST } from '@/ui/projects/projectButtonStyles';
 import { ASK_AREA_COPY } from './askAreaCopy';
-import { declineAskAreaFinder, dismissAskAreaFinderNote, useAskAreaFinderQuestion } from './askAreaFinderQuestion';
+import { declineAskAreaFinder, dismissAskAreaFinderNote, useAskAreaFinderQuestion, useAskAreaFinderSendHeld } from './askAreaFinderQuestion';
 import { downloadAskAreaFinder, reconsiderAskAreaFinder } from './askAreaSegmentation';
 
 /**
@@ -24,6 +24,7 @@ export function AskAreaFinderAsk({ photoKey, onAnswered }: {
   readonly onAnswered: () => void;
 }) {
   const question = useAskAreaFinderQuestion();
+  const sendHeld = useAskAreaFinderSendHeld();
   const shownFor = useRef(photoKey);
   useEffect(() => {
     if (shownFor.current === photoKey) return;
@@ -47,5 +48,6 @@ export function AskAreaFinderAsk({ photoKey, onAnswered }: {
   };
   return <div className="contents" onClickCapture={dropSecondPress}>
     <ObjectModelAsk ask={model} question={ASK_AREA_COPY.finderAsk} onNotNow={onAnswered} />
+    {sendHeld ? <p role="alert" className="text-[12px] leading-4 text-primary" data-ask-area-finder="send-held">{ASK_AREA_COPY.finderSendHeld}</p> : null}
   </div>;
 }

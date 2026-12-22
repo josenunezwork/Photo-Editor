@@ -336,7 +336,7 @@ async function selectWithModel(options: PickObjectAtPointOptions, selector: NonN
     let result = await select();
     // The worker is the one that knows whether the model is here and can run here, so the question comes only after it
     // said a download is all that is missing. The mark waits; Download goes on with it, Not Now leaves the quick pick.
-    if (!result.ok && result.reason === 'not-allowed' && await askForAskAreaFinder(signal)) {
+    if (!result.ok && result.reason === 'not-allowed' && await askForAskAreaFinder(signal, selector.mode === 'click')) {
       noteAskAreaSelectorProgress(token, DOWNLOAD_ASKED, declineAskAreaFinder);
       result = await select();
     }

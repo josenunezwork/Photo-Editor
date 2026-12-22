@@ -497,8 +497,9 @@ and the file is verified and cached on the device. See [ADR 0157](../adr/0157-on
 The model behind Point and Brush is downloaded only after you press **Download**. The first mark that needs it asks:
 *To outline the object you mark, Ask needs a one-time 97 MB download. It runs on this device.* **Not Now** leaves you
 marking without it: outlines are less exact, and brushing over the part still works. Your yes is remembered on this
-device; **Not Now** or **Cancel** takes it back. The request is a plain file download from `huggingface.co`, which
-passes it on to `us.aws.cdn.hf.co`. It sends no cookies and no page address, but like any download those hosts see your
+device; **Not Now** or **Cancel** takes it back. While an object you clicked waits for that answer, the first press of
+Send sends nothing and says your mark is not included; pressing Send again sends the request without it. The
+request for the model is a plain file download from `huggingface.co`, which passes it on to `us.aws.cdn.hf.co`. It sends no cookies and no page address, but like any download those hosts see your
 network address, your browser's name and the site the app runs on.
 
 The policy sets `default-src` and `form-action` to `'self'`, and `frame-ancestors` and `object-src` to `'none'`.
