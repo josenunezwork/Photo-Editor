@@ -877,9 +877,9 @@ export interface LayerProgramFlowInput {
    */
   readonly nearMissSecondPaid?: NearMissSecondPaidSetting;
   /**
-   * Whether the host has a slot shown for the near-miss second call free in this turn. That slot is the near-miss
-   * call's own: `maySendAnotherPaidCall` never sees it, so it can never turn on the second draft. Absent or false
-   * keeps every removal to the calls it had before.
+   * Whether the removal's one second try shown for this turn is still free: the slot of the near-miss call after a paid
+   * patch won, or of the second draft after it was refused or lost, whichever comes first. `maySendAnotherPaidCall`
+   * never sees it. Absent or false keeps every removal to the calls it had before.
    */
   readonly mayRefineNearMiss?: () => boolean;
   readonly hasPaidComparisonCapacity?: () => boolean;
@@ -4842,13 +4842,16 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
   };
   /**
    * One more paid draft for a removal whose first was refused on device or lost to the local draft, when the host admits
-   * another paid call. `failed` is the pending repair as it stood before `restored` put the local program back. Returns
+   * another paid call: an ordinary free slot, or else the removal's one second try shown for the turn (the slot the
+   * near-miss call would take after a win, `mayRefineNearMiss`), for which its Source is marked. `failed` is the pending repair as it stood before `restored` put the local program back. Returns
    * true when the second draft is now pending; the caller then runs it like the first.
    */
   const sendSecondPaidDraft = async (failed: PendingPaidRepair, restored: LayerProgram, wasEvaluating: boolean): Promise<boolean> => {
     const layerId = failed.layer.id;
     if (failed.memberLayerIds || failed.regionalRoute === undefined || failed.instruction === undefined
-      || secondDraftSent.has(layerId) || input.maySendAnotherPaidCall?.() !== true) return false;
+      || secondDraftSent.has(layerId)) return false;
+    const ordinarySlot = input.maySendAnotherPaidCall?.() === true;
+    if (!ordinarySlot && input.mayRefineNearMiss?.() !== true) return false;
     secondDraftSent.add(layerId);
     secondDraftLayer = layerId;
     try {
@@ -4857,6 +4860,8 @@ export async function runLayerProgramFlow(input: LayerProgramFlowInput): Promise
       if (failed.regionalRoute === 'product-cover' ? !await dispatchProductCoverEdit(restored, failed.layer, true,
         failed.localExecution.raster === workingSource ? undefined : failed.localExecution)
         : !await dispatchRegionalRepair(failed.regionalRoute, restored, layerId, failed.instruction, failed.localExecution, failed.pass1Read)) return false;
+      // `restored` cleared the first Source, so this is the one just admitted.
+      if (!ordinarySlot && admittedPaidSource) markNearMissSecondPaidSource(admittedPaidSource);
     } finally {
       secondDraftLayer = null;
     }

@@ -26,9 +26,12 @@ interface SpendLedgerPorts {
   readonly journal: (text: string, stage?: 'plan' | 'failure') => void;
 }
 
+/** The service's reasons for refusing a picture it did receive: the paid reply arrived and failed a check. */
+const REFUSED_PICTURE_REASONS: ReadonlySet<string> = new Set(['overlay-structure-changed', 'boundary-spill-rejected', 'misaligned-candidate']);
+
 /**
  * A paid call's place in one turn: that turn's own first call (`extraHoldMicros` null), or an extra slot with this
- * worst-case hold; `nearMiss` marks the near-miss slot, which only the near-miss second call takes.
+ * worst-case hold; `nearMiss` marks the near-miss slot, which only a removal's marked second try takes.
  */
 type TurnSlot = Readonly<{ turn: number; extraHoldMicros: number | null; nearMiss?: true }>;
 
@@ -73,6 +76,8 @@ export function createGeneralImageSpendLedger(
     turnFreeExtraHolds: [] as number[],
     /** The near-miss slot's hold while it is free (`paidTurnCalls.ts`, `nearMissSlotFits`); null when none is free. */
     turnNearMissHold: null as number | null,
+    /** The turn's last call brought back a picture (`PaidTurnSlots.lastReplyArrived`). */
+    turnLastReplyArrived: false,
     /** The hold the person was shown for the turn's first call (`planTurn`, `agreeFirstCallHold`); null until the turn is planned. */
     turnFirstHoldMicros: null as number | null,
   };
@@ -571,7 +576,7 @@ export function createGeneralImageSpendLedger(
       readonly begin: (reservedMicros: number) => RequestToken;
       readonly end: (token: RequestToken) => void;
       readonly onDelivered: (result: Awaited<ReturnType<GeneralImageWorkerPort['imageEdit']>>) => Result;
-      /** The near-miss second call: it may take the turn's near-miss slot and no other. */
+      /** A removal's marked second try (second draft or near-miss call): it may take the turn's near-miss slot and no other. */
       readonly nearMiss?: boolean;
     },
   ): Promise<Result> {
@@ -580,7 +585,7 @@ export function createGeneralImageSpendLedger(
     const approvedReferenceDigests = request.approvedReferenceDigests ?? [];
     // The reservation point: a call that fits no free slot of the turn is refused here, unsent and unreserved,
     // even if a route did not ask first. The first call must fit the hold shown for it; a later call an extra slot's hold.
-    // The near-miss second call takes the near-miss slot only; every other call never sees that slot.
+    // A removal's marked second try takes the near-miss slot only; every other call never sees that slot.
     const freeSlot = state.turnPaidImageCalls >= state.turnPaidImageCallLimit ? null
       : run.nearMiss === true ? nearMissSlotFits(turnSlots(), reserved) ? 'near-miss' as const : null
         : paidTurnSlotFor(turnSlots(), reserved);
@@ -594,6 +599,7 @@ export function createGeneralImageSpendLedger(
     const slot = takeTurnSlot(freeSlot);
     lastTurnSlot = slot;
     lastTurnReserved = reserved;
+    state.turnLastReplyArrived = false;
     const reservationAssignment = ports.view().assignmentId;
     const reservationTask = ports.view().taskId;
     const inFlight: InFlightImageEdit = {
@@ -722,6 +728,7 @@ export function createGeneralImageSpendLedger(
       });
       if (worker.spendLedger) void syncFromWorkerLedger();
       if (!ownsImageRun()) throw new Error('Run superseded after generative source.');
+      if (slot.turn === turnSequence) state.turnLastReplyArrived = true;
       return onDelivered(service);
     } catch (error) {
       if (!inFlight.settled && !keepActiveForLateSettlement) {
@@ -735,6 +742,10 @@ export function createGeneralImageSpendLedger(
           state.taskImageCalls = Math.max(0, state.taskImageCalls - 1);
           freeTurnSlot(slot);
         } else if (errReceipt) {
+          if (slot.turn === turnSequence && classified?.dispatch === 'sent' && errReceipt.chargedMicros > 0
+            && !classified.imageProviderRefusal && classified.reason !== undefined && REFUSED_PICTURE_REASONS.has(classified.reason)) {
+            state.turnLastReplyArrived = true;
+          }
           const charge = errReceipt.chargedMicros;
           state.assignmentSettled += charge;
           state.taskImageCeilings -= reserved - charge;
@@ -1056,6 +1067,7 @@ export function createGeneralImageSpendLedger(
     turnSequence += 1;
     lastTurnSlot = null;
     lastTurnReserved = 0;
+    state.turnLastReplyArrived = false;
     turnRetryCapped = false;
     state.turnPaidImageCalls = 0;
     state.turnPaidImageCallLimit = 1;
@@ -1105,7 +1117,7 @@ export function createGeneralImageSpendLedger(
   function turnSlots() {
     // The near-miss slot appears only while it is free, so a turn without one reads exactly as before.
     return { firstFree: state.turnFirstFree, freeExtraHolds: state.turnFreeExtraHolds, firstHoldMicros: state.turnFirstHoldMicros,
-      ...(state.turnNearMissHold !== null ? { nearMissHoldMicros: state.turnNearMissHold } : {}) };
+      ...(state.turnNearMissHold !== null ? { nearMissHoldMicros: state.turnNearMissHold, lastReplyArrived: state.turnLastReplyArrived } : {}) };
   }
 
   /**

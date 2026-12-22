@@ -8,6 +8,8 @@ import type { LayerProgramWireScene } from '@/lib/automation/generalImage/layerP
 import { projectWriteScope } from '@/lib/automation/generalImage/matteExpr';
 import { declaredExtraPaidSlots, mayDispatchPaidCallThisTurn, nearMissSlotFits } from '@/lib/automation/generalImage/paidTurnCalls';
 import { decodeGeneralImagePixels, encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';
+import { GeneralImageImageServiceError } from '@/lib/automation/generalImage/errors';
+import { SourceUnavailableError } from '@/lib/automation/generalImage/sources';
 import { parseGeneralImageServiceRequest } from '@/lib/automation/generalImage/protocol';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageServiceRequest, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
 import { decodeRgba8Png } from '@/lib/image/pngDecoder';
@@ -102,6 +104,18 @@ interface Run {
   readonly second?: 'clean' | 'same';
   /** The task allowance; below two regional holds the near-miss slot is not planned. */
   readonly allowance?: number;
+  /**
+   * What becomes of the first paid patch. 'wins' (default); 'lost': the comparison keeps the local draft; 'refused': the
+   * service charged for a picture and refused it; 'blocked': charged, but the provider blocked it and sent no picture;
+   * 'unknown': the answer never came back.
+   */
+  readonly first?: 'wins' | 'lost' | 'refused' | 'blocked' | 'unknown';
+  /** The second draft loses its comparison too. */
+  readonly secondLoses?: boolean;
+  /** The turn was shown as one call: no extra slot is declared. */
+  readonly oneCall?: boolean;
+  /** The person's own area: pixels where this is 0 may never be written or sent as the mask. */
+  readonly permission?: Uint8Array;
 }
 
 async function replay(scene: ReplayScene, options: Run = {}) {
@@ -120,6 +134,12 @@ async function replay(scene: ReplayScene, options: Run = {}) {
   const imageEdit = vi.fn(async (request: GeneralImageServiceRequest) => {
     requests.push(request);
     heldAtSend.push(view.imageHeldMicros ?? 0);
+    if (requests.length === 1 && (options.first === 'refused' || options.first === 'blocked')) {
+      const receipt = { chargedMicros: CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros,
+        ...(options.first === 'blocked' ? { upstreamFailure: { httpStatus: 200, blockReason: 'SAFETY' } } : {}) };
+      throw new GeneralImageImageServiceError('invalid', 'sent', undefined, options.first === 'refused' ? 'overlay-structure-changed' : undefined, receipt);
+    }
+    if (requests.length === 1 && options.first === 'unknown') throw new GeneralImageImageServiceError('unknown', 'unknown');
     const reply = requests.length === 1 || options.second === 'same' ? firstReply : paidClean;
     return { pixels: encodeGeneralImagePixels(size.width, size.height, reply.data)!, summary: 'Edited.', measurements: {},
       chargedMicros: CHARGE, costStatus: 'actual' as const, reservedMicros: request.maxCostMicros };
@@ -129,8 +149,9 @@ async function replay(scene: ReplayScene, options: Run = {}) {
     disposed: () => false, hasSharedAllowance: () => false, now: Date.now, journal: () => undefined,
   });
   // A Start turn as the controller begins it with the near-miss call on: its own slot declared, then planned against the allowance.
-  spend.startAssignment(allowance, false, declaredExtraPaidSlots({ nearMissRefine: true }));
+  spend.startAssignment(allowance, false, declaredExtraPaidSlots({ nearMissRefine: options.oneCall !== true }));
   spend.planTurn(REGIONAL, allowance);
+  const shownHold = REGIONAL + (spend.pendingPaidTurn().remainingExtraHolds ?? []).reduce((sum, hold) => sum + hold, 0);
   const headroom = () => spend.state.taskImageCeilings + REGIONAL <= allowance;
   // The program task's ports: the regional route (consent and ceiling, no slot), the second-draft port (an ordinary
   // slot), and the near-miss port (the near-miss slot only).
@@ -162,7 +183,10 @@ async function replay(scene: ReplayScene, options: Run = {}) {
       from: 'review', gating: true, repairable: true, note: 'The plug is still visible where the cable ended.' },
   ];
   const probe = (residual.y + (residual.height >> 1)) * size.width + residual.x + (residual.width >> 1);
-  vi.spyOn(paidPatchCompetition, 'paidPatchWins').mockResolvedValue({ winner: 'paid', rankCalls: 0, reason: 'paid-measurably-better' });
+  vi.spyOn(paidPatchCompetition, 'paidPatchWins').mockImplementation(async () =>
+    (requests.length === 1 ? options.first === 'lost' : options.secondLoses === true)
+      ? { winner: 'local', rankCalls: 0, reason: 'paid-worse-residual' }
+      : { winner: 'paid', rankCalls: 0, reason: 'paid-measurably-better' });
   const journal: string[] = [];
 
   const outcome = await runLayerProgramFlow({
@@ -176,6 +200,7 @@ async function replay(scene: ReplayScene, options: Run = {}) {
     maySendAnotherPaidCall: () => { const open = ordinarySlotFree(); secondDraftAsks.push(open); return open; },
     mayRefineNearMiss: nearMissSlotFree,
     hasPaidComparisonCapacity: () => true,
+    ...(options.permission ? { userPermissionMask: { size, alpha: options.permission } } : {}),
     propose: async context => context.mode === 'plan'
       ? { kind: 'layer-program-plan' as const, queries: [], reframe: null, post: [], pre: [removal],
         intent: [{ id: 'i-1', layerId: 'remove-target', say: 'Remove the cable.' }], summary: 'Remove the cable.' }
@@ -209,7 +234,9 @@ async function replay(scene: ReplayScene, options: Run = {}) {
           })));
           if (!wire) throw new Error('The paid request does not parse on the worker side.');
           const reply = await spend.dispatchImageEdit(wire, { signal: new AbortController().signal, live: () => true,
-            begin: () => undefined, end: () => undefined, onDelivered: result => result.pixels, ...(req.nearMiss ? { nearMiss: true } : {}) });
+            begin: () => undefined, end: () => undefined, onDelivered: result => result.pixels, ...(req.nearMiss ? { nearMiss: true } : {}) })
+            // As the program task does: a classified service failure ends this Source, it does not end the run.
+            .catch((error: unknown) => { throw error instanceof GeneralImageImageServiceError ? new SourceUnavailableError('source:generative', error.message) : error; });
           const pixels = decodeGeneralImagePixels(reply)!;
           const data = new Uint8Array(req.rgbCrop.width * req.rgbCrop.height * 4);
           for (let y = 0; y < req.rgbCrop.height; y++) {
@@ -222,7 +249,7 @@ async function replay(scene: ReplayScene, options: Run = {}) {
     },
   });
   spend.dispose();
-  return { outcome, requests, heldAtSend, journal, imageEdit, firstReply, spend, secondDraftAsks };
+  return { outcome, requests, heldAtSend, journal, imageEdit, firstReply, spend, secondDraftAsks, shownHold };
 }
 
 const nearMissAttempts = (outcome: LayerProgramFlowOutcome) => outcome.program?.attempts.filter(a => a.rung === NEAR_MISS_PAID_RUNG) ?? [];
@@ -303,5 +330,64 @@ describe.each([
     expect(spend.state.turnFreeExtraHolds).toEqual([]);
     expect(spend.state.turnNearMissHold).toBeNull();
     expect(nearMissAttempts(outcome)).toEqual([]);
+  }, 120_000);
+});
+
+/**
+ * The second draft (a refused or losing first patch, asked again on a wider zone) on the turn's one extra slot, through the
+ * same real ledger. Before this the slot shown to the person was the near-miss call's alone, so an ordinary removal showed
+ * "up to 2 tries" and could never make the second.
+ */
+describe('a removal whose first paid patch fails uses the second try the person was shown', () => {
+  const reserved = (requests: readonly GeneralImageServiceRequest[]) => requests.reduce((sum, request) => sum + request.maxCostMicros, 0);
+  it.each(['lost', 'refused'] as const)('first patch %s: one second try on a wider zone, inside what was shown', async first => {
+    const scene = syntheticScene();
+    const { outcome, requests, heldAtSend, spend, shownHold } = await replay(scene, { first });
+    const attempts = attemptsOf(outcome);
+    expect(requests, attempts).toHaveLength(2);
+    // Each try reserved its own hold before it left, and together they reserve no more than the line the person saw.
+    expect(heldAtSend).toEqual([REGIONAL, REGIONAL]);
+    expect(reserved(requests)).toBeLessThanOrEqual(shownHold);
+    expect(spend.state.turnPaidImageCalls).toBe(2);
+    expect(spend.state.turnNearMissHold).toBeNull();
+    const [one, two] = requests.map(request => new Set(maskPixels(request)));
+    expect(two!.size).toBeGreaterThan(one!.size);
+    // Nothing new leaves the device: the same kind of crop-only removal call on the same photo.
+    expect(requests[1]).toMatchObject({ cropOnly: true, patchKind: 'remove', prompt: requests[0]!.prompt });
+    expect(Object.keys(requests[1]!).sort()).toEqual(Object.keys(requests[0]!).sort());
+    expect(requests[1]!.source).toEqual(requests[0]!.source);
+    expect('verdict' in outcome && outcome.verdict?.state, attempts).toBe('clean');
+  }, 120_000);
+
+  it.each(['lost', 'refused'] as const)('first patch %s and the second loses: never a third call', async first => {
+    const { outcome, requests } = await replay(syntheticScene(), { first, secondLoses: true });
+    expect(requests, attemptsOf(outcome)).toHaveLength(2);
+  }, 120_000);
+
+  it('a second draft that wins with a small leftover gets no near-miss call: the turn had one extra try', async () => {
+    const { outcome, requests } = await replay(syntheticScene(), { first: 'lost', second: 'same' });
+    expect(requests, attemptsOf(outcome)).toHaveLength(2);
+    expect(nearMissAttempts(outcome)).toEqual([]);
+  }, 120_000);
+
+  it.each(['blocked', 'unknown'] as const)('first call %s, so no picture came back: nothing more is spent', async first => {
+    const { outcome, requests } = await replay(syntheticScene(), { first });
+    expect(requests, attemptsOf(outcome)).toHaveLength(1);
+  }, 120_000);
+
+  it('a turn shown as one call, or an allowance that covers one, sends one', async () => {
+    for (const options of [{ oneCall: true }, { allowance: REGIONAL + 50_000 }]) for (const first of ['lost', 'refused'] as const) {
+      const { outcome, requests } = await replay(syntheticScene(), { first, ...options });
+      expect(requests, `${JSON.stringify(options)} ${attemptsOf(outcome)}`).toHaveLength(1);
+    }
+  }, 120_000);
+
+  it('the wider second try stays inside the area the person marked', async () => {
+    const scene = syntheticScene();
+    // The marked area ends 4 px above the cable, so both halos would cross it.
+    const permission = new Uint8Array(scene.part.length).fill(255).map((value, i) => Math.floor(i / scene.size.width) < 96 ? 0 : value);
+    const { outcome, requests } = await replay(scene, { first: 'lost', permission });
+    expect(requests, attemptsOf(outcome)).toHaveLength(2);
+    for (const request of requests) expect(maskPixels(request).filter(i => !permission[i])).toEqual([]);
   }, 120_000);
 });

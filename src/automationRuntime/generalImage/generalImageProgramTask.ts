@@ -2846,7 +2846,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         hasImageServiceCapacity: regionalRouteOpen,
         // The same route check after a paid call has gone: open only while the turn still admits another paid image.
         maySendAnotherPaidCall: () => regionalRouteOpen() && ports.imageServiceCapacity(true),
-        // The near-miss second call asks only about its own slot; no other paid call can take that slot.
+        // A removal's second try (near-miss call or second draft) asks only about its own slot; no other paid call can take it.
         mayRefineNearMiss: () => regionalRouteOpen() && ports.nearMissCapacity?.() === true,
         hasPaidComparisonCapacity: () => {
           const budget = ports.modelTurns.budgetFields(false);
