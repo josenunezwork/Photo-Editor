@@ -55,8 +55,8 @@ export const PROJECT_DETAIL_COPY = {
   methodsIngestBusy: 'Finish adding files before making them consistent',
   colorSaveFailed: (projectName: string): string => `Couldn’t save the color for “${projectName}”.`,
   emptyDrop: 'No files were added from this drop. Try dropping supported files directly or placing them near the top of the folder.',
-  notesQueued: 'Notes have unsaved changes.',
-  notesSaving: 'Saving notes…',
+  /** In the Notes header from the first keystroke until the note is stored. */
+  notesSaving: 'Saving…',
   notesFailed: 'Notes could not be saved. Your draft remains available while this tab is open.',
   notesHeaderFailed: 'Save failed',
   /** The status beside the Instructions for Ask toggle; the block's own name says what is set. */

@@ -473,6 +473,10 @@ describe('Project Detail notes recovery', () => {
     fireEvent.click(document.querySelector('[data-project-notes-toggle]') as Element);
     const notes = screen.getByRole('textbox', { name: 'Project notes' });
     fireEvent.change(notes, { target: { value: 'Keep this draft' } });
+    // Saving is said in the header row, so nothing below the field moves while typing.
+    const saving = document.querySelector('[data-project-notes-status]')!;
+    expect(saving.textContent).toBe(PROJECT_DETAIL_COPY.notesSaving);
+    expect(document.querySelector('[data-project-notes-toggle]')?.contains(saving)).toBe(true);
     fireEvent.blur(notes);
     await waitFor(() => expect(document.querySelector('[data-project-notes-status="failed"]')).not.toBeNull());
 

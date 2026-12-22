@@ -4566,6 +4566,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               {PROJECT_DETAIL_COPY.notesHeaderFailed}
             </span>
           ) : null}
+          {notesSession && notesSession.status !== 'failed' ? (
+            <span className="text-[11px] text-muted" data-project-notes-status={notesSession.status}>{PROJECT_DETAIL_COPY.notesSaving}</span>
+          ) : null}
           {shouldShowNotesCounter(notesLength) ? (
             <span className="numeric text-[11px] text-muted" data-project-notes-counter="true">
               {notesLength.toString()} / {MAX_LIBRARY_PROJECT_NOTES_CHARS.toString()}
@@ -4576,7 +4579,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <div className="p-2.5">
             <textarea
               aria-label="Project notes"
-              aria-describedby={notesSession ? 'project-notes-status' : undefined}
+              aria-describedby={notesSession?.status === 'failed' ? 'project-notes-status' : undefined}
               className="focus-ring min-h-[72px] w-full resize-y rounded bg-control-fill px-2.5 py-2 text-[12px] leading-5 text-primary placeholder:text-muted"
               data-project-notes="true"
               id="project-notes-input"
@@ -4587,33 +4590,28 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               ref={notesInputRef}
               value={notesDraft}
             />
-            {notesSession ? (
+            {/* Saving shows in the header row above, so typing never moves the page; only a failure takes a line here. */}
+            {notesSession?.status === 'failed' ? (
               <div
                 aria-live="polite"
-                className={`mt-2 flex flex-wrap items-center gap-2 text-[11px] text-secondary ${notesSession.status === 'failed' ? 'rounded bg-danger-surface px-2.5 py-2' : ''}`}
-                data-project-notes-status={notesSession.status}
+                className="mt-2 flex flex-wrap items-center gap-2 rounded bg-danger-surface px-2.5 py-2 text-[11px] text-secondary"
+                data-project-notes-status="failed"
                 id="project-notes-status"
                 role="status"
               >
                 <span className="min-w-0 flex-1">
-                  {notesSession.status === 'failed'
-                    ? PROJECT_DETAIL_COPY.notesFailed
-                    : notesSession.status === 'saving'
-                      ? PROJECT_DETAIL_COPY.notesSaving
-                      : PROJECT_DETAIL_COPY.notesQueued}
+                  {PROJECT_DETAIL_COPY.notesFailed}
                 </span>
-                {notesSession.status === 'failed' ? (
-                  <button
-                    className={SECONDARY}
-                    onClick={() => {
-                      notesInputRef.current?.focus();
-                      retryProjectNotesDraft(project.id, setProjectNotes, reportNotesFailure);
-                    }}
-                    type="button"
-                  >
-                    {PROJECT_DETAIL_COPY.notesRetry}
-                  </button>
-                ) : null}
+                <button
+                  className={SECONDARY}
+                  onClick={() => {
+                    notesInputRef.current?.focus();
+                    retryProjectNotesDraft(project.id, setProjectNotes, reportNotesFailure);
+                  }}
+                  type="button"
+                >
+                  {PROJECT_DETAIL_COPY.notesRetry}
+                </button>
               </div>
             ) : null}
           </div>
