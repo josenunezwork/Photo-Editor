@@ -40,7 +40,7 @@ export const BUILT_IN_TEMPLATES: readonly BuiltInTemplate[] = Object.freeze([
       grid: { sort: 'capture', size: 2, square: null, groupByProduct: false },
       instructions: {
         objective: 'A set of photos that look good side by side in a feed.',
-        keep: ['The scene and the light of the original photo'],
+        keep: ['The scene of the original photo'],
         avoid: ['A plain cut-out look'],
         successChecks: ['The photos share one brightness and color mood', 'The product is the first thing you notice'],
       },

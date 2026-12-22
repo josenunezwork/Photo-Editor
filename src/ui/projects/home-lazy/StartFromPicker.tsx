@@ -51,9 +51,10 @@ export function StartFromPicker({ start, onStart, onImportFolder, onManage }: {
       {templates.length > 0 ? group(COPY.yours, templates.map(option)) : null}
       {group(COPY.builtIn, BUILT_IN_TEMPLATES.map(option))}
     </div>
-    {chosen?.setup.instructions ? <p className="px-1.5 text-[12px] leading-4 text-secondary" data-project-start-instructions="true">
-      {`Ask will be told: “${chosen.setup.instructions.objective || chosen.setup.instructions.keep[0] || chosen.setup.instructions.avoid[0] || chosen.setup.instructions.successChecks[0] || ''}”`}
-    </p> : null}
+    {chosen?.setup.instructions ? <div className="max-h-[112px] overflow-y-auto px-1.5 text-[12px] leading-4 text-secondary" data-project-start-instructions="true">
+      <p className="font-medium">{COPY.askTold}</p>
+      <ul>{COPY.instructionLines(chosen.setup.instructions).map((line, index) => <li key={index}>{line}</li>)}</ul>
+    </div> : null}
     {problems.length > 0 ? <ul className="space-y-0.5 rounded-floating bg-warn-surface px-3 py-2 text-[12px] text-primary" data-project-start-problems="true">
       {problems.map(problem => <li key={problem}>{problem}</li>)}
     </ul> : null}

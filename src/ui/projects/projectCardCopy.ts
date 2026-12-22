@@ -40,6 +40,7 @@ export const PROJECT_CARD_COPY = {
   pinned: 'Pinned',
   pin: 'Pin to Top',
   unpin: 'Unpin',
+  pinFailed: 'The browser couldn’t save the pin.',
   duplicateSetup: 'Duplicate Project Setup…',
   saveAsTemplate: 'Save as Template…',
   rejectsToReview: (count: number) => `${countNoun(count, 'reject')} to review`,

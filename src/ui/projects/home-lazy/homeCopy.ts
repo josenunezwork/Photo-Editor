@@ -8,6 +8,13 @@ export const TEMPLATES_COPY = Object.freeze({
   builtIn: 'Ready-Made',
   fromFolder: 'Import Folder…',
   manage: 'Edit Templates…',
+  /** Every line, not a preview: once the project exists, Ask reads all of them. */
+  instructionLines: ({ objective, keep, avoid, successChecks }: {
+    readonly objective: string; readonly keep: readonly string[]; readonly avoid: readonly string[]; readonly successChecks: readonly string[];
+  }): readonly string[] => [
+    objective, ...keep.map(line => `Keep: ${line}`), ...avoid.map(line => `Avoid: ${line}`), ...successChecks.map(line => `Check: ${line}`),
+  ].filter(line => line.replace(/^(?:Keep|Avoid|Check): /u, '').trim()),
+  askTold: 'Ask will be told:',
   /** Under a chosen template: photos are always the person's next step. */
   thenPhotos: 'Starts without photos. Add them after it opens.',
 

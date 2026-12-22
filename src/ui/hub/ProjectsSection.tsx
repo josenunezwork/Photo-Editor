@@ -464,7 +464,8 @@ export function ProjectsSection() {
   const selectAnchor = useRef<string | null>(null);
   const [templatesOpen, setTemplatesOpen] = useState(false);
   const [setupFrom, setSetupFrom] = useState<LibraryProject | null>(null);
-  const longList = projects.length > FEW_PROJECTS;
+  // A search in use keeps its field: archiving most of a list must not leave the rest hidden with nothing to say why.
+  const longList = projects.length > FEW_PROJECTS || find !== '';
   const { home, failed: homeFailed } = useProjectsHome(longList || templatesOpen || setupFrom !== null);
   const { capture: captureImportResult, publish: publishImportResult } = importResults;
 
@@ -1406,7 +1407,7 @@ export function ProjectsSection() {
     const pinned = projectIsPinned(pins, project);
     return [
       ...(longList || pinned ? [{ key: 'pin', icon: Pin, label: pinned ? PROJECT_CARD_COPY.unpin : PROJECT_CARD_COPY.pin,
-        onSelect: () => { setProjectPinned(project, !pinned); } }] : []),
+        onSelect: () => { if (!setProjectPinned(project, !pinned)) actions?.showToast(PROJECT_CARD_COPY.pinFailed, 'error'); } }] : []),
       { key: 'duplicate-setup', icon: Copy, label: PROJECT_CARD_COPY.duplicateSetup, opensDialog: true,
         onSelect: (opener) => { rememberDialogOpener(opener); setSetupFrom(project); } },
     ];
