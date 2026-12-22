@@ -107,6 +107,27 @@ describe('Run Automation… on a whole project, real recorded runner', () => {
     expect(screen.queryByRole('button', { name: COPY.wholePhoto })).toBeNull();
   }, 30_000);
 
+  it('opens a ready photo in the shared Inspect view, steps with J and K, and goes back to its tile', async () => {
+    vi.stubGlobal('ResizeObserver', class { observe() {} unobserve() {} disconnect() {} });
+    store([auto('Brighten', [brighten], 'r1')]);
+    render(<ProjectRoleMethods project={project} selectedIds={[]} repeatGoal="Brighten" recipeAutomationId="r1" readSource={readSource} />);
+    fireEvent.click(await screen.findByRole('button', { name: COPY.recipeRun }));
+    await screen.findByText(ROLE_COPY.summary(2, 2), {}, { timeout: 10_000 });
+    fireEvent.click(screen.getByRole('button', { name: ROLE_COPY.inspect('a.png') }));
+    const view = await screen.findByRole('dialog', { name: 'Inspect a.png' }, { timeout: 10_000 });
+    expect(await within(view).findByRole('region', {}, { timeout: 10_000 })).toBeTruthy();
+    expect(within(view).getByText('1 of 2')).toBeTruthy();
+    fireEvent.keyDown(view, { key: 'k' });
+    expect(within(view).getByText('1 of 2')).toBeTruthy();
+    fireEvent.keyDown(view, { key: 'j' });
+    expect(await screen.findByRole('dialog', { name: 'Inspect b.png' })).toBeTruthy();
+    expect(await screen.findByRole('region', {}, { timeout: 10_000 })).toBeTruthy();
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: ROLE_COPY.inspect('b.png') })));
+    vi.unstubAllGlobals();
+  }, 30_000);
+
   it('Cancel aborts the run and no further rows arrive', async () => {
     store([auto('Brighten', [brighten], 'r1')]);
     let release = () => undefined as void;

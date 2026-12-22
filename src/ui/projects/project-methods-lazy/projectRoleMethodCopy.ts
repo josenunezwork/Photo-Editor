@@ -64,6 +64,13 @@ export const PROJECT_ROLE_METHOD_COPY = {
   /** The same, when photos were selected in the project first. */
   batchScopeSelected: (count: number, samples: number) => `Checks ${countNoun(count, 'selected photo')}${withSamples(samples)}.`,
   /** Why Check Photos is off. */
+  inspect: (name: string) => `Inspect ${name}`,
+  inspectUnavailable: 'This result can’t be shown at full size. The photo may have changed since it was checked.',
+  inspectLabels: {
+    close: 'Back to results',
+    backTip: 'Back to the results. Esc also closes this view.',
+    help: 'Drag or use the arrow keys to move around the photo. J and K page through the results, F switches Fit and 100%, B switches Before and After (hold it to peek). Inspecting changes nothing.',
+  },
   batchNone: 'This project has no photos to check.',
   ready: 'Ready to Export',
   held: 'Held for Review',

@@ -900,6 +900,8 @@ export const RECORDED_RUN_ON_DEMAND_SOURCE_PATHS = Object.freeze([
   // recorded-automation it gave that chunk a static edge back to the renderer's chunk, a cycle whose evaluation read
   // RECORDED_PICTURE_COPY before initialization (check-chunk-evaluation, main df0c82061).
   'src/lib/automation/recorded/recordedProjectRun.ts',
+  // Imported by the project run above; it only reads recorded-automation.
+  'src/lib/automation/recorded/recordedWholePhoto.ts',
 ] as const);
 
 /**
