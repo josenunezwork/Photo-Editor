@@ -244,6 +244,16 @@ describe('PhotoActionDialog', () => {
     expect(onValuesChange).toHaveBeenCalledWith({ radius: 4, rangeSigma: 30 });
   });
 
+  it('resets a number row from its name, as the radius row does, and still opens on the first control', () => {
+    const onValuesChange = renderDialog('cannyEdges', { sigma: 3, highPercentile: 0.9, lowRatio: 0.4 });
+    expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'Blur' }));
+    fireEvent.doubleClick(screen.getByRole('button', { name: 'Reset Edge threshold' }));
+    expect(onValuesChange).toHaveBeenLastCalledWith({ sigma: 3, highPercentile: 0.7, lowRatio: 0.4 });
+    cleanup();
+    renderDialog('pixelSortImage', WHOLE_LAYER_FILTER_PARAMS.pixelSortImage.defaults);
+    expect(document.activeElement).toBe(screen.getByRole('radio', { name: 'Horizontal' }));
+  });
+
   it('draws a radius with the shared radius glyph and a seed with the seed control', () => {
     renderDialog('surfaceBlur', { radius: 4, rangeSigma: 30 });
     expect(screen.getByRole('slider', { name: 'Radius' }).closest('[data-radius-glyph]')).toBeTruthy();

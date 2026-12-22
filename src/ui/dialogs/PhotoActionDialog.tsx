@@ -24,6 +24,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { wholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
 import { ParamControlList, type ParamGroupGestureFactory } from '@/ui/panels/properties/ParamControl';
 import { itemSpecs, planCustomControls } from '@/ui/panels/properties/custom/customControlRegistry';
+import { EffectParameterLabel } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 import { Dialog, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
 import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
@@ -48,9 +49,10 @@ import { rememberPhotoActionValues, rememberedPhotoActionValues } from './photoA
  * button, or a Select trigger. None of the three forwards a ref today, so the
  * focus target is resolved from the rendered subtree instead — which keeps the
  * real control focused, so arrow keys drive it, rather than parking focus on an
- * inert wrapper that swallows them.
+ * inert wrapper that swallows them. Never a bare `button`: a row's name is a reset
+ * button that comes before its slider, and Enter on it would reset instead of apply.
  */
-const FIRST_PARAM_CONTROL_SELECTOR = '[role="slider"], button:not([disabled]), select';
+const FIRST_PARAM_CONTROL_SELECTOR = '[role="slider"], [role="radio"][aria-checked="true"], [role="combobox"]';
 
 function useFirstParamControlRef(container: RefObject<HTMLElement>): RefObject<HTMLElement> {
   return useMemo(
@@ -176,8 +178,11 @@ function useValueGestures(
  */
 const LABEL_CLASS = 'break-words text-[12px] leading-4 text-secondary';
 const CHOICE_ROW_CLASS = 'flex items-center justify-between gap-3';
+/** Brings the inspector's 11 px radius and seed rows up to this dialog's 12 px label and unit. */
+const CUSTOM_ROW_CLASS = '[&_[data-radius-glyph]_div]:text-[12px] [&_[data-radius-glyph]_div]:text-secondary [&_[role=group]]:text-[12px] [&_[role=group]]:text-secondary';
 
 function ParamControl({
+  createGesture,
   defaultValue,
   label,
   method,
@@ -185,6 +190,8 @@ function ParamControl({
   spec,
   value,
 }: {
+  /** Drives the name of a number row: drag it to scrub, double-click it to reset. */
+  readonly createGesture: EffectGestureFactory<AdjustmentParamValue>;
   readonly defaultValue: boolean | number | string | undefined;
   readonly label: string;
   readonly method: string;
@@ -204,7 +211,15 @@ function ParamControl({
     return (
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2">
-          <span className={LABEL_CLASS}>{label}</span>
+          <span className={LABEL_CLASS}>
+            <EffectParameterLabel
+              createGesture={createGesture}
+              defaultValue={typeof defaultValue === 'number' ? defaultValue : undefined}
+              label={label}
+              scrub={{ max: spec.max, min: spec.min, step: sliderStep(spec) }}
+              value={current}
+            />
+          </span>
           <div className="flex shrink-0 items-center gap-0.5">
             <DraftNumberInput
               aria-label={`${label} value`}
@@ -439,17 +454,19 @@ export function PhotoActionDialog({
         <div className="space-y-3">
           <div className="space-y-3" ref={paramsRef}>
             {layout.map((row) => row.kind === 'custom' ? (
-              <ParamControlList
-                createGesture={gestures.parameter}
-                createGroupGesture={gestures.group}
-                histogram={null}
-                key={row.key}
-                node={node}
-                setParam={gestures.setParam}
-                specs={row.specs}
-              />
+              <div className={CUSTOM_ROW_CLASS} key={row.key}>
+                <ParamControlList
+                  createGesture={gestures.parameter}
+                  createGroupGesture={gestures.group}
+                  histogram={null}
+                  node={node}
+                  setParam={gestures.setParam}
+                  specs={row.specs}
+                />
+              </div>
             ) : (
               <ParamControl
+                createGesture={gestures.parameter(row.spec.name)}
                 defaultValue={table.defaults[row.spec.name]}
                 key={row.spec.name}
                 label={photoActionParamLabel(method, row.spec.name)}
