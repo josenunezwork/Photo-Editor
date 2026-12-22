@@ -13,5 +13,7 @@ export const toolPressBlockCopy = {
   'move-locked': 'The selected layer is locked, so it can’t move',
   'transform-locked': 'The selected layer is locked, so it can’t be transformed',
   'transform-not-pixels': 'Select a pixel layer to transform',
+  'transform-set-fixed': 'Every layer here is locked or hidden',
+  'transform-set-empty': 'There is nothing here to transform',
   'clone-source': `Set a source first: ${CLONE_SOURCE_ROUTES_BRIEF}`,
 } as const;

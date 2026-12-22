@@ -208,3 +208,20 @@ it('stays out of everything project Ask reads', () => {
     expect(readFileSync(file, 'utf8'), file).not.toMatch(/leftAloneCopy|LeftAloneLine/);
   }
 });
+
+it('keeps focus on the line when a press swaps its controls, even after a moment with none', () => {
+  const { props, view } = line({ selected: 6, total: 6 });
+  const press = screen.getByRole('button', { name: 'Leave Alone (6)' });
+  press.focus();
+  fireEvent.click(press);
+  view.rerender(<LeftAloneLine {...props} selected={0} />);
+  expect(document.activeElement).toBe(document.body);
+  view.rerender(<LeftAloneLine {...props} leftAlone={6} selected={0} />);
+  expect(document.activeElement?.getAttribute('data-left-alone-control')).toBe('show');
+});
+
+it('takes no focus nobody left on it', () => {
+  const { props, view } = line({ selected: 6, total: 6 });
+  view.rerender(<LeftAloneLine {...props} leftAlone={6} selected={0} />);
+  expect(document.activeElement).toBe(document.body);
+});

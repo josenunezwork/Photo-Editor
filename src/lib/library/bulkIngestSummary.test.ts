@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { FolderLinkedReadError } from './linkedSource';
+import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import { classifyError, INGEST_SKIP_REASONS, skippedFolderImageReason } from './bulkIngestSummary';
 
 describe('the reason an imported file was skipped', () => {
@@ -20,7 +21,7 @@ describe('the reason an imported file was skipped', () => {
     expect(classifyError(new DOMException('missing', 'NotFoundError'))).toBe(INGEST_SKIP_REASONS.notFound);
     expect(classifyError(new DOMException('denied', 'NotAllowedError'))).toBe(INGEST_SKIP_REASONS.permissionDenied);
     expect(classifyError(new DOMException('blocked', 'SecurityError'))).toBe(INGEST_SKIP_REASONS.permissionDenied);
-    expect(classifyError(new Error('Project document snapshot exceeds the per-record storage budget.'))).toBe(
+    expect(classifyError(new Error(PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE))).toBe(
       INGEST_SKIP_REASONS.tooLargeToStore,
     );
   });

@@ -9,6 +9,7 @@ import { earlierVersionCount, hasLinkedOriginal, projectPhotoProductLabel } from
 import { activeProjectMethodRun, ProjectJobOutcome } from './ProjectJobOutcome';
 import { ProjectWaitingNotice } from './ProjectWaitingNotice';
 import { CatalogueBand, CatalogueBeforeButton, CatalogueInlineNotice, useCatalogueDelivery, type CatalogueBefore } from './catalogue-flow/CatalogueBand';
+import { ASK_SET_KEEP_SETTLE_MS, askSetKeepFocusOwed, oweAskSetKeepFocus, payAskSetKeepFocus } from './askSetKeepFocus';
 import { askSetBarLine, askSetGridFor, askSetGridKeep, askSetGridOrder, askSetGridResultsFor, askSetGridSnapshot, hostAskSetGrid, subscribeAskSetGrid,
   type AskSetGridPublication, type AskSetGridResults } from './askSetGridBridge';
 import { ASK_SET_GRID_COPY } from './askSetGridCopy';
@@ -20,6 +21,7 @@ import { useProvideAskProjectStanding } from './askProjectStanding';
 import { CATALOGUE_LOOK_PROPOSAL_COPY } from './catalogue-flow/catalogueLookProposalCopy';
 import type { HandBuiltMethodSettings } from './project-methods-lazy/projectMethodHandBuilt';
 import { lookProposalDismissed, setLookProposalDismissed, subscribeLookProposalDismissals } from './catalogue-flow/catalogueLookProposalMemory';
+import { finishSampleTourStep, useSampleTourHint } from './sampleTourSteps';
 import { finishFirstRunHint, shouldShowFirstRunHint } from '@/ui/hub/hubFirstRun';
 import { CATALOGUE_BAND_COPY, RESULT_GRID_COPY } from './catalogue-flow/catalogueBandCopy';
 import { resultBeforeKey, resultGridOrder, resultGridShown } from './catalogue-flow/resultGridOrder';
@@ -357,6 +359,7 @@ const NotLookedAfter = retryableSurface(async () => ({ default: (await import('@
 const LeftAloneLine = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/LeftAloneLine')).LeftAloneLine }), CATALOGUE_LOOK_PROPOSAL_COPY.region, 'inline');
 // The first row after a run, the look-through at full size and Details' spot-check counts: each on demand with the Looks chunk.
 const NeedYouThumb = retryableSurface(async () => ({ default: (await import('@/ui/projects/catalogue-flow/NeedYouRow')).NeedYouThumb }), CATALOGUE_BAND_COPY.checksSurface, 'inline');
+const SampleTourHint = retryableSurface(async () => ({ default: (await import('./SampleTourHint')).SampleTourHint }), 'Tip', 'inline');
 // The model question loads with the line it asks on; the page holds the one state it shares with the look proposal.
 const ObjectModelAsk = retryableSurface(async () => ({ default: (await import('@/ui/projects/away/ObjectModelAskLine')).ObjectModelAsk }), 'Look model', 'inline');
 // Remember this, its band lines, the Remembered list and Forget: region names are literals, never an import from the
@@ -607,6 +610,13 @@ function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onN
   // Drafts can arrive while the page is scrolled, which would leave their bar, with Keep and Discard, under the pinned
   // header (the page's scroll padding). It comes into view once; scrolling on after that is the person's.
   useEffect(() => { bar.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
+  // Kept: the pressed button is gone, so the bar, which now says what was kept, takes its focus. The bar itself comes
+  // and goes once per photo, so it waits until it has stayed.
+  useEffect(() => {
+    if (keeping) return undefined;
+    const settle = window.setInterval(() => { if (payAskSetKeepFocus(set.projectId, bar.current)) window.clearInterval(settle); }, ASK_SET_KEEP_SETTLE_MS);
+    return () => { window.clearInterval(settle); };
+  }, [keeping, set.projectId]);
   return <section ref={bar} aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
     className="focus-ring mt-2 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
     data-ask-set-grid-bar="true">
@@ -623,7 +633,7 @@ function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onN
           data-ask-set-grid-discard="true" onClick={() => { if (!keeping) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
         <button type="button" className={ASK_GRID_PRIMARY} aria-disabled={keepRefused || undefined}
           title={keep.meaning} data-ask-set-grid-keep-all={keep.count}
-          onClick={() => { if (keepRefused) return; for (const id of keep.tickFirst) set.onToggle(id, true); set.onKeepAll(); }}>{keep.label}</button>
+          onClick={() => { if (keepRefused) return; for (const id of keep.tickFirst) set.onToggle(id, true); oweAskSetKeepFocus(set.projectId); set.onKeepAll(); }}>{keep.label}</button>
       </> : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
     </span>
   </section>;
@@ -650,6 +660,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   const actions = useCanvasActions();
   const activeDocument = useEditorStore((state) => state.document);
+  // A run or a Keep may open a set photo behind this page for a moment: it is not the person's open photo, so Add waits.
+  const photoBorrowed = useEditorStore((state) => state.automationDocumentIsolationActive);
   const editorTabs = useDocumentTabsStore(state => state.tabs);
   const editorActiveTabId = useDocumentTabsStore(state => state.activeTabId);
   const [saveEditRefId, setSaveEditRefId] = useState<string | null>(null);
@@ -1631,7 +1643,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     const projectId = project.id;
     const frame = window.requestAnimationFrame(() => {
       const back = detailBackRef.current;
-      if (!back?.isConnected || shownProjectIdRef.current !== projectId || back.closest('[inert]')) return;
+      if (!back?.isConnected || shownProjectIdRef.current !== projectId || back.closest('[inert]') || askSetKeepFocusOwed()) return;
       const document = back.ownerDocument;
       const active = document.activeElement;
       const workspaceFallback = active?.id === 'canvas-workspace' && active.contains(back);
@@ -1733,7 +1745,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     };
   }, [project.id, snapshotTileSignature]);
 
-  const canAddCurrent = Boolean(actions && activeDocument) && !working;
+  const canAddCurrent = Boolean(actions && activeDocument) && !working && !photoBorrowed;
   const commitTitle = () => {
     if (suppressTitleBlurRef.current) {
       suppressTitleBlurRef.current = false;
@@ -1799,7 +1811,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const activeDocumentName = activeTabTitle?.trim() || activeDocument?.name.trim() || 'Untitled';
 
   const handleAddCurrent = async () => {
-    if (!activeDocument || !actions || documentWorkRef.current || addCurrentRequestRef.current) return;
+    if (!activeDocument || !actions || documentWorkRef.current || addCurrentRequestRef.current
+      || useEditorStore.getState().automationDocumentIsolationActive) return;
     const request: AddCurrentRequest = {
       document: activeDocument,
       phase: 'assessing',
@@ -3070,6 +3083,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   // state that was never true); a photo this page's Keep took that still reads ready means they do not yet.
   const stageInputs = useKeepSettle(liveStageInputs, lastKeep?.ids.some(id => photoResolvedStates.get(id) === 'ready') ?? false);
   const stageModel = catalogueStage(stageInputs);
+  const sampleHint = useSampleTourHint(project, stageModel.stage, stageModel.primary?.kind === 'stop');
   // Lines inside the band's panel, under its row, each only when it has something to say (an empty seat keeps today's band).
   const roomShown = room.full || (room.showFits && room.fits !== null);
   const roomLine = <RoomLine room={room} projectName={id => useLibraryStore.getState().projects.find(entry => entry.id === id)?.name ?? null}
@@ -3090,9 +3104,20 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const bandLines = [
     reshots.length > 0 || reshotOutcome ? <ReshotQuestion key="reshot" project={project} recheck={recheckWatched} onSettled={focusCatalogueBand} /> : null,
     roomShown ? <div key="room">{roomLine}</div> : null,
-    watched && watched.waiting > 0 && (modelAsking || modelAsk.state === 'downloading') ? <Suspense key="model" fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} waiting={watched.waiting} /></Suspense> : null,
+    watched && watched.waiting > 0 && (modelAsking || modelAsk.state === 'downloading') ? <Suspense key="model" fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} quiet waiting={watched.waiting} /></Suspense> : null,
     watched?.state === 'watching' && stageModel.stage === 'new-photos' ? <UnattendedTick key="tick" variant="band" folderName={watched.name} {...unattendedTick} /> : null,
     ...rememberedBandLines,
+    sampleHint ? <Suspense key="sample-tour" fallback={<div className="min-h-7" />}><SampleTourHint hint={sampleHint}
+      onReview={waiting?.destination.kind === 'review' ? opener => {
+        const flow = projectWaitingMethodsFlow(waiting.destination);
+        if (!flow) return;
+        finishSampleTourStep('review');
+        // The button goes with its line, so closing Review returns focus to the Looks… button.
+        rememberDialogOpener(methodsTriggerRef.current ?? opener);
+        setMethodsOpen({ ...flow, reviewTogether: true });
+      } : null}
+      onStart={() => { finishSampleTourStep('own-photos'); useLibraryStore.getState().setHubSection('start'); }}
+      onDismiss={() => { finishSampleTourStep(sampleHint.step); focusCatalogueBand(); }} /></Suspense> : null,
     watched && lastKeep ? <KeptFilesLine key="kept" project={project} folder={watched} keptIds={lastKeep.ids} undoneIds={NO_TARGET_IDS}
       saving={lastKeep.saving} onRetry={recheckWatched} /> : null,
   ].filter(line => line !== null);
@@ -3252,8 +3277,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }] : []),
     ...(activeDocument ? [{
       key: 'add-current', label: addCurrentLabel,
-      ariaLabel: canAddCurrent ? addCurrentLabel : refusedProjectControlName(addCurrentLabel, working ? PROJECT_BUSY_REFUSAL : null),
-      detail: working ? PROJECT_BUSY_REFUSAL : undefined,
+      ariaLabel: canAddCurrent ? addCurrentLabel : refusedProjectControlName(addCurrentLabel, working || photoBorrowed ? PROJECT_BUSY_REFUSAL : null),
+      detail: working || photoBorrowed ? PROJECT_BUSY_REFUSAL : undefined,
       refused: !canAddCurrent, dataAttribute: 'data-project-add-current', onSelect: () => void handleAddCurrent(),
     }] : []),
     // Adding lives in one place: the empty project's drop box, then the header's Add ▾ menu once photos exist.
@@ -3888,7 +3913,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         if (active) rememberClosedProjectMethodRun(project.id, active.id);
         methodsHintAfterClose.current = true;
         setMethodsOpen(null);
-      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} recipeAutomationId={methodsOpen.recipeAutomationId} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
+      }} project={project} reviewJobId={methodsOpen.reviewJobId} repeatGoal={methodsOpen.repeatGoal} recipeAutomationId={methodsOpen.recipeAutomationId} reviewSection={methodsOpen.reviewSection} reviewPhotoId={methodsOpen.reviewPhotoId} reviewTogether={methodsOpen.reviewTogether} newPhotos={methodsOpen.newPhotos} makeConsistent={methodsOpen.makeConsistent} staleLookId={methodsOpen.staleLookId} targetPhotoIds={methodsOpen.targetPhotoIds} lookProposal={methodsOpen.lookProposal}
         onLookSettings={settings => setLookProposalAdopt(current => ({ id: (current?.id ?? 0) + 1, settings }))}
         onLooksChanged={onLooksChanged}
         leftAlone={{ lookId: resultRunJob?.plan.recipeId ?? null, ids: leftAloneIds, onLookUsed: id => { void lookScope.commitPending(id); } }}
@@ -4660,7 +4685,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           >
             <HardDrive aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
             <span className="shrink-0 text-[11px] text-muted">{storageLabel}</span>
-            <div className="h-1 flex-1 overflow-hidden rounded-full bg-border">
+            <div className="h-1 flex-1 overflow-hidden rounded-full bg-control-track">
               <div
                 className="h-full rounded-full bg-accent"
                 style={{ width: meter.percent.toString() + '%' }}
@@ -4686,7 +4711,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               aria-disabled={methodsRefusal !== null || undefined}
               aria-haspopup="dialog"
               aria-label={refusedProjectControlName(`${PROJECT_DETAIL_COPY.savedLooks(usableLooks.length)}: ${usableLooks.join(', ')}`, methodsRefusal)}
-              className="focus-ring flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:opacity-60"
+              className="focus-ring flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-left transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-disabled:opacity-dim"
               onClick={(event) => {
                 if (methodsRefusal !== null) return;
                 rememberDialogOpener(event.currentTarget);

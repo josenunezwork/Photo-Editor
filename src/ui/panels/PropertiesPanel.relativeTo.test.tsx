@@ -47,7 +47,7 @@ it('shows one set of placement buttons and a "Relative to" toggle that starts on
 
 it('disables the Selection segment with its reason when nothing is selected', async () => {
   showLayer();
-  const selection = screen.getByRole('button', { name: /Selection/ });
+  const selection = screen.getByRole('radio', { name: /Selection/ });
   expect(selection.getAttribute('aria-disabled')).toBe('true');
   fireEvent.focus(selection);
   expect((await screen.findByRole('tooltip')).textContent).toBe('Make a selection first');

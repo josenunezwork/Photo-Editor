@@ -40,7 +40,7 @@ const PRESET_PAGE_SIZE = 12;
 const STYLE_PAGE_SIZE = 8;
 const STRIP_MAX = 6;
 const CARD = 'relative flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-floating p-2.5 text-left '
-  + CHOICE_CARD_LABEL + ' has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-40';
+  + CHOICE_CARD_LABEL + ' has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-dim';
 
 type SwatchStyle = { readonly type: LayerStylePreset['styles'][number]['type']; readonly params?: Record<string, number | string | boolean> };
 const colorOf = (style: SwatchStyle, key: string, fallback: string) => {

@@ -2,11 +2,11 @@ import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import {
   HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter,
 } from '@/lib/shell/healReadout';
-import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
 
 export type BrushAdjustAxis = 'size' | 'hardness';
 export type BrushAdjustOptions = Pick<ToolOptionsState,
-  'brushHardness' | 'brushSize' | 'brushTipId' | 'eraserTipId' | 'healAutomatic' | 'healHardness' | 'liquifySize'>;
+  'brushHardness' | 'brushSize' | 'brushTipId' | 'eraserTipId' | 'healAutomatic' | 'healHardness' | 'liquifySize' | 'quickSelectSize'>;
 
 const AXIS_SLOP_PX = 4;
 const HARDNESS_PX_PER_PERCENT = 2;
@@ -42,7 +42,8 @@ export function brushAdjustPatch(
   }
   // The ring's edge moves as far as the pointer does, at any zoom.
   const change = 2 * dx / Math.max(0.001, zoom);
-  if (activeTool === 'liquify') return { liquifySize: clamp(start.liquifySize + change, LIQUIFY_SIZE_MIN, LIQUIFY_SIZE_MAX) };
+  const own = ownBrushSize(activeTool);
+  if (own) return { [own.option]: clamp(start[own.option] + change, own.min, own.max) };
   if (activeTool === 'heal') {
     return { brushSize: clamp(healEffectiveDiameter(start.brushSize, automatic) + change, BRUSH_SIZE_MIN, healMaxDiameter(automatic)) };
   }

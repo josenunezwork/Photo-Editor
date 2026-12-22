@@ -33,7 +33,7 @@ it('says why a typed density became 100', () => {
   expect(text).toContain('Mask density');
   expect(text).toContain('250');
   expect(text).toContain('100');
-  expect(text).toBe('Mask density set to the 100 % maximum. You typed 250.');
+  expect(text).toBe('Mask density set to the 100% maximum. You typed 250.');
 });
 
 it('names the minimum for a negative feather and clears on the next in-range edit', () => {

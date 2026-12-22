@@ -1,26 +1,27 @@
 import { describe, expect, it } from 'vitest';
 
-import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
-import { createBlankDocument } from '@/model/Document';
+import { anchorAfterKey, pixelsPerUnit, readSizeEntry, resampleSentence, scaleText, sizeWithSide, type SizeUnit } from './sizeDialogModel';
 
-import { anchorAfterKey, canvasEdgeLines, pixelsPerUnit, readSizeEntry, resampleSentence, type SizeUnit } from './sizeDialogModel';
+describe('sizeWithSide', () => {
+  const size = { height: 1000, width: 4000 };
 
-describe('canvasEdgeLines', () => {
-  const source = { height: 1000, width: 1600 };
-
-  it('names each edge, joining the ones that move alike', () => {
-    expect(canvasEdgeLines(source, source, 'center')).toEqual([]);
-    expect(canvasEdgeLines(source, { height: 1200, width: 1800 }, 'center')).toEqual(['Adds 100 px on every side']);
-    expect(canvasEdgeLines(source, { height: 1200, width: 1800 }, 'top-left')).toEqual(['Adds 200 px right and bottom']);
-    expect(canvasEdgeLines(source, { height: 900, width: 1920 }, 'center')).toEqual(['Adds 160 px left and right', 'Cuts 50 px top and bottom']);
+  it('sets one side alone, or carries the other by the ratio', () => {
+    expect(sizeWithSide(size, 'width', 2000.4, null, 16_384)).toEqual({ held: false, size: { height: 1000, width: 2000 } });
+    expect(sizeWithSide(size, 'width', 2000, 4, 16_384)).toEqual({ held: false, size: { height: 500, width: 2000 } });
+    expect(sizeWithSide(size, 'height', 1, 4, 16_384)).toEqual({ held: false, size: { height: 1, width: 4 } });
   });
 
-  it('puts an odd pixel on the side the resize does', () => {
-    const before = { ...createBlankDocument(1600, 1000), guides: [{ id: 'g', orientation: 'vertical' as const, position: 100 }] };
-    const plan = planDocumentGeometry(before, { anchor: 'center', height: 1000, kind: 'resize-canvas', width: 1605 });
-    expect(plan.kind === 'planned' && materializeDocumentGeometryPlan(plan, before)?.guides[0]?.position).toBe(103);
-    expect(canvasEdgeLines(source, { height: 1000, width: 1605 }, 'center')).toEqual(['Adds 3 px left, 2 px right']);
+  it('stops where the other side meets the maximum, and never goes under one pixel', () => {
+    expect(sizeWithSide(size, 'height', 5000, 4, 16_384)).toEqual({ held: true, size: { height: 4096, width: 16_384 } });
+    expect(sizeWithSide(size, 'width', 1, 4, 16_384).size).toEqual({ height: 1, width: 1 });
   });
+});
+
+it('gives one percent for an even scale and two for an uneven one', () => {
+  const source = { height: 1000, width: 2000 };
+  expect(scaleText(source, { height: 500, width: 1000 })).toBe('50%');
+  expect(scaleText(source, { height: 1000, width: 1000 })).toBe('50% × 100%');
+  expect(scaleText(source, { height: 4, width: 8 })).toBe('0.4%');
 });
 
 describe('readSizeEntry', () => {

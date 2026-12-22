@@ -47,6 +47,7 @@ import {
   pushProjectDocumentVersion,
   pushProjectDocumentVersionIfCapacityV1,
   restoreProjectDocumentVersion,
+  removeDeletedLooksWithoutProject,
   removeProjectDocumentWithTileIntegrity,
   removeProjectDocumentsWithTileIntegrity,
   replaceProjectWithTileIntegrity,
@@ -956,6 +957,8 @@ export const useLibraryStore = create<LibraryState>((set, get) => ({
         };
       });
       if (!published) return false;
+      // A failure leaves the rows for the next start.
+      void removeDeletedLooksWithoutProject().catch(() => undefined);
       // Tile DB unavailability must not turn successful metadata hydration into
       // a false Library error. Maintenance is deliberately nonblocking.
       void loadProjectDocuments().then(({ reconcileProjectDocumentTileIntegrity }) => (

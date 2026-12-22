@@ -759,6 +759,17 @@ describe('Find in History below the threshold', () => {
     return render(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
   }
 
+  it('closes an empty Find on Escape and returns to its button', () => {
+    renderWithEntries(HISTORY_FIND_ENTRY_THRESHOLD - 2);
+    const box = revealHistoryFind();
+    fireEvent.change(box, { target: { value: 'x' } });
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(document.activeElement).toBe(box);
+    fireEvent.keyDown(box, { key: 'Escape' });
+    expect(screen.getByRole('button', { name: HISTORY_FIND_LABEL }).getAttribute('aria-expanded')).toBe('false');
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: HISTORY_FIND_LABEL }));
+  });
+
   it('hides search and the kind chips one entry below the threshold, behind one Find control', () => {
     // The initial state is an entry too, so THRESHOLD - 2 commands is THRESHOLD - 1 entries.
     renderWithEntries(HISTORY_FIND_ENTRY_THRESHOLD - 2);

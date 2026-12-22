@@ -5,6 +5,7 @@ import { PROJECT_IMPORT_RESULT_COPY } from '@/ui/projects/projectImportResultCop
 import { IMPORT_RESULTS_REVIEW_LABEL } from './bulkIngestSummary';
 
 import type { LibraryDocumentRef } from './types';
+import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import { LIBRARY_PROJECT_DOCUMENT_LIMIT_MESSAGE, MAX_LIBRARY_THUMBNAIL_BYTES } from './libraryDb';
 
 // The decode/parse/persist collaborators are mocked so the ingest logic — dispatch,
@@ -450,7 +451,7 @@ describe('sequencing and summary', () => {
       layerAssets: {},
       maskAssets: {},
     } as never);
-    saveSnapshotMock.mockRejectedValueOnce(new Error('Project document snapshot exceeds the per-record storage budget.'))
+    saveSnapshotMock.mockRejectedValueOnce(new Error(PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE))
       .mockResolvedValueOnce({ tileDocumentId: 'tile-ok', estimatedBytes: 10, fidelity: 'editable' });
 
     const { deps } = captureRefs();

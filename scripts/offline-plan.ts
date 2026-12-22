@@ -39,6 +39,7 @@ const SEGMENTATION_MODEL = 'Select Subject, Point and on-device cut-outs (a mode
 
 /** Keyed by the emitted path without its content hash (`offlineStem`). */
 export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
+  'theme.js': install('starting in the saved theme, without a flash of the other one'),
   // Work that must never be lost, and the tools a photo is edited with every day.
   'worker-lazy/codec-worker-decode.js': install('opening a photo'),
   'worker-lazy/codec-worker-pack.js': install('opening a photo'),
@@ -73,26 +74,27 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'agent-project-lazy/*': background('Ask across a project'),
   'agent-learn-lazy/*': background('Ask learning from edits'),
   'agent-look-lazy/*': background('Ask looks'),
-  'editor-coach-lazy/*': background('the editor coach'),
+  'editor-coach-lazy/*': background('the editor coach and the sample project’s tips'),
   'worker-lazy/askStarterThumbnailEncode.worker.js': background('Ask starter thumbnails'),
   // Only Ask and the refinement panel reach these three, so an installed copy would be code no offline start can run.
   'worker-lazy/areaMask.worker.js': background('marking an area in Ask'),
   'canvas-extension-lazy/*': background('Ask edits that reach past the canvas edge'),
   'worker-lazy/refinement.worker.js': background('the selection refinement panel'),
+  'worker-lazy/quickSelect.worker.js': background('Quick Selection'),
   'heic-lazy/*': background('opening HEIC photos'),
   'photoshop-lazy/*': background('opening Photoshop files'),
   'photoshop-vendor-lazy/*': background('opening Photoshop files'),
   'lut-lazy/*': background('loading a .cube colour lookup'),
   'whole-layer-filters-lazy/*': background('the CPU filters'),
   'content-aware-scale-lazy/*': background('Content-Aware Scale'),
-  'selection-refinement-lazy/*': background('the selection refinement panel'),
+  'selection-refinement-lazy/*': background('the selection refinement panel, Quick Selection and Transform Selection'),
   'shape-selection-lazy/*': background('shape selection'),
   'layer-style-selection-lazy/*': background('selecting by layer style'),
   'vector-anchor-geometry-lazy/*': background('editing path anchors'),
   'saved-selection-reuse-lazy/*': background('reusing a saved selection'),
   'saved-selection-management-lazy/*': background('managing saved selections'),
-  'mask-reuse-lazy/*': background('reusing a mask'),
-  'gradient-ramp-lazy/*': background('gradient ramps and moving a drawn gradient'),
+  'mask-reuse-lazy/*': background('reusing a mask and the notice while one is on view'),
+  'gradient-ramp-lazy/*': background('gradient ramps, moving a drawn gradient and dragging its stops'),
   'palette-extraction-lazy/*': background('extracting a palette'),
   'color-comparison-lazy/*': background('comparing colours'),
   'channel-mixer-review-lazy/*': background('the Channel Mixer review'),
@@ -184,6 +186,9 @@ export const OFFLINE_DECISIONS: Readonly<Record<string, OfflineDecision>> = {
   'og-image.svg': unused('nothing: link previews on other sites'),
   'litert-wasm/NOTICE.txt': unused('nothing: the runtime’s licence text'),
 };
+
+/** Blocking scripts index.html names in its head: copied from public/ as they are, outside every chunk root. */
+export const HEAD_SCRIPTS: readonly string[] = ['theme.js'];
 
 /** A path as emitted, with Vite's `-<hash>` before the extension removed. */
 export function offlineStem(path: string): string {

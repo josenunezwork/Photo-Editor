@@ -760,9 +760,9 @@ editor’s compositing, with a warning about Photoshop’s different defaults. E
 inner-glow and bevel instances are omitted with a warning; disabled styles are also omitted.
 Review the actual warning list for the prepared file.
 
-PSD export is memory-bounded before it starts. A document that would need more than a 1 GB estimated
-browser working set is refused up front with a message that names the estimate, the limit, and the
-remedy: *"Reduce the canvas dimensions, layer count, or masks before exporting."* A finished file
+PSD export is memory-bounded before it starts. A document estimated to need more than 1 GB of
+memory is refused up front with a message that names the estimate, the limit, and the
+remedy: *"Use a smaller canvas or fewer layers, then try again."* A finished file
 above 512 MB is likewise refused rather than handed over.
 
 ## Flattened snapshots
@@ -920,8 +920,8 @@ the current state.
 
 **"The layered file could not be prepared. No download was requested. Review the document and try
 again."** — The OpenRaster or Photoshop writer refused. Specific causes it can report include a merged readback
-that did not arrive, merged dimensions that do not match the canvas, a PSD working-set estimate above
-the 1 GB limit, and a PSD output above the 512 MB limit.
+that did not arrive and merged dimensions that do not match the canvas. A PSD that needs more than 1 GB of memory, or
+that would be larger than 512 MB, says so instead.
 
 **“The canvas is not ready for export. Check the canvas before trying again.”** — A layered interchange
 export was refused before it started because the canvas renderer was unavailable. Check the current

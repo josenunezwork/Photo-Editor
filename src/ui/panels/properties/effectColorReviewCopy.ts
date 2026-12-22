@@ -1,5 +1,5 @@
 export const EFFECT_COLOR_REVIEW_COPY = {
-  launch: 'Edit Color…',
+  launch: 'Edit…',
   launchLabel: (parameter: string) => `Edit “${parameter}” color`,
   loading: 'Opening color…',
   closeLoading: 'Cancel',

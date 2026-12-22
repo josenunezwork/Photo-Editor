@@ -85,3 +85,9 @@ export const LEVELS_INLINE_COPY = {
   autoHelp: 'Set input black and white from this photo',
   autoUnavailable: 'Works on a color channel once the photo has loaded',
 } as const;
+
+/** The tone under the pointer and the share of the layer that has it. */
+export function histogramLevelReadout(level: number, count: number, samples: number): string {
+  const share = (count / samples) * 100;
+  return `Level ${level} · ${share > 0 && share < 0.1 ? '<0.1' : share.toFixed(1)}%`;
+}

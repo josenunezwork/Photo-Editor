@@ -207,6 +207,9 @@ coalesced). A project photo saved only to a file keeps its mark until its projec
 Hovering a tab shows its full name, the project it belongs to (with the photo's name there, when it
 differs) and the file it was opened from.
 
+Drag a tab along the strip to put it where you want it; a line shows where it will land, and **Esc** puts it back.
+With a tab focused, **Shift+←** and **Shift+→** move it one place.
+
 When tabs extend beyond the available width, previous/next controls or the mouse wheel reveal more of the row.
 The active tab stays visible when another editor action selects it without taking keyboard focus
 away from that action. Reduced-motion preferences apply to tab scrolling.
@@ -253,7 +256,8 @@ the editor available and never starts a close automatically.
 ### Limits
 
 - **24 documents** open at once. At the limit the **+** button disables with the tooltip
-  **Close a document before opening another.**, and other open paths report `Up to 24 documents can stay open at
+  **Close a document before opening another.** **New Canvas…**, **Open…** and **Open Folder in Tabs…** say so before they open
+  anything, and other open paths report the same: `Up to 24 documents can stay open at
   once. Save and close a tab before opening another.`
 - There is no fixed memory limit per tab. The editor keeps tabs you are not looking at in storage on
   this device, so how many large documents fit depends on the device.

@@ -20,7 +20,7 @@ describe('NotificationCenter first-use boundary', () => {
 
   it('keeps the lazy import outside an empty cold render and mounts it only at first use', () => {
     expect(CANVAS_VIEW).toContain('const notificationCenterMounted = shouldMountNotificationCenter(toasts, notificationHistory);');
-    expect(CANVAS_VIEW).toContain('{notificationCenterMounted ? <Suspense fallback={null}><NotificationCenterLazy');
+    expect(CANVAS_VIEW).toContain('{notificationCenterMounted ? <NotificationCenterHost');
   });
 });
 

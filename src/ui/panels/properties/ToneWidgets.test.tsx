@@ -12,7 +12,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
 import { CurvesWidget, HistogramStrip, LevelsWidget } from './ToneWidgets';
 import { useEffectDraftGesture, type EffectGestureFactory } from './useEffectDraftGesture';
-import { curvePointCount, LEVELS_INLINE_COPY, CURVE_EDIT_COPY, CURVE_PRESETS, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP } from './toneWidgetsCopy';
+import { curvePointCount, LEVELS_INLINE_COPY, CURVE_EDIT_COPY, CURVE_PRESETS, HISTOGRAM_SOURCE_LABEL, HISTOGRAM_SOURCE_TOOLTIP, histogramLevelReadout } from './toneWidgetsCopy';
 
 beforeEach(() => {
   Object.defineProperties(HTMLElement.prototype, {
@@ -226,6 +226,20 @@ describe('HistogramStrip names its source', () => {
     // four Auto corrections act on this same layer histogram.
     expect(screen.getByText(HISTOGRAM_SOURCE_LABEL)).not.toBeNull();
     expect(screen.queryByText('Histogram')).toBeNull();
+  });
+
+  it('reads the tone under the pointer and its share of the layer, and clears when the pointer leaves', () => {
+    const luminance = new Uint32Array(256);
+    luminance[128] = 25;
+    luminance[0] = 75;
+    const { container } = renderStrip({ bins: 256, luminance, red: luminance, green: luminance, blue: luminance, max: 75, sampleCount: 100 });
+    const graph = container.querySelector('svg')!.parentElement!;
+    vi.spyOn(graph, 'getBoundingClientRect').mockReturnValue(new DOMRect(10, 0, 256, 56));
+    fireEvent(graph, new MouseEvent('pointermove', { bubbles: true, clientX: 138 }));
+    expect(screen.getByText('Level 128 · 25.0%')).not.toBeNull();
+    fireEvent.pointerLeave(graph);
+    expect(screen.queryByText(/^Level/)).toBeNull();
+    expect(histogramLevelReadout(3, 1, 100_000)).toBe('Level 3 · <0.1%');
   });
 
   it('reaches the full sentence from the keyboard, with no pointer route required', async () => {

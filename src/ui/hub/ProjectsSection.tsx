@@ -59,7 +59,7 @@ import {
   libraryLoadErrorCanRetry,
   type HubProjectRollupKind,
 } from './projectsSectionCopy';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { inferGridColumnsFromContainer, nextGridIndex } from '@/lib/shell/gridRoving';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
@@ -321,7 +321,7 @@ function DropLandingRail({ done, total }: { done: number; total: number }) {
   const fraction = total > 0 ? Math.min(1, done / total) : 0;
   return (
     <span aria-hidden="true" className="flex min-w-0 max-w-[420px] flex-1 items-center gap-3">
-      <span className="relative h-[3px] min-w-16 flex-1 overflow-hidden rounded-full bg-border"
+      <span className="relative h-[3px] min-w-16 flex-1 overflow-hidden rounded-full bg-control-track"
         data-done={done} data-hub-drop-rail="true" data-total={total}>
         <ProgressFill percent={fraction * 100} />
       </span>
@@ -1417,7 +1417,8 @@ export function ProjectsSection() {
   const showProjectActions = projectsReady && !hasNothing && lifecycleView === 'active';
   const showLifecycleNav = projectsReady && (lifecycleView !== 'active' || allProjects.some(project => project.archivedAt !== undefined || project.deletedAt !== undefined));
   const lifecycleCount = lifecycleView === 'active' ? 0 : projectsInView(allProjects, lifecycleView).length;
-  const projectsHeaderCount = !selectedProject && showProjectActions
+  // The first import runs with no project yet: a lone 0 beside the title would say nothing.
+  const projectsHeaderCount = !selectedProject && showProjectActions && projects.length + remoteProjects.length > 0
     ? PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)
     // Archived and Recently deleted count their own rows; an empty one says so in its pane.
     : !selectedProject && projectsReady && lifecycleView !== 'active' && lifecycleCount > 0
@@ -1664,7 +1665,7 @@ export function ProjectsSection() {
                       >
                         <span aria-hidden="true" className={`h-1.5 w-1.5 shrink-0 rounded-full ${STATUS_DOT_CLASS[kind]}`} />
                         <span>{PROJECTS_SECTION_COPY.statusChipLabel(kind)}</span>{' '}
-                        <span className={`numeric text-[11px] ${active ? 'text-primary' : 'text-muted'}`}>{count}</span>
+                        <span className={`numeric text-[11px] ${active ? 'text-primary' : 'text-muted'}`}>{countText(count)}</span>
                       </button>
                     );
                   })}

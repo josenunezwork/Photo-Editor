@@ -23,6 +23,8 @@ describe('Toolbar swatch tooltip', () => {
     fireEvent.pointerMove(swatch, { pointerType: 'mouse' });
     act(() => { vi.advanceTimersByTime(600); });
     expect(visibleTip()).not.toBeNull();
+    // One tip says everything: the swatch's own hex tip gives way to the toolbar's.
+    expect([...document.querySelectorAll('[data-gimpshop-tooltip]')].filter((el) => el.getAttribute('data-state') !== 'closed')).toHaveLength(1);
   });
 
   it('stays shut while the picker is open and does not reappear after the pointer leaves', () => {

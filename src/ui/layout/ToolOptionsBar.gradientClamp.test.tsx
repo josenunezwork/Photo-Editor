@@ -47,8 +47,8 @@ it('says why a typed gradient stop opacity over 100 became 100, and clears on th
   await user.keyboard('150');
   act(() => field.blur());
 
-  const expected = toolOptionsBarCopy.gradientStopOpacity(2) + ' set to the 100 % maximum.';
-  expect(expected).toBe('Gradient stop 2 opacity set to the 100 % maximum.');
+  const expected = toolOptionsBarCopy.gradientStopOpacity(2) + ' set to the 100% maximum.';
+  expect(expected).toBe('Gradient stop 2 opacity set to the 100% maximum.');
   expect(screen.getByText(expected).getAttribute('role')).toBe('status');
   expect(useEditorStore.getState().toolOptions.gradientStops[1]?.opacity).toBe(1);
 

@@ -8,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_APPEARANCE } from '@/lib/platform/appearance';
 import { recentFilesEmptyState } from '@/lib/recent/recent';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
-import { createDocument } from '@/model/Document';
+import { createBlankDocument, createDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives';
@@ -235,11 +235,12 @@ describe('dialog initial focus for numeric and parameter dialogs', () => {
     width: 1024,
   };
 
-  it('opens Canvas Size on the width field', async () => {
+  it('opens Image Size on the width field', async () => {
     // Selection is not asserted here: `selectionStart` is specified to be null
     // on `<input type="number">`, so the select-on-open contract is pinned on the
     // text fields above, where it is observable.
-    renderDialog(<SizeOnlyDialog {...sizeProps} actionLabel="Resize" title="Canvas Size" />);
+    useEditorStore.setState({ document: createBlankDocument(1024, 768) });
+    renderDialog(<SizeOnlyDialog kind="image" onOpenChange={vi.fn()} onSubmit={vi.fn()} open />);
 
     await expectControlToReceiveFocus(screen.getByRole('spinbutton', { name: 'Width in pixels' }));
   });

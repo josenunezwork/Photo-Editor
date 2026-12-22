@@ -5,11 +5,11 @@ import { SPOT_HEAL_MAX_RADIUS } from '@/tools/paint/spotHeal';
 import { HEAL_MAX_DIAMETER, HEAL_MAX_RADIUS } from '@/lib/shell/healReadout';
 import { brushCursorMetrics, liquifyRingMark } from './brushCursor';
 
-const options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize'> = {
+const options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize' | 'quickSelectSize'> = {
   brushHardness: 80,
   healHardness: 80,
   brushSize: 40,
-  liquifySize: 120,
+  liquifySize: 120, quickSelectSize: 60,
 };
 
 describe('brushCursorMetrics', () => {
@@ -35,7 +35,7 @@ describe('brushCursorMetrics', () => {
   });
 
   it('omits the inner ring at full hardness', () => {
-    expect(brushCursorMetrics('clone', { brushHardness: 100, brushSize: 40, healHardness: 80, liquifySize: 120 }, 1)).toEqual({
+    expect(brushCursorMetrics('clone', { brushHardness: 100, brushSize: 40, healHardness: 80, liquifySize: 120, quickSelectSize: 60 }, 1)).toEqual({
       innerRadius: null,
       outerRadius: 20,
     });
@@ -104,12 +104,12 @@ describe('brushCursorMetrics', () => {
 
 
 it('shows the firm automatic healing core and its feather at the actual diameter', () => {
-  expect(brushCursorMetrics('heal', { brushSize: 60, brushHardness: 90, healHardness: 10, healAutomatic: true, liquifySize: 60 }, 1)).toEqual({ outerRadius: 30, innerRadius: 24 });
+  expect(brushCursorMetrics('heal', { brushSize: 60, brushHardness: 90, healHardness: 10, healAutomatic: true, liquifySize: 60, quickSelectSize: 60 }, 1)).toEqual({ outerRadius: 30, innerRadius: 24 });
 });
 
 // Heal keeps its own hardness: the Brush value must not size the Heal core, and the other way round.
 it('sizes the heal core from the Heal hardness and the brush core from the Brush hardness', () => {
-  const split = { brushSize: 100, brushHardness: 30, healHardness: 60, healAutomatic: false, liquifySize: 60 };
+  const split = { brushSize: 100, brushHardness: 30, healHardness: 60, healAutomatic: false, liquifySize: 60, quickSelectSize: 60 };
   expect(brushCursorMetrics('heal', split, 1)).toEqual({ outerRadius: 50, innerRadius: 30 });
   expect(brushCursorMetrics('brush', split, 1)).toEqual({ outerRadius: 50, innerRadius: 15 });
 });
@@ -124,7 +124,7 @@ describe('liquifyRingMark', () => {
 });
 
 it('outlines a non-square image tip at its own proportions and angle', () => {
-  const tipped = { brushHardness: 40, brushSize: 40, healHardness: 50, liquifySize: 60, brushTipId: 'nib', eraserTipId: 'nib', brushTipAngle: 90, eraserTipAngle: 45 };
+  const tipped = { brushHardness: 40, brushSize: 40, healHardness: 50, liquifySize: 60, quickSelectSize: 60, brushTipId: 'nib', eraserTipId: 'nib', brushTipAngle: 90, eraserTipAngle: 45 };
   const nib = { width: 200, height: 50 };
   expect(brushCursorMetrics('brush', tipped, 1, nib)).toEqual({ innerRadius: null, outerRadius: 20, ellipse: { radiusX: 20, radiusY: 5, angle: Math.PI / 2 } });
   expect(brushCursorMetrics('eraser', tipped, 2, { width: 50, height: 200 })).toEqual({ innerRadius: null, outerRadius: 40, ellipse: { radiusX: 10, radiusY: 40, angle: Math.PI / 4 } });

@@ -2507,7 +2507,7 @@ export function ExportDialog({
                     <Tooltip content={exportDisabledReason ?? EXPORT_WORKSPACE_COPY.restartHint} side="top">
                       <button
                         aria-label={exportActionLabel(EXPORT_WORKSPACE_COPY.restart, exportDisabledReason)}
-                        className="focus-ring rounded text-primary underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-50"
+                        className="focus-ring rounded text-primary underline underline-offset-2 disabled:cursor-not-allowed disabled:opacity-dim"
                         disabled={exportDisabledReason !== null}
                         {...sizeGuard.press}
                         onClick={(event) => { if (sizeGuard.admit(event)) void submit('restart'); }}

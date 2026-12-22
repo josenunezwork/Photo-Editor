@@ -13,7 +13,7 @@ describe('scenario schema', () => {
   const files = readdirSync(SCENARIO_DIR).filter((file) => file.endsWith('.json'));
 
   it('ships the five scenarios of the brief', () => {
-    expect(files.sort()).toEqual(['ask-empty.json', 'automation-recorded.json', 'editor-layers.json', 'project-grid.json', 'project-review-held.json']);
+    expect(files.sort()).toEqual(['ask-empty.json', 'automation-recorded.json', 'editor-layers.json', 'project-grid.json', 'project-tour.json']);
   });
 
   it.each(files)('%s validates against the anchor catalogue and is named for its file', (file) => {
@@ -80,10 +80,11 @@ describe('scenario schema', () => {
     }
   });
 
-  it('stops project-review-held at the look model question, which it never answers', () => {
-    const { steps } = parseScenario(readFileSync(join(SCENARIO_DIR, 'project-review-held.json'), 'utf8'), 'project-review-held.json');
-    expect(steps).toContainEqual({ step: 'wait', anchor: 'look-model-question', timeoutMs: 60000 });
-    expect(steps.filter((step) => step.step === 'click' || step.step === 'key')).toEqual([]);
+  it('takes project-tour from the suggested look to the export without a Download press', () => {
+    const { steps } = parseScenario(readFileSync(join(SCENARIO_DIR, 'project-tour.json'), 'utf8'), 'project-tour.json');
+    expect(steps.flatMap((step) => (step.step === 'click' && 'name' in step ? [step.name] : [])))
+      .toEqual(['Use This Look on All 6', 'See Them Together', 'Keep 6', 'Export 6 Photos']);
+    expect(steps).toContainEqual({ step: 'wait', anchor: 'look-model-question', state: 'absent' });
   });
 
   it('pairs recordings', () => {

@@ -115,7 +115,12 @@ visible document tab, even if other documents are already open.
 draws six product photos on this device and makes them into a project, so you can try the project
 flow without your own photos. Once you have it, the same tile opens it again. When you have recent files
 of your own, a **Recent** row with your three newest takes this place (**Show All** opens Recents) and
-the two samples move under **More ways to start**.
+the two samples move under **More ways to start**. With no recent files, a **Recent projects** row with the
+three projects you last worked in stands there instead.
+
+The sample project's suggested look works without downloading the look model, because its six photos have plain
+backgrounds. Two short tips show on it, one after the drafts are ready (**See Them Together** opens Review with the most
+different first) and one after the export. Each goes away for good once you use or dismiss it.
 
 **More ways to start** holds **New Project…**, **Import from Photos…** (desktop app only), **New
 Canvas…**, **Paste Photo**, **Open Folder in Tabs…** (or **Select Multiple Photos…** without a directory
@@ -303,9 +308,15 @@ are the subject.
 
 **Saved Look.** When the project has saved looks that can still be used, a row names them; click it to
 open **Looks…**.
-To remove one, choose **Saved Looks ▸ More ▸ Delete…**. It deletes every version of the look, and the question
-says how many photos in this project were made with it. Kept photos stay as they are, Undo works on them as before, and
-drafts can still be kept. While a run uses the look it cannot be deleted. Deleting a look cannot be undone.
+To remove one, choose **Saved Looks ▸ More ▸ Delete…**. It moves the look, with every version,
+to **Recently deleted**, and the question says how many photos in this project were made with it. Kept photos stay as they
+are, Undo works on them as before, and drafts can still be kept. While a run uses the look it cannot be deleted. A
+deleted look is not listed and cannot run, also not in a watched folder or a scheduled run. **Undo** on the line above the
+list brings it back. Later, open **Recently deleted** under the saved looks and choose **Restore**, which brings back every
+version, or **Delete Permanently…**, which cannot be undone. Deleted looks stay until you delete them permanently, up to 20
+in each project; at 20, the next one cannot be deleted until you restore or permanently delete one. If the same look was
+saved to the project again meanwhile, Restore says so and keeps both. Under **Show Versions**, **Delete…** removes one
+version for good; on a look's only version it deletes the look.
 
 **Instructions for Ask.** The closed row shows the first instruction and how many more there are, or
 **Decisions only** or **None yet**. Open it to write a **Goal** and one-item-per-line lists for **Keep**,
@@ -1131,8 +1142,8 @@ silently flattening it. Snapshot headers are checked before any large raster all
 a damaged record fails safely.
 
 **"This photo is too large to save with its layers on this device. Choose Save Flattened to continue."** The app offers
-**Save Flattened** — one rendered layer — and never takes that step on its own. If neither fits, you get *"This snapshot exceeds this device’s available Library storage
-budget."* Free some space or make the document smaller. If the browser has no storage available:
+**Save Flattened** — one rendered layer — and never takes that step on its own. If neither fits, you get a message that says how much more room
+is needed, or *"This photo is too large to save as a version on this device. Use Save Project As to keep it as a file."* If the browser has no storage available:
 *Projects can’t save in this browser. Use Save Project As… to keep a file.*
 In the desktop app: *Projects can’t save on this device right now. Restart the app and try again.*
 

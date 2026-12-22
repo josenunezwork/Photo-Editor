@@ -12,7 +12,7 @@ import {
 } from './chunk-policy';
 import { evaluateRemoteModelArtifacts } from './remote-model-artifacts';
 import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } from './sw-build';
-import { offlineDecisionErrors } from './offline-plan';
+import { HEAD_SCRIPTS, offlineDecisionErrors } from './offline-plan';
 import {
   computeWorkerEvaluatedClosures,
   evaluateWorkerEvaluatedClosures,
@@ -1216,6 +1216,8 @@ export interface BundleReport {
   entryChunk: string;
   /** gzip byte size of every install-precached `dist/assets/*.js` chunk. */
   chunkGzipBytes: Record<string, number>;
+  /** The blocking scripts index.html names in its head (`HEAD_SCRIPTS`); they count as entry, boot and precached bytes. */
+  headScriptGzipBytes?: Record<string, number>;
   /** Install-precached image decoder chunks outside `dist/assets/`, keyed by emitted path. */
   precachedImageDecodeChunkGzipBytes?: Record<string, number>;
   /**
@@ -1837,7 +1839,7 @@ export function findPrecacheOrphanChunks(
 ): PrecacheOrphanChunk[] {
   if (!report.offlineArtifact || report.urls === null) return [];
   const normalize = (url: string): string => url.replace(/\\/g, '/').replace(/^\.?\/+/, '');
-  const precached = new Set(report.urls.map(normalize).filter((url) => url.endsWith('.js') && url in artifacts));
+  const precached = new Set(report.urls.map(normalize).filter((url) => url.endsWith('.js') && url in artifacts && !HEAD_SCRIPTS.includes(url)));
   const pathsByBasename = new Map<string, string[]>();
   for (const path of Object.keys(artifacts)) {
     const basename = path.slice(path.lastIndexOf('/') + 1);
@@ -3222,6 +3224,9 @@ export function evaluateFirstUseChunks(
   return { chunks, errors, warnings };
 }
 
+const headScriptBytes = (report: BundleReport): number =>
+  Object.values(report.headScriptGzipBytes ?? {}).reduce((sum, bytes) => sum + bytes, 0);
+
 /**
  * Pure budget evaluation: given the gzip sizes of each JS chunk and which one
  * is the entry, return a list of human-readable hard violations (empty when
@@ -3240,8 +3245,10 @@ export function evaluateBundleBudget(
     return errors;
   }
 
-  const entryBytes = report.chunkGzipBytes[report.entryChunk];
-  if (entryBytes === undefined) {
+  const headBytes = headScriptBytes(report);
+  const entryChunkBytes = report.chunkGzipBytes[report.entryChunk];
+  const entryBytes = (entryChunkBytes ?? 0) + headBytes;
+  if (entryChunkBytes === undefined) {
     errors.push(
       `Entry chunk "${report.entryChunk}" (from index.html) is missing from dist/assets.`,
     );
@@ -3255,7 +3262,7 @@ export function evaluateBundleBudget(
 
   const bootBytes = report.bootChunks.reduce(
     (sum, name) => sum + (report.chunkGzipBytes[name] ?? 0),
-    0,
+    headBytes,
   );
   if (bootBytes > budget.bootGzipBytes) {
     errors.push(
@@ -3266,7 +3273,7 @@ export function evaluateBundleBudget(
   }
 
   const additionalPrecached = Object.values(report.precachedImageDecodeChunkGzipBytes ?? {});
-  const precachedBytes = chunks.reduce((sum, [, bytes]) => sum + bytes, 0)
+  const precachedBytes = chunks.reduce((sum, [, bytes]) => sum + bytes, headBytes)
     + additionalPrecached.reduce((sum, bytes) => sum + bytes, 0);
   if (precachedBytes > budget.precachedGzipBytes) {
     const label = mode === 'hosted' ? 'Hosted assets/ JavaScript' : 'Install-precached JavaScript';
@@ -3419,7 +3426,7 @@ export function formatInstallPrecacheMeasurement(mode: CspBuildMode, bytes: numb
 
 /**
  * Every shipped JavaScript file must belong to a measured root. `sw.js` is a
- * reviewed worker, not a Rollup chunk; a future top-level chunk fails closed.
+ * reviewed worker, not a Rollup chunk, and `HEAD_SCRIPTS` count with the entry; a future top-level chunk fails closed.
  */
 export function findUnmeasuredJavaScriptOutputs(dist: string): string[] {
   const rootEntries = readdirSync(dist, { withFileTypes: true });
@@ -3438,18 +3445,20 @@ export function findUnmeasuredJavaScriptOutputs(dist: string): string[] {
   ]);
   const unknownRoots = rootsWithJavaScript.filter((root) => !measuredRoots.has(root));
   const unknownTopLevelFiles = rootEntries
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.js') && entry.name !== 'sw.js')
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.js') && entry.name !== 'sw.js' && !HEAD_SCRIPTS.includes(entry.name))
     .map((entry) => entry.name);
   return [...unknownRoots, ...unknownTopLevelFiles].sort();
 }
 
 export function readBundleReport(dist: string): BundleReport {
   const indexHtml = readFileSync(resolve(dist, 'index.html'), 'utf8');
-  const entryMatch = /<script\b[^>]*\bsrc=["']([^"']+\.js)["']/i.exec(indexHtml);
+  const entryMatch = /<script\b(?=[^>]*\btype=["']module["'])[^>]*\bsrc=["']([^"']+\.js)["']/i.exec(indexHtml);
   if (!entryMatch) {
     throw new Error('Could not find the entry module <script> tag in dist/index.html.');
   }
   const entryChunk = basename(entryMatch[1]!);
+  const headScriptGzipBytes = Object.fromEntries(HEAD_SCRIPTS.filter((name) => existsSync(resolve(dist, name)))
+    .map((name) => [name, measureGzipBytes(readFileSync(resolve(dist, name)))]));
 
   const bootChunks = [entryChunk];
   const preloadPattern = /<link\b[^>]*\brel=["']modulepreload["'][^>]*\bhref=["']([^"']+\.js)["']/gi;
@@ -3578,6 +3587,7 @@ export function readBundleReport(dist: string): BundleReport {
   const baseReport: BundleReport = {
     entryChunk,
     chunkGzipBytes,
+    headScriptGzipBytes,
     precachedImageDecodeChunkGzipBytes,
     onDemandChunkGzipBytes,
     nonAgentOnDemandChunkGzipBytes,
@@ -3803,6 +3813,9 @@ function readDistAttribution(
     if (bootSet.has(name)) groups.push('boot');
     if (name === report.entryChunk) groups.push('entry');
     processChunk(`assets/${name}`, gzipBytes, groups, true);
+  }
+  for (const [name, gzipBytes] of Object.entries(report.headScriptGzipBytes ?? {})) {
+    processChunk(name, gzipBytes, ['entry', 'boot', 'precache'], false);
   }
   for (const [path, gzipBytes] of Object.entries(report.precachedImageDecodeChunkGzipBytes ?? {})) {
     processChunk(path, gzipBytes, ['precache'], true);
@@ -4464,13 +4477,14 @@ function run(): void {
   const javaScriptArtifacts = readJavaScriptArtifacts(dist);
   const attribution = readDistAttribution(dist, report, javaScriptArtifacts);
 
-  const entryGzipBytes = report.chunkGzipBytes[report.entryChunk] ?? 0;
+  const headBytes = headScriptBytes(report);
+  const entryGzipBytes = (report.chunkGzipBytes[report.entryChunk] ?? 0) + headBytes;
   const bootGzipBytes = report.bootChunks.reduce(
     (sum, name) => sum + (report.chunkGzipBytes[name] ?? 0),
-    0,
+    headBytes,
   );
   const precacheJsGzipBytes = [...Object.values(report.chunkGzipBytes), ...Object.values(report.precachedImageDecodeChunkGzipBytes ?? {})]
-    .reduce((sum, bytes) => sum + bytes, 0);
+    .reduce((sum, bytes) => sum + bytes, headBytes);
   const agentOnDemandGzipBytes = Object.values(report.onDemandChunkGzipBytes)
     .flatMap((chunks) => Object.values(chunks))
     .reduce((sum, bytes) => sum + bytes, 0);

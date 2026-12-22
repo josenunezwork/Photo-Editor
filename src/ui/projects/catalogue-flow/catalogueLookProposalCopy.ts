@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 
 /** The look the project page proposes on its own, in the panel under the status band. */
 export const CATALOGUE_LOOK_PROPOSAL_COPY = {
@@ -52,7 +52,7 @@ export const CATALOGUE_LOOK_PROPOSAL_COPY = {
   fillMore: 'Fill More',
   /** A smaller size chip on which every product fits without enlarging, at the look's first margin. */
   smallerSize: (chip: string) => `Smaller Size: ${chip}`,
-  starting: (done: number, total: number) => `Starting · reading ${done} of ${countNoun(total, 'photo')}…`,
+  starting: (done: number, total: number) => `Starting · reading ${countText(done)} of ${countNoun(total, 'photo')}…`,
   saving: 'Saving the look…',
   /** Why Undo Change, Fill More, Smaller Size and Keep Logos refuse a press: one line per state that holds them (`canAdjust`). */
   adjustWaitSaving: 'Wait while the look is saved.',

@@ -12,9 +12,8 @@ export function effectParameterHistoryLabel(node: AdjustmentNode | null, paramet
     return spec ? effectParamDisplayLabel(node.type, spec) : name;
   });
   const changed = labels.length ? linkedAxisLabel(labels) ?? labels.join(', ') : 'Parameters';
-  // A graph named after its adjustment would say it twice ("Curves: Curves").
-  const isGraph = specs.length === 1 && specs[0]?.kind !== 'slider';
-  return isGraph && changed === definition.label ? `Change ${changed}` : `${definition.label}: ${changed}`;
+  // A setting named after its adjustment would say it twice ("Curves: Curves", "Exposure: Exposure").
+  return changed === definition.label ? `Change ${changed}` : `${definition.label}: ${changed}`;
 }
 
 /**

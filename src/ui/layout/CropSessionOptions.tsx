@@ -2,8 +2,8 @@ import { useId, useState, type KeyboardEvent } from 'react';
 
 import type { CropAspectRatioPreset } from '@/model/EditorValueTypes';
 import { useEditorStore } from '@/state/editorStore';
-import { useCropSession } from '@/tools/cropSession';
-import { NumberInput, Tooltip } from '@/ui/primitives';
+import { useCropSession, type CropOverlay } from '@/tools/cropSession';
+import { NumberInput, Select, Tooltip } from '@/ui/primitives';
 import { GHOST_OPTION_BUTTON_CLASS } from './toolOptionsBarCopy';
 import { cropActionStripCopy as COPY } from '@/ui/canvas/overlay/cropActionStripCopy';
 import { cropSessionOptionsCopy as WORDS } from './cropSessionOptionsCopy';
@@ -120,6 +120,17 @@ function CustomAspectFields({ width, height, onCommit }: {
     />
     {invalid.width || invalid.height ? <span className="whitespace-nowrap text-[11px] leading-none text-ai-error-raised" id={errorId} role="alert">{WORDS.outOfRange}</span> : null}
   </>;
+}
+
+/** The lines drawn over the box. A way of looking, so it never touches the box or its ratio. */
+export function CropOverlaySelect() {
+  const overlay = useCropSession((session) => session.overlay);
+  return (
+    <div className="flex shrink-0 items-center gap-2">
+      <span className="text-[11px] text-secondary">{WORDS.overlay}</span>
+      <Select label={WORDS.overlayLabel} onChange={(next) => useCropSession.setState({ overlay: next as CropOverlay })} options={[...WORDS.overlays]} value={overlay} />
+    </div>
+  );
 }
 
 /** Follows the Ratio list, whose Custom choice opens the two side fields. */

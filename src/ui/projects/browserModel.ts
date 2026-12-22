@@ -9,6 +9,7 @@ import { projectMetadataBytes } from '@/lib/library/libraryDb';
 import { isAnyLinkedSource } from '@/lib/library/linkedSource';
 import { hasLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
+import { projectOpenedAt } from '@/lib/library/projectOpenedAt';
 
 /** Names as people read them: case and accents aside, "2" before "10". One collator, so a 2,000-photo sort stays quick. */
 const NAME_ORDER = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true });
@@ -83,12 +84,6 @@ export function documentCamera(ref: LibraryDocumentRef): string | null {
 
   const firstMakeWord = make.split(/\s+/)[0] ?? make;
   return model.toLowerCase().startsWith(firstMakeWord.toLowerCase()) ? model : `${make} ${model}`;
-}
-
-/** When one of the project's photos was last opened, or `null` when none was (or the record is damaged). */
-export function projectOpenedAt(project: LibraryProject): number | null {
-  const at = project.lastOpenedAt;
-  return typeof at === 'number' && Number.isFinite(at) ? at : null;
 }
 
 /**
