@@ -34,11 +34,24 @@ export const TOOLTIP_GROUP_WINDOW_MS = 600;
  * lazily mounted surface) wraps itself in a local one rather than throwing, so no caller has to carry its own.
  */
 export function TooltipProvider(props: ComponentProps<typeof TooltipPrimitive.Provider>) {
+  // An Escape belongs to the app it was pressed in, not to the next one mounted.
+  useEffect(() => () => { escapedAt = -Infinity; }, []);
   return <ProviderPresent.Provider value><TooltipPrimitive.Provider skipDelayDuration={TOOLTIP_GROUP_WINDOW_MS} {...props} /></ProviderPresent.Provider>;
 }
 
 function hasExpandedMenu(trigger: HTMLElement | null): boolean {
   return trigger?.getAttribute('aria-haspopup') === 'menu' && trigger.getAttribute('aria-expanded') === 'true';
+}
+
+/** Long enough for a panel Escape closed to leave and hand focus back. */
+const HANDED_BACK_MS = 1000;
+/** When Escape was last pressed on a focused control, on the event clock; any other key or pointer press since clears it. */
+let escapedAt = -Infinity;
+if (typeof window !== 'undefined') {
+  window.addEventListener('keydown', event => {
+    escapedAt = event.key === 'Escape' && document.activeElement !== document.body ? event.timeStamp : -Infinity;
+  }, true);
+  window.addEventListener('pointerdown', () => { escapedAt = -Infinity; }, true);
 }
 
 /**
@@ -110,7 +123,9 @@ function TooltipRoot({ children, content, letterKeys = false, onOpenChange, open
         asChild
         // A menu focuses the row under the pointer, and focus opens a tooltip at once: sweeping down a menu would flash
         // every reason. Preventing Radix's focus handler leaves the hovered row to the ordinary delay.
-        onFocus={(event) => { if (inMenu && event.currentTarget.matches(':hover')) event.preventDefault(); }}
+        // The same for the focus a panel closed with Escape hands back: the browser calls that `:focus-visible` too, and
+        // the bubble would cover the controls beside the button.
+        onFocus={(event) => { if (event.timeStamp - escapedAt < HANDED_BACK_MS || (inMenu && event.currentTarget.matches(':hover'))) event.preventDefault(); }}
         ref={attachTrigger}
       >{children}</TooltipPrimitive.Trigger>
       {/* In a menu it leaves without the exit animation, which would keep the layer, and the Escape, for its length. */}
