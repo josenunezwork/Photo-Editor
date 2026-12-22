@@ -35,6 +35,14 @@ function Filters({ photosOnly = true, shown, docs = [], initialQuery, cameraOpti
 }
 
 describe('compact photo filters', () => {
+  it('adds no chip row for an overview stage, which shows its own pressed state, but names photos on another device', () => {
+    const { container, unmount } = render(<Filters initialQuery={{ lookState: 'stage-edited' }} shown={1} />);
+    expect(activeChips(container)).toHaveLength(0);
+    unmount();
+    const blocked = render(<Filters initialQuery={{ lookState: 'stage-blocked' }} shown={1} />);
+    expect(activeChips(blocked.container).map(button => button.textContent)).toEqual([COPY.stageBlocked]);
+  });
+
   it('says photos, not documents, in the help and date errors of a photos-only project', () => {
     for (const text of [COPY.dateHelp(true), COPY.metadataHelp(true), COPY.invalidDates(true)]) {
       expect(text).toContain('photo');
