@@ -322,6 +322,77 @@ describe('Photoshop PSD import', () => {
     }
   });
 
+  const uniformMask = (defaultColor: number, extra: object = {}) => ({ top: 0, left: 0, bottom: 0, right: 0, defaultColor, ...extra });
+
+  it('imports a group mask at canvas size and keeps its disabled state', () => {
+    const parsed = parsePhotoshopBuffer(writePsdUint8Array({
+      width: 4, height: 3, imageData: psdPixels(4, 3),
+      children: [false, true].map((disabled) => ({
+        name: disabled ? 'Off' : 'On',
+        mask: { defaultColor: 0, disabled, left: 1, top: 1, imageData: { data: new Uint8Array([255, 255, 255, 255, 51, 51, 51, 255]), width: 2, height: 1 } },
+        children: [{ name: 'Child', imageData: psdPixels(4, 3) }],
+      })),
+    }, { noBackground: true }));
+    const groups = parsed.document.layers.filter((layer) => layer.type === 'group');
+
+    expect(groups.map((group) => [group.name, group.hasMask, group.maskEnabled])).toEqual([['On', true, true], ['Off', true, false]]);
+    for (const group of groups) {
+      const mask = parsed.maskAssets[group.id]!;
+      expect([mask.width, mask.height]).toEqual([4, 3]);
+      expect(Array.from(mask.data, (value) => Math.round(value * 255))).toEqual([0, 0, 0, 0, 0, 255, 51, 0, 0, 0, 0, 0]);
+    }
+    expect(warningCodes(parsed.warnings).filter((code) => code.includes('mask'))).toEqual([]);
+  });
+
+  it('imports Hide All and Reveal All masks, which Photoshop stores without pixels', () => {
+    const parsed = parsePhotoshopBuffer(writePsdUint8Array({
+      width: 4, height: 3, imageData: psdPixels(4, 3),
+      children: [
+        { name: 'Hidden', left: 1, top: 1, imageData: psdPixels(2, 1), mask: uniformMask(0) },
+        { name: 'Shown', imageData: psdPixels(2, 1), mask: uniformMask(255) },
+        { name: 'Hidden group', mask: uniformMask(0), children: [{ name: 'Plain', imageData: psdPixels(1, 1) }] },
+      ],
+    }, { noBackground: true }));
+    const coverage = (name: string) => {
+      const layer = parsed.document.layers.find((candidate) => candidate.name === name)!;
+      return { hasMask: layer.hasMask, data: Array.from(parsed.maskAssets[layer.id]?.data ?? []) };
+    };
+
+    expect(coverage('Hidden')).toEqual({ hasMask: true, data: [0, 0] });
+    expect(coverage('Shown')).toEqual({ hasMask: true, data: [1, 1] });
+    expect(coverage('Hidden group')).toEqual({ hasMask: true, data: Array(12).fill(0) });
+    expect(coverage('Plain')).toEqual({ hasMask: false, data: [] });
+    expect(warningCodes(parsed.warnings)).not.toContain('mask-without-pixels-omitted');
+  });
+
+  it('does not hide a shape whose empty mask only came from its vector mask', () => {
+    const parsed = parsePhotoshopBuffer(writePsdUint8Array({
+      width: 2, height: 1, imageData: psdPixels(2, 1),
+      children: [{ name: 'Shape', imageData: psdPixels(2, 1), mask: uniformMask(0, { fromVectorData: true }) }],
+    }, { noBackground: true }));
+
+    expect(parsed.document.layers[0]).toMatchObject({ name: 'Shape', hasMask: false });
+    expect(warningCodes(parsed.warnings)).toContain('mask-without-pixels-omitted');
+  });
+
+  it('leaves out a group mask that does not fit in memory instead of refusing the file', async () => {
+    const module = await importPhotoshopWithAgPsd({ readPsd: () => ({
+      width: 4, height: 3, imageData: psdPixels(4, 3),
+      children: [{ name: 'Group', mask: uniformMask(0), children: [{ name: 'Child', imageData: psdPixels(4, 3) }] }],
+    }) });
+    try {
+      const fits = module.parsePhotoshopBuffer(sourcePsd(), { maxDecodedBytes: 3 * 48 });
+      expect(fits.document.layers[0]).toMatchObject({ type: 'group', hasMask: true });
+
+      const parsed = module.parsePhotoshopBuffer(sourcePsd(), { maxDecodedBytes: 3 * 48 - 1 });
+      expect(parsed.document.layers.map((layer) => layer.hasMask)).toEqual([false, false]);
+      expect(parsed.maskAssets).toEqual({});
+      expect(parsed.warnings).toContainEqual(expect.objectContaining({ code: 'mask-memory-limit-omitted', layerName: 'Group', severity: 'lossy' }));
+    } finally {
+      restoreAgPsdModule();
+    }
+  });
+
   it('validates the real header and preserves bottom-first nested PSD layers', () => {
     const bytes = sourcePsd();
     const header = readPhotoshopHeader(bytes);
@@ -789,7 +860,6 @@ describe('Photoshop PSD import', () => {
         'color-mode-converted',
         'darker-color-approximated',
         'grid-settings-not-imported',
-        'group-mask-not-imported',
         // IMP49: the fixture's effects sit on a GROUP, and layer styles render on raster layers
         // only, so the refusal is now group-specific rather than a blanket "not reconstructed".
         'group-layer-effects-not-imported',
