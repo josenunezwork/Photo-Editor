@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "531969e3ed33f874bcbdf191946cc563d020df69",
-  "editorRevision": "531969e3ed33f874bcbdf191946cc563d020df69",
+  "qualifiedBase": "ffcf53ccac7edba729f874592c0bbc0180933f94",
+  "editorRevision": "ffcf53ccac7edba729f874592c0bbc0180933f94",
   "files": [
     {
       "path": "index.html",
@@ -9576,8 +9576,8 @@
     },
     {
       "path": "src/lib/layer/layerContentBounds.ts",
-      "sha256": "efe2cf7db39b0d488708c784a850f7ea3cf1447b019f01de4004541da7040131",
-      "bytes": 7656
+      "sha256": "c5c1f7d0689b4bbfcbc0449f7b83d0ad0ae29984f5512bee6ead52257ba32ff8",
+      "bytes": 8366
     },
     {
       "path": "src/lib/layer/layerContentGeometry.ts",
@@ -15936,8 +15936,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/gestureGeometry.ts",
-      "sha256": "2870a2c9718fae6b2905d2b733919dec25dfc649cfa2d9b2796cf9c87a341878",
-      "bytes": 22339
+      "sha256": "e5aa6fdacef652e04e78ca2031628e29887a230ea6a5d1d116376fb5ec26cfc1",
+      "bytes": 22452
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
