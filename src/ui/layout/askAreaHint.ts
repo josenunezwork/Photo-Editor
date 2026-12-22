@@ -100,7 +100,7 @@ export function finishAskAreaMarking(): void {
 export function useAskAreaHint(): AskAreaHint {
   const askMounted = useAgentWorkspaceStore((state) => state.open || state.retained);
   // A primitive key, not the document: a slider tick replaces the document and
-  // must not re-render the chrome (Toolbar.fanout.test.tsx pins that).
+  // must not re-render the chrome.
   const photoKey = useEditorStore((state) => (state.document
     ? state.document.id + ':' + String(state.document.width) + '/' + String(state.document.height)
     : null));

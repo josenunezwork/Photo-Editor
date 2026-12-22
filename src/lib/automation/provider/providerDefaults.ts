@@ -8,8 +8,8 @@
  * The newest Gemini model, read from the Gemini model list and docs on
  * 2026-11-17. Every Gemini role defaults to it (owner direction: each role runs
  * the provider's latest model); older ids remain accepted where a caller names
- * one. `scripts/gemini-model-literal.test.ts` keeps this the only shipping home
- * of the bare string apart from the companion plugin's deliberate copy.
+ * one. Keep this the only shipping home of the bare string apart from the
+ * companion plugin's deliberate copy.
  */
 export const GEMINI_4_CARBON_MODEL = 'gemini-4-carbon';
 export const GEMINI_LATEST_MODEL = GEMINI_4_CARBON_MODEL;
@@ -42,8 +42,7 @@ export const OPENAI_AUTOMATION_DEFAULT_MODEL = 'gpt-6.2-sol';
 /**
  * The Agent Run / reasoning-profile model. Single-sourced here so the browser
  * manifest, the local companion, and the Node canaries cannot drift apart on a
- * model rename; `scripts/gemini-model-literal.test.ts` proves this file is the
- * only non-test home for the bare string.
+ * model rename.
  */
 export const GEMINI_AGENT_RUN_MODEL = GEMINI_LATEST_MODEL;
 

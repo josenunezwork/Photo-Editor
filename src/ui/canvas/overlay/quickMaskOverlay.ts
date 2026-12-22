@@ -5,18 +5,19 @@ import { composeQuickMaskValue } from '@/tools/paint/quickMaskStroke';
 import type { PaintToolKind, StrokeDirtyRect } from '@/tools/paint/brush';
 
 /**
- * GIMP's default Quick Mask appearance: red at 50% opacity covering the
- * UNSELECTED area, graded by coverage so a feathered edge reads as a soft red
- * ramp. Alpha per pixel is `0.5 x (1 - coverage)`.
+ * The Quick Mask tint at 50% opacity covering the UNSELECTED area, graded by
+ * coverage so a feathered edge reads as a soft ramp. Alpha per pixel is
+ * `0.5 x (1 - coverage)`. GIMP's red unless another color is chosen.
  */
-const TINT_RED = 255;
+export type TintRgb = readonly [number, number, number];
+const DEFAULT_TINT: TintRgb = [255, 0, 0];
 const TINT_MAX_ALPHA = 0.5;
 // Exact in IEEE-754 (255 * 0.5 === 127.5); avoids per-pixel redundant multiply.
 const TINT_ALPHA_SCALE = 255 * TINT_MAX_ALPHA;
 const IS_LITTLE_ENDIAN = new Uint8Array(new Uint32Array([0x01020304]).buffer)[0] === 0x04;
-// Packed RGBA bytes on little-endian: [255, 0, 0, 128] and [255, 0, 0, 0].
-const FULL_TINT_U32 = 0x800000ff;
-const CLEAR_RED_U32 = 0x000000ff;
+/** Packed RGBA bytes on little-endian, with no alpha yet. */
+const packTint = ([r, g, b]: TintRgb): number => (b << 16) | (g << 8) | r;
+const FULL_ALPHA_U32 = 0x80000000;
 
 // Reused across rasterizations so hoisting X document indices never allocates per frame.
 let docXScratch = new Int32Array(0);
@@ -77,6 +78,7 @@ export interface QuickMaskSizeLike {
 export interface QuickMaskTintPixels {
   /** RGBA bytes at raster resolution (`width x height`). */
   data: Uint8ClampedArray;
+  rgb: TintRgb;
   width: number;
   height: number;
   /** Raster pixels per screen (CSS) pixel; 1 until the cap engages. */
@@ -106,7 +108,10 @@ function writeQuickMaskTintPixels(
   docSize: QuickMaskSizeLike,
   viewport: QuickMaskViewportLike,
   alreadyZeroed: boolean,
+  tint: TintRgb,
 ): void {
+  const clearTint = packTint(tint);
+  const fullTint = clearTint + FULL_ALPHA_U32;
   const docWidth = docSize.width;
   const docHeight = docSize.height;
   const panX = viewport.panX;
@@ -155,7 +160,7 @@ function writeQuickMaskTintPixels(
           if (xStart > 0) out32.fill(0, rasterRow, rasterRow + xStart);
           if (xEnd < width) out32.fill(0, rasterRow + xEnd, rasterRow + width);
         }
-        out32.fill(FULL_TINT_U32, rasterRow + xStart, rasterRow + xEnd);
+        out32.fill(fullTint, rasterRow + xStart, rasterRow + xEnd);
       }
       return;
     }
@@ -192,27 +197,27 @@ function writeQuickMaskTintPixels(
         for (let x = xStart; x < xEnd; x += 1) {
           const cov = selData[docRow + docXTable[x]!]!;
           if (cov <= 0) {
-            out32[rasterRow + x] = FULL_TINT_U32;
+            out32[rasterRow + x] = fullTint;
           } else if (cov >= 1) {
-            out32[rasterRow + x] = CLEAR_RED_U32;
+            out32[rasterRow + x] = clearTint;
           } else if (cov > 0) {
-            out32[rasterRow + x] = (Math.round(TINT_ALPHA_SCALE * (1 - cov)) << 24) | TINT_RED;
+            out32[rasterRow + x] = (Math.round(TINT_ALPHA_SCALE * (1 - cov)) << 24) | clearTint;
           } else {
             // NaN preserves clamp01(NaN) -> NaN -> Uint8ClampedArray alpha 0.
-            out32[rasterRow + x] = CLEAR_RED_U32;
+            out32[rasterRow + x] = clearTint;
           }
         }
       } else {
         for (let x = xStart; x < xEnd; x += 1) {
           const cov = selData[docRow + docXTable[x]!] ?? 0;
           if (cov <= 0) {
-            out32[rasterRow + x] = FULL_TINT_U32;
+            out32[rasterRow + x] = fullTint;
           } else if (cov >= 1) {
-            out32[rasterRow + x] = CLEAR_RED_U32;
+            out32[rasterRow + x] = clearTint;
           } else if (cov > 0) {
-            out32[rasterRow + x] = (Math.round(TINT_ALPHA_SCALE * (1 - cov)) << 24) | TINT_RED;
+            out32[rasterRow + x] = (Math.round(TINT_ALPHA_SCALE * (1 - cov)) << 24) | clearTint;
           } else {
-            out32[rasterRow + x] = CLEAR_RED_U32;
+            out32[rasterRow + x] = clearTint;
           }
         }
       }
@@ -245,7 +250,9 @@ function writeQuickMaskTintPixels(
       const docX = docXTable[x]!;
       const coverage = selection ? selection.data[docRow + docX] ?? 0 : 0;
       const offset = (rasterRow + x) * 4;
-      data[offset] = TINT_RED;
+      data[offset] = tint[0];
+      data[offset + 1] = tint[1];
+      data[offset + 2] = tint[2];
       data[offset + 3] = tintAlphaByte(coverage);
     }
   }
@@ -259,7 +266,7 @@ function writeQuickMaskTintPixels(
  * exceeded, and each raster pixel nearest-samples the document pixel under its
  * center. Pixels outside the document rect stay fully transparent (the
  * pasteboard is never tinted); inside it, a null selection means nothing is
- * selected, so the whole document tints at the full 50% red.
+ * selected, so the whole document tints at the full 50%.
  *
  * Returns `null` for degenerate canvas/document/viewport geometry.
  */
@@ -269,6 +276,7 @@ export function rasterizeQuickMaskTintPixels(
   viewport: QuickMaskViewportLike,
   canvasSize: QuickMaskSizeLike,
   maxPixels = QUICK_MASK_TINT_MAX_RASTER_PIXELS,
+  rgb: TintRgb = DEFAULT_TINT,
 ): QuickMaskTintPixels | null {
   const geometry = resolveQuickMaskRasterGeometry(docSize, viewport, canvasSize, maxPixels);
 
@@ -278,8 +286,8 @@ export function rasterizeQuickMaskTintPixels(
 
   const { drawWidth, drawHeight, rasterScale, width, height } = geometry;
   const data = new Uint8ClampedArray(width * height * 4);
-  writeQuickMaskTintPixels(data, width, height, rasterScale, selection, docSize, viewport, true);
-  return { data, width, height, rasterScale, drawWidth, drawHeight };
+  writeQuickMaskTintPixels(data, width, height, rasterScale, selection, docSize, viewport, true, rgb);
+  return { data, rgb, width, height, rasterScale, drawWidth, drawHeight };
 }
 
 /**
@@ -338,6 +346,8 @@ export function refreshQuickMaskTintRegionPixels(
     return { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
   }
 
+  const clearTint = packTint(tint.rgb);
+  const fullTint = clearTint + FULL_ALPHA_U32;
   const out32 = IS_LITTLE_ENDIAN && tint.data.byteOffset % 4 === 0
     ? new Uint32Array(tint.data.buffer, tint.data.byteOffset, tint.width * tint.height)
     : null;
@@ -367,17 +377,19 @@ export function refreshQuickMaskTintRegionPixels(
       const x = x0 + i;
       if (out32) {
         if (composed <= 0) {
-          out32[rasterRow + x] = FULL_TINT_U32;
+          out32[rasterRow + x] = fullTint;
         } else if (composed >= 1) {
-          out32[rasterRow + x] = CLEAR_RED_U32;
+          out32[rasterRow + x] = clearTint;
         } else if (composed > 0) {
-          out32[rasterRow + x] = (Math.round(TINT_ALPHA_SCALE * (1 - composed)) << 24) | TINT_RED;
+          out32[rasterRow + x] = (Math.round(TINT_ALPHA_SCALE * (1 - composed)) << 24) | clearTint;
         } else {
-          out32[rasterRow + x] = CLEAR_RED_U32;
+          out32[rasterRow + x] = clearTint;
         }
       } else {
         const offset = (rasterRow + x) * 4;
-        tint.data[offset] = TINT_RED;
+        tint.data[offset] = tint.rgb[0];
+        tint.data[offset + 1] = tint.rgb[1];
+        tint.data[offset + 2] = tint.rgb[2];
         tint.data[offset + 3] = tintAlphaByte(composed);
       }
     }
@@ -399,6 +411,7 @@ export function rasterizeQuickMaskTint(
   canvasSize: QuickMaskSizeLike,
   maxPixels = QUICK_MASK_TINT_MAX_RASTER_PIXELS,
   reuse: QuickMaskTint | null = null,
+  rgb: TintRgb = DEFAULT_TINT,
 ): QuickMaskTint | null {
   const geometry = resolveQuickMaskRasterGeometry(docSize, viewport, canvasSize, maxPixels);
 
@@ -443,10 +456,10 @@ export function rasterizeQuickMaskTint(
     alreadyZeroed = true;
   }
 
-  writeQuickMaskTintPixels(image.data, width, height, rasterScale, selection, docSize, viewport, alreadyZeroed);
+  writeQuickMaskTintPixels(image.data, width, height, rasterScale, selection, docSize, viewport, alreadyZeroed, rgb);
   context.putImageData(image, 0, 0);
 
-  return { data: image.data, width, height, rasterScale, drawWidth, drawHeight, canvas, context, image };
+  return { data: image.data, rgb, width, height, rasterScale, drawWidth, drawHeight, canvas, context, image };
 }
 
 /**

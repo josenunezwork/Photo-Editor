@@ -30,6 +30,7 @@ import {
 import { cloneSourcePoint } from '@/lib/shell/cloneSource';
 import { maskHintState, toolHintStatusMeta } from '@/lib/shell/toolHints';
 import { SHORTCUTS, shortcutDisplayLabel, shortcutGlyphLabel } from '@/lib/shell/shortcutLabels';
+import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { paintToolStatusLabel, paintToolStatusText, statusBarFieldClass } from '@/lib/shell/toolStatus';
 import { Dialog, Tooltip } from '@/ui/primitives';
@@ -47,6 +48,7 @@ import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { useAskAreaHint } from './askAreaHint';
 import { groupContentBounds } from '@/lib/layer/groupContentBounds';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
+import { useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
 
 const loadProjectSaveDetails = async () => ({
   default: (await import('@/ui/dialogs/ProjectSaveDetailsDialog')).ProjectSaveDetailsDialog,
@@ -299,6 +301,7 @@ export function StatusBar() {
   const compareEffectsSplit = useEditorStore((state) => state.compareEffectsSplit);
   const compareEffectsPeek = useEditorStore((state) => state.compareEffectsPeek);
   const activeLayer = activeLayerOf(document);
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const activeGroupChildCount = document && activeLayer?.type === 'group'
     ? getLayerChildren(document, activeLayer.id).length
     : undefined;
@@ -320,7 +323,8 @@ export function StatusBar() {
   const documentStructureMeta = documentStructureStatusMeta(document);
   const linkedProjectId = useProjectDocumentLinkStore(() => document ? getProjectDocumentLink(document.id)?.projectId ?? null : null);
   const linkedProject = useLibraryStore((state) => linkedProjectId ? state.projects.find((entry) => entry.id === linkedProjectId) ?? null : null);
-  useProjectCollectionSaveStore((state) => linkedProjectId ? state.epoch : 0);
+  // Unlinked photos too: a first save says so before its project exists.
+  useProjectCollectionSaveStore((state) => state.epoch);
   const projectCollectionStatus = resolveProjectCollectionSaveStatus(document, linkedProject ? [linkedProject] : []);
   const saveStatusMeta = documentSaveStatusMeta(document, dirty, savedProjectName, savedProjectDestination, projectCollectionStatus, savesGoStraightToDownloads());
   const memoryMeta = documentMemoryStatusMeta(document, history);
@@ -333,7 +337,9 @@ export function StatusBar() {
   const transformRotating = useTransformRotating((state) => state.rotating);
   const hintMeta = toolHintStatusMeta(activeTool, {
     transformMode,
+    transformsSet: layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null,
     transformRotating,
+    transformingSelection: useTransformSelectionOpen(),
     lassoMode: toolOptions.lassoMode,
     marqueeStyle: toolOptions.marqueeStyle,
     selectionMode: toolOptions.selectionMode,
@@ -345,7 +351,7 @@ export function StatusBar() {
     hasDocument: document !== null,
     hasSelection,
     quickMaskActive,
-    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed) }),
+    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(toolOptions.cloneSourceArmed), selectedLayerIds }),
   });
   const hintValue = askAreaArmed ? null : <StatusValue className="truncate text-secondary" meta={hintMeta} />;
 
@@ -458,7 +464,9 @@ export function StatusBar() {
       ) : null}
       {paintStatusText ? (
         <span className={statusBarFieldClass('paint') + ' min-w-0 max-w-[360px] shrink items-center ' + FACT_DOT}>
-          <span className="truncate text-secondary" title={paintStatusLabel ?? 'Brush'}>{paintStatusText}</span>
+          <Tooltip content={paintStatusLabel ?? 'Brush'} side="top">
+            <span className="truncate text-secondary">{paintStatusText}</span>
+          </Tooltip>
         </span>
       ) : null}
       {hasSelection ? (

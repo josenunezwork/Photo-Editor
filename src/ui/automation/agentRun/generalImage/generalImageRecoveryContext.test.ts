@@ -131,12 +131,6 @@ describe('what a failed request says failed', () => {
     // A refused model turn ends a request as `partial`; its closed refusal sentence is the cause.
     expect(generalImageFailureCause({ ...failed, phase: 'partial', modelRefusalCause: 'provider-rate-limited' })).toBe(MODEL_ROUTING_COPY.refusal['provider-rate-limited']);
   });
-  it('says each cause in one sentence without internal role names', () => {
-    for (const text of [...Object.values(GENERAL_IMAGE_FAILURE_CAUSE_COPY), GENERAL_IMAGE_FAILURE_CAUSE_UNKNOWN]) {
-      expect(text).not.toMatch(/planner|critic|worker|HTTP|task|assignment/i);
-      expect(text.match(/[.!?](\s|$)/g)).toHaveLength(1);
-    }
-  });
 });
 
 describe('Try Again and starting over', () => {

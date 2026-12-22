@@ -78,6 +78,8 @@ export const ASK_COPY = Object.freeze({
     },
   },
   editorTools: 'You do this one by hand with the editor’s tool.',
+  /** Under a request to add a logo that Ask did not draft, when a kit on this device has one. */
+  brandKitLogo: 'Your brand kit has a logo. File ▸ Brand Kits… places it for you.',
   editorToolsAlternative: 'Or use the editor’s tool',
   editorToolApplied: (title: string) => `${title} applied.`,
   title: 'Ask', conversation: 'Conversation', context: 'Context', activity: 'Requests', series: 'Series',

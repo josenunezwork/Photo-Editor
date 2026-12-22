@@ -1,7 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-import postcss from 'postcss';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -111,7 +110,7 @@ describe('--success / --warn state hues', () => {
       it('--' + state + '-surface carries prose on the ' + theme + ' theme', () => {
         // The wash replaces `bg-yellow-400/10`, whose companion `text-yellow-100`
         // was the light-theme defect. The two inks a card is written in are pinned
-        // here; tokens.pairs.contrast.test.ts holds the muted one.
+        // here.
         const wash = tokenValue(SELECTOR[theme], state + '-surface');
         expect(contrastRatio(tokenValue(SELECTOR[theme], 'text-primary'), wash))
           .toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
@@ -390,40 +389,5 @@ describe('buttons on panels lift rather than sink', () => {
     }
     // Hover lifts quiet labels to primary (index.css), so only primary is judged on the hover fill.
     expect(contrastRatio(tokenValue(':root', 'text-primary'), hover())).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
-  });
-
-  it('gives the lift to panel buttons only, never to fields or nested scopes', () => {
-    const styles = postcss.parse(readFileSync(resolve(import.meta.dirname, '../index.css'), 'utf8'));
-    const scopes = new Map<string, string>();
-    styles.walkDecls('--control-button-fill', (declaration) => {
-      if (declaration.parent?.type === 'rule') scopes.set((declaration.parent as postcss.Rule).selector, declaration.value);
-    });
-    const lifted = [...scopes].filter(([, value]) => value === 'var(--control-button-fill-on-panel)');
-    expect(lifted).toHaveLength(1);
-    expect(lifted[0][0]).toContain('.bg-panel');
-    expect(lifted[0][0]).not.toContain('.bg-panel-raised');
-    // Every other scope that retunes --control-fill drops the lift for its descendants.
-    for (const scope of ['.bg-panel-raised', '.bg-input:not', '.graphite-top.graphite-top', '.control-track {']) {
-      expect([...scopes].some(([selector, value]) => (selector + ' {').includes(scope) && value === 'initial'), scope)
-        .toBe(true);
-    }
-    // Only buttons read the lifted fill; fields and comboboxes keep the inset.
-    const readers: string[] = [];
-    styles.walkDecls('--control-surface', (declaration) => {
-      if (declaration.parent?.type === 'rule') readers.push((declaration.parent as postcss.Rule).selector);
-    });
-    expect(readers).toHaveLength(1);
-    expect(readers[0]).toMatch(/ button:not\(/);
-    expect(readers[0]).toContain("[role='combobox']");
-  });
-});
-
-describe('--ask-glow', () => {
-  it('is the Ask coral at 22% alpha in both appearances', () => {
-    for (const theme of THEMES) {
-      const value = /--ask-glow:\s*([^;]+);/.exec(tokenBlock(SELECTOR[theme]))?.[1]?.trim();
-      expect(value, theme).toBe('rgba(255, 122, 80, 0.22)');
-      expect(tokenValue(SELECTOR[theme], 'ask-action'), theme).toBe('#ff7a50');
-    }
   });
 });

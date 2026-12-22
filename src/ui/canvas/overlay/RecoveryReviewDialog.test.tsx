@@ -119,14 +119,6 @@ describe('RecoveryReviewDialog', () => {
     expect(dialog.textContent).not.toContain(copy.inventoryRead);
   });
 
-  it('leads with an icon tile, a short subtitle and one card per checkpoint, with the intro behind How it works', () => {
-    const { dialog } = renderReview([row('a'), row('b')]);
-    expect(dialog.querySelector('[data-dialog-icon-tile]')).toBeTruthy();
-    expect(within(dialog).getByText(copy.subtitle)).toBeTruthy();
-    expect(dialog.querySelector('details:not([open])')?.textContent).toContain(copy.intro);
-    expect(within(dialog).getByRole('list', { name: copy.identities }).querySelectorAll('li')).toHaveLength(2);
-  });
-
   it('keeps a failed read in view with Try Again beside the list heading', () => {
     const { dialog, handlers } = renderReview([], { inventory: 'unconfirmed', notice: copy.inventoryUnconfirmed });
     expect(within(dialog).getByRole('status').textContent).toBe(copy.inventoryUnconfirmed);

@@ -1,11 +1,38 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
-import { createDocument } from '@/model/Document';
-import { createRasterLayer } from '@/model/Layer';
-import { createSelectionFromMask, type SelectionCombineMode } from '@/model/Selection';
+import {
+  createDocument,
+  createBlankDocument,
+  updateLayer,
+  type Document,
+  setDocumentSelection,
+} from '@/model/Document';
+import { createRasterLayer, activeLayerOf, type Layer } from '@/model/Layer';
+import {
+  createSelectionFromMask,
+  type SelectionCombineMode,
+  featherSelection,
+  growSelection,
+  rasterizeRectangle,
+  selectionValueAt,
+  shrinkSelection,
+  type Selection,
+} from '@/model/Selection';
 import { registerPendingRasterCommit, useEditorStore, type LayerResourceBridge } from './editorStore';
 import { updateMovedLayerOffsets } from '@/ui/canvas/hooks/gestureGeometry';
+import { materializeDocumentGeometryPlan, planDocumentGeometry } from '@/lib/document/documentGeometry';
+import { normalizeSavedSelectionName } from '@/model/SavedSelection';
+import {
+  setHistorySelectionCompactionEnabled,
+  useEditorStore as useEditorStore2,
+  reselectableSelection,
+  useEditorStore as useEditorStore2x,
+} from '@/state/editorStore';
+import { createHistoryState } from '@/state/history';
+import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
+import type { LayerResourceBridge as LayerResourceBridge2 } from '@/state/layerResourceBridge';
 
 const masks = new Map<string, Float32Array>();
 const backups = new Map<string, Float32Array>();
@@ -629,5 +656,541 @@ describe('mask properties live draft', () => {
     expect(state().commitMaskPropertiesDraft(d5.token)).toEqual({ status: 'conflict' });
     expect(state().cancelMaskPropertiesDraft(d5.token)).toEqual({ status: 'conflict' });
     expect(state().document).toBe(foreign);
+  });
+});
+
+describe('editorStore.selectionBehavior', () => {
+  const useEditorStore = useEditorStore2;
+  type LayerResourceBridge = LayerResourceBridge2;
+  function makeDoc(width = 32, height = 24): Document {
+    return createBlankDocument(width, height, 'Selection Test');
+  }
+
+  function resetStore(doc: Document | null = makeDoc()): void {
+    useEditorStore.setState({
+      document: null,
+      history: createHistoryState(),
+      savedSelections: {},
+      savedSelectionDialog: null,
+      savedSelectionDialogRequest: null,
+      resourceBridge: null,
+      activeEditTarget: null,
+      quickMaskActive: false,
+      maskClipboard: null,
+    });
+    if (doc) {
+      useEditorStore.getState().setDocument(doc);
+    }
+  }
+
+  function rectSelection(
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    width = 32,
+    height = 24,
+  ): Selection {
+    return rasterizeRectangle({ x, y, w, h }, { width, height, antialias: false });
+  }
+
+  function createMaskBridge() {
+    const masks = new Map<string, { width: number; height: number; data: Float32Array }>();
+
+    const readAsRgba = (layer: Layer) => {
+      const stored = masks.get(layer.id);
+      if (!stored) return null;
+      const rgba = new Uint8Array(stored.width * stored.height * 4);
+      for (let i = 0; i < stored.data.length; i += 1) {
+        const byte = Math.round(stored.data[i]! * 255);
+        rgba[i * 4] = byte;
+        rgba[i * 4 + 1] = byte;
+        rgba[i * 4 + 2] = byte;
+        rgba[i * 4 + 3] = 255;
+      }
+      return { width: stored.width, height: stored.height, data: rgba };
+    };
+
+    const bridge = {
+      createLayer: vi.fn(),
+      duplicateLayer: vi.fn(),
+      disposeLayer: vi.fn((layerId: string) => { masks.delete(layerId); }),
+      copyLayer: vi.fn(),
+      restoreLayer: vi.fn(),
+      createMask: vi.fn((layer: Layer, fill: number) => {
+        const data = new Float32Array(layer.sourceSize.w * layer.sourceSize.h);
+        data.fill(fill);
+        masks.set(layer.id, { width: layer.sourceSize.w, height: layer.sourceSize.h, data });
+      }),
+      uploadMask: vi.fn((layerId: string, width: number, height: number, data: Float32Array) => {
+        masks.set(layerId, { width, height, data: new Float32Array(data) });
+      }),
+      uploadMaskTopDown: vi.fn((layerId: string, width: number, height: number, data: Float32Array) => {
+        masks.set(layerId, { width, height, data: new Float32Array(data) });
+      }),
+      copyMask: vi.fn(),
+      restoreMask: vi.fn(),
+      deleteMask: vi.fn((layerId: string) => { masks.delete(layerId); }),
+      applyMask: vi.fn(),
+      disposeBackup: vi.fn(),
+      readMaskPixels: vi.fn((layer: Layer) => readAsRgba(layer)),
+      readEffectiveMaskPixelsAsync: vi.fn(async (layer: Layer) => readAsRgba(layer)),
+    } as unknown as LayerResourceBridge;
+
+    return { bridge, masks };
+  }
+
+  beforeEach(() => {
+    setHistorySelectionCompactionEnabled(true);
+    resetStore();
+  });
+
+  afterEach(() => {
+    resetStore(null);
+  });
+
+  describe('real selection defects', () => {
+    it(
+      'cropping the document completely away from the active selection should clear document.selection to null instead of leaving a bounds-less husk',
+      () => {
+        const base = makeDoc(32, 24);
+        const withSel: Document = { ...base, selection: rectSelection(0, 0, 6, 6, 32, 24) };
+        const plan = planDocumentGeometry(withSel, { kind: 'crop', x: 16, y: 12, width: 10, height: 10 });
+        expect(plan.kind).toBe('planned');
+        if (plan.kind !== 'planned') return;
+
+        const after = materializeDocumentGeometryPlan(plan, withSel)!;
+        expect(after.selection).toBeNull();
+      },
+    );
+
+    it(
+      'normalizeSavedSelectionName should not split a UTF-16 surrogate pair at the 64-code-unit cap',
+      () => {
+        const nameWithEmojiAtBoundary = `${'a'.repeat(63)}😀`;
+        const normalized = normalizeSavedSelectionName(nameWithEmojiAtBoundary);
+        const lastCodeUnit = normalized.charCodeAt(normalized.length - 1);
+        // Must not end in a lone UTF-16 high surrogate (0xD800..0xDBFF).
+        expect(lastCodeUnit >= 0xd800 && lastCodeUnit <= 0xdbff).toBe(false);
+      },
+    );
+  });
+
+  describe('Select All and keyed selection runs', () => {
+    it('Select All over an already full, unfeathered selection is a no-op with no History entry', () => {
+      useEditorStore.getState().selectAll();
+      const first = useEditorStore.getState().document!.selection;
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+
+      useEditorStore.getState().selectAll();
+
+      expect(useEditorStore.getState().document!.selection).toBe(first);
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    });
+
+    it('Invert with nothing selected changes nothing, instead of leaving an invisible empty selection', () => {
+      useEditorStore.getState().selectNone();
+      const before = useEditorStore.getState().history.undoStack.length;
+      useEditorStore.getState().invertSelection();
+      expect(useEditorStore.getState().document!.selection).toBeNull();
+      expect(useEditorStore.getState().history.undoStack.length).toBe(before);
+    });
+
+    it('Select All still replaces a full-canvas partial or feathered selection', () => {
+      const half = rectSelection(0, 0, 32, 24);
+      half.data.fill(0.5);
+      useEditorStore.getState().setSelectionDirect(half, 'Half');
+      useEditorStore.getState().selectAll();
+      expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Select all');
+      expect(useEditorStore.getState().document!.selection!.data.every((value) => value === 1)).toBe(true);
+
+      const feathered = { ...rectSelection(0, 0, 32, 24), feather: 2 };
+      useEditorStore.getState().setSelectionDirect(feathered, 'Feathered');
+      useEditorStore.getState().selectAll();
+      expect(useEditorStore.getState().history.undoStack.at(-1)?.label).toBe('Select all');
+      expect(useEditorStore.getState().document!.selection!.feather).toBe(0);
+    });
+
+    it('merges keyed setSelectionDirect calls into one entry that undoes to the run start', () => {
+      useEditorStore.getState().setSelectionDirect(rectSelection(4, 4, 6, 6), 'Start');
+      const start = useEditorStore.getState().document!;
+      useEditorStore.getState().setSelectionDirect(rectSelection(5, 4, 6, 6), 'Move selection', { coalesceKey: 'nudge', undoDocument: start });
+      useEditorStore.getState().setSelectionDirect(rectSelection(5, 14, 6, 6), 'Move selection', { coalesceKey: 'nudge', undoDocument: useEditorStore.getState().document! });
+
+      const stack = useEditorStore.getState().history.undoStack;
+      expect(stack.map((command) => command.label)).toEqual(['Start', 'Move selection']);
+      expect(useEditorStore.getState().document!.selection!.bounds).toEqual({ x: 5, y: 14, w: 6, h: 6 });
+
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document!.selection!.bounds).toEqual({ x: 4, y: 4, w: 6, h: 6 });
+      useEditorStore.getState().redo();
+      expect(useEditorStore.getState().document!.selection!.bounds).toEqual({ x: 5, y: 14, w: 6, h: 6 });
+    });
+  });
+
+  describe('selection to mask round-trip and concurrent races', () => {
+    it('round-trips Selection -> Layer Mask -> Mask to Selection on an offset layer with exact Undo/Redo', async () => {
+      const base = makeDoc(32, 24);
+      const layer = activeLayerOf(base)!;
+      const shifted = updateLayer(base, layer.id, (current) => ({
+        ...current,
+        offset: { x: 4, y: 3 },
+        size: { w: 20, h: 16 },
+        sourceSize: { w: 20, h: 16 },
+      }));
+      resetStore(shifted);
+      const { bridge } = createMaskBridge();
+      useEditorStore.getState().setResourceBridge(bridge);
+
+      // Select [6..14) x [5..11) in document space -> maps to [2..10) x [2..8) in layer source space.
+      useEditorStore.getState().applySelection(rectSelection(6, 5, 8, 6, 32, 24), 'replace', 'Marquee select');
+      useEditorStore.getState().addLayerMask('selection');
+
+      const afterMask = useEditorStore.getState();
+      expect(activeLayerOf(afterMask.document)?.hasMask).toBe(true);
+      expect(afterMask.activeEditTarget).toEqual({ kind: 'mask', layerId: layer.id });
+
+      // Clear selection, then recover it from the mask.
+      afterMask.selectNone();
+      expect(useEditorStore.getState().document!.selection).toBeNull();
+
+      const maskToSel = await useEditorStore.getState().selectFromActiveLayerMask();
+      expect(maskToSel).toBe('applied');
+      expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 6, y: 5, w: 8, h: 6 });
+
+      // Undo Mask to Selection -> back to null.
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document!.selection).toBeNull();
+      // Undo Select none -> selection restored.
+      useEditorStore.getState().undo();
+      expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 6, y: 5, w: 8, h: 6 });
+      // Undo Add mask from selection -> mask removed and edit target restored to layer.
+      useEditorStore.getState().undo();
+      expect(activeLayerOf(useEditorStore.getState().document)?.hasMask).toBe(false);
+      expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'layer', layerId: layer.id });
+
+      // Redo Add mask from selection -> mask restored and edit target back on mask.
+      useEditorStore.getState().redo();
+      expect(activeLayerOf(useEditorStore.getState().document)?.hasMask).toBe(true);
+      expect(useEditorStore.getState().activeEditTarget).toEqual({ kind: 'mask', layerId: layer.id });
+    });
+
+    it('supersedes an earlier selectFromActiveLayerMask call when two race out of order', async () => {
+      const base = makeDoc(16, 16);
+      const layer = activeLayerOf(base)!;
+      const masked = updateLayer(base, layer.id, (current) => ({ ...current, hasMask: true, maskEnabled: true }));
+      resetStore(masked);
+
+      const makeRgba = (x0: number, x1: number) => {
+        const data = new Uint8Array(16 * 16 * 4);
+        for (let y = 0; y < 16; y += 1) {
+          for (let x = 0; x < 16; x += 1) {
+            const v = x >= x0 && x < x1 ? 255 : 0;
+            const off = (y * 16 + x) * 4;
+            data[off] = v;
+            data[off + 1] = v;
+            data[off + 2] = v;
+            data[off + 3] = 255;
+          }
+        }
+        return { width: 16, height: 16, data };
+      };
+
+      const resolvers: Array<(v: { width: number; height: number; data: Uint8Array } | null) => void> = [];
+      const { bridge } = createMaskBridge();
+      bridge.readEffectiveMaskPixelsAsync = vi.fn(
+        () => new Promise<{ width: number; height: number; data: Uint8Array } | null>((resolve) => { resolvers.push(resolve); }),
+      );
+      useEditorStore.getState().setResourceBridge(bridge);
+
+      const first = useEditorStore.getState().selectFromActiveLayerMask();
+      const second = useEditorStore.getState().selectFromActiveLayerMask();
+      await vi.waitFor(() => {
+        expect(resolvers).toHaveLength(2);
+      });
+
+      // Even if the first readback finishes before the second, the newer call has already aborted it.
+      resolvers[0]!(makeRgba(0, 4));
+      expect(await first).toBe('superseded');
+      expect(useEditorStore.getState().document!.selection).toBeNull();
+
+      resolvers[1]!(makeRgba(8, 12));
+      expect(await second).toBe('applied');
+      expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 8, y: 0, w: 4, h: 16 });
+      expect(useEditorStore.getState().history.undoStack.map((c) => c.label)).toEqual(['Mask to selection']);
+    });
+  });
+
+  describe('multi-step selection workflow with Undo/Redo', () => {
+    it('supports Add -> Subtract -> Intersect -> Grow -> Shrink -> Feather -> Invert -> full Undo -> full Redo', () => {
+      const store = useEditorStore.getState();
+      store.applySelection(rectSelection(4, 4, 12, 10), 'replace', 'Marquee select');
+      store.applySelection(rectSelection(10, 4, 10, 10), 'add', 'Marquee select');
+      expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 4, y: 4, w: 16, h: 10 });
+
+      store.applySelection(rectSelection(16, 4, 6, 10), 'subtract', 'Marquee select');
+      expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 4, y: 4, w: 12, h: 10 });
+
+      store.applySelection(rectSelection(6, 6, 8, 6), 'intersect', 'Marquee select');
+      expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 6, y: 6, w: 8, h: 6 });
+
+      const grown = growSelection(useEditorStore.getState().document!.selection!, 2);
+      store.setSelectionDirect(grown, 'Grow selection');
+      expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 4, y: 4, w: 12, h: 10 });
+
+      const shrunk = shrinkSelection(useEditorStore.getState().document!.selection!, 1, true);
+      store.setSelectionDirect(shrunk, 'Shrink selection');
+      expect(useEditorStore.getState().document!.selection?.bounds).toEqual({ x: 5, y: 5, w: 10, h: 8 });
+
+      const feathered = featherSelection(useEditorStore.getState().document!.selection!, 2, true);
+      store.setSelectionDirect(feathered, 'Feather selection');
+      expect(useEditorStore.getState().document!.selection?.feather).toBe(2);
+
+      store.invertSelection();
+      expect(selectionValueAt(useEditorStore.getState().document!.selection, 0, 0)).toBe(1);
+      expect(selectionValueAt(useEditorStore.getState().document!.selection, 10, 8)).toBeLessThan(0.5);
+
+      const totalSteps = useEditorStore.getState().history.undoStack.length;
+      expect(totalSteps).toBe(8);
+
+      const snapshots: Array<Selection['bounds'] | null> = [];
+      for (let i = 0; i < totalSteps; i += 1) {
+        snapshots.push(useEditorStore.getState().document!.selection?.bounds ?? null);
+        useEditorStore.getState().undo();
+      }
+      expect(useEditorStore.getState().document!.selection).toBeNull();
+
+      for (let i = totalSteps - 1; i >= 0; i -= 1) {
+        useEditorStore.getState().redo();
+        expect(useEditorStore.getState().document!.selection?.bounds ?? null).toEqual(snapshots[i]);
+      }
+    });
+  });
+});
+
+describe('editorStore.savedSelectionReplay', () => {
+beforeEach(() => {
+  useEditorStore.setState({ savedSelections: {} });
+  const layers = [
+    createRasterLayer({ id: 'first', name: 'First', width: 2, height: 1 }),
+    createRasterLayer({ id: 'second', name: 'Second', width: 2, height: 1 }),
+  ];
+  useEditorStore.getState().setDocument(setDocumentSelection(createDocument({
+    name: 'Replay', width: 2, height: 1, layers, activeLayerId: 'first',
+  }), createSelectionFromMask(2, 1, new Float32Array([1, 0]))));
+});
+
+describe('saved-selection native replay correspondence', () => {
+  for (const focus of ['active', 'selection'] as const) {
+    for (const operation of ['save', 'delete'] as const) {
+      it(`replays ${operation} in both directions after ${focus} layer focus`, () => {
+        const store = useEditorStore.getState();
+        expect(store.saveActiveSelection('Sky')).toBe('saved');
+        const record = store.savedSelectionsForDocument()[0]!;
+        if (operation === 'delete') expect(store.deleteSavedSelection(record.id)).toBe('deleted');
+        const focusLayer = () => focus === 'active'
+          ? store.setActiveLayer('second') : store.setLayerSelection(['second'], 'second');
+        focusLayer();
+        const history = useEditorStore.getState().history;
+        expect(() => store.undo()).not.toThrow();
+        expect(store.savedSelectionsForDocument()).toHaveLength(operation === 'save' ? 0 : 1);
+        expect(useEditorStore.getState().history.redoStack.at(-1)).toBe(history.undoStack.at(-1));
+        focusLayer();
+        expect(() => store.redo()).not.toThrow();
+        expect(store.savedSelectionsForDocument()).toHaveLength(operation === 'save' ? 1 : 0);
+      });
+    }
+  }
+
+  it('replays selection metadata after an ordinary edit restores a focus wrapper', () => {
+    const store = useEditorStore.getState();
+    expect(store.saveActiveSelection('Sky')).toBe('saved');
+    store.setActiveLayer('second');
+    store.setLayerOpacity('second', 0.5);
+    store.undo();
+    expect(useEditorStore.getState().document?.layers[1]?.opacity).toBe(1);
+    expect(() => store.undo()).not.toThrow();
+    expect(store.savedSelectionsForDocument()).toHaveLength(0);
+    store.redo();
+    store.redo();
+    expect(store.savedSelectionsForDocument()).toHaveLength(1);
+    expect(useEditorStore.getState().document?.layers[1]?.opacity).toBe(0.5);
+  });
+
+  it('replays resource and selection commands in both directions without repeating pixels', () => {
+    const store = useEditorStore.getState();
+    const redoPixels = vi.fn();
+    const undoPixels = vi.fn();
+    expect(store.saveActiveSelection('Sky')).toBe('saved');
+    store.commitCompletedResourceCommand('Paint', redoPixels, undoPixels);
+    store.setActiveLayer('second');
+    store.undo();
+    expect(undoPixels).toHaveBeenCalledOnce();
+    expect(() => store.undo()).not.toThrow();
+    expect(store.savedSelectionsForDocument()).toHaveLength(0);
+    store.redo();
+    store.redo();
+    expect(redoPixels).toHaveBeenCalledOnce();
+    expect(store.savedSelectionsForDocument()).toHaveLength(1);
+    store.undo();
+    store.undo();
+    expect(undoPixels).toHaveBeenCalledTimes(2);
+  });
+
+  it('replays metadata after Redo restores the preceding resource checkpoint', () => {
+    const store = useEditorStore.getState();
+    const redoPixels = vi.fn();
+    const undoPixels = vi.fn();
+    store.commitCompletedResourceCommand('Paint', redoPixels, undoPixels);
+    expect(store.saveActiveSelection('Sky')).toBe('saved');
+    store.undo();
+    store.setActiveLayer('second');
+    store.undo();
+    store.redo();
+    expect(() => store.redo()).not.toThrow();
+    expect(store.savedSelectionsForDocument()).toHaveLength(1);
+    expect(redoPixels).toHaveBeenCalledOnce();
+    expect(undoPixels).toHaveBeenCalledOnce();
+  });
+
+  it('does not give an arbitrary clone replay authority through a later native focus change', () => {
+    const store = useEditorStore.getState();
+    expect(store.saveActiveSelection('Sky')).toBe('saved');
+    useEditorStore.setState({ document: { ...useEditorStore.getState().document! } });
+    store.setActiveLayer('second');
+    expect(() => store.undo()).toThrow('exact replay boundary');
+    expect(store.savedSelectionsForDocument()).toHaveLength(1);
+  });
+
+  for (const direction of ['undo', 'redo'] as const) {
+    for (const replacement of ['raw clone', 'preview'] as const) {
+      it(`refuses ${direction} from a ${replacement} with the same document id and revision`, () => {
+        const store = useEditorStore.getState();
+        expect(store.saveActiveSelection('Sky')).toBe('saved');
+        if (direction === 'redo') store.undo();
+        const clone = { ...useEditorStore.getState().document! };
+        if (replacement === 'raw clone') useEditorStore.setState({ document: clone });
+        else store.previewDocument(clone);
+        const before = useEditorStore.getState();
+        expect(() => store[direction]()).toThrow('exact replay boundary');
+        expect(useEditorStore.getState().document).toBe(clone);
+        expect(useEditorStore.getState().history).toBe(before.history);
+        expect(useEditorStore.getState().savedSelections).toBe(before.savedSelections);
+      });
+    }
+  }
+});
+
+
+describe('saved-selection metadata rename', () => {
+  it('preserves exact coverage, bounds and order across Rename, Undo and Redo', () => {
+    const store = useEditorStore.getState();
+    expect(store.saveActiveSelection('Sky')).toBe('saved');
+    expect(store.saveActiveSelection('Ground')).toBe('saved');
+    const before = store.savedSelectionsForDocument();
+    const history = useEditorStore.getState().history;
+    const document = useEditorStore.getState().document;
+    expect(store.renameSavedSelection(before[0]!.id, '  Clouds  ')).toBe('renamed');
+    const after = store.savedSelectionsForDocument();
+    expect(after[0]).toEqual({ ...before[0], name: 'Clouds' });
+    expect(after[0]!.data).toBe(before[0]!.data);
+    expect(after[0]!.bounds).toBe(before[0]!.bounds);
+    expect(after[1]).toBe(before[1]);
+    expect(useEditorStore.getState().document!.selection).toBe(document!.selection);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(history.undoStack.length + 1);
+    store.setActiveLayer('second');
+    store.undo();
+    expect(store.savedSelectionsForDocument()).toBe(before);
+    store.redo();
+    expect(store.savedSelectionsForDocument()).toBe(after);
+  });
+
+  it('refuses empty and colliding names and treats normalization as a no-op', () => {
+    const store = useEditorStore.getState();
+    store.saveActiveSelection('Sky');
+    store.saveActiveSelection('Ground');
+    const before = store.savedSelectionsForDocument();
+    const state = useEditorStore.getState();
+    expect(store.renameSavedSelection(before[0]!.id, ' ')).toBe('empty-name');
+    expect(store.renameSavedSelection(before[0]!.id, 'Ground')).toBe('name-collision');
+    expect(store.renameSavedSelection(before[0]!.id, ' Sky ')).toBe('unchanged');
+    expect(store.savedSelectionsForDocument()).toBe(before);
+    expect(useEditorStore.getState().history).toBe(state.history);
+    expect(useEditorStore.getState().document).toBe(state.document);
+  });
+
+  it('refuses an obsolete management visit after a foreign metadata change', () => {
+    const store = useEditorStore.getState();
+    store.saveActiveSelection('Sky');
+    store.openSavedSelectionDialog('manage');
+    const request = useEditorStore.getState().savedSelectionDialogRequest;
+    if (!request) throw new Error('Expected a management request.');
+    const id = store.savedSelectionsForDocument()[0]!.id;
+    store.saveActiveSelection('Ground');
+    const history = useEditorStore.getState().history;
+    expect(store.renameSavedSelection(id, 'Clouds', request)).toBe('stale');
+    expect(store.savedSelectionsForDocument()[0]!.name).toBe('Sky');
+    expect(useEditorStore.getState().history).toBe(history);
+  });
+});
+});
+
+describe('editorStore.reselect', () => {
+  const useEditorStore = useEditorStore2x;
+  const store = () => useEditorStore.getState();
+  const some = () => { const data = new Float32Array(64); data[9] = 1; data[10] = 0.4; return createSelectionFromMask(8, 8, data); };
+
+  describe('reselect', () => {
+    beforeEach(() => { useDocumentTabsStore.setState({ tabs: [], activeTabId: null }); store().setDocument(null); store().setDocument(createBlankDocument(8, 8)); });
+
+    it('brings back the last selection let go of, exactly, as one undoable step', () => {
+      const selection = some();
+      store().setSelectionDirect(selection);
+      store().selectNone();
+      expect(reselectableSelection(store())).toBe(selection);
+      const steps = store().history.undoStack.length;
+      store().reselect();
+      expect(store().document?.selection?.data).toEqual(selection.data);
+      expect(store().history.undoStack).toHaveLength(steps + 1);
+      expect(store().history.undoStack.at(-1)?.label).toBe('Reselect');
+      store().undo();
+      expect(store().document?.selection).toBeNull();
+    });
+
+    it('offers nothing while a selection is active, before one was dropped, or in another document', () => {
+      store().setSelectionDirect(some());
+      expect(reselectableSelection(store())).toBeNull();
+      store().selectNone();
+      store().setDocument(createBlankDocument(8, 8));
+      expect(reselectableSelection(store())).toBeNull();
+      const steps = store().history.undoStack.length;
+      store().reselect();
+      expect(store().history.undoStack).toHaveLength(steps);
+    });
+
+    it('lets the kept mask go with its tab, and keeps it while the tab is only in the background', () => {
+      const tab = (id: string) => ({ ...createEmptyDocumentTab(id), kind: 'document' as const, session: store().captureDocumentSession() });
+      store().setSelectionDirect(some());
+      store().selectNone();
+      const kept = store().droppedSelection;
+      expect(kept).not.toBeNull();
+      const first = tab('first');
+      useDocumentTabsStore.getState().publish([first, createEmptyDocumentTab('second')], 'first');
+      store().setDocument(createBlankDocument(8, 8));
+      const second = tab('second');
+      useDocumentTabsStore.getState().publish([first, second], 'second');
+      expect(store().droppedSelection).toBe(kept);
+      useDocumentTabsStore.getState().publish([second], 'second');
+      expect(store().droppedSelection).toBeNull();
+    });
+
+    it('lets the kept mask go when the active tab leaves the list before the editor moves on', () => {
+      store().setSelectionDirect(some());
+      store().selectNone();
+      useDocumentTabsStore.getState().publish([createEmptyDocumentTab('next')], 'next');
+      expect(store().droppedSelection).not.toBeNull();
+      store().setDocument(null);
+      expect(store().droppedSelection).toBeNull();
+    });
   });
 });

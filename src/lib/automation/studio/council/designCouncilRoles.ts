@@ -74,8 +74,7 @@ export const COUNCIL_BRIEF_CLAUSE_IDS_V2: readonly CouncilBriefClauseIdV2[] = Ob
  *
  * It is declared structurally rather than imported from `brand/brandKit`, and
  * that is a boundary, not a style choice: ADR 0042 says a kit is written by
- * human action only, and `brandAuthorityBoundary.test.ts` enforces it as a
- * property of the import graph — no module a provider response flows through may
+ * human action only, so no module a provider response flows through may
  * reach the writer. A brand kit is assignable to this view, so a caller hands
  * one over unchanged; the council simply never holds the type that can also
  * create one.

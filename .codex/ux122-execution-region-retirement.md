@@ -61,7 +61,7 @@ existing preparation in the large file, not a new feature/subsystem.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/agentRun/hooks/useRegionPause.test.tsx src/ui/automation/agentRun/hooks/useRegionPause.reviewedRun.test.ts src/ui/automation/agentRun/AgentRunWorkspace.test.tsx
+npm test -- src/ui/automation/agentRun/hooks/useRegionPause.test.tsx useRegionPause.reviewedRun.test.ts src/ui/automation/agentRun/AgentRunWorkspace.test.tsx
 npm run verify:quick
 npm run gate
 ```

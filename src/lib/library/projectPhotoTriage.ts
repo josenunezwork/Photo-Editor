@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import type { PhotoMeasurements } from './photoMeasurements';
 import { hashDistance } from './photoMeasurements';
 
@@ -29,7 +29,7 @@ export const PHOTO_TRIAGE_COPY = {
   duplicate: (title: string) => `Near-duplicate of ${title}`,
   score: (score: number) => `Quality score ${score.toFixed(1)} / 100`,
   measured: (count: number, total: number) => `Checked ${countNoun(total, 'photo')}; ${count} may need a closer look.`,
-  best: (count: number, total: number) => `Picked ${count} of ${countNoun(total, 'measured photo')}.`,
+  best: (count: number, total: number) => `Picked ${countText(count)} of ${countNoun(total, 'measured photo')}.`,
   empty: 'No photos matched this check.',
 } as const;
 

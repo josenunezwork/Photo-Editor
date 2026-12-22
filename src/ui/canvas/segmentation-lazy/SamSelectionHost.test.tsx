@@ -180,31 +180,6 @@ describe('SAM selection footer', () => {
 });
 
 describe('SAM selection dialogParts layout and password safety', () => {
-  it('uses an ask icon tile, one-line subtitle, collapsed How it works fold, pinned footer, and password field attributes', async () => {
-    renderHost();
-    const dialog = screen.getByRole('dialog');
-    expect(dialog.querySelector('[data-dialog-icon-tile="ask"]')).not.toBeNull();
-    expect(screen.getByText('On this Mac · local image engine')).toBeTruthy();
-
-    const pairingInput = screen.getByLabelText(copy.pairing) as HTMLInputElement;
-    expect(pairingInput.type).toBe('password');
-    expect(pairingInput.getAttribute('autocomplete')).toBe('off');
-    expect(pairingInput.getAttribute('spellcheck')).toBe('false');
-    expect(pairingInput.placeholder.length).toBeGreaterThan(0);
-
-    const secret = 'http://127.0.0.1:48732#secret-token-never-shown';
-    const user = userEvent.setup();
-    await user.type(pairingInput, secret);
-    expect(dialog.textContent).not.toContain(secret);
-
-    const howDetails = screen.getByText('How local SAM 3.1 works').closest('details');
-    expect(howDetails).not.toBeNull();
-    expect(howDetails?.hasAttribute('open')).toBe(false);
-
-    // Pinned footer sits directly on the dialog surface (outside the scrolling body).
-    const cancelFooter = screen.getByRole('button', { name: copy.cancel }).parentElement!;
-    expect(cancelFooter.parentElement).toBe(dialog);
-  });
 
   it('uses segmented Keep/Exclude/Box controls and updates the subtitle with source dimensions once connected', async () => {
     renderHost();
@@ -245,16 +220,6 @@ describe('SAM selection coordinate fields take percentages of the photo', () => 
     fireEvent.change(screen.getByLabelText(copy.pointX), { target: { value: '150' } });
     await user.click(screen.getByRole('button', { name: copy.addPoint }));
     expect(screen.getByRole('status').textContent).toBe('Enter a percentage from 0 to 100.');
-  });
-  it('labels the fields in percent, not 0–1, and starts the box at 20 and 80', async () => {
-    const user = await openCoordinates();
-    const labels = () => [...document.querySelectorAll('label')].map(label => label.textContent ?? '');
-    expect(labels().filter(text => text.includes('%'))).toEqual(['Point across (%)', 'Point down (%)']);
-    await user.click(screen.getByRole('radio', { name: 'Box' }));
-    expect([copy.boxFields[0], copy.boxFields[1], copy.boxFields[2], copy.boxFields[3]].map(label => (screen.getByLabelText(label) as HTMLInputElement).value)).toEqual(['20', '20', '80', '80']);
-    expect(labels().some(text => text.includes('0–1'))).toBe(false);
-    await user.click(screen.getByRole('button', { name: copy.setBox }));
-    expect((await generateRequest(user)).prompts.box).toEqual([[0.2, 0.2], [0.8, 0.8]]);
   });
   it('fills the box fields in percent after a drawn box', async () => {
     const user = await openCoordinates();

@@ -171,7 +171,8 @@ export async function automationProjectLooks(command: ProjectLookCommand, submit
   const lookIds = new Set(saved.methods.map(look => look.methodId));
   const jobs = lookIds.size ? projectMethodJobs((await database.list()).jobs, project).filter(job => lookIds.has(job.plan.recipeId)) : [];
   const results = await readLookResults(project, jobs, database, false);
-  return { projectId: project.id, looks: saved.methods.map(look => ({
+  const unreadableLooks = (saved.unavailableCount ?? 0) + (saved.unreadableMethodIds?.length ?? 0);
+  return { projectId: project.id, ...(unreadableLooks ? { unreadableLooks } : {}), looks: saved.methods.map(look => ({
     methodId: look.methodId, name: look.name,
     versions: look.versions.flatMap(({ version, stale }) => {
       const { definition } = version;

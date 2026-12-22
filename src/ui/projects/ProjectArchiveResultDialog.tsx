@@ -5,6 +5,8 @@ import { Dialog } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogStatRow } from '@/ui/primitives/dialogParts';
 
+import { BackupList } from './ProjectBackupParts';
+import { PROJECT_BACKUP_COPY } from './projectBackupCopy';
 import { archiveCountLabel, archiveResultSummary, type ArchiveResultItem } from './projectArchiveResultModel';
 import { PROJECT_DETAIL_COPY } from './projectDetailCopy';
 import type { ProjectArchiveReceipt } from './projectArchiveReceiptModel';
@@ -43,7 +45,7 @@ export function ProjectArchiveResultDialog({
   const status = receipt?.requestStatus ?? requestStatus;
   // Success only for a ready, complete backup: no skipped photos, no rows left out, no failed or uncertain download.
   const needsAttention = status === 'failed' || status === 'uncertain' || shownExcluded.length > 0
-    || (receipt ? receipt.excludedCount > 0 || !receipt.detailsAvailable : false);
+    || (receipt ? receipt.excludedCount > 0 || receipt.leftOut.length > 0 || !receipt.detailsAvailable : false);
 
   return (
     <Dialog
@@ -78,6 +80,8 @@ export function ProjectArchiveResultDialog({
           <li>{projectArchiveSourceCounts(receipt)}</li>
           {!receipt.detailsAvailable ? <li className="flex items-start gap-1.5 text-primary"><TriangleAlert aria-hidden="true" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" />{COPY.unavailableDetails}</li> : null}
         </ul>
+        <BackupList lines={receipt.contents} title={PROJECT_BACKUP_COPY.contents} tone="in" />
+        <BackupList lines={receipt.leftOut} title={PROJECT_BACKUP_COPY.leftOut} tone="out" />
         <DialogDetails summary="How it works">
           <p className="mb-2 leading-5">{COPY.scope}</p>
           <p className="leading-5">{COPY.prepared}</p>

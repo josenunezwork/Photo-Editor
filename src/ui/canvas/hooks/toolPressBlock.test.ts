@@ -140,7 +140,10 @@ describe('toolPressBlock', () => {
   it('names a locked or non-pixel layer for Transform', () => {
     expect(toolPressBlock(input(raster({ locked: true }), { activeTool: 'transform' }))?.kind).toBe('transform-locked');
     const group = createGroupLayer({ id: 'g', name: 'G', width: 32, height: 32 });
-    expect(toolPressBlock({ ...input(raster(), { activeTool: 'transform' }), document: docWith(group) })?.kind).toBe('transform-not-pixels');
+    expect(toolPressBlock({ ...input(raster(), { activeTool: 'transform' }), document: docWith(group) })?.kind).toBe('transform-set-empty');
+    const inside = (more: Parameters<typeof raster>[0]) => ({ ...docWith(group), layers: [{ ...raster(more), parentId: 'g' }, group] });
+    expect(toolPressBlock({ ...input(raster(), { activeTool: 'transform' }), document: inside({}) })).toBeNull();
+    expect(toolPressBlock({ ...input(raster(), { activeTool: 'transform' }), document: inside({ locked: true }) })?.kind).toBe('transform-set-fixed');
     expect(toolPressBlock(input(raster(), { activeTool: 'transform' }))).toBeNull();
   });
 

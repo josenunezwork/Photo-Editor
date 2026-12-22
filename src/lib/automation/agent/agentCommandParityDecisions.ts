@@ -780,6 +780,7 @@ export const AGENT_COMMAND_PARITY_DECISIONS_V1: Readonly<Record<string, AgentCom
   'editor.tool.pen': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },
   'editor.tool.pencil': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },
   'editor.tool.picker': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },
+  'editor.tool.quickselect': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },
   'editor.tool.shape': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },
   'editor.tool.smudge': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },
   'editor.tool.sponge': { tier: 'reviewed-local', rationale: 'Tool activation; AGENT_TOOL_NAMES has no tool-selection verb.' },

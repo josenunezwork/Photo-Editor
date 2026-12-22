@@ -688,8 +688,9 @@ flattening. Browser storage can still be unavailable or cleared outside the app.
 
 **Status:** shipped
 
-**What works:** `.gimpshoproj` carries local project and cull metadata, snapshot documents, and
-readable handle-source files. Import creates a fresh Local project without opening tabs.
+**What works:** `.gimpshoproj` carries local project and cull metadata, product groups and product details,
+Instructions for Ask, saved decisions, the grid's view, saved look settings (to be proved again before use), snapshot
+documents, and readable handle-source files. Import creates a fresh Local project without opening tabs.
 
 **Boundary:** It is not a Cloud-backup superset: unreadable/remote-only documents may be skipped;
 readable File-backed originals are portable but never uploaded. Limits are 512 MiB compressed,

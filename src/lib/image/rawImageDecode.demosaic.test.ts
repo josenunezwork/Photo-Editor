@@ -92,6 +92,9 @@ function buildPatternDng(opts: PatternDngOptions): { bytes: Uint8Array; gtSrgb: 
   const neutral = opts.asShotNeutral ?? [0.5, 1.0, 0.8];
   const orientation = opts.orientation ?? 1;
   const [cfaH, cfaW] = cfaDim;
+  // The CFA pattern and the black-level repeat start at the active area's corner (DNG specification).
+  const [top, left] = opts.activeArea ?? [0, 0];
+  const phase = (at: number, start: number, size: number) => (((at - start) % size) + size) % size;
 
   const pixelBytes = new Uint8Array(width * height * cpp * 2);
   const pixelView = new DataView(pixelBytes.buffer);
@@ -114,9 +117,9 @@ function buildPatternDng(opts: PatternDngOptions): { bytes: Uint8Array; gtSrgb: 
           pixelView.setUint16(((y * width + x) * 3 + ch) * 2, Math.round(blk + cam * (whiteLevel - blk)), true);
         }
       } else {
-        const rc = cfaPattern[(y % cfaH) * cfaW + (x % cfaW)]!;
+        const rc = cfaPattern[phase(y, top, cfaH) * cfaW + phase(x, left, cfaW)]!;
         const rgb = rc > 2 ? 1 : rc;
-        const blk = blackLevels.length === 4 ? blackLevels[rc & 3]! : blackLevels[0]!;
+        const blk = blackLevels.length === 4 ? blackLevels[phase(y, top, 2) * 2 + phase(x, left, 2)]! : blackLevels[0]!;
         const val = rgb === 0 ? r : rgb === 1 ? g : b;
         const cam = Math.max(0, Math.min(1, val * neutral[rgb]!));
         pixelView.setUint16((y * width + x) * 2, Math.round(blk + cam * (whiteLevel - blk)), true);
@@ -313,8 +316,8 @@ describe('rawImageDecode demosaic modes (bilinear default vs RCD)', () => {
     ];
     for (const [name, evalLinearRgb, expectedPrefix] of pinned) {
       const { bytes } = buildPatternDng({ width: 512, height: 512, evalLinearRgb });
-      const def = await decodeRawImage(bytes, { maxPixels: MAX, wasm });
-      const explicit = await decodeRawImage(bytes, { maxPixels: MAX, wasm, demosaic: 'bilinear' });
+      const def = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm });
+      const explicit = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'bilinear' });
       expect(sha256Prefix(def.data), `${name} default bilinear sha`).toBe(expectedPrefix);
       expect(explicit.data, `${name} explicit bilinear == default`).toEqual(def.data);
     }
@@ -336,8 +339,8 @@ describe('rawImageDecode demosaic modes (bilinear default vs RCD)', () => {
 
     for (const testCase of cases) {
       const { bytes, gtSrgb } = buildPatternDng({ width: 512, height: 512, evalLinearRgb: testCase.fn });
-      const bil = await decodeRawImage(bytes, { maxPixels: MAX, wasm, demosaic: 'bilinear' });
-      const rcd = await decodeRawImage(bytes, { maxPixels: MAX, wasm, demosaic: 'rcd' });
+      const bil = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'bilinear' });
+      const rcd = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'rcd' });
       expect(rcd.data, `${testCase.name} RCD must differ from bilinear`).not.toEqual(bil.data);
 
       const mBil = measureQuality(bil.data, gtSrgb, 512, 512);
@@ -376,8 +379,8 @@ describe('rawImageDecode demosaic modes (bilinear default vs RCD)', () => {
         cfaPattern,
         evalLinearRgb: zonePlate,
       });
-      const bil = await decodeRawImage(bytes, { maxPixels: MAX, wasm, demosaic: 'bilinear' });
-      const rcd = await decodeRawImage(bytes, { maxPixels: MAX, wasm, demosaic: 'rcd' });
+      const bil = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'bilinear' });
+      const rcd = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'rcd' });
       const mBil = measureQuality(bil.data, gtSrgb, 144, 144);
       const mRcd = measureQuality(rcd.data, gtSrgb, 144, 144);
       expect(mRcd.psnr, `${name} RCD PSNR (${mRcd.psnr.toFixed(2)} vs bil ${mBil.psnr.toFixed(2)})`).toBeGreaterThan(mBil.psnr + 6);
@@ -385,7 +388,7 @@ describe('rawImageDecode demosaic modes (bilinear default vs RCD)', () => {
 
     // Odd ActiveArea crop + 4-channel black levels + colour patches
     const { bytes: patchDng } = writeSyntheticDng({ patches, columns: 3, patchSize: 16 });
-    const patchRcd = await decodeRawImage(patchDng, { maxPixels: MAX, wasm, demosaic: 'rcd' });
+    const patchRcd = await decodeRawImage(patchDng, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'rcd' });
     patches.forEach((expected, index) => {
       const px = (index % 3) * 16 + 8;
       const py = Math.floor(index / 3) * 16 + 8;
@@ -403,8 +406,8 @@ describe('rawImageDecode demosaic modes (bilinear default vs RCD)', () => {
       blackLevels: [200, 300, 350, 250],
       evalLinearRgb: zonePlate,
     });
-    const bilCrop = await decodeRawImage(oddCrop.bytes, { maxPixels: MAX, wasm, demosaic: 'bilinear' });
-    const rcdCrop = await decodeRawImage(oddCrop.bytes, { maxPixels: MAX, wasm, demosaic: 'rcd' });
+    const bilCrop = await decodeRawImage(oddCrop.bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'bilinear' });
+    const rcdCrop = await decodeRawImage(oddCrop.bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'rcd' });
     // Extract cropped ground truth [top=3..155, left=5..157]
     const cw = 152, ch = 152;
     const gtCropped = new Uint8Array(cw * ch * 4);
@@ -419,11 +422,11 @@ describe('rawImageDecode demosaic modes (bilinear default vs RCD)', () => {
   it('produces exact geometric permutations across all 8 EXIF orientations in RCD', async () => {
     const w = 139, h = 133; // non-tile-aligned asymmetric dimensions crossing 128px tile boundary
     const baseDng = buildPatternDng({ width: w, height: h, orientation: 1, evalLinearRgb: fineDiagonals });
-    const base = await decodeRawImage(baseDng.bytes, { maxPixels: MAX, wasm, demosaic: 'rcd' });
+    const base = await decodeRawImage(baseDng.bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'rcd' });
 
     for (let orientation = 2; orientation <= 8; orientation += 1) {
       const { bytes } = buildPatternDng({ width: w, height: h, orientation, evalLinearRgb: fineDiagonals });
-      const got = await decodeRawImage(bytes, { maxPixels: MAX, wasm, demosaic: 'rcd' });
+      const got = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'rcd' });
       const swap = orientation >= 5 && orientation <= 8;
       expect([got.width, got.height], `orientation ${String(orientation)} dims`).toEqual(swap ? [h, w] : [w, h]);
       for (let oy = 0; oy < got.height; oy += 1) {
@@ -462,8 +465,8 @@ describe('rawImageDecode demosaic modes (bilinear default vs RCD)', () => {
     };
     const imgA = buildPatternDng({ width: 260, height: 260, evalLinearRgb: (x, y) => scene(x, y) });
     const imgB = buildPatternDng({ width: 160, height: 160, evalLinearRgb: (x, y) => scene(x + 64, y + 64) });
-    const decA = await decodeRawImage(imgA.bytes, { maxPixels: MAX, wasm, demosaic: 'rcd' });
-    const decB = await decodeRawImage(imgB.bytes, { maxPixels: MAX, wasm, demosaic: 'rcd' });
+    const decA = await decodeRawImage(imgA.bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'rcd' });
+    const decB = await decodeRawImage(imgB.bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'rcd' });
 
     let maxDiff = 0;
     for (let ay = 84; ay < 176; ay += 1) {
@@ -488,7 +491,7 @@ describe('rawImageDecode demosaic modes (bilinear default vs RCD)', () => {
       ['all-white', [2.5, 2.5, 2.5] as const, 255],
     ] as const) {
       const { bytes } = buildPatternDng({ width: 64, height: 64, evalLinearRgb: () => rgb });
-      const res = await decodeRawImage(bytes, { maxPixels: MAX, wasm, demosaic: 'rcd' });
+      const res = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'rcd' });
       for (let i = 0; i < res.data.length; i += 4) {
         expect([res.data[i], res.data[i + 1], res.data[i + 2], res.data[i + 3]], `${label} @${String(i)}`).toEqual([expected, expected, expected, 255]);
       }
@@ -497,7 +500,7 @@ describe('rawImageDecode demosaic modes (bilinear default vs RCD)', () => {
     // Tiny dimensions (< 3x3 falls back to bilinear; >= 3x3 runs RCD cleanly without OOB)
     for (const [width, height] of [[1, 1], [2, 2], [3, 3], [4, 4], [5, 7], [15, 17]] as const) {
       const { bytes } = buildPatternDng({ width, height, evalLinearRgb: colourEdges });
-      const res = await decodeRawImage(bytes, { maxPixels: MAX, wasm, demosaic: 'rcd' });
+      const res = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'rcd' });
       expect([res.width, res.height]).toEqual([width, height]);
       for (let i = 3; i < res.data.length; i += 4) expect(res.data[i]).toBe(255);
     }
@@ -517,8 +520,8 @@ describe('rawImageDecode demosaic modes (bilinear default vs RCD)', () => {
       { width: 48, height: 32, cpp: 3 as const, evalLinearRgb: colourEdges },
     ]) {
       const { bytes } = buildPatternDng(spec);
-      const bil = await decodeRawImage(bytes, { maxPixels: MAX, wasm, demosaic: 'bilinear' });
-      const rcd = await decodeRawImage(bytes, { maxPixels: MAX, wasm, demosaic: 'rcd' });
+      const bil = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'bilinear' });
+      const rcd = await decodeRawImage(bytes, { rendering: 'plain', maxPixels: MAX, wasm, demosaic: 'rcd' });
       expect(rcd.data).toEqual(bil.data);
     }
 

@@ -20,7 +20,7 @@ import { atomic, directory, inside, message, outputPath } from './storage';
 /**
  * The physical floors `summarizeCatalogueSetMetrics` uses before it flags a row, restated so a route split is judged by
  * the same bar (src/lib/automation/generalImage/catalogueSetSummary.ts): backdrop ΔE00 2 (:997), margins 0.03
- * (:1000-1003), ground line 0.03 (:1005). `catalogueReleaseDrift.test.ts` fails if these and that file's flags disagree.
+ * (:1000-1003), ground line 0.03 (:1005). Keep both in step.
  */
 export const RELEASE_DRIFT_FLOORS = { margin: 0.03, groundline: 0.03, backdropDe00: 2 } as const;
 

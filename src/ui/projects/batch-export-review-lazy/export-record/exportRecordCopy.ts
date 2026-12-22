@@ -1,4 +1,4 @@
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
 
 import { EXPORT_GAP_ORDER, type ExportGapPhoto, type ExportGapWhy } from './exportGap';
@@ -14,7 +14,7 @@ export const EXPORT_RECORD_COPY = Object.freeze({
   /** The export in one line, before it starts and on its receipt: how many go out, how many stay behind and why. */
   exportSummary: (count: number, leftOut: string | null) =>
     `${countNoun(count, 'photo')} · ${leftOut ?? 'every photo in this project'}`,
-  leftOut: (count: number, reasons: string) => `${count.toString()} left out${reasons ? `: ${reasons}` : ''}`,
+  leftOut: (count: number, reasons: string) => `${countText(count)} left out${reasons ? `: ${reasons}` : ''}`,
   leftOutReasons: {
     'need-you': count => count === 1 ? 'still needs you' : 'still need you',
     'ready-not-kept': () => 'ready but not kept',
@@ -44,7 +44,7 @@ export const EXPORT_RECORD_COPY = Object.freeze({
   title: (when: string) => when ? `Last export · ${when}` : 'Last export',
   destinations: { downloads: 'Downloads', folder: 'Folder', zip: 'ZIP' },
   summary: (files: number, destination: string) => `${countNoun(files, 'file')} · ${destination}`,
-  stopped: (writtenPhotos: number, askedPhotos: number) => `Stopped after ${writtenPhotos.toString()} of ${countNoun(askedPhotos, 'photo')}.`,
+  stopped: (writtenPhotos: number, askedPhotos: number) => `Stopped after ${countText(writtenPhotos)} of ${countNoun(askedPhotos, 'photo')}.`,
   unconfirmed: 'The app could not confirm this export. These files were sent before it lost track.',
   unhashed: (count: number) => `${countNoun(count, 'file')} could not be listed.`,
   /** The whole body of a finished export that sent no file. */
