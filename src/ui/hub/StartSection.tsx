@@ -96,7 +96,7 @@ export interface StartSectionProps {
 /** Buttons that open the editor start loading its chrome on hover, focus or press, as HubPhotoEntry's do. */
 const WARM_EDITOR_ENTRY = { onFocus: warmEditorEntry, onPointerDown: warmEditorEntry, onPointerEnter: warmEditorEntry } as const;
 
-const PRESET_CARD = 'focus-ring rounded bg-[var(--control-fill)] px-2 py-2 text-left transition-colors duration-150 ease-pro hover:bg-hover';
+const PRESET_CARD = 'btn btn-quiet focus-ring mo-press rounded border border-transparent bg-button-fill px-3 py-2 text-left transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 
 /** The photo entry, with the specialist starting tools inside its remembered More disclosure. */
 export function StartSection({
