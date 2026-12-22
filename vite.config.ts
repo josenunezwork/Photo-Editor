@@ -1052,6 +1052,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The frame both review folders share. Unpinned it would emit as a precached `assets/` orphan of two first-use chunks;
   // Jobs always loads this chunk first, so the results review pays nothing for it.
   { chunk: 'job-history-checkpoint', match: 'exact', path: 'src/ui/automation/jobs/RunReviewDialog.tsx' },
+  // The plain words for a stored run reason: Activity, Run History, the results review and a project's own review all read
+  // them, so a chunk of their own keeps each side's closure free of the others.
+  { chunk: 'stored-run-reason', match: 'exact', path: 'src/ui/automation/jobs/storedRunReason.ts' },
+  { chunk: 'stored-run-reason', match: 'exact', path: 'src/ui/automation/jobs/StoredReasonText.tsx' },
   // Install-precache trim: modules whose own chunks only first-use chunks imported (statically or through import()),
   // so precaching them bought nothing offline. Each joins a first-use chunk its importers already load.
   ...([
@@ -2035,7 +2039,7 @@ export function emittedChunkFileName(chunkName: string): string {
   const exportComparisonRoot = exportComparisonOnDemandChunkRoot(chunkName);
   if (exportComparisonRoot) return `${exportComparisonRoot}/[name]-[hash].js`;
   if (chunkName === 'target-results-snapshot') return 'target-review-lazy/[name]-[hash].js';
-  if (chunkName === 'job-history-checkpoint') return 'job-history-lazy/[name]-[hash].js';
+  if (chunkName === 'job-history-checkpoint' || chunkName === 'stored-run-reason') return 'job-history-lazy/[name]-[hash].js';
   // u-precachetrim: the jobs database's memory cleanup and the automation bridge's project management, both import()-only.
   if (chunkName === 'automation-memory-maintenance' || chunkName === 'automation-project-management' || chunkName === 'automation-project-management-copy') {
     return 'project-automation-lazy/[name]-[hash].js';
