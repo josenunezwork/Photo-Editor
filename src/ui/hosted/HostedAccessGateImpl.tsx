@@ -60,14 +60,8 @@ import {
   DIALOG_PRIMARY_LIFT_CLASS,
   DIALOG_SUBMIT_BUTTON_CLASS,
 } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogChecklist,
-  DialogChoiceCards,
-  DialogDetails,
-  DialogIconTile,
-  type DialogTone,
-} from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile, type DialogTone } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards } from '@/ui/primitives/dialogChoiceParts';
 import { useOptionalCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { EDITOR_NOTICE_CLASS, EDITOR_NOTICE_MESSAGE_CLASS, EditorNoticeContentContext } from '@/ui/layout/EditorNoticeSeat';
 

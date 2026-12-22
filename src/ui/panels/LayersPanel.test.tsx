@@ -1,7 +1,7 @@
 import { LAYER_OPACITY_DRAFT_COPY } from '@/lib/layer/layerOpacityDraftCopy';
 import { LAYER_MASK_APPLY_LOCKED_REASON, LAYER_MASK_TARGET_COPY } from '@/lib/layer/layerMaskActions';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
-import { primaryKeyName } from '@/lib/layer/layerMeta';
+import { layerPanelFooterActionMeta, primaryKeyName } from '@/lib/layer/layerPanelMeta';
 import { altKeyName } from '@/lib/shell/shortcutLabels';
 // @vitest-environment jsdom
 import { useEffect, type ReactNode } from 'react';
@@ -42,7 +42,6 @@ import { LAYER_ALIGNMENT_WORKFLOW_COPY as ALIGNMENT_COPY } from './layerAlignmen
 import { LAYER_STYLE_SELECTION_WORKFLOW_COPY as STYLE_SELECTION_COPY } from './layerStyleSelectionWorkflowCopy';
 import { LAYER_CLIPPING_WORKFLOW_COPY as CLIPPING_COPY } from './layerClippingWorkflowCopy';
 import { MASK_REUSE_LAUNCH_COPY as MASK_REUSE_COPY } from './maskReuseCopy';
-import { layerPanelFooterActionMeta } from '@/lib/layer/layerMeta';
 import { selectedLayersOutsideFilteredViewNotice } from './layerSelectionFilterCopy';
 import { closeLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 import { confirmLayerUngroupReview } from '@/ui/dialogs/layerUngroupReviewConfirm';

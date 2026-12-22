@@ -2,7 +2,7 @@
 import { act, cleanup, render } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { rasterizeRectangle } from '@/model/Selection';
-import { screenRefinementSource } from '@/lib/selection/refinementMask';
+import { screenRefinementSource } from '@/lib/selection/edgeRefinementMask';
 import { ensureSelectionBlockSummary, getSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import type { SelectionRefinementView, SelectionRefinementWorkflow } from '@/ui/canvas/hooks/useSelectionRefinementWorkflow';
 import type { RefinementViewMode } from '@/lib/selection/refinementMask';

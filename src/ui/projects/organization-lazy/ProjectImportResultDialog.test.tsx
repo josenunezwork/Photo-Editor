@@ -5,7 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { INGEST_SKIP_REASONS } from '@/lib/library/bulkIngestSummary';
 import { TooltipProvider } from '@/ui/primitives';
 import { PROJECT_IMPORT_RESULT_COPY as COPY } from '@/ui/projects/projectImportResultCopy';
-import { mergePreSkippedSummary, projectImportResult, type ProjectImportSettlement } from '@/ui/projects/projectImportResultModel';
+import { type ProjectImportSettlement } from '@/ui/projects/projectImportResultModel';
+import { mergePreSkippedSummary, projectImportResult } from '@/ui/projects/projectImportResult';
 import type { ProjectImportResultReview } from '@/ui/projects/useProjectImportResults';
 import { ProjectImportResultDialog } from './ProjectImportResultDialog';
 

@@ -1,7 +1,7 @@
 import { lazy, Suspense, useLayoutEffect, useRef, useState } from 'react';
 import { ENGINE_FAILURE_COPY } from '@/ui/automation/agentRun/generalImage/engineProblemFixCopy';
 import { ENERGY_DRAINED } from '@/ui/primitives/energy';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { AskAvailableMark, playAskConfirmSwell, playAskSwapFade } from './AskOutcomeMark';
 import type { AskExperienceHostProps } from './askPresentationTypes';
 

@@ -7,12 +7,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogChoiceCards,
-  type DialogChoice,
-  type DialogTone,
-} from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, type DialogTone } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { LAYERED_EXPORT_DIALOG_COPY as COPY } from './layeredExportCopy';
 import { LayeredExportReportComparison } from './LayeredExportReportComparison';

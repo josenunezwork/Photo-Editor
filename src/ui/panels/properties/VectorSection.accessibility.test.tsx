@@ -3,7 +3,7 @@ import { act, cleanup, fireEvent, getRoles, logRoles, render, screen } from '@te
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { vectorSectionDisabledReason } from '@/lib/shell/propertiesPanelState';
+import { vectorSectionDisabledReason } from '@/lib/shell/propertiesPanelNotes';
 import { createVectorFill, createVectorStroke } from '@/model/VectorContent';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';

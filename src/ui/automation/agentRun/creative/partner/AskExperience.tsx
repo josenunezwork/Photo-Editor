@@ -4,7 +4,7 @@ import { AskEngineNeededReply } from './AskEngineNeededReply';
 import { ASK_OFFER_COPY } from './askOfferCopy';
 import { askEngineOpenLabel } from './askEngineOpenRoute';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
-import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
+import { parsePhotoTriageRequest } from '@/lib/library/photoTriageRequest';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { askEditorCommands } from '@/lib/command/askEditorCommands';
 import { isSpotHealRequest, readRetouchRemoveTarget } from '@/lib/command/spotHealRequest';

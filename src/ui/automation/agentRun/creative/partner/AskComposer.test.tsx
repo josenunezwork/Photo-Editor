@@ -14,7 +14,7 @@ import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 
 function render(element: ReactElement) { return renderUnwrapped(element, { wrapper: TooltipProvider }); }

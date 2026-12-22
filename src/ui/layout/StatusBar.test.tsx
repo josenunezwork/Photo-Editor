@@ -22,7 +22,7 @@ vi.mock('@/ui/layout/AutosaveProtectionIndicator', () => ({
   AutosaveProtectionIndicator: () => null,
 }));
 
-import { documentMemoryStatusMeta } from '@/lib/document/documentStats';
+import { documentMemoryStatusMeta } from '@/lib/document/documentStatusCopy';
 import {
   QUICK_MASK_REFUSAL_HINT,
 } from '@/lib/shell/toolHints';

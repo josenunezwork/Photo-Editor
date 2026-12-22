@@ -4,6 +4,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { STORAGE_FULL_OPERATION, StorageFullError, storageFullErrorFor } from '@/lib/platform/storageFullCopy';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import type { Document } from '@/model/Document';
+import { loadProjectStrict } from '@/lib/library/libraryDb';
 import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
@@ -124,7 +125,6 @@ async function saveStandaloneProjectDocument(document: Document, actions: SavePo
 
 /** A failed Library read does not establish that the photo was removed. */
 export async function readLinkedProjectSaveTarget(document: Document, link: ProjectDocumentLink, current: () => boolean) {
-  const { loadProjectStrict } = await import('@/lib/library/libraryDb');
   const project = await loadProjectStrict(link.projectId);
   const ref = linkedProjectPhoto(project, link);
   if (!current() || getProjectDocumentLink(document.id) !== link) return null;

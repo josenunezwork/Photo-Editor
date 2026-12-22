@@ -76,26 +76,28 @@ import {
 import { readHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import { useEditorStore } from '@/state/editorStore';
 import {
+  type Command,
   currentHistoryIndex,
+  historyCommandTitle,
+  historyEntryPhase,
+  type HistoryEntryPhase,
+  type HistoryIcon,
+  historyIconForCommand,
+  type HistoryPanelActionMeta,
+  type HistoryPanelEmptyState,
+  historyTimelineEntries,
+  historyTimelineStats,
+  stampHistoryCommands,
+} from '@/state/history';
+import {
   HISTORY_KIND_FILTERS,
   historyEntryActionLabel,
-  historyEntryPhase,
-  historyCommandTitle,
-  historyIconForCommand,
   historyKindFilterCount,
   historyPanelActionMeta,
   historyPanelEmptyState,
   historyPanelSearchMeta,
   historyStepTimeLabel,
-  historyTimelineStats,
-  historyTimelineEntries,
-  stampHistoryCommands,
-  type Command,
-  type HistoryEntryPhase,
-  type HistoryIcon,
-  type HistoryPanelActionMeta,
-  type HistoryPanelEmptyState,
-} from '@/state/history';
+} from '@/lib/history/historyPanelView';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, SearchInput, Select, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';

@@ -1,14 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import {
-  documentMemoryStatusMeta,
-  documentSaveStatusMeta,
   documentSaveStatusText,
   documentStatusCopyText,
-  documentStructureStatusMeta,
   documentStructureStatusText,
   estimateDocumentMemoryBytes,
   formatBytes,
 } from './documentStats';
+import { documentMemoryStatusMeta, documentSaveStatusMeta, documentStructureStatusMeta } from './documentStatusCopy';
 import { createDocument, type Document } from '@/model/Document';
 import { createLayerStyle, type Layer } from '@/model/Layer';
 import { makeAdjustmentLayer, makeGroupLayer, makeRasterLayer } from '@/test/factories';

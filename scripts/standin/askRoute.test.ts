@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { askProjectExportRequest } from '@/lib/command/askProjectExport';
 import { readCreativeAssignmentEarlierReferenceV1 } from '@/lib/automation/agent/creativePartner/earlierKeepWords';
 import { isMatchPhotoToOthersRequest, readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
-import { parsePhotoTriageRequest } from '@/lib/library/projectPhotoTriage';
+import { parsePhotoTriageRequest } from '@/lib/library/photoTriageRequest';
 import { isExplicitImageEngineRequest, isGlassRealismEdit, isNonPhotoRequest } from '@/ui/automation/agentRun/creative/partner/askEnginePrompt';
 import { isAskHoldWhyQuestion } from '@/ui/automation/agentRun/creative/partner/askProjectHoldWhy';
 import { askProjectRepeatFix } from '@/ui/automation/agentRun/creative/partner/askProjectRepeatFix';

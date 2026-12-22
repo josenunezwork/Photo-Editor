@@ -6,24 +6,26 @@ import { createAdjustmentLayer, createGroupLayer, createLayerStyle, createRaster
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
 import {
   activeLayerStatusCopyText,
-  layerColorFilterOptionMeta,
   layerColorLabelName,
+  layerPanelFilterDisclosureMeta,
+  layerRowMetaText,
+  layerTypeLabel,
+} from './layerMeta';
+import {
+  layerColorFilterOptionMeta,
   layerFilterCountMeta,
   layerGroupCompositingContextActionMeta,
   layerListEmptyState,
   layerMaskActionMeta,
   layerPanelFooterActionMeta,
-  layerPanelFilterDisclosureMeta,
   layerPanelHeaderControlMeta,
   layerPanelLockActionMeta,
   layerPanelSearchMeta,
-  layerRowMetaText,
   layerRowMetaTooltip,
   layerTargetActionMeta,
-  layerTypeLabel,
   layerVisibilityActionMeta,
   layerVisibilityAnnouncement,
-} from './layerMeta';
+} from './layerPanelMeta';
 
 function effect(id: string, enabled = true): AdjustmentNode {
   return {

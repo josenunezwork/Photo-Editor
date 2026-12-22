@@ -841,7 +841,7 @@ describe('GroupEngineCard: props in, callbacks out', () => {
       '@/ui/automation/agentRun/creative/partner/askCopy',
       '@/ui/automation/agentRun/generalImage/generalImageMoney',
       '@/ui/primitives/energy',
-      '@/ui/primitives/energyEdge',
+      '@/ui/primitives/energyMark',
       'react',
     ]);
     expect(source).toMatch(/import type \{[^}]+\} from '@\/lib\/automation\/project\/groupEngine'/);

@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { energyView, ENERGY_REST } from '@/ui/primitives/energy';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { AskOutcomeMark } from './AskOutcomeMark';
 import { AskPresenceMark } from './AskPresenceMark';
 

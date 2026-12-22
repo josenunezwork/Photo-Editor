@@ -18,8 +18,8 @@ vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => {
   return { ...actual, useCanvasActions: () => { renders.panel += 1; return actual.useCanvasActions(); } };
 });
 // StatusBar is the only caller of the memory readout.
-vi.mock('@/lib/document/documentStats', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@/lib/document/documentStats')>();
+vi.mock('@/lib/document/documentStatusCopy', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/document/documentStatusCopy')>();
   return {
     ...actual,
     documentMemoryStatusMeta: (...args: Parameters<typeof actual.documentMemoryStatusMeta>) => {
@@ -43,7 +43,7 @@ vi.mock('./properties/ParameterSliderControls', async (importOriginal) => {
   };
 });
 
-import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDock';
+import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDockView';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { StatusBar } from '@/ui/layout/StatusBar';

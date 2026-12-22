@@ -32,7 +32,7 @@ type JobsReader = Pick<AutomationJobsDatabase, 'list' | 'listItems'>;
 /** The run holding this photo, read before the Keep writes (its head must still be the one the run recorded). */
 export async function readAskSetHeldRun(project: LibraryProject, refId: string, database?: JobsReader): Promise<ProjectHeldPhotoRun | null> {
   try {
-    const { readProjectHeldPhotoRun } = await import('@/lib/automation/project/jobs/projectMethodCoverage');
+    const { readProjectHeldPhotoRun } = await import('@/lib/automation/project/jobs/projectMethodKeptReads');
     return await readProjectHeldPhotoRun(project, refId, database ?? await liveJobsReader());
   } catch {
     // An unreadable job ledger records nothing: the Keep itself still stands.

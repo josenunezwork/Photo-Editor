@@ -34,18 +34,17 @@ import { colorToneSwatches, type ColorToneSwatch } from '@/lib/color/colorTones'
 import type { ColorSamplerDocumentContext, ColorSamplerReadout, PinnedColorSampler } from '@/lib/color/colorSamplers';
 import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
-import { recentColorsActionMeta, recentColorsCountMeta, RECENT_COLORS_EMPTY, recentColorSwatchMeta } from '@/lib/recent/recentColors';
+import { RECENT_COLORS_EMPTY, recentColorsActionMeta, recentColorsCountMeta, recentColorSwatchMeta } from '@/lib/recent/recentColorsCopy';
+import { SAVED_PALETTE_SAVE_UNCONFIRMED_COPY, savedPaletteCssTokensText } from '@/lib/shell/savedColors';
 import {
   generatedPaletteSaveMeta,
+  SAVED_PALETTE_EMPTY,
+  SAVED_PALETTE_MOVE_COPY,
+  SAVED_PALETTE_UNDO_COPY,
   savedPaletteActionMeta,
   savedPaletteCapacityMeta,
   savedPaletteCssTokensMeta,
-  savedPaletteCssTokensText,
-  SAVED_PALETTE_EMPTY,
-  SAVED_PALETTE_MOVE_COPY,
-  SAVED_PALETTE_SAVE_UNCONFIRMED_COPY,
-  SAVED_PALETTE_UNDO_COPY,
-} from '@/lib/shell/savedColors';
+} from '@/lib/shell/savedPaletteCopy';
 import {
   colorChannelInputMeta,
   colorHexCopyLabel,

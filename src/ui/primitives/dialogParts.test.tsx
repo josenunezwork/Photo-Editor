@@ -8,14 +8,12 @@ import { FileImage, ImagePlus, Trash2 } from 'lucide-react';
 import {
   DIALOG_CHECKLIST_VISIBLE_ROWS,
   DialogChecklist,
-  DialogChoiceCards,
   DialogDetails,
   DialogEmptyState,
   DialogIconTile,
-  DialogPreviewStrip,
   DialogStatRow,
-  type DialogChoice,
 } from './dialogParts';
+import { DialogChoiceCards, DialogPreviewStrip, type DialogChoice } from './dialogChoiceParts';
 import { Dialog } from './Dialog';
 import { TooltipProvider } from './Tooltip';
 

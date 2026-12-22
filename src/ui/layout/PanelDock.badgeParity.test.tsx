@@ -15,12 +15,8 @@ import { PanelDock } from './PanelDock';
 import { channelBadgeDetail, channelBadgeLabel } from '@/lib/shell/channelsMeta';
 import { historyMemoryUsageMeta } from '@/lib/history/historySummary';
 import { navigatorViewSummary } from '@/lib/shell/navigator';
-import {
-  panelDockBadgeMeta,
-  panelDockBadgeShowsLabel,
-  type PanelDockBadgeInput,
-  type PanelDockPanelId,
-} from '@/lib/shell/panelDock';
+import type { PanelDockBadgeInput, PanelDockPanelId } from '@/lib/shell/panelDock';
+import { panelDockBadgeMeta, panelDockBadgeShowsLabel } from '@/lib/shell/panelDockView';
 import { createAdjustmentNode } from '@/engine/ops/registry';
 import { createDocument } from '@/model/Document';
 import { createLayerStyle, createRasterLayer } from '@/model/Layer';

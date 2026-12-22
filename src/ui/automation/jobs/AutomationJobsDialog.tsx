@@ -47,7 +47,7 @@ import {
   type AutomationJobStatus,
 } from '@/lib/automation/project/jobs/index';
 import { saveTextFile } from '@/lib/export/encode';
-import { loadProjectsStrict } from '@/lib/library/libraryDb';
+import { loadProjectsStrict, loadProjectStrict, restoreProjectDocumentVersion } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { automationJobAllowsSeriesReviewV1 } from '@/lib/automation/project/jobs/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -195,14 +195,13 @@ const ProjectSeriesContinuationPanel = retryableSurface(async () => {
 }, 'Series Continuation', 'inline');
 
 async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> {
-  const [library, tabs, links, editor] = await Promise.all([
-    import('@/lib/library/libraryDb'),
+  const [tabs, links, editor] = await Promise.all([
     import('@/state/documentTabsStore'),
     import('@/ui/projects/projectDocumentLinkage'),
     import('@/state/editorStore'),
   ]);
   return {
-    database: automationJobsDatabase, readProject: library.loadProjectStrict,
+    database: automationJobsDatabase, readProject: loadProjectStrict,
     isOpen: (projectId, documentRefId) => {
       const active = editor.useEditorStore.getState().document;
       const activeLink = active ? links.getProjectDocumentLink(active.id) : undefined;
@@ -213,7 +212,7 @@ async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> 
       return link?.projectId === projectId && link.refId === documentRefId;
       });
     },
-    restore: library.restoreProjectDocumentVersion,
+    restore: restoreProjectDocumentVersion,
     createOperationId: () => `series-restore:${crypto.randomUUID()}`, now: () => Date.now(),
   };
 }

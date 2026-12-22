@@ -6,7 +6,6 @@ import { makeAdjustmentLayer, makeGroupLayer, makeRasterLayer } from '@/test/fac
 
 import {
   DEFAULT_EFFECT_COMPARISON_SPLIT,
-  effectComparisonBeforeCaptureKey,
   effectComparisonCaptureKey,
   effectComparisonControlMeta,
   effectComparisonOwnsEscape,
@@ -15,9 +14,9 @@ import {
   effectComparisonSplitFromPointer,
   effectComparisonSummary,
   effectComparisonVisibleGeometry,
-  effectComparisonWindowSplit,
   normalizeEffectComparisonSplit,
 } from './effectComparison';
+import { effectComparisonBeforeCaptureKey, effectComparisonWindowSplit } from './effectComparisonCapture';
 
 function effect(id: string, enabled = true, opacity?: number): Layer['effects'][number] {
   return {

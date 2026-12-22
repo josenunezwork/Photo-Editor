@@ -19,7 +19,8 @@ import type { GeneralImageMethodCapabilityBinding } from '@/lib/automation/gener
 import { methodSampleSelectionView } from '@/lib/automation/generalImage/methodSampleSelection';
 import type { MethodSampleProof } from '@/lib/automation/generalImage/methodSampleProof';
 import type { GeneralImageMethodVersion } from '@/lib/automation/generalImage/methodTypes';
-import { projectMethodArrivalPhotoIds, projectMethodJobs, projectMethodPhotos, readProjectMethodKeptPhotoIds } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { projectMethodArrivalPhotoIds, projectMethodJobs, projectMethodPhotos } from '@/lib/automation/project/jobs/projectMethodCoverage';
+import { readProjectMethodKeptPhotoIds } from '@/lib/automation/project/jobs/projectMethodKeptReads';
 import { savedLookOnlyRenamed } from '@/lib/automation/project/jobs/projectMethodKeep';
 import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
 import { readProjectMethodPlan } from '@/lib/automation/project/jobs/projectMethodPlan';

@@ -5,8 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { colorContrastSummary } from '@/lib/color/colorContrast';
 import { colorContrastReadoutMeta } from '@/lib/color/colorContrastReadout';
-import { RECENT_COLORS_EMPTY } from '@/lib/recent/recentColors';
-import { SAVED_PALETTE_EMPTY, SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedColors';
+import { RECENT_COLORS_EMPTY } from '@/lib/recent/recentColorsCopy';
+import { SAVED_PALETTE_EMPTY, SAVED_PALETTE_UNDO_COPY } from '@/lib/shell/savedPaletteCopy';
 import { colorChannelInputMeta, colorHexInputMeta, colorSwatchSelectMeta } from '@/lib/shell/toolbarColorLabels';
 import type { ExperienceMode } from '@/lib/shell/experienceMode';
 import type { PickedColorReadout } from '@/model/EditorValueTypes';

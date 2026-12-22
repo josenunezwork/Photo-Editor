@@ -84,13 +84,13 @@ import {
 import { blendIfSummary } from '@/lib/shell/blendIfMeta';
 import { HISTOGRAM_COPY, histogramUnavailableCopy } from '@/lib/shell/autoEnhanceCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
-import { effectSoloControlMeta } from '@/lib/effect/effectSoloPreview';
+import { effectSoloControlMeta } from '@/lib/effect/effectSoloControlMeta';
+import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import {
-  LAYER_STYLE_LABELS,
   adjacentLayerStyleOption,
   emptyLayerStyleQuickStartOptions,
-  filterLayerStylePresets,
   filterLayerStyleOptions,
+  filterLayerStylePresets,
   firstLayerStyleOption,
   layerStyleAddOptions,
   layerStyleMetaText,
@@ -99,38 +99,31 @@ import {
   layerStylePresetSearchEmptyState,
   layerStyleSearchEmptyState,
   layerStyleStackToggleMeta,
-} from '@/lib/layer/layerStyleMeta';
+} from '@/lib/layer/layerStylePicker';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clampFinite } from '@/lib/mathUtils';
 import { adjacentOp, countOps, filterOpCategories, firstOp, flattenOps, opDescription, opSearchEmptyState } from '@/lib/shell/opSearch';
 import { sourceByteSizeLabel, sourceFingerprintLabel } from '@/lib/image/sourceProvenance';
+import { type InspectorDisclosureId, type InspectorDisclosurePrefs, PANEL_DOCK_AUXILIARY_RESET_EVENT } from '@/lib/shell/panelDock';
 import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
-  PANEL_DOCK_AUXILIARY_RESET_EVENT,
   inspectorDisclosurePrefsWith,
   loadInspectorDisclosurePrefs,
   persistInspectorDisclosurePrefs,
-  type InspectorDisclosureId,
-  type InspectorDisclosurePrefs,
-} from '@/lib/shell/panelDock';
+} from '@/lib/shell/panelDockView';
+import type { PropertiesPanelEmptyAction } from '@/lib/shell/propertiesPanelState';
 import {
-  layerPositionDisabledReason,
-  pixelLayerFitDisabledReason,
   inspectorLayerNote,
   inspectorSelectionNote,
+  layerPositionDisabledReason,
+  pixelLayerFitDisabledReason,
   propertiesPanelEmptyState,
-  type PropertiesPanelEmptyAction,
-} from '@/lib/shell/propertiesPanelState';
+} from '@/lib/shell/propertiesPanelNotes';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/text/textCss';
-import {
-  TEXT_STYLE_PRESETS,
-  countTextStylePresets,
-  filterTextStylePresets,
-  textStylePresetButtonMeta,
-  textStylePresetSearchEmptyState,
-} from '@/lib/text/textStylePresets';
+import { TEXT_STYLE_PRESETS, textStylePresetButtonMeta } from '@/lib/text/textStylePresets';
+import { countTextStylePresets, filterTextStylePresets, textStylePresetSearchEmptyState } from '@/lib/text/textStylePicker';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';

@@ -6,6 +6,7 @@ import type {
   ProjectImportUpgradeUndoResult,
   ReplaceProjectImportUpgradesRequest,
 } from '@/lib/library/organization-lazy/projectImportUpgradeActions';
+import { loadProjectStrict } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { useLibraryStore } from '@/state/libraryStore';
 
@@ -159,10 +160,9 @@ export function answerReshot(projectId: string, key: string, answer: 'replace' |
 
 /** The real library moves, loaded on first use. `overrides` reach the library's replace and undo (tests). */
 export async function reshotLibrary(overrides: ImportUpgradeActionPorts = {}): Promise<ReshotLibrary> {
-  const [actions, { PROJECT_IMPORT_UPGRADE_COPY }, { loadProjectStrict }, { useDocumentTabsStore }, { useEditorStore }, { projectEditorSession }] = await Promise.all([
+  const [actions, { PROJECT_IMPORT_UPGRADE_COPY }, { useDocumentTabsStore }, { useEditorStore }, { projectEditorSession }] = await Promise.all([
     import('@/lib/library/organization-lazy/projectImportUpgradeActions'),
     import('@/lib/library/organization-lazy/projectImportUpgradeCopy'),
-    import('@/lib/library/libraryDb'),
     import('@/state/documentTabsStore'),
     import('@/state/editorStore'),
     import('@/ui/projects/projectEditorSession'),

@@ -33,10 +33,7 @@ import {
   type Viewport,
 } from '@/model/EditorValueTypes';
 import type { RgbaColor } from '@/lib/color/color';
-import {
-  effectComparisonBeforeCaptureKey,
-  effectComparisonWindowSplit,
-} from '@/lib/effect/effectComparison';
+import { effectComparisonBeforeCaptureKey, effectComparisonWindowSplit } from '@/lib/effect/effectComparisonCapture';
 import { homographyFromRect, homographyToColumnMajor, invertHomography } from '@/lib/homography';
 import { quadCorners, quadTransform } from '@/lib/layer/layerQuad';
 import {

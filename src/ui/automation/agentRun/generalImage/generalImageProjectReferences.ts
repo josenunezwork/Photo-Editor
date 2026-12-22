@@ -4,6 +4,7 @@ import {
   GENERAL_IMAGE_APPROVED_REFERENCE_LIMITS,
 } from '@/lib/automation/generalImage/approvedReferences';
 import type { GeneralImageAsset } from '@/lib/automation/generalImage/types';
+import { loadProjectStrict, refsWithLibraryThumbnailDataUrls } from '@/lib/library/libraryDb';
 
 export interface GeneralImageProjectReferencePhoto {
   readonly id: string;
@@ -53,11 +54,10 @@ export const generalImageProjectReferences = Object.freeze({
 /** Lists photos already stored in a local Library project without fetching anything from the network. */
 export async function listProjectReferencePhotos(projectId: string): Promise<readonly GeneralImageProjectReferencePhoto[]> {
   try {
-    const libraryDb = await import('@/lib/library/libraryDb');
-    const project = await libraryDb.loadProjectStrict(projectId);
+    const project = await loadProjectStrict(projectId);
     if (!project) return [];
     const snapshotRefs = project.documents.filter(doc => doc.source.kind === 'snapshot').slice(0, 60);
-    const resolved = await libraryDb.refsWithLibraryThumbnailDataUrls(snapshotRefs);
+    const resolved = await refsWithLibraryThumbnailDataUrls(snapshotRefs);
     return Object.freeze(resolved.map(doc => Object.freeze({
       id: doc.id,
       title: doc.title,
@@ -76,11 +76,8 @@ export async function loadProjectReferencePhotoAsset(
   refId: string,
 ): Promise<GeneralImageAsset | null> {
   try {
-    const [libraryDb, projectDocuments] = await Promise.all([
-      import('@/lib/library/libraryDb'),
-      import('@/lib/library/projectDocuments'),
-    ]);
-    const project = await libraryDb.loadProjectStrict(projectId);
+    const projectDocuments = await import('@/lib/library/projectDocuments');
+    const project = await loadProjectStrict(projectId);
     const ref = project?.documents.find(doc => doc.id === refId);
     if (!ref || ref.source.kind !== 'snapshot') return null;
     const fitted = await projectDocuments.loadProjectDocumentFittedComposite(

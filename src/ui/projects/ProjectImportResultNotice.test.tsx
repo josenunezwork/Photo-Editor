@@ -7,7 +7,8 @@ import type { LibraryProject } from '@/lib/library/types';
 import { STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/storageFullCopy';
 import { ProjectImportResultNotice } from './ProjectImportResultNotice';
 import { PROJECT_IMPORT_RESULT_COPY as COPY, importResultHasDiagnostics, isCleanImportResult } from './projectImportResultCopy';
-import { PROJECT_IMPORT_RESULT_LIMITS, projectImportResult, type ProjectImportResult, type ProjectImportSettlement } from './projectImportResultModel';
+import { PROJECT_IMPORT_RESULT_LIMITS, type ProjectImportResult, type ProjectImportSettlement } from './projectImportResultModel';
+import { projectImportResult } from './projectImportResult';
 import { useProjectImportResults, type ProjectImportResults } from './useProjectImportResults';
 
 const makeProject = (id: string, name: string): LibraryProject => ({

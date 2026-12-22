@@ -55,7 +55,7 @@ import {
   EditorCommandRefusalError,
   findAutomationEditorCommand,
   listAutomationEditorCommands,
-} from '@/lib/automation/recipe/editorCommands';
+} from '@/lib/automation/recipe/editorCommandExecution';
 import {
   AUTOMATION_BROWSER_API_METHODS,
   AUTOMATION_EVENT_COMMANDS,

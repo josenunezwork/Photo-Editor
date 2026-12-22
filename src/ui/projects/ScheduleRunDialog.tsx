@@ -30,14 +30,8 @@ import {
   DIALOG_SUBMIT_BUTTON_CLASS,
   DIALOG_SUBTITLE_CLASS,
 } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogChoiceCards,
-  DialogDetails,
-  DialogEmptyState,
-  DialogIconTile,
-  type DialogChoice,
-} from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState, DialogIconTile } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GHOST } from './projectButtonStyles';
 import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';

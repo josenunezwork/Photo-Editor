@@ -6,7 +6,7 @@ import { STORAGE_FULL_OPERATION, storageFullMessage } from '@/lib/platform/stora
 import { ProjectImportResultDialog } from './ProjectImportResultDialog';
 import { PROJECT_FOLDER_SCAN_MAX_FILES, folderScanLimitNotice } from '@/ui/projects/folderScanCopy';
 import { PROJECT_IMPORT_RESULT_COPY as COPY } from '@/ui/projects/projectImportResultCopy';
-import { projectImportResult } from '@/ui/projects/projectImportResultModel';
+import { projectImportResult } from '@/ui/projects/projectImportResult';
 import { ProjectImportResultNotice } from '@/ui/projects/ProjectImportResultNotice';
 afterEach(cleanup);
 it('shows the import stop reason in the banner and above the collapsed details', () => {

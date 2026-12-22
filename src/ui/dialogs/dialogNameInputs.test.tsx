@@ -6,7 +6,7 @@ import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { DEFAULT_APPEARANCE } from '@/lib/platform/appearance';
-import { recentFilesEmptyState } from '@/lib/recent/recent';
+import { recentFilesEmptyState } from '@/lib/recent/recentFilesCopy';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { createBlankDocument, createDocument } from '@/model/Document';
 import { createSelectionFromMask } from '@/model/Selection';

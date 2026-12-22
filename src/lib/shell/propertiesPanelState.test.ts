@@ -1,15 +1,14 @@
 import { FIRST_RUN_EMPTY_COPY as COPY } from './firstRunEmptyCopy';
 import { describe, expect, it } from 'vitest';
 
+import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from './propertiesPanelState';
 import {
   layerPositionDisabledReason,
   layerStyleSliderRange,
   pixelLayerFitDisabledReason,
   propertiesPanelEmptyState,
-  rasterizeVectorLayerDisabledReason,
-  vectorPathToSelectionDisabledReason,
   vectorSectionDisabledReason,
-} from './propertiesPanelState';
+} from './propertiesPanelNotes';
 import { createVectorFill, createVectorStroke, shapePathFromRect, type VectorContent, type VectorPath } from '@/model/VectorContent';
 
 const VECTOR_CONTENT: VectorContent = {

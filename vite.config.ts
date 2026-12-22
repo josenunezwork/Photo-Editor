@@ -494,6 +494,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/agentBrowserProviderTurn.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/boundedJsonResponse.ts' },
   { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/provider/hostedAgentTurnLimits.ts' },
+  // The planner's tool schemas. Recipe validation, which starts with the app, reads only `toolCallNames.ts`.
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/recipe/toolCalls.ts' },
+  { chunk: 'agent-provider', match: 'exact', path: 'src/lib/automation/recipe/toolCatalog.ts' },
   { chunk: 'agent-provider', match: 'exact', modes: ['agentic'], path: 'src/lib/automation/provider/geminiNodeTransport.ts' },
   { chunk: 'agent-provider', match: 'exact', modes: ['agentic'], path: 'src/lib/automation/provider/openaiNodeTransport.ts' },
   { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/image/colorProfile.ts' },
@@ -574,7 +577,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2EdgeRefine.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/segmentation/sam2ClickNudge.ts' },
   { chunk: 'promptSegmentation.worker', match: 'exact', path: 'src/ui/canvas/segmentation-lazy/promptSegmentation.worker.ts' },
-  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
+  // Shared by three on-demand features; in `look-photo-analysis` every install carried it for the hash compare alone.
+  { chunk: 'menu-rare-photo-measurements', match: 'exact', path: 'src/lib/library/photoMeasurements.ts' },
+  { chunk: 'look-photo-analysis', match: 'exact', path: 'src/lib/library/photoHashDistance.ts' },
   { chunk: 'segmentation-worker-math', match: 'exact', path: 'src/lib/library/photoMeasurementWorker.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/toneMatch.ts' },
   { chunk: 'set-photo-math', match: 'exact', path: 'src/lib/marketplace/subject.ts' },
@@ -778,6 +783,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'renderer', match: 'exact', path: 'src/engine/gl/drawableDifference.ts' },
   { chunk: 'renderer', match: 'exact', path: 'src/engine/gl/gradientFill.ts' },
   { chunk: 'renderer', match: 'exact', path: 'src/engine/incrementalResourceCheckpoint.ts' },
+  { chunk: 'renderer', match: 'exact', path: 'src/lib/effect/effectComparisonCapture.ts' },
   // Worker-shared leaves must never pull the DOM-owning editor chunk into a worker.
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/shell/copyFormat.ts' },
   { chunk: 'worker-codec-core', match: 'exact', path: 'src/lib/dimensions.ts' },
@@ -988,6 +994,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/projects/projectDocumentSelectionInspectorCopy.ts',
     'src/ui/projects/projectGridUndo.ts',
     'src/ui/projects/projectHoldGlyphs.tsx',
+    'src/ui/projects/projectImportResult.ts',
     'src/ui/projects/projectOpenSessionCopy.ts',
     'src/ui/projects/projectSourceRecoveryCopy.ts',
     'src/ui/projects/projectSubsetCopy.ts',
@@ -1028,11 +1035,26 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // What the editor's bars and panels show once the editor opens; the start-up halves of these modules stay in entry.
   ...([
     'src/lib/color/colorContrastReadout.ts',
+    'src/lib/document/documentStatusCopy.ts',
+    'src/lib/effect/effectSoloControlMeta.ts',
+    'src/lib/history/historyPanelView.ts',
+    'src/lib/layer/layerPanelMeta.ts',
+    'src/lib/layer/layerSearch.ts',
     'src/lib/layer/layerStackStatus.ts',
+    'src/lib/layer/layerStylePicker.ts',
     'src/lib/platform/autosaveProtection.ts',
+    'src/lib/recent/recentColorsCopy.ts',
+    'src/lib/shell/brushTipImages.ts',
     'src/lib/shell/navigatorPanelView.ts',
+    'src/lib/shell/panelDockView.ts',
+    'src/lib/shell/propertiesPanelNotes.ts',
+    'src/lib/shell/savedPaletteCopy.ts',
     'src/lib/shell/toolHintText.ts',
     'src/lib/shell/toolbarColorLabels.ts',
+    'src/lib/text/textStylePicker.ts',
+    'src/lib/vector/vectorAnchorEdit.ts',
+    'src/lib/vector/vectorPanelOptions.ts',
+    'src/tools/paint/gradientPresets.ts',
   ] as const).map((path) => ({ chunk: 'editor-panel-parts' as const, match: 'exact' as const, path })),
   // The admitted halves of the canvas edits, loaded when one starts. One chunk: they repeat the same fence and commit
   // code, which compresses to about half beside its copies.
@@ -1044,6 +1066,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
     'src/ui/canvas/manualGeometryTransaction.ts',
     'src/ui/canvas/pixelOps/matchColorRun.ts',
     'src/ui/canvas/pixelOps/reviewedMaskFillRun.ts',
+    'src/ui/canvas/pixelOps/selectionRegionFill.ts',
     'src/ui/canvas/pixelOps/spatialContentAwareFillCommit.ts',
     'src/ui/canvas/pixelOps/spatialOpaqueCover.ts',
     'src/ui/canvas/pixelOps/wholeLayerFilterUploadPlan.ts',
@@ -1078,7 +1101,8 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Cloud-sync sidecars load through Library's fixed first-use import. Keep
   // their named chunk install-precached for offline availability while the
   // boot guard below prevents parsing it on an ordinary empty Hub open.
-  { chunk: 'library-project-sync-sidecars', match: 'exact', path: 'src/lib/library/projectSyncSidecars.ts' },
+  // Only hosted accounts sync; the other builds drop the module, and a pin there would emit an empty chunk.
+  { chunk: 'library-project-sync-sidecars', match: 'exact', modes: ['hosted'], path: 'src/lib/library/projectSyncSidecars.ts' },
   // RF1: Rollup split the source-map-derived Replay set from `agent-run` and
   // introduced an emitted two-chunk static cycle. Both chunks were already
   // fetched together, so bind the 129 sources shared by every artifact to the
@@ -1224,6 +1248,7 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/tools/select/quickSelect/' },
   { chunk: 'selection-refinement', match: 'prefix', path: 'src/ui/canvas/transform-selection-lazy/' },
   { chunk: 'selection-refinement', match: 'exact', path: 'src/lib/selection/transformSelection.ts' },
+  { chunk: 'selection-refinement', match: 'exact', path: 'src/lib/selection/edgeRefinementMask.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/historyRecorderCopy.ts' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/HistoryRecorderDetails.tsx' },
   { chunk: 'history-recipe-recorder', match: 'exact', path: 'src/ui/panels/history-recorder-lazy/useHistoryRecorderRange.ts' },
@@ -1553,6 +1578,12 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   { chunk: 'project-context-return-entry', match: 'exact', path: 'src/ui/projects/projectContextReturnMountLazyEntry.ts' },
   // Revert to Saved runs only when asked, through one `import()` whose failure says the document was not reverted.
   { chunk: 'menu-rare-revert', match: 'exact', path: 'src/ui/canvas/hooks/revertToSaved.ts' },
+  // Kept-look reads for the look dialogs, the duplicate scan and Ask; opening a project reads only coverage.
+  { chunk: 'menu-rare-kept-look-reads', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodKeptReads.ts' },
+  // Reads a finished export back for the record and Ask's export; both are on-demand.
+  { chunk: 'menu-rare-export-pixels', match: 'exact', path: 'src/engine/readExportBitmapPixels.ts' },
+  { chunk: 'agent-project', match: 'exact', path: 'src/lib/automation/recipe/projectLookRuntime.ts' },
+  { chunk: 'agent-run', match: 'exact', path: 'src/lib/library/photoTriageRequest.ts' },
   // Watch Folder and Schedule exist only in the desktop app, whose files are always on disk: an installed web copy
   // would precache them for nothing.
   ...([
@@ -2001,8 +2032,9 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // The Hub compares saved look identities without loading the pixel runner or the image task.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCatalog.ts' },
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/methodLocalCompatibility.ts' },
-  // Both execution and Review read these messages during initialization, even when opened in either order.
-  { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCopy.ts' },
+  // Both execution and Review read these messages during initialization, even when opened in either order: a leaf of
+  // their own, on demand, because nothing installed says them.
+  { chunk: 'menu-rare-method-copy', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodCopy.ts' },
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/project/jobs/projectMethodStaleResult.ts' },
   // Pure source-digest manifest read by `methodLocalCompatibility.ts` to verify capability runtime freshness without loading the sandbox.
   { chunk: 'project-method-catalog', match: 'exact', path: 'src/lib/automation/generalImage/capability/capabilityRuntimeManifest.ts' },

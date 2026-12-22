@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import { createLayerStyle } from '@/model/Layer';
 import { getLayerStylePreset, layerStylePresetButtonMeta } from '@/engine/layerStylePresets';
+import { LAYER_STYLE_LABELS, type LayerStylePresetSearchPreset } from './layerStyleMeta';
 import {
-  LAYER_STYLE_LABELS,
   adjacentLayerStyleOption,
   emptyLayerStyleQuickStartOptions,
   filterLayerStyleOptions,
@@ -17,8 +17,7 @@ import {
   layerStylePresetSearchEmptyState,
   layerStyleSearchEmptyState,
   layerStyleStackToggleMeta,
-  type LayerStylePresetSearchPreset,
-} from './layerStyleMeta';
+} from './layerStylePicker';
 
 describe('layerStyleParamCoalesceKey', () => {
   it('is stable within one gesture and distinct across styles, params and gestures', () => {

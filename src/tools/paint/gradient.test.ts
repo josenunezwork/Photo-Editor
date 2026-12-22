@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { createGradientPixels, instantiateGradientPreset, normalizeGradientStops, sampleGradientStops, GRADIENT_PRESETS, type GradientLine, type GradientOptions } from './gradient';
+import { createGradientPixels, normalizeGradientStops, sampleGradientStops, type GradientLine, type GradientOptions } from './gradient';
+import { GRADIENT_PRESETS, instantiateGradientPreset } from './gradientPresets';
 import { srgbToLinearChannel } from '@/lib/color/color';
 import { gradientFillMaskValue, gradientFillPaintAt, gradientFillSpec } from './gradientRamp';
 import { createSelectionFromMask } from '@/model/Selection';
