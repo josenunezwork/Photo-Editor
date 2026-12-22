@@ -265,7 +265,7 @@ const CULL_SHORTCUTS_TIP = 'Keyboard shortcuts (?)';
 const CULL_CLOSE_TIP = 'Close';
 const CULL_ICON_BUTTON_CLASS =
   'hover:bg-control-fill-hover [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10';
-// Previous/Next sit over the preview, 12 px in from its left and right edges, vertically centred: 32 px round,
+// Previous/Next sit in the preview's 56 px side margins, 12 px from the edge, vertically centred: 32 px round,
 // above the panes and below the closing overlay (z-20). `!` beats the size="sm" 28 px square.
 const CULL_ARROW_BUTTON_CLASS =
   'absolute top-1/2 z-10 -translate-y-1/2 !h-8 !w-8 !rounded-full bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover [@media(pointer:coarse)]:!h-10 [@media(pointer:coarse)]:!w-10 ';
@@ -1668,7 +1668,6 @@ export function CullMode() {
             label="Close cull mode"
             onClick={onClose}
             size="sm"
-            title={persistenceFailure !== null ? CULL_CLOSE_BLOCKED : undefined}
           >
             <X aria-hidden="true" className="h-4 w-4" />
           </IconButton>
@@ -1702,7 +1701,7 @@ export function CullMode() {
         </div>
       ) : null}
 
-      <div className={`relative flex min-h-0 flex-1 gap-3 overflow-hidden bg-canvas ${comparison ? 'p-3' : 'p-6'}`} data-cull-preview="true">
+      <div className={`relative flex min-h-0 flex-1 gap-3 overflow-hidden bg-canvas ${comparison ? 'px-14 py-3' : 'px-14 py-6'}`} data-cull-preview="true">
         {showClosingOverlay ? (
           <div className="absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline bg-elevated px-3 py-1.5 sm:flex-nowrap sm:px-4" data-cull-persistence-saving="true">
             <span
@@ -1737,7 +1736,6 @@ export function CullMode() {
             label={comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO}
             onClick={() => { if (!filmstripBlocked) navigate(-1); }}
             size="sm"
-            title={`${comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} (←)`}
           >
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           </IconButton>
@@ -1751,7 +1749,6 @@ export function CullMode() {
             label={comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO}
             onClick={() => { if (!headerControlsBlocked) navigate(1); }}
             size="sm"
-            title={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`}
           >
             <ChevronRight aria-hidden="true" className="h-4 w-4" />
           </IconButton>

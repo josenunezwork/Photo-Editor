@@ -208,9 +208,10 @@ describe('CullMode persistence', () => {
   it('names photos, not documents, and gives Next a tooltip with its key', () => {
     open(vi.fn(async () => changed()));
     const next = screen.getByRole('button', { name: 'Next photo' });
-    expect(next.getAttribute('title')?.endsWith('(→)')).toBe(true);
+    // The tooltip carries the hint; a native title would show it twice.
+    expect(next.getAttribute('title')).toBeNull();
     expect(next.getAttribute('aria-keyshortcuts')).toBe('ArrowRight');
-    expect(screen.getByRole('button', { name: 'Previous photo' }).getAttribute('title')).toBe('Previous photo (←)');
+    expect(screen.getByRole('button', { name: 'Previous photo' }).getAttribute('title')).toBeNull();
     const names = Array.from(document.querySelectorAll('[aria-label]')).map((el) => el.getAttribute('aria-label') ?? '');
     expect(names.filter((n) => /document/i.test(n))).toEqual([]);
   });
@@ -224,7 +225,7 @@ describe('CullMode persistence', () => {
     const described = document.getElementById(close.getAttribute('aria-describedby') ?? 'none');
     expect(described?.textContent).toContain('Retry');
     expect(described?.textContent).toContain('Continue Without Saving');
-    expect(close.getAttribute('title')).toContain('Continue Without Saving');
+    expect(close.getAttribute('title')).toBeNull();
   });
 
   it('does not auto-advance pointer actions', async () => {

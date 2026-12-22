@@ -145,6 +145,8 @@ it('puts Previous and Next over the preview as 32 px round buttons, not in the h
     expect(button.className).toContain('!rounded-full');
     expect(button.className).toContain(edge);
     expect(button.className).toContain('top-1/2');
+    // 56 px side margins hold the 32 px button 12 px in, so it never covers the photo.
+    expect(document.querySelector('[data-cull-preview]')!.className).toContain('px-14');
   }
   const zoom = screen.getByRole('button', { name: 'Lock zoom' });
   expect(zoom.querySelector('.lucide-zoom-in')).not.toBeNull();
