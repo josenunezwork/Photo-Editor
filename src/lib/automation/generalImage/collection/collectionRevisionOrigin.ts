@@ -1,6 +1,6 @@
 /** Actual stored result origins bind revision reads; preview pixels never satisfy this boundary. */
+import { runImageCollectionTransaction } from '@/lib/library/imageCollectionAccess';
 import { canonicalStableJson } from '@/lib/automation/core/canonicalJson';
-import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
 import { collectionForgetKey, IMAGE_COLLECTION_ERASE_ID } from '@/lib/library/imageCollectionSchema';
 import { COLLECTION_JSON_BUDGET } from './collectionGuards';
 import { digestGeneralImageCollectionManifest, digestGeneralImageCollectionResultIdentity,

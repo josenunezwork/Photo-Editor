@@ -4,24 +4,13 @@ import { clsx } from 'clsx';
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, ChevronLeft, ChevronRight, Layers, Spline, SquareDashed } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
-import {
-  rasterizeVectorLayerDisabledReason,
-  vectorPathToSelectionDisabledReason,
-  vectorSectionDisabledReason,
-} from '@/lib/shell/propertiesPanelState';
-import {
-  vectorContentSummary,
-  vectorLayerKindLabel,
-} from '@/lib/vector/vectorLayer';
+import { rasterizeVectorLayerDisabledReason, vectorPathToSelectionDisabledReason } from '@/lib/shell/propertiesPanelState';
+import { vectorSectionDisabledReason } from '@/lib/shell/propertiesPanelNotes';
+import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
+import { vectorContentSummary } from '@/lib/vector/vectorPanelOptions';
 import { nudgeVectorAnchorInDocument } from '@/lib/vector/vectorAnchorNudge';
-import {
-  anchorAt,
-  convertVectorAnchor,
-  deleteVectorAnchor,
-  sameAnchorRef,
-  type VectorAnchorRef,
-  vectorSelectionSummary,
-} from '@/lib/vector/vectorPathEdit';
+import { anchorAt, deleteVectorAnchor, sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
+import { convertVectorAnchor, vectorSelectionSummary } from '@/lib/vector/vectorAnchorEdit';
 import type { Document } from '@/model/Document';
 import { createId, type Layer } from '@/model/Layer';
 import { flushPendingRasterCommit, useEditorStore } from '@/state/editorStore';

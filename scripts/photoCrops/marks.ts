@@ -1,9 +1,8 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { basename, extname, join } from 'node:path';
-import { PNG } from 'pngjs';
 import { isRecord } from '@/lib/guards';
 import { CAPS, demand, exactKeys, json, parse, sha256, type Frame, type Framing, type Photo, type Target } from './contract';
-import { boundedPng } from './admission';
+import { readPng } from '../marketplaceBatch/sourceGuard';
 import { geometry, validMarks, type Box, type Size } from './geometry';
 import { readFile, localPath } from './io';
 
@@ -34,9 +33,8 @@ export function maskBox(bytes: Buffer, size: Size): { box: Box } | { reason: str
   const width = bytes.readUInt32BE(16), height = bytes.readUInt32BE(20);
   // Checked from the header, so a mask can never allocate more than its own photo did.
   if (width !== size.width || height !== size.height) return { reason: `mask-size-mismatch: The mask is ${width} × ${height} px and the photo is ${size.width} × ${size.height} px. They must match.` };
-  if (!boundedPng(bytes)) return { reason: 'mask-unreadable: The mask PNG is damaged.' };
   let data: Uint8Array;
-  try { data = PNG.sync.read(bytes).data; } catch { return { reason: 'mask-unreadable: The mask PNG is damaged.' }; }
+  try { data = readPng(bytes).data; } catch { return { reason: 'mask-unreadable: The mask PNG is damaged.' }; }
   let left = width, top = height, right = 0, bottom = 0, soft = 0, solid = 0;
   for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i += 4) {
     if (data[i]! < SUBJECT) continue;

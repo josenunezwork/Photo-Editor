@@ -12,6 +12,7 @@ import {
   type SubjectCutoutRefusalReason,
 } from '@/lib/marketplace/busySceneCutout';
 import { cutoutBorderStatistics, cutoutDetailMask, preserveAttachedCutoutParts, removeEnclosedBackground } from '@/lib/marketplace/cutoutDetails';
+import { litBackdropCutout } from '@/lib/marketplace/litBackdropCutout';
 import { maskSanity } from '@/lib/marketplace/maskSanity';
 import { dilate, labelComponents } from '@/lib/marketplace/morphology';
 import {
@@ -45,6 +46,11 @@ export interface ComputeSubjectCutoutOptions {
   readonly onPersonMatte?: (matte: Uint8Array | null) => void;
   readonly onRefusalReason?: (reason: SubjectCutoutRefusalReason | null) => void;
   readonly onBusyScene?: (scene: BusySubjectSceneEvidence) => void;
+  /**
+   * Also solves the photo as one product on an unevenly lit backdrop, and answers with that outline when it follows the
+   * photo's edges better. Left out where results are compared with earlier ones: catalogue runs and saved methods.
+   */
+  readonly litBackdrop?: boolean;
 }
 
 let retainedRuntime: LocalSegmentationRuntime | null = null;
@@ -238,13 +244,25 @@ export async function computeSubjectCutout(
   }
   options?.onFaceGrid?.(faceGrid);
 
-  const finish = (outcome: SubjectCutoutOutcome): SubjectCutoutOutcome => {
+  const finish = (found: SubjectCutoutOutcome): SubjectCutoutOutcome => {
+    const outcome = onLitBackdrop(found);
     const reported = outcome ? null : refusalReason;
     options?.onRefusalReason?.(reported);
     return outcome;
   };
   const withFace = (value: SubjectCutoutOutcome, usedRegion = false): SubjectCutoutOutcome =>
     value ? { ...value, ...(faceGrid ? { faceGrid } : {}), ...(usedRegion ? { guidedByRegion: true } : {}) } : null;
+
+  /** A colour cutout keeps a hot spot behind the product; its outline then runs where the photo has no edge. */
+  const onLitBackdrop = (found: SubjectCutoutOutcome): SubjectCutoutOutcome => {
+    // A photo refused for holding several products still asks which one.
+    if (!options?.litBackdrop || hasFace || guided || refusalReason) return found;
+    const lit = litBackdropCutout(sourceBuffer);
+    signal.throwIfAborted();
+    if (!lit || !maskSanity(lit.alpha, pixels).sane) return found;
+    if (found && !lit.beats(found.alpha)) return found;
+    return { alpha: lit.alpha, method: 'plain-background' };
+  };
 
   const hasFace = faceGrid !== null;
   const sourceBuffer = { width: pixels.width, height: pixels.height, data: pixels.rgba };

@@ -32,8 +32,8 @@ The dialog is titled **Preferences**. Close it with **Close** in the footer, the
 
 <sub>Preferences over the layered sample · workspace, appearance and Ask controls · click for full resolution</sub>
 
-Preferences has two sections, **General** and **Ask**, then a closed **Advanced** fold. General holds
-three rows: **Workspace**, **Appearance** and **Panels and view**.
+Preferences has three sections: **General**, **Ask** and **This device**. General holds four rows:
+**Workspace**, **Appearance**, **Show pixel grid** and **Panels and view**. Every control sits at the right edge.
 
 ### Workspace
 
@@ -67,6 +67,10 @@ so the solid area around the document matches the surface palette. The accent is
 a graphite ink that marks selection, focus, and other state; destructive buttons use a red fill. Fields and segmented controls use a stronger boundary than panel
 dividers, making editable controls easier to pick out in either theme.
 
+### Show pixel grid
+
+A switch, reading *Visible at 800% zoom and higher.* It is the same setting as **View ▸ Pixel Grid** and **Cmd+'**.
+
 ### Panels and view
 
 **Window ▸ Go to Panel** moves keyboard focus to a panel header or Essentials tab while preserving
@@ -79,8 +83,8 @@ The row holds one button, **Reset Workspace**, the same as **Window ▸ Reset Wo
 panel dock live in **View ▸ Rulers**, **Cmd+R**, and **Window ▸ All Panels** rather than Preferences.
 
 **Reset Workspace** is disabled whenever nothing has drifted, and *Already the default layout.*
-appears under the row's name to say so. When it is live, the row reads *Puts panels, rulers and
-guides back to their defaults.* and pressing it opens a confirmation that
+appears under the row's name to say so. When it is live, the row reads *Puts panels, rulers,
+guides and the pixel grid back to their defaults.* and pressing it opens a confirmation that
 names every change it is about to make, for example:
 
 > Reset workspace layout? This will restore panel width to 288 px, expand 2 panels (Layers and
@@ -100,7 +104,7 @@ touch the document, and it does not delete presets or saved colors.
 
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |
-| **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this checkbox leaves the current layout alone | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
+| **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this switch leaves the current layout alone. Sub-description: *Opens Ask beside each photo. Closing Ask turns this off; opening it turns this back on.* | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
 | **Allow paid images** | Shown in builds with AI providers enabled. Sub-description: *Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one. With the image engine on, change the limit from Spending limits… in Ask’s Image Engine panel.* | Also adjustable in Ask |
 
 ### Accounts
@@ -111,13 +115,10 @@ closes Preferences and opens the Accounts dialog, the same one **Settings…** o
 test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this Mac?*
 Choose **Forget** to confirm or **Don’t forget** (or press **Esc**) to leave the key as it is.
 
-### Advanced
-
-A closed fold at the end of the dialog:
+### This device
 
 | Row | What it does | Equivalent elsewhere |
 | --- | --- | --- |
-| **Show pixel grid** | Sub-description: *Visible at 800% zoom and higher.* | **View ▸ Pixel Grid**, **Cmd+'** |
 | **Storage used** | A readout of the space GIMPshop uses on this device and how much it may use: *Projects, recovery copies and app files, not exported photos.* Left out where the browser cannot say | The storage line in a project's details |
 
 ### What Preferences persists, and what it does not

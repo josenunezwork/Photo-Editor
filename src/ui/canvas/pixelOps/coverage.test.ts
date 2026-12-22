@@ -8,15 +8,15 @@ import { createSelectionFromMask, type Selection } from '@/model/Selection';
 
 import {
   coverageFromSelection,
+  type DrawableTarget,
   eraseCoverageForTarget,
-  fillSelectionRegion,
   hasVisibleAlpha,
   intersectRects,
+  type RegionFillFn,
   samplePixels,
   selectionValue,
-  type DrawableTarget,
-  type RegionFillFn,
 } from './coverage';
+import { fillSelectionRegion } from './selectionRegionFill';
 
 function selectionWith(width: number, height: number, entries: Record<number, number>): Selection {
   const data = new Float32Array(width * height);

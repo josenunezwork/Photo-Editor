@@ -1,7 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
-  AUTOMATION_BRIDGE_SELF_TEST_RECIPE,
   AUTOMATION_BROWSER_API_METHODS,
   AUTOMATION_COMMAND_EVENT,
   AUTOMATION_EVENT_COMMANDS,
@@ -10,12 +9,11 @@ import {
   AUTOMATION_READY_ATTRIBUTE,
   AUTOMATION_REPORT_EVENT,
   AUTOMATION_RESULT_EVENT,
-  automationBridgeHealth,
   automationInstalledBrowserApiMethods,
-  automationSurfaceMismatch,
   awaitSeriesRunnerHold,
   holdSeriesRunner,
 } from './bridge';
+import { AUTOMATION_BRIDGE_SELF_TEST_RECIPE, automationSurfaceMismatch, automationBridgeHealth } from './automationBridgeHealth';
 import { AUTOMATION_COMMAND_MANIFEST } from './commandManifest';
 import { validateAutomationRecipe } from './recipeValidation';
 

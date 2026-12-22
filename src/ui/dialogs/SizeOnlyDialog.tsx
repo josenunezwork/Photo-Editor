@@ -3,38 +3,48 @@ import { Link2, Scaling, Unlink2 } from 'lucide-react';
 import { Sparkles } from '@/ui/icons/startupIcons';
 
 import { MAX_PROJECT_DIMENSION } from '@/lib/dimensions';
+import { MIN_IMAGE_DPI } from '@/lib/export/resolution';
 import type { FrameSize } from '@/lib/document/canvasFrame';
 import { arrowText, dimensionText } from '@/lib/shell/copyFormat';
 import type { Document } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { Dialog, DraftNumberInput, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
+import { Checkbox, Dialog, DraftNumberInput, ToggleGroup, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { FrameDialogFooter } from './FrameDialogFooter';
 import { SizeFacts } from './SizeFacts';
 import {
-  displayInUnit, pixelsPerUnit, readSizeEntry, resampleSentence, scaleText, SIZE_UNIT_ITEMS, SIZE_UNIT_NAMES, sizeWithSide, type SizeUnit,
+  displayInUnit, isPrintUnit, MAX_SIZE_DPI, pixelsPerUnit, readSizeEntry, RESAMPLE_ITEMS, resampleSentence, resolutionForPrint, scaleText,
+  SIZE_UNIT_ITEMS, SIZE_UNIT_NAMES, sizeWithSide, withResolution, type PrintedSize, type ResampleMethod, type SizeUnit,
 } from './sizeDialogModel';
 import { useDialogVisit } from './useDialogVisit';
 
 const SIZE_ONLY_COPY = {
   image: { action: 'Resize', title: 'Image Size' },
+  resolution: 'Set Resolution',
   'content-aware': { action: 'Scale', title: 'Content-Aware Scale' },
   combines: 'Combines all layers into one.',
   link: 'Keep proportions',
   unlinked: 'Proportions unlinked',
+  resample: 'Resample',
+  sameSize: 'Change the width, height or resolution first.',
   unchanged: 'Change the width or height first.',
+  paperOnly: 'The pixels stay as they are. Only the print size changes.',
+  pixelsHeld: 'Turn on Resample to use this',
 } as const;
+
+/** What the dialog asks for. `dpi` and `sampling` are named only when the person changed them. */
+export interface ImageSizeChange extends FrameSize { dpi?: number; sampling?: 'nearest' }
 
 interface SizeOnlyDialogProps {
   kind: 'content-aware' | 'image';
   onOpenChange: (open: boolean) => void;
-  onSubmit: (size: FrameSize) => void;
+  onSubmit: (change: ImageSizeChange) => void;
   open: boolean;
 }
 
-/** Image Size and Content-Aware Scale: a new width and height for the whole photo. */
+/** Image Size and Content-Aware Scale: a new width and height for the whole photo, and Image Size's print resolution. */
 export function SizeOnlyDialog(props: SizeOnlyDialogProps) {
   const document = useEditorStore((state) => state.document);
   const visit = useDialogVisit(props.open);
@@ -43,6 +53,7 @@ export function SizeOnlyDialog(props: SizeOnlyDialogProps) {
 }
 
 type Axis = keyof FrameSize;
+type Field = Axis | 'resolution';
 
 function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnlyDialogProps & { document: Document }) {
   const formId = useId();
@@ -50,50 +61,82 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
   const deviceMax = useEditorStore((state) => state.resourceBridge?.maxTextureSize);
   const maxPx = Math.min(MAX_PROJECT_DIMENSION, deviceMax ?? MAX_PROJECT_DIMENSION);
   const photoRatio = document.width / document.height;
+  const own: PrintedSize = { dpi: document.dpi, size: { height: document.height, width: document.width } };
   // Every visit opens in pixels, so "1200 Enter" always means 1200 px.
   const [unit, setUnit] = useState<SizeUnit>('px');
-  const [size, setSize] = useState<FrameSize>({ height: document.height, width: document.width });
+  const [printed, setPrinted] = useState(own);
   /** Width over height while the sides are linked. A content-aware scale is for changing the shape, so it starts free. */
   const [ratio, setRatio] = useState<number | null>(kind === 'image' ? photoRatio : null);
-  /** The side being typed, before it is committed: everything but its own field already shows the size it makes. */
-  const [typing, setTyping] = useState<{ axis: Axis; px: number } | null>(null);
+  /** Off: the pixels are left alone, and width, height and resolution are three ways to say one print size. */
+  const [resamples, setResamples] = useState(true);
+  const [method, setMethod] = useState<ResampleMethod>('smooth');
+  /** The figure being typed, before it is committed: everything but its own field already shows the size it makes. */
+  const [typing, setTyping] = useState<{ field: Field; value: number } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [resets, setResets] = useState(0);
 
-  const withSide = (axis: Axis, px: number) => sizeWithSide(size, axis, px, ratio, maxPx);
-  const shown = typing ? withSide(typing.axis, typing.px).size : size;
-  const unchanged = shown.width === document.width && shown.height === document.height;
-  const disabledReason = unchanged ? SIZE_ONLY_COPY.unchanged : null;
+  /** The size once `field` reads `value`: pixels for a side, ppi for the resolution. */
+  const withField = (field: Field, value: number): PrintedSize & { held: boolean } => {
+    if (field === 'resolution') return withResolution(printed, value, resamples && isPrintUnit(unit), maxPx);
+    if (resamples) return { dpi: printed.dpi, ...sizeWithSide(printed.size, field, value, ratio, maxPx) };
+    return { ...printed, dpi: resolutionForPrint(printed.size[field], value / printed.dpi), held: false };
+  };
+  const shown = typing ? withField(typing.field, typing.value) : printed;
+  const sameSize = shown.size.width === document.width && shown.size.height === document.height;
+  const unchanged = sameSize && shown.dpi === document.dpi;
+  const disabledReason = !unchanged ? null : kind === 'image' ? SIZE_ONLY_COPY.sameSize : SIZE_ONLY_COPY.unchanged;
   const note = kind === 'content-aware'
     ? (document.layers.length > 1 ? SIZE_ONLY_COPY.combines : null)
-    : resampleSentence(document, shown);
+    : !resamples ? SIZE_ONLY_COPY.paperOnly : resampleSentence(document, shown.size, method);
 
-  const commit = (axis: Axis, px: number) => {
-    const next = withSide(axis, px);
+  const commit = (field: Field, value: number) => {
+    const { held, ...next } = withField(field, value);
     setTyping(null);
-    setSize(next.size);
-    setNotice(next.held ? linkedStopNotice(axis, next.size[axis], maxPx) : null);
+    setPrinted(next);
+    setNotice(!held ? null : field === 'resolution' ? resolutionStopNotice(next.dpi, maxPx) : linkedStopNotice(field, next.size[field], maxPx));
   };
-  const field = (axis: Axis, inputRef?: Ref<HTMLInputElement>) => {
+  const type = (field: Field, value: number | null) => {
+    setNotice(null);
+    setTyping(value === null ? null : { field, value });
+  };
+  /** The field being typed in keeps its committed figure, which "*2" is worked from; the others follow along. */
+  const figureFor = (field: Field) => (typing?.field === field ? printed : shown);
+  const sideField = (axis: Axis, inputRef?: Ref<HTMLInputElement>) => {
     const label = axis === 'width' ? 'Width' : 'Height';
-    const perUnit = (of: SizeUnit) => pixelsPerUnit(of, document[axis], document.dpi);
+    const perUnit = (of: SizeUnit) => pixelsPerUnit(of, document[axis], printed.dpi);
     const scale = perUnit(unit);
+    // With the pixels held, a side is a paper length: the resolution's own limits bound it.
+    const [most, least] = resamples ? [maxPx, 1]
+      : [printed.size[axis] * printed.dpi / MIN_IMAGE_DPI, printed.size[axis] * printed.dpi / MAX_SIZE_DPI];
+    const figure = figureFor(axis);
     return (
       <DraftNumberInput
         aria-label={`${label} in ${SIZE_UNIT_NAMES[unit]}`}
         inputRef={inputRef}
         label={label}
         math
-        max={maxPx / scale}
-        min={1 / scale}
-        onClamp={(typed, kept) => setNotice(clampNoticeText(label, typed, kept, 'px', typed > kept ? maxPx : 1))}
+        max={most / scale}
+        min={least / scale}
+        onClamp={(typed, kept) => setNotice(resamples
+          ? clampNoticeText(label, typed, kept, 'px', typed > kept ? maxPx : 1)
+          : clampNoticeText('Resolution', kept, typed, 'ppi', typed > kept ? MIN_IMAGE_DPI : MAX_SIZE_DPI))}
         onCommit={(value) => commit(axis, value * scale)}
-        onDraftValue={(value) => { setNotice(null); setTyping(value === null ? null : { axis, px: value * scale }); }}
+        onDraftValue={(value) => type(axis, value === null ? null : value * scale)}
         readEntry={(text, current) => readSizeEntry(text, current, unit, perUnit)}
         unit={unit}
-        value={displayInUnit((typing?.axis === axis ? size : shown)[axis], unit, scale)}
+        value={displayInUnit(figure.size[axis], unit, pixelsPerUnit(unit, document[axis], figure.dpi))}
       />
     );
+  };
+  const resample = (on: boolean) => {
+    setResamples(on);
+    setNotice(null);
+    setTyping(null);
+    if (on) return;
+    // Pixel and percent figures cannot move now, so the fields go to paper, at the photo's own pixels.
+    setPrinted({ dpi: printed.dpi, size: own.size });
+    setRatio(photoRatio);
+    if (!isPrintUnit(unit)) setUnit('in');
   };
 
   const copy = SIZE_ONLY_COPY[kind];
@@ -101,16 +144,16 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
     <Dialog
       footer={(
         <FrameDialogFooter
-          actionLabel={copy.action}
-          atStart={unchanged && ratio === (kind === 'image' ? photoRatio : null)}
+          actionLabel={sameSize && !unchanged ? SIZE_ONLY_COPY.resolution : copy.action}
+          atStart={unchanged && resamples && method === 'smooth' && ratio === (kind === 'image' ? photoRatio : null)}
           disabledReason={disabledReason}
           formId={formId}
           onCancel={() => onOpenChange(false)}
           onReset={() => {
-            setSize({ height: document.height, width: document.width });
+            setPrinted(own);
             setRatio(kind === 'image' ? photoRatio : null);
-            setTyping(null);
-            setNotice(null);
+            resample(true);
+            setMethod('smooth');
             setResets((count) => count + 1);
           }}
         />
@@ -129,43 +172,81 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
         onSubmit={(event) => {
           event.preventDefault();
           if (unchanged) return;
-          onSubmit(shown);
+          onSubmit({
+            ...shown.size,
+            ...(shown.dpi === document.dpi ? {} : { dpi: shown.dpi }),
+            ...(method === 'hard' && !sameSize ? { sampling: 'nearest' as const } : {}),
+          });
           onOpenChange(false);
         }}
       >
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2">
             <div className={DIALOG_SECTION_LABEL_CLASS}>Dimensions</div>
-            <ToggleGroup items={SIZE_UNIT_ITEMS} label="Unit" onValueChange={(next) => setUnit(next as SizeUnit)} value={unit} />
+            <ToggleGroup
+              items={SIZE_UNIT_ITEMS.map((item) => (resamples || isPrintUnit(item.value) ? item
+                : { ...item, disabled: true, disabledReason: SIZE_ONLY_COPY.pixelsHeld }))}
+              label="Unit"
+              onValueChange={(next) => setUnit(next as SizeUnit)}
+              value={unit}
+            />
           </div>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2" key={resets}>
-            {field('width', widthInputRef)}
-            {/* The name stays "Keep proportions" in both states; aria-pressed carries on/off. */}
-            <TooltipIconButton
-              active={ratio !== null}
-              className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              label={SIZE_ONLY_COPY.link}
-              onClick={() => setRatio(ratio === null ? shown.width / shown.height : null)}
-              side="bottom"
-              size="sm"
-              tooltip={ratio === null ? SIZE_ONLY_COPY.unlinked : SIZE_ONLY_COPY.link}
-            >
-              {ratio === null ? <Unlink2 aria-hidden size={14} /> : <Link2 aria-hidden size={14} />}
-            </TooltipIconButton>
-            {field('height')}
+          <div className="space-y-2" key={resets}>
+            <div className="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+              {sideField('width', widthInputRef)}
+              {/* The name stays "Keep proportions" in both states; aria-pressed carries on/off. */}
+              <TooltipIconButton
+                active={ratio !== null}
+                className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
+                disabled={!resamples}
+                label={SIZE_ONLY_COPY.link}
+                onClick={() => setRatio(ratio === null ? shown.size.width / shown.size.height : null)}
+                side="bottom"
+                size="sm"
+                tooltip={ratio === null ? SIZE_ONLY_COPY.unlinked : SIZE_ONLY_COPY.link}
+              >
+                {ratio === null ? <Unlink2 aria-hidden size={14} /> : <Link2 aria-hidden size={14} />}
+              </TooltipIconButton>
+              {sideField('height')}
+            </div>
+            {kind === 'image' ? (
+              <div className="w-[200px]"><DraftNumberInput
+                aria-label="Resolution in pixels per inch"
+                label="Resolution"
+                math
+                max={MAX_SIZE_DPI}
+                min={MIN_IMAGE_DPI}
+                onClamp={(typed, kept) => setNotice(clampNoticeText('Resolution', typed, kept, 'ppi'))}
+                onCommit={(value) => commit('resolution', value)}
+                onDraftValue={(value) => type('resolution', value)}
+                unit="ppi"
+                value={Math.round(figureFor('resolution').dpi * 100) / 100}
+              /></div>
+            ) : null}
           </div>
           <ClampNotice text={notice} />
         </div>
+        {kind === 'image' ? (
+          <div className="flex min-h-8 items-center justify-between gap-2">
+            <Checkbox checked={resamples} label={SIZE_ONLY_COPY.resample} onChange={(event) => resample(event.currentTarget.checked)} />
+            <ToggleGroup
+              items={RESAMPLE_ITEMS.map((item) => (resamples ? item : { ...item, disabled: true, disabledReason: SIZE_ONLY_COPY.pixelsHeld }))}
+              label="Resampling"
+              onValueChange={(next) => setMethod(next as ResampleMethod)}
+              value={method}
+            />
+          </div>
+        ) : null}
         {/* Always drawn, at the photo's own size too, so the dialog holds still while a figure is typed. */}
         <div aria-label="New size" className="space-y-1.5 rounded-floating bg-control-fill px-3 py-2.5" role="group">
           <div aria-live="polite" className="numeric flex items-baseline justify-between gap-3 text-[12px] leading-4 text-primary">
             <span className="font-medium">
-              {unchanged ? dimensionText(document.width, document.height)
-                : arrowText(dimensionText(document.width, document.height, ''), dimensionText(shown.width, shown.height))}
+              {sameSize ? dimensionText(document.width, document.height)
+                : arrowText(dimensionText(document.width, document.height, ''), dimensionText(shown.size.width, shown.size.height))}
             </span>
-            <span>{scaleText(document, shown)}</span>
+            <span>{scaleText(document, shown.size)}</span>
           </div>
-          <SizeFacts size={shown} source={document} />
+          <SizeFacts dpi={shown.dpi} size={shown.size} source={document} unit={unit} />
         </div>
         <p className="min-h-4 text-[12px] leading-4 text-secondary">{note}</p>
         {/* Keeps DraftNumberInput Enter-to-submit wired while the visible submit lives in the pinned footer. */}
@@ -173,6 +254,11 @@ function SizeOnlyBody({ document, kind, onOpenChange, onSubmit, open }: SizeOnly
       </form>
     </Dialog>
   );
+}
+
+/** "Resolution set to 737.28 ppi, the most that keeps the photo within the 16,384 px maximum." */
+function resolutionStopNotice(dpi: number, maxPx: number): string {
+  return `Resolution set to ${dpi.toLocaleString('en-US')} ppi, the most that keeps the photo within the ${maxPx.toLocaleString('en-US')} px maximum.`;
 }
 
 /** "Height set to 4,096 px, the most that keeps Width within the 16,384 px maximum." */

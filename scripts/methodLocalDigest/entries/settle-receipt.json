@@ -1,15 +1,17 @@
 {
-  "base": "1bf749e7dd5eb91d42c153da970a57b53c687d77db0973a54985838459bc97d2",
-  "accepted": "d9632981dbc118ed6cb5e61a983435575d53b184d31def5a191131677f2b0af7",
+  "base": "a08691860cdf82d6eb955bd9a05f62417d1b0b1ea94b4f63ce24c9af1a2efd70",
+  "accepted": "0cdd20a2f9067b110799e9d8ec6faa52f88cc3255af3538aee80edfd6b4f3742",
   "declarations": [
     {
-      "lane": "mb-testcull-all",
+      "lane": "cx-mb-decode-guard",
       "files": [
-        "src/lib/automation/agent/creativePartner/assignmentValidation.ts",
-        "src/lib/marketplace/morphology.ts"
+        "scripts/catalogue/localMethod.ts",
+        "scripts/marketplaceBatch/decode.ts",
+        "scripts/marketplaceBatch/iccConvert.ts",
+        "scripts/marketplaceBatch/sourceGuard.ts"
       ],
-      "kind": "equivalent",
-      "reason": "Comment text only: citations of deleted test files were removed. No statement changed, so no saved Look can produce different output or holds."
+      "kind": "identity-change",
+      "reason": "A saved Look run from the command line gives different pixels for a PNG that names only wide-gamut primaries (cHRM) and a JPEG that says Adobe RGB only in EXIF: both are now converted to sRGB instead of being read as sRGB. It holds photos it used to take: HDR or wide cICP that cannot be converted, a greyscale profile on a colour photo, two conflicting JPEG profiles, a PNG with missing rows, and PNG or JPEG files built to exhaust memory or time. Supplied mattes go through the same PNG guard. Every other photo decodes to the same bytes (120 real shop photos compared)."
     }
   ],
   "legacyIdentity": []

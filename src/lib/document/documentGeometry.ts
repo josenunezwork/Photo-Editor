@@ -13,7 +13,9 @@ import { materializeSelectionGeometry, planSelectionGeometry, type SelectionGeom
 
 export type DocumentGeometryOperation =
   | { readonly kind: 'resize-canvas'; readonly width: number; readonly height: number; readonly anchor: CanvasAnchor }
-  | { readonly kind: 'crop'; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly angle?: number; readonly outputSquarePixels?: number }
+  | { readonly kind: 'crop'; readonly x: number; readonly y: number; readonly width: number; readonly height: number; readonly angle?: number; readonly outputSquarePixels?: number;
+      /** The frame may start outside the photo and turn by any angle, which grows the canvas; what lies past the old edges is see-through. */
+      readonly pastEdges?: true }
   | { readonly kind: 'scale-image'; readonly width: number; readonly height: number; readonly sampling?: 'bilinear' | 'nearest' }
   | { readonly kind: 'flip-horizontal' }
   | { readonly kind: 'flip-vertical' }
@@ -108,7 +110,8 @@ function canonicalOperation(input: DocumentGeometryOperation): DocumentGeometryO
     case 'resize-canvas': return Object.freeze({ kind: 'resize-canvas', width: input.width, height: input.height, anchor: input.anchor });
     case 'crop': return Object.freeze({ kind: 'crop', x: input.x, y: input.y, width: input.width, height: input.height,
       ...(input.angle === undefined ? {} : { angle: input.angle }),
-      ...(input.outputSquarePixels === undefined ? {} : { outputSquarePixels: input.outputSquarePixels }) });
+      ...(input.outputSquarePixels === undefined ? {} : { outputSquarePixels: input.outputSquarePixels }),
+      ...(input.pastEdges === true ? { pastEdges: true } : {}) });
     case 'scale-image': return Object.freeze({ kind: 'scale-image', width: input.width, height: input.height, ...(input.sampling === undefined ? {} : { sampling: input.sampling }) });
     case 'flip-horizontal': return Object.freeze({ kind: 'flip-horizontal' });
     case 'flip-vertical': return Object.freeze({ kind: 'flip-vertical' });
@@ -211,9 +214,9 @@ function reorientedStyleAngle(angle: number, type: Layer['styles'][number]['type
   return normalizedStyleAngle(turned);
 }
 
-/** Pixel sizes follow the picture's scale; directions follow its turn or flip. Never mutates. */
-function transformLayerStyles(styles: Layer['styles'], kind: DocumentGeometryKind, scale: number): Layer['styles'] {
-  const reorients = isFlip(kind) || isRotation(kind);
+/** Pixel sizes follow the picture's scale; directions follow its turn or flip, `turn` being a free turn in degrees. Never mutates. */
+function transformLayerStyles(styles: Layer['styles'], kind: DocumentGeometryKind, scale: number, turn: number): Layer['styles'] {
+  const reorients = isFlip(kind) || isRotation(kind) || turn !== 0;
   if (styles.length === 0 || (scale === 1 && !reorients)) return styles;
   return styles.map((style) => {
     const params = { ...style.params };
@@ -224,7 +227,8 @@ function transformLayerStyles(styles: Layer['styles'], kind: DocumentGeometryKin
       }
     }
     if (reorients && typeof params.angle === 'number' && Number.isFinite(params.angle)) {
-      params.angle = reorientedStyleAngle(params.angle, style.type, kind);
+      params.angle = turn === 0 ? reorientedStyleAngle(params.angle, style.type, kind)
+        : Math.round(normalizedStyleAngle(params.angle + (style.type === 'gradient-overlay' ? -turn : turn)) * 100) / 100;
     }
     return { ...style, params };
   });
@@ -276,8 +280,8 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
     annotations = mappedAnnotations(before, map, output, true);
   } else if (operation.kind === 'crop') {
     if (!validDimension(operation.width) || !validDimension(operation.height) || !Number.isSafeInteger(operation.x) || !Number.isSafeInteger(operation.y)
-      || (operation.angle !== undefined && (!Number.isFinite(operation.angle) || Math.abs(operation.angle) > Math.PI / 4))
-      || operation.x < 0 || operation.y < 0 || operation.x + operation.width > before.width || operation.y + operation.height > before.height) return { kind: 'refused', reason: 'invalid-operation' };
+      || (operation.angle !== undefined && (!Number.isFinite(operation.angle) || (!operation.pastEdges && Math.abs(operation.angle) > Math.PI / 4)))
+      || !operation.pastEdges && (operation.x < 0 || operation.y < 0 || operation.x + operation.width > before.width || operation.y + operation.height > before.height)) return { kind: 'refused', reason: 'invalid-operation' };
     maskCrop = operation;
     const frame = { w: operation.width, h: operation.height };
     const square = operation.outputSquarePixels;
@@ -351,8 +355,10 @@ export function planDocumentGeometry(before: Document, input: DocumentGeometryOp
   const rotation = isRotation(operation.kind);
   const resourceEntries: DocumentGeometryResourceEntry[] = [];
   const styleScale = operation.kind === 'scale-image' ? Math.sqrt(scaleX * scaleY) : operation.kind === 'crop' ? cropScale : 1;
+  // Straighten levels the photo under its light; turning the whole image carries the light along, as a quarter turn does.
+  const styleTurn = operation.kind === 'crop' && operation.pastEdges ? (operation.angle ?? 0) * 180 / Math.PI : 0;
   const withStyles = (layer: Layer): Layer => {
-    const styles = transformLayerStyles(layer.styles, operation.kind, styleScale);
+    const styles = transformLayerStyles(layer.styles, operation.kind, styleScale, styleTurn);
     return styles === layer.styles ? layer : { ...layer, styles };
   };
   const layers: Layer[] = [];

@@ -71,7 +71,6 @@ function ownedPixels(data: Uint8ClampedArray): Uint8Array {
 
 async function buildPagePainter(): Promise<RecordedTextPainterV1> {
   const { fragmentFontShorthand, measureTextInkBounds, paintText } = await import('@/lib/text/text');
-  const { resolveRunStyle } = await import('@/model/Layer');
   return {
     fontReady: (text) => document.fonts.check(fragmentFontShorthand(resolveRunStyle(text, undefined)), text.content),
     inkBounds: (text) => measureTextInkBounds(text),
