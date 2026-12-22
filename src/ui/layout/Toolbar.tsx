@@ -10,6 +10,7 @@ import {
   Brush,
   ChevronDown,
   ChevronUp,
+  Contrast,
   Crop,
   Droplets,
   Eraser,
@@ -26,7 +27,6 @@ import {
   Pencil,
   PenTool,
   Pipette,
-  RotateCcw,
   Shapes,
   SquareDashed,
   Stamp,
@@ -760,7 +760,7 @@ export function Toolbar() {
               onClick={() => resetColors()}
               type="button"
             >
-              <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
+              <Contrast aria-hidden="true" className="h-3.5 w-3.5" />
             </button>
           </Tooltip>
         </div>
