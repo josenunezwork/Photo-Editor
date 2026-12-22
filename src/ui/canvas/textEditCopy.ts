@@ -64,6 +64,15 @@ export const inlineTextStripCopy = {
   apply: 'Apply',
 };
 
+/** What the end of a canvas text edit says, and the one step it offers. */
+export const inlineTextExitCopy = {
+  cancelled: 'Text edit canceled.',
+  bringBack: 'Bring Back',
+  cannotBringBack: 'That text edit can’t come back: the photo or its text changed since.',
+  emptied: (layerName: string) => '“' + layerName + '” is empty, so nothing shows on the photo.',
+  deleteLayer: 'Delete Layer',
+} as const;
+
 export const inlineTextBoxCopy = {
   overflow: 'Text doesn’t fit',
   fit: 'Fit Box',

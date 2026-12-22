@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useRef, type KeyboardEvent, type MutableRefObject, type ReactNode } from 'react';
 
 import { useTextInputSplices, type TextInputCompositionChange, type TextInputMutationOutcome, type TextInputRejected } from '@/ui/hooks/useTextInputSplices';
-import type { TextInputMutation } from '@/lib/text/textInputSplice';
+import type { TextInputMutation, TextInputSelection } from '@/lib/text/textInputSplice';
 
 interface InputPresentation {
   readonly onArrowKey: (event: KeyboardEvent<HTMLTextAreaElement>) => void;
@@ -26,6 +26,8 @@ export function useInlineTextInput(): InputContext {
 interface Props {
   readonly ariaLabel: string;
   readonly children: ReactNode;
+  /** Used once, at mount; without it all the text starts selected. */
+  readonly initialSelection?: TextInputSelection;
   readonly inputRef: MutableRefObject<HTMLTextAreaElement | null>;
   readonly origin: { readonly x: number; readonly y: number };
   readonly onCancel: () => void;
@@ -34,10 +36,10 @@ interface Props {
   readonly onHistoryIntent?: (intent: 'undo' | 'redo') => void;
   readonly onInputMutation: (mutation: TextInputMutation) => TextInputMutationOutcome;
   readonly onInputRejected?: (rejection: TextInputRejected) => void;
-  readonly value: string;
-}
   /** Cmd/Ctrl+B and Cmd/Ctrl+I, as in any text editor. */
   readonly onToggleStyle?: (style: 'bold' | 'italic') => void;
+  readonly value: string;
+}
 
 /** The draft keeps its native input while the projected preview is loading. */
 export function InlineTextInput({ ariaLabel, children, initialSelection, inputRef, origin, onCancel, onCommit, onCompositionLifecycle, onHistoryIntent, onInputMutation, onInputRejected, onToggleStyle, value }: Props) {
@@ -54,11 +56,14 @@ export function InlineTextInput({ ariaLabel, children, initialSelection, inputRe
     onRejected: onInputRejected,
     value,
   });
+  const mountSelection = useRef(initialSelection);
   const attachInput = useCallback((node: HTMLTextAreaElement | null) => {
     spliceRef(node);
     inputRef.current = node;
     node?.focus({ preventScroll: true });
-    node?.select();
+    const selection = mountSelection.current;
+    if (selection) node?.setSelectionRange(selection.start, selection.end, selection.direction);
+    else node?.select();
   }, [inputRef, spliceRef]);
 
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -69,15 +74,15 @@ export function InlineTextInput({ ariaLabel, children, initialSelection, inputRe
     } else if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault();
       onCommit();
+    } else if (onToggleStyle && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (event.key === 'b' || event.key === 'i')) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!event.repeat) onToggleStyle(event.key === 'b' ? 'bold' : 'italic');
     } else {
       presentation.current?.onArrowKey(event);
     }
   };
 
-    } else if (onToggleStyle && (event.metaKey || event.ctrlKey) && !event.altKey && !event.shiftKey && (event.key === 'b' || event.key === 'i')) {
-      event.preventDefault();
-      event.stopPropagation();
-      if (!event.repeat) onToggleStyle(event.key === 'b' ? 'bold' : 'italic');
   return <InlineTextInputContext.Provider value={context}>
     <textarea
       aria-label={ariaLabel}
