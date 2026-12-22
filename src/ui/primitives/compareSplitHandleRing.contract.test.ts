@@ -32,7 +32,7 @@ describe('split handle knobs share one focus ring', () => {
 
   it('the engine result box lets .focus-ring draw its ring alone, with no ring-2 on top', () => {
     const source = read('src/ui/automation/agentRun/generalImage/GeneralImageCanvasResult.tsx');
-    expect(source).toContain('hover:border-white"');
-    expect(source).not.toMatch(/hover:border-white focus-visible:ring-2/);
+    expect(source).toContain('hover:border-[var(--ask-action)]"');
+    expect(source).not.toMatch(/hover:border-\S+ focus-visible:ring-2/);
   });
 });

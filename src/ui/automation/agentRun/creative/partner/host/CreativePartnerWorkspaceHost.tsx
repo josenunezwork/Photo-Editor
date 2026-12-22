@@ -56,6 +56,7 @@ import { generalImageConnection, probeEngineOnAskOpen } from '@/ui/automation/ag
 import { readGeneralImageRouteOfferBlocker } from '@/ui/automation/agentRun/generalImage/generalImageRouteOffer';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { engineEstimate, lastWorkerEngineEstimate } from '@/ui/automation/agentRun/generalImage/generalImageEstimate';
+import { claimAskTurnInputs, markAskTurnArea } from '@/ui/automation/agentRun/creative/partner/askTurnInputs';
 import { askRouteLine, askTurnRouteLine } from '@/ui/automation/agentRun/creative/partner/askRouteLine';
 import { askSubmitLabel } from '@/ui/automation/agentRun/creative/partner/askSubmitLabel';
 import { ENGINE_CONNECTION_COPY, engineConnectionState } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
@@ -1330,7 +1331,9 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
     setRequestSeq(seq => seq + 1);
     // An offer's follow-up steer rides on the picked turn it belongs to; it adds no row.
     if (picked?.then) return;
-    setMessages(current => [...current, { id: requestId ?? nextAskMessageId(current), role: 'user', text, ...(projectWorkspace?.thread && projectWorkspace.photoId ? { photoIds: [projectWorkspace.photoId] } : {}),
+    const source = useEditorStore.getState().document;
+    const inputsKey = claimAskTurnInputs(source?.id ?? null, text, resolveActiveAskArea(source).hasArea);
+    setMessages(current => [...current, { id: requestId ?? nextAskMessageId(current), role: 'user', text, ...(inputsKey === undefined ? {} : { inputsKey }), ...(projectWorkspace?.thread && projectWorkspace.photoId ? { photoIds: [projectWorkspace.photoId] } : {}),
       ...(picked ? { via: 'picked' as const, label: picked.label } : {}),
       requestOrdinal: current.reduce((count, message) => count + (message.role === 'user' ? 1 : 0), 0) + 1 }]);
   };
@@ -2129,12 +2132,14 @@ function CreativePartnerDocumentWorkspaceHost({ active, presentation, onClose, d
         setSubjectSourceFailure(null);
         retireInitialRequest();
         setUndone(false);
+        // The area was marked to answer this request, after it was recorded.
+        const pointedKey = markAskTurnArea(openDoc.id, completed.text);
         setMessages((current) => {
           for (let index = current.length - 1; index >= 0; index -= 1) {
             const msg = current[index]!;
             if (msg.role === 'user') {
               const { reply: _reply, replyDrafted: _drafted, ...rest } = msg;
-              return [...current.slice(0, index), rest, ...current.slice(index + 1)];
+              return [...current.slice(0, index), { ...rest, ...(pointedKey === undefined || rest.inputsKey !== undefined ? {} : { inputsKey: pointedKey }) }, ...current.slice(index + 1)];
             }
           }
           return current;

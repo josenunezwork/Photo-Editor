@@ -434,7 +434,7 @@ export function NotificationCenter({ active, activeDocumentId = null, history, h
                 <Bell className="h-3.5 w-3.5" />
               </span>
               {live.hidden > 0 ? <span aria-hidden="true" className="numeric absolute -right-1 -top-1 min-w-4 rounded-full bg-accent-surface px-1 text-center text-[11px] font-semibold leading-4 text-primary">{live.hidden}</span> : null}
-              {errorCount > 0 && live.hidden === 0 ? <span aria-hidden="true" className="absolute right-0.5 top-0.5 h-1.5 w-1.5 rounded-full bg-danger" /> : null}
+              {errorCount > 0 && live.hidden === 0 ? <span aria-hidden="true" className="numeric absolute -right-1 -top-1 min-w-4 rounded-full bg-danger-surface-strong px-1 text-center text-[11px] font-semibold leading-4 text-primary">{errorCount}</span> : null}
             </button>
           </Tooltip>
         </div>

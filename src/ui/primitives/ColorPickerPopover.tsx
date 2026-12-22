@@ -451,7 +451,7 @@ export function ColorPickerPanel({ alpha = false, onChange, onEyedroppingChange,
           value={hexDraft ?? shownHex}
         />
       </label>
-      {draftValid ? null : <p className="-mt-1.5 text-[11px] text-danger" role="alert">{colorPickerCopy.hexInvalid}</p>}
+      {draftValid ? null : <p className="-mt-1.5 text-[11px] text-ai-error-raised" role="alert">{colorPickerCopy.hexInvalid}</p>}
       {recentList.length > 0 ? (
         <div className="flex flex-col gap-1.5" data-color-picker-recent="">
           <span className="text-[11px] text-secondary">{colorPickerCopy.recent}</span>

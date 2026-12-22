@@ -168,11 +168,14 @@ export function EffectParameterLabel({ createGesture, defaultValue, label, scrub
   // Without a default there is nothing to reset to, but a scrubbable label stays a live target.
   const inert = defaultValue === undefined;
   const scrubs = scrub !== undefined;
+  // A name off its default reads brighter, so a glance down the panel shows what has been changed.
+  const edited = !inert && value !== defaultValue;
   return <button aria-label={COPY.resetLabel(label)}
     aria-disabled={inert && scrubs ? 'true' : undefined}
-    className={'focus-ring rounded text-left' + (scrubs ? ' cursor-ew-resize touch-none select-none' + (scrubbing ? '' : ' hover:text-secondary') : '') + (scrubbing ? ' text-accent' : '')}
+    className={'focus-ring rounded text-left' + (scrubs ? ' cursor-ew-resize touch-none select-none' + (scrubbing || edited ? '' : ' hover:text-secondary') : '') + (scrubbing ? ' text-accent' : edited ? ' text-primary' : '')}
+    data-edited={edited ? '' : undefined}
     data-scrubbing={scrubbing ? '' : undefined}
-    disabled={inert && !scrubs} title={COPY.resetHelp} type="button"
+    disabled={inert && !scrubs} title={scrubs ? (inert ? COPY.scrubOnlyHelp : COPY.scrubHelp) : COPY.resetHelp} type="button"
     onDoubleClick={reset} onClick={event => { if (event.detail === 0) reset(); }}
     onPointerDown={scrub ? event => {
       if (event.button !== 0 || drag.current) return;
@@ -356,9 +359,13 @@ export function ScalarSliderControl({ createGesture, spec, value, onSet }: Scala
   );
 }
 
+/** The figure as the row's own number field shows it, so the drag bubble and the field never disagree (12.35, not 12.3). */
 export function formatNumber(value: number, step?: number): string {
   if (step !== undefined && Number.isInteger(step) && step > 0) {
     return numberText(value, 0);
+  }
+  if (step !== undefined && Number.isFinite(step) && step > 0) {
+    return numberText(value, 3);
   }
   if (Math.abs(value) >= 10) {
     return value.toFixed(1);

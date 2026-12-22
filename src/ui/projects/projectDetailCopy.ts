@@ -9,6 +9,7 @@ const backUpProject = 'Back Up Project';
 /** Copy owned by Project Detail for capture identity, opening, save feedback, and archive requests. */
 export const PROJECT_DETAIL_COPY = {
   findDuplicates: 'Find Duplicates…',
+  duplicatesNeedsPhotos: 'Add photos before looking for duplicates',
   noEarlierVersions: 'No earlier versions yet. Save an edit to this photo to keep a version.',
   opened: (time: string) => `Opened ${sentenceFragment(time)}`,
   projectBriefStorage: 'Saved as project context. Editing these instructions does not send a model request or change the photo.',
@@ -44,6 +45,8 @@ export const PROJECT_DETAIL_COPY = {
   backupProjectBusy: 'Backing Up…',
   backupProjectName: backUpProject,
   runRecipe: 'Apply Recorded Steps…',
+  /** Unlike Run Automation… below it, this writes versions as it runs, but only for photos its steps change. */
+  runRecipeDetail: 'Saves a new version of each photo it changes, as it runs',
   recipeHistory: 'Project Activity…',
   recipeNeedsPhotos: 'Add photos before applying recorded steps',
   recipeIngestBusy: 'Finish adding files before applying recorded steps',
@@ -54,8 +57,8 @@ export const PROJECT_DETAIL_COPY = {
   methodsIngestBusy: 'Finish adding files before making them consistent',
   colorSaveFailed: (projectName: string): string => `Couldn’t save the color for “${projectName}”.`,
   emptyDrop: 'No files were added from this drop. Try dropping supported files directly or placing them near the top of the folder.',
-  notesQueued: 'Notes have unsaved changes.',
-  notesSaving: 'Saving notes…',
+  /** In the Notes header from the first keystroke until the note is stored. */
+  notesSaving: 'Saving…',
   notesFailed: 'Notes could not be saved. Your draft remains available while this tab is open.',
   notesHeaderFailed: 'Save failed',
   /** The status beside the Instructions for Ask toggle; the block's own name says what is set. */
@@ -192,7 +195,7 @@ export const PROJECT_FOOTER_COPY = {
   details: 'Project Info',
   count: projectItemCount,
   size: (bytes: string) => bytes,
-  projectStorageDetail: 'Project storage includes saved copies and project details. Linked originals stay in their folders.',
+  projectStorageDetail: 'The project’s size counts its saved copies and details. Linked originals stay in their folders.',
   /** The footer is one short line, so "18 minutes ago" reads "18 min ago". */
   edited: (time: string) => `edited ${sentenceFragment(time).replace(/\b(\d+) minutes? ago\b/u, '$1 min ago')}`,
   layers: 'Layers',

@@ -65,15 +65,13 @@ decoder. The worker caches each on that first load, so they keep working offline
 1. **Open the app.** You land on the **Project Hub**, a full-screen home rather than an empty
    canvas. A profile with no projects yet opens on **Start**; a profile that already has projects
    opens on **Projects**.
-2. **Get an image on screen.** **Start** leads with **Import Folder as Project…**, which makes a
-   project from a folder of photos, and **Try a Sample Project**, which draws six product photos on
-   this device and makes them into a project. Below them sit **Open File**, **Import from Photos…**
-   (desktop app only), **New Project**, **Paste Image** and **New Canvas** (choose size, DPI, and
-   fill). Drop one photo anywhere on Start to open it, or several to start a project. To look around
-   before using your own photo, **Or Try a Sample** opens one of two illustrated scenes in the
-   editor, and **Open Sample Document** loads a layered demo with groups, a mask, live effects,
-   layer styles, and editable text. **Quick Canvas** (a ready-to-edit 1600 × 1000 transparent
-   document) and the rest are under **More starting options**.
+2. **Get an image on screen.** On **Start**, press **Choose Photos…** or drop photos anywhere: one photo
+   opens in the editor, several become a project. **Import Folder…** makes a project from a folder.
+   To look around before using your own photos, **Try a sample** offers one sample photo and one
+   sample project. **More ways to start** holds the rest: **New Project…**, **New Canvas…** (choose
+   size, DPI, and fill), **Paste Image**, **Quick Canvas** (a ready-to-edit 1600 × 1000 transparent
+   document) and **Open Sample Document**, a layered demo with groups, a mask, live effects, layer
+   styles, and editable text.
 3. **Notice which workspace you are in.** Look at the top-right of the menu bar: a control reads
    **Essentials** or **Pro** (it compacts to a sparkle or sliders icon on narrower windows). A fresh
    browser profile starts in **Essentials**. Click it to switch; nothing about your document
@@ -269,9 +267,9 @@ press **Esc**, or click the exit button in the top-right corner.
 
 **Theme.** **View ▸ Appearance** offers **System**, **Light**, and **Dark** directly.
 **Edit ▸ Preferences…** (**Cmd/Ctrl+,**, under **Appearance**) offers **System**, **Light**, and
-**Dark**, plus an accent color. The choice is saved locally and applied before the app paints, and the solid WebGL canvas
-surround follows it. The accent is for selection, focus, and state; stable blue and red action
-fills keep primary and destructive button labels readable in every accent choice. Transparency is
+**Dark**. The choice is saved locally and applied before the app paints, and the solid WebGL canvas
+surround follows it. A graphite accent marks selection, focus, and state; red marks
+destructive actions. Transparency is
 shown by a checkerboard only inside the document, not across the surrounding workspace.
 
 ## Ask
@@ -358,10 +356,10 @@ A browser download request can leave a recovery copy available for the same docu
 **Not Now** hides the notice for this session and keeps the checkpoints; the Hub rail's **Recovery Copies…**
 button and **File ▸ Review Recovery Copies…** (also in Search Commands) still offer them. A checkpoint list that could not be read is stated in the same
 notice. The review says that visible pixels, masks and selection
-come back; **About recovery** adds that they are 8-bit and that Undo history and full float precision
+come back; **How it works** adds that they are 8-bit and that Undo history and full float precision
 do not survive. **Restore** restores the checked checkpoints, or every offered one when none is
 checked, and its label says which; **Delete…** follows the same rule and opens a review before
-**Delete Reviewed Recovery Copies** confirms. **Not Now** closes it like the header ×. Older records without an exact saved identity stay available to
+a counted button such as **Delete 3 Recovery Copies** confirms. **Not Now** closes it like the header ×. Older records without an exact saved identity stay available to
 restore but cannot be deleted here.
 Failed chosen rows stay checked; unchosen rows remain available. You can reopen it from **Open Documents**
 or the Hub even with a document open. Closing leaves undecided checkpoints stored and does not stop

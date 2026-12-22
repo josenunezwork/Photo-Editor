@@ -12,7 +12,7 @@ import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { MAX_LIBRARY_PROJECT_NOTES_CHARS } from '@/lib/library/libraryDb';
 import { formatProjectBytes } from '@/lib/library/projectStats';
 import type { BrowserStorageEstimate } from '@/lib/library/storageUsage';
-import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
+import type { LibraryDocumentRef, LibraryProject, LibraryProjectBriefV1 } from '@/lib/library/types';
 
 import {
   documentCamera,
@@ -23,7 +23,6 @@ import {
   type DocumentCullFilter,
   isProjectPhoto,
 } from './browserModel';
-import { countNoun } from '@/lib/shell/copyFormat';
 import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import { PROJECT_PHOTO_QUERY_COPY, projectPhotoCullTooltip } from './projectPhotoQueryCopy';
 import { PROJECT_FOOTER_COPY as FOOTER_COPY } from './projectDetailCopy';
@@ -91,6 +90,16 @@ export function shouldShowSourceBadge(ref: LibraryDocumentRef): boolean {
  */
 export function notesDefaultOpen(notes: string | null | undefined): boolean {
   return typeof notes === 'string' && notes.trim().length > 0;
+}
+
+/** The first line with words in it: what a closed Notes row shows. Null when there is none. */
+export function firstTextLine(text: string): string | null {
+  return text.split(/\r\n?|\n/u).map(line => line.trim()).find(line => line.length > 0) ?? null;
+}
+
+/** What a closed Instructions for Ask row shows: the goal, or the first instruction when no goal is set. */
+export function projectBriefPreview(brief: Pick<LibraryProjectBriefV1, 'objective' | 'keep' | 'avoid' | 'successChecks'>): string | null {
+  return firstTextLine([brief.objective, ...brief.keep, ...brief.avoid, ...brief.successChecks].join('\n'));
 }
 
 /**
@@ -256,16 +265,13 @@ export function searchHitNeedsFilterReset(
  * The Cull tooltip, which names the set the lightbox will actually walk.
  *
  * Cull opens on the documents the grid is showing, in the grid's order. With no
- * filter on, that is the whole project and the tooltip keeps its shipped
- * sentence; once a filter narrows the grid, "Cull this project" would be a
- * promise the overlay does not keep, so the tooltip counts what it will walk.
+ * filter on, that is the whole project; once a filter narrows the grid, "the
+ * photos" would be a promise the overlay does not keep, so the tooltip counts
+ * what it will walk.
  * Sentence case, no terminal period (a single-sentence tooltip).
  */
 export function cullTooltip(cull: DocumentCullFilter, shownCount: number): string {
-  if (cull === 'all') {
-    return 'Cull this project with the keyboard';
-  }
-  return `Cull the ${countNoun(shownCount, 'document')} shown with the keyboard`;
+  return projectPhotoCullTooltip(cull !== 'all', shownCount);
 }
 
 /**

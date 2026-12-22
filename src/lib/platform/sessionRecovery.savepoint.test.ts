@@ -80,7 +80,7 @@ describe('recovery checkpoints after a save', () => {
     expect(offered && isTiledRecoverySession(offered) ? offered.document.name : null).toBe('Poster after save');
     expect(offered ? recoveryCheckpointNewerThanSave(offered) : null).toBe(true);
     expect(RECOVERY_STARTUP_NOTICE_COPY.single(offered!.name, '2 min ago', recoveryCheckpointNewerThanSave(offered!)))
-      .toBe('Unsaved work on “Poster after save” from 2 min ago. Restore opens it in the editor; undo history starts empty. Newer than the saved photo.');
+      .toBe('Unsaved work on “Poster after save” from 2 min ago. Restore opens it in the editor; undo history starts empty. Has edits made after your last save.');
   });
 
   it('keeps a checkpoint written after the save when cleanup runs late', async () => {

@@ -78,7 +78,7 @@ describe('RecoveryReviewDialog', () => {
     const unchecked = renderReview([row('a'), row('b'), row('c')]);
     expect(within(unchecked.dialog).getAllByRole('checkbox')).toHaveLength(3);
     expect(within(unchecked.dialog).getByRole('button', { name: copy.selectAll })).toBeTruthy();
-    expect(within(unchecked.dialog).getByText('3 recovery copies · 0 selected')).toBeTruthy();
+    expect(within(unchecked.dialog).getByText('3 recovery copies')).toBeTruthy();
     fireEvent.click(within(unchecked.dialog).getByRole('button', { name: 'Restore All 3' }));
     fireEvent.click(within(unchecked.dialog).getByRole('button', { name: deleteCopy.openAll }));
     expect(unchecked.handlers.onRestore).toHaveBeenCalledTimes(1);
@@ -111,6 +111,8 @@ describe('RecoveryReviewDialog', () => {
     const { dialog } = renderReview([row('only')]);
     const about = dialog.querySelector('details');
     expect(about?.open).toBe(false);
+    // The copies come first; the small print follows them.
+    expect(within(dialog).getByRole('list', { name: copy.identities }).compareDocumentPosition(about!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(about?.querySelector('summary')?.textContent).toBe(copy.about);
     for (const fact of [...copy.aboutFacts, recoveryDismissalNote]) expect(about?.textContent).toContain(fact);
     expect(within(dialog).getByRole('status').textContent).toBe('');
@@ -125,7 +127,7 @@ describe('RecoveryReviewDialog', () => {
     expect(within(dialog).getByRole('list', { name: copy.identities }).querySelectorAll('li')).toHaveLength(2);
   });
 
-  it('keeps a failed read in view with Retry Reading beside the list heading', () => {
+  it('keeps a failed read in view with Try Again beside the list heading', () => {
     const { dialog, handlers } = renderReview([], { inventory: 'unconfirmed', notice: copy.inventoryUnconfirmed });
     expect(within(dialog).getByRole('status').textContent).toBe(copy.inventoryUnconfirmed);
     fireEvent.click(within(dialog).getByRole('button', { name: copy.retryReading }));
@@ -164,6 +166,9 @@ describe('RecoveryReviewDialog', () => {
     expect(text).toContain('Saved project files and Library snapshots are not affected');
     expect(text).toContain('can be restored but not deleted here');
     expect(text).toContain(deleteCopy.unsupportedHelp);
+    expect(within(dialog).getByRole('button', { name: 'Delete 2 Recovery Copies' })).toBeTruthy();
+    expect(deleteCopy.confirm(1)).toBe('Delete 1 Recovery Copy');
+    expect(deleteCopy.confirm(0)).toBe('Delete');
     expect(text.split(deleteCopy.ready).length - 1).toBe(2);
     expect(text.split(deleteCopy.unsupported).length - 1).toBe(1);
   });

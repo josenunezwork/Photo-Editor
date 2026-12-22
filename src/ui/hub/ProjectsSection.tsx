@@ -259,7 +259,7 @@ const DropLandingTileView = memo(function DropLandingTileView({ name, src, state
         )}
       </div>
       <div className="mt-2 flex h-7 min-w-0 flex-col px-1.5">
-        <span className="truncate text-[12px] font-medium leading-[15px] text-primary">{fileTitle(name)}</span>
+        <span className="truncate text-[12px] font-medium leading-[15px] text-primary" title={fileTitle(name)}>{fileTitle(name)}</span>
         <span className="h-3 truncate text-[11px] leading-3 text-muted">{state === 'skipped' ? START_SECTION_COPY.dropProjectTileSkipped : ''}</span>
       </div>
     </li>
@@ -1471,7 +1471,7 @@ export function ProjectsSection() {
     ? dropLanding : null;
   const landingWithReport = landingInView && (landingInView.phase === 'returned' || landingInView.phase === 'landed') && shownImportResults.length > 0;
   const openDroppedInTabs = landingInView ? (
-    <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-action underline-offset-2 hover:underline [@media(pointer:coarse)]:min-h-11"
+    <button className="focus-ring inline-flex h-7 items-center rounded px-1 text-[12px] text-primary underline underline-offset-2 hover:decoration-2 [@media(pointer:coarse)]:min-h-11"
       data-hub-drop-open-tabs="true" onClick={landingInView.openInTabs} type="button">{START_SECTION_COPY.openInTabs}</button>
   ) : null;
 
@@ -1642,26 +1642,27 @@ export function ProjectsSection() {
                   {usedColorTags.map((tag) => {
                     const active = colorFilter.has(tag);
                     return (
-                      <button
-                        aria-label={`Filter by ${tag}`}
-                        aria-pressed={active}
-                        className={
-                          'focus-ring grid h-6 w-6 place-items-center rounded-full transition-transform duration-150 ease-pro hover:scale-110 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 '
-                        }
-                        data-project-color-chip={tag}
-                        key={tag}
-                        onClick={() => toggleColorFilter(tag)}
-                        type="button"
-                      >
-                        <span
-                          aria-hidden="true"
+                      <Tooltip content={`Filter by ${tag}`} key={tag} side="bottom">
+                        <button
+                          aria-label={`Filter by ${tag}`}
+                          aria-pressed={active}
                           className={
-                            'h-4 w-4 rounded-full ' +
-                            (active ? 'ring-2 ring-accent ring-offset-1 ring-offset-app' : 'ring-1 ring-inset ring-hairline')
+                            'focus-ring grid h-6 w-6 place-items-center rounded-full transition-transform duration-150 ease-pro hover:scale-110 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10 '
                           }
-                          style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }}
-                        />
-                      </button>
+                          data-project-color-chip={tag}
+                          onClick={() => toggleColorFilter(tag)}
+                          type="button"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className={
+                              'h-4 w-4 rounded-full ' +
+                              (active ? 'ring-2 ring-accent ring-offset-1 ring-offset-app' : 'ring-1 ring-inset ring-hairline')
+                            }
+                            style={{ backgroundColor: PROJECT_COLOR_HEX[tag] }}
+                          />
+                        </button>
+                      </Tooltip>
                     );
                   })}
                 </div>

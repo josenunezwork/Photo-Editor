@@ -8,13 +8,17 @@ export const EFFECT_WORKSPACE_COPY = {
   emptyLead: 'Start with one of these',
   add: 'Add',
   actions: 'Adjustment actions',
+  moveUp: 'Move Up',
+  moveDown: 'Move Down',
+  duplicate: 'Duplicate',
+  delete: 'Delete',
   noSettings: 'This adjustment has no settings.',
   lutFile: 'LUT file',
   lutUntitled: 'Imported LUT',
   resetDefaults: 'Reset to defaults',
+  atDefaults: 'Already at its defaults',
   searchLabel: 'Search adjustments on this layer',
   searchPlaceholder: 'Search adjustments…',
-  clearSearch: 'Clear adjustment search',
   orderHelp: 'Runs top to bottom.',
   reorderHelp: 'Clear Search to reorder',
   atTop: 'This adjustment is already at the top',
@@ -22,6 +26,7 @@ export const EFFECT_WORKSPACE_COPY = {
   fullStrength: 'This adjustment is already at 100% strength',
   revealSelected: 'Reveal selected adjustment',
   backToStack: 'Back to adjustments',
+  strength: 'Strength',
   resetStrength: 'Reset strength',
   fullReset: 'Full reset',
   strengthHelp: 'Restore strength to 100% and keep settings and LUT references',
@@ -69,15 +74,15 @@ export function effectWorkspaceActionLabel(action: 'select' | 'duplicate' | 'del
 }
 
 export function effectWorkspaceToggleLabel(label: string, enabled: boolean, unavailable: boolean): string {
-  return unavailable ? label + ' adjustment unavailable' : (enabled ? 'Disable ' : 'Enable ') + label + ' adjustment';
+  return unavailable ? label + ' adjustment unavailable' : (enabled ? 'Hide ' : 'Show ') + label + ' adjustment';
 }
 
 export function selectedEffectToggleLabel(label: string, enabled: boolean): string {
-  return (enabled ? 'Disable' : 'Enable') + ' selected “' + label + '” adjustment';
+  return (enabled ? 'Hide' : 'Show') + ' selected “' + label + '” adjustment';
 }
 
 export function selectedEffectToggleOutcomeLabel(label: string, enabled: boolean): string {
-  return (enabled ? 'Disable' : 'Enable') + ' “' + label + '” adjustment';
+  return (enabled ? 'Hide' : 'Show') + ' “' + label + '” adjustment';
 }
 
 /** "1 of 4 shown": visible only while a search filters the stack. */

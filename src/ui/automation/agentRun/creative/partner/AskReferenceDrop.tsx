@@ -40,7 +40,7 @@ export interface AskReferenceDropProps {
 
 /**
  * Makes the whole Ask panel a drop target for an image, and, while it is mounted, splits the photo under a dragged
- * image into "Open as a photo" and "Show Ask". Either way "showing Ask" only attaches the file to the composer (read
+ * image into "Open as a photo" and "Add to Ask". Either way adding to Ask only attaches the file to the composer (read
  * on the device, never uploaded); the person's own Send, under the existing consent, decides whether it leaves.
  *
  * Enter and leave are counted by window capture listeners, because the composer stops its own drag events from
@@ -118,7 +118,7 @@ export function AskReferenceDrop({ documentId, children, className = 'relative m
     return () => clearTimeout(timer);
   }, [refusal]);
 
-  /** Over a "Show Ask" target the drop is ours: allowed, and kept from the canvas's open-a-file fallback. */
+  /** Over an "Add to Ask" target the drop is ours: allowed, and kept from the canvas's open-a-file fallback. */
   const takeOver = (event: DragEvent<HTMLElement>) => {
     event.preventDefault();
     event.stopPropagation();

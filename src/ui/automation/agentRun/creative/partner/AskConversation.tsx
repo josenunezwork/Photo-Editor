@@ -8,6 +8,7 @@ import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePa
 import { creativeAssignmentFollowUpV1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { readSteeringFollowUpPhraseV1 } from '@/lib/automation/agent/creativePartner/steeringPhrases';
 import type { AskMessage } from './askPresentationTypes';
+import { useAskTurnInputsLine } from './askTurnInputs';
 import { ASK_CHIP_CLASS, ASK_REQUEST_BUBBLE_CLASS } from './askConversationStyle';
 import { AskStepStack, type AskStepHistory } from './AskStepRow';
 import { AskTurnAgain, AskTurnCopy, canCopyAskTurn } from './AskTurnActions';
@@ -463,6 +464,13 @@ function useAskChipsReveal(root: { readonly current: HTMLElement | null }): void
   });
 }
 
+/** Under the person's words: the area and image that really went with them; nothing when only words did. */
+function AskTurnInputsLine({ inputsKey }: Readonly<{ inputsKey: number | undefined }>) {
+  const line = useAskTurnInputsLine(inputsKey);
+  return line === null ? null
+    : <p data-ask-turn-inputs="true" className="min-w-0 max-w-[85%] break-words px-1 text-right text-[11px] leading-4 text-muted">{line}</p>;
+}
+
 export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWithdrawClause, latestRequestRef, reply = null, replyKind = 'reply', replyDetail = null, replyAction = null, followUps = null, showDraftDetails = true, question = null, questionActions = null, working = null, outcome = null, acknowledged = null, onUseRequestAsDraft, onReviewRequestReplacement, requestDraftDisabledReason = null, requestDraftReasonId, onUseWordsAsDraft, wordsDraftDisabledReason = null, nowReply = null, nowTurn = null, nowBelow = null, waiting = null, rowAction, stepHistory = null, turnRoute = null }: AskConversationProps) {
   // After a Keep seen from here, the light leaves the photo for the History button: that is where Undo lives.
   // After an Undo, the History button is lit once, with no flight: nothing on the photo moves for it.
@@ -598,6 +606,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
         : message.via === 'picked' ? <p data-ask-turn-pill="true" className="ml-auto inline-flex min-h-6 w-fit min-w-0 max-w-[85%] items-center gap-1.5 rounded-full bg-button-fill px-2.5 py-0.5 text-[12px] font-medium leading-5 text-primary">
           <AskGlyph name="spark" size={12} className="shrink-0" /><span className="min-w-0 break-words">{askTurnWords(message)}</span></p>
         : <p data-ask-turn-bubble="true" className={`${ASK_REQUEST_BUBBLE_CLASS} whitespace-pre-wrap break-words`}>{message.text}</p>}
+      {ordinal === null ? null : <AskTurnInputsLine inputsKey={message.inputsKey} />}
       {/* Ask Again and Copy keep their height but show only on hover or focus, so the kept line is the first thing read. */}
       {showLatestActions ? <div data-ask-latest-actions="true" className="flex min-w-0 flex-wrap items-center justify-end gap-x-2 opacity-0 group-hover:opacity-100 group-focus-within:opacity-100">
         {reuse && !outcome?.retry ? <AskTurnAgain messageId={message.id} onUseRequestAsDraft={reuse} label={onReviewRequestReplacement !== undefined ? ASK_STEP_COPY.askAgainReview : undefined}

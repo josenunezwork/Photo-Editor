@@ -29,9 +29,11 @@ import {
   HISTORY_FIND_LABEL,
   HISTORY_MORE_ACTIONS_LABEL,
   HISTORY_SEARCH_LABEL,
+  HISTORY_SEARCH_RESULT_HINT,
   HISTORY_TIMELINE_LABEL,
   HISTORY_FOOTER_REDO_LABEL,
   HISTORY_FOOTER_UNDO_LABEL,
+  HISTORY_MEMORY_SHARE_SHOWN_FROM,
   HISTORY_SNAPSHOT_BOUNDARY,
   HISTORY_SNAPSHOT_CREATE_LABEL,
   HISTORY_SNAPSHOT_EMPTY_BODY,
@@ -154,7 +156,7 @@ describe('HistoryRow visual scrub interaction', () => {
       </TooltipProvider>,
     );
 
-    const row = screen.getByRole('option', { name: /undo to this state: Brush stroke/i });
+    const row = screen.getByRole('option', { name: /undo to this step: Brush stroke/i });
     fireEvent.mouseEnter(row);
     fireEvent.mouseLeave(row);
     fireEvent.focus(row);
@@ -199,7 +201,7 @@ describe('HistoryRow visual scrub interaction', () => {
       </TooltipProvider>,
     );
 
-    const row = screen.getByRole('option', { name: /undo to this state: Brush stroke/i });
+    const row = screen.getByRole('option', { name: /undo to this step: Brush stroke/i });
     row.focus();
     expect(onRequestThumbnail).not.toHaveBeenCalled();
     expect(onPreview).not.toHaveBeenCalled();
@@ -311,7 +313,7 @@ describe('HistoryRow visual scrub interaction', () => {
 
     await user.type(revealHistoryFind(), HISTORY_BASELINE_LABEL);
     await user.click(screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL }));
-    await user.click(await screen.findByRole('menuitem', { name: 'Clear 1 history state from history' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Clear 1 step from history' }));
     await user.click(await screen.findByRole('button', { name: 'Clear History' }));
 
     expect(screen.getByText(HISTORY_BASELINE_LABEL)).not.toBeNull();
@@ -331,7 +333,7 @@ describe('HistoryRow visual scrub interaction', () => {
       </CanvasActionsProvider>,
     );
 
-    const earlier = screen.getByRole('option', { name: 'Undo to this state: First edit 1' });
+    const earlier = screen.getByRole('option', { name: 'Undo to this step: First edit 1' });
     fireEvent.focus(earlier);
     expect(earlier.tabIndex).toBe(0);
     fireEvent.focus(revealHistoryFind());
@@ -343,7 +345,7 @@ describe('HistoryRow visual scrub interaction', () => {
     });
 
     const timeline = screen.getByRole('listbox', { name: 'History timeline' });
-    const current = within(timeline).getByRole('option', { name: 'Current state: Second edit 2' });
+    const current = within(timeline).getByRole('option', { name: 'Current step: Second edit 2' });
     expect(current.tabIndex).toBe(0);
     expect(within(timeline).getAllByRole('option').filter((option) => option.tabIndex === 0)).toHaveLength(1);
   });
@@ -360,7 +362,7 @@ describe('HistoryRow visual scrub interaction', () => {
       </CanvasActionsProvider>,
     );
 
-    fireEvent.focus(screen.getByRole('option', { name: 'Undo to this state: Original edit 2' }));
+    fireEvent.focus(screen.getByRole('option', { name: 'Undo to this step: Original edit 2' }));
     fireEvent.focus(revealHistoryFind());
     act(() => {
       useEditorStore.getState().jumpToHistory(0);
@@ -369,8 +371,8 @@ describe('HistoryRow visual scrub interaction', () => {
     });
 
     const timeline = screen.getByRole('listbox', { name: 'History timeline' });
-    expect(within(timeline).getByRole('option', { name: 'Current state: Branch edit 3' }).tabIndex).toBe(0);
-    expect(within(timeline).getByRole('option', { name: 'Undo to this state: Branch edit 2' }).tabIndex).toBe(-1);
+    expect(within(timeline).getByRole('option', { name: 'Current step: Branch edit 3' }).tabIndex).toBe(0);
+    expect(within(timeline).getByRole('option', { name: 'Undo to this step: Branch edit 2' }).tabIndex).toBe(-1);
   });
 
   it('keeps DOM focus on the same command when the capped history shifts its index', () => {
@@ -390,13 +392,13 @@ describe('HistoryRow visual scrub interaction', () => {
       </CanvasActionsProvider>,
     );
 
-    const focused = screen.getByRole('option', { name: 'Undo to this state: Trim command 119' });
+    const focused = screen.getByRole('option', { name: 'Undo to this step: Trim command 119' });
     fireEvent.focus(focused);
     act(() => {
       useEditorStore.getState().commitCompletedResourceCommand('Trim command 121', () => undefined, () => undefined);
     });
 
-    const retained = screen.getByRole('option', { name: 'Undo to this state: Trim command 119' });
+    const retained = screen.getByRole('option', { name: 'Undo to this step: Trim command 119' });
     expect(document.activeElement).toBe(retained);
     expect(retained.tabIndex).toBe(0);
 
@@ -419,7 +421,7 @@ describe('HistoryRow visual scrub interaction', () => {
       </CanvasActionsProvider>,
     );
 
-    const option = screen.getByRole('option', { name: 'Undo to this state: Blur edit 1' });
+    const option = screen.getByRole('option', { name: 'Undo to this step: Blur edit 1' });
     option.focus();
     await act(async () => {
       option.blur();
@@ -467,20 +469,20 @@ describe('HistoryRow visual scrub interaction', () => {
     const options = within(timeline).getAllByRole('option');
     expect(options).toHaveLength(121);
     expect(options.filter((option) => option.tabIndex === 0)).toHaveLength(1);
-    const current = within(timeline).getByRole('option', { name: 'Current state: Command 120' });
+    const current = within(timeline).getByRole('option', { name: 'Current step: Command 120' });
     expect(current.tabIndex).toBe(0);
     current.focus();
     fireEvent.keyDown(current, { key: 'ArrowUp' });
 
-    const previous = within(timeline).getByRole('option', { name: 'Undo to this state: Command 119' });
+    const previous = within(timeline).getByRole('option', { name: 'Undo to this step: Command 119' });
     expect(document.activeElement).toBe(previous);
     expect(previous.tabIndex).toBe(0);
 
     fireEvent.keyDown(previous, { key: 'Home' });
-    const first = within(timeline).getByRole('option', { name: 'Undo to this state: ' + HISTORY_BASELINE_LABEL });
+    const first = within(timeline).getByRole('option', { name: 'Undo to this step: ' + HISTORY_BASELINE_LABEL });
     expect(document.activeElement).toBe(first);
     fireEvent.keyDown(first, { key: 'ArrowDown' });
-    const second = within(timeline).getByRole('option', { name: 'Undo to this state: Command 1' });
+    const second = within(timeline).getByRole('option', { name: 'Undo to this step: Command 1' });
     expect(document.activeElement).toBe(second);
     fireEvent.keyDown(second, { key: 'End' });
     expect(document.activeElement).toBe(current);
@@ -695,14 +697,14 @@ describe('h1 — the recipe refusal stays reachable', () => {
 
     expect(screen.queryByRole('button', { name: RECIPE_NAME })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Copy history summary' })).toBeNull();
-    expect(screen.queryByRole('button', { name: /^Clear 1 history state/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Clear 1 step/ })).toBeNull();
     expect(screen.getByRole('button', { name: /^Undo/ })).toBeTruthy();
     expect(screen.getByRole('button', { name: /redo/i })).toBeTruthy();
 
     await user.click(screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL }));
     expect(await screen.findByRole('menuitem', { name: RECIPE_NAME })).toBeTruthy();
     expect(screen.getByRole('menuitem', { name: 'Copy history summary' })).toBeTruthy();
-    expect(screen.getByRole('menuitem', { name: /^Clear 1 history state/ })).toBeTruthy();
+    expect(screen.getByRole('menuitem', { name: /^Clear 1 step/ })).toBeTruthy();
   });
 
   it('keeps the recipe refusal reachable when there is nothing to record', async () => {
@@ -714,8 +716,8 @@ describe('h1 — the recipe refusal stays reachable', () => {
     expect(item.getAttribute('aria-disabled')).toBe('true');
     // Radix's own `disabled` would mark it data-disabled and skip it in keyboard navigation.
     expect(item.hasAttribute('data-disabled')).toBe(false);
-    expect(item.getAttribute('aria-label')).toContain('Make an edit before recording a recipe');
-    expect(within(item).getByText('Make an edit before recording a recipe')).toBeTruthy();
+    expect(item.getAttribute('aria-label')).toContain('Make an edit before saving a recipe');
+    expect(within(item).getByText('Make an edit before saving a recipe')).toBeTruthy();
     item.focus();
     expect(globalThis.document.activeElement).toBe(item);
   });
@@ -791,7 +793,10 @@ describe('Find in History below the threshold', () => {
     expect(find.getAttribute('aria-expanded')).toBe('true');
     expect(find.getAttribute('aria-controls')).toBe(search.closest('[id]')?.id);
 
+    // The arrow-key hint waits for something to have been searched.
+    expect(screen.queryByText(HISTORY_SEARCH_RESULT_HINT)).toBeNull();
     await user.type(search, 'Paint 1');
+    expect(screen.getByText(HISTORY_SEARCH_RESULT_HINT)).toBeTruthy();
     expect(screen.getAllByRole('option')).toHaveLength(1);
 
     await user.click(find);
@@ -856,13 +861,13 @@ describe('CR4 — the row-annotation slot', () => {
     );
 
     const bare = render(row(null));
-    expect(screen.getByRole('option').getAttribute('aria-label')).toBe('Undo to this state: Brightness');
+    expect(screen.getByRole('option').getAttribute('aria-label')).toBe('Undo to this step: Brightness');
     expect(bare.container.querySelector('[data-history-row-annotation]')).toBeNull();
     bare.unmount();
 
     render(row({ accessibleSuffix: 'Agent edit', badge: 'Agent' }));
     const annotated = screen.getByRole('option');
-    expect(annotated.getAttribute('aria-label')).toBe('Undo to this state: Brightness. Agent edit');
+    expect(annotated.getAttribute('aria-label')).toBe('Undo to this step: Brightness. Agent edit');
     const badge = annotated.querySelector('[data-history-row-annotation]');
     expect(badge?.textContent).toBe('Agent');
     // The badge is a visible marker only; the row's accessible name already
@@ -985,7 +990,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
     act(() => useEditorStore.getState().commitCompletedResourceCommand('Later edit', () => undefined, () => undefined));
 
-    await user.click(screen.getByRole('button', { name: 'Jump to bookmark: Paint pass, State 2 · Paint stroke' }));
+    await user.click(screen.getByRole('button', { name: 'Jump to bookmark: Paint pass, Step 2 · Paint stroke' }));
 
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     expect(showToast).toHaveBeenCalledWith(historySnapshotJumpedToast('Paint pass'), 'success');
@@ -1012,7 +1017,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
     const jumpToHistory = vi.fn();
     useEditorStore.setState({ jumpToHistory });
 
-    await user.click(screen.getByRole('button', { name: 'Jump to bookmark: Paint pass, State 2 · Paint stroke' }));
+    await user.click(screen.getByRole('button', { name: 'Jump to bookmark: Paint pass, Step 2 · Paint stroke' }));
 
     expect(jumpToHistory).toHaveBeenCalledOnce();
     expect(showToast).not.toHaveBeenCalledWith(historySnapshotJumpedToast('Paint pass'), 'success');
@@ -1041,11 +1046,11 @@ describe('HistoryPanel bookmark and action continuity', () => {
     expect(nameField.value).toBe('Kept name');
     // The chosen step reads once, in the step picker; the dialog no longer repeats it as a sentence.
     expect((within(screen.getByRole('dialog')).getByLabelText(HISTORY_SNAPSHOT_STATE_LABEL) as HTMLSelectElement | HTMLButtonElement).textContent ?? '')
-      .toContain('State 2 · First edit');
+      .toContain('Step 2 · First edit');
     expect(within(screen.getByRole('dialog')).queryByText(/^Reviewed state/)).toBeNull();
     await user.click(screen.getByRole('button', { name: HISTORY_BOOKMARK_CREATE_SUBMIT }));
 
-    expect(screen.getByRole('button', { name: 'Jump to bookmark: Kept name, State 2 · First edit' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Jump to bookmark: Kept name, Step 2 · First edit' })).toBeTruthy();
   });
 
   it('retires a pending create review when its document departs and does not reuse its name', async () => {
@@ -1091,7 +1096,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
     const nativeJump = useEditorStore.getState().jumpToHistory;
     const jumpToHistory = vi.fn(() => { throw new Error('native jump failed'); });
     useEditorStore.setState({ jumpToHistory });
-    await user.click(screen.getByRole('button', { name: 'Jump to bookmark: Current edit, State 2 · Paint stroke' }));
+    await user.click(screen.getByRole('button', { name: 'Jump to bookmark: Current edit, Step 2 · Paint stroke' }));
 
     expect(jumpToHistory).toHaveBeenCalledOnce();
     expect(showToast).not.toHaveBeenCalledWith(expect.stringMatching(/Jumped to history snapshot/), 'success');
@@ -1143,7 +1148,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
 
     const more = screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL });
     await user.click(more);
-    await user.click(await screen.findByRole('menuitem', { name: 'Clear 1 history state from history' }));
+    await user.click(await screen.findByRole('menuitem', { name: 'Clear 1 step from history' }));
     await user.click(await screen.findByRole('button', { name: 'Clear History' }));
 
     await waitFor(() => {
@@ -1172,7 +1177,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
 
     await waitFor(() => {
       expect(globalThis.document.activeElement).toBe(screen.getByRole('button', {
-        name: 'Current bookmark: First bookmark, State 2 · Paint stroke',
+        name: 'Current bookmark: First bookmark, Step 2 · Paint stroke',
       }));
     });
   });
@@ -1264,7 +1269,7 @@ describe('HistoryPanel bookmark and action continuity', () => {
     view.rerender(<CanvasActionsProvider><TooltipProvider><HistoryPanel /></TooltipProvider></CanvasActionsProvider>);
 
     expect(screen.getByRole('button', {
-      name: 'Current bookmark: Runtime bookmark, State 2 · Paint stroke',
+      name: 'Current bookmark: Runtime bookmark, Step 2 · Paint stroke',
     })).toBeTruthy();
     expect(screen.getByText(HISTORY_SNAPSHOT_RUNTIME_ONLY_NOTICE)).toBeTruthy();
     getItem.mockRestore();
@@ -1328,22 +1333,26 @@ describe('HistoryPanel accessible names', () => {
     const timeline = screen.getByRole('listbox', { name: 'History timeline' });
 
     expect(group.contains(memory)).toBe(true);
-    // Words name the counters: "1 undo · 0 redo", then the memory figure.
+    // Words name the counters; a side with no steps is not counted out loud as zero.
     const undoCounter = within(group).getByText(HISTORY_FOOTER_UNDO_LABEL, { exact: false, selector: '[title]' });
-    const redoCounter = within(group).getByText(HISTORY_FOOTER_REDO_LABEL, { exact: false, selector: '[title]' });
     expect(undoCounter.textContent).toBe('1 undo');
-    expect(redoCounter.textContent).toBe('0 redo');
-    expect(group.textContent).toContain('1 undo · 0 redo');
+    expect(group.textContent).not.toMatch(/redo|·/);
     expect(undoCounter.getAttribute('title')).toBe('1 step to undo');
-    expect(redoCounter.getAttribute('title')).toBe('0 steps to redo');
     expect(group.textContent).not.toMatch(/Undo|Redo/);
     expect(timeline.compareDocumentPosition(group) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    act(() => useEditorStore.getState().commitCompletedResourceCommand('Second', () => undefined, () => undefined));
+    act(() => useEditorStore.getState().undo());
+    expect(group.textContent).toContain('1 undo · 1 redo');
+    expect(within(group).getByText(HISTORY_FOOTER_REDO_LABEL, { exact: false, selector: '[title]' }).getAttribute('title')).toBe('1 step to redo');
+    act(() => useEditorStore.getState().undo());
+    expect(group.textContent).toContain('2 redo');
+    expect(group.textContent).not.toContain('undo');
     expect(memory.className).toContain('whitespace-nowrap');
     expect(memory.className).not.toContain('truncate');
     expect(memory.querySelector('.truncate')).toBeNull();
   });
 
-  it('states the memory figure and share on the line, with no focus stop, and the release warning only once it applies', () => {
+  it('states the memory figure on the line, adds the share and the release warning only once they matter, with no focus stop', () => {
     const document = createBlankDocument(8, 8, 'Memory facts');
     const stroke = (memoryBytes: number) => ({ label: 'Paint stroke', do: () => undefined, undo: () => undefined, memoryBytes });
     act(() => {
@@ -1361,9 +1370,11 @@ describe('HistoryPanel accessible names', () => {
     const group = screen.getByLabelText('History statistics');
     const memory = screen.getByLabelText(/^History memory/);
     const roomy = historyMemoryUsageMeta(useEditorStore.getState().history);
-    // The figure and the share are on the line; the limit is left to the native title, which says
-    // the same words as the accessible name.
-    expect(memory.textContent).toBe('Memory ' + roomy.retainedLabel + ' · ' + roomy.percentLabel);
+    // The figure is on the line; the limit and a small share are left to the native title, which
+    // says the same words as the accessible name.
+    expect(roomy.percent).toBeLessThan(HISTORY_MEMORY_SHARE_SHOWN_FROM);
+    expect(memory.textContent).toBe('Memory ' + roomy.retainedLabel);
+    expect(memory.getAttribute('title')).toContain(roomy.percentLabel);
     expect(memory.textContent).not.toContain(' of ');
     expect(memory.getAttribute('aria-label')).toBe(roomy.ariaLabel);
     expect(memory.getAttribute('title')).toBe(roomy.ariaLabel);
@@ -1379,6 +1390,7 @@ describe('HistoryPanel accessible names', () => {
     const full = historyMemoryUsageMeta(useEditorStore.getState().history);
     expect(full.percent).toBeGreaterThanOrEqual(90);
     expect(within(group).getByText(HISTORY_MEMORY_RELEASE_WARNING)).toBeTruthy();
+    expect(screen.getByLabelText(/^History memory/).textContent).toBe('Memory ' + full.retainedLabel + ' · ' + full.percentLabel);
     expect(screen.getByLabelText(/^History memory/).getAttribute('aria-label')).toBe(full.ariaLabel);
   });
 });
@@ -1570,15 +1582,19 @@ describe('the History header names why Record waits and titles its menu like the
 
     await user.click(screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL }));
     const copy = await screen.findByRole('menuitem', { name: 'Copy history summary' });
-    const clear = screen.getByRole('menuitem', { name: /^Clear 1 history state/ });
+    const clear = screen.getByRole('menuitem', { name: /^Clear 1 step/ });
     expect(within(copy).getByText(HISTORY_COPY_SUMMARY_LABEL).textContent).toBe('Copy Summary');
     expect(within(clear).getByText(HISTORY_CLEAR_LABEL).textContent).toBe('Clear History…');
+    // The one item that destroys something stands apart and reads red, like a bookmark's Delete.
+    expect(clear.previousElementSibling?.getAttribute('role')).toBe('separator');
+    expect(clear.className).toContain('text-danger');
+    expect(copy.className).not.toContain('text-danger');
   });
 });
 
 describe('History reads short at dock width (P2-14)', () => {
   it('names the earliest row in two words, and relabels a baseline bookmark saved under the old name without dropping it', () => {
-    expect(HISTORY_BASELINE_LABEL).toBe('Earliest state');
+    expect(HISTORY_BASELINE_LABEL).toBe('Starting point');
 
     // A baseline bookmark as main wrote it before this change: same shape, the old label text.
     const history = createHistoryState(12, 4096);
@@ -1589,8 +1605,8 @@ describe('History reads short at dock width (P2-14)', () => {
     const result = reconcileHistoryBookmarks([oldRow], history, 'session-a');
     expect(result.prunedCount).toBe(0);
     expect(result.bookmarks).toHaveLength(1);
-    expect(result.bookmarks[0]).toEqual({ ...oldRow, targetLabel: 'Earliest state' });
-    expect(result.resolved[0]).toMatchObject({ id: 'bm-old', name: 'Start point', entryIndex: -1, targetLabel: 'Earliest state' });
+    expect(result.bookmarks[0]).toEqual({ ...oldRow, targetLabel: 'Starting point' });
+    expect(result.resolved[0]).toMatchObject({ id: 'bm-old', name: 'Start point', entryIndex: -1, targetLabel: 'Starting point' });
   });
 
   it('keeps the create dialog to what the panel does not already say', async () => {
@@ -1665,7 +1681,7 @@ describe('History reads short at dock width (P2-14)', () => {
     await user.keyboard('{Escape}');
     const moreHistory = screen.getByRole('button', { name: HISTORY_MORE_ACTIONS_LABEL });
     await user.click(moreHistory);
-    const clearItem = await screen.findByRole('menuitem', { name: /^Clear 1 history state/ });
+    const clearItem = await screen.findByRole('menuitem', { name: /^Clear 1 step/ });
     clearItem.focus();
     await act(async () => {
       fireEvent.keyDown(clearItem, { key: 'Enter', keyCode: 229 });

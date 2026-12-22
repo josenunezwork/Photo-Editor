@@ -89,7 +89,7 @@ describe('compactToolNumberMeta', () => {
       ariaLabel: 'Magic wand threshold',
       defaultValue: 15,
       label: 'Threshold',
-      tooltip: 'Magic wand threshold controls how similar pixels must be to the clicked color',
+      tooltip: 'How far a color may differ from the one you click; higher selects more',
     });
     expect(compactToolNumberMeta('paint-spacing')).toEqual({
       ariaLabel: 'Brush spacing',
@@ -104,13 +104,13 @@ describe('compactToolNumberMeta', () => {
       ariaLabel: 'Selection feather radius',
       defaultValue: 0,
       label: 'Feather',
-      tooltip: 'Selection feather radius softens marquee and lasso edges in pixels',
+      tooltip: 'How far the edge of the next selection fades, in pixels',
     });
     expect(compactToolNumberMeta('wand-feather')).toEqual({
       ariaLabel: 'Magic wand feather radius',
       defaultValue: 0,
       label: 'Feather',
-      tooltip: 'Magic wand feather radius softens the selected edge after matching pixels',
+      tooltip: 'How far the edge of the next selection fades, in pixels',
     });
   });
 
@@ -119,13 +119,13 @@ describe('compactToolNumberMeta', () => {
       ariaLabel: 'Fixed size marquee width',
       defaultValue: 200,
       label: 'Width',
-      tooltip: 'Exact width in pixels for the Fixed Size marquee placed on click',
+      tooltip: 'Width of the selection each click places, in pixels',
     });
     expect(compactToolNumberMeta('marquee-fixed-height')).toEqual({
       ariaLabel: 'Fixed size marquee height',
       defaultValue: 200,
       label: 'Height',
-      tooltip: 'Exact height in pixels for the Fixed Size marquee placed on click',
+      tooltip: 'Height of the selection each click places, in pixels',
     });
   });
 
@@ -140,13 +140,13 @@ describe('compactToolNumberMeta', () => {
       ariaLabel: 'Text line height',
       defaultValue: 1.25,
       label: 'Line height',
-      tooltip: 'Text line height controls vertical spacing between text lines',
+      tooltip: 'Space between lines, as a multiple of the text size',
     });
     expect(compactToolNumberMeta('text-letter-spacing')).toEqual({
-      ariaLabel: 'Text tracking',
+      ariaLabel: 'Letter spacing',
       defaultValue: 0,
-      label: 'Tracking',
-      tooltip: 'Text tracking controls extra space between letters in pixels',
+      label: 'Letter spacing',
+      tooltip: 'Extra space between letters, in pixels',
     });
   });
 
@@ -284,25 +284,25 @@ describe('selection toggle metadata', () => {
       {
         ariaLabel: 'Replace the current selection',
         label: 'New',
-        tooltip: 'Start a new selection and replace the current selection mask',
+        tooltip: 'Replace the current selection',
         value: 'replace',
       },
       {
         ariaLabel: 'Add to the current selection',
         label: 'Add',
-        tooltip: 'Add the new shape to the current selection mask',
+        tooltip: 'Add to the current selection, or hold Shift',
         value: 'add',
       },
       {
         ariaLabel: 'Subtract from the current selection',
         label: 'Subtract',
-        tooltip: 'Remove the new shape from the current selection mask',
+        tooltip: 'Take away from the current selection, or hold ' + altKey,
         value: 'subtract',
       },
       {
         ariaLabel: 'Intersect with the current selection',
         label: 'Intersect',
-        tooltip: 'Keep only the overlap between the new shape and current selection mask',
+        tooltip: 'Keep only the overlap, or hold Shift+' + altKey,
         value: 'intersect',
       },
     ]);
@@ -330,13 +330,13 @@ describe('selection toggle metadata', () => {
       {
         ariaLabel: 'Normal marquee style',
         label: 'Drag',
-        tooltip: 'Drag to draw the selection; the aspect ratio preset constrains the drag',
+        tooltip: 'Drag to draw the selection at any size',
         value: 'normal',
       },
       {
         ariaLabel: 'Fixed size marquee style',
         label: 'Fixed size',
-        tooltip: 'Click to place a selection with the Width and Height set in this bar',
+        tooltip: 'Click to place a selection of the Width and Height you set',
         value: 'fixed-size',
       },
     ]);
@@ -346,20 +346,20 @@ describe('selection toggle metadata', () => {
     expect(lassoModeToggleItems()).toEqual([
       {
         ariaLabel: 'Freehand lasso mode',
-        label: 'Free',
-        tooltip: 'Drag to draw a freehand selection outline',
+        label: 'Freehand',
+        tooltip: 'Drag around the area',
         value: 'freehand',
       },
       {
         ariaLabel: 'Polygon lasso mode',
-        label: 'Polygonal',
-        tooltip: 'Click points to build a straight-edge polygon selection',
+        label: 'Polygon',
+        tooltip: 'Click each corner; Enter closes the shape',
         value: 'polygon',
       },
       {
         ariaLabel: 'Circle Region lasso mode',
         label: 'Circle',
-        tooltip: 'Draw a ring around the area to match it locally; the ring is reviewed before it becomes a selection',
+        tooltip: 'Circle an object to find its edge on this device; you review it before it becomes a selection',
         value: 'ring-assist',
       },
     ]);
@@ -373,13 +373,13 @@ describe('wand toggle metadata', () => {
       {
         ariaLabel: 'Select only contiguous matching pixels',
         label: 'Touching',
-        tooltip: 'Limit the wand to matching pixels connected to the click point',
+        tooltip: 'Only matching pixels connected to where you click',
         value: 'on',
       },
       {
         ariaLabel: 'Select all matching pixels',
         label: 'Everywhere',
-        tooltip: 'Select every matching pixel in the sampled source, even if separated',
+        tooltip: 'Every matching pixel, connected or not',
         value: 'off',
       },
     ]);
@@ -407,13 +407,13 @@ describe('wand toggle metadata', () => {
       {
         ariaLabel: 'Sample the merged visible image',
         label: 'All layers',
-        tooltip: 'Compare against the visible merged composite when finding matching pixels',
+        tooltip: 'Match against everything you see',
         value: 'on',
       },
       {
         ariaLabel: 'Sample only the active layer',
         label: 'This layer',
-        tooltip: 'Compare against pixels from the active layer only',
+        tooltip: 'Match against the active layer only',
         value: 'off',
       },
     ]);
@@ -422,11 +422,11 @@ describe('wand toggle metadata', () => {
   it('draws the wand edge and preview as one on-state button each', () => {
     expect(wandEdgeSwitchMeta()).toEqual({
       label: 'Smooth edge',
-      tooltip: 'Antialias the wand edge for smoother selection boundaries',
+      tooltip: 'Smooth the jagged steps along the selection edge',
     });
     expect(wandPreviewSwitchMeta()).toEqual({
       label: 'Preview',
-      tooltip: 'Show a provisional selection while the pointer is over the canvas',
+      tooltip: 'Outline what a click would select, under the pointer',
     });
   });
 });
@@ -620,22 +620,22 @@ describe('text option metadata', () => {
   it('explains the next bold toggle action from active state', () => {
     expect(textStyleToggleMeta('bold', false)).toEqual({
       ariaLabel: 'Turn bold text on',
-      tooltip: 'Apply bold weight to new text',
+      tooltip: 'Make text bold',
     });
     expect(textStyleToggleMeta('bold', true)).toEqual({
       ariaLabel: 'Turn bold text off',
-      tooltip: 'Bold is enabled; click to return text to regular weight',
+      tooltip: 'Remove bold',
     });
   });
 
   it('explains the next italic toggle action from active state', () => {
     expect(textStyleToggleMeta('italic', false)).toEqual({
       ariaLabel: 'Turn italic text on',
-      tooltip: 'Apply italic style to new text',
+      tooltip: 'Make text italic',
     });
     expect(textStyleToggleMeta('italic', true)).toEqual({
       ariaLabel: 'Turn italic text off',
-      tooltip: 'Italic is enabled; click to return text to upright style',
+      tooltip: 'Remove italic',
     });
   });
 });

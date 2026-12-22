@@ -33,7 +33,7 @@ Consequences worth knowing before you start:
 
 - **Point text and text boxes are distinct.** Point text has no fixed box and breaks only at typed
   newlines. Set **Box W** and **Box H** in the Adjust panel to make a bounded text box; its width wraps
-  words, and **Visible**, **Clip**, or **Auto-fit** controls overflow. **Return to point text** removes
+  words, and **Visible**, **Clip**, or **Auto-fit** controls overflow. **Remove Text Box** removes
   that box.
 - **`y` is the top of the first line**, not a baseline. Each following line sits
   `font size × line height` pixels lower.
@@ -86,27 +86,28 @@ documented exception to the WebGL2-only rule; canvas2d never composites anything
    current options, not a default.
 3. Click on the canvas. The click point becomes the text's x/y.
 
-The layer is created with the tool's current **Text**, **Font**, **Size**, **Line**,
-**Track**, bold/italic, and alignment, and takes its color from the **foreground** swatch.
-The status toast reads `Text layer added · type on canvas, then commit`, and the on-canvas
-editor opens immediately with the placeholder selected, so you can type over it right away.
+The layer is created with the tool's current **Text**, **Font**, **Size**,
+**Line height**, **Letter spacing**, bold/italic, and alignment, and takes its color from the **foreground** swatch.
+The on-canvas editor opens immediately with the placeholder selected, so you can type over it
+right away.
 
 If you click on an existing **unlocked** text layer instead of empty canvas, the Text tool
 opens that layer's on-canvas editor rather than stacking a new layer on top. The hit test
 uses rendered glyph coverage plus a small padding of `max(4, font size × 0.15)` pixels, so
 you do not have to hit a stroke exactly.
 
-The status-bar hint for the tool reads: *Click to place text.*
+The status-bar hint for the tool reads: *Click to add text, or drag a box for it. Click existing
+text to edit it.*
 
 ### With the dialog
 
 **Layer ▸ Add Text Layer…** opens a form with Name, Text, Font, Style (bold/italic and
-alignment), Size, Line, Track, and Color. It seeds itself from the current tool options and
+alignment), Size, Line height, Letter spacing, and Color. It seeds itself from the current tool options and
 the foreground color, and proposes a layer name such as `Text 1`.
 
-**Create** stays disabled until both Name and Text contain something other than whitespace, and a
-line above the buttons says what is missing — *Enter a name to create the layer.*, *Enter some text
-to create the layer.*, or *Enter a name and some text to create the layer.* Nothing else restates
+**Add Text Layer** stays disabled until both Name and Text contain something other than whitespace, and a
+line above the buttons says what is missing — *Enter a name to add the layer.*, *Enter some text
+to add the layer.*, or *Enter a name and some text to add the layer.* Nothing else restates
 the fields.
 
 ### Defaults and limits
@@ -117,7 +118,7 @@ the fields.
 | Font | `Inter, system-ui, sans-serif` | any CSS font stack |
 | Size | 48 px | 6 – 400 |
 | Line height | 1.25 | 0.5 – 3 |
-| Tracking | 0 px | −20 – 80 |
+| Letter spacing | 0 px | −20 – 80 |
 | Weight | 700 when bold, 400 otherwise | 1 – 1000 |
 | Width % | 100 | 50 – 200 |
 | Alignment | Left | left / center / right / justify |
@@ -140,14 +141,14 @@ with that layer's font, size, weight, width, style, tracking, line height, align
 color, scaled by the current zoom. Its footer reads:
 
 ```
-Esc cancels · ⌘↵ keeps
+Esc cancels · ⌘↵ applies
 ```
 
-On Windows and Linux it reads *Esc cancels · Ctrl+Enter keeps*.
+On Windows and Linux it reads *Esc cancels · Ctrl+Enter applies*.
 
 - **Esc** discards the edit; nothing is written to the document and no History entry is
   created.
-- **Cmd+Enter** (Ctrl+Enter works too) or the **Commit** button writes the new content.
+- **Cmd+Enter** (Ctrl+Enter works too) or the **Apply** button writes the new content.
 - **Cancel** is equivalent to Esc.
 - Committing an unchanged string writes nothing. A real change produces one **Edit text**
   History entry and a toast reading `Updated <layer name>`.
@@ -177,8 +178,8 @@ Controls, in order:
   example *Unlock the text layer to center it*).
 - **Font** — the full [font browser](#the-font-browser).
 - **X** / **Y** — integer position, clamped to `0 … source size − 1`.
-- **Size** (6–400) and **Line** (0.5–3, step 0.05).
-- **Track** (−20–80, step 0.5) and **Weight** (1–1000).
+- **Size** (6–400) and **Line height** (0.5–3, step 0.05).
+- **Letter spacing** (−20–80, step 0.5) and **Weight** (1–1000).
 - **Width %** (50–200), with the note *Variable fonts map Weight to wght and Width to wdth.*
 - **Align** — Left / Center / Right / Justify toggle group. Justify spreads each line to both edges
   of the box by widening its word spaces, so it needs a fixed text box to have a measure to fill

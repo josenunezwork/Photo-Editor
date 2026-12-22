@@ -285,3 +285,40 @@ describe('CropActionStrip Auto result clears when it no longer describes the cro
     expect(statusText()).toBe(cropActionStripCopy.liveHint);
   });
 });
+
+describe('CropActionStrip straighten reset', () => {
+  const seat = (angle: number) => {
+    const onAngleChange = vi.fn();
+    render(
+      <TooltipProvider>
+        <CropActionStrip
+          angle={angle}
+          canvasFocusRef={createRef<HTMLDivElement>()}
+          documentSize={{ width: 200, height: 160 }}
+          onAngleChange={onAngleChange}
+          onApply={vi.fn(() => true)}
+          onCancel={vi.fn(() => true)}
+          onRectChange={vi.fn()}
+          rect={rect}
+        />
+      </TooltipProvider>,
+    );
+    return onAngleChange;
+  };
+
+  it('returns a turned crop to 0° from the angle readout', () => {
+    const onAngleChange = seat(2.5 * Math.PI / 180);
+    const reset = screen.getByRole('button', { name: cropActionStripCopy.resetAngleLabel('2.5°') });
+    expect(reset.textContent).toBe('2.5°');
+    fireEvent.click(reset);
+    expect(onAngleChange).toHaveBeenCalledExactlyOnceWith(0);
+  });
+
+  it('has nothing to reset at 0°', () => {
+    const onAngleChange = seat(0);
+    const reset = screen.getByRole('button', { name: cropActionStripCopy.resetAngleLabel('0.0°') });
+    expect(reset.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(reset);
+    expect(onAngleChange).not.toHaveBeenCalled();
+  });
+});

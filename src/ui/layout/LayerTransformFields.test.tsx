@@ -377,3 +377,31 @@ it('shows and sets the visible position of a rotated layer', () => {
   expect(moved.offset.y).toBe(100);
   expect(moved.rotation).toBe(Math.PI / 2);
 });
+
+it('turns and flips the layer from the options bar, one History entry each', () => {
+  const layer = fields(true);
+  const depth = useEditorStore.getState().history.undoStack.length;
+  fireEvent.click(screen.getByRole('button', { name: copy.rotateRight.label }));
+  expect(activeLayerOf(useEditorStore.getState().document)!.rotation).toBeCloseTo(Math.PI / 2);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 1);
+  fireEvent.click(screen.getByRole('button', { name: copy.rotateLeft.label }));
+  expect(activeLayerOf(useEditorStore.getState().document)!.rotation).toBeCloseTo(0);
+  expect(useEditorStore.getState().history.undoStack).toHaveLength(depth + 2);
+
+  const flipLayer = vi.fn();
+  act(() => useEditorStore.setState({ flipLayer }));
+  fireEvent.click(screen.getByRole('button', { name: copy.flipHorizontal.label }));
+  fireEvent.click(screen.getByRole('button', { name: copy.flipVertical.label }));
+  expect(flipLayer.mock.calls).toEqual([[layer.id, 'horizontal'], [layer.id, 'vertical']]);
+});
+
+it('leaves a locked layer alone when its turn buttons are pressed', () => {
+  const state = useEditorStore.getState();
+  act(() => state.previewDocument(updateLayer(state.document!, activeLayerOf(state.document)!.id, (current) => ({ ...current, locked: true }))));
+  fields(true);
+  const before = useEditorStore.getState().document;
+  const rotate = screen.getByRole('button', { name: copy.rotateRight.label });
+  expect(rotate.getAttribute('aria-disabled')).toBe('true');
+  fireEvent.click(rotate);
+  expect(useEditorStore.getState().document).toBe(before);
+});

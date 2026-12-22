@@ -760,19 +760,21 @@ export function ProjectProductFamiliesGrid({
           onRename={working ? undefined : () => onRenamePhoto(photo)}>
           {/* While a correction saves, the trigger keeps focus and refuses to open; a closed menu cannot save twice. */}
           <DropdownMenu.Root modal={false} open={menuPhotoId === photo.id} onOpenChange={open => setMenuPhotoId(open && !saving ? photo.id : null)}>
-            <DropdownMenu.Trigger asChild>
-              <button
-                aria-disabled={(saving && !working) || undefined}
-                aria-label={PROJECT_GRID_COPY.details(photo.title)}
-                className="btn btn-ghost focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
-                data-product-family-menu={photo.id}
-                disabled={working}
-                tabIndex={accessoryTabIndex}
-                type="button"
-              >
-                <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
-              </button>
-            </DropdownMenu.Trigger>
+            <Tooltip content={PROJECT_GRID_COPY.details(photo.title)} side="top">
+              <DropdownMenu.Trigger asChild>
+                <button
+                  aria-disabled={(saving && !working) || undefined}
+                  aria-label={PROJECT_GRID_COPY.details(photo.title)}
+                  className="btn btn-ghost focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:h-8 [@media(pointer:coarse)]:w-8"
+                  data-product-family-menu={photo.id}
+                  disabled={working}
+                  tabIndex={accessoryTabIndex}
+                  type="button"
+                >
+                  <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
+                </button>
+              </DropdownMenu.Trigger>
+            </Tooltip>
             <DropdownMenu.Portal>
               <DropdownMenu.Content
                 align="end"
@@ -952,7 +954,7 @@ export function ProjectProductFamiliesGrid({
         >
           <p role={statusNotice.error ? 'alert' : 'status'}>{statusNotice.message}</p>
           {!statusNotice.error && undoable ? (
-            <Tooltip content={busyRefusal ?? COPY.undo} side="top">
+            <Tooltip content={busyRefusal} side="top">
               <ProjectUndoButton
                 aria-label={refusedProjectControlName(COPY.undo, busyRefusal)}
                 busy={busyRefusal !== null}

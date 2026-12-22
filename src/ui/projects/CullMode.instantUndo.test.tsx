@@ -9,7 +9,7 @@ import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { PROJECT_GRID_VIEW_STORAGE_PREFIX } from './projectGridScrollState';
-import { readProjectGridView } from './projectGridViewState';
+import { readProjectGridView, writeProjectGridView } from './projectGridViewState';
 
 vi.mock('@/lib/library/projectDocuments', () => ({ loadProjectDocumentComposite: vi.fn(async () => null) }));
 const showToast = vi.fn();
@@ -17,6 +17,7 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useOptionalCanvasActions: (
 
 import { CullMode } from './CullMode';
 import { cullUndoFailed, cullUndoStatus } from './cullModeCopy';
+import { CULL_PREVIEW_KEYS } from './cullPreviewCopy';
 
 Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { value: () => undefined, configurable: true });
 
@@ -734,5 +735,104 @@ describe('CullMode instant marking at 500 photos and session-only Cmd+Z Undo', (
 
     await act(async () => { fireEvent.keyDown(window, { key: 'z', metaKey: true }); });
     await waitFor(() => expect(showToast).toHaveBeenCalledExactlyOnceWith(cullUndoFailed('Alpha'), 'error'));
+  });
+});
+
+describe('CullMode with the mouse, and jumping through a long set', () => {
+  const flagButton = (flag: 'pick' | 'reject') => document.querySelector<HTMLButtonElement>(`[data-cull-flag-${flag}]`)!;
+  const openSet = async (id: string, docs: LibraryDocumentRef[], rememberPosition = false) => {
+    const proj = await saveProject(makeProject(id, docs));
+    useLibraryStore.setState({
+      hydrated: true,
+      projects: [proj],
+      cullRequest: { source: 'library', projectId: id, initialIndex: 0, documentIds: docs.map((doc) => doc.id), ...(rememberPosition ? { rememberPosition } : {}) },
+    });
+    render(<CullMode />);
+  };
+
+  it('moves on when a click sets Pick or Reject, stays when it clears one, and undoes each click as one mark on its own photo', async () => {
+    await openSet('proj-mouse', [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta'), makeDoc('c', 'Gamma')]);
+    const flags = async () => (await loadProjectStrict('proj-mouse'))!.documents.map((doc) => doc.flag ?? null);
+
+    fireEvent.click(flagButton('pick'));
+    expect(currentId()).toBe('b');
+    fireEvent.click(flagButton('reject'));
+    expect(currentId()).toBe('c');
+    await waitFor(async () => { expect(await flags()).toEqual(['pick', 'reject', null]); });
+
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    expect(currentId()).toBe('b');
+    await waitFor(async () => { expect(await flags()).toEqual(['pick', null, null]); });
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    expect(currentId()).toBe('a');
+    await waitFor(async () => { expect(await flags()).toEqual([null, null, null]); });
+
+    // Clearing stays on the photo.
+    fireEvent.click(flagButton('pick'));
+    fireEvent.keyDown(window, { key: 'ArrowLeft' });
+    fireEvent.click(flagButton('pick'));
+    expect(currentId()).toBe('a');
+    expect(flagButton('pick').getAttribute('aria-pressed')).toBe('false');
+    await waitFor(async () => { expect(await flags()).toEqual([null, null, null]); });
+  });
+
+  it('keeps both photos in place when a flag is clicked in Compare', async () => {
+    await openSet('proj-mouse-compare', [makeDoc('a'), makeDoc('b'), makeDoc('c')]);
+    fireEvent.keyDown(window, { key: 'c' });
+    fireEvent.click(flagButton('pick'));
+    expect(currentId()).toBe('a');
+    expect(document.querySelector('[data-cull-pane="challenger"]')?.getAttribute('data-cull-pane-document')).toBe('b');
+    // End takes the last photo to the right-hand side; Home skips the pinned photo.
+    fireEvent.keyDown(window, { key: 'End' });
+    expect(document.querySelector('[data-cull-pane="challenger"]')?.getAttribute('data-cull-pane-document')).toBe('c');
+    fireEvent.keyDown(window, { key: 'Home' });
+    expect(document.querySelector('[data-cull-pane="challenger"]')?.getAttribute('data-cull-pane-document')).toBe('b');
+    expect(document.querySelector('[data-cull-pane="reference"]')?.getAttribute('data-cull-pane-document')).toBe('a');
+  });
+
+  it('goes to the first, last and next unflagged photo, starting over after the last and from the end band', async () => {
+    await openSet('proj-jump', [
+      makeDoc('a', 'Alpha', { flag: 'pick' }), makeDoc('b'), makeDoc('c', 'Gamma', { flag: 'reject' }), makeDoc('d'),
+    ]);
+    fireEvent.keyDown(window, { key: 'End' });
+    expect(currentId()).toBe('d');
+    fireEvent.keyDown(window, { key: 'Home' });
+    expect(currentId()).toBe('a');
+    const next = () => fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true });
+    next();
+    expect(currentId()).toBe('b');
+    next();
+    expect(currentId()).toBe('d');
+    next();
+    expect(currentId()).toBe('b');
+
+    // Picking the last photo ends Cull with one photo passed by; the key goes straight to it.
+    fireEvent.keyDown(window, { key: 'End' });
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(document.querySelector('[data-cull-complete]')).not.toBeNull();
+    next();
+    expect(document.querySelector('[data-cull-complete]')).toBeNull();
+    expect(currentId()).toBe('b');
+    fireEvent.keyDown(window, { key: 'x' });
+    next();
+    expect(currentId()).toBe('c');
+    expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Every photo is flagged.');
+  });
+
+  it('says where it picked up, until the first key', async () => {
+    writeProjectGridView('proj-resume', { cullPhotoId: 'c' });
+    await openSet('proj-resume', [makeDoc('a'), makeDoc('b'), makeDoc('c'), makeDoc('d')], true);
+    const line = () => document.querySelector('[data-cull-preview-kind]')?.textContent;
+    expect(currentId()).toBe('c');
+    expect(line()).toBe('Picked up at photo 3 · Home goes to the first');
+    fireEvent.keyDown(window, { key: 'Home' });
+    expect(currentId()).toBe('a');
+    expect(line()).toBe(CULL_PREVIEW_KEYS);
+  });
+
+  it('says nothing about picking up when Cull opens on the first photo', async () => {
+    writeProjectGridView('proj-fresh', { cullPhotoId: 'a' });
+    await openSet('proj-fresh', [makeDoc('a'), makeDoc('b')], true);
+    expect(document.querySelector('[data-cull-preview-kind]')?.textContent).toBe(CULL_PREVIEW_KEYS);
   });
 });

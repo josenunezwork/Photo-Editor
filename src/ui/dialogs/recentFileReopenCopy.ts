@@ -1,6 +1,6 @@
 export const recentFileReopenCopy = {
   reopen: 'Reopen',
-  retry: 'Retry Reopen',
+  retry: 'Try Again',
   pickAgain: 'Choose Again…',
   removeFromList: 'Remove from List',
   retainedOutsideSearch: 'Still shown while you search.',
@@ -22,19 +22,17 @@ export function recentFileReopenMessage(name: string, phase: RecentFileReopenPha
     case 'permission': return `Requesting read access to “${name}”…`;
     case 'reading': return `Reading “${name}”…`;
     case 'opening': return `Opening “${name}” in the editor…`;
-    case 'access-refused': return `Read access to “${name}” was not granted. Retry reopening or choose the file again.`;
-    case 'access-failed': return `Could not obtain read access to “${name}”. Retry reopening or choose the file again.`;
-    case 'read-failed': return `Could not read “${name}” from its saved file access. Retry reopening or choose the file again.`;
+    case 'access-refused': return `Read access to “${name}” was not granted. Try again or choose the file again.`;
+    case 'access-failed': return `Could not get read access to “${name}”. Try again or choose the file again.`;
+    case 'read-failed': return `“${name}” could not be read. Try again or choose the file again.`;
     case 'not-found': return `“${name}” is no longer where it was. It may have been moved or deleted. Choose it again to open it from its new place.`;
-    case 'open-unconfirmed': return `The editor did not confirm an opened document for “${name}”. Check its notices before retrying or choosing a file again.`;
+    case 'open-unconfirmed': return `“${name}” may not have opened. Check the editor’s notices before you try again.`;
   }
 }
 
-export function recentFileReopenAction(name: string, retry: boolean): { ariaLabel: string; tooltip: string } {
-  return {
-    ariaLabel: retry ? `Retry reopening “${name}”` : `Reopen “${name}”`,
-    tooltip: retry ? `Retry reopening “${name}” with its saved file access` : `Reopen “${name}” without choosing it again`,
-  };
+/** Starts with the row's visible word, so a spoken command finds it. */
+export function recentFileReopenLabel(name: string, retry: boolean): string {
+  return retry ? `Try again to reopen “${name}”` : `Reopen “${name}”`;
 }
 
 export function recentFileRemoveLabel(name: string): string {

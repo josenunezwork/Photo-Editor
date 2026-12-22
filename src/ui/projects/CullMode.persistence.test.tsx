@@ -11,7 +11,6 @@ import {
   CULL_PERSISTENCE_CLOSE_NOW_LABEL,
   cullPersistenceCloseNowDrops,
   cullPersistenceCloseNowLabel,
-  cullPersistenceClosingAfterSave,
   cullPersistenceContinueLabel,
   cullPersistenceRetryLabel,
   cullPersistenceWaitingLost,
@@ -121,7 +120,7 @@ describe('CullMode persistence', () => {
     const rate = vi.fn(async () => changed());
     const flag = vi.fn(async () => changed());
     open(rate, flag, [documentRef('first'), documentRef('second'), documentRef('third')]);
-    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    const root = screen.getByRole('dialog', { name: 'Cull' });
     fireEvent.keyDown(root, { key: 'c' });
     expect(document.querySelector('[data-cull-pane="challenger"]')?.getAttribute('data-cull-pane-document')).toBe('second');
     await act(async () => { fireEvent.keyDown(root, { key: '4' }); });
@@ -140,7 +139,7 @@ describe('CullMode persistence', () => {
     const rate = vi.fn(() => first.promise);
     const flag = vi.fn(async () => changed());
     open(rate, flag, [documentRef('first'), documentRef('second'), documentRef('third'), documentRef('fourth')]);
-    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    const root = screen.getByRole('dialog', { name: 'Cull' });
     fireEvent.keyDown(root, { key: 'c' });
     fireEvent.click(document.querySelector<HTMLButtonElement>('[data-cull-focus-side="challenger"]')!);
     fireEvent.keyDown(root, { key: '3' });
@@ -208,9 +207,10 @@ describe('CullMode persistence', () => {
   it('names photos, not documents, and gives Next a tooltip with its key', () => {
     open(vi.fn(async () => changed()));
     const next = screen.getByRole('button', { name: 'Next photo' });
-    expect(next.getAttribute('title')?.endsWith('(→)')).toBe(true);
+    // The tooltip carries the hint; a native title would show it twice.
+    expect(next.getAttribute('title')).toBeNull();
     expect(next.getAttribute('aria-keyshortcuts')).toBe('ArrowRight');
-    expect(screen.getByRole('button', { name: 'Previous photo' }).getAttribute('title')).toBe('Previous photo (←)');
+    expect(screen.getByRole('button', { name: 'Previous photo' }).getAttribute('title')).toBeNull();
     const names = Array.from(document.querySelectorAll('[aria-label]')).map((el) => el.getAttribute('aria-label') ?? '');
     expect(names.filter((n) => /document/i.test(n))).toEqual([]);
   });
@@ -220,11 +220,11 @@ describe('CullMode persistence', () => {
     open(setDocumentRating);
     fireEvent.keyDown(window, { key: '5' });
     await act(async () => { await Promise.resolve(); });
-    const close = screen.getByRole('button', { name: 'Close cull mode' });
+    const close = screen.getByRole('button', { name: 'Close Cull' });
     const described = document.getElementById(close.getAttribute('aria-describedby') ?? 'none');
     expect(described?.textContent).toContain('Retry');
     expect(described?.textContent).toContain('Continue Without Saving');
-    expect(close.getAttribute('title')).toContain('Continue Without Saving');
+    expect(close.getAttribute('title')).toBeNull();
   });
 
   it('does not auto-advance pointer actions', async () => {
@@ -258,6 +258,9 @@ describe('CullMode persistence', () => {
       const savingIndicator = document.querySelector('[data-cull-persistence-saving]');
       expect(savingIndicator?.textContent).toContain('Saving…');
       expect(savingIndicator?.closest('header')).not.toBeNull();
+      // One way out of the header: Close, which waits and then offers Close Now with what it would drop.
+      expect(savingIndicator?.querySelector('button')).toBeNull();
+      expect(document.querySelector('[data-cull-close-now]')).toBeNull();
       expect(document.querySelector('[data-cull-mode] header')?.className).toContain('sm:flex-nowrap');
 
       await act(async () => pending.resolve(changed()));
@@ -290,9 +293,9 @@ describe('CullMode persistence', () => {
     expect(useLibraryStore.getState().cullRequest).not.toBeNull();
     expect(currentId()).toBe('second');
     const closingStatus = document.querySelector('[data-cull-persistence-saving] [role="status"]');
-    expect(closingStatus?.textContent).toContain(cullPersistenceClosingAfterSave('rating', 'First photo'));
+    expect(closingStatus?.textContent).toContain('Saving your last change… Cull closes when it is saved.');
     expect(closingStatus?.closest('[aria-busy="true"]')).toBeNull();
-    expect(screen.getByRole('dialog', { name: 'Cull mode' }).getAttribute('aria-busy')).toBeNull();
+    expect(screen.getByRole('dialog', { name: 'Cull' }).getAttribute('aria-busy')).toBeNull();
     expect(screen.getByRole('listbox', { name: 'Photos to cull' }).getAttribute('aria-busy')).toBe('true');
     expect(screen.getByRole('button', { name: cullPersistenceCloseNowLabel('rating', 'First photo') }).textContent).toBe(CULL_PERSISTENCE_CLOSE_NOW_LABEL);
 
@@ -338,7 +341,9 @@ describe('CullMode persistence', () => {
     for (const write of writes) setDocumentRating.mockReturnValueOnce(write.promise);
     open(setDocumentRating, undefined, ['first', 'second', 'third', 'fourth'].map(documentRef));
     for (const key of ['5', '4', '3', 'Escape', '2']) fireEvent.keyDown(window, { key });
+    expect(cullPersistenceCloseNowDrops(2)).toBe('Close Now drops the 2 marks still waiting to be saved.');
     expect(screen.getByText(cullPersistenceCloseNowDrops(2))).toBeTruthy();
+    expect(screen.getByText('Saving your last changes… Cull closes when they are saved.')).toBeTruthy();
     for (const write of writes) {
       expect(useLibraryStore.getState().cullRequest).not.toBeNull();
       await act(async () => write.resolve(changed()));
@@ -383,6 +388,15 @@ describe('CullMode persistence', () => {
     await act(async () => first.resolve(changed()));
     await waitFor(() => expect(useLibraryStore.getState().cullRequest).toBeNull());
     expect(setDocumentRating).toHaveBeenCalledTimes(2);
+  });
+
+  it('reaches Close Now from the Close button during a hung save, and says what it does', () => {
+    open(vi.fn(() => new Promise<ProjectMutationResult>(() => undefined)));
+    fireEvent.keyDown(window, { key: '5' });
+    fireEvent.click(screen.getByRole('button', { name: 'Close Cull' }));
+    expect(screen.getByText('Close Now lets this save finish on its own. You will be told if it fails.')).toBeTruthy();
+    fireEvent.click(document.querySelector('[data-cull-close-now]')!);
+    expect(useLibraryStore.getState().cullRequest).toBeNull();
   });
 
   it('reports a rejected write through the global notification after explicit Close Now', async () => {
@@ -454,7 +468,7 @@ describe('CullMode persistence', () => {
     modal.setAttribute('role', 'dialog');
     document.body.append(modal);
 
-    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    const root = screen.getByRole('dialog', { name: 'Cull' });
     root.focus();
     expect(fireEvent.keyDown(root, { key: '3' })).toBe(true);
     expect(setDocumentRating).not.toHaveBeenCalled();
@@ -470,7 +484,7 @@ describe('CullMode persistence', () => {
       { ...documentRef('second'), rating: 5, flag: 'reject' },
     ]);
 
-    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    const root = screen.getByRole('dialog', { name: 'Cull' });
     fireEvent.keyDown(root, { key: 'ArrowRight' });
     await waitFor(() => expect(document.querySelector('[data-cull-current-status]')?.textContent)
       .toBe('“Second photo”. Rated 5 stars. Flagged as reject. Photo 2 of 2 photos.'));
@@ -485,7 +499,7 @@ describe('CullMode persistence', () => {
       .mockReturnValueOnce(second.promise);
     open(setDocumentRating, vi.fn(async () => changed()), [documentRef('first')]);
 
-    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    const root = screen.getByRole('dialog', { name: 'Cull' });
     fireEvent.keyDown(root, { key: '5' });
     await act(async () => first.resolve(changed()));
     const band = document.querySelector('[data-cull-complete]');
@@ -499,7 +513,7 @@ describe('CullMode persistence', () => {
 
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'Back to Last Photo' }));
+    fireEvent.keyDown(root, { key: 'ArrowLeft' });
     expect(status?.textContent).toBe('');
     fireEvent.keyDown(root, { key: '4' });
     expect(setDocumentRating).toHaveBeenCalledWith('project', 'first', 4);
@@ -513,7 +527,7 @@ describe('CullMode persistence', () => {
     const setDocumentRating = vi.fn(() => pending.promise);
     open(setDocumentRating);
 
-    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    const root = screen.getByRole('dialog', { name: 'Cull' });
     fireEvent.keyDown(root, { key: '5' });
     expect(currentId()).toBe('second');
     act(() => {
@@ -585,7 +599,7 @@ describe('CullMode persistence', () => {
     const setDocumentRating = vi.fn(() => rating.promise);
     const setDocumentFlag = vi.fn(() => pick.promise);
     open(setDocumentRating, setDocumentFlag, [documentRef('first'), documentRef('second'), documentRef('third')]);
-    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    const root = screen.getByRole('dialog', { name: 'Cull' });
     fireEvent.keyDown(root, { key: '5' });
     expect(currentId()).toBe('second');
 
@@ -607,7 +621,7 @@ describe('CullMode persistence', () => {
     const setDocumentRating = vi.fn(() => rating.promise);
     const setDocumentFlag = vi.fn(async () => changed());
     open(setDocumentRating, setDocumentFlag);
-    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    const root = screen.getByRole('dialog', { name: 'Cull' });
 
     act(() => {
       fireEvent.keyDown(root, { key: 'ArrowRight' });
@@ -818,7 +832,7 @@ describe('CullMode persistence', () => {
   it('opens the Keyboard shortcuts popover on ? and dismisses only the popover on Escape', async () => {
     const setDocumentFlag = vi.fn(async () => changed());
     open(vi.fn(async () => changed()), setDocumentFlag);
-    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    const root = screen.getByRole('dialog', { name: 'Cull' });
     root.focus();
 
     // No permanent shortcut strip at rest
@@ -832,9 +846,9 @@ describe('CullMode persistence', () => {
     expect(questionEvent.defaultPrevented).toBe(true);
     const legend = document.querySelector('[data-cull-key-legend="true"]');
     expect(legend).not.toBeNull();
-    expect(legend?.textContent).toContain('Flag as pick and go to next photo in single view');
-    expect(legend?.textContent).toContain('Compare photos side by side');
-    expect(legend?.textContent).toContain('Lock 100% zoom while browsing');
+    expect(legend?.textContent).toContain('Pick, then next photo');
+    expect(legend?.textContent).toContain('Compare two photos');
+    expect(legend?.textContent).toContain('Keep 100% between photos');
     expect(legend?.textContent).not.toContain('Cmd+Z');
     expect(legend?.textContent).not.toContain('(desktop)');
     expect(legend?.textContent).not.toMatch(/candidate/i);
@@ -850,10 +864,10 @@ describe('CullMode persistence', () => {
     expect(document.querySelector('[data-cull-pane="challenger"]')).not.toBeNull();
     fireEvent.click(trigger);
     const compareLegend = document.querySelector('[data-cull-key-legend="true"]');
-    expect(compareLegend?.textContent).toContain('Browse comparison photos');
-    expect(compareLegend?.textContent).toContain('Next comparison photo');
+    expect(compareLegend?.textContent).toContain('Change the photo on the right');
+    expect(compareLegend?.textContent).toContain('Next photo on the right');
     expect(compareLegend?.textContent).toContain('Space');
-    expect(compareLegend?.textContent).toContain('Exit compare');
+    expect(compareLegend?.textContent).toContain('Stop comparing');
     expect(compareLegend?.textContent).not.toContain('Cmd+Z');
     expect(compareLegend?.textContent).not.toMatch(/candidate/i);
 
@@ -901,7 +915,7 @@ describe('CullMode persistence', () => {
     modal.setAttribute('role', 'dialog');
     document.body.append(modal);
 
-    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    const root = screen.getByRole('dialog', { name: 'Cull' });
     root.focus();
     expect(fireEvent.keyDown(root, { key: '?' })).toBe(true);
     expect(document.querySelector('[data-cull-key-legend]')).toBeNull();
@@ -925,7 +939,7 @@ describe('CullMode persistence', () => {
     expect(readout?.className).toContain('sr-only');
     expect(readout?.textContent).toBe('4 stars · Pick');
 
-    const close = screen.getByRole('button', { name: 'Close cull mode' });
+    const close = screen.getByRole('button', { name: 'Close Cull' });
     expect(close.className).not.toContain('bg-input');
     expect(close.className).not.toContain('border-border');
     expect(close.textContent?.trim()).toBe('');
@@ -937,7 +951,7 @@ describe('CullMode persistence', () => {
     fireEvent.click(compare);
     expect(compare.getAttribute('aria-pressed')).toBe('true');
 
-    const lockZoom = screen.getByRole('button', { name: 'Lock zoom' });
+    const lockZoom = screen.getByRole('button', { name: 'Keep 100%' });
     expect(lockZoom.getAttribute('aria-keyshortcuts')).toBe('L');
     expect(lockZoom.getAttribute('aria-pressed')).toBe('false');
     expect(lockZoom.className).not.toContain('bg-input');
@@ -945,11 +959,11 @@ describe('CullMode persistence', () => {
     expect(lockZoom.getAttribute('aria-pressed')).toBe('true');
   });
 
-  it('links Close cull mode to its tooltip via aria-describedby when no save has failed', async () => {
+  it('links Close Cull to its tooltip via aria-describedby when no save has failed', async () => {
     const failSave = deferred<ProjectMutationResult>();
     open(vi.fn(() => failSave.promise));
     const user = userEvent.setup();
-    const close = screen.getByRole('button', { name: 'Close cull mode' });
+    const close = screen.getByRole('button', { name: 'Close Cull' });
     await user.hover(close);
     await waitFor(() => {
       expect(document.querySelector('[data-gimpshop-tooltip="true"]')).not.toBeNull();
@@ -997,7 +1011,7 @@ describe('CullMode persistence', () => {
 
   it('traps Tab and Shift+Tab across links and inputs while skipping hidden and inert subtrees', () => {
     open(vi.fn(async () => changed()));
-    const root = screen.getByRole('dialog', { name: 'Cull mode' });
+    const root = screen.getByRole('dialog', { name: 'Cull' });
 
     const extraContainer = document.createElement('div');
     extraContainer.innerHTML = `

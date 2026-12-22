@@ -1,8 +1,8 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
-import { Check, ChevronDown, HardDrive, Search } from 'lucide-react';
+import { Check, ChevronDown, HardDrive, Search, TriangleAlert } from 'lucide-react';
 
 import {
   buildFontCatalog,
@@ -107,7 +107,17 @@ function fontRowDetail(
 
 export function FontBrowser({ align = 'end', disabled = false, onChange, triggerClassName, value }: FontBrowserProps) {
   const groupIdPrefix = useId();
-  const listRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement | null>(null);
+  // The popover mounts its content after `open` commits, so the list itself says when it is there. It opens with the
+  // font in use centred: without this a font below the fold looks as if nothing were selected.
+  const bindList = useCallback((list: HTMLDivElement | null) => {
+    listRef.current = list;
+    const option = list?.querySelector('[aria-selected="true"]');
+    if (!list || !option) return;
+    const listBox = list.getBoundingClientRect();
+    const optionBox = option.getBoundingClientRect();
+    list.scrollTop += optionBox.top - listBox.top - (listBox.height - optionBox.height) / 2;
+  }, []);
   const searchInputRef = useRef<HTMLInputElement>(null);
   const loadButtonRef = useRef<HTMLButtonElement>(null);
   const initiatedLoadRef = useRef(false);
@@ -276,7 +286,7 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
           {missingFallback ? (
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="min-w-0 truncate" style={{ fontFamily: value }}>{selectedLabel}</span>
-              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" data-font-missing="true" />
+              <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" data-font-missing="true" />
             </span>
           ) : (
             <span className="min-w-0 truncate" style={{ fontFamily: value }}>{selectedLabel}</span>
@@ -350,7 +360,7 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
             aria-label="Font families"
             className="mt-2 max-h-[380px] scroll-pt-7 overflow-y-auto pb-1 pr-1"
             onKeyDown={handleListKeyDown}
-            ref={listRef}
+            ref={bindList}
             role="listbox"
           >
             {groups.length === 0 ? (

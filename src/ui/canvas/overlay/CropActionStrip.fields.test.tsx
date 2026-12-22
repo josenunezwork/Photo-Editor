@@ -86,6 +86,11 @@ describe('CropActionStrip number fields', () => {
     expect(width().value).toBe(typed);
     expect(status()).toBe('Width must be 1 px or more.');
 
+    // Only the refused field is marked, and it points at the line with the reason.
+    expect(width().getAttribute('aria-invalid')).toBe('true');
+    expect(width().getAttribute('aria-describedby')).toBe(screen.getByRole('status').id);
+    expect(document.querySelectorAll('[aria-invalid="true"]')).toHaveLength(1);
+
     // Enter must not crop to the old box while the refused number is still in the field.
     fireEvent.keyDown(width(), { key: 'Enter' });
     expect(onApply).not.toHaveBeenCalled();
@@ -115,5 +120,16 @@ describe('CropActionStrip number fields', () => {
     fireEvent.change(screen.getByRole('spinbutton', { name: cropActionStripCopy.x }), { target: { value: '-5' } });
     expect(status()).toBe('X must be 0 px or more.');
     expect(onRectChange).not.toHaveBeenCalled();
+  });
+
+  it('drops the unfinished-field reason once the cleared field shows the box again', () => {
+    renderStrip({ x: 12, y: 18, w: 80, h: 60 });
+    width().focus();
+    fireEvent.change(width(), { target: { value: '' } });
+    fireEvent.keyDown(width(), { key: 'Enter' });
+    expect(status()).toBe(cropActionStripCopy.finishFields);
+    fireEvent.blur(width());
+    expect(width().value).toBe('80');
+    expect(status()).toBe(cropActionStripCopy.liveHint);
   });
 });

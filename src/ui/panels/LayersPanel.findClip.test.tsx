@@ -90,7 +90,7 @@ describe('Find Layers flow and Layer Tools reach', () => {
     expect(panel.className).toMatch(SCROLLS);
     expect(tools.className).not.toMatch(SCROLLS);
     expect(screen.queryByRole('searchbox')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Create clipping mask' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Clip to Layer Below' })).toBeTruthy();
   });
 
   it('shows Adjustment Scope in the top strip for a single adjustment layer without opening Find', () => {
@@ -101,6 +101,15 @@ describe('Find Layers flow and Layer Tools reach', () => {
     expect(strip.querySelector('[data-layer-adjustment-scope-control="true"]')).not.toBeNull();
     expect(screen.getByRole('combobox', { name: 'Adjustment scope for Tone' })).toBeTruthy();
     expect(screen.queryByRole('searchbox')).toBeNull();
+  });
+
+  it('seats the blend note beside the blend menu, clear of the opacity value and Find', () => {
+    const base = createRasterLayer({ blendMode: 'multiply', height: 16, id: 'layer-base', name: 'Base', width: 16 });
+    renderPanel([base], base.id, [base.id]);
+    const note = screen.getByRole('note');
+    expect(note.className).not.toMatch(/(^|\s)absolute(\s|$)/);
+    expect(note.parentElement!.querySelector('[data-layer-blend-mode-control="true"]')).not.toBeNull();
+    expect(note.parentElement!.querySelector('[data-layer-opacity-control="true"]')).toBeNull();
   });
 
   it('puts opacity on its own row under the blend and Find row', () => {

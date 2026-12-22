@@ -1,4 +1,4 @@
-import { Lightbulb, X } from 'lucide-react';
+import { Lightbulb } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ClipboardEvent, type CSSProperties, type DragEvent, type ReactNode, type Ref } from 'react';
 import { CREATIVE_ASSIGNMENT_LIMITS_V1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { ASK_SHORT_CHROME } from './AskWorkspaceFrame';
@@ -150,7 +150,7 @@ export const ASK_HELD_SEND_MS = 5000;
 export function AskComposer({ text, continuation, requestHistory, requestSessionId, submitLabel, submitKind = 'show', canSubmit, disabledReason, reasonId, onChange, onSubmit,
   onClear, composing: compositionActive, onCompositionChange, inputRef, primary = true, estimate, areaControls, areaTools, holdSendWhileReloading = false, documentId,
   onIdeas, listOpen = false, onListKey, onKeepDraft, onUndoKeep, draftArrivedAt = null, keepChecking = false, beforeShown = false, onEnterKeepsChange,
-  onStop = null, stopsEngine = false, sendRoute, placeholder: emptyPlaceholder = ASK_COMPOSER_COPY.placeholder,
+  onStop = null, stopsEngine = false, sendRoute, placeholder: situationPlaceholder,
   ideasTooltip = ASK_COMPOSER_COPY.ideasTooltip }: AskComposerProps) {
   useEffect(() => { void preloadAskReferenceSurfaces(); }, []);
   const id = useId();
@@ -391,6 +391,9 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     reportedEnterKeeps.current = enterKeepsNow;
     reportEnterKeeps.current?.(enterKeepsNow);
   }, [enterKeepsNow, guardTick]);
+  // A click on the photo marks an object only on Move (`resolveAskAreaMode`); with any other tool the line would be untrue.
+  const clickMarks = useEditorStore(state => state.activeTool === 'move') && Boolean(areaTools);
+  const emptyPlaceholder = situationPlaceholder ?? (clickMarks ? ASK_COMPOSER_COPY.placeholderClick : ASK_COMPOSER_COPY.placeholder);
   const draftShown = useCanvasDraftPresent() || draftArrivedAt !== null;
   const placeholder = areaQuestion ?? (!draftShown ? emptyPlaceholder
     : onKeepDraft && draftArrivedAt !== null && !keepChecking && !beforeShown ? ASK_COMPOSER_COPY.placeholderKeepable : ASK_COMPOSER_COPY.placeholderDraft);
@@ -466,8 +469,10 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
   useEffect(mirrorHeld);
   const describedReason = reasonId ?? (disabledReason ? `${id}-reason` : null);
   const sendReason = compositionActive ? ASK_REQUEST_DRAFT_REFUSAL_COPY.composing : disabledReason ?? (!text.trim() ? ASK_COPY.writeRequest : !canSubmit ? ASK_REFUSAL_COPY.busy : null);
-  const labelledClass = 'btn btn-ghost focus-ring ask-focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded px-1.5 text-[12px] font-medium leading-4 text-secondary mo-press hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11 group-has-[[data-ask-send-face=engine]]/tools:w-7 group-has-[[data-ask-send-face=engine]]/tools:justify-center group-has-[[data-ask-send-face=engine]]/tools:gap-0 group-has-[[data-ask-send-face=engine]]/tools:px-0 group-has-[[data-ask-composer-count]]/tools:w-7 group-has-[[data-ask-composer-count]]/tools:justify-center group-has-[[data-ask-composer-count]]/tools:gap-0 group-has-[[data-ask-composer-count]]/tools:px-0 [@media(pointer:coarse)]:group-has-[[data-ask-send-face=engine]]/tools:w-11';
-  const ghostClass = 'btn btn-ghost focus-ring ask-focus-ring inline-flex h-7 w-7 shrink-0 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro mo-press hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11';
+  // Ideas with its list open, and Add image with an image added, look on exactly as Brush does (`AskAreaComposerBar`).
+  const labelledClass = (on: boolean) => `btn focus-ring ask-focus-ring inline-flex h-7 shrink-0 items-center gap-1 rounded px-1.5 text-[12px] font-medium leading-4 mo-press [@media(pointer:coarse)]:h-11 group-has-[[data-ask-send-face=engine]]/tools:w-7 group-has-[[data-ask-send-face=engine]]/tools:justify-center group-has-[[data-ask-send-face=engine]]/tools:gap-0 group-has-[[data-ask-send-face=engine]]/tools:px-0 group-has-[[data-ask-composer-count]]/tools:w-7 group-has-[[data-ask-composer-count]]/tools:justify-center group-has-[[data-ask-composer-count]]/tools:gap-0 group-has-[[data-ask-composer-count]]/tools:px-0 [@media(pointer:coarse)]:group-has-[[data-ask-send-face=engine]]/tools:w-11 ${on
+    ? 'bg-[color-mix(in_srgb,var(--ask)_14%,transparent)] text-primary shadow-[inset_0_0_0_1px_var(--ask)]' : 'btn-ghost text-secondary hover:bg-button-fill hover:text-primary'}`;
+  const clearClass = 'btn btn-ghost focus-ring ask-focus-ring inline-flex h-7 shrink-0 items-center rounded px-1.5 text-[11px] font-medium leading-4 text-secondary transition-colors duration-150 ease-pro mo-press hover:bg-button-fill hover:text-primary [@media(pointer:coarse)]:h-11';
   return <form ref={formRef} className={`grid min-w-0 grid-cols-[minmax(0,1fr)] shrink-0 gap-2 border-t border-border bg-panel px-3 pt-3 [padding-bottom:max(0.75rem,env(safe-area-inset-bottom))] ${ASK_SHORT_CHROME.stackGap} ${ASK_SHORT_CHROME.padTop}`}
     onSubmit={(event) => { event.preventDefault(); submit(); }} onDragEnter={dragEnter} onDragOver={dragOver} onDragLeave={dragLeave} onDrop={dropImage}>
     {/* The question is the field's placeholder; the label keeps naming the field for assistive technology. The
@@ -574,23 +579,23 @@ export function AskComposer({ text, continuation, requestHistory, requestSession
     </div>
     <div className="group/tools flex h-9 w-full min-w-0 max-w-full flex-nowrap items-center gap-1 px-1.5 pb-1.5" data-ask-composer-tools="true">
       {/* Left to right: Ideas, Add image, then the area tools; every tool says its name; Ideas, Add image and the area tools drop to icons while the engine send pill or the character count is shown, so the row stays on one line. */}
-      {onIdeas ? <AskTip content={ideasTooltip}><button type="button" data-ask-composer-ideas="true" className={labelledClass}
+      {onIdeas ? <AskTip content={ideasTooltip}><button type="button" data-ask-composer-ideas="true" className={labelledClass(listOpen)}
         aria-expanded={listOpen} aria-disabled={compositionActive || undefined}
         onClick={() => { if (!composing.current && !compositionActive) onIdeas(); }}><Lightbulb size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /><span className="group-has-[[data-ask-send-face=engine]]/tools:sr-only group-has-[[data-ask-composer-count]]/tools:sr-only">{ASK_COMPOSER_COPY.ideas}</span></button></AskTip> : null}
       {attachDocumentId !== null ? <>
         <input ref={fileInputRef} type="file" accept="image/*" tabIndex={-1} aria-hidden="true" className="sr-only"
           onChange={event => { const file = event.currentTarget.files?.[0] ?? null; event.currentTarget.value = ''; attachImage(file); }} />
         <AskTip content={ASK_REFERENCE_ATTACHMENT_COPY.attachTooltip}><button type="button" data-ask-attach-reference="true"
-          className={labelledClass} aria-disabled={compositionActive || undefined}
+          className={labelledClass(attached !== null)} aria-disabled={compositionActive || undefined}
           onClick={() => { if (!composing.current && !compositionActive) fileInputRef.current?.click(); }}><AskGlyph name={attached ? 'referenceUsed' : 'referenceAdd'} size={14} /><span className="group-has-[[data-ask-send-face=engine]]/tools:sr-only group-has-[[data-ask-composer-count]]/tools:sr-only">{ASK_COMPOSER_COPY.addImage}</span></button></AskTip>
       </> : null}
       {areaTools ?? null}
       <span className="min-w-0 flex-1" />
       {text.length >= CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters - 200 ? <span aria-hidden="true" data-ask-composer-count="true" className="numeric shrink-0 px-1 text-[11px] text-muted">{askCharacterCount(text.length, CREATIVE_ASSIGNMENT_LIMITS_V1.briefCharacters)}</span> : null}
       {/* Only there with unsent words; once the box empties it stays for its fade out, out of reach, then leaves. */}
-      {clearPresence.mounted ? <AskTip content={ASK_COPY.clearUnsentWords}><button className={ghostClass} style={askComposerFadeStyle(text.length > 0)} tabIndex={text.length > 0 ? undefined : -1}
+      {clearPresence.mounted ? <AskTip content={ASK_COPY.clearUnsentWords}><button className={clearClass} style={askComposerFadeStyle(text.length > 0)} tabIndex={text.length > 0 ? undefined : -1}
         type="button" aria-label={ASK_COPY.clearUnsentWords} aria-hidden={text.length > 0 ? undefined : true} disabled={compositionActive || text.length === 0}
-        onClick={event => { if (!composing.current && text.length > 0) onClear(event.currentTarget); }}><X size={14} strokeWidth={1.5} absoluteStrokeWidth aria-hidden="true" /></button></AskTip> : null}
+        onClick={event => { if (!composing.current && text.length > 0) onClear(event.currentTarget); }}>{ASK_COMPOSER_COPY.clearWords}</button></AskTip> : null}
       <AskSendButton label={submitLabel} wordsKind={submitKind} sendable={sendable} composing={compositionActive} primary={primary} empty={text.trim().length === 0} held={held} nudge={nudge} glyphRef={glyphRef}
         tooltip={askSendTooltip(askKeyTitle(submitLabel, shortcutGlyphLabel('Cmd+Enter')))} reason={sendReason} describedBy={describedReason} onStop={onStop} stopsEngine={stopsEngine} />
     </div>

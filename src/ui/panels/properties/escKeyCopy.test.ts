@@ -33,6 +33,6 @@ describe('the Esc key is one word in one form', () => {
 
   it('keeps the named sentences', () => {
     expect(TEXT_METRIC_ENTRY_COPY.hint).toBe('Enter or leaving the field applies. Esc cancels.');
-    expect(ASK_AREA_COPY.brushHint.endsWith('· Esc cancels')).toBe(true);
+    expect(ASK_AREA_COPY.brushHint.endsWith('· Esc finishes')).toBe(true);
   });
 });

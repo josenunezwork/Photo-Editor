@@ -1,4 +1,5 @@
 import { formatBytes } from '@/lib/document/documentStats';
+import { countNoun } from '@/lib/shell/copyFormat';
 import { HISTORY_BASELINE_LABEL } from './historyBaselineCopy';
 
 import {
@@ -40,7 +41,7 @@ export interface HistoryMemoryUsageMeta {
 }
 
 /** The meter is where a user can still find out why older steps are going away; the eviction toast is said once. */
-export const HISTORY_MEMORY_RELEASE_WARNING = 'Older states are released as this fills.';
+export const HISTORY_MEMORY_RELEASE_WARNING = 'Older steps are released as this fills.';
 const HISTORY_MEMORY_WARNING_PERCENT = 90;
 
 export interface HistorySummaryScope {
@@ -54,7 +55,7 @@ export interface HistorySummaryOptions {
 }
 
 export function historyStateLabel(entryIndex: number): string {
-  return 'State ' + (entryIndex + 2).toString();
+  return 'Step ' + (entryIndex + 2).toString();
 }
 
 export function historySummaryCopyMeta(hasDocument: boolean, filtered = false): HistorySummaryCopyMeta {
@@ -96,13 +97,13 @@ export function historySummaryPayload(history: HistoryState, options: HistorySum
     text: [
       'History summary',
       ...(documentName ? ['Document: ' + documentName] : []),
-      'Undo states: ' + stats.undoCount.toString(),
-      'Redo states: ' + stats.redoCount.toString(),
+      'Undo steps: ' + stats.undoCount.toString(),
+      'Redo steps: ' + stats.redoCount.toString(),
       'Total commands: ' + stats.totalCommandCount.toString(),
       'Retained memory: ' + formatBytes(stats.retainedMemoryBytes) + ' / ' + formatBytes(stats.maxMemoryBytes) + ' limit (' + memoryPercentLabel + ')',
-      'Max depth: ' + stats.maxDepth.toString() + ' states',
+      'Max depth: ' + countNoun(stats.maxDepth, 'step'),
       ...(scopeLabel ? ['Timeline scope: ' + scopeLabel] : []),
-      'Current state: ' + historyStateLabel(activeIndex) + ' · ' + currentLabel,
+      'Current step: ' + historyStateLabel(activeIndex) + ' · ' + currentLabel,
       'Next undo: ' + (nextUndoLabel(history) ?? 'None'),
       'Next redo: ' + (nextRedoLabel(history) ?? 'None'),
       '',
@@ -156,7 +157,7 @@ function historySummarySuccessMessage(commandCount: number, scopedRowCount?: num
     return 'Copied history summary.';
   }
 
-  return 'Copied history summary (' + commandCount.toString() + ' ' + (commandCount === 1 ? 'state' : 'states') + ').';
+  return 'Copied history summary (' + countNoun(commandCount, 'step') + ').';
 }
 
 function historyMemoryUsagePercent(retainedMemoryBytes: number, maxMemoryBytes: number): number {

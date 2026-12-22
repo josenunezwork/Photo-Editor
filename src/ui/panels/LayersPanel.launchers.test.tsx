@@ -161,6 +161,19 @@ describe('LayersPanel workflow launchers', () => {
     expect(screen.queryByRole('button', { name: MASK_REUSE_LAUNCH_COPY.launcher })).toBeNull();
   });
 
+  it('says a layer must be selected when a document has none selected', async () => {
+    renderLayersPanel();
+    act(() => useEditorStore.setState({ activeLayerId: null, selectedLayerIds: [] }));
+    openLayerTools();
+    for (const copy of [LAYER_NAMING_WORKFLOW_COPY, LAYER_ALIGNMENT_WORKFLOW_COPY, LAYER_CLIPPING_WORKFLOW_COPY]) {
+      const button = screen.getByRole('button', { name: copy.launcher });
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      act(() => button.focus());
+      expect((await screen.findByRole('tooltip')).textContent).toBe('Select a layer first');
+      act(() => button.blur());
+    }
+  });
+
   it('marks Reuse Mask Coverage aria-disabled on multi-selection while keeping Style and Clipping enabled', async () => {
     renderLayersPanel({ masked: true, multiSelect: true });
     openLayerTools();

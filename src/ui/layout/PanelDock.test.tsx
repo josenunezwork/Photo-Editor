@@ -787,7 +787,7 @@ describe('Essentials focus dock chrome', () => {
     expect(tab('layers')?.getAttribute('aria-label')).toMatch(/^Layers panel\. .*1/u);
     expect(tab('properties')?.getAttribute('aria-label')).toContain('Raster');
     expect(document.body.textContent).not.toContain('0/0');
-    expect(tab('history')?.getAttribute('aria-label')).toMatch(/^History panel\. 0 undo states and 0 redo states/u);
+    expect(tab('history')?.getAttribute('aria-label')).toMatch(/^History panel\. 0 undo steps and 0 redo steps/u);
     expect(tab('color')?.getAttribute('aria-label')).toBe('Color panel. 0 palette colors and 0 recent colors');
     expect(tab('layers')?.querySelector('span.absolute.bottom-0')?.className).toContain('group-aria-selected:bg-accent');
 

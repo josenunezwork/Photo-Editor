@@ -5,7 +5,7 @@ import { Tooltip } from '@/ui/primitives';
 import { GHOST } from '@/ui/projects/projectButtonStyles';
 import { FIRST_RUN_COPY } from './firstRunCopy';
 import { requestDropProject } from './hubDropProject';
-import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS, createSampleProductFiles } from './hubSampleProducts';
+import { SAMPLE_PRODUCT_FOLDER_NAME, SAMPLE_PRODUCT_SPECS, createSampleProductFiles, sampleProductAspect, type SampleProductKind } from './hubSampleProducts';
 
 export interface HubSampleProjectProps {
   /** Runs just before the request, to show Projects where the drop queue makes the project. */
@@ -48,6 +48,11 @@ export function HubSampleTile({ kind, label, busyLabel, busy, blocked = false, h
   return hint ? <Tooltip content={hint} side="bottom">{tile}</Tooltip> : tile;
 }
 
+/** Where each product's lid, label or ribbon sits, as top and bottom percentages of its height. */
+const ACCENT_BAND: Readonly<Record<SampleProductKind, readonly [number, number]>> = {
+  mug: [0, 8], bottle: [0, 14], box: [42, 54], jar: [0, 18], tube: [86, 100], can: [30, 70],
+};
+
 /**
  * The sample project: draws a few product photos on this device and hands them to the same
  * queue a dropped folder uses, so the sample project is an ordinary project in every way.
@@ -86,8 +91,12 @@ export function HubSampleProject({ beforeRequest, variant = 'button', blocked = 
         picture={(
           <span className="grid h-full w-full grid-cols-3 grid-rows-2 gap-0.5 bg-panel-raised">
             {SAMPLE_PRODUCT_SPECS.map(spec => (
-              <span className="grid place-items-center" key={spec.file} style={{ background: spec.background }}>
-                <span className="h-1/2 w-1/3 rounded" style={{ background: spec.color }} />
+              <span className="relative overflow-hidden" key={spec.file} style={{ background: spec.background }}>
+                {/* The same place, size and shape as the photo it stands for, so the set looks as uneven as it is. */}
+                <span className="absolute -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-sm" data-sample-product={spec.kind}
+                  style={{ aspectRatio: sampleProductAspect(spec.kind), background: spec.color, height: `${spec.scale * 100}%`, left: `${spec.x * 100}%`, top: `${spec.y * 100}%` }}>
+                  <span className="absolute inset-x-0" style={{ background: spec.accent, top: `${ACCENT_BAND[spec.kind][0]}%`, bottom: `${100 - ACCENT_BAND[spec.kind][1]}%` }} />
+                </span>
               </span>
             ))}
           </span>

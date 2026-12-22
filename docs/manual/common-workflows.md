@@ -83,8 +83,8 @@ See [Painting, filling, and retouching](painting.md).
 style runs and paragraph overrides from supported import/project paths, while the Adjust panel controls
 edit the layer defaults.
 
-**Boundary:** **Rasterize text layer** keeps the pixels but ends editable type. **Return to point
-text** removes the fixed box; point text breaks only at explicit newlines.
+**Boundary:** **Rasterize text layer** keeps the pixels but ends editable type. **Remove Text
+Box** removes the fixed box; the text then breaks only at explicit newlines.
 
 See [Text and vector layers](text-and-vector.md) and
 [Saving, exporting, and delivery](saving-and-export.md).

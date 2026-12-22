@@ -1,9 +1,12 @@
 export const LAYER_FIND_TOOLS_COPY = {
   reveal: 'Find',
-  revealTooltip: 'Search and filter layers, and select the matches',
-  hide: 'Hide Find Layers',
-  hideTooltip: 'Hide layer search and filters. Clears any active search or filter.',
+  revealTooltip: 'Find layers',
+  hide: 'Close Find',
+  hideTooltip: 'Close Find and clear its filters',
 } as const;
+
+/** Handled by the panel itself, and only while focus is inside Layers. */
+export const LAYER_FIND_TOOLS_SHORTCUT = 'Cmd+F';
 
 export interface LayerFindToolsState {
   readonly filterActive: boolean;

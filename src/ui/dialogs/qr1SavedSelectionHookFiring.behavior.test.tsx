@@ -168,7 +168,7 @@ describe('QR1a SavedSelectionDialog hook firing discipline', () => {
         }) as HTMLSelectElement).value,
       ).toBe(first.id);
     });
-    expect(screen.getByRole('button', { name: 'Replace' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'New' }).getAttribute('aria-pressed')).toBe('true');
     expect(
       (screen.getByRole('checkbox', {
         name: 'Invert the stored selection before combining',

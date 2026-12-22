@@ -60,31 +60,31 @@ After reviewing a **Subject** selection, **Remove Background…** is available a
 ## The selection tools
 
 All four selection tools share the **Selection mode** toggle and, except for the wand, share the
-**Fea** (feather) field. Marquee, Lasso, and Magnetic Lasso always antialias their outline; only the
+**Feather** field. Marquee, Lasso, and Magnetic Lasso always antialias their outline; only the
 wand (**Smooth edge**) and Color Range (Smooth / Hard) expose an edge choice.
 
 ### Marquee — rectangles and ellipses (M)
 
 1. Press **M** or choose Marquee from the toolbar.
-2. Set **Rect** or **Ellipse** in the tool options.
+2. Set **Rectangle** or **Ellipse** in the tool options.
 3. Drag on the canvas. Release to commit.
 
 Modifiers while dragging:
 
-- **Shift** constrains to a square (or circle). It overrides the **Ratio** preset.
+- **Shift** constrains to a square (or circle). It overrides the ratio preset.
 - **Alt/Option** draws from the centre instead of from the corner.
 
-**Ratio** presets are **Free**, **Square**, **4:3**, **3:2**, and **16:9**. They only apply in
+Ratio presets are **Free**, **Square**, **4:3**, **3:2**, and **16:9**. They only apply in
 **Drag** style.
 
-**Fixed size** style (the **Drag / Fixed size** toggle) replaces dragging with placement: set **W** and
-**H** (1–16384 px each, default 200 × 200), then click to drop a rectangle of exactly that size,
+**Fixed size** style (the **Drag / Fixed size** toggle) replaces dragging with placement: set **Width** and
+**Height** (1–16384 px each, default 200 × 200), then click to drop a rectangle of exactly that size,
 clamped inside the canvas. You can keep dragging to reposition the same-size box before releasing.
 
 The rectangle is clamped to the document on release, and a box smaller than 1 × 1 px commits
 nothing. History records `Marquee select`.
 
-**Exact size…** in the Marquee options opens Create Shape Selection, which lets you enter document-space X, Y, Width and
+**Exact size…** in the Marquee options opens Exact Size Selection, which lets you enter document-space X, Y, Width and
 Height for a rectangle or ellipse, with combine mode and feather. Current selection bounds can
 seed a new shape; they do not reconstruct an irregular selection. Invalid or out-of-document
 geometry stays visible for correction. Opening and cancelling make no selection change.
@@ -96,15 +96,17 @@ and History before making another selection.
 
 ### Lasso — freehand and polygon (L)
 
-The **Free / Poly** toggle chooses the mode.
+The **Freehand / Polygon / Circle** toggle chooses the mode.
 
-- **Free**: drag to trace an outline. Releasing closes it. Fewer than three points commits nothing.
-- **Poly**: click to place each corner. **Enter** closes the shape and commits it; a double-click on
+- **Freehand**: drag to trace an outline. Releasing closes it. Fewer than three points commits nothing.
+- **Polygon**: click to place each corner. **Enter** closes the shape and commits it; a double-click on
   the canvas also closes it once at least three points exist. **Esc** abandons the in-progress
   polygon.
+- **Circle**: draw a ring around an object; its edge is matched on this device and you review it before
+  it becomes a selection.
 
-Both modes rasterize the resulting polygon with an even-odd fill and 4× antialiasing, then apply the
-**Fea** radius. History records `Lasso select` or `Polygon lasso select`.
+Freehand and Polygon rasterize the resulting outline with an even-odd fill and 4× antialiasing, then apply the
+**Feather** radius. History records `Lasso select` or `Polygon lasso select`.
 
 ### Magnetic Lasso — edge-following boundary (Shift+W)
 
@@ -122,7 +124,7 @@ when only one anchor is left); **Esc** abandons the whole trace.
 
 Tool options:
 
-- **Edge** (0–100, default 50) — the edge-contrast weight. Raise it to make faint edges attract the
+- **Contrast** (0–100, default 50) — the edge-contrast weight. Raise it to make faint edges attract the
   path more strongly.
 - **All layers / This layer** — whether edges are found in the visible merged composite (default) or in the
   active layer alone.
@@ -142,7 +144,7 @@ Tool options:
 | Control | Range / values | Default | Meaning |
 | --- | --- | --- | --- |
 | **Threshold** | 0–255 | 15 | How different a pixel may be from the clicked one and still be selected |
-| **Select by** | Composite, R, G, B, A, H, S, V | Composite | Which quantity is compared |
+| **Select by** | Composite, Red, Green, Blue, Transparency, Hue, Saturation, Brightness | Composite | Which quantity is compared |
 | **Touching / Everywhere** | — | Touching | Limit to pixels connected to the click point, or match everywhere in the sampled source |
 | **Edges / Edges and corners** | — | Edges | Connectivity (the More caption reads **Touching by**), shown only in **Touching** mode; Edges and corners also treats diagonal neighbours as connected |
 | **All layers / This layer** | — | This layer | Compare against the visible merged composite, or against the active layer only |
@@ -170,10 +172,10 @@ already selected. The four buttons are labelled **New**, **Add**, **Subtract**, 
 
 | Mode | Internal name | Per-pixel rule | Tooltip |
 | --- | --- | --- | --- |
-| New | `replace` | new value | "Start a new selection and replace the current selection mask." |
-| Add | `add` | `clamp01(current + new)` | "Add the new shape to the current selection mask." |
-| Subtract | `subtract` | `clamp01(current − new)` | "Remove the new shape from the current selection mask." |
-| Intersect | `intersect` | `min(current, new)` | "Keep only the overlap between the new shape and current selection mask." |
+| New | `replace` | new value | "Replace the current selection" |
+| Add | `add` | `clamp01(current + new)` | "Add to the current selection, or hold Shift" |
+| Subtract | `subtract` | `clamp01(current − new)` | "Take away from the current selection, or hold Alt/Option" |
+| Intersect | `intersect` | `min(current, new)` | "Keep only the overlap, or hold Shift+Alt/Option" |
 
 Because the arithmetic runs on fractional coverage, the modes behave sensibly on soft edges: adding
 two 50% areas gives 100%, subtracting a 30% area from a 100% area leaves 70%, and intersecting takes
@@ -185,11 +187,12 @@ empty selection.
 The same four modes appear, with fuller labels, in three other places:
 
 - The **Color Range** dialog's **Combine** row (**New / Add / Subtract / Intersect**).
-- The **Load Selection** dialog's **Combine** row (**Replace / Add / Subtract / Intersect**).
+- The **Load Selection** dialog's **Combine** row (**New / Add / Subtract / Intersect**).
 - The Layer menu's to-selection commands, as separate items ("Add Text to Selection", "Subtract
   Layer Bounds from Selection", and so on).
 
-The mode is a tool option, not a modifier key: it stays where you leave it until you change it.
+The mode stays where you leave it until you change it. With a selection already on the photo, holding
+**Shift** adds, **Alt/Option** subtracts and both together intersect, for that one drag or click.
 
 ## Feather and antialiasing
 
@@ -307,13 +310,13 @@ than the generic *unavailable* every greyed command used to share.
 around a click. Its palette title is **Color Range**; its command id is
 `editor.select.color-range`.
 
-The dialog's description reads: "Selects every pixel close to the reference color, across all
-visible layers."
+It selects every pixel close to the reference color, across all visible layers, which the line under the
+title names.
 
 | Field | Range / values | Seeded from |
 | --- | --- | --- |
 | **Reference** | a colour swatch (`#rrggbb`) | the current foreground colour |
-| **Select by** | Composite, Red, Green, Blue, Alpha, Hue, Saturation, Value | the wand's **Select by** |
+| **Select by** | Composite, Red, Green, Blue, Transparency, Hue, Saturation, Brightness | the wand's **Select by** |
 | **Combine** | New, Add, Subtract, Intersect | the current selection mode |
 | **Threshold** | 0–255 (slider and field) | the wand's **Threshold** |
 | **Feather** | 0–256 px (slider and field) | the tool options **Feather** |
@@ -415,7 +418,7 @@ change asks you to inspect stored selections and History before trying again.
 
 ### Load Selection…
 
-Pick a stored entry from **Source**, choose a **Combine** mode (**Replace**, **Add**, **Subtract**,
+Pick a stored entry from **Source**, choose a **Combine** mode (**New**, **Add**, **Subtract**,
 **Intersect**), optionally tick **Invert the stored selection before combining**, and choose
 **Apply to Selection**. The review keeps your choices so you can combine another stored selection
 without reopening the menu. It shows the resulting bounds or empty selection; **Done** keeps the
@@ -547,8 +550,8 @@ selected area's — for a wand pick or a lasso the two differ, and **Copy Select
 canvas HUD reports the weighted coverage. Its tooltip adds the origin: "Selection bounds x 100,
 y 60 - 240 × 180 px - bounding box covers 3.2% of the canvas - feather 4 px".
 
-The **on-canvas selection HUD** appears whenever the selection has bounds, and repeats that summary
-beside four buttons:
+The **on-canvas selection HUD** appears whenever the selection has bounds, and shows its size and any
+feather beside four buttons:
 
 - **Fit selection in view**
 - **Deselect** (tooltip shows **Cmd/Ctrl+D**)

@@ -197,6 +197,7 @@ describe('dialog layout classes', () => {
     expect(DIALOG_TITLE_CLASS).toContain('min-w-0');
     expect(DIALOG_TITLE_CLASS).toContain('flex-1');
     expect(DIALOG_TITLE_CLASS).toContain('truncate');
+    expect(DIALOG_TITLE_CLASS).toContain('text-[15px] font-semibold leading-5');
   });
 
   it('keeps dialog action rows sticky inside the scrollable body', () => {

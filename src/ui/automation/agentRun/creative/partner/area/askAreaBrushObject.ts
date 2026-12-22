@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { noteAskTurnAreaRead } from '@/ui/automation/agentRun/creative/partner/askTurnInputs';
 
 /**
  * A rough Brush mark points at an object; it is not a precise mask. For a request about the object itself (recolour
@@ -168,8 +169,12 @@ const uses = new WeakMap<Float32Array, AskAreaBrushUse>();
 const useListeners = new Set<() => void>();
 let useVersion = 0;
 
-/** Records the area a request used for the Brush mark `mask`; other marks are ignored. */
+/**
+ * Records the area a request used for the Brush mark `mask`; other marks change no outline. Every read of a mark for a
+ * request passes here, which is what lets the thread say the request used it.
+ */
 export function noteAskAreaBrushUse(mask: Float32Array | null | undefined, use: AskAreaBrushUse): void {
+  if (mask) noteAskTurnAreaRead();
   if (!mask || !brushed.has(mask) || uses.get(mask) === use) return;
   uses.set(mask, use);
   useVersion += 1;

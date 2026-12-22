@@ -3,12 +3,11 @@ export const CULL_PREVIEW_LOAD = 'Load Full Preview';
 export const CULL_PREVIEW_LOAD_LABEL = 'Load full preview';
 export const CULL_PREVIEW_RETRY = 'Retry Preview';
 export const CULL_PREVIEW_RETRY_LABEL = 'Retry saved preview';
-export const CULL_PREVIEW_THUMBNAIL = 'Loading a fitted preview…';
 export const CULL_PREVIEW_STORED_THUMBNAIL = 'Stored thumbnail only.';
-export const CULL_PREVIEW_NOT_LOADED = 'Loading a fitted preview…';
-export const CULL_PREVIEW_SNAPSHOT_THUMBNAIL = 'Stored thumbnail only. The saved preview is unavailable.';
 export const CULL_PREVIEW_UNAVAILABLE = 'Preview unavailable.';
-export const CULL_PREVIEW_SAVED_COMPOSITE = 'Preview of the saved photo. Open it to see its layers.';
+/** The line under the photo in single view; Compare keeps the shorter lines below. */
+export const CULL_PREVIEW_KEYS = 'P pick · X reject · 1–5 rate · ← → move · Z 100% · ? all keys';
+export const CULL_PREVIEW_ZOOMED_KEYS = 'Drag to pan · Z fits the photo';
 export const CULL_PREVIEW_RASTER = 'Photo preview. Click or press Z for 100%.';
 export const CULL_PREVIEW_FITTED = 'Fit to view';
 export const CULL_PREVIEW_PERMISSION_DENIED = 'Permission to read the linked file was denied. Click Load Full Preview to grant access.';

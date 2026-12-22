@@ -25,7 +25,7 @@ export const SINCE_COPY = {
   /** No new photo has the look yet: the page's own new-photos line, with when they came. */
   noLookYet: (count: number, since: string, lookName?: string) => lookName
     ? `${newPhotos(count, since)} ${Math.floor(count) === 1 ? 'doesn’t' : 'don’t'} have “${lookName}” yet`
-    : `${newPhotos(count, since)} without a saved look`,
+    : `${newPhotos(count, since)} without a saved Look`,
   /** The grid's caption over the new photos that are ready. */
   newAndReady: (count: number) => `${figure(count)} new and ready`,
   lookThrough: (count: number) => Math.floor(count) === 1 ? 'Look at It' : `Look Through the ${figure(count)}`,

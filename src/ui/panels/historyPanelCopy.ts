@@ -7,7 +7,7 @@ export const HISTORY_BOOKMARKS_HEADING = 'Bookmarks';
 
 export const HISTORY_SEARCH_RESULT_HINT = '↓ Focus a result';
 export const HISTORY_SEARCH_LABEL = 'Search history';
-export const HISTORY_SEARCH_PLACEHOLDER = 'Search history, kind or bookmark name';
+export const HISTORY_SEARCH_PLACEHOLDER = 'Search steps and bookmarks';
 export const HISTORY_SEARCH_TOOLTIP = 'Search undo and redo steps by label, kind or named bookmark';
 
 /** The one control that reveals search and the kind filters on a short timeline. */
@@ -44,7 +44,7 @@ export function historySnapshotRetentionCount(saved: number, limit: number): str
 export const HISTORY_CURRENT_STATE_HIDDEN_NOTICE =
   'The current step is hidden by the active filters.';
 
-export const HISTORY_TIMELINE_RETURN_CONFIRMED = 'The requested step is current in History.';
+export const HISTORY_TIMELINE_RETURN_CONFIRMED = 'You are now at this step.';
 export const HISTORY_TIMELINE_RETURN_REFUSED =
   'The requested step was not reached. Review the current timeline before trying again.';
 export const HISTORY_TIMELINE_RETURN_DRAFT_REFUSED =
@@ -60,11 +60,11 @@ export const HISTORY_TIMELINE_RETURN_SHOW_FILTERED = 'Clear filters and show cur
 export const HISTORY_TIMELINE_RETURN_DISMISS = 'Dismiss history return outcome';
 
 export function historyTimelineRequestedState(entryIndex: number, label: string): string {
-  return 'Requested step: ' + historyStateLabel(entryIndex) + ' · ' + label;
+  return 'You chose ' + historyStateLabel(entryIndex) + ' · ' + label;
 }
 
 export function historyCurrentStateReadout(entryIndex: number, label: string): string {
-  return 'Current step: ' + historyStateLabel(entryIndex) + ' · ' + label;
+  return 'Now at ' + historyStateLabel(entryIndex) + ' · ' + label;
 }
 
 export function historyTimelineRowTooltip(entryIndex: number, label: string, actionLabel: string): string {
@@ -140,9 +140,12 @@ export const HISTORY_TIMELINE_RETURN_REPEAT_MARK = '\u200b';
 
 // ── Footer under the timeline ───────────────────────────────────────────────
 
-/** The footer reads "12 undo · 3 redo": the word after each count. */
+/** The footer reads "12 undo · 3 redo", or one side alone: the word after each count. */
 export const HISTORY_FOOTER_UNDO_LABEL = 'undo';
 export const HISTORY_FOOTER_REDO_LABEL = 'redo';
+
+/** The share of the memory limit stays off the line until it is worth watching: from this percent. */
+export const HISTORY_MEMORY_SHARE_SHOWN_FROM = 50;
 
 export function historyFooterUndoTitle(count: number): string {
   return countNoun(count, 'step') + ' to undo';
@@ -166,9 +169,9 @@ export const HISTORY_CLEAR_LABEL = 'Clear History…';
 export const HISTORY_CLEAR_SURFACE_NAME = 'Clear History';
 export const HISTORY_COPY_SUMMARY_FAILED = 'Could not copy history summary.';
 
-export const HISTORY_RECIPE_READY_HINT = 'Preview selected applied history steps as a reusable recipe';
-export const HISTORY_RECIPE_REDO_FIRST_HINT = 'Redo an edit before recording a recipe';
-export const HISTORY_RECIPE_EDIT_FIRST_HINT = 'Make an edit before recording a recipe';
+export const HISTORY_RECIPE_READY_HINT = 'Choose which steps to keep, then reuse them';
+export const HISTORY_RECIPE_REDO_FIRST_HINT = 'Redo an edit before saving a recipe';
+export const HISTORY_RECIPE_EDIT_FIRST_HINT = 'Make an edit before saving a recipe';
 
 /** The word at the start of the recording bar; the bar's dot and the live step count follow it. */
 export const HISTORY_RECORDING_BAR_LABEL = 'Recording';
@@ -213,6 +216,8 @@ export const HISTORY_SEARCH_CLEAR_LABEL = 'Clear history search';
 export const HISTORY_KIND_FILTERS_LABEL = 'History kind filters';
 export const HISTORY_CLEAR_FILTERS_LABEL = 'Clear history filters';
 export const HISTORY_CLEAR_FILTERS_BUTTON = 'Clear';
+/** Above the first undone step: what the dimmed rows are, and when they go away. */
+export const HISTORY_UNDONE_DIVIDER = 'Undone · your next edit removes these';
 export const HISTORY_TIMELINE_LABEL = 'History timeline';
 
 export function historyKindFilterTooltip(active: boolean, kindLabel: string, count: number): string {

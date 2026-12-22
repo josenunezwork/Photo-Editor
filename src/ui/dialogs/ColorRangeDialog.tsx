@@ -13,9 +13,10 @@ import type { SelectCriterion } from '@/model/ToolValueTypes';
 import { ColorSwatch, Dialog, DraftNumberInput, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
 import { COLOR_RANGE_COPY as COPY } from './colorRangeDialogCopy';
+import { selectionPreviewInk } from './selectionPreviewInk';
 
 const ROW_CLASS = 'grid grid-cols-[84px_minmax(0,1fr)] items-center gap-x-3';
 const ROW_LABEL_CLASS = 'text-[12px] text-secondary';
@@ -32,10 +33,10 @@ const CHECKER_STYLE: CSSProperties = {
 
 // What each combine mode does, shown under the segments (a Tooltip on a ToggleGroup item overwrites its data-state, which loses the selected look). The dialog has no pointer sampling, so no Shift/Alt hints.
 const COMBINE_MODE_HINT: Record<string, { Icon: LucideIcon | null; hint: string }> = {
-  replace: { Icon: SquareDashed, hint: 'New: replace the current selection with the match' },
-  add: { Icon: SquarePlus, hint: 'Add: join the match to the current selection' },
-  subtract: { Icon: SquareMinus, hint: 'Subtract: remove the match from the current selection' },
-  intersect: { Icon: null, hint: 'Intersect: keep only where the match overlaps the current selection' },
+  replace: { Icon: SquareDashed, hint: 'Replaces the current selection with the match' },
+  add: { Icon: SquarePlus, hint: 'Adds the match to the current selection' },
+  subtract: { Icon: SquareMinus, hint: 'Takes the match away from the current selection' },
+  intersect: { Icon: null, hint: 'Keeps only where the match and the current selection overlap' },
 };
 
 const WELL_CLASS = 'flex h-[54px] w-[72px] shrink-0 items-center justify-center overflow-hidden rounded bg-inset';
@@ -91,6 +92,7 @@ function renderMatchPreviewDataUrl(selection: Selection | null): string | null {
   const image = context.createImageData(PREVIEW_W, PREVIEW_H);
   const out = image.data;
   const alphaGrid = new Uint8Array(rect.w * rect.h);
+  const [red, green, blue] = selectionPreviewInk();
   let litCount = 0;
 
   for (let py = 0; py < rect.h; py += 1) {
@@ -103,9 +105,9 @@ function renderMatchPreviewDataUrl(selection: Selection | null): string | null {
       if (cov <= 0.01) continue;
       litCount += 1;
       const offset = ((rect.y + py) * PREVIEW_W + (rect.x + px)) * 4;
-      out[offset] = 59;
-      out[offset + 1] = 130;
-      out[offset + 2] = 246;
+      out[offset] = red;
+      out[offset + 1] = green;
+      out[offset + 2] = blue;
       out[offset + 3] = Math.round(cov * 155);
     }
   }
@@ -125,9 +127,9 @@ function renderMatchPreviewDataUrl(selection: Selection | null): string | null {
         || alphaGrid[idx + rect.w] === 0;
       if (!onEdge) continue;
       const offset = ((rect.y + py) * PREVIEW_W + (rect.x + px)) * 4;
-      out[offset] = 37;
-      out[offset + 1] = 99;
-      out[offset + 2] = 235;
+      out[offset] = red;
+      out[offset + 1] = green;
+      out[offset + 2] = blue;
       out[offset + 3] = 235;
     }
   }
@@ -143,9 +145,9 @@ function renderMatchPreviewDataUrl(selection: Selection | null): string | null {
         const y = cy + dy;
         if (x < 0 || y < 0 || x >= PREVIEW_W || y >= PREVIEW_H) continue;
         const offset = (y * PREVIEW_W + x) * 4;
-        out[offset] = 37;
-        out[offset + 1] = 99;
-        out[offset + 2] = 235;
+        out[offset] = red;
+        out[offset + 1] = green;
+        out[offset + 2] = blue;
         out[offset + 3] = 235;
       }
     }
@@ -420,7 +422,6 @@ export function ColorRangeDialog({
 
   let previewHeadline: string;
   let previewDetail: string;
-  let previewOrigin: string | null = null;
 
   if (noDocument) {
     previewHeadline = 'No photo open';
@@ -430,14 +431,10 @@ export function ColorRangeDialog({
       previewHeadline = 'Full canvas matched';
     } else if (estimatedCoverage !== null) {
       previewHeadline = estimatedCoverage < 0.005 ? '< 1% of canvas' : `${percentText(estimatedCoverage)} of canvas`;
-    } else if (canvasW && canvasH && canvasW > 0 && canvasH > 0) {
-      const ratio = (effectiveBounds.w * effectiveBounds.h) / (canvasW * canvasH);
-      previewHeadline = ratio < 0.005 ? '< 1% bounds area' : `${percentText(ratio)} bounds area`;
     } else {
-      previewHeadline = 'Matched region';
+      previewHeadline = 'Matched area';
     }
     previewDetail = dimensionText(effectiveBounds.w, effectiveBounds.h);
-    previewOrigin = `At (${effectiveBounds.x.toString()}, ${effectiveBounds.y.toString()})`;
   } else if (previewReady) {
     previewHeadline = 'No matching pixels';
     previewDetail = 'Raise Threshold or choose another color.';
@@ -445,19 +442,6 @@ export function ColorRangeDialog({
     previewHeadline = 'Match preview';
     previewDetail = 'Updates as you adjust color or range.';
   }
-
-  const criterionLabel = COLOR_RANGE_CRITERION_OPTIONS.find((o) => o.value === settings.criterion)?.label ?? settings.criterion;
-  const detailFacts: DialogFact[] = [
-    { label: 'Sampled layers', tone: 'muted', value: 'All visible' },
-    { label: 'Criterion', tone: 'muted', value: criterionLabel },
-    {
-      label: 'Matched bounds',
-      tone: effectiveBounds ? 'success' : 'muted',
-      value: effectiveBounds
-        ? `${dimensionText(effectiveBounds.w, effectiveBounds.h)} at (${effectiveBounds.x.toString()}, ${effectiveBounds.y.toString()})`
-        : previewReady ? 'None' : 'Pending',
-    },
-  ];
 
   const actionDisabled = noDocument || submitting;
   const disabledReason = actionDisabled ? (submitting ? COPY.selecting : COPY.noDocumentReason) : null;
@@ -532,9 +516,6 @@ export function ColorRangeDialog({
           <div className="min-w-0 flex-1 space-y-0.5">
             <p className="break-words text-[13px] font-medium leading-4 tabular-nums text-primary">{previewHeadline}</p>
             <p className="break-words text-[12px] leading-4 tabular-nums text-secondary">{previewDetail}</p>
-            {previewOrigin ? (
-              <p className="break-words text-[11px] leading-4 tabular-nums text-muted">{previewOrigin}</p>
-            ) : null}
           </div>
           <Tooltip content={effectiveShowOverlay ? 'Hide the selection overlay' : 'Show the selection overlay'} side="top">
             <button
@@ -616,7 +597,7 @@ export function ColorRangeDialog({
                   onValueChange={(value) => onSettingsChange({ mode: value as SelectionCombineMode })}
                   value={settings.mode}
                 />
-                <p className="mt-1 text-[11px] leading-4 text-muted" data-color-range-combine-hint="">
+                <p className="mt-1 text-[11px] leading-4 text-secondary" data-color-range-combine-hint="">
                   {COMBINE_MODE_HINT[settings.mode]?.hint}
                 </p>
               </div>
@@ -638,13 +619,6 @@ export function ColorRangeDialog({
             </div>
           </div>
         </div>
-
-        <DialogDetails summary="Details">
-          <div className="space-y-2">
-            <DialogChecklist facts={detailFacts} label="Color range match details" />
-            <p className="px-1 text-[11px] leading-4 text-muted">{COPY.description}</p>
-          </div>
-        </DialogDetails>
 
         {submitError ? (
           <div

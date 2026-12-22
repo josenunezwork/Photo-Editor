@@ -39,6 +39,8 @@ export interface AskMessage {
   readonly via?: 'typed' | 'picked';
   /** A picked turn's chip label, drawn in place of its words. */
   readonly label?: string;
+  /** This page's record of the area and image the request carried (`askTurnInputs`). The stored thread never keeps it. */
+  readonly inputsKey?: number;
   /** The next request replaced this turn's draft. Nothing sets it yet; the step row draws "Replaced" once it does. */
   readonly replaced?: boolean;
 }

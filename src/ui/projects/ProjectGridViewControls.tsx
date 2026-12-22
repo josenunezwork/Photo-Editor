@@ -63,7 +63,7 @@ export function ProjectGridViewControls({
 export function ProjectGridShortcutsButton() {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   return (
-    <Tooltip content={<span className="block max-w-64 leading-5">{COPY.keyboard}</span>} side="bottom"
+    <Tooltip content={COPY.keyboard} side="bottom"
       open={shortcutsOpen} onOpenChange={setShortcutsOpen}>
       <button aria-label={COPY.shortcuts} className={PROJECT_HEADER_GHOST_ICON}
         type="button" onClick={event => {

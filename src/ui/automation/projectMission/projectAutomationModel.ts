@@ -479,7 +479,7 @@ export function validateProjectAutomationPlan(
 ): ProjectAutomationPlanValidation {
   if (!recipe) {
     return {
-      errors: ['Choose a recipe before reviewing the plan.'],
+      errors: ['Choose recorded steps before reviewing the plan.'],
       plan: null,
     };
   }

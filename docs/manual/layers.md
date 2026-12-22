@@ -102,8 +102,8 @@ The small grey line under the layer name summarises the state that matters when 
 For a non-group layer it lists opacity percentage and blend-mode label only when they are not the
 defaults, then any of: `Clipped`, `Mask` or `Mask off`, `N fx` or `fx off`, `N styles` or
 `styles off`. It does not name the colour label: the stripe down the row's left edge already shows
-it, and the row tooltip still spells it out. A layer with nothing unusual to report reads `Normal`.
-Hover the line for the full detail, which always includes opacity and blend mode.
+it, and the row tooltip still spells it out. A layer with nothing unusual to report has no
+line, only its name. Hover the line for the full detail, which always includes opacity and blend mode.
 Adjustment layers are prefixed `Adjustment` and, when scoped, `Parent group` or `Clipping base`.
 
 Group rows read `Group · N children`, then opacity if it is not 100%, then either the blend-mode
@@ -210,11 +210,11 @@ adjustment-scope changes appear before creation. Mixed-parent or separated roots
 appearance when grouped. **Create Group** makes the named group in one History step and replaces
 the form with a compact success message and **Close** button (refused or uncertain outcomes remain
 available for review); **Cancel** leaves the stack as it was. Existing immediate grouping commands
-and shortcuts remain available. If filters hide the structure, use **Clear Filters to Organize**
+and shortcuts remain available. If filters hide the structure, clear them
 before reviewing it. A changed selection or document requires a fresh review.
 
 - **New layer** (plus icon) — adds an empty raster layer immediately.
-- **Group Options** (folder-plus icon): **New Empty Group** or **Group Selection…**.
+- **New group** (folder-plus icon): **New Empty Group** or **Group Selection…**.
 - **Add layer mask** (dashed-square icon) — opens a small menu, covered under *Layer masks* below.
 - **Duplicate layer** (copy icon).
 - **Delete layer** (trash icon) — always asks for confirmation.
@@ -243,8 +243,8 @@ entered name stays available for reference, but **Review Current Layer** is requ
 duplication decision. A refused or uncertain operation keeps its outcome available for inspection.
 The structural result does not establish pixel equivalence; inspect the copy on canvas as well.
 
-When the layer list is empty the panel shows **No layers yet** — "Add a raster layer or group to
-start building the stack." — with **Add layer** and **Add group** buttons. With no document open it
+When the layer list is empty the panel shows **No layers yet** — "Add a layer to paint on, or a group to
+organize your layers." — with **New Layer** and **New Group** buttons. With no document open it
 shows **No photo open** — "Layers let you edit parts of a photo separately." (no button; the canvas is where you open a photo).
 
 You can also drop a file straight onto the layer list. While an OS file drag is over it, the list
@@ -253,9 +253,10 @@ document is open).
 
 ## Reordering and nesting
 
-**Drag a row** to move it. A one-pixel accent line shows where it will land:
+**Drag a row** to move it. A thin accent line shows where it will land:
 
-- Line at the top or bottom edge — the layer drops above or below that row, as a sibling.
+- Line at the top or bottom edge — the layer drops above or below that row, as a sibling. Beside a
+  nested row the line starts at that row's name.
 - A thicker line across the middle of a **group** row — the layer drops *inside* that group. The
   drop only registers as "inside" when the pointer is more than 52 px from the row's left edge and
   within the middle band of the row height.
@@ -334,7 +335,7 @@ Set the group's blend mode to **Normal** — or any other mode — to make it re
 stack, which is then composited into the document as a unit. Quick switches:
 
 - **Layer ▸ Groups ▸ Set Group Pass-through** and **Set Group Normal**.
-- **Set group Pass-through** and **Set group Normal** under **Groups** in a group row's context
+- **Set Group Pass-through** and **Set Group Normal** under **Groups** in a group row's context
   menu. They disable themselves when the group already uses that mode ("Group already uses
   Pass-through") and when the row is not a group ("Select a group layer first").
 - Command palette: search `passthrough group` or `isolated group mode`.
@@ -833,7 +834,8 @@ existing photographic code; if it cannot load, nothing changes.
   *Hide 3 selected layers* / *Lock 3 selected layers*, the context menu reads **Hide 3 Selected
   Layers** / **Lock 3 Selected Layers**, and the change is one history step.
 - **Colour labels** are set from **Layer ▸ Labels** or the **Labels** submenu of the row context
-  menu (`Label: Red`, `Label: Blue`, and so on, with a ✓ on the current one). The eight values are
+  menu (each with its colour, and a ✓ on the current one; with several rows selected the submenu reads
+  **Label 3 Selected Layers**). The eight values are
   None, Red, Orange, Yellow, Green, Blue, Purple, and Gray. Choosing a colour label applies it to
   every selected layer, the same way Lock and Visibility do. If you right-click a layer that is not
   part of the current selection, only that layer is labelled.
@@ -848,8 +850,8 @@ counts with **Filters**, which opens the colour-label swatches.
 
 With fewer than eight layers and no active search or filter, the search field, the counts-and-Filters
 row and **Select Matches** / **Add Matches** wait behind one **Find Layers** control. Choosing it shows
-them and moves focus to the search field; they stay until you choose **Hide Find Layers** (the chevron
-beside the copy button), which clears any active search or filter and returns focus to **Find
+them and moves focus to the search field, as does **Cmd/Ctrl+F** while Layers has focus; they stay until you
+choose **Close Find** (the same button), which clears any active search or filter and returns focus to **Find
 Layers**. At eight or more layers, or while a search or filter is active, they always show.
 
 **Search** matches far more than names. The indexed text for each layer includes:
@@ -911,8 +913,8 @@ selected group come along, and lets you deselect individual layers while keeping
 selected. After Select Matches, Add Matches or a removal, edits go to layer pixels; changing the
 active layer may clear the selected effect and Solo preview.
 
-**Clear Filters to Organize** preserves that selection and the groups' stored expansion state.
-Then use the existing Move or Group controls. Reviewing or collecting never moves or groups layers.
+Clearing the filters keeps that selection and the groups' stored expansion state, so you can then
+use the Move or Group controls. Reviewing or collecting never moves or groups layers.
 
 ### Aligning the complete selection
 

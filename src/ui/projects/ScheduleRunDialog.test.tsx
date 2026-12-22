@@ -161,7 +161,7 @@ describe('ScheduleRunDialog', () => {
     expect(screen.queryByText(COPY.timePast)).toBeNull();
   });
 
-  it('lists waiting runs first, puts the reason under the tick, and keeps the subtitle to the photo count', async () => {
+  it('lists waiting runs first, puts the tick and its reason last, by the button, and says which photos a run takes', async () => {
     localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([
       { id: 'r1', projectId: 'p1', methodId: 'look-1', at: AT, runIfMissed: false, state: 'waiting' },
     ]));
@@ -173,12 +173,52 @@ describe('ScheduleRunDialog', () => {
     const before = (a: Node, b: Node) => Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(before(scheduled, screen.getByText(COPY.look))).toBe(true);
     expect(before(tick, reason)).toBe(true);
-    expect(before(reason, catchUp)).toBe(true);
+    expect(before(catchUp, tick)).toBe(true);
+    expect(screen.getByRole('group', { name: COPY.closedHeading }).contains(catchUp)).toBe(true);
+    expect(reason.parentElement).toBe(tick.closest('[data-unattended-tick]')!.parentElement);
+    expect(before(reason, screen.getByRole('button', { name: COPY.schedule }))).toBe(true);
     expect(scheduled.className).not.toContain('border-t');
-    expect(COPY.subtitle('Shop', 24)).toBe('Shop · 24 photos');
+    expect(COPY.subtitle('Shop')).toBe('Runs on photos that don’t have the Look yet · Shop');
     const onDevice = screen.getByText('Photos stay on this device. Nothing is uploaded.');
     expect(onDevice.closest('details')).toBeNull();
-    expect(before(screen.getByText(COPY.subtitle(project.name, project.documents.length)), onDevice)).toBe(true);
+    expect(before(screen.getByText(COPY.subtitle(project.name)), onDevice)).toBe(true);
+  });
+
+  it('keeps only runs still to come above the form and folds earlier ones away, newest first', async () => {
+    const run = (id: string, state: string, day: number) => ({ id, projectId: 'p1', methodId: 'look-1', at: new Date(2030, 0, day, 9, 30).getTime(), runIfMissed: false, state });
+    const stored = JSON.stringify([run('old', 'missed', 1), run('new', 'started', 3), run('next', 'waiting', 5)]);
+    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, stored);
+    await openDialog();
+    expect(screen.getByRole('region', { name: COPY.scheduledHeading }).querySelectorAll('li')).toHaveLength(1);
+    const fold = screen.getByText('Earlier runs (2)').closest('details')!;
+    expect(fold.open).toBe(false);
+    expect([...fold.querySelectorAll('li')].map(row => row.textContent?.includes('Started'))).toEqual([true, false]);
+    const request = vi.fn();
+    window.addEventListener('gimpshop:open-automation-jobs', request, { once: true });
+    const view = [...fold.querySelectorAll('button')];
+    expect(view.map(button => button.textContent)).toEqual([COPY.viewInActivity]);
+    await act(async () => { fireEvent.click(view[0]!); });
+    expect(request).toHaveBeenCalledWith(expect.objectContaining({ detail: { opener: 'recipe-history', projectId: 'p1' } }));
+    await vi.waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(localStorage.getItem(RUN_SCHEDULE_STORAGE_KEY)).toBe(stored);
+  });
+
+  it('opens the earlier runs on its own when the latest one did not go', async () => {
+    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([
+      { id: 'r1', projectId: 'p1', methodId: 'look-1', at: AT, runIfMissed: false, state: 'missed' },
+    ]));
+    await openDialog();
+    expect(screen.getByText(COPY.earlierRuns(1)).closest('details')!.open).toBe(true);
+    expect(screen.queryByRole('region', { name: COPY.scheduledHeading })).toBeNull();
+  });
+
+  it('says a run needs the app open, and never shows an internal id', async () => {
+    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([
+      { id: 'sr-m4k2x-0-a81f3c', projectId: 'p1', methodId: 'look-1', at: AT, runIfMissed: false, state: 'waiting' },
+    ]));
+    await openDialog();
+    expect(screen.getByRole('group', { name: COPY.closedHeading }).textContent).toContain('A run starts only while the app is open.');
+    expect(screen.getByRole('dialog').textContent).not.toContain('sr-m4k2x');
   });
 
   it('shows no Scheduled section when nothing is scheduled', async () => {
@@ -242,11 +282,11 @@ describe('ScheduleRunDialog', () => {
     expect(fake.scheduler.cancel).toHaveBeenCalledWith('r-orphan');
   });
 
-  it('schedules using the Tomorrow quick choice card and hides the custom input until Custom… is picked', async () => {
+  it('schedules using the Tomorrow quick choice card and hides the custom input until Another Time is picked', async () => {
     await tickSchedule();
     await openDialog();
     expect(screen.queryByLabelText(COPY.when)).toBeNull();
-    fireEvent.click(screen.getByRole('radio', { name: new RegExp(COPY.presetTomorrow, 'u') }));
+    fireEvent.click(screen.getByRole('radio', { name: new RegExp(`^${COPY.presetTomorrow}(?! Night)`, 'u') }));
     fireEvent.click(screen.getByRole('button', { name: COPY.schedule }));
     expect(fake.scheduler.schedule).toHaveBeenCalledTimes(1);
     const call = fake.scheduler.schedule.mock.calls[0]?.[0];
@@ -255,6 +295,22 @@ describe('ScheduleRunDialog', () => {
     const scheduled = new Date(call!.at);
     expect(scheduled.getHours()).toBe(8);
     expect(scheduled.getMinutes()).toBe(0);
+  });
+
+  it.each([
+    [21, 0, 'Tonight', 22],
+    [23, 45, 'Tomorrow Night', 22],
+  ])('at %i:%i the evening card reads "%s" with the time alone', async (hour, minute, label, at) => {
+    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 11, 15, hour, minute).getTime());
+    try {
+      await openDialog();
+      const time = (h: number) => new Date(2026, 11, 15, h).toLocaleTimeString(undefined, { timeStyle: 'short' });
+      expect(screen.getAllByRole('radio').map(card => card.textContent)).toEqual([
+        `${label}${time(at)}`, `Tomorrow${time(8)}`, 'Another TimePick a day and time',
+      ]);
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
   });
 
   it('uses a Checkbox for openAtLogin and writes the setting on click', async () => {

@@ -4,7 +4,7 @@
  *
  * One list per family of option groups, ordered by how rarely a person changes
  * the group while working: the first entry leaves first. A group that is in no
- * list never leaves the bar (Brush size, the brush tip, the text itself, the
+ * list never leaves the bar (Brush size, the brush tip, the type size, the
  * Clone source toggle, every pill that says why a tool cannot act). Groups
  * that leave go, whole and in bar order, into one **More** popover at the end
  * of the bar; they come back, last out first in, as soon as they fit again.
@@ -30,6 +30,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
   ],
   text: [
     'text-guide',
+    'text-placeholder',
     'text-tracking',
     'text-line-height',
     'text-style-preset',

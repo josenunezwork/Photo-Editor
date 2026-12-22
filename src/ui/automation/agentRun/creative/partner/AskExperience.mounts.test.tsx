@@ -7,7 +7,7 @@ import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creati
 import { AskExperience, ASK_STOP_SEAT_GUARD_MS, type AskExperienceProps } from './AskExperience';
 import { ASK_COPY } from './askCopy';
 import { resetAskAreaState } from './area/askAreaState';
-import { ASK_AREA_MENU_JOBS, getAskAreaMenuHandlers } from './area/askAreaMenu';
+import { ASK_AREA_REMOVE_JOB, getAskAreaMenuHandlers } from './area/askAreaMenu';
 import { ASK_KEPT_PILL_COPY } from './askKeptPillCopy';
 
 // One assembled test per wave-1 mount: the panel is one thing (step stack, one live turn, the job list over a quiet box).
@@ -165,16 +165,13 @@ it('draws nothing in Ask with a line-clamp class', async () => {
   }
 });
 
-it('wires the mark’s menu: a job sends or writes its words, More opens the job list, and leaving Ask unwires it', async () => {
+it('wires the mark’s menu: a job sends its words, More opens the job list, and leaving Ask unwires it', async () => {
   const checked = await creativeAssignmentCheckedViewFixtureV1();
-  const onInput = vi.fn(), onDraftChange = vi.fn();
-  const mounted = render(<AskExperience {...props({ view: { ...checked, currentDraft: null, publication: 'committed' }, messages: asked, onInput, onDraftChange })} />);
+  const onInput = vi.fn();
+  const mounted = render(<AskExperience {...props({ view: { ...checked, currentDraft: null, publication: 'committed' }, messages: asked, onInput })} />);
   const handlers = getAskAreaMenuHandlers()!;
-  const [remove, recolor] = ASK_AREA_MENU_JOBS;
-  act(() => handlers.onJob!(remove!));
-  expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: remove!.words }));
-  act(() => handlers.onJob!(recolor!));
-  expect(onDraftChange).toHaveBeenLastCalledWith(expect.objectContaining({ text: recolor!.words }));
+  act(() => handlers.onJob!(ASK_AREA_REMOVE_JOB));
+  expect(onInput).toHaveBeenLastCalledWith(expect.objectContaining({ text: ASK_AREA_REMOVE_JOB.words }));
   expect(document.querySelector('[data-ask-job-list]')).toBeNull();
   act(() => handlers.onMore!());
   expect(document.querySelector('[data-ask-job-list]')).not.toBeNull();
@@ -182,15 +179,14 @@ it('wires the mark’s menu: a job sends or writes its words, More opens the job
   expect(getAskAreaMenuHandlers()).toBeNull();
 });
 
-it('drafts a mark’s Brighter at once on a photo Ask has not opened yet, as the job list does', () => {
+it('drafts a mark’s Remove at once on a photo Ask has not opened yet, as the job list does', () => {
   const view = creativeAssignmentViewFixtureV1({ source: null, sourceStatus: 'unavailable', inputContext: null, brief: null });
   const unbound = { ...view, actions: { ...view.actions, submit: { enabled: false, reason: 'needs-source' as const }, steer: { enabled: false, reason: 'needs-source' as const } } };
   const onInput = vi.fn(), onDraftChange = vi.fn();
   render(<AskExperience {...props({ view: unbound, canAdmitCurrentPhoto: true, onInput, onDraftChange })} />);
-  const brighter = ASK_AREA_MENU_JOBS.find(job => job.id === 'brighter')!;
-  act(() => getAskAreaMenuHandlers()!.onJob!(brighter));
-  expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: brighter.words, context: null });
-  expect(onDraftChange).not.toHaveBeenCalledWith(expect.objectContaining({ text: brighter.words }));
+  act(() => getAskAreaMenuHandlers()!.onJob!(ASK_AREA_REMOVE_JOB));
+  expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_AREA_REMOVE_JOB.words, context: null });
+  expect(onDraftChange).not.toHaveBeenCalledWith(expect.objectContaining({ text: ASK_AREA_REMOVE_JOB.words }));
 });
 
 it('a mark’s job sent past filter words in the box clears them, so the next Enter does not steer with them', () => {
@@ -198,9 +194,8 @@ it('a mark’s job sent past filter words in the box clears them, so the next En
   const unbound = { ...view, actions: { ...view.actions, submit: { enabled: false, reason: 'needs-source' as const }, steer: { enabled: false, reason: 'needs-source' as const } } };
   const onInput = vi.fn(), onDraftChange = vi.fn();
   render(<AskExperience {...props({ view: unbound, canAdmitCurrentPhoto: true, onInput, onDraftChange, draft: { text: 'bri', context: null } })} />);
-  const brighter = ASK_AREA_MENU_JOBS.find(job => job.id === 'brighter')!;
-  act(() => getAskAreaMenuHandlers()!.onJob!(brighter));
-  expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: brighter.words, context: null });
+  act(() => getAskAreaMenuHandlers()!.onJob!(ASK_AREA_REMOVE_JOB));
+  expect(onInput).toHaveBeenCalledExactlyOnceWith({ type: 'submit', text: ASK_AREA_REMOVE_JOB.words, context: null });
   expect(onDraftChange).toHaveBeenCalledWith({ text: '', context: null });
 });
 

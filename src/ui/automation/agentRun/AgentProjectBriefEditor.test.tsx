@@ -7,6 +7,7 @@ import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { MAX_PROJECT_BRIEF_OBJECTIVE_CHARS } from '@/lib/library/libraryDb';
 import type { LibraryProjectBriefV1, LibraryProjectDecisionV1 } from '@/lib/library/types';
 
 import {
@@ -114,7 +115,15 @@ describe('AgentProjectBriefEditor', () => {
     const rows = screen.getAllByRole('listitem');
     expect(rows[0]?.textContent).toContain('Cool grade removed');
     expect(rows[1]?.textContent).toContain('Warm grade at twelve');
-    expect(screen.getByText(/nothing here re-ranks a proposal/i)).not.toBeNull();
+    expect(screen.getByText(PROJECT_BRIEF_EDITOR_COPY.decisionsHelp)).not.toBeNull();
+  });
+
+  it('counts a field only near its limit', () => {
+    renderEditor();
+    expect(document.querySelector('[data-project-brief-count]')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Instructions for Ask goal'), { target: { value: 'g'.repeat(MAX_PROJECT_BRIEF_OBJECTIVE_CHARS) } });
+    const limit = MAX_PROJECT_BRIEF_OBJECTIVE_CHARS.toString();
+    expect(document.querySelector('[data-project-brief-count]')?.textContent).toBe(`${limit} / ${limit}`);
   });
 
   it('debounces a bounded draft and sends the store no caller-authored update time', () => {
@@ -176,6 +185,11 @@ describe('AgentProjectBriefEditor', () => {
     fireEvent.blur(objective);
 
     expect(await screen.findByText('These instructions could not be saved on this device.')).not.toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: PROJECT_BRIEF_EDITOR_COPY.saveAgain }));
+    expect(document.activeElement).toBe(objective);
+    await waitFor(() => expect(screen.queryByText(PROJECT_BRIEF_EDITOR_COPY.saveFailed)).toBeNull());
+    expect(libraryState.setProjectBrief).toHaveBeenCalledTimes(2);
+    expect(libraryState.setProjectBrief).toHaveBeenLastCalledWith('project-1', expect.objectContaining({ objective: 'A durable local result' }));
   });
 
   it('cancels an earlier valid save when the visible draft becomes unsafe', () => {
@@ -205,6 +219,35 @@ describe('AgentProjectBriefEditor', () => {
     expect(screen.getByText('Warm grade at twelve')).not.toBeNull();
   });
 
+  it('offers Clear only when there is something to clear, then turns it into Undo Clear on the same button', async () => {
+    renderEditor();
+    expect(screen.queryByRole('button', { name: 'Clear Instructions' })).toBeNull();
+    cleanup();
+    renderEditor(project({ brief: BRIEF }));
+    const clear = screen.getByRole('button', { name: 'Clear Instructions' });
+    clear.focus();
+    fireEvent.click(clear);
+    const undo = await screen.findByRole('button', { name: PROJECT_BRIEF_EDITOR_COPY.undoClear });
+    expect(document.activeElement).toBe(undo);
+    // The second click of a double click must not undo at once.
+    fireEvent.click(undo, { detail: 2 });
+    expect((screen.getByLabelText('Instructions for Ask goal') as HTMLTextAreaElement).value).toBe('');
+    fireEvent.click(undo);
+    expect((screen.getByLabelText('Instructions for Ask goal') as HTMLTextAreaElement).value).toBe(BRIEF.objective);
+    await waitFor(() => expect(libraryState.setProjectBrief).toHaveBeenCalledWith('project-1', {
+      objective: BRIEF.objective, keep: BRIEF.keep, avoid: BRIEF.avoid, successChecks: BRIEF.successChecks,
+    }));
+    expect(screen.getByRole('button', { name: 'Clear Instructions' })).toBe(undo);
+  });
+
+  it('withdraws Undo Clear once new instructions are typed', async () => {
+    renderEditor(project({ brief: BRIEF }));
+    fireEvent.click(screen.getByRole('button', { name: 'Clear Instructions' }));
+    await screen.findByRole('button', { name: PROJECT_BRIEF_EDITOR_COPY.undoClear });
+    fireEvent.change(screen.getByLabelText('Instructions for Ask goal'), { target: { value: 'A new goal' } });
+    expect(screen.queryByRole('button', { name: PROJECT_BRIEF_EDITOR_COPY.undoClear })).toBeNull();
+  });
+
   it('records the operator-authored closed verdict and clears the note only after persistence succeeds', async () => {
     renderEditor(project({ brief: BRIEF, decisions: DECISIONS }));
     chooseSelectOption(screen.getByRole('combobox', { name: 'Project decision verdict' }), 'Undone');
@@ -221,6 +264,20 @@ describe('AgentProjectBriefEditor', () => {
     });
     expect((screen.getByLabelText('Project decision note') as HTMLInputElement).value).toBe('');
     expect(screen.getByText('Decision recorded on this device.')).not.toBeNull();
+  });
+
+  it('records a decision on Enter, and nothing when the field is empty', async () => {
+    renderEditor();
+    const note = screen.getByLabelText('Project decision note');
+    fireEvent.keyDown(note, { key: 'Enter' });
+    expect(libraryState.appendProjectDecision).not.toHaveBeenCalled();
+    fireEvent.change(note, { target: { value: PROJECT_BRIEF_EDITOR_COPY.decisionExample } });
+    fireEvent.keyDown(note, { key: 'Enter' });
+    // Recording it also proves the example in the empty field is a decision the editor accepts.
+    await waitFor(() => expect(libraryState.appendProjectDecision).toHaveBeenCalledWith('project-1', {
+      verdict: 'kept', note: PROJECT_BRIEF_EDITOR_COPY.decisionExample,
+    }));
+    expect(await screen.findByText('Decision recorded on this device.')).not.toBeNull();
   });
 
   it('prevents newer brief and decision input from racing slow destructive completions', async () => {

@@ -94,7 +94,7 @@ function TabRowContent({ fact }: { fact: CloseTabFact }) {
           ) : null}
         </span>
         <span className="mt-0.5 flex items-center gap-1.5 text-[11px] leading-4 text-secondary">
-          {fact.dirty ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" /> : null}
+          {fact.dirty ? <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-accent" /> : null}
           <span>{fact.dirty ? COPY.dirtyShort : COPY.savedShort}</span>
           <span aria-hidden="true" className="text-muted">·</span>
           <span className="tabular-nums text-secondary">{formatBytes(fact.memoryBytes)}</span>

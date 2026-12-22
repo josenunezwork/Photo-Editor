@@ -40,7 +40,7 @@ export const textPlacementCopy = {
  * the Mac glyph pair on a Mac, Ctrl+Enter elsewhere.
  */
 export function inlineTextEditorKeyHintFor(platform = currentPlatformLabel()): string {
-  return shortcutPlatform(platform) === 'mac' ? 'Esc cancels · ⌘↵ keeps' : 'Esc cancels · Ctrl+Enter keeps';
+  return shortcutPlatform(platform) === 'mac' ? 'Esc cancels · ⌘↵ applies' : 'Esc cancels · Ctrl+Enter applies';
 }
 
 export const inlineTextEditorKeyHint = inlineTextEditorKeyHintFor();
@@ -58,9 +58,16 @@ export function lockedTextDraftRetainedMessage(layerName: string): string {
   return '“' + layerName + '” is locked. The draft is retained: unlock it, copy the draft if needed, then cancel and start a new text edit.';
 }
 
+/** The strip under the text being edited; its buttons and its key hint use the same two verbs. */
+export const inlineTextStripCopy = {
+  label: 'Text edit',
+  cancel: 'Cancel',
+  apply: 'Apply',
+};
+
 export const inlineTextBoxCopy = {
-  overflow: 'Text overflows this box.',
-  fit: 'Fit box to text',
+  overflow: 'Text doesn’t fit',
+  fit: 'Fit Box',
   resize: 'Resize text box',
   width: 'Text box width',
   height: 'Text box height',

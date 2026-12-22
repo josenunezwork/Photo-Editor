@@ -678,13 +678,13 @@ describe('panelDockBadgeMeta', () => {
 
   it('summarizes history and color panel counts', () => {
     expect(panelDockBadgeMeta('history', baseInput)).toEqual({
-      ariaLabel: '3 undo states and 1 redo state, history memory 38%',
+      ariaLabel: '3 undo steps and 1 redo step, history memory 38%',
       label: '3 steps',
       tone: 'active',
       tooltip: '3 undo · 1 redo',
     });
     expect(panelDockBadgeMeta('history', { ...baseInput, historyMemoryPercentLabel: null })).toEqual({
-      ariaLabel: '3 undo states and 1 redo state',
+      ariaLabel: '3 undo steps and 1 redo step',
       label: '3 steps',
       tone: 'active',
       tooltip: '3 undo · 1 redo',

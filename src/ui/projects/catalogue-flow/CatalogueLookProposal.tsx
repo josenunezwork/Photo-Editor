@@ -349,7 +349,7 @@ export function LookPreview({ pixels }: { readonly pixels: { readonly before: Rg
       <RgbaView className="max-h-full max-w-full" fit label="" pixels={pixels.before} />
     </div>
     <span aria-hidden="true" className="pointer-events-none absolute inset-y-0 w-px bg-white/90 shadow-[0_0_0_0.5px_rgba(0,0,0,0.35)]" ref={line} style={{ left: '0%', opacity: 0 }} />
-    <span aria-hidden="true" className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-full bg-[var(--bg-floating)] px-1 text-[9px] leading-3 text-secondary"
+    <span aria-hidden="true" className="pointer-events-none absolute bottom-0.5 left-0.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[11px] leading-3 text-secondary"
       data-catalogue-look-preview-tab ref={tab}>{PREVIEW_COPY.before}</span>
   </div>;
 }

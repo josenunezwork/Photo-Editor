@@ -1113,7 +1113,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {notesResults.length ? (
                         <div aria-label={PROJECT_HUB_SEARCH_COPY.notesGroup} role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-secondary">
+                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
                             {PROJECT_HUB_SEARCH_COPY.notesGroup}
                           </div>
                           {notesResults.map(renderSearchRow)}

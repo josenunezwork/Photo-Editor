@@ -168,8 +168,8 @@ describe('User manual and command docs parity', () => {
     }
 
     for (const hint of CULL_SHORTCUT_HINTS) {
-      expect(doc, `missing Cull Mode hint ${hint.action}`).toContain(hint.action);
-      expect(doc, `missing Cull Mode key ${hint.shortcut}`).toContain(`| ${normalizeChord(hint.shortcut)} |`);
+      expect(doc, `missing Cull hint ${hint.action}`).toContain(hint.action);
+      expect(doc, `missing Cull key ${hint.shortcut}`).toContain(`| ${normalizeChord(hint.shortcut)} |`);
     }
 
     for (const hint of ASK_SHORTCUT_HINTS) {

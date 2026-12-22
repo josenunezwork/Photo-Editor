@@ -21,7 +21,6 @@ function tree(canResetWorkspace: boolean, onResetWorkspace: () => void) {
         appearance={DEFAULT_APPEARANCE}
         canResetWorkspace={canResetWorkspace}
         experienceMode="pro"
-        onAccentChange={vi.fn()}
         onExperienceModeChange={vi.fn()}
         onOpenChange={vi.fn()}
         onResetWorkspace={onResetWorkspace}

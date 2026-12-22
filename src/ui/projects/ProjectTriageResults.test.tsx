@@ -16,6 +16,10 @@ it('shows worker progress without changing any flags and exposes Clear to cancel
     result: null, offer: null, undo: null, message: null, busy: false } });
   render(<ProjectTriageResults projectId="p" createdAt={1} documents={[]} onSelect={vi.fn()} disabled={false} {...page} />);
   expect(screen.getByRole('status').textContent).toBe(PHOTO_TRIAGE_COPY.running(4, 15));
+  const bar = screen.getByRole('progressbar', { name: PHOTO_TRIAGE_COPY.title });
+  expect([bar.getAttribute('aria-valuenow'), bar.getAttribute('aria-valuemax')]).toEqual(['4', '15']);
+  // A native <progress> would be painted in the browser's own blue.
+  expect(document.querySelector('progress')).toBeNull();
   expect(actions.flagProjectTriage).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: PHOTO_TRIAGE_COPY.clear }));
   expect(actions.clearProjectTriage).toHaveBeenCalledOnce();

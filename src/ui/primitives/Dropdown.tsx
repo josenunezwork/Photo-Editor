@@ -176,7 +176,7 @@ function DropdownItems({ items, beforeSelect, onManagedFocusSelect }: DropdownIt
         <Fragment key={`separator-${index}`}>
           {index > 0 || !item.groupLabel ? <DropdownMenu.Separator className="my-1 h-px bg-border" /> : null}
           {item.groupLabel ? (
-            <DropdownMenu.Label className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-secondary">
+            <DropdownMenu.Label className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
               {item.groupLabel}
             </DropdownMenu.Label>
           ) : null}

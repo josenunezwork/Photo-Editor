@@ -1,15 +1,15 @@
-/** Copy for Cull Mode's durable rating and flag writes. */
+/** Copy for Cull's durable rating and flag writes. */
 
 export type CullPersistenceAction = 'rating' | 'flag';
 
 export const CULL_PERSISTENCE_CONTINUE_LABEL = 'Continue Without Saving';
 export const CULL_PERSISTENCE_CLOSE_NOW_LABEL = 'Close Now';
 export const CULL_PERSISTENCE_CLOSE_NOW_EXPLANATION =
-  'The save continues after Cull closes. A failed save will appear as an error toast.';
+  'Close Now lets this save finish on its own. You will be told if it fails.';
 
 /** Close Now leaves at once, so marks still waiting behind the current save never start. */
 export function cullPersistenceCloseNowDrops(waiting: number): string {
-  return `Close Now leaves without ${waiting === 1 ? '1 mark' : `${waiting} marks`} still waiting to be saved.`;
+  return `Close Now drops the ${waiting === 1 ? 'mark' : `${waiting} marks`} still waiting to be saved.`;
 }
 
 export function cullPersistenceWaitingLost(waiting: number): string {
@@ -32,8 +32,11 @@ export function cullPersistenceSaving(action: CullPersistenceAction, title: stri
   return `Saving the ${action} for “${title}”…`;
 }
 
-export function cullPersistenceClosingAfterSave(action: CullPersistenceAction, title: string): string {
-  return `Saving the ${action} for “${title}”… Cull will close after the save succeeds.`;
+/** `waiting` counts the marks queued behind the save now running. "Change" also covers an Undo being saved. */
+export function cullPersistenceClosingAfterSave(waiting: number): string {
+  return waiting === 0
+    ? 'Saving your last change… Cull closes when it is saved.'
+    : 'Saving your last changes… Cull closes when they are saved.';
 }
 
 export function cullPersistenceCloseNowLabel(action: CullPersistenceAction, title: string): string {

@@ -107,7 +107,7 @@ describe('AskReferenceDrop', () => {
     expect(photoSplit()).toBeNull();
   });
 
-  it('a drop on "Show Ask" attaches the image and keeps it from the open-a-file fallback', async () => {
+  it('a drop on "Add to Ask" attaches the image and keeps it from the open-a-file fallback', async () => {
     const staged = renderHook(() => useStagedAskReference('doc-1'));
     mountPanel();
     const dataTransfer = imageDrag();
@@ -143,7 +143,16 @@ describe('AskReferencePill route line and uses', () => {
     expect(routeLine()?.textContent).toBe(ASK_REFERENCE_DROP_COPY.stays);
   });
 
-  it('says "Sent with this request" only for the engine route, and nothing for an unknown one', () => {
+  it('while the unused line says the image stayed here, "Stays on this device" is not said twice, but a route to the engine still is', () => {
+    pill({ route: 'device', unused: true });
+    expect(routeLine()).toBeNull();
+    expect(document.querySelector('[data-ask-reference-unused]')?.textContent).toBe('Stayed on this device. Only the image engine uses images.');
+    cleanup();
+    pill({ route: 'engine', unused: true });
+    expect(routeLine()?.textContent).toBe('Can go to the image engine after you confirm');
+  });
+
+  it('says where the image goes only for the engine route, and nothing for an unknown one', () => {
     const { rerender } = pill({ route: 'engine' });
     expect(routeLine()?.textContent).toBe(ASK_REFERENCE_DROP_COPY.sent);
     rerender(<AskReferencePill state="ready" name="look.png" previewUrl={null} width={1200} height={800} unused={false} disabled={false} onRemove={vi.fn()} route={null} />);
@@ -151,16 +160,17 @@ describe('AskReferencePill route line and uses', () => {
     expect(screen.getByText('1200 × 800')).toBeTruthy();
   });
 
-  it('offers the three uses beside the pill only when asked, and a busy box refuses the tap', () => {
+  it('offers the three uses on their own row under the pill only when asked, and a busy box refuses the tap', () => {
     const onUse = vi.fn();
     const { rerender } = pill({ onUse, use: 'background' });
     const labels = Array.from(document.querySelectorAll('[data-ask-reference-use]')).map(button => button.textContent);
-    expect(labels).toEqual(['Match this look', 'Use as the background', 'Put this in the photo']);
+    expect(labels).toEqual(['For its look', 'As background', 'In the photo']);
+    expect(document.querySelector('[data-ask-reference-pill-row] [data-ask-reference-uses]')).toBeNull();
     expect(document.querySelector('[data-ask-reference-use="background"]')?.getAttribute('aria-pressed')).toBe('true');
-    fireEvent.click(screen.getByText('Put this in the photo'));
+    fireEvent.click(screen.getByText('In the photo'));
     expect(onUse).toHaveBeenCalledWith('insert');
     rerender(<AskReferencePill state="ready" name="look.png" previewUrl={null} width={1200} height={800} unused={false} disabled onRemove={vi.fn()} onUse={onUse} />);
-    fireEvent.click(screen.getByText('Match this look'));
+    fireEvent.click(screen.getByText('For its look'));
     expect(onUse).toHaveBeenCalledTimes(1);
     rerender(<AskReferencePill state="ready" name="look.png" previewUrl={null} width={1200} height={800} unused={false} disabled={false} onRemove={vi.fn()} />);
     expect(document.querySelector('[data-ask-reference-uses]')).toBeNull();

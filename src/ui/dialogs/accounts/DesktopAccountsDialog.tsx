@@ -15,7 +15,7 @@ import {
   ChevronDown, CircleAlert, CircleCheck, CircleHelp, CircleX, Clock, Cpu, Download, KeyRound, Lock, LogIn, SquareTerminal, UserRoundCog, WifiOff, type LucideIcon,
 } from 'lucide-react';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { DRAFT_ACTIVE_ATTRIBUTE } from '@/ui/primitives/draftInput';
 import type { PlatformHost } from '@/lib/platform/host/platformHost';
@@ -24,7 +24,7 @@ import type {
   DesktopEngineSetup, DesktopKeyProvider,
 } from '@/lib/platform/host/desktopBridgeContract';
 import {
-  ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, cantTellNextStep, KEY_TEST_COPY, PROVIDER_NAMES, SANDBOX_COPY, cliStatusLine, plannerBaseName,
+  ACCOUNTS_COPY as COPY, CLI_NAMES, CLI_WHERE, cantTellNextStep, HELPER_STATE_COPY, KEY_TEST_COPY, PROVIDER_NAMES, cliStatusLine, plannerBaseName,
   plannerLabel, plannerReadiness, plannerReadinessLine, type KeyTestResult, type PlannerReadiness,
 } from './accountsCopy';
 import { REFUSED, desktopAccountsActionsFor, type DesktopAccountsActions } from './desktopAccountsActions';
@@ -59,6 +59,8 @@ function cliGlyph(cli: DesktopAccountCli): readonly [LucideIcon, string] {
 }
 
 const ROW = 'grid gap-1 border-t border-hairline py-2.5 first:border-t-0';
+// The name column (w-28) plus the row's gap: a key's second lines start under its status, not under its name.
+const UNDER_STATUS = 'pl-[120px]';
 // What the dialog focuses once its rows are in place: the first control that is there and enabled, in reading order.
 const USEFUL_CONTROL = 'button:not([disabled]):not([aria-disabled="true"]), input:not([disabled]), select:not([disabled]), summary';
 // Beside its glyph a status shows only what the glyph does not say ("Ends in 1234" by the key, "Signed in" by the
@@ -120,17 +122,24 @@ export function DesktopAccountsDialog({
   const clis = state.clis === null ? (host.accounts === null ? null : undefined) : state.clis === 'unreadable' ? null : state.clis.clis;
   const readiness = setup === null ? null : plannerReadiness(setup.planner, clis, keyTests);
 
-  const footer = onOpenPreferences ? (
-    <div className="mr-auto flex items-center">
-      <button
-        className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
-        onClick={onOpenPreferences}
-        type="button"
-      >
-        {COPY.openPreferences}
+  const footer = (
+    <>
+      {onOpenPreferences ? (
+        <div className="mr-auto flex items-center">
+          <button
+            className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
+            onClick={onOpenPreferences}
+            type="button"
+          >
+            {COPY.openPreferences}
+          </button>
+        </div>
+      ) : null}
+      <button className={`${DIALOG_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`} onClick={() => onOpenChange(false)} type="button">
+        {COPY.close}
       </button>
-    </div>
-  ) : undefined;
+    </>
+  );
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange} footer={footer} title={COPY.title} description={COPY.description} icon={UserRoundCog} tone="ask"
@@ -291,15 +300,15 @@ function KeyRow({ provider, saved, hint, loaded, listed, setup, engineConfigurab
         <button type="submit" className={BUTTON} disabled={!loaded || busy !== null || draft.trim() === ''}>{busy === 'save' ? COPY.saving : COPY.save}</button>
       </form>}
     </div>
-    {tested !== null ? <p role="status" data-key-test={tested} className="flex items-center gap-1.5">
+    {tested !== null ? <p role="status" data-key-test={tested} className={clsx('flex items-center gap-1.5', UNDER_STATUS)}>
       <Glyph icon={KEY_TEST_GLYPH[tested][0]} name={KEY_TEST_GLYPH[tested][1]} className={KEY_TEST_GLYPH[tested][2]} />{KEY_TEST_COPY[tested]}</p> : null}
-    {saved && setup !== null ? <div className="flex items-start gap-2">
+    {saved && setup !== null ? <div className={clsx('flex items-start gap-2', UNDER_STATUS)}>
       <button ref={refs.switch as RefObject<HTMLButtonElement>} type="button" role="switch" aria-checked={allowed} aria-label={COPY.keyUse} aria-describedby={keyUseSpendId} disabled={busy !== null}
         className={clsx('focus-ring mt-px h-[18px] w-[30px] shrink-0 rounded-full p-0.5 transition-colors duration-150 ease-pro disabled:opacity-40', allowed ? 'bg-accent' : 'bg-control-track')}
         onClick={event => void toggle(event)}>
         <span aria-hidden="true" className={clsx('block h-3.5 w-3.5 rounded-full [box-shadow:var(--thumb-shadow)] transition-transform duration-150 ease-pro', allowed ? 'translate-x-3 bg-on-accent' : 'translate-x-0 bg-white')} />
       </button>
-      <span className="leading-4">{COPY.keyUse}<span className="block text-muted" id={keyUseSpendId}>{COPY.keyUseSpend}</span>{switched && engineRunning ? <span className="block text-muted">{COPY.restartToUse}</span> : null}</span>
+      <span className="min-w-0 leading-5 text-primary">{COPY.keyUse}<span className="block text-[11px] leading-snug text-muted" id={keyUseSpendId}>{COPY.keyUseSpend}</span>{switched && engineRunning ? <span className="block text-[11px] leading-snug text-muted">{COPY.restartToUse}</span> : null}</span>
     </div> : null}
     {/* A saved key with a readable setup shows its own switch, so the note is for a forgotten key or a hidden switch. */}
     {(switchStillOn && listed && (!saved || setup === null)) || (!saved && listed && setup?.keyUse[provider] === true) ? <p role="status" data-key-switch-still-on>{COPY.forgetSwitchKept}</p> : null}
@@ -390,9 +399,10 @@ function EngineSection({ setup, actions, onSetup, onRecheck, clis, confirmed }: 
     </div>
     <div className={ROW} data-engine-sandbox={setup.sandbox}>
       <div className="flex min-w-0 flex-wrap items-center gap-2">
+        <span className="w-28 shrink-0 text-primary">{COPY.helperLabel}</span>
         {starting ? <span data-accounts-icon="starting" aria-hidden="true" className="inline-flex shrink-0"><BusyMark size={14} /></span> : null}
         {!starting && note === COPY.sandboxFailed ? <Glyph icon={CircleAlert} name="sandbox-failed" /> : null}
-        <span className="min-w-0 flex-1">{starting ? COPY.startingSandbox : SANDBOX_COPY[setup.sandbox]}</span>
+        <span className="min-w-0 flex-1">{starting ? COPY.startingSandbox : HELPER_STATE_COPY[setup.sandbox]}</span>
         {setup.sandbox === 'not-installed' ? <button type="button" className={BUTTON} disabled={rechecking} aria-busy={rechecking || undefined}
           onClick={() => void recheck()}>{rechecking ? COPY.checking : COPY.checkAgain}</button> : null}
         {setup.sandbox === 'not-installed' ? <details className="w-full text-muted">

@@ -267,7 +267,9 @@ import {
   captureLine,
   photoQueryCullTooltip,
   documentSourceBadge,
+  firstTextLine,
   notesDefaultOpen,
+  projectBriefPreview,
   projectContainsOnlyPhotos,
   projectFooterSummary,
   shouldShowNotesCounter,
@@ -2646,6 +2648,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
   const evictionPlacement = projectStorageEvictionPlacement(storage, storagePersisted, isDesktopHost);
   const projectDetailsId = `project-footer-details-${project.id}`;
   const notesLength = notesDraft.length;
+  const notesPreview = firstTextLine(notesDraft);
   const BriefChevron = briefOpen ? ChevronDown : ChevronRight;
   const NotesChevron = notesOpen ? ChevronDown : ChevronRight;
   const filterActive = photoQuery.active;
@@ -3058,6 +3061,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       }).catch(() => {});
   };
   const productListRefusal = working || ingestBusy ? PROJECT_BUSY_REFUSAL : !hasPhotos ? PROJECT_PRODUCT_LIST_MENU_COPY.needsPhotos : null;
+  const duplicatesRefusal = working || ingestBusy ? PROJECT_BUSY_REFUSAL : !hasPhotos ? PROJECT_DETAIL_COPY.duplicatesNeedsPhotos : null;
   // One filled primary per page: the band's export (or Keep All Ready) or the suggested look takes it from the header's Looks…, and the
   // header's Export Photos… steps into the options menu while the band offers an export.
   const bandOffersExport = catalogueBandOffersExport(stageModel);
@@ -3086,7 +3090,27 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     detail: PROJECT_DETAIL_COPY.addFolderUnavailable, refused: true,
     dataAttribute: 'data-project-ingest-add-folder-unavailable', onSelect: () => {},
   };
-  const projectOptionActions: ProjectOptionsAction[] = [
+  // Each inner list is one group of the ⋯ menu, a hairline between groups: this project's photos, runs, the command
+  // line, and safekeeping. Archive sits last, beside Delete.
+  const projectOptionGroups: ProjectOptionsAction[][] = [[
+    ...(continueInOptions ? [{
+      key: 'continue-project', label: PROJECT_CONTEXT_RETURN_COPY.continue, dataAttribute: 'data-project-continue',
+      detail: openSessionBlocked ? PROJECT_BUSY_REFUSAL : undefined, refused: openSessionBlocked,
+      onSelect: () => { if (archiveExportTriggerRef.current) continueProject(archiveExportTriggerRef.current); },
+    }] : []),
+    ...(activeDocument ? [{
+      key: 'add-current', label: addCurrentLabel,
+      ariaLabel: canAddCurrent ? addCurrentLabel : refusedProjectControlName(addCurrentLabel, working ? PROJECT_BUSY_REFUSAL : null),
+      detail: working ? PROJECT_BUSY_REFUSAL : undefined,
+      refused: !canAddCurrent, dataAttribute: 'data-project-add-current', onSelect: () => void handleAddCurrent(),
+    }] : []),
+    // Adding lives in one place: the empty project's drop box, then the header's Add ▾ menu once photos exist.
+    ...(hasPhotos ? [] : [...(!canPickFolder ? [refusedAddFolder] : [])]),
+    ...(hasPhotos && bandOffersExport ? [{
+      key: 'export-photos', label: PROJECT_DETAIL_COPY.exportPhotos, dataAttribute: 'data-project-export-photos',
+      detail: exportPhotosRefusal ?? undefined, refused: exportPhotosRefusal !== null,
+      onSelect: () => beginProjectExportReview(),
+    }] : []),
     {
       key: 'match-product-list',
       label: PROJECT_PRODUCT_LIST_MENU_COPY.label,
@@ -3096,29 +3120,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       dataAttribute: 'data-project-match-product-list',
       onSelect: () => productList.begin(archiveExportTriggerRef.current),
     },
-    ...(hasPhotos && bandOffersExport ? [{
-      key: 'export-photos', label: PROJECT_DETAIL_COPY.exportPhotos, dataAttribute: 'data-project-export-photos',
-      refused: working || !actions || exportableProjectDocuments.length === 0,
-      onSelect: () => beginProjectExportReview(),
-    }] : []),
     {
       key: 'find-duplicates', label: PROJECT_DETAIL_COPY.findDuplicates, dataAttribute: 'data-project-find-duplicates',
-      refused: working || ingestBusy,
+      detail: duplicatesRefusal ?? undefined, refused: duplicatesRefusal !== null,
       onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setDuplicateReview(project); },
     },
-    {
-      key: 'command-line-copy', label: COMMAND_LINE_MENU_COPY.copy, detail: COMMAND_LINE_MENU_COPY.copyDetail, dataAttribute: 'data-project-command-line-copy',
-      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('copy'); },
-    },
-    {
-      key: 'command-line-results', label: COMMAND_LINE_RESULTS_MENU_COPY.open, detail: COMMAND_LINE_RESULTS_MENU_COPY.openDetail,
-      dataAttribute: 'data-project-command-line-results',
-      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('results'); },
-    },
+  ], [
     {
       key: 'run-recipe', label: PROJECT_DETAIL_COPY.runRecipe, dataAttribute: 'data-project-automation-open',
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.runRecipe, recipeRefusal),
-      detail: recipeRefusal ?? undefined,
+      detail: recipeRefusal ?? PROJECT_DETAIL_COPY.runRecipeDetail,
       refused: recipeRefusal !== null,
       onSelect: () => {
         if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
@@ -3129,7 +3140,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     {
       key: 'run-automation', label: PROJECT_RUN_AUTOMATION_MENU_COPY.label, dataAttribute: 'data-project-run-automation',
       ariaLabel: refusedProjectControlName(PROJECT_RUN_AUTOMATION_MENU_COPY.label, recipeRefusal),
-      detail: recipeRefusal ?? undefined,
+      detail: recipeRefusal ?? PROJECT_RUN_AUTOMATION_MENU_COPY.detail,
       refused: recipeRefusal !== null,
       onSelect: () => {
         if (ingestOwnerRef.current || shownProjectIdRef.current !== project.id || cardIngest?.hasRequest(project.id)) return;
@@ -3137,25 +3148,32 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         setRunAutomationOpen(true);
       },
     },
+    // These two start unattended work; their header buttons show only while on.
+    ...(hotFolderAvailable() ? [{
+      key: 'watch-folder', label: HOT_FOLDER_COPY.launch, dataAttribute: 'data-project-watch-folder', runsAfterClose: true,
+      onSelect: () => hotFolderOpenRef.current?.(),
+    }] : []),
+    ...(scheduleRunAvailable() ? [{
+      key: 'schedule-run', label: SCHEDULE_RUN_COPY.launch, dataAttribute: 'data-project-schedule-run', runsAfterClose: true,
+      onSelect: () => scheduleOpenRef.current?.(),
+    }] : []),
     {
       key: 'recipe-history', label: PROJECT_DETAIL_COPY.recipeHistory, dataAttribute: 'data-project-recipe-history',
       onSelect: () => window.dispatchEvent(new CustomEvent('gimpshop:open-automation-jobs', {
         detail: { opener: 'recipe-history', projectId: project.id },
       })),
     },
+  ], [
     {
-      key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
-      refused: working || ingestBusy,
-      onSelect: () => { void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error')); },
+      key: 'command-line-copy', label: COMMAND_LINE_MENU_COPY.copy, detail: COMMAND_LINE_MENU_COPY.copyDetail, dataAttribute: 'data-project-command-line-copy',
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('copy'); },
     },
-    ...(activeDocument ? [{
-      key: 'add-current', label: addCurrentLabel,
-      ariaLabel: canAddCurrent ? addCurrentLabel : refusedProjectControlName(addCurrentLabel, working ? PROJECT_BUSY_REFUSAL : null),
-      detail: working ? PROJECT_BUSY_REFUSAL : undefined,
-      refused: !canAddCurrent, dataAttribute: 'data-project-add-current', onSelect: () => void handleAddCurrent(),
-    }] : []),
-    // Adding lives in one place: the empty project's drop box, then the header's Add ▾ menu once photos exist.
-    ...(hasPhotos ? [] : [...(!canPickFolder ? [refusedAddFolder] : [])]),
+    {
+      key: 'command-line-results', label: COMMAND_LINE_RESULTS_MENU_COPY.open, detail: COMMAND_LINE_RESULTS_MENU_COPY.openDetail,
+      dataAttribute: 'data-project-command-line-results',
+      onSelect: () => { rememberDialogOpener(archiveExportTriggerRef.current); setCommandLine('results'); },
+    },
+  ], [
     {
       key: 'export', label: exportBusy ? PROJECT_DETAIL_COPY.backupProjectBusy : PROJECT_DETAIL_COPY.backupProject,
       ariaLabel: refusedProjectControlName(PROJECT_DETAIL_COPY.backupProjectName, exportRefusal),
@@ -3163,7 +3181,18 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       refused: exportRefusal !== null, dataAttribute: 'data-project-export-archive',
       onSelect: () => { if (archiveExportTriggerRef.current) handleExportProject(archiveExportTriggerRef.current); },
     },
-  ];
+    ...(savedContextFor === project.id ? [{
+      key: 'saved-context', label: PROJECT_CONTEXT_RETURN_COPY.title, dataAttribute: 'data-project-saved-context',
+      onSelect: () => setContextOpenFor(contextOpen ? null : project.id),
+    }] : []),
+  ]];
+  const projectOptionActions = projectOptionGroups.flatMap((group, groupIndex) =>
+    group.map((action, index) => (groupIndex > 0 && index === 0 ? { ...action, separatorBefore: true } : action)));
+  const archiveAction: ProjectOptionsAction = {
+    key: 'archive-project', label: PROJECT_LIFECYCLE_COPY.archive, dataAttribute: 'data-project-archive',
+    detail: working || ingestBusy ? PROJECT_BUSY_REFUSAL : undefined, refused: working || ingestBusy,
+    onSelect: () => { void useLibraryStore.getState().archiveProject(project.id, true).then(onBack).catch(() => actions?.showToast(PROJECT_LIFECYCLE_COPY.failure, 'error')); },
+  };
   const addMenuItems: ProjectAddAction[] = [
     {
       key: 'add-photos', label: FIRST_RUN_EMPTY_COPY.addPhotos,
@@ -3184,28 +3213,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       refused: ingestBusy, dataAttribute: 'data-project-import-photos', onSelect: (trigger: PersonEvent) => void handleImportFromPhotos(trigger),
     }] : []),
   ];
-  // Watch Folder… and Schedule… start unattended work; they open from here (their header buttons show only while on).
-  const recipeHistoryIndex = projectOptionActions.findIndex(action => action.key === 'recipe-history');
-  const unattendedActions: ProjectOptionsAction[] = [
-    ...(hotFolderAvailable() ? [{
-      key: 'watch-folder', label: HOT_FOLDER_COPY.launch, dataAttribute: 'data-project-watch-folder', runsAfterClose: true,
-      onSelect: () => hotFolderOpenRef.current?.(),
-    }] : []),
-    ...(scheduleRunAvailable() ? [{
-      key: 'schedule-run', label: SCHEDULE_RUN_COPY.launch, dataAttribute: 'data-project-schedule-run', runsAfterClose: true,
-      onSelect: () => scheduleOpenRef.current?.(),
-    }] : []),
-  ].map((action, index) => (index === 0 ? { ...action, separatorBefore: true } : action));
-  projectOptionActions.splice(recipeHistoryIndex + 1, 0, ...unattendedActions);
-  if (continueInOptions) projectOptionActions.unshift({
-    key: 'continue-project', label: PROJECT_CONTEXT_RETURN_COPY.continue, dataAttribute: 'data-project-continue',
-    refused: openSessionBlocked,
-    onSelect: () => { if (archiveExportTriggerRef.current) continueProject(archiveExportTriggerRef.current); },
-  });
-  if (savedContextFor === project.id) projectOptionActions.push({
-    key: 'saved-context', label: PROJECT_CONTEXT_RETURN_COPY.title, dataAttribute: 'data-project-saved-context',
-    onSelect: () => setContextOpenFor(contextOpen ? null : project.id),
-  });
 
   // Grid tiles are memoized and call back through this host, refreshed after every commit, so a tile re-renders
   // only when its own photo, selection or chrome changes.
@@ -3323,7 +3330,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <div className="flex min-w-0 flex-col gap-1">
               <span className="break-words text-[12px] font-medium text-primary">{ref.title}</span>
               {shouldShowSourceBadge(ref) ? <span className="text-[11px] text-muted">{documentSourceBadge(ref)}</span> : null}
-              <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_GRID_COPY.renameOne} side="top">
+              <Tooltip content={working ? PROJECT_BUSY_REFUSAL : null} side="top">
                 <button type="button" aria-disabled={working || undefined} aria-label={refusedProjectControlName(PROJECT_GRID_COPY.renameOne, working ? PROJECT_BUSY_REFUSAL : null)}
                   className="btn btn-quiet focus-ring mo-press mb-1 rounded bg-button-fill px-2 py-1 hover:bg-button-fill-hover text-[12px] font-medium text-primary"
                   onClick={() => { if (!working) grid.beginRename(ref, [ref]); }}>{PROJECT_GRID_COPY.renameOne}</button>
@@ -3445,7 +3452,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 </button>
               </Tooltip>
             ) : null}
-            {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : PROJECT_LINKED_COPY.save} side="top">
+            {session && unsavedEdit ? <Tooltip content={working ? PROJECT_BUSY_REFUSAL : null} side="top">
               <button type="button" className="btn btn-quiet focus-ring mo-press rounded bg-button-fill px-2 py-1 text-[11px] font-medium text-primary hover:bg-button-fill-hover" aria-disabled={working || undefined}
                 aria-label={refusedProjectControlName(PROJECT_LINKED_COPY.save, working ? PROJECT_BUSY_REFUSAL : null)}
                 onClick={() => { if (!working) setSaveEditRefId(ref.id); }}>{PROJECT_LINKED_COPY.save}</button></Tooltip> : null}
@@ -3875,6 +3882,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
             <ScheduleRunDialog opener={scheduleOpener} project={project} />
             <ProjectOptionsMenu
               actions={projectOptionActions}
+              archive={archiveAction}
               colorTag={project.colorTag}
               onColor={(colorTag) => {
                 const projectId = project.id;
@@ -4250,7 +4258,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <span aria-hidden="true" className={`mb-3 grid size-11 place-items-center rounded-full ${dragActive && !ingestBusy ? 'bg-accent-veil text-accent' : 'bg-inset text-secondary'}`}>
             {dragActive && !ingestBusy ? <Upload className="size-5" /> : <ImagePlus className="size-5" />}
           </span>
-          <p className="max-w-md text-[14px] font-medium text-primary">{dragActive && !ingestBusy ? PROJECT_DETAIL_COPY.dropToAdd(project.name) : EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
+          <p className="max-w-md text-[15px] font-semibold leading-5 text-primary">{dragActive && !ingestBusy ? PROJECT_DETAIL_COPY.dropToAdd(project.name) : EMPTY_PROJECT_PRIMARY_MESSAGE}</p>
           <p className="mt-1 max-w-md text-[12px] text-secondary">{EMPTY_PROJECT_SECONDARY_MESSAGE}</p>
           <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
             <Tooltip content={ingestBusy ? FIRST_RUN_EMPTY_COPY.addingPhotos : PROJECT_DETAIL_COPY.addPhotosTooltip(project.name)} side="bottom">
@@ -4453,7 +4461,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           {projectDetailsOpen ? (
             <>
             <ProjectJobOutcome projectId={project.id} />
-            <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-2 border-l border-border pl-3">
+            <dl className="mt-2 flex flex-wrap gap-x-6 gap-y-2">
               {showLayerCountRow(project.documents.length, rollup.layerCount)
                 ? <CompactStat label={PROJECT_FOOTER_COPY.layers} value={rollup.layerCount.toString()} />
                 : null}
@@ -4464,13 +4472,10 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                 <CompactStat key={row.key} label={row.label} tooltip={row.tooltip} value={row.value} />
               ))}
               {meter && !showStorageMeter ? (
-                <div className="flex basis-full flex-wrap items-baseline gap-x-2 text-[11px]">
-                  <dt className="text-muted">{storageLabel}</dt>
-                  <dd className="numeric text-secondary">{PROJECT_FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel)}</dd>
-                </div>
+                <CompactStat label={storageLabel} value={PROJECT_FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel)} />
               ) : null}
             </dl>
-            {footerSummary.size ? <p className="mt-2 text-[11px] text-secondary">{PROJECT_FOOTER_COPY.projectStorageDetail}</p> : null}
+            {footerSummary.size ? <p className="mt-2 text-[11px] text-muted">{PROJECT_FOOTER_COPY.projectStorageDetail}</p> : null}
             {evictionPlacement === 'details' ? <p className="mt-1 text-[11px] text-secondary">{PROJECT_FOOTER_COPY.storageEviction}</p> : null}
             </>
           ) : null}
@@ -4507,7 +4512,6 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {/* Cloud backup — hosted + signed-in only; renders null otherwise. */}
       <CloudBackupSection onDialogOpenChange={setCloudDialogOpen} project={project} />
 
-
       <div className="mt-5 overflow-hidden rounded bg-input" data-project-brief-section="true">
         <button
           aria-controls="project-brief-editor"
@@ -4521,8 +4525,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>
             Instructions for Ask
           </span>
-          <span className="text-[11px] text-muted">
-            {project.brief ? PROJECT_DETAIL_COPY.instructionsStatus.set : project.decisions?.length ? PROJECT_DETAIL_COPY.instructionsStatus.decisionsOnly : PROJECT_DETAIL_COPY.instructionsStatus.none}
+          <span className="max-w-[60%] truncate text-[11px] text-muted" data-project-brief-preview="true">
+            {briefOpen ? null : project.brief ? projectBriefPreview(project.brief) ?? PROJECT_DETAIL_COPY.instructionsStatus.set : project.decisions?.length ? PROJECT_DETAIL_COPY.instructionsStatus.decisionsOnly : PROJECT_DETAIL_COPY.instructionsStatus.none}
           </span>
         </button>
         {briefOpen ? (
@@ -4545,7 +4549,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         ) : null}
       </div>
 
-      <div className="mt-5 overflow-hidden rounded bg-input" data-project-notes-section="true">
+      <div className="mt-2 overflow-hidden rounded bg-input" data-project-notes-section="true">
         <button
           aria-controls="project-notes-input"
           aria-expanded={notesOpen}
@@ -4556,10 +4560,16 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         >
           <NotesChevron aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
           <span className={`min-w-0 flex-1 ${SECTION_HEADING}`}>Notes</span>
+          {!notesOpen && notesPreview ? (
+            <span className="max-w-[60%] truncate text-[11px] text-muted" data-project-notes-preview="true">{notesPreview}</span>
+          ) : null}
           {notesSession?.status === 'failed' ? (
-            <span className="rounded bg-danger-surface px-1.5 py-0.5 text-[11px] text-secondary">
+            <span className="shrink-0 rounded bg-danger-surface px-1.5 py-0.5 text-[11px] text-secondary">
               {PROJECT_DETAIL_COPY.notesHeaderFailed}
             </span>
+          ) : null}
+          {notesSession && notesSession.status !== 'failed' ? (
+            <span className="text-[11px] text-muted" data-project-notes-status={notesSession.status}>{PROJECT_DETAIL_COPY.notesSaving}</span>
           ) : null}
           {shouldShowNotesCounter(notesLength) ? (
             <span className="numeric text-[11px] text-muted" data-project-notes-counter="true">
@@ -4571,7 +4581,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <div className="p-2.5">
             <textarea
               aria-label="Project notes"
-              aria-describedby={notesSession ? 'project-notes-status' : undefined}
+              aria-describedby={notesSession?.status === 'failed' ? 'project-notes-status' : undefined}
               className="focus-ring min-h-[72px] w-full resize-y rounded bg-control-fill px-2.5 py-2 text-[12px] leading-5 text-primary placeholder:text-muted"
               data-project-notes="true"
               id="project-notes-input"
@@ -4582,33 +4592,28 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               ref={notesInputRef}
               value={notesDraft}
             />
-            {notesSession ? (
+            {/* Saving shows in the header row above, so typing never moves the page; only a failure takes a line here. */}
+            {notesSession?.status === 'failed' ? (
               <div
                 aria-live="polite"
-                className={`mt-2 flex flex-wrap items-center gap-2 text-[11px] text-secondary ${notesSession.status === 'failed' ? 'rounded bg-danger-surface px-2.5 py-2' : ''}`}
-                data-project-notes-status={notesSession.status}
+                className="mt-2 flex flex-wrap items-center gap-2 rounded bg-danger-surface px-2.5 py-2 text-[11px] text-secondary"
+                data-project-notes-status="failed"
                 id="project-notes-status"
                 role="status"
               >
                 <span className="min-w-0 flex-1">
-                  {notesSession.status === 'failed'
-                    ? PROJECT_DETAIL_COPY.notesFailed
-                    : notesSession.status === 'saving'
-                      ? PROJECT_DETAIL_COPY.notesSaving
-                      : PROJECT_DETAIL_COPY.notesQueued}
+                  {PROJECT_DETAIL_COPY.notesFailed}
                 </span>
-                {notesSession.status === 'failed' ? (
-                  <button
-                    className={SECONDARY}
-                    onClick={() => {
-                      notesInputRef.current?.focus();
-                      retryProjectNotesDraft(project.id, setProjectNotes, reportNotesFailure);
-                    }}
-                    type="button"
-                  >
-                    {PROJECT_DETAIL_COPY.notesRetry}
-                  </button>
-                ) : null}
+                <button
+                  className={SECONDARY}
+                  onClick={() => {
+                    notesInputRef.current?.focus();
+                    retryProjectNotesDraft(project.id, setProjectNotes, reportNotesFailure);
+                  }}
+                  type="button"
+                >
+                  {PROJECT_DETAIL_COPY.notesRetry}
+                </button>
               </div>
             ) : null}
           </div>

@@ -1,11 +1,11 @@
 import { useEffect, useId, useRef, useState, type Ref } from 'react';
-import { Crop, Link2, Scaling, Sparkles, Unlink2 } from 'lucide-react';
+import { Crop, Link2, Scaling, Sparkles, TriangleAlert, Unlink2 } from 'lucide-react';
 
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { useEditorStore } from '@/state/editorStore';
 import { Dialog, DraftNumberInput, Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
-import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import {
   DIALOG_SECTION_LABEL_CLASS,
   DialogDetails,
@@ -209,8 +209,9 @@ function CanvasAnchorPreview({
       </svg>
       <div className="min-w-0 flex-1 space-y-0.5">
         <div className="break-words text-[12px] font-medium leading-4 text-primary">{anchorLabel}</div>
-        <div className={`text-[11px] leading-4 ${crops ? 'text-warn' : 'text-muted'}`}>
-          {stateLine}
+        <div className={`flex items-center gap-1 text-[11px] leading-4 ${crops ? 'text-primary' : 'text-muted'}`}>
+          {crops ? <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" /> : null}
+          <span className="min-w-0">{stateLine}</span>
         </div>
       </div>
     </div>
@@ -226,6 +227,8 @@ interface SizeOnlyDialogProps {
   onAspectLockedChange?: (locked: boolean) => void;
   onHeightChange: (height: number) => void;
   onOpenChange: (open: boolean) => void;
+  /** Puts the fields back to the document's own size. Absent, no Reset is drawn. */
+  onReset?: () => void;
   onSubmit: () => void;
   onWidthChange: (width: number) => void;
   open: boolean;
@@ -248,6 +251,7 @@ export function SizeOnlyDialog({
   onAspectLockedChange,
   onHeightChange,
   onOpenChange,
+  onReset,
   onSubmit,
   onWidthChange,
   open,
@@ -277,8 +281,26 @@ export function SizeOnlyDialog({
         : 'Scale image dimensions';
   const summaryFacts = sizeHint ? buildSizeSummaryFacts(sizeHint) : [];
 
+  const atStart = unchanged && (anchor === undefined || anchor === 'center');
+  // Remounts the size fields on Reset, so a clamp reason about the discarded size goes with it.
+  const [resetCount, setResetCount] = useState(0);
+
   const footer = (
     <>
+      {onReset ? (
+        <button
+          aria-disabled={atStart || undefined}
+          className={DIALOG_RESET_BUTTON_CLASS}
+          onClick={() => {
+            if (atStart) return;
+            setResetCount((count) => count + 1);
+            onReset();
+          }}
+          type="button"
+        >
+          Reset
+        </button>
+      ) : null}
       <button
         className={DIALOG_CANCEL_BUTTON_CLASS}
         onClick={() => onOpenChange(false)}
@@ -341,6 +363,7 @@ export function SizeOnlyDialog({
                 : undefined
             }
             height={height}
+            key={resetCount}
             onHeightChange={onHeightChange}
             onWidthChange={onWidthChange}
             width={width}

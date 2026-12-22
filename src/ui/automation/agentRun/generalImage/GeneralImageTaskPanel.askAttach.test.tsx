@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode, type ReactElement } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, renderHook, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { GENERAL_IMAGE_OPERATIONS, type GeneralImageOperationScene } from '@/lib/automation/generalImage/operationRegistry';
@@ -11,6 +11,7 @@ import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { handoffAskReferenceOnSubmit, peekAskReference, resetAskReferenceAttachmentState, stageAskReference } from '@/ui/automation/agentRun/creative/partner/askReferenceAttachmentState';
+import { claimAskTurnInputs, resetAskTurnInputsForTests, useAskTurnInputsLine } from '@/ui/automation/agentRun/creative/partner/askTurnInputs';
 import { GeneralImageTaskPanel, type GeneralImageTaskPanelProps } from './GeneralImageTaskPanel';
 import { GENERAL_IMAGE_SEND_CARD_COPY as CARD } from './generalImageSendCardCopy';
 import { generalImageProjectReferences } from './generalImageProjectReferences';
@@ -27,7 +28,13 @@ function liveController() {
   let view = idle;
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach(listener => listener());
-  const controller: GeneralImageTaskController = { getSnapshot: () => view, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
+  /** The first model call came back; `referenceAssetIds` are the reference previews it sent. */
+  const receive = (referenceAssetIds: readonly string[]) => {
+    view = { ...view, modelReceipts: [{ taskId: view.taskId!, intentEpoch: 0, policyId: 'a'.repeat(64), route: 'routine', model: 'routine-model', reservedMicros: 1, usage: null,
+      ...(referenceAssetIds.length > 0 ? { referenceAssetIds } : {}) }] };
+    notify();
+  };
+  const controller: GeneralImageTaskController & { receive: typeof receive } = { receive, getSnapshot: () => view, subscribe: listener => { listeners.add(listener); return () => listeners.delete(listener); },
     start: vi.fn(async (input: GeneralImageTaskInput) => { view = { ...view, taskId: 'task-1', assignmentId: 'a-1', phase: 'planning', goal: input.goal, source: input.assets[0] ?? null }; notify(); }),
     answer: vi.fn(async () => {}), correct: vi.fn(async () => {}), steer: vi.fn(() => 'refused' as const), withdrawDirection: vi.fn(), hold: vi.fn(() => false), resume: vi.fn(async () => {}), setPace: vi.fn(),
     selectCandidate: vi.fn(), keep: vi.fn(async () => ({ status: 'cancelled' as const })), proceed: vi.fn(async () => {}), continueAssignment: vi.fn(async () => {}), stop: vi.fn(), dispose: vi.fn() };
@@ -72,6 +79,7 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
   act(() => useEditorStore.setState({ document: null }));
   resetAskReferenceAttachmentState();
+  resetAskTurnInputsForTests();
   localStorage.clear();
   usePaidImageGenerationPreference.setState({ choice: null });
 });
@@ -96,6 +104,37 @@ describe('a reference image attached in Ask', () => {
     expect(referenceItems()).toHaveLength(1);
     expect(peekAskReference(documentId, 'Place our logo')).toBeNull();
     expect(generalImageProjectReferences.get('project-1')).toEqual([]);
+  });
+
+  it.each([
+    ['ticked, before the engine answers', { tick: true }, null],
+    ['ticked and in the first model call', { tick: true, receipt: [badge.id] }, 'Image: northwind-badge.png'],
+    ['left unticked', { receipt: [] }, null],
+    ['only the words sent', { tick: true, wordsOnly: true, receipt: [] }, null],
+    ['removed on the card', { remove: true, receipt: [] }, 'Image: northwind-badge.png · not sent'],
+    ['never sent from the card', { stayOnCard: true }, null],
+  ] as const)('the thread\'s line says only what left: %s', async (_case, choice: { tick?: boolean; remove?: boolean; wordsOnly?: boolean; stayOnCard?: boolean; receipt?: readonly string[] }, said) => {
+    window.history.replaceState(null, '', `/#engine=${TOKEN}`);
+    act(() => { generalImageSessionSetup.consumeOfferFromLocation(); });
+    sendWithBadge(documentId, 'Place our logo');
+    const turn = claimAskTurnInputs(documentId, 'Place our logo', false);
+    const { result } = renderHook(() => useAskTurnInputsLine(turn));
+    const { controller } = setup('Place our logo', { confirmFromAsk: true, reviewBeforeSend: true });
+    const card = await screen.findByRole('region', { name: CARD.region });
+    await waitFor(() => expect(referenceItems()).toHaveLength(1));
+    expect(result.current).toBeNull();
+    if (choice.stayOnCard) return;
+    if (choice.tick) { await waitFor(() => expect(referenceToggle()).not.toBeNull()); fireEvent.click(referenceToggle()!); }
+    if (choice.remove) fireEvent.click(within(card).getByRole('button', { name: CARD.removeReference('northwind-badge.png') }));
+    const send = within(card).getByRole('button', { name: choice.wordsOnly ? CARD.sendWithoutPhoto : CARD.sendWithPhoto });
+    await waitFor(() => expect((send as HTMLButtonElement).disabled).toBe(false));
+    fireEvent.click(send);
+    await waitFor(() => expect(controller.start).toHaveBeenCalledTimes(1));
+    const input = vi.mocked(controller.start).mock.calls[0]![0];
+    expect(input.assets.some(asset => asset.id === badge.id)).toBe(!choice.remove);
+    expect(input.approvedImageReferences?.length ?? 0).toBe(choice.tick ? 1 : 0);
+    if (choice.receipt) act(() => controller.receive(choice.receipt!));
+    await waitFor(() => expect(result.current).toBe(said));
   });
 
   it('shows the graphic print\'s second try on the Send card only while the attachment is ticked for sending, and sends what it showed', async () => {

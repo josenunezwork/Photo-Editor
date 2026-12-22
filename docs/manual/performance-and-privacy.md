@@ -335,7 +335,7 @@ checkpoint. You can open the review from **File ▸ Review Recovery Copies…** 
 Hub, or in Search Commands), **Open Documents**, or the Hub while documents are open. **Restore**
 attempts the checked rows, or every offered row when none is checked (its label names the scope,
 such as **Restore 1 Recovery Copy** or **Restore All 3**). **Delete…** reviews the checked rows, or every
-offered row when none is checked, and requires **Delete Reviewed Recovery Copies**. With a single offered
+offered row when none is checked, and requires a counted confirmation such as **Delete 3 Recovery Copies**. With a single offered
 checkpoint there is nothing to check: both act on it. Only exact supported checkpoint versions can be deleted; legacy
 archives and older tiled records without that identity remain restorable. Restoration does not
 guarantee cleanup. Failed restore rows remain checked; unconfirmed or skipped deletion attempts
@@ -352,7 +352,7 @@ suppression keeps the 24 most recent record keys in memory and survives failed i
 eviction can make an older undeleted checkpoint eligible again. No extra pixels are retained by
 this metadata cache. Legacy identities remain best effort.
 
-A failed inventory read is distinct from an empty list. **Retry Reading** and **Refresh Recovery Copies**
+A failed inventory read is distinct from an empty list. **Try Again** and **Refresh List**
 request another read; prior rows remain metadata-only and read-only until it succeeds. Selection is
 retained only for unchanged, unambiguous modern identities. The write limits above do not guarantee
 a hard memory ceiling for reading older or imported recovery records.

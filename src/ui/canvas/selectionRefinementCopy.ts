@@ -20,8 +20,6 @@ export const SELECTION_REFINEMENT_COPY = {
   empty: 'Empty selection: nothing will change. Use History to get an earlier one back.',
   absent: 'No selection to refine. Make or restore one first.',
   guide: 'Expected size and position',
-  preview: 'Live selection preview',
-  appliedPreview: 'Applied selection',
   previewBusy: 'Updating preview…',
   previewFailed: 'The preview could not be prepared. Try a smaller radius or another adjustment.',
   view: 'View',

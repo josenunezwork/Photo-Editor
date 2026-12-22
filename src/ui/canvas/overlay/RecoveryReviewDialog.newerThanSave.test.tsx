@@ -19,10 +19,10 @@ vi.mock('@/lib/platform/sessionRecovery', async (importOriginal) => ({
 const { useRecoveryReview } = await import('@/ui/canvas/hooks/useRecoveryReview');
 const { useEditorStore } = await import('@/state/editorStore');
 const { useDocumentTabsStore } = await import('@/state/documentTabsStore');
-const { RECOVERY_REVIEW_COPY: copy, RECOVERY_STARTUP_NOTICE_COPY: noticeCopy } = await import('@/ui/canvas/recoverySessionCopy');
+const { RECOVERY_REVIEW_COPY: copy, RECOVERY_STARTUP_NOTICE_COPY: noticeCopy, recoverySummaryParts } = await import('@/ui/canvas/recoverySessionCopy');
 const { RecoveryReviewDialog } = await import('./RecoveryReviewDialog');
 
-const NEWER = 'Newer than the saved photo.';
+const NEWER = 'Has edits made after your last save.';
 
 function tiled(tabId: string, name: string, lastDocumentSaveAt?: number): StoredSession {
   const savedAt = Date.now() - 60_000;
@@ -79,16 +79,28 @@ describe('review rows say which copies are newer than the saved photo', () => {
   it('shows the note on the flagged row and in its checkbox name, nowhere else', () => {
     const dialog = renderRows([row('Poster', { newerThanSave: true }), row('Flyer')]);
     const items = within(dialog).getByRole('list', { name: copy.identities }).querySelectorAll('li');
-    expect(items[0]!.textContent).toContain('Saved 1 min ago. ' + NEWER);
+    expect(items[0]!.textContent).toContain('Autosaved 1 min ago · 10 × 10 · 1 layer' + NEWER);
+    expect(within(items[0]! as HTMLElement).getByText('Poster')).toBeTruthy();
+    expect(within(items[0]! as HTMLElement).getByText(NEWER).parentElement?.querySelector('svg.text-warn')).toBeNull();
     expect(items[1]!.textContent).not.toContain(NEWER);
     expect(within(dialog).getByRole('checkbox', { name: copy.selectionLabel('Poster · 10 × 10 · 1 layer', '1 min ago', false, true) }).getAttribute('aria-label'))
-      .toBe('Select recovery copy: Poster · 10 × 10 · 1 layer · Saved 1 min ago. ' + NEWER);
+      .toBe('Select recovery copy: Poster · 10 × 10 · 1 layer · Autosaved 1 min ago. ' + NEWER);
   });
 
   it('keeps the older-copy warning after the note when both hold', () => {
-    expect(copy.autosave('1 min ago', true, true)).toBe('Saved 1 min ago. ' + NEWER + ' This copy may be missing your latest edits.');
-    expect(copy.autosave('1 min ago')).toBe('Saved 1 min ago');
+    expect(copy.autosave('1 min ago', true, true)).toBe('Autosaved 1 min ago. ' + NEWER + ' This copy may be missing your latest edits.');
+    expect(copy.autosave('1 min ago')).toBe('Autosaved 1 min ago');
     const dialog = renderRows([row('Poster', { newerThanSave: true, mayMissLatestEdits: true })]);
-    expect(within(dialog).getByText(copy.autosave('1 min ago', true, true))).toBeTruthy();
+    const newer = within(dialog).getByText(NEWER);
+    const older = within(dialog).getByText('This copy may be missing your latest edits.');
+    expect(newer.compareDocumentPosition(older) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // The warning is a shape beside readable text; the note about a newer copy has none.
+    expect(older.parentElement?.querySelector('svg.text-warn')).not.toBeNull();
+    expect(newer.parentElement?.querySelector('svg.text-warn')).toBeNull();
+  });
+
+  it('leads each row with the name, keeping a name that itself contains a separator whole', () => {
+    expect(recoverySummaryParts('Poster · final · 10 × 20 · 3 layers')).toEqual({ name: 'Poster · final', size: '10 × 20 · 3 layers' });
+    expect(recoverySummaryParts('Poster')).toEqual({ name: 'Poster', size: '' });
   });
 });

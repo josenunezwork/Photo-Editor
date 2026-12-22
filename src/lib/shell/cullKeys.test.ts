@@ -9,6 +9,15 @@ describe('cullKeyAction', () => {
     expect(cullKeyAction('ArrowLeft')).toEqual({ type: 'navigate', delta: -1 });
   });
 
+  it('jumps to the first, last and next unflagged photo, and leaves the bare arrows alone', () => {
+    expect(cullKeyAction('Home')).toEqual({ type: 'jump', to: 'first' });
+    expect(cullKeyAction('End')).toEqual({ type: 'jump', to: 'last' });
+    expect(cullKeyAction('ArrowRight', { shiftKey: true })).toEqual({ type: 'jump', to: 'next-unflagged' });
+    expect(cullKeyAction('ArrowLeft', { shiftKey: true })).toEqual({ type: 'navigate', delta: -1 });
+    expect(cullKeyAction('Home', { metaKey: true })).toBeNull();
+    expect(cullActionAdvances({ type: 'jump', to: 'last' })).toBe(false);
+  });
+
   it('treats Space as advance-to-next', () => {
     expect(cullKeyAction(' ')).toEqual({ type: 'navigate', delta: 1 });
   });
@@ -136,15 +145,15 @@ describe('CULL_SHORTCUT_HINTS and cullShortcutRows', () => {
   it('includes ? before Esc and derives compare rows including Space from CULL_SHORTCUT_HINTS', () => {
     const shortcuts = CULL_SHORTCUT_HINTS.map((hint) => hint.shortcut);
     expect(shortcuts.indexOf('?')).toBe(shortcuts.indexOf('Esc') - 1);
-    expect(CULL_SHORTCUT_HINTS.find((hint) => hint.shortcut === '?')?.action).toBe('Keyboard shortcuts');
+    expect(CULL_SHORTCUT_HINTS.find((hint) => hint.shortcut === '?')?.action).toBe('Show these keys');
 
     const compareRows = cullShortcutRows(true);
     expect(compareRows.map((row) => row.shortcut)).toEqual(shortcuts);
-    expect(compareRows.find((row) => row.shortcut === '← →')?.action).toBe('Browse comparison photos');
-    expect(compareRows.find((row) => row.shortcut === 'Space')?.action).toBe('Next comparison photo');
-    expect(compareRows.find((row) => row.shortcut === '1–5')?.action).toBe('Rate focused photo');
-    expect(compareRows.find((row) => row.shortcut === 'P')?.action).toBe('Pick focused photo');
-    expect(compareRows.find((row) => row.shortcut === 'X')?.action).toBe('Reject focused photo');
-    expect(compareRows.find((row) => row.shortcut === 'C')?.action).toBe('Exit compare');
+    expect(compareRows.find((row) => row.shortcut === '← →')?.action).toBe('Change the photo on the right');
+    expect(compareRows.find((row) => row.shortcut === 'Space')?.action).toBe('Next photo on the right');
+    expect(compareRows.find((row) => row.shortcut === '1–5')?.action).toBe('Rate the outlined photo');
+    expect(compareRows.find((row) => row.shortcut === 'P')?.action).toBe('Pick the outlined photo');
+    expect(compareRows.find((row) => row.shortcut === 'X')?.action).toBe('Reject the outlined photo');
+    expect(compareRows.find((row) => row.shortcut === 'C')?.action).toBe('Stop comparing');
   });
 });

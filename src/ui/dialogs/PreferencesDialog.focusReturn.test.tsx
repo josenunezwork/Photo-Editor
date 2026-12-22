@@ -22,7 +22,7 @@ function Host({ accountsRequest = 0, onOpenChange }: { accountsRequest?: number;
   return <TooltipProvider>
     <button onClick={() => setOpen(true)} type="button">open preferences</button>
     <PreferencesDialog
-      appearance={DEFAULT_APPEARANCE} canResetWorkspace experienceMode="pro" onAccentChange={vi.fn()}
+      appearance={DEFAULT_APPEARANCE} canResetWorkspace experienceMode="pro"
       onExperienceModeChange={vi.fn()} onOpenChange={(next) => { onOpenChange?.(next); setOpen(next); }} onResetWorkspace={vi.fn()}
       onThemeChange={vi.fn()} onTogglePixelGrid={vi.fn()} open={open} showPixelGrid={false} accountsRequest={accountsRequest} />
   </TooltipProvider>;

@@ -32,7 +32,7 @@ The dialog is titled **Preferences**. Close it with **Close** in the footer, the
 
 <sub>Preferences over the layered sample · Workspace, Appearance, and Editor controls · click for full resolution</sub>
 
-Preferences opens on Workspace, the first of its three sections (four in the desktop app, which adds Accounts).
+Preferences opens on Workspace, the first of its four sections: Workspace, Appearance, Editor and Ask.
 
 ### Workspace
 
@@ -44,10 +44,9 @@ the same description each workspace carries everywhere else in the app:
 | **Essentials** | *Shows the core tools and panels. Your photos, history and shortcuts are the same in both.* |
 | **Pro** | *Shows every tool, panel and automation. Your photos, history and shortcuts are the same in both.* |
 
-Each option carries, as its accessible description, the note that matters most:
-
-> Both workspaces use the same document, history, shortcuts, and file format. Only direct controls
-> change.
+Preferences shows the first sentence for the chosen workspace and, on its own line below, the part
+that never changes: *Your photos, history and shortcuts are the same in both.* Each option also
+carries that line as its accessible description.
 
 Picking the other workspace switches immediately and raises a success notification of the form
 *Pro workspace on* (or *Essentials workspace on*). The choice is stored on this
@@ -64,27 +63,13 @@ switching to before you press it — *Switch to Pro workspace*, then **Pro** and
 - **Theme** — a three-way segmented control: **Dark**, **Light**, **System**. On **System** the app
   follows the operating-system preference and re-resolves live when the OS setting changes.
   **View ▸ Appearance** is the same setting, chosen directly.
-- **Accent** — eight named preset swatches, each with a tooltip: **Graphite** (the default), **Indigo**, **Violet**,
-  **Magenta**, **Rose**, **Amber**, **Emerald**, **Teal**. Below them is a pill reading **Custom…**
-  with a colour well labelled **Custom accent color**; hover the pill to see the current hex. Any accent is reachable.
 
-Theme and accent are saved to this browser's local storage and applied to the page root before the
+The theme is saved to this browser's local storage and applied to the page root before the
 app paints, which is why there is no flash of the wrong theme on reload. The theme also drives
 native form controls and scrollbars, the browser/PWA chrome colour, and the WebGL canvas backdrop,
-so the solid area around the document matches the surface palette. Your accent remains personal:
-it marks selection, focus, and other state. Primary buttons use a separate, stable blue fill with
-white labels, and destructive buttons use a separate red fill, so changing the accent never makes
-an action label harder to read. Fields and segmented controls use a stronger boundary than panel
+so the solid area around the document matches the surface palette. The accent is
+a graphite ink that marks selection, focus, and other state; destructive buttons use a red fill. Fields and segmented controls use a stronger boundary than panel
 dividers, making editable controls easier to pick out in either theme.
-
-### Ask
-
-Sits between the top row and **Editor**:
-
-| Control | What it does | Equivalent elsewhere |
-| --- | --- | --- |
-| **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this checkbox leaves the current layout alone | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
-| **Allow paid images** | Shown in builds with AI providers enabled. Sub-description: *Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one.* | Also adjustable in Ask |
 
 ### Editor
 
@@ -99,10 +84,10 @@ One checkbox and a button (rulers and the panel dock live in **View ▸ Rulers**
 | Control | What it does | Equivalent elsewhere |
 | --- | --- | --- |
 | **Show pixel grid** | Sub-description: *Visible at 800% zoom and higher.* | **View ▸ Pixel Grid**, **Cmd+'** |
-| **Reset Workspace** | Restores the workspace layout defaults | **Window ▸ Reset Workspace** |
+| **Reset Workspace** | In the *Panels and view* row. Restores the workspace layout defaults | **Window ▸ Reset Workspace** |
 
 **Reset Workspace** is disabled whenever nothing has drifted, and *Already the default layout.*
-appears beside it to say so. When it is live, pressing it opens a confirmation that
+appears under the row's name to say so. When it is live, pressing it opens a confirmation that
 names every change it is about to make, for example:
 
 > Reset workspace layout? This will restore panel width to 288 px, expand 2 panels (Layers and
@@ -118,20 +103,29 @@ shown, the pixel grid off, the performance HUD hidden, Zen mode off, and the Bef
 comparison off with its split centred. It does not change the Essentials/Pro choice, it does not
 touch the document, and it does not delete presets or saved colours.
 
+### Ask
+
+The last section:
+
+| Control | What it does | Equivalent elsewhere |
+| --- | --- | --- |
+| **Show Ask when a photo opens** | Opens Ask beside imported photos on eligible wide desktops; changing this checkbox leaves the current layout alone | Closing Ask turns it off; manually opening Ask turns it on. [Ask](ask.md#opening-ask) explains session and draft retention |
+| **Allow paid images** | Shown in builds with AI providers enabled. Sub-description: *Lets Ask use a paid image service, within your spending limit. Ask names the service that may receive a photo or crop before you send. When off, Ask never uses one. With the image engine on, change the limit from Spending limits… in Ask’s Image Engine panel.* | Also adjustable in Ask |
+
 ### Accounts
 
-In the desktop app, Preferences has one more section, **Accounts**: one row reading *API keys, AI tool
-sign-ins and the AI that Ask plans with.*, with an **Accounts…** button at its right edge. The button
+In the desktop app, the **Ask** section has one more row, reading *The AI that Ask plans with, AI tools
+and API keys.*, with an **Accounts…** button at its right edge. The button
 closes Preferences and opens the Accounts dialog, the same one **Settings…** opens, where you save,
-test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this device?*
-Choose **Forget** to confirm or **Keep** (or press **Esc**) to leave the key as it is.
+test and forget the keys the AI tools use. **Forget** asks first: *Forget the … key on this Mac?*
+Choose **Forget** to confirm or **Don’t forget** (or press **Esc**) to leave the key as it is.
 
 ### What Preferences persists, and what it does not
 
 | Setting | Survives a reload? |
 | --- | --- |
 | Workspace (Essentials / Pro) | Yes — saved locally |
-| Theme and accent | Yes — saved locally |
+| Theme | Yes — saved locally |
 | Show panels, the collapsed/focused panel set, panel width | Yes — saved locally |
 | The hidden state of the Essentials contextual action bar | Yes — saved locally |
 | Show rulers, show pixel grid | Yes — saved locally; malformed or unavailable storage uses the existing defaults |

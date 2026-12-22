@@ -24,7 +24,7 @@ export function ImageSizePackOwner({ onClose }: { onClose(): void }) {
     surfaceWidthClass="w-[min(480px,calc(100vw-24px))] [&:has([data-image-size-pack-expanded])]:w-[min(1240px,calc(100vw-24px))]" surfaceClassName="[&:has([data-image-size-pack-expanded])]:h-[min(900px,92dvh)] [&>div:last-child]:flex [&>div:last-child]:flex-1 [&>div:last-child]:flex-col [&>div:last-child]:overflow-hidden">
     <div ref={initialFocus} tabIndex={-1} className="flex min-h-0 flex-1 flex-col outline-none">
     {Surface ? <Surface onClose={onClose} registerClose={handler => { closeHandler.current = handler; }} /> : <div className="space-y-3 p-2">
-      <p role="status" className="text-sm text-secondary">{failed ? COPY.failed : COPY.loading}</p>
+      <p role="status" className="text-[13px] leading-5 text-secondary">{failed ? COPY.failed : COPY.loading}</p>
       {failed ? <button type="button" className="btn btn-quiet focus-ring mo-press min-h-11 rounded border border-transparent bg-button-fill px-3 font-medium text-primary hover:bg-button-fill-hover" onClick={() => window.location.reload()}>{COPY.retry}</button> : null}
     </div>}
     </div>

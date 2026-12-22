@@ -1,30 +1,18 @@
 import { useSyncExternalStore } from 'react';
-import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 } from '@/lib/automation/agent/creativePartner/treatmentMapping';
 import { ASK_AREA_MOSTLY_PHOTO } from './askAreaClickedPart';
 import { ASK_AREA_COPY } from './askAreaCopy';
 
-type OperationKind = CreativeAssignmentOperationValueV1['kind'];
-
-export type AskAreaMenuJobId = 'remove' | 'recolor' | 'brighter';
-
-/** One job the mark's menu offers. `words` is the request; `send` false means the words end open and go in the box. */
+/** The job the mark's menu offers. `words` is the request it sends. */
 export interface AskAreaMenuJob {
-  readonly id: AskAreaMenuJobId;
+  readonly id: 'remove';
   readonly label: string;
   readonly words: string;
-  readonly send: boolean;
-  /** The on-device treatments the job needs inside an area; empty for a job that is not a treatment (Remove). */
-  readonly operations: readonly OperationKind[];
   /** The job can take the paid image route, so its button carries the paid badge. */
   readonly paid?: true;
 }
 
-export const ASK_AREA_MENU_JOBS: readonly AskAreaMenuJob[] = Object.freeze([
-  Object.freeze({ id: 'remove', label: ASK_AREA_COPY.menuRemove, words: 'Remove this', send: true, operations: Object.freeze([]), paid: true as const }),
-  Object.freeze({ id: 'recolor', label: ASK_AREA_COPY.menuRecolor, words: 'Recolor this to ', send: false, operations: Object.freeze(['color-range'] as const) }),
-  Object.freeze({ id: 'brighter', label: ASK_AREA_COPY.menuBrighter, words: 'Make this brighter', send: true, operations: Object.freeze(['exposure'] as const) }),
-]);
+/** The one job on the photo; every other area change (Recolor, Brighter and the rest) is in the list More opens. */
+export const ASK_AREA_REMOVE_JOB: AskAreaMenuJob = Object.freeze({ id: 'remove', label: ASK_AREA_COPY.menuRemove, words: 'Remove this', paid: true as const });
 
 export type AskAreaMenuRow =
   | Readonly<{ kind: 'mark-less' }>
@@ -37,22 +25,16 @@ export interface AskAreaMenuInput {
   readonly coverage: number;
   /** Layers under the pointer of the right-click that opened the menu; 0 when it was not opened by one. */
   readonly layersUnderPointer?: number;
-  /** The treatments admitted inside an area; the release list unless a caller narrows it. */
-  readonly admitted?: readonly OperationKind[];
 }
 
 /**
- * The mark's menu, in order: "Mark less" first when the mark covers more than half the photo, the jobs whose every
- * treatment is admitted inside an area, More, and "Pick Layer…" last only when the right-click that opened the menu
- * had more than one layer under it.
+ * The mark's menu, in order: "Mark less" first when the mark covers more than half the photo, then Remove object
+ * and More, and "Pick Layer…" last only when the right-click that opened the menu had more than one layer under it.
  */
-export function askAreaMenuRows({ coverage, layersUnderPointer = 0, admitted = CREATIVE_ASSIGNMENT_REGIONAL_OPERATIONS_V1 }: AskAreaMenuInput): AskAreaMenuRow[] {
+export function askAreaMenuRows({ coverage, layersUnderPointer = 0 }: AskAreaMenuInput): AskAreaMenuRow[] {
   const rows: AskAreaMenuRow[] = [];
   if (coverage > ASK_AREA_MOSTLY_PHOTO) rows.push({ kind: 'mark-less' });
-  for (const job of ASK_AREA_MENU_JOBS) {
-    if (job.operations.every(kind => admitted.includes(kind))) rows.push({ kind: 'job', job });
-  }
-  rows.push({ kind: 'more' });
+  rows.push({ kind: 'job', job: ASK_AREA_REMOVE_JOB }, { kind: 'more' });
   if (layersUnderPointer > 1) rows.push({ kind: 'pick-layer' });
   return rows;
 }

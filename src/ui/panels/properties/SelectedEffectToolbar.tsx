@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { ArrowDown, ArrowLeft, ArrowUp, Copy, MoreHorizontal, RotateCcw, Trash2 } from 'lucide-react';
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { clsx } from 'clsx';
+import { ArrowDown, ArrowLeft, ArrowUp, Copy, MoreHorizontal, RotateCcw, Trash2, type LucideIcon } from 'lucide-react';
 
 import { getOpDefinition } from '@/engine/ops/registry';
+import { isSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
+import { effectAtDefaults } from '@/state/effectStateHelpers';
 import { Tooltip, TooltipIconButton } from '@/ui/primitives';
 import { EFFECT_WORKSPACE_COPY, effectStackPositionText, effectStackShortPositionText, effectWorkspaceActionLabel } from './effectWorkspaceCopy';
 
@@ -26,10 +29,40 @@ interface SelectedEffectToolbarProps {
   readonly message: string;
 }
 
+/** One named row of the actions menu. Refused, it stays reachable and its tooltip says why. */
+function ManagementRow({ icon: Icon, label, onClick, refusal, text }: {
+  icon: LucideIcon;
+  /** The full accessible name, with the adjustment in it. */
+  label: string;
+  onClick: () => void;
+  refusal: string | null;
+  text: string;
+}) {
+  return (
+    <Tooltip content={refusal} open={refusal ? undefined : false} side="left">
+      <button
+        aria-disabled={refusal ? true : undefined}
+        aria-label={label}
+        className={clsx(
+          'focus-ring flex min-h-7 w-full items-center gap-2 rounded px-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11',
+          refusal ? 'cursor-not-allowed opacity-40' : 'hover:bg-hover',
+        )}
+        onClick={refusal ? undefined : onClick}
+        type="button"
+      >
+        <Icon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-secondary" />
+        {text}
+      </button>
+    </Tooltip>
+  );
+}
+
 export function SelectedEffectToolbar({ management, stateToggle, node, index, total, filtering, hidden, known, onAction, onBack, onReveal, undoLabel, message }: SelectedEffectToolbarProps) {
   const detailsRef = useRef<HTMLDetailsElement>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const nodeId = node?.id ?? null;
+  // Unlocking a seed can give Reset something to do without the node changing.
+  useSyncExternalStore(subscribeSeedLock, () => nodeId !== null && isSeedLocked(nodeId));
 
   useEffect(() => {
     setMenuOpen(false);
@@ -63,6 +96,8 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
   if (!node && !status) return null;
   // A 3D LUT's full reset also clears its file reference, so it stays behind the menu with its warning.
   const lut = node?.type === '3d-lut';
+  const resetRefusal = !node || lut ? null : !known ? EFFECT_WORKSPACE_COPY.unavailableHelp
+    : effectAtDefaults(node) ? EFFECT_WORKSPACE_COPY.atDefaults : null;
   return (
     <div className="relative space-y-1.5 border-b border-border px-3 py-2" data-selected-effect-toolbar={node?.id ?? undefined}>
       {node ? <>
@@ -79,7 +114,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
           </div>
         </div>
         {stateToggle}
-        {!lut ? <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!known} label={effectWorkspaceActionLabel('reset', label)} onClick={() => onAction('reset')} side="bottom" size="sm" tooltip={known ? EFFECT_WORKSPACE_COPY.resetDefaults : EFFECT_WORKSPACE_COPY.unavailableHelp}>
+        {!lut ? <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={resetRefusal !== null} label={effectWorkspaceActionLabel('reset', label)} onClick={() => onAction('reset')} side="bottom" size="sm" tooltip={resetRefusal ?? EFFECT_WORKSPACE_COPY.resetDefaults}>
           <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
         </TooltipIconButton> : null}
         <details className="shrink-0" data-effect-management="true" key={node.id} ref={detailsRef}
@@ -109,19 +144,14 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
             </summary>
           </Tooltip>
           <div className="absolute right-2 z-20 mt-1 max-h-[min(440px,60vh)] w-[250px] space-y-2 overflow-y-auto rounded-floating border border-border bg-elevated p-2 [box-shadow:var(--shadow-dialog)]">
-            <div className="flex flex-wrap items-center gap-1">
-              <TooltipIconButton tooltip={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index <= 0 ? EFFECT_WORKSPACE_COPY.atTop : effectWorkspaceActionLabel('up', label)} side="bottom" className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={filtering || index <= 0} label={effectWorkspaceActionLabel('up', label)} onClick={() => onAction('up')} size="sm">
-                <ArrowUp aria-hidden="true" className="h-3.5 w-3.5" />
-              </TooltipIconButton>
-              <TooltipIconButton tooltip={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index >= total - 1 ? EFFECT_WORKSPACE_COPY.atBottom : effectWorkspaceActionLabel('down', label)} side="bottom" className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={filtering || index >= total - 1} label={effectWorkspaceActionLabel('down', label)} onClick={() => onAction('down')} size="sm">
-                <ArrowDown aria-hidden="true" className="h-3.5 w-3.5" />
-              </TooltipIconButton>
-              <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" disabled={!known} label={effectWorkspaceActionLabel('duplicate', label)} onClick={() => { onAction('duplicate'); closeMenu(); }} side="bottom" size="sm" tooltip={known ? effectWorkspaceActionLabel('duplicate', label) : EFFECT_WORKSPACE_COPY.unavailableHelp}>
-                <Copy aria-hidden="true" className="h-3.5 w-3.5" />
-              </TooltipIconButton>
-              <TooltipIconButton className="[@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11" label={effectWorkspaceActionLabel('delete', label)} onClick={() => { onAction('delete'); closeMenu(); }} side="bottom" size="sm" tooltip={effectWorkspaceActionLabel('delete', label)}>
-                <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-              </TooltipIconButton>
+            <div>
+              <ManagementRow icon={ArrowUp} label={effectWorkspaceActionLabel('up', label)} text={EFFECT_WORKSPACE_COPY.moveUp} onClick={() => onAction('up')}
+                refusal={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index <= 0 ? EFFECT_WORKSPACE_COPY.atTop : null} />
+              <ManagementRow icon={ArrowDown} label={effectWorkspaceActionLabel('down', label)} text={EFFECT_WORKSPACE_COPY.moveDown} onClick={() => onAction('down')}
+                refusal={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index >= total - 1 ? EFFECT_WORKSPACE_COPY.atBottom : null} />
+              <ManagementRow icon={Copy} label={effectWorkspaceActionLabel('duplicate', label)} text={EFFECT_WORKSPACE_COPY.duplicate} onClick={() => { onAction('duplicate'); closeMenu(); }}
+                refusal={known ? null : EFFECT_WORKSPACE_COPY.unavailableHelp} />
+              <ManagementRow icon={Trash2} label={effectWorkspaceActionLabel('delete', label)} text={EFFECT_WORKSPACE_COPY.delete} onClick={() => { onAction('delete'); closeMenu(); }} refusal={null} />
             </div>
             {lut ? <div className="flex flex-wrap gap-1.5">
               <Tooltip content={known ? EFFECT_WORKSPACE_COPY.fullResetHelp : EFFECT_WORKSPACE_COPY.unavailableHelp} side="bottom">

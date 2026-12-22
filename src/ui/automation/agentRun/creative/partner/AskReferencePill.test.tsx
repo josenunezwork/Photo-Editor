@@ -113,7 +113,7 @@ describe('AskReferencePill', () => {
     expect(readingPill()).toBeNull();
     expect(readyPill()).toBeNull();
     expect(refusal()?.textContent).toBe(ASK_REFERENCE_ATTACHMENT_COPY.tooLarge('huge-logo.png'));
-    expect(refusal()?.textContent).toBe('huge-logo.png is over 32 MB. Attach a smaller image.');
+    expect(refusal()?.textContent).toBe('huge-logo.png is over 32 MB. Add a smaller image.');
     // A file exactly at the limit is still read, as before.
     pick(sizedFile('edge.png', ASK_REFERENCE_ATTACHMENT_MAX_BYTES));
     expect(reads.calls).toBe(1);

@@ -17,7 +17,9 @@ import {
   formatTimesOpened,
   nextRatingForStarClick,
   notesCharsRemaining,
+  firstTextLine,
   notesDefaultOpen,
+  projectBriefPreview,
   NOTES_COUNTER_WINDOW,
   projectFooterSummary,
   ratingLabel,
@@ -60,6 +62,20 @@ function makeProject(overrides: Partial<LibraryProject> = {}): LibraryProject {
     ...overrides,
   };
 }
+
+describe('closed row previews', () => {
+  it('shows the first line of the notes that has words, or nothing', () => {
+    expect(firstTextLine('\n  \r\n  Reshoot the blue one \nthen export')).toBe('Reshoot the blue one');
+    expect(firstTextLine(' \n ')).toBeNull();
+  });
+
+  it('shows the goal, then the first instruction when there is no goal', () => {
+    const none = { objective: '', keep: [], avoid: [], successChecks: [] };
+    expect(projectBriefPreview({ ...none, objective: 'White background\nsoft shadow', keep: ['Labels'] })).toBe('White background');
+    expect(projectBriefPreview({ ...none, avoid: ['Cropping the product'] })).toBe('Cropping the product');
+    expect(projectBriefPreview(none)).toBeNull();
+  });
+});
 
 describe('shouldShowNotesCounter', () => {
   it('hides the counter well below the cap', () => {
@@ -218,14 +234,14 @@ describe('searchHitNeedsFilterReset', () => {
 
 describe('cullTooltip', () => {
   it('keeps the whole-project sentence while nothing is filtered out', () => {
-    expect(cullTooltip('all', 12)).toBe('Cull this project with the keyboard');
-    expect(cullTooltip('all', 1)).toBe('Cull this project with the keyboard');
+    expect(cullTooltip('all', 12)).toBe('Go through the photos one by one: pick, reject or rate');
+    expect(cullTooltip('all', 1)).toBe('Go through the photos one by one: pick, reject or rate');
   });
 
   it('counts what the narrowed grid will actually walk', () => {
-    expect(cullTooltip('rejects', 12)).toBe('Cull the 12 documents shown with the keyboard');
-    expect(cullTooltip('picks', 2)).toBe('Cull the 2 documents shown with the keyboard');
-    expect(cullTooltip(3, 1)).toBe('Cull the 1 document shown with the keyboard');
+    expect(cullTooltip('rejects', 12)).toBe('Go through the 12 documents shown one by one: pick, reject or rate');
+    expect(cullTooltip('picks', 2)).toBe('Go through the 2 documents shown one by one: pick, reject or rate');
+    expect(cullTooltip(3, 1)).toBe('Go through the 1 document shown one by one: pick, reject or rate');
   });
 
   it('takes no trailing period, as a single-sentence tooltip', () => {

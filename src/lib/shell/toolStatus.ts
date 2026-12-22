@@ -207,13 +207,13 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
     ariaLabel: 'Fixed size marquee height',
     defaultValue: 200,
     label: 'Height',
-    tooltip: 'Exact height in pixels for the Fixed Size marquee placed on click',
+    tooltip: 'Height of the selection each click places, in pixels',
   },
   'marquee-fixed-width': {
     ariaLabel: 'Fixed size marquee width',
     defaultValue: 200,
     label: 'Width',
-    tooltip: 'Exact width in pixels for the Fixed Size marquee placed on click',
+    tooltip: 'Width of the selection each click places, in pixels',
   },
   'paint-spacing': {
     ariaLabel: 'Brush spacing',
@@ -225,13 +225,13 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
     ariaLabel: 'Magnetic lasso edge contrast',
     defaultValue: 50,
     label: 'Contrast',
-    tooltip: 'Edge contrast scales how strongly faint edges attract the magnetic path',
+    tooltip: 'How strongly the path is drawn to faint edges',
   },
   'selection-feather': {
     ariaLabel: 'Selection feather radius',
     defaultValue: 0,
     label: 'Feather',
-    tooltip: 'Selection feather radius softens marquee and lasso edges in pixels',
+    tooltip: 'How far the edge of the next selection fades, in pixels',
   },
   'text-font-size': {
     ariaLabel: 'Text font size',
@@ -240,28 +240,28 @@ const COMPACT_TOOL_NUMBER_META: Record<CompactToolNumberField, CompactToolNumber
     tooltip: 'Text font size sets the inserted text size in pixels',
   },
   'text-letter-spacing': {
-    ariaLabel: 'Text tracking',
+    ariaLabel: 'Letter spacing',
     defaultValue: 0,
-    label: 'Tracking',
-    tooltip: 'Text tracking controls extra space between letters in pixels',
+    label: 'Letter spacing',
+    tooltip: 'Extra space between letters, in pixels',
   },
   'text-line-height': {
     ariaLabel: 'Text line height',
     defaultValue: 1.25,
     label: 'Line height',
-    tooltip: 'Text line height controls vertical spacing between text lines',
+    tooltip: 'Space between lines, as a multiple of the text size',
   },
   'wand-feather': {
     ariaLabel: 'Magic wand feather radius',
     defaultValue: 0,
     label: 'Feather',
-    tooltip: 'Magic wand feather radius softens the selected edge after matching pixels',
+    tooltip: 'How far the edge of the next selection fades, in pixels',
   },
   'wand-threshold': {
     ariaLabel: 'Magic wand threshold',
     defaultValue: 15,
     label: 'Threshold',
-    tooltip: 'Magic wand threshold controls how similar pixels must be to the clicked color',
+    tooltip: 'How far a color may differ from the one you click; higher selects more',
   },
 };
 const TOOL_SLIDER_META: Record<ToolSliderField, ToolSliderMeta> = {
@@ -375,25 +375,25 @@ export function selectionModeToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Replace the current selection',
       label: 'New',
-      tooltip: 'Start a new selection and replace the current selection mask',
+      tooltip: 'Replace the current selection',
       value: 'replace',
     },
     {
       ariaLabel: 'Add to the current selection',
       label: 'Add',
-      tooltip: 'Add the new shape to the current selection mask',
+      tooltip: 'Add to the current selection, or hold Shift',
       value: 'add',
     },
     {
       ariaLabel: 'Subtract from the current selection',
       label: 'Subtract',
-      tooltip: 'Remove the new shape from the current selection mask',
+      tooltip: 'Take away from the current selection, or hold ' + altKeyLabel(),
       value: 'subtract',
     },
     {
       ariaLabel: 'Intersect with the current selection',
       label: 'Intersect',
-      tooltip: 'Keep only the overlap between the new shape and current selection mask',
+      tooltip: 'Keep only the overlap, or hold Shift+' + altKeyLabel(),
       value: 'intersect',
     },
   ];
@@ -421,13 +421,13 @@ export function marqueeStyleToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Normal marquee style',
       label: 'Drag',
-      tooltip: 'Drag to draw the selection; the aspect ratio preset constrains the drag',
+      tooltip: 'Drag to draw the selection at any size',
       value: 'normal',
     },
     {
       ariaLabel: 'Fixed size marquee style',
       label: 'Fixed size',
-      tooltip: 'Click to place a selection with the Width and Height set in this bar',
+      tooltip: 'Click to place a selection of the Width and Height you set',
       value: 'fixed-size',
     },
   ];
@@ -437,14 +437,14 @@ export function lassoModeToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
       ariaLabel: 'Freehand lasso mode',
-      label: 'Free',
-      tooltip: 'Drag to draw a freehand selection outline',
+      label: 'Freehand',
+      tooltip: 'Drag around the area',
       value: 'freehand',
     },
     {
       ariaLabel: 'Polygon lasso mode',
-      label: 'Polygonal',
-      tooltip: 'Click points to build a straight-edge polygon selection',
+      label: 'Polygon',
+      tooltip: 'Click each corner; Enter closes the shape',
       value: 'polygon',
     },
     /*
@@ -463,7 +463,7 @@ export function lassoModeToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Circle Region lasso mode',
       label: 'Circle',
-      tooltip: 'Draw a ring around the area to match it locally; the ring is reviewed before it becomes a selection',
+      tooltip: 'Circle an object to find its edge on this device; you review it before it becomes a selection',
       value: 'ring-assist',
     },
   ];
@@ -474,13 +474,13 @@ export function wandScopeToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Select only contiguous matching pixels',
       label: 'Touching',
-      tooltip: 'Limit the wand to matching pixels connected to the click point',
+      tooltip: 'Only matching pixels connected to where you click',
       value: 'on',
     },
     {
       ariaLabel: 'Select all matching pixels',
       label: 'Everywhere',
-      tooltip: 'Select every matching pixel in the sampled source, even if separated',
+      tooltip: 'Every matching pixel, connected or not',
       value: 'off',
     },
   ];
@@ -508,13 +508,13 @@ export function wandSampleSourceToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Sample the merged visible image',
       label: 'All layers',
-      tooltip: 'Compare against the visible merged composite when finding matching pixels',
+      tooltip: 'Match against everything you see',
       value: 'on',
     },
     {
       ariaLabel: 'Sample only the active layer',
       label: 'This layer',
-      tooltip: 'Compare against pixels from the active layer only',
+      tooltip: 'Match against the active layer only',
       value: 'off',
     },
   ];
@@ -525,24 +525,24 @@ export function magneticSampleSourceToggleItems(): ToolToggleOptionMeta[] {
     {
       ariaLabel: 'Find edges in the merged visible image',
       label: 'All layers',
-      tooltip: 'Find edges in the visible merged composite',
+      tooltip: 'Find edges in everything you see',
       value: 'on',
     },
     {
       ariaLabel: 'Find edges in the active layer only',
       label: 'This layer',
-      tooltip: 'Find edges in the active layer only, ignoring layers above and below',
+      tooltip: 'Find edges in the active layer only',
       value: 'off',
     },
   ];
 }
 
 export function wandEdgeSwitchMeta(): ToolSwitchOptionMeta {
-  return { label: 'Smooth edge', tooltip: 'Antialias the wand edge for smoother selection boundaries' };
+  return { label: 'Smooth edge', tooltip: 'Smooth the jagged steps along the selection edge' };
 }
 
 export function wandPreviewSwitchMeta(): ToolSwitchOptionMeta {
-  return { label: 'Preview', tooltip: 'Show a provisional selection while the pointer is over the canvas' };
+  return { label: 'Preview', tooltip: 'Outline what a click would select, under the pointer' };
 }
 
 export function bucketScopeToggleItems(): ToolToggleOptionMeta[] {
@@ -722,11 +722,11 @@ export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean
     return active
       ? {
           ariaLabel: 'Turn bold text off',
-          tooltip: 'Bold is enabled; click to return text to regular weight',
+          tooltip: 'Remove bold',
         }
       : {
           ariaLabel: 'Turn bold text on',
-          tooltip: 'Apply bold weight to new text',
+          tooltip: 'Make text bold',
         };
   }
 
@@ -734,11 +734,11 @@ export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean
     return active
       ? {
           ariaLabel: 'Turn underline off',
-          tooltip: 'Underline is enabled; click to remove the rule under the text',
+          tooltip: 'Remove underline',
         }
       : {
           ariaLabel: 'Turn underline on',
-          tooltip: 'Draw a rule under the text',
+          tooltip: 'Underline text',
         };
   }
 
@@ -746,22 +746,22 @@ export function textStyleToggleMeta(field: TextStyleToggleField, active: boolean
     return active
       ? {
           ariaLabel: 'Turn strikethrough off',
-          tooltip: 'Strikethrough is enabled; click to remove the rule through the text',
+          tooltip: 'Remove strikethrough',
         }
       : {
           ariaLabel: 'Turn strikethrough on',
-          tooltip: 'Draw a rule through the text',
+          tooltip: 'Strike through text',
         };
   }
 
   return active
     ? {
         ariaLabel: 'Turn italic text off',
-        tooltip: 'Italic is enabled; click to return text to upright style',
+        tooltip: 'Remove italic',
       }
     : {
         ariaLabel: 'Turn italic text on',
-        tooltip: 'Apply italic style to new text',
+        tooltip: 'Make text italic',
       };
 }
 

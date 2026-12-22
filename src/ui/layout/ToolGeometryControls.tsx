@@ -66,22 +66,19 @@ export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; too
         </div>
       </div>
       {tool === 'transform' ? (
-        <div className="flex items-center gap-2">
-          <span className="text-[11px] text-secondary">{toolGeometryDraftCopy.angle}</span>
-          <div className={`w-[96px] ${FIELD_SEAT}`}>
-            <NumberInput
-              {...workflow.field('angle', shownGeometry(normalizedDegrees((layer?.rotation ?? 0) * (180 / Math.PI))))}
-              aria-label={angleMeta.ariaLabel}
-              disabled={disabled}
-              label="∠"
-              className="!pl-1"
-              expression
-              scrub
-              step={1}
-              tooltip={angleMeta.tooltip}
-              unit="°"
-            />
-          </div>
+        <div className={`w-[104px] ${FIELD_SEAT}`}>
+          <NumberInput
+            {...workflow.field('angle', shownGeometry(normalizedDegrees((layer?.rotation ?? 0) * (180 / Math.PI))))}
+            aria-label={angleMeta.ariaLabel}
+            disabled={disabled}
+            label={toolGeometryDraftCopy.angle}
+            className="!pl-1"
+            expression
+            scrub
+            step={1}
+            tooltip={angleMeta.tooltip}
+            unit="°"
+          />
         </div>
       ) : null}
       {tool === 'transform' && layer ? <LayerTransformFields key={layer.id} layer={layer} inline /> : null}

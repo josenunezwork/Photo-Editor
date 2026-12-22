@@ -1,6 +1,6 @@
 import { memo, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
-import { Check, MoreHorizontal, X } from 'lucide-react';
+import { MoreHorizontal } from 'lucide-react';
 import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { energyView, type EnergyTints } from '@/ui/primitives/energy';
@@ -12,6 +12,7 @@ import { documentFlag, documentRating } from './browserModel';
 import type { ProjectMenuMarks } from './projectMenuMarks';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
 import { useProjectRunTileState, type ProjectRunTileState } from './catalogue-flow/useProjectRunTileState';
+import { ProjectFlagBadge } from './ProjectFlagBadge';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
 import { NotThisOne } from './first-row/NotThisOne';
@@ -319,20 +320,6 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
 }
 
 /**
- * The flag as a 16 px circle at every size: a tick for Pick, a cross for Reject. The word stays as sr-only text, so a
- * 132 px tile has room for the corner pill beside it.
- */
-export function ProjectFlagBadge({ flag, label }: { flag: 'pick' | 'reject' | null | undefined; label: string }) {
-  const Mark = flag === 'pick' ? Check : X;
-  return <span className={'pointer-events-none absolute right-1.5 top-1.5 flex h-4 w-4 items-center justify-center rounded-full border text-primary shadow-sm '
-    + (flag === 'pick' ? 'border-accent bg-accent-surface' : 'border-danger bg-danger-surface')}
-  data-project-doc-flag-badge={flag ?? 'none'}>
-    <Mark aria-hidden="true" className="h-2.5 w-2.5" strokeWidth={3} />
-    <span className="sr-only">{label}</span>
-  </span>;
-}
-
-/**
  * The compact footer gives the name the tile's whole width. Its trailing control shows on hover, on focus inside the
  * tile and while its popover is open (its own classes); the same three moments make room for it on the right.
  */
@@ -466,7 +453,7 @@ function ProjectGridTileView({
         {selectionMode ? <Checkbox aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected} label=""
           className="absolute left-1.5 top-1.5 z-10" rowClassName="min-h-4" disabled={working} tabIndex={accessoryTabIndex}
           onChange={event => call(actions => actions.check(ref, (event.nativeEvent as globalThis.MouseEvent).shiftKey))} /> : null}
-        {draft && (peeking || showOriginal) ? <span className={'pointer-events-none absolute top-1.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[10px] font-medium leading-4 text-secondary shadow-sm '
+        {draft && (peeking || showOriginal) ? <span className={'pointer-events-none absolute top-1.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[11px] font-medium leading-4 text-secondary shadow-sm '
           + (selectionMode ? 'left-7' : 'left-1.5')} data-project-doc-draft-badge="original">
           {TILE_DRAFT_COPY.original}</span> : null}
         {/* Only unavailable sources need a warning over the photo itself. */}

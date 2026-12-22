@@ -83,25 +83,25 @@ export function effectSoloControlMeta(
   const node = matches.length === 1 ? matches[0] ?? null : null;
   if (nodeId && matches.length > 1) {
     return {
-      ariaLabel: 'Solo preview unavailable because this effect id is duplicated',
+      ariaLabel: 'Solo preview unavailable because this adjustment is duplicated',
       disabled: true,
-      tooltip: 'This loaded stack contains duplicate effect ids · repair the stack before using Solo preview',
+      tooltip: 'Two adjustments on this layer share an ID, so neither can be soloed',
     };
   }
 
   if (node && !hasOp(node.type)) {
     return {
-      ariaLabel: 'Solo preview unavailable for this unsupported effect',
+      ariaLabel: 'Solo preview unavailable for this unsupported adjustment',
       disabled: true,
-      tooltip: 'This loaded effect is not supported by the current editor and cannot be soloed',
+      tooltip: 'This adjustment is not available in this version, so it cannot be soloed',
     };
   }
 
   if (!node) {
     return {
-      ariaLabel: 'Select an effect to use Solo preview',
+      ariaLabel: 'Select an adjustment to use Solo preview',
       disabled: true,
-      tooltip: 'Select an effect to preview it without the rest of this layer effect stack',
+      tooltip: 'Select an adjustment to preview it alone',
     };
   }
 
@@ -112,7 +112,7 @@ export function effectSoloControlMeta(
     return {
       ariaLabel: 'Exit ' + label + ' solo preview',
       disabled: false,
-      tooltip: 'Exit ' + label + ' solo preview · Esc restores the full effect stack',
+      tooltip: 'Exit ' + label + ' solo preview · Esc shows every adjustment again',
     };
   }
 
@@ -125,21 +125,21 @@ export function effectSoloControlMeta(
 
   if (node.enabled && bypassedEnabledCount === 0) {
     return {
-      ariaLabel: label + ' is already the only active effect on ' + layer.name,
+      ariaLabel: label + ' is already the only adjustment showing on ' + layer.name,
       disabled: true,
-      tooltip: label + ' is already the only active effect on ' + layer.name,
+      tooltip: label + ' is already the only adjustment showing on ' + layer.name,
     };
   }
 
   const bypassCopy = bypassedEnabledCount === 0
     ? ' without changing history'
-    : ' and bypass ' + bypassedEnabledCount.toString() + ' other active '
-      + (bypassedEnabledCount === 1 ? 'effect' : 'effects') + ' without changing history';
+    : ' and hide ' + bypassedEnabledCount.toString() + ' other '
+      + (bypassedEnabledCount === 1 ? 'adjustment' : 'adjustments') + ' without changing history';
 
   return {
-    ariaLabel: 'Solo preview ' + label + ' effect',
+    ariaLabel: 'Solo preview ' + label + ' adjustment',
     disabled: false,
-    tooltip: 'Solo ' + label + ' · temporarily ' + (node.enabled ? 'show it alone' : 'enable it') + bypassCopy,
+    tooltip: 'Solo ' + label + ' · temporarily ' + (node.enabled ? 'show it alone' : 'show it') + bypassCopy,
   };
 }
 

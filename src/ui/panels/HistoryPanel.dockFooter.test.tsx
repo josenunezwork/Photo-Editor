@@ -44,7 +44,7 @@ describe('History counters line in the dock', () => {
     reveals = [];
     addSteps(3);
     const stats = screen.getByRole('group', { name: 'History statistics' });
-    const current = screen.getByRole('option', { name: /^Current state/ });
+    const current = screen.getByRole('option', { name: /^Current step/ });
     const order = reveals.map(reveal => reveal.target);
     expect(order).toContain(stats);
     expect(order.lastIndexOf(stats)).toBeLessThan(order.lastIndexOf(current));
@@ -60,6 +60,6 @@ describe('History counters line in the dock', () => {
     act(() => { useEditorStore.getState().undo(); });
     const stats = screen.getByRole('group', { name: 'History statistics' });
     expect(reveals.some(reveal => reveal.target === stats)).toBe(false);
-    expect(reveals.some(reveal => reveal.target === screen.getByRole('option', { name: /^Current state/ }))).toBe(true);
+    expect(reveals.some(reveal => reveal.target === screen.getByRole('option', { name: /^Current step/ }))).toBe(true);
   });
 });

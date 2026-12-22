@@ -1,15 +1,9 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { Check, KeyRound, RotateCcw, SlidersHorizontal } from 'lucide-react';
-import { clsx } from 'clsx';
+import { KeyRound, RotateCcw, SlidersHorizontal } from 'lucide-react';
 
 import {
-  ACCENT_PRESETS,
   APPEARANCE_RESOLVED_EVENT,
-  DEFAULT_ACCENT,
-  GRAPHITE_ACCENT,
-  accentVarsFor,
-  normalizeAccent,
   resolveThemeMode,
   type AppearanceState,
   type ResolvedThemeMode,
@@ -17,14 +11,13 @@ import {
 } from '@/lib/platform/appearance';
 import {
   EXPERIENCE_MODE_OPTIONS,
-  EXPERIENCE_MODE_PARITY_NOTE,
   experienceModeOption,
   type ExperienceMode,
 } from '@/lib/shell/experienceMode';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
-import { ColorSwatch, Dialog, Switch, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { Dialog, Switch, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -38,7 +31,6 @@ export function PreferencesDialog({
   appearance,
   canResetWorkspace,
   experienceMode,
-  onAccentChange,
   onAccountsRequestHandled,
   onExperienceModeChange,
   onOpenChange,
@@ -51,7 +43,6 @@ export function PreferencesDialog({
   appearance: AppearanceState;
   canResetWorkspace: boolean;
   experienceMode: ExperienceMode;
-  onAccentChange: (accent: string) => void;
   onExperienceModeChange: (mode: ExperienceMode) => void;
   onOpenChange: (open: boolean) => void;
   onResetWorkspace: () => void;
@@ -146,40 +137,14 @@ export function PreferencesDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens Accounts; new callback identities are not one
   }, [accountsRequest, desktopAccounts]);
 
-  const effectiveTheme = appearance.theme === 'system' ? resolvedSystemTheme : appearance.theme;
-  const normalizedAccent = normalizeAccent(appearance.accent) ?? DEFAULT_ACCENT;
-  const resolvedAccent = accentVarsFor(normalizedAccent, effectiveTheme).accent;
-  // Pass the chosen hex to the picker so Light-mode contrast clamping does not pull the handle back during drags.
-  const pickerAccent = normalizedAccent === GRAPHITE_ACCENT ? resolvedAccent : normalizedAccent;
-  const accentAdjusted = normalizedAccent !== GRAPHITE_ACCENT && resolvedAccent.toLowerCase() !== pickerAccent.toLowerCase();
-
   const footer = (
-    <>
-      <div className="mr-auto flex min-w-0 flex-wrap items-center gap-2">
-        <button
-          aria-describedby={canResetWorkspace ? undefined : 'preferences-reset-workspace-reason'}
-          aria-disabled={!canResetWorkspace}
-          className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
-          onClick={() => { if (canResetWorkspace) onResetWorkspace(); }}
-          type="button"
-        >
-          <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-          {COPY.resetWorkspace}
-        </button>
-        {canResetWorkspace ? null : (
-          <span className="text-[11px] text-muted" id="preferences-reset-workspace-reason">
-            {COPY.resetWorkspaceReason}
-          </span>
-        )}
-      </div>
-      <button
-        className={`${DIALOG_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`}
-        onClick={() => onOpenChange(false)}
-        type="button"
-      >
-        Close
-      </button>
-    </>
+    <button
+      className={`${DIALOG_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`}
+      onClick={() => onOpenChange(false)}
+      type="button"
+    >
+      Close
+    </button>
   );
 
   return (
@@ -212,10 +177,10 @@ export function PreferencesDialog({
             }}
             value={experienceMode}
           />
-          <p className="text-[11px] leading-4 text-muted">{experienceModeOption(experienceMode).description}</p>
-          {/* The line above says what the chosen workspace is; what stays the same
-              across them is read with each option rather than printed under both. */}
-          <p className="sr-only" id="preferences-experience-parity">{EXPERIENCE_MODE_PARITY_NOTE}</p>
+          <div className="space-y-0.5 text-[11px] leading-4 text-muted">
+            <p>{experienceModeOption(experienceMode).description.replace(COPY.modeParity, '').trim()}</p>
+            <p id="preferences-experience-parity">{COPY.modeParity}</p>
+          </div>
         </section>
         <section aria-labelledby="preferences-appearance-heading" className="space-y-2.5">
           <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-appearance-heading">{COPY.appearanceHeading}</div>
@@ -239,45 +204,33 @@ export function PreferencesDialog({
               ) : null}
             </div>
           </div>
-          <div className="grid grid-cols-[60px_1fr] items-start gap-3 text-[12px] text-secondary">
-            <span className="pt-1">{COPY.accent}</span>
-            <div className="flex min-w-0 flex-col gap-2">
-              <div className="grid w-fit grid-cols-8 gap-1.5 [@media(pointer:coarse)]:grid-cols-4">
-                {ACCENT_PRESETS.map((preset) => {
-                  const active = normalizedAccent === preset.value.toLowerCase();
-                  // Graphite is a per-theme ink, not a hex, so every swatch paints the fill and check it resolves to.
-                  const swatch = accentVarsFor(preset.value, effectiveTheme);
-
-                  return (
-                    <Tooltip content={preset.name} key={preset.id} side="top">
-                      <button
-                        aria-label={COPY.accentNamed(preset.name)}
-                        aria-pressed={active}
-                        className={clsx(
-                          'focus-ring grid h-6 w-6 place-items-center rounded-full transition-transform duration-150 ease-pro hover:scale-105 active:scale-95 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
-                          active
-                            ? '[&:not(:focus-visible)]:ring-[1.5px] [&:not(:focus-visible)]:ring-primary [&:not(:focus-visible)]:ring-offset-1 [&:not(:focus-visible)]:ring-offset-elevated'
-                            : '[&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]',
-                        )}
-                        onClick={() => onAccentChange(preset.value)}
-                        style={{ backgroundColor: swatch.accent, color: swatch.onAccent }}
-                        type="button"
-                      >
-                        {active ? <Check aria-hidden="true" className="h-3.5 w-3.5 drop-shadow" strokeWidth={2.5} /> : null}
-                      </button>
-                    </Tooltip>
-                  );
-                })}
+        </section>
+        <section aria-labelledby="preferences-workspace-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
+          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-workspace-heading">{COPY.workspaceHeading}</div>
+          <div className="divide-y divide-hairline rounded-floating bg-control-fill">
+            <PreferenceCheck
+              checked={showPixelGrid}
+              description={COPY.pixelGridDescription}
+              label={COPY.pixelGrid}
+              onChange={onTogglePixelGrid}
+            />
+            <div className="flex items-center justify-between gap-3 px-3 py-2">
+              <div className="min-w-0">
+                <div className="text-[12px] text-primary">{COPY.layout}</div>
+                {canResetWorkspace ? null : (
+                  <p className="text-[11px] leading-snug text-muted" id="preferences-reset-workspace-reason">{COPY.resetWorkspaceReason}</p>
+                )}
               </div>
-              <div className="inline-flex w-fit max-w-full items-center gap-2 rounded-floating bg-control-fill py-0.5 pl-1.5 pr-2.5">
-                <ColorSwatch hideLabel label={COPY.customAccent} onChange={onAccentChange} value={pickerAccent} />
-                <Tooltip content={<span className="numeric font-mono uppercase">{pickerAccent}</span>} side="top">
-                  <span className="whitespace-nowrap text-[11px] text-secondary">{COPY.customAccentChip}</span>
-                </Tooltip>
-              </div>
-              {accentAdjusted ? (
-                <p className="text-[11px] leading-4 text-muted">{COPY.accentAdjusted(resolvedAccent)}</p>
-              ) : null}
+              <button
+                aria-describedby={canResetWorkspace ? undefined : 'preferences-reset-workspace-reason'}
+                aria-disabled={!canResetWorkspace}
+                className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
+                onClick={() => { if (canResetWorkspace) onResetWorkspace(); }}
+                type="button"
+              >
+                <RotateCcw aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                {COPY.resetWorkspace}
+              </button>
             </div>
           </div>
         </section>
@@ -296,36 +249,22 @@ export function PreferencesDialog({
               label={PAID_IMAGE_GENERATION_PREFERENCE_COPY.label}
               onChange={() => usePaidImageGenerationPreference.getState().setChoice(!paidImageGeneration)}
             /> : null}
+            {desktopAccounts ? (
+              <div className="flex items-center justify-between gap-3 px-3 py-2">
+                <p className="min-w-0 text-[12px] text-secondary">{ACCOUNTS_PREFERENCE_COPY.description}</p>
+                <button
+                  className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`}
+                  onClick={openAccountsFromPreferences}
+                  ref={accountsButtonRef}
+                  type="button"
+                >
+                  <KeyRound aria-hidden="true" focusable="false" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+                  {ACCOUNTS_PREFERENCE_COPY.open}
+                </button>
+              </div>
+            ) : null}
           </div>
         </section>
-        <section aria-labelledby="preferences-workspace-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
-          <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-workspace-heading">{COPY.workspaceHeading}</div>
-          <div className="divide-y divide-hairline rounded-floating bg-control-fill">
-            <PreferenceCheck
-              checked={showPixelGrid}
-              description={COPY.pixelGridDescription}
-              label={COPY.pixelGrid}
-              onChange={onTogglePixelGrid}
-            />
-          </div>
-        </section>
-        {desktopAccounts ? (
-          <section aria-labelledby="preferences-accounts-heading" className="space-y-2.5 border-t border-hairline pt-4 sm:col-span-2">
-            <div className={DIALOG_SECTION_LABEL_CLASS} id="preferences-accounts-heading">{ACCOUNTS_PREFERENCE_COPY.heading}</div>
-            <div className="flex items-center justify-between gap-3">
-              <p className="min-w-0 text-[12px] text-secondary">{ACCOUNTS_PREFERENCE_COPY.description}</p>
-              <button
-                className={`btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover active:scale-[.98]`}
-                onClick={openAccountsFromPreferences}
-                ref={accountsButtonRef}
-                type="button"
-              >
-                <KeyRound aria-hidden="true" focusable="false" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
-                {ACCOUNTS_PREFERENCE_COPY.open}
-              </button>
-            </div>
-          </section>
-        ) : null}
       </div>
     </Dialog>
     {accountsOpen ? (

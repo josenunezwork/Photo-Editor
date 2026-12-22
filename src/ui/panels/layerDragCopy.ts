@@ -2,12 +2,12 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import type { LayerDropPosition } from '@/model/EditorValueTypes';
 
 export const LAYER_DRAG_COPY = {
-  retired: 'The layer context changed. Start a new drag from the current stack.',
-  cancelled: 'The layer drag was canceled. No move was requested.',
-  movingDestination: 'Choose a destination outside the moving layers and their children.',
+  retired: 'The layers changed. Start the drag again.',
+  cancelled: 'Drag canceled. Nothing moved.',
+  movingDestination: 'A group can’t move inside itself.',
 } as const;
 
 export function layerDragDestinationText(count: number, name: string, position: LayerDropPosition): string {
-  const destination = position === 'inside' ? 'inside group' : position;
-  return 'Move ' + countNoun(count, 'selected layer') + ' ' + destination + ' “' + name + '”';
+  const subject = count > 1 ? countNoun(count, 'layer') + ' ' : '';
+  return 'Move ' + subject + (position === 'inside' ? 'into' : position) + ' “' + name + '”';
 }

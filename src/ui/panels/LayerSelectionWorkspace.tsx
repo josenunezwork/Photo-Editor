@@ -30,7 +30,6 @@ interface Props {
   readonly filterActive: boolean;
   readonly filterKey: string;
   readonly setLayerSelection: (ids: readonly string[], activeId?: string) => void;
-  readonly clearFilters: () => void;
   /** Select/Add matches follow the panel's find tools; the review row needs a selection of more than one layer. */
   readonly showMatches: boolean;
   /**
@@ -111,7 +110,7 @@ function restoreRemovalFocus(claim: RemovalFocus, context: LayerSelectionWorkspa
 
 /** The selected-member list is independent of the layer treegrid and never navigates its rows. */
 export function LayerSelectionWorkspace({
-  context, matchingLayerIds, displayedLayerIds, filterActive, filterKey, setLayerSelection, clearFilters, showMatches,
+  context, matchingLayerIds, displayedLayerIds, filterActive, filterKey, setLayerSelection, showMatches,
   onReviewControlRemoved,
 }: Props) {
   const [expanded, setExpanded] = useState(false);
@@ -169,17 +168,6 @@ export function LayerSelectionWorkspace({
       const text = settlement.text;
       setOutcome((previous) => ({ text, witness, filterKey, sequence: (previous?.sequence ?? 0) + 1 }));
     }
-  };
-
-  const organize = () => {
-    retireFocus();
-    const state = useEditorStore.getState();
-    if (layerSelectionContextIsCurrent(context, state)) {
-      clearFilters();
-      return;
-    }
-    const witness = captureWitness(state);
-    if (witness) setOutcome((previous) => ({ text: COPY.retired, witness, filterKey, sequence: (previous?.sequence ?? 0) + 1 }));
   };
 
   const buttonClass = 'btn btn-quiet focus-ring mo-press min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
@@ -248,13 +236,6 @@ export function LayerSelectionWorkspace({
             ))}
           </ul>
           {projection.members.length === 0 ? <p className="p-6 text-center text-[12px] text-secondary">{COPY.empty}</p> : null}
-        </div>
-      ) : null}
-      {filterActive ? (
-        <div className="border-t border-border p-2">
-          <Tooltip content={COPY.organizeScope}>
-            <button className={buttonClass} onClick={organize} type="button">{COPY.organize}</button>
-          </Tooltip>
         </div>
       ) : null}
       <div aria-atomic="true" aria-live="polite" className={outcomeCurrent ? 'border-t border-border px-2 py-1.5 text-[11px] leading-4 text-secondary' : 'sr-only'} data-selection-outcome="true">

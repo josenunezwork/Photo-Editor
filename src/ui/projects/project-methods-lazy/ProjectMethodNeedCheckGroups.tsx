@@ -72,6 +72,7 @@ import {
 import { useRovingResultSection } from './useRovingResultSection';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { downscaleRgba, RgbaView, type RgbaPixels } from './RgbaView';
 
 import { ProjectMethodGroupDecision } from './ProjectMethodGroupDecision';
@@ -1602,14 +1603,18 @@ export function ProjectMethodNeedCheckGroups({
           ref={stepRow}
           style={{ top: sticky?.top ?? 0 }}>
           {orderedChecks.length > 1 ? <span className="flex shrink-0 items-center">
-            <button aria-keyshortcuts="K" aria-label={REVIEW_COPY.previousCheck} className={ICON_GHOST} disabled={activeIndex === 0}
-              onClick={() => stepCheck(-1)} title={REVIEW_COPY.previousCheck} type="button">
-              <ChevronLeft aria-hidden="true" size={16} />
-            </button>
-            <button aria-keyshortcuts="J" aria-label={REVIEW_COPY.nextCheck} className={ICON_GHOST} disabled={activeIndex === orderedChecks.length - 1}
-              onClick={() => stepCheck(1)} title={REVIEW_COPY.nextCheck} type="button">
-              <ChevronRight aria-hidden="true" size={16} />
-            </button>
+            <Tooltip content={REVIEW_COPY.previousCheck} shortcut="K" side="bottom">
+              <button aria-keyshortcuts="K" aria-label={REVIEW_COPY.previousCheck} className={ICON_GHOST} disabled={activeIndex === 0}
+                onClick={() => stepCheck(-1)} type="button">
+                <ChevronLeft aria-hidden="true" size={16} />
+              </button>
+            </Tooltip>
+            <Tooltip content={REVIEW_COPY.nextCheck} shortcut="J" side="bottom">
+              <button aria-keyshortcuts="J" aria-label={REVIEW_COPY.nextCheck} className={ICON_GHOST} disabled={activeIndex === orderedChecks.length - 1}
+                onClick={() => stepCheck(1)} type="button">
+                <ChevronRight aria-hidden="true" size={16} />
+              </button>
+            </Tooltip>
           </span> : null}
           {activeIndex >= 0 && orderedChecks.length > 1 ? <span className="numeric shrink-0 whitespace-nowrap text-[11px] text-secondary">
             {REVIEW_COPY.checkPosition(activeIndex + 1, orderedChecks.length)}

@@ -281,7 +281,7 @@ describe('Ask Point and Brush marks on the on-device object selector', () => {
     render(<AskAreaComposerBar />);
     expect(document.querySelector('[data-ask-area-hint]')).toBeNull();
     act(() => setAskMarkedArea({ documentId: doc.id, revision: doc.revision, width: W, height: H }, objectMask()));
-    expect(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }).getAttribute('aria-label')).toBe('Clear mark');
+    expect(screen.getByRole('button', { name: ASK_AREA_COPY.removeArea }).getAttribute('aria-label')).toBe('Clear area');
     expect(document.querySelector('[data-ask-area-hint]')).toBeNull();
     resetMarkedAskAreaMemory();
   });

@@ -14,6 +14,7 @@ import { lookNeedsObjectModel, objectModelOnDevice } from './away/objectModelAsk
 import { setUnattended, watchedFolderIdentity } from './away/unattended';
 import { startWatchRuntime, stopWatchRuntimeForTests } from './away/watchRuntime';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
+import { readSavedHotFolder, saveHotFolder } from '@/lib/automation/project/hotFolder/hotFolder';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { HotFolderPanel, hotFolderDeps } from './HotFolderPanel';
 import type { ProjectMenuOpener } from './projectMenuOpener';
@@ -225,6 +226,32 @@ describe('HotFolderPanel', () => {
     expect(screen.getByRole('button', { name: COPY.stop }).className).toBe(`${DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`);
   });
 
+  it('says what watching does above the setup form, with nothing folded away', async () => {
+    await openPanel();
+    const intro = screen.getByText('Photos in this folder, and any you put there later, are added to this project. Results you keep are saved in a folder inside it. Originals are never changed.');
+    expect(Boolean(intro.compareDocumentPosition(screen.getByText(COPY.noFolder)) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
+    expect(screen.getByText('Photos stay on this device. Nothing is uploaded.')).toBeTruthy();
+    expect(document.querySelector('details')).toBeNull();
+  });
+
+  it('with a saved folder and nothing running, offers Start Watching and Remove Saved Folder', async () => {
+    localStorage.clear();
+    saveHotFolder(localStorage, { ...runningConfig, grantId: 'a'.repeat(32) });
+    render(<HotFolderPanel project={project} />);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launch })); });
+    await act(async () => { await Promise.resolve(); });
+    expect(screen.getByRole('button', { name: COPY.start })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.resume })).toBeNull();
+    expect(screen.queryByRole('button', { name: COPY.stop })).toBeNull();
+    expect(screen.queryByText(COPY.noFolder)).toBeNull();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.removeSaved })); });
+    expect(readSavedHotFolder(localStorage, 'p1')).toBeNull();
+    expect(screen.getByText(COPY.noFolder)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.removeSaved })).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.chooseFolder }));
+    expect(fake.switchOn).not.toHaveBeenCalled();
+  });
+
   it('puts the unattended tick after the Look field while setting up', async () => {
     fake.pick.mockResolvedValueOnce({ ok: true, value: { id: 'g9', name: 'Drop In' } });
     await openPanel();
@@ -239,7 +266,7 @@ describe('HotFolderPanel', () => {
     await openRunningPanel(COPY.launchWatching);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     const text = screen.getByRole('dialog').textContent ?? '';
-    expect(text).toContain('3 new photos are waiting for you.');
+    expect(text).toContain('3 new photos are in the project. The Look hasn’t started on them by itself.');
     expect(text).not.toContain(UNATTENDED_COPY.folderOn('Old', 'Clean White'));
     expect((screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Old') }) as HTMLInputElement).checked).toBe(false);
   });
@@ -284,6 +311,8 @@ describe('HotFolderPanel', () => {
     const activity = screen.getByRole('region', { name: 'Photos' });
     expect(activity.textContent).toContain('3');
     expect(activity.textContent).toContain('12');
+    for (const label of ['In queue', 'Kept and saved', 'Could not add']) expect(activity.textContent).toContain(label);
+    expect(activity.textContent).toContain('3 in queue · 12 kept and saved · 1 could not be added');
     expect(activity.textContent).toContain('1');
   });
 

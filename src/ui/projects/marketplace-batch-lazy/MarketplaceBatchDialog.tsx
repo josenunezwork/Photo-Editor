@@ -12,10 +12,11 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { Dialog } from '@/ui/primitives/Dialog';
 import { Checkbox } from '@/ui/primitives/Checkbox';
 import { Select } from '@/ui/primitives/Select';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS, DialogDetails } from '@/ui/primitives/dialogParts';
-import { Check, Image as ImageIcon, ImagePlus, Package, Scissors, ShoppingBag, ShoppingCart, Store, Tag, X, type LucideIcon } from 'lucide-react';
+import { Check, Image as ImageIcon, ImagePlus, Package, Scissors, ShoppingBag, ShoppingCart, Store, Tag, TriangleAlert, X, type LucideIcon } from 'lucide-react';
 import { COPY, SHADOW_LABELS, SKIP_LABELS, marketplaceImageErrorCopy } from './marketplaceBatchCopy';
 import { exportPlan, resultCards, ruleReasons } from './marketplaceBatchModel';
 import { prepareMarketplaceInput, downloadableMarketplaceReport, runMarketplaceBatchInBrowser, type LoadedInput, type MarketplaceInputItem, type MarketplaceInputRoute, type MarketplaceRunResult } from './marketplaceRun';
@@ -229,8 +230,10 @@ export function MarketplaceBatchDialog({ onClose, sourceDocument, canvasActions:
           {sourceUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded object-contain" style={checker} src={sourceUrls[entry.item.id]} alt={COPY.cutoutPreview(entry.item.name)} />
             : thumbUrls[entry.item.id] ? <img className="h-12 w-12 shrink-0 rounded bg-inset object-cover" src={thumbUrls[entry.item.id]} alt="" />
             : <span aria-hidden="true" className="flex h-12 w-12 shrink-0 items-center justify-center rounded bg-control-fill-hover text-muted"><ImageIcon className="h-4 w-4" /></span>}
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="min-w-0 break-all font-medium">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span className={'text-[11px] ' + (entry.failed || entry.route.route === 'skip' ? 'text-warn' : 'text-muted')}>{entry.failed ? entry.cutoutReason ?? COPY.cutoutEmpty : entry.item.keepBackground ? COPY.keptBackground : entry.preview ? COPY.cutoutReady : entry.captured ? COPY.capturedSource : entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span></div>
-          <button className={quietIcon} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => setItems(old => old.filter((_, i) => i !== index))}><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+          <div className="flex min-w-0 flex-1 flex-col gap-0.5"><span className="min-w-0 break-all font-medium">{entry.item.origin === 'document' ? COPY.thisPhoto(entry.item.name, entry.size!) : entry.item.name + (entry.size ? ` (${entry.size})` : '')}</span><span className={'flex items-center gap-1 text-[11px] ' + (entry.failed || entry.route.route === 'skip' ? 'text-primary' : 'text-muted')}>{entry.failed || entry.route.route === 'skip' ? <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" /> : null}<span className="min-w-0">{entry.failed ? entry.cutoutReason ?? COPY.cutoutEmpty : entry.item.keepBackground ? COPY.keptBackground : entry.preview ? COPY.cutoutReady : entry.captured ? COPY.capturedSource : entry.item.origin === 'document' ? COPY.captureOnRun : entry.route.route === 'local' ? COPY.runsHere : entry.route.route === 'worker' ? COPY.needsWorker : `${COPY.skipped}: ${SKIP_LABELS[entry.route.reason]}`}</span></span></div>
+          <Tooltip content={COPY.removeImage(entry.item.name)} side="left">
+            <button className={quietIcon} aria-label={COPY.removeImage(entry.item.name)} disabled={locked} onClick={() => setItems(old => old.filter((_, i) => i !== index))}><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+          </Tooltip>
           {entry.failed && <div className="basis-full space-y-2 pl-[60px]">
             <div className="flex flex-wrap gap-2"><button className={secondary} disabled={locked} onClick={() => void keepBackground(entry)}>{COPY.keepBackground}</button>
             <button className={secondary} disabled={locked || !canvasActions} onClick={() => void selectManually(entry, false)}>{COPY.manual}</button>
@@ -283,6 +286,6 @@ function ShadowSample({ id }: { id: ShadowPresetId }) {
     {id === 'contact-soft' && <ellipse cx="40" cy="47" rx="13" ry="3" fill="#000" opacity="0.28" filter={`url(#${filter})`} />}
     {id === 'contact-firm' && <ellipse cx="40" cy="47" rx="11" ry="2" fill="#000" opacity="0.5" filter={`url(#${filter})`} />}
     {id === 'drop-soft' && <g filter={`url(#${filter})`} opacity="0.25"><path d="M35 12h10v6l4 5v25H31V23l4-5z" fill="#000" transform="translate(5 3) skewX(-12)" /><ellipse cx="40" cy="47" rx="12" ry="2.5" fill="#000" /></g>}
-    <path d="M35 10h10v6l4 5v26H31V21l4-5z" fill="#5b7fa6" /><rect x="34" y="6" width="12" height="5" rx="1" fill="#3e5b7c" /><rect x="33" y="27" width="14" height="10" rx="1" fill="#e8eef5" />
+    <path d="M35 10h10v6l4 5v26H31V21l4-5z" fill="#8e8e93" /><rect x="34" y="6" width="12" height="5" rx="1" fill="#636366" /><rect x="33" y="27" width="14" height="10" rx="1" fill="#e5e5ea" />
   </svg>;
 }

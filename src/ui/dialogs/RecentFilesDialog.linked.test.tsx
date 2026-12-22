@@ -82,6 +82,7 @@ describe('Open Recent reopens Library-linked photos', () => {
 
     const button = reopenButton();
     expect(button).not.toBeNull();
+    expect(button!.querySelector('[data-recent-project]')?.textContent).toBe('From Shoot');
     expect(document.body.querySelector('[data-recent-action="pick"]')).toBeNull();
     // RotateCcw means Reset only: Reopen draws an open folder.
     expect([...button!.querySelectorAll('svg')].pop()?.getAttribute('class')).toMatch(/lucide-folder-open/);
@@ -126,5 +127,20 @@ describe('Open Recent reopens Library-linked photos', () => {
     expect(ensureReadPermission).toHaveBeenCalledWith(handle);
     expect(onOpenFile).toHaveBeenCalledWith(file, handle);
     expect(readLinkedFile).not.toHaveBeenCalled();
+  });
+
+  it('keeps Reopen quiet until the row is hovered or focused, and Choose… in view', () => {
+    stage({ kind: 'folder', grantId: 'g1', path: 'Shoot/a.jpg' });
+    renderDialog();
+    const action = () => document.body.querySelector<HTMLElement>('[data-recent-row-action]')!;
+    expect(action().textContent).toBe('Reopen');
+    expect(action().className).toContain('opacity-0');
+    expect(action().className).toContain('group-focus-visible:opacity-100');
+
+    cleanup();
+    useLibraryStore.setState({ projects: [] });
+    renderDialog();
+    expect(action().textContent).toBe('Choose…');
+    expect(action().className).not.toContain('opacity-0');
   });
 });

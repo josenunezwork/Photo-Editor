@@ -4,7 +4,7 @@ import { ACCOUNTS_COPY } from './accountsCopy';
 describe('ACCOUNTS_COPY', () => {
   it('tells the person to choose Check again after installing Colima', () => {
     expect(ACCOUNTS_COPY.sandboxHowTo).toBe(
-      'The cut-out helper runs on Colima. In Terminal, run: brew install colima docker, then choose Check again.',
+      'The cut-out helper runs on Colima. In Terminal, run: brew install colima docker, then choose Check Again.',
     );
     expect(ACCOUNTS_COPY.sandboxHowTo).toContain(ACCOUNTS_COPY.checkAgain);
     expect(ACCOUNTS_COPY.sandboxHowTo).not.toContain('reopen');
@@ -13,12 +13,12 @@ describe('ACCOUNTS_COPY', () => {
 
   it('uses the Unicode ellipsis consistently: omitted on inline disclosure, kept on further-input and progress labels', () => {
     expect(ACCOUNTS_COPY.sandboxHowToSummary).toBe('How to install');
-    expect(ACCOUNTS_COPY.signIn).toBe('Sign in…');
+    expect(ACCOUNTS_COPY.signIn).toBe('Sign In…');
     expect(ACCOUNTS_COPY.plannerNone).toBe('Choose…');
     expect(ACCOUNTS_COPY.saving).toBe('Saving…');
     expect(ACCOUNTS_COPY.testing).toBe('Testing…');
     expect(ACCOUNTS_COPY.checking).toBe('Checking…');
-    expect(ACCOUNTS_COPY.startingSandbox).toBe('Starting the cut-out helper…');
+    expect(ACCOUNTS_COPY.startingSandbox).toBe('Starting…');
 
     expect(ACCOUNTS_COPY.save).not.toContain('…');
     expect(ACCOUNTS_COPY.test).not.toContain('…');
@@ -36,9 +36,18 @@ describe('ACCOUNTS_COPY', () => {
 });
 
 describe('where things are kept', () => {
-  it('says "this device", the app\'s one phrase for storage, in the Forget question and the tools check', () => {
-    expect(ACCOUNTS_COPY.forgetConfirm('Acme')).toBe('Forget the Acme key on this device?');
-    expect(ACCOUNTS_COPY.clisUnreadable).toBe('Couldn’t check the AI tools on this device.');
+  it('says "this Mac" throughout the desktop-only dialog, matching its keychain sentence', () => {
+    expect(ACCOUNTS_COPY.forgetConfirm('Acme')).toBe('Forget the Acme key on this Mac?');
+    expect(ACCOUNTS_COPY.clisUnreadable).toBe('Couldn’t check the AI tools on this Mac.');
+  });
+});
+
+describe('one name for the AI tools', () => {
+  it('heads the section "AI tools" and lists the contents in the dialog\'s own order, in Preferences too', async () => {
+    const { ACCOUNTS_PREFERENCE_COPY } = await import('../preferencesCopy');
+    expect(ACCOUNTS_COPY.clisHeading).toBe('AI tools');
+    expect(ACCOUNTS_COPY.description).toBe('The AI that Ask plans with, AI tools and API keys. Keys stay in this Mac’s keychain.');
+    expect(ACCOUNTS_COPY.description.startsWith(ACCOUNTS_PREFERENCE_COPY.description)).toBe(true);
   });
 });
 

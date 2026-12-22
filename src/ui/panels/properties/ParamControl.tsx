@@ -14,11 +14,11 @@ import {
 import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNode';
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
-import { Checkbox, ScrubValue, Select } from '@/ui/primitives';
+import { Checkbox, Select } from '@/ui/primitives';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { CurvesWidget, LevelsWidget } from './ToneWidgets';
 import { EffectColorInput, GradientRampWidget } from './GradientRampWidget';
-import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, ScalarSliderControl, formatNumber } from './ParameterSliderControls';
+import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, ScalarSliderControl, formatNumber, resetEffectParameter, sliderOrigin } from './ParameterSliderControls';
 
 import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGesture';
 import type { OpenEffectColorReview } from './EffectColorReviewLauncher';
@@ -193,7 +193,6 @@ interface ArraySliderEntryControlProps extends ArraySliderControlProps {
   index: number;
   label: string;
   displayLabel?: string;
-  scrubLabel?: string;
   displayScale?: ArrayEntryDisplayScale;
 }
 
@@ -203,7 +202,7 @@ function formatScaledEntry(value: number): string {
 }
 
 /** The gesture mapper retains the original array and index for its native token. */
-export function ArraySliderEntryControl({ createGesture, displayLabel, displayScale, index, label, onSet, scrubLabel, spec, value }: ArraySliderEntryControlProps) {
+export function ArraySliderEntryControl({ createGesture, displayLabel, displayScale, index, label, onSet, spec, value }: ArraySliderEntryControlProps) {
   const track = BALANCE_TRACKS[spec.name];
   // Shown values convert back to the stored range before clamping, so the stored op and its
   // History entries never see the display unit.
@@ -234,34 +233,25 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, displaySc
     : undefined;
   const entryDefault = storedDefault === undefined ? undefined : shown(storedDefault);
 
+  // One figure per row, like every other adjustment slider: drag it to scrub, click it to type.
   return (
     <div className="space-y-1">
-      <div className="flex justify-between text-[11px] text-muted">
+      <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
         <EffectParameterLabel createGesture={entryGesture} defaultValue={entryDefault} label={displayLabel ?? label}
           scrub={{ min, max, step }} value={entry} />
-        <ScrubValue
-          createGesture={entryGesture}
-          defaultValue={entryDefault}
-          format={format}
-          label={scrubLabel ?? label}
-          max={max}
-          min={min}
-          pointerOnly
-          step={step}
-          suffix={displayScale ? suffix : undefined}
-          value={entry}
-        />
+        <span className="flex min-w-0 items-center gap-0.5">
+          <EffectNumberInput createGesture={entryGesture} inline label={spec.label + ' ' + label + ' value'}
+            max={max} min={min} onSet={update} step={step} value={entry}
+            onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label + ' ' + label, typed, committed, suffix))} />
+          {suffix ? <span aria-hidden="true" className="text-muted">{suffix}</span> : null}
+        </span>
       </div>
-      <div className="grid grid-cols-[minmax(0,1fr)_62px] items-center gap-2">
-        <div className={track ? 'color-balance-track relative' : undefined} data-color-balance-axis={track ? spec.name : undefined}
-          style={track ? { '--balance-gradient': track } as CSSProperties : undefined}>
-          <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={max} min={min} step={step} value={entry}
-            valueText={displayScale ? format(entry) + suffix : undefined} />
-          {track ? <span aria-hidden="true" data-balance-neutral="" className="pointer-events-none absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-primary" /> : null}
-        </div>
-        <EffectNumberInput createGesture={entryGesture} label={spec.label + ' ' + label + ' value'}
-          max={max} min={min} onSet={update} step={step} value={entry}
-          onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label + ' ' + label, typed, committed, suffix))} />
+      <div className={track ? 'color-balance-track relative' : undefined} data-color-balance-axis={track ? spec.name : undefined}
+        style={track ? { '--balance-gradient': track } as CSSProperties : undefined}>
+        <EffectDraftSlider createGesture={entryGesture} label={spec.label + ' ' + label} max={max} min={min} step={step} value={entry}
+          origin={sliderOrigin({ min, max })} valueText={format(entry) + suffix}
+          onThumbDoubleClick={() => resetEffectParameter(entryGesture, entryDefault, entry)} />
+        {track ? <span aria-hidden="true" data-balance-neutral="" className="pointer-events-none absolute left-1/2 top-1/2 h-5 w-px -translate-x-1/2 -translate-y-1/2 bg-primary" /> : null}
       </div>
       <ClampNotice text={clampNotice} />
     </div>

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { emptyCanvasActionMeta, SAMPLE_QUICK_OPEN_LABEL } from '@/lib/shell/emptyCanvas';
 import { clearHubOpenTransitionFrame, getHubOpenTransitionFrame, registerEditorEntryWarmup } from '@/lib/shell/hubOpenTransition';
-import { BUTTON_GHOST, BUTTON_PRIMARY, BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
+import { BUTTON_GHOST_LARGE, BUTTON_PRIMARY_LARGE, BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { TooltipProvider } from '@/ui/primitives/Tooltip';
 import { FIRST_RUN_COPY } from './firstRunCopy';
@@ -58,11 +58,21 @@ describe('Start has one door', () => {
     expect((await screen.findAllByText('Choose photos or a .gimpshop project from this device')).length).toBeGreaterThan(0);
   });
 
+  it('describes the actions whose names alone do not say what happens', async () => {
+    renderEntry();
+    const user = userEvent.setup();
+    await user.hover(screen.getByRole('button', { name: START_SECTION_COPY.importFolderAsProject }));
+    expect((await screen.findAllByText('Make a project from a folder of photos')).length).toBeGreaterThan(0);
+    await user.click(moreButton());
+    await user.hover(screen.getByRole('button', { name: emptyCanvasActionMeta('paste').ariaLabel }));
+    expect((await screen.findAllByText('Open the image on your clipboard')).length).toBeGreaterThan(0);
+  });
+
   it('has no summary line above the drop target and no "or" inside it, and holds exactly two door buttons', () => {
     const { container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
     expect(container.querySelector('[data-start-summary]')).toBeNull();
-    expect(target.textContent).toBe(`${FIRST_RUN_COPY.dropHere}${FIRST_RUN_COPY.choose}${START_SECTION_COPY.importFolderAsProject}${FIRST_RUN_COPY.dropDetail}`);
+    expect(target.textContent).toBe(`${FIRST_RUN_COPY.dropHere}${FIRST_RUN_COPY.dropDetail}${FIRST_RUN_COPY.choose}${START_SECTION_COPY.importFolderAsProject}`);
     expect(FIRST_RUN_COPY.choose).toBe('Choose Photos…');
     expect(START_SECTION_COPY.importFolderAsProject).toBe('Import Folder…');
     expect(within(target).getAllByRole('button')).toHaveLength(2);
@@ -72,20 +82,20 @@ describe('Start has one door', () => {
     const { input, container } = renderEntry();
     const target = container.querySelector<HTMLElement>('[data-hub-drop-hint="true"]')!;
     expect(within(target).getByRole('heading', { name: FIRST_RUN_COPY.dropHere })).toBeTruthy();
-    expect(target.textContent).toContain(`${FIRST_RUN_COPY.dropHere}${FIRST_RUN_COPY.choose}`);
+    expect(target.textContent).toContain('Drop photos hereSeveral photos or a folder become one project. One photo opens in the editor.Choose Photos…');
     const choose = within(target).getByRole('button', { name: FIRST_RUN_COPY.choose });
     expect([...container.querySelectorAll('.bg-action')]).toEqual([choose]);
     expect([...container.querySelectorAll('[data-start-primary]')]).toEqual([choose]);
-    // The shared recipe: 28 px with a 12 px label, the same size as the folder import beside it.
-    expect(choose.className).toBe(BUTTON_PRIMARY);
-    expect(within(target).getByRole('button', { name: START_SECTION_COPY.importFolderAsProject }).className).toBe(`${BUTTON_GHOST} gap-2`);
+    // The view's one main action takes the large recipe (32 px, 13 px label), and the folder import beside it matches.
+    expect(choose.className).toBe(BUTTON_PRIMARY_LARGE);
+    expect(within(target).getByRole('button', { name: START_SECTION_COPY.importFolderAsProject }).className).toBe(BUTTON_GHOST_LARGE);
     await userEvent.setup().click(choose);
     expect(input.onOpenFilePicker).toHaveBeenCalledOnce();
   });
 
   it('draws a not-prominent Choose… in the secondary fill', () => {
     renderEntry({ prominent: false });
-    expect(screen.getByRole('button', { name: FIRST_RUN_COPY.choose }).className).toBe(BUTTON_SECONDARY);
+    expect(screen.getByRole('button', { name: FIRST_RUN_COPY.choose }).className).toBe(BUTTON_SECONDARY_LARGE);
   });
 
   it('keeps the folder import beside Choose… as a quiet control, and leaves it out with no folder picker', async () => {
@@ -109,6 +119,25 @@ describe('Start has one door', () => {
     // The old doors are gone: no second sample heading, no separate "Try a Sample Project" button.
     expect(screen.queryByText(START_SECTION_COPY.sampleHeading)).toBeNull();
     expect(screen.queryByRole('button', { name: FIRST_RUN_COPY.trySamples })).toBeNull();
+  });
+
+  it('says what each sample opens, on hover', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockReturnValue(new Promise(() => {})));
+    renderEntry();
+    const user = userEvent.setup();
+    await user.hover(tile('photo'));
+    expect((await screen.findAllByText('Opens a still life in the editor')).length).toBeGreaterThan(0);
+    cleanup();
+    renderEntry();
+    await user.hover(tile('project'));
+    expect((await screen.findAllByText('Makes a project from six product photos drawn on this device')).length).toBeGreaterThan(0);
+  });
+
+  it('pictures the six sample products at their own places and sizes', () => {
+    renderEntry();
+    const products = [...tile('project').querySelectorAll<HTMLElement>('[data-sample-product]')];
+    expect(products.map((product) => product.dataset.sampleProduct)).toEqual(['mug', 'bottle', 'box', 'jar', 'tube', 'can']);
+    expect(new Set(products.map((product) => `${product.style.left} ${product.style.top} ${product.style.height}`)).size).toBe(6);
   });
 
   it('groups More under Projects, Without a project and Samples, in that order, with the trigger reading "More ways to start"', async () => {
@@ -283,6 +312,7 @@ describe('Start is one centred column', () => {
     const drawer = more.parentElement!;
     expect(drawer.classList.contains('mx-auto')).toBe(true);
     expect(drawer.classList.contains('max-w-[480px]')).toBe(true);
+    expect(drawer.classList.contains('motion-safe:animate-fade-in')).toBe(true);
   });
 });
 

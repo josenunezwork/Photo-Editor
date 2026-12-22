@@ -2,7 +2,7 @@
 //
 // A recent file that was moved or deleted is gone: Open Recent says so and
 // leads to Choose Again (and Remove from list where the host offers it),
-// never a Retry that can only fail the same way. Other read failures keep Retry.
+// never a Try Again that can only fail the same way. Other read failures keep Try Again.
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -66,7 +66,7 @@ afterEach(() => {
 });
 
 describe('Open Recent on a file that is gone', () => {
-  it('says the file was moved or deleted and sends the row to Choose Again instead of Retry', async () => {
+  it('says the file was moved or deleted and sends the row to Choose Again instead of Try Again', async () => {
     stageHandle(() => Promise.reject(new DOMException('gone', 'NotFoundError')));
     const { onOpenFile, onPickFile } = renderDialog();
 
@@ -104,7 +104,7 @@ describe('Open Recent on a file that is gone', () => {
     expect(onRemoveEntry).toHaveBeenCalledWith(ENTRY);
   });
 
-  it('keeps Retry for a read that failed for another reason', async () => {
+  it('keeps Try Again for a read that failed for another reason', async () => {
     stageHandle(() => Promise.reject(new DOMException('busy', 'NotReadableError')));
     renderDialog(vi.fn());
 

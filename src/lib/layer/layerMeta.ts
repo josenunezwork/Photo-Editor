@@ -173,7 +173,7 @@ export function layerListEmptyState({
   if (trimmedQuery || hasColorFilter || workflowFiltersActive) {
     return {
       body: workflowFiltersActive
-        ? 'No layers match the current search, label, type, and state filters. Clear filters to show the full stack.'
+        ? 'No layer matches all of these filters.'
         : layerFilterEmptyBody(trimmedQuery, colorLabel),
       kind: 'clear-filters',
       title: 'No matching layers',
@@ -198,27 +198,6 @@ export function layerPanelSearchMeta(hasDocument: boolean): LayerRowActionMeta {
   return {
     ariaLabel: 'Search layers',
     tooltip: 'Search the layer stack by name, masks, effects, styles, labels, or state',
-  };
-}
-
-export function layerPanelClearFiltersMeta(hasDocument: boolean, filterActive: boolean): LayerRowActionMeta {
-  if (!hasDocument) {
-    return {
-      ariaLabel: 'Open or create a document to clear layer filters',
-      tooltip: 'Open or create a document to clear layer filters',
-    };
-  }
-
-  if (!filterActive) {
-    return {
-      ariaLabel: 'No active layer filters to clear',
-      tooltip: 'No active layer filters to clear',
-    };
-  }
-
-  return {
-    ariaLabel: 'Clear layer search and label filters',
-    tooltip: 'Clear layer search and label filters',
   };
 }
 
@@ -253,18 +232,15 @@ function layerFilterEmptyBody(query: string, colorLabel: LayerListColorFilter): 
   const labelText = colorLabel === 'all'
     ? ''
     : colorLabel === 'none'
-      ? 'unlabeled layers'
-      : layerColorLabelName(colorLabel) + ' labeled layers';
+      ? 'without a label'
+      : 'labeled ' + layerColorLabelName(colorLabel);
 
-  if (query && labelText) {
-    return 'No layers match “' + query + '” within ' + labelText + '. Clear Search or label filters to show the full stack.';
-  }
-
+  // The Clear Filters button under this line is the way back, so the line only says what was looked for.
   if (query) {
-    return 'No layers match “' + query + '”. Clear Search to show the full stack.';
+    return 'No layer ' + (labelText ? labelText + ' ' : '') + 'matches “' + query + '”.';
   }
 
-  return 'No ' + labelText + ' found. Clear label filters to show the full stack.';
+  return colorLabel === 'none' ? 'Every layer has a label.' : 'No layer is ' + labelText + '.';
 }
 
 function opacityPercent(opacity: number): string {
@@ -360,6 +336,11 @@ export interface LayerRowMetaTextOptions {
    * `false` to keep the words.
    */
   omitIconWords?: boolean;
+  /**
+   * Return '' for a layer with nothing unusual to say, instead of naming its blend mode, so the Layers row can leave
+   * the line out. The status bar always prints a value and does not pass this.
+   */
+  allowEmpty?: boolean;
 }
 
 export function layerRowMetaText(
@@ -455,7 +436,7 @@ export function layerRowMetaText(
     parts.push(layerColorLabelName(layer.colorLabel));
   }
 
-  if (parts.length === 0) {
+  if (parts.length === 0 && options?.allowEmpty !== true) {
     // Only reachable under `omitDefaults`, where an ordinary raster layer has
     // nothing unusual left to say; name the blend mode rather than draw a
     // blank 10px line.
@@ -747,7 +728,7 @@ export function layerGroupCompositingContextActionMeta(
     return {
       disabled: true,
       disabledReason: 'Select a group layer first',
-      label: 'Set group ' + modeLabel,
+      label: 'Set Group ' + modeLabel,
     };
   }
 
@@ -755,13 +736,13 @@ export function layerGroupCompositingContextActionMeta(
     return {
       disabled: true,
       disabledReason: 'Group already uses ' + modeLabel,
-      label: 'Set group ' + modeLabel,
+      label: 'Set Group ' + modeLabel,
     };
   }
 
   return {
     disabled: false,
-    label: 'Set group ' + modeLabel,
+    label: 'Set Group ' + modeLabel,
   };
 }
 

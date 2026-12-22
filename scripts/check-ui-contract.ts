@@ -574,7 +574,7 @@ export function buildRules(configSource: string): Rule[] {
       extensions: TSX_ONLY,
       skipComments: true,
     },
-    // 7 — personalized accents and state-danger hues are not action fills.
+    // 7 — raw accents and state-danger hues are not action fills.
     // Their contrast is intentionally allowed to vary with the user's chosen
     // accent, while action tokens are pinned for white button labels.
     {

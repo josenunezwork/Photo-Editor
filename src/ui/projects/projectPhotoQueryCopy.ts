@@ -81,7 +81,7 @@ export function projectPhotoFilterSummary(query: ProjectPhotoQuery): string {
 }
 
 export function projectPhotoCullTooltip(active: boolean, shown: number, photosOnly = false): string {
-  return active ? `Cull the ${countNoun(shown, photosOnly ? 'photo' : 'document')} shown with the keyboard` : 'Cull this project with the keyboard';
+  return `Go through the ${active ? `${countNoun(shown, photosOnly ? 'photo' : 'document')} shown` : 'photos'} one by one: pick, reject or rate`;
 }
 
 export function projectPhotoRemoveRejectsBody(project: string, count: number): string {

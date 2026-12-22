@@ -154,14 +154,14 @@ describe('AskAreaPhotoTag', () => {
     expect(workspace.querySelector('[data-ask-area-tag-stem]')).not.toBeNull();
   });
 
-  it('offers Remove, Recolor…, Brighter and More once Ask says what they do, and hands the choice over', () => {
+  it('offers Remove object and More once Ask says what they do, and hands the choice over', () => {
     renderMarked();
     // Nobody to hand a job to yet: only the brush and Clear.
     expect(pill().querySelectorAll('[data-ask-area-tag-row]')).toHaveLength(0);
     const onJob = vi.fn(), onMore = vi.fn();
     let forget = () => {};
     act(() => { forget = provideAskAreaMenuHandlers({ onJob, onMore }); });
-    expect([...pill().querySelectorAll<HTMLElement>('[data-ask-area-tag-row]')].map(item => item.dataset.askAreaTagRow)).toEqual(['remove', 'recolor', 'brighter', 'more']);
+    expect([...pill().querySelectorAll<HTMLElement>('[data-ask-area-tag-row]')].map(item => item.dataset.askAreaTagRow)).toEqual(['remove', 'more']);
     // No paid route is open (no engine), so Remove carries no paid badge.
     expect(row('remove')!.querySelector('[data-ask-area-tag-paid]')).toBeNull();
     expect(row('remove')!.title).toBe('');
@@ -170,11 +170,9 @@ describe('AskAreaPhotoTag', () => {
     expect(row('remove')!.title).toBe(ASK_AREA_COPY.menuPaidTooltip);
     // The marker is 11 px, the smallest size on the type scale.
     expect(row('remove')!.querySelector('[data-ask-area-tag-paid]')!.className).toContain('text-[11px]');
-    expect(row('brighter')!.querySelector('[data-ask-area-tag-paid]')).toBeNull();
-    fireEvent.click(row('brighter')!);
-    expect(onJob).toHaveBeenCalledWith(expect.objectContaining({ id: 'brighter', send: true }));
-    fireEvent.click(row('recolor')!);
-    expect(onJob).toHaveBeenLastCalledWith(expect.objectContaining({ id: 'recolor', send: false }));
+    expect(row('more')!.querySelector('[data-ask-area-tag-paid]')).toBeNull();
+    fireEvent.click(row('remove')!);
+    expect(onJob).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ id: 'remove', words: 'Remove this' }));
     fireEvent.click(row('more')!);
     expect(onMore).toHaveBeenCalledTimes(1);
     act(() => forget());
@@ -199,7 +197,7 @@ describe('AskAreaPhotoTag', () => {
     expect(getAskAreaRawState().toolMode).toBe('brush');
     expect(getAskAreaBrushSign()).toBe('add');
     expect(brush('add').getAttribute('aria-pressed')).toBe('true');
-    expect(pill().querySelector('[data-ask-area-tag-hint]')!.textContent).toBe('[ ] size · Esc done');
+    expect(pill().querySelector('[data-ask-area-tag-hint]')!.textContent).toBe('[ ] size · Esc finishes');
     expect(pill().querySelectorAll('[data-ask-area-tag-row]')).toHaveLength(0);
     fireEvent.click(brush('take-away'));
     expect(getAskAreaRawState().toolMode).toBe('brush');

@@ -157,7 +157,7 @@ describe('Properties slider drag fan-out', () => {
     const { layerId, nodeId, node } = openExposure();
     const rowText = () => document.querySelector(`[data-effect-select-id="${nodeId}"]`)!.textContent!;
     const opacitySlider = () => screen.getByRole('slider', { hidden: true, name: 'Effect strength' });
-    expect(rowText()).toContain('100%');
+    expect(rowText()).not.toContain('%');
     resetCounts();
 
     const begun = store().beginEffectParamChange(layerId, nodeId, 'opacity');
@@ -184,7 +184,7 @@ describe('Properties slider drag fan-out', () => {
 
     act(() => { store().undo(); });
     expect(node().opacity ?? 1).toBe(1);
-    expect(rowText()).toContain('100%');
+    expect(rowText()).not.toContain('%');
     expect(opacitySlider().getAttribute('aria-valuenow')).toBe('1');
   });
 
@@ -196,7 +196,7 @@ describe('Properties slider drag fan-out', () => {
     act(() => { store().previewEffectOpacity(begun.token, 0.4); });
     expect(rowText()).toContain('40%');
     act(() => { store().cancelEffectParamChange(begun.token); });
-    expect(rowText()).toContain('100%');
+    expect(rowText()).not.toContain('%');
     expect(screen.getByRole('slider', { hidden: true, name: 'Effect strength' }).getAttribute('aria-valuenow')).toBe('1');
   });
 });

@@ -26,7 +26,7 @@ export function historyClearDocumentLabel(name: string): string {
 }
 
 export function historyClearCounts(undo: number, redo: number): string {
-  return countNoun(undo, 'undo state') + ' · ' + countNoun(redo, 'redo state');
+  return countNoun(undo, 'undo step') + ' · ' + countNoun(redo, 'redo step');
 }
 
 export function historyClearRetainedBytes(bytes: number): string {

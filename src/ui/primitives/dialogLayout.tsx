@@ -50,7 +50,7 @@ export const DIALOG_HEADER_CLASS =
   'flex min-h-11 shrink-0 items-center justify-between pl-4 pr-3';
 
 export const DIALOG_TITLE_CLASS =
-  'min-w-0 flex-1 truncate text-[13px] font-medium';
+  'min-w-0 flex-1 truncate text-[15px] font-semibold leading-5';
 
 /** Header with a tile and/or subtitle: a little more air, top-aligned close button. */
 export const DIALOG_HEADER_RICH_CLASS =
@@ -144,6 +144,12 @@ export const DIALOG_CANCEL_BUTTON_CLASS =
  */
 export const DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS =
   `${DIALOG_CANCEL_BUTTON_CLASS} aria-disabled:hover:bg-transparent aria-disabled:hover:text-secondary aria-disabled:active:scale-100`;
+
+/**
+ * Reset, at the far left of a pinned footer. `aria-disabled` at the defaults, never natively `disabled`:
+ * pressing Reset lands on the defaults, and a disabled button would drop focus.
+ */
+export const DIALOG_RESET_BUTTON_CLASS = `${DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} mr-auto`;
 
 /**
  * The 1 px top-inner highlight and small drop shadow light the one primary from above.

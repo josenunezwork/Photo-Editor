@@ -832,7 +832,6 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
   setActiveTool: (tool: ToolId) => void;
   setAppearanceTheme: (theme: ThemeMode) => void;
   toggleAppearanceTheme: () => void;
-  setAppearanceAccent: (accent: string) => void;
   setExperienceMode: (mode: ExperienceMode) => void;
   toggleExperienceMode: () => void;
   setForegroundColor: WorkspaceSliceActions['setForegroundColor'];

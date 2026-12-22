@@ -65,7 +65,7 @@ describe('Inspector Add pickers', () => {
 
     fireEvent.click(within(effects).getByRole('button', { name: 'Add' }));
     expect(screen.getByRole('dialog', { name: 'Add adjustment' })).toBeTruthy();
-    const search = screen.getByRole('textbox', { name: 'Search adjustments' });
+    const search = screen.getByRole('searchbox', { name: 'Search adjustments' });
 
     expect(search.getAttribute('aria-describedby')).toBe(ADJUSTMENT_PICKER_ACTIVE_OPTION_ID);
     search.focus();
@@ -87,7 +87,7 @@ describe('Inspector Add pickers', () => {
     expect(screen.queryByRole('button', { name: 'Undo Vibrance' })).toBeNull();
     act(() => useEditorStore.getState().undo());
     expect(activeLayer().effects).toHaveLength(0);
-    expect(screen.queryByRole('textbox', { name: 'Search adjustments' })).toBeNull();
+    expect(screen.queryByRole('searchbox', { name: 'Search adjustments' })).toBeNull();
   });
 
   it('names the picker for adjustments, keeps the three header controls at 28 px, and puts Import 3D LUT below the results', () => {
@@ -103,7 +103,7 @@ describe('Inspector Add pickers', () => {
     expect(effects.querySelector('[data-effect-solo-control]')!.parentElement!.firstElementChild!.className).toContain('h-7');
 
     fireEvent.click(add);
-    const search = screen.getByRole('textbox', { name: 'Search adjustments' });
+    const search = screen.getByRole('searchbox', { name: 'Search adjustments' });
     expect(search.getAttribute('placeholder')).toBe('Search adjustments…');
     fireEvent.change(search, { target: { value: 'Vib' } });
     expect(within(search.parentElement!).getByRole('button', { name: 'Clear Search' })).toBeTruthy();

@@ -2,6 +2,7 @@ import type { PointShape, RectShape } from '@/model/Selection';
 import { selectionBoundsFromPoints } from '@/lib/selection/selectionInteraction';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import type { MagneticLassoInteraction } from '@/ui/canvas/hooks/interactionTypes';
 
 function clampRectToBounds(
@@ -18,6 +19,13 @@ function clampRectToBounds(
     w: Math.max(0, x1 - x0),
     h: Math.max(0, y1 - y0),
   };
+}
+
+const VERTEX_FILL = '#1f1f22';
+
+/** One ink and one casing for every selection drag, so Marquee, Lasso and Magnetic Lasso draw the same line. */
+function dragStrokes(ink: CanvasInk): { readonly inner: string; readonly halo: string } {
+  return { inner: ink.ink, halo: inkCasing(ink, 0.8) };
 }
 
 const CANVAS_EDGE_MARGIN = 6;
@@ -116,7 +124,7 @@ export function drawMarqueeDragOverlay(
     readonly dpr: number;
     readonly canvasSize: { readonly width: number; readonly height: number };
     readonly cursorScreen: LocalPoint | null;
-    readonly lightInk: string | null;
+    readonly ink: CanvasInk;
   },
 ): void {
   const {
@@ -128,15 +136,14 @@ export function drawMarqueeDragOverlay(
     dpr,
     canvasSize,
     cursorScreen,
-    lightInk,
+    ink,
   } = options;
   const clamped = documentBounds ? clampRectToBounds(rect, documentBounds) : rect;
   if (clamped.w <= 0 || clamped.h <= 0) {
     return;
   }
 
-  const innerStroke = lightInk ?? '#7ab0ff';
-  const outerStroke = lightInk ? 'rgba(255,255,255,0.82)' : 'rgba(12,14,18,0.78)';
+  const { inner: innerStroke, halo: outerStroke } = dragStrokes(ink);
 
   context.save();
   context.setLineDash([]);
@@ -223,9 +230,11 @@ export function drawLassoDragOverlay(
     readonly toScreen: (point: LocalPoint) => LocalPoint;
     readonly canvasSize: { readonly width: number; readonly height: number };
     readonly cursorScreen: LocalPoint | null;
+    readonly ink: CanvasInk;
   },
 ): void {
   const { mode, points, preview, toScreen, canvasSize, cursorScreen } = options;
+  const { inner, halo } = dragStrokes(options.ink);
   if (points.length === 0) {
     return;
   }
@@ -253,21 +262,21 @@ export function drawLassoDragOverlay(
 
   tracePath();
   context.lineWidth = 2.25;
-  context.strokeStyle = 'rgba(12,14,18,0.72)';
+  context.strokeStyle = halo;
   context.stroke();
 
   tracePath();
   context.lineWidth = 1.15;
-  context.strokeStyle = '#6da6ff';
+  context.strokeStyle = inner;
   context.stroke();
 
   if (mode === 'polygon') {
     const canClose = points.length >= 3 && lassoCloseTargetHit(points[0], preview, toScreen);
-    context.strokeStyle = '#6da6ff';
+    context.strokeStyle = inner;
     context.lineWidth = 1;
     for (let i = 0; i < points.length; i += 1) {
       const screen = toScreen(points[i]!);
-      context.fillStyle = i === 0 && canClose ? '#3b82f6' : '#1f1f22';
+      context.fillStyle = i === 0 && canClose ? inner : VERTEX_FILL;
       context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
       context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
     }
@@ -296,9 +305,11 @@ export function drawMagneticLassoDragOverlay(
     readonly toScreen: (point: LocalPoint) => LocalPoint;
     readonly canvasSize: { readonly width: number; readonly height: number };
     readonly cursorScreen: LocalPoint | null;
+    readonly ink: CanvasInk;
   },
 ): void {
   const { toScreen, canvasSize, cursorScreen } = options;
+  const { inner, halo } = dragStrokes(options.ink);
   const strokePolyline = (points: readonly { x: number; y: number }[]) => {
     if (points.length < 2) {
       return;
@@ -318,19 +329,19 @@ export function drawMagneticLassoDragOverlay(
   context.save();
   context.setLineDash([]);
   context.lineWidth = 2.25;
-  context.strokeStyle = 'rgba(12,14,18,0.72)';
+  context.strokeStyle = halo;
   for (const segment of interaction.segments) {
     strokePolyline(segment);
   }
   context.lineWidth = 1.15;
-  context.strokeStyle = '#6da6ff';
+  context.strokeStyle = inner;
   for (const segment of interaction.segments) {
     strokePolyline(segment);
   }
 
   context.setLineDash(interaction.livePathFallback ? [4, 4] : []);
   context.lineWidth = 1.15;
-  context.strokeStyle = interaction.livePathFallback ? '#a6a6b0' : '#7aa8ff';
+  context.strokeStyle = interaction.livePathFallback ? '#a6a6b0' : inner;
   strokePolyline(interaction.livePath);
   context.setLineDash([]);
 
@@ -343,8 +354,8 @@ export function drawMagneticLassoDragOverlay(
   interaction.anchors.forEach((point, index) => {
     const screen = toScreen(point);
     const isClosingTarget = index === 0 && canClose;
-    context.fillStyle = isClosingTarget ? '#3b82f6' : '#1f1f22';
-    context.strokeStyle = '#6da6ff';
+    context.fillStyle = isClosingTarget ? inner : VERTEX_FILL;
+    context.strokeStyle = inner;
     context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
     context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
   });

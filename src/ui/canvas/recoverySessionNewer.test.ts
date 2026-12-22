@@ -17,14 +17,14 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { RECOVERY_STARTUP_NOTICE_COPY as copy } from './recoverySessionCopy';
 import { recoveryCopyNewerThanSave, resolveRecoveryCopiesNewerThanSave, watchRecoveryCopiesNewerThanSave } from './recoverySessionNewer';
 
-// "Newer than the saved photo." follows the document as it is now: a project photo
+// "Has edits made after your last save." follows the document as it is now: a project photo
 // that still exists and is still the version the copy was based on (whether or not it was saved in
 // the session that wrote the copy), never one whose project was deleted or whose saved photo moved
 // ahead. Unlinked copies keep the recorded save time.
 const CREATED = 1_700_000_000_000;
 const HEAD = { tileDocumentId: 'tile-v1', revisionAtAdd: 3 };
 const LINK: RecoveryProjectLink = { projectId: 'project-a', refId: 'ref-photo', projectCreatedAt: CREATED, head: HEAD };
-const NEWER = ' Newer than the saved photo.';
+const NEWER = ' Has edits made after your last save.';
 
 function photo(tileDocumentId = HEAD.tileDocumentId, revisionAtAdd = HEAD.revisionAtAdd) {
   return { id: 'ref-photo', source: { kind: 'snapshot', tileDocumentId }, revisionAtAdd };

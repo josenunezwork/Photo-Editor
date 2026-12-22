@@ -83,8 +83,8 @@ export const ENGINE_CONNECTION_COPY = Object.freeze({
 });
 
 export const ENGINE_SPENDING_COPY = Object.freeze({
-  limits: 'Image Engine Spending Limits',
-  /** The door's quiet link that opens the limits form (the form keeps `limits` as its name). */
+  limits: 'Spending limits',
+  /** The door's quiet link that opens the limits form: the form's own name, `limits`. */
   limitsLink: 'Spending limits…',
   help: 'Covers planning, review and image edits.',
   session: 'This session (USD)',
@@ -95,7 +95,7 @@ export const ENGINE_SPENDING_COPY = Object.freeze({
   loading: 'Reading spending limits…',
   saved: 'Spending limits saved.',
   unavailable: 'Could not read the engine’s spending limits.',
-  saveFailed: 'Could not confirm the change. Close and reopen Spending Limits to check the current limits.',
+  saveFailed: 'Could not confirm the change. Close and reopen Spending limits to check the current limits.',
 });
 
 /** The single engine state model: what the indicator says and which next step it offers. */

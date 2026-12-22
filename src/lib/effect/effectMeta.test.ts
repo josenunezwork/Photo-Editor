@@ -37,8 +37,12 @@ describe('effectRowMetaText', () => {
     expect(effectRowMetaText(node({ opacity: 0.65 }))).toBe('Tone · 65%');
   });
 
+  it('leaves full strength unsaid', () => {
+    expect(effectRowMetaText(node())).toBe('Tone');
+  });
+
   it('makes disabled nodes explicit in the row metadata', () => {
-    expect(effectRowMetaText(node({ enabled: false }))).toBe('Tone · 100% · Disabled');
+    expect(effectRowMetaText(node({ enabled: false }))).toBe('Tone · Hidden');
   });
 });
 
@@ -46,36 +50,36 @@ describe('effectStackToggleMeta', () => {
   it('explains the disabled no-effects state', () => {
     expect(effectStackToggleMeta('Base', 0, 0)).toEqual({
       active: false,
-      ariaLabel: 'No effects to bypass on Base',
+      ariaLabel: 'No adjustments to hide on Base',
       nextEnabled: true,
-      tooltip: 'No effects to bypass on Base',
+      tooltip: 'No adjustments to hide on Base',
     });
   });
 
   it('describes bypassing all enabled effects', () => {
     expect(effectStackToggleMeta('Base', 2, 2)).toEqual({
       active: false,
-      ariaLabel: 'Bypass 2 effects on Base',
+      ariaLabel: 'Hide 2 adjustments on Base',
       nextEnabled: false,
-      tooltip: 'Bypass all 2 effects on Base',
+      tooltip: 'Hide all 2 adjustments on Base',
     });
   });
 
   it('describes enabling a fully bypassed stack', () => {
     expect(effectStackToggleMeta('Base', 1, 0)).toEqual({
       active: true,
-      ariaLabel: 'Enable 1 effect on Base',
+      ariaLabel: 'Show 1 adjustment on Base',
       nextEnabled: true,
-      tooltip: 'Enable all 1 effect on Base',
+      tooltip: 'Show 1 adjustment on Base',
     });
   });
 
   it('describes enabling only the disabled nodes in a mixed stack', () => {
     expect(effectStackToggleMeta('Base', 5, 3)).toEqual({
       active: true,
-      ariaLabel: 'Enable 2 effects on Base',
+      ariaLabel: 'Show 2 adjustments on Base',
       nextEnabled: true,
-      tooltip: 'Enable 2 effects on Base',
+      tooltip: 'Show 2 adjustments on Base',
     });
   });
 });
@@ -83,36 +87,36 @@ describe('effectStackToggleMeta', () => {
 describe('effectPresetSaveMeta', () => {
   it('refuses stacks with no portable effect and groups with effects', () => {
     expect(effectPresetSaveMeta(1, 0)).toMatchObject({
-      ariaLabel: 'No effects on this layer can be saved as a look preset',
+      ariaLabel: 'No effects on this layer can be saved as an effect preset',
       disabled: true,
     });
     expect(effectPresetSaveMeta(2, 2, true)).toMatchObject({
-      ariaLabel: 'Group effects cannot be saved as a look preset',
+      ariaLabel: 'Group effects cannot be saved as an effect preset',
       disabled: true,
     });
   });
 
   it('names only portable effects and explains excluded effects in the dialog', () => {
     expect(effectPresetSaveMeta(3, 2)).toEqual({
-      ariaLabel: 'Save 2 effects as a look preset',
+      ariaLabel: 'Save 2 effects as an effect preset',
       disabled: false,
-      tooltip: 'Save 2 effects from this layer as a reusable look preset; 1 effect excluded',
+      tooltip: 'Save 2 effects from this layer as a reusable effect preset; 1 effect excluded',
     });
   });
 
   it('explains why empty stacks cannot be saved as presets', () => {
     expect(effectPresetSaveMeta(0)).toEqual({
-      ariaLabel: 'Add an effect before saving a look preset',
+      ariaLabel: 'Add an effect before saving an effect preset',
       disabled: true,
-      tooltip: 'Add an effect before saving a reusable look preset',
+      tooltip: 'Add an effect before saving a reusable effect preset',
     });
   });
 
   it('describes saving a populated effect stack', () => {
     expect(effectPresetSaveMeta(3)).toEqual({
-      ariaLabel: 'Save 3 effects as a look preset',
+      ariaLabel: 'Save 3 effects as an effect preset',
       disabled: false,
-      tooltip: 'Save 3 effects from this layer as a reusable look preset',
+      tooltip: 'Save 3 effects from this layer as a reusable effect preset',
     });
   });
 });

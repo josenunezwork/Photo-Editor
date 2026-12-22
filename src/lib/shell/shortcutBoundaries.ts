@@ -116,7 +116,7 @@ export function isLocalShortcutBoundary(target: EventTarget | null): boolean {
 /**
  * Strict text-entry check: true only for form fields and contenteditable hosts.
  * Unlike {@link isEditableTarget} it ignores the shortcut-boundary roles
- * (dialog/listbox/option/…), so overlays that ARE dialogs/listboxes — Cull Mode —
+ * (dialog/listbox/option/…), so overlays that ARE dialogs/listboxes — Cull —
  * can run their own single-key models while still yielding to real typing.
  */
 export function isTextEntryTarget(target: EventTarget | null): boolean {

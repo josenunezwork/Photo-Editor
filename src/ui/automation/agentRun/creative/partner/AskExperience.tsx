@@ -1251,11 +1251,11 @@ export function AskExperience(props: AskExperienceProps) {
     return sent;
   };
   const focusAnswer = () => inputRef.current?.focus({ preventScroll: true });
-  // The mark's menu on the photo: a job sends its words with the mark (or writes them when they end open, or when
+  // The mark's menu on the photo: a job sends its words with the mark (or writes them when
   // nothing can be sent now); More moves focus into the job list (already open on a fresh photo), which a mark narrows to area jobs.
   const areaMenu = useRef<AskAreaMenuHandlers>({});
   areaMenu.current = {
-    onJob: job => { if (!job.send || !(wordsSendable ? sendWords(job.words, job.label) : submitPick(job.words, job.label))) writeStarter(job.words); },
+    onJob: job => { if (!(wordsSendable ? sendWords(job.words, job.label) : submitPick(job.words, job.label))) writeStarter(job.words); },
     onMore: () => openJobList(true),
   };
   const removePaid = props.imageRouteAvailable === true;
@@ -1892,7 +1892,9 @@ export function AskExperience(props: AskExperienceProps) {
       </div> : null}
       <div data-ask-engine-receipt="true" className="px-3 empty:hidden" />
       <AskComposer estimate={hasOpenPhoto && draft.text.trim() ? slots?.engineEstimate : null}
-        placeholder={projectSetWords ? (setSelectedCount > 0 ? ASK_COMPOSER_COPY.placeholderSelection(setSelectedCount) : ASK_COMPOSER_COPY.placeholderSet(setJobSize)) : undefined}
+        placeholder={projectSetWords ? (setSelectedCount > 0 ? ASK_COMPOSER_COPY.placeholderSelection(setSelectedCount) : ASK_COMPOSER_COPY.placeholderSet(setJobSize))
+          // The engine's open request takes the photo's clicks away, so the box does not offer them.
+          : taskWorkspaceActive ? ASK_COMPOSER_COPY.placeholder : undefined}
         ideasTooltip={projectSetWords ? ASK_COMPOSER_COPY.ideasTooltipSet : undefined} text={draft.text} continuation={view.brief !== null} canSubmit={taskWorkspaceActive ? onEngineFollowUp !== undefined && draft.text.trim().length > 0 : canSubmit}
         areaControls={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerBar disabled={composing} /> : null}
         areaTools={!setReviewOpen && hasOpenPhoto ? <AskAreaComposerTools disabled={composing} /> : null}

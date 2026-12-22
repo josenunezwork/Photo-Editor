@@ -339,7 +339,7 @@ function HostedRemoteProjectActions({
               <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
             </DisabledCloudAction>
           </Tooltip>
-        ) : <button
+        ) : <Tooltip content={cloudDeleteLabel(remoteName)} side="bottom"><button
           aria-label={cloudDeleteLabel(remoteName)}
           className="btn btn-ghost focus-ring ml-auto inline-flex min-h-8 min-w-8 [@media(pointer:coarse)]:min-h-11 [@media(pointer:coarse)]:min-w-11 items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-danger-surface hover:text-danger"
           data-remote-delete={remoteId}
@@ -347,7 +347,7 @@ function HostedRemoteProjectActions({
           type="button"
         >
           <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-        </button>}
+        </button></Tooltip>}
       </div>
       {actionError ? <p className="mt-1 text-[11px] text-primary" role="alert">{actionError}</p> : null}
       {confirmOpen ? (

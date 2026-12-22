@@ -159,7 +159,7 @@ import { EffectDraftRecovery } from './properties/EffectDraftRecovery';
 import { mapEffectGesture, useEffectDraftGesture, type EffectGestureFactory } from './properties/useEffectDraftGesture';
 import { useInspectorDocument, useLiveEffectNode, useLiveEffectOpacity } from './properties/useInspectorDocument';
 import { HistogramStrip } from './properties/ToneWidgets';
-import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber } from './properties/ParameterSliderControls';
+import { EffectDraftSlider, EffectNumberInput, EffectParameterLabel, formatNumber, resetEffectParameter } from './properties/ParameterSliderControls';
 import { VectorSection } from './properties/VectorSection';
 import { useEffectStackBrowser } from './properties/useEffectStackBrowser';
 import { useInspectorEffectSelection } from './properties/useInspectorEffectSelection';
@@ -1097,7 +1097,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               onClick={() => { if (effectBrowser.admit()) setEffectStackEnabled(activeLayer.id, effectStackToggle.nextEnabled); }}
               side="bottom"
               size="sm"
-              tooltip={allEffectsUnavailable ? 'Every LUT asset in this stack is unavailable' : effectStackToggle.tooltip}
+              tooltip={allEffectsUnavailable ? 'The LUT files these adjustments need are missing' : effectStackToggle.tooltip}
             >
               <EffectStackIcon aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>
@@ -1142,52 +1142,37 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               triggerClassName="focus-ring inline-flex h-7 items-center gap-0.5 rounded bg-control-fill pl-1.5 pr-2 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover [@media(pointer:coarse)]:min-h-11"
               triggerRef={effectAddButtonRef}
             >
-                  <div className="mb-2 flex h-7 items-center gap-2 rounded bg-control-fill px-2">
-                    <input
-                      aria-label="Search adjustments"
-                      aria-describedby={ADJUSTMENT_PICKER_ACTIVE_OPTION_ID}
-                      className="focus-ring h-5 min-w-0 flex-1 rounded bg-transparent px-1 text-[12px] text-primary placeholder:text-muted"
-                      onChange={(event) => setOpSearch(event.currentTarget.value)}
-                      onKeyDown={(event) => {
-                        if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+                  <SearchInput
+                    aria-describedby={ADJUSTMENT_PICKER_ACTIVE_OPTION_ID}
+                    className="mb-2"
+                    countLabel={opSearchActive ? visibleOpCount.toString() + '/' + totalOpCount.toString() : undefined}
+                    inputRef={opSearchInputRef}
+                    label="Search adjustments"
+                    onChange={setOpSearch}
+                    onClear={() => setOpSearch('')}
+                    onKeyDown={(event) => {
+                      if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
 
-                        if (event.key === 'ArrowDown') {
-                          event.preventDefault();
-                          moveActiveOp(1);
-                          return;
-                        }
+                      if (event.key === 'ArrowDown') {
+                        event.preventDefault();
+                        moveActiveOp(1);
+                        return;
+                      }
 
-                        if (event.key === 'ArrowUp') {
-                          event.preventDefault();
-                          moveActiveOp(-1);
-                          return;
-                        }
+                      if (event.key === 'ArrowUp') {
+                        event.preventDefault();
+                        moveActiveOp(-1);
+                        return;
+                      }
 
-                        if (event.key === 'Enter' && activeVisibleOp) {
-                          event.preventDefault();
-                          submitActiveOp(event.shiftKey);
-                        }
-                      }}
-                      placeholder="Search adjustments…"
-                      ref={opSearchInputRef}
-                      value={opSearch}
-                    />
-                    <span className="numeric shrink-0 text-[11px] text-muted">
-                      {visibleOpCount}/{totalOpCount}
-                    </span>
-                    {opSearchActive ? (
-                      <Tooltip content="Clear Search" side="bottom">
-                        <button
-                          aria-label="Clear Search"
-                          className="focus-ring grid h-5 w-5 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-                          onClick={() => clearSearchInto(opSearchInputRef, () => setOpSearch(''))}
-                          type="button"
-                        >
-                          <X aria-hidden="true" className="h-3 w-3" />
-                        </button>
-                      </Tooltip>
-                    ) : null}
-                  </div>
+                      if (event.key === 'Enter' && activeVisibleOp) {
+                        event.preventDefault();
+                        submitActiveOp(event.shiftKey);
+                      }
+                    }}
+                    placeholder="Search adjustments…"
+                    value={opSearch}
+                  />
                   <p aria-live="polite" className="sr-only" id={ADJUSTMENT_PICKER_ACTIVE_OPTION_ID} role="status">
                     {activeVisibleOpAnnouncement}
                   </p>
@@ -1209,7 +1194,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                     ) : null}
                     {filteredCategories.map((category) => (
                       <div key={category.category}>
-                        <div className="mb-1 px-1 text-[11px] uppercase tracking-normal text-secondary">{category.category}</div>
+                        <div className="mb-1 px-2 text-[11px] font-semibold uppercase tracking-wide text-muted">{category.category}</div>
                         <div className="space-y-1">
                           {category.ops.map((op) => {
                             const active = op.type === activeOpType;
@@ -1538,7 +1523,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
               return (
                 <span
-                  className="inline-flex h-6 items-center rounded-full bg-accent-muted px-0.5 text-[12px] text-primary"
+                  className="inline-flex h-7 items-center rounded-full bg-accent-muted px-0.5 text-[12px] text-primary"
                   key={preset.id}
                 >
                   <LookPresetButton
@@ -1562,24 +1547,25 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   <Tooltip content={'Delete ' + preset.label} side="bottom">
                     <button
                       aria-label={'Delete ' + preset.label}
-                      className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                      className="focus-ring grid h-full w-6 place-items-center rounded-r-full text-muted transition-colors duration-150 ease-pro hover:text-danger"
                       onClick={() => setDeletePresetId(preset.id)}
                       type="button"
                     >
-                      ×
+                      <X aria-hidden="true" className="h-3 w-3" />
                     </button>
                   </Tooltip>
                 </span>
               );
             })}
             <TooltipButton
-              className="focus-ring h-6 rounded bg-control-fill px-2 text-[11px] text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary"
+              className="focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
               disabled={saveLookMeta.disabled}
               label={saveLookMeta.ariaLabel}
               onClick={saveLook.open}
               tooltip={saveLookMeta.tooltip}
             >
-              + Save look
+              <Plus aria-hidden="true" className="h-3.5 w-3.5" />
+              {SAVE_LOOK_COPY.launch}
             </TooltipButton>
           </div>
           </div>
@@ -1977,7 +1963,7 @@ function LayerPositionSection({
         )}
       </div>
       <div className="min-w-0 rounded bg-inset p-1.5">
-        <div className="mb-1 truncate text-[11px] uppercase tracking-normal text-muted">Anchor</div>
+        <div className="mb-1 truncate text-[11px] font-semibold uppercase tracking-wide text-muted">Anchor</div>
         <div className="grid grid-cols-3 gap-1">
           {LAYER_ANCHOR_OPTIONS.map((option) => {
             const label = 'Snap layer to ' + (onSelection ? 'selection ' : 'canvas ') + option.label.toLowerCase();
@@ -2013,7 +1999,7 @@ function LayerPositionSection({
         <div className="px-3 pb-3">
           <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
             <div className="min-w-0">
-              <div className="text-[11px] uppercase tracking-normal text-muted">Position snippet</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Position snippet</div>
               <div className="mt-0.5 truncate font-mono text-[11px] text-secondary">.{cssClassName}</div>
             </div>
             <Select
@@ -2316,7 +2302,7 @@ function TextEditorSection({
     <>
       <div ref={textSectionRef} className="space-y-2 border-b border-border p-3" data-inspector-primary="text">
         <div className="flex items-center justify-between">
-          <label className="text-[11px] uppercase tracking-normal text-muted" htmlFor={contentId}>{textPlacementCopy.layerContent}</label>
+          <label className="text-[11px] font-semibold uppercase tracking-wide text-muted" htmlFor={contentId}>{textPlacementCopy.layerContent}</label>
           <Tooltip content="Copy this text layer's content" side="bottom">
             <button
               aria-label="Copy text layer content"
@@ -2425,7 +2411,7 @@ function TextEditorSection({
         </div>
       </div>
       <div className="border-t border-border pt-2">
-        <p className="text-[11px] uppercase tracking-normal text-muted">{SELECTED_TEXT_FORMAT_COPY.defaultsTitle}</p>
+        <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">{SELECTED_TEXT_FORMAT_COPY.defaultsTitle}</p>
         <p className="mt-1 text-[11px] leading-4 text-muted" id={textMetricHintId(metricEntry.statusId)}>
           <span aria-hidden="true">{TEXT_METRIC_ENTRY_COPY.shortHint}</span><span className="sr-only">{TEXT_METRIC_ENTRY_COPY.hint}</span>
         </p>
@@ -2436,7 +2422,7 @@ function TextEditorSection({
         <FontBrowser disabled={locked} onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
       </div>
       <div className="border-t border-border pt-2">
-        <p className="mb-1.5 text-[11px] uppercase tracking-normal text-muted">{textPlacementCopy.boxInLayer}</p>
+        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">{textPlacementCopy.boxInLayer}</p>
         <div className="grid grid-cols-2 gap-2">
           <TextMetricField
             disabled={locked}
@@ -2462,7 +2448,7 @@ function TextEditorSection({
             disabled={locked}
             entry={metricEntry}
             field="boxWidth"
-            label="Box W"
+            label="Box width"
             max={textSourceSize.w}
             min={1}
             step={1}
@@ -2472,7 +2458,7 @@ function TextEditorSection({
             disabled={locked}
             entry={metricEntry}
             field="boxHeight"
-            label="Box H"
+            label="Box height"
             max={textSourceSize.h}
             min={1}
             step={1}
@@ -2495,7 +2481,7 @@ function TextEditorSection({
             value={text.overflow ?? 'visible'}
           />
         </div>
-        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Return to point text</button> : null}
+        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
       </div>
       <div className="grid grid-cols-2 gap-2">
         <TextMetricField
@@ -2512,7 +2498,7 @@ function TextEditorSection({
           disabled={locked}
           entry={metricEntry}
           field="lineHeight"
-          label="Line"
+          label="Line height"
           max={3}
           min={0.5}
           step={0.05}
@@ -2524,7 +2510,7 @@ function TextEditorSection({
           disabled={locked}
           entry={metricEntry}
           field="letterSpacing"
-          label="Track"
+          label="Letter spacing"
           max={80}
           min={-20}
           step={0.5}
@@ -2572,7 +2558,7 @@ function TextEditorSection({
         />
       </div>
       {text.align === 'justify' && !text.boxWidth
-        ? <p className="text-[11px] leading-4 text-warn">Justify needs a fixed box width — there is no measure to spread lines across yet, so this layer still sets flush left.</p>
+        ? <p className="text-[11px] leading-4 text-warn">Justify needs a text box width. Until then, lines align left.</p>
         : null}
       <div className="grid grid-cols-2 gap-2">
         <TextMetricField
@@ -2618,7 +2604,7 @@ function TextEditorSection({
           value={Math.round(text.baselineShift ?? 0)}
         />
       </div>
-      <p className="text-[11px] leading-4 text-muted">Paragraph spacing and indent apply to every paragraph in this layer; a negative indent hangs the first line.</p>
+      <p className="text-[11px] leading-4 text-muted">These apply to every paragraph. A negative indent hangs the first line.</p>
       <div className="grid grid-cols-[64px_1fr] items-center gap-2">
         <span className="text-[11px] text-muted">Caps</span>
         <Select
@@ -2689,7 +2675,7 @@ function TextEditorSection({
           disabled={locked}
           icon={<CaseUpper aria-hidden="true" className="h-3.5 w-3.5" />}
           onClick={() => update({ caps: (text.caps ?? 'none') === 'all' ? 'none' : 'all' })}
-          tooltip={locked ? textPlacementCopy.unlockToStyle : (text.caps ?? 'none') === 'all' ? 'All caps is enabled; click to paint the characters as typed.' : 'Paint every character as a capital. The stored text keeps its own case.'}
+          tooltip={locked ? textPlacementCopy.unlockToStyle : (text.caps ?? 'none') === 'all' ? 'Show letters as typed' : 'Show every letter as a capital; the text keeps its own case'}
         />
       </div>
       <InspectorInlineDisclosure
@@ -2805,7 +2791,7 @@ function TextEditorSection({
         <div className="px-3 pb-3">
           <div className="mb-1.5 grid grid-cols-[minmax(0,1fr)_104px] items-center gap-2">
             <div className="min-w-0">
-              <div className="text-[11px] uppercase tracking-normal text-muted">Text snippet</div>
+              <div className="text-[11px] font-semibold uppercase tracking-wide text-muted">Text snippet</div>
               <div className="mt-0.5 truncate font-mono text-[11px] text-secondary">{handoffDetail}</div>
             </div>
             <Select
@@ -4002,6 +3988,8 @@ interface EffectOpacityControlsProps {
   setEffectOpacity: NodeEditorProps['setEffectOpacity'];
 }
 
+const STRENGTH_SCRUB = { min: 0, max: 100, step: 1 };
+
 /**
  * Memoised with stable props and reads the live opacity itself: a parameter drag tick leaves
  * it alone, and an opacity drag tick re-renders only this row, not the node editor.
@@ -4009,27 +3997,37 @@ interface EffectOpacityControlsProps {
 const EffectOpacityControls = memo(function EffectOpacityControls({ createGesture, layerId, nodeId, setEffectOpacity }: EffectOpacityControlsProps) {
   const opacity = useLiveEffectOpacity(layerId, nodeId) ?? 1;
   const opacityPercent = effectOpacityPercent({ opacity });
+  const percentGesture = mapEffectGesture(createGesture, (next: number) => next / 100);
   return <>
-    <div className="flex items-center justify-between text-[11px] text-muted">
-      <EffectParameterLabel createGesture={createGesture} defaultValue={1} label="Strength" value={opacity} />
-      <span className="numeric text-secondary">{opacityPercent}%</span>
+    <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
+      <EffectParameterLabel createGesture={percentGesture} defaultValue={100} label={EFFECT_WORKSPACE_COPY.strength}
+        scrub={STRENGTH_SCRUB} value={opacityPercent} />
+      <span className="flex min-w-0 items-center gap-0.5">
+        <EffectNumberInput createGesture={percentGesture} inline
+          label="Effect strength percent" max={100} min={0}
+          onSet={value => setEffectOpacity(layerId, nodeId, clampFinite(value, 0, 100) / 100)}
+          step={1} value={opacityPercent} />
+        <span aria-hidden="true">%</span>
+      </span>
     </div>
-    <div className="mt-1 grid grid-cols-[1fr_56px] items-center gap-2">
-      <EffectDraftSlider
-        createGesture={createGesture}
-        label="Effect strength"
-        max={1}
-        min={0}
-        step={0.01}
-        value={opacity}
-      />
-      <EffectNumberInput createGesture={mapEffectGesture(createGesture, (next: number) => next / 100)}
-        label="Effect strength percent" max={100} min={0}
-        onSet={value => setEffectOpacity(layerId, nodeId, clampFinite(value, 0, 100) / 100)}
-        step={1} value={opacityPercent} />
-    </div>
+    <EffectDraftSlider
+      createGesture={createGesture}
+      label="Effect strength"
+      max={1}
+      min={0}
+      onThumbDoubleClick={() => resetEffectParameter(createGesture, 1, opacity)}
+      step={0.01}
+      value={opacity}
+      valueText={opacityPercent.toString() + '%'}
+    />
   </>;
 });
+
+/** Strength beside the closed "More settings" heading, so a faded adjustment says so; nothing at full strength. */
+function EffectStrengthSummary({ layerId, nodeId }: { layerId: string; nodeId: string }) {
+  const opacityPercent = effectOpacityPercent({ opacity: useLiveEffectOpacity(layerId, nodeId) ?? 1 });
+  return opacityPercent === 100 ? null : <>{EFFECT_WORKSPACE_COPY.strength} {opacityPercent}%</>;
+}
 
 function LutFileLine({ lutAssets, node }: { lutAssets: DocumentLutAssets | undefined; node: AdjustmentNode }) {
   const assetId = typeof node.params.assetId === 'string' ? node.params.assetId : '';
@@ -4107,7 +4105,7 @@ function NodeEditor({
           />
         )}
       </div>
-      <AdjustmentDisclosure id="secondary">
+      <AdjustmentDisclosure id="secondary" summary={<EffectStrengthSummary layerId={layerId} nodeId={nodeId} />}>
         <EffectOpacityControls createGesture={gestures.opacity} layerId={layerId} nodeId={nodeId}
           setEffectOpacity={setEffectOpacity} />
         {definition.params.filter(spec => spec.name === 'space').map(spec => <ParamControl

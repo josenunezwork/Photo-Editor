@@ -54,6 +54,7 @@ import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Blend, Copy, Eye, GripVertical, Scan, Sparkles, X } from 'lucide-react';
 
 import { useSelectionOutline } from './overlay/useSelectionOutline';
+import { inkAlpha, inkCasing, readCanvasInk } from './overlay/canvasInk';
 import { CloneCursorPreview, cloneCursorPreviewResolution } from './overlay/cloneCursorPreview';
 import type { RegionReadbackRect } from '@/engine/CompositorReadback';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
@@ -76,7 +77,7 @@ import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSessi
 import type { TextInputCompositionChange, TextInputRejected } from '@/ui/hooks/useTextInputSplices';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
 import { inlineTextDraftBounds } from './inlineTextDraftBounds';
-import { inlineTextEditorKeyHint, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage, textPlacementCopy } from './textEditCopy';
+import { inlineTextEditorKeyHint, inlineTextStripCopy, lockedTextDraftRetainedMessage, textCommitRefusalMessage, textEditUpdatedMessage, textInputRefusalMessage, textPlacementCopy } from './textEditCopy';
 import { busyWorkAnnouncement, cancelBusyWorkLabel, featureLoadDocumentChanged, selectionOutlineBusyLabel, selectionOutlineLoadFailure, selectionRetryLabel, wandSelectionBusyLabel } from './busyOverlayCopy';
 import {
   geometryEditBusyMessage,
@@ -436,6 +437,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
+import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine, FRAME_CASING } from './overlay/geometryFramePainters';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
@@ -1624,7 +1626,7 @@ export const LayerPickerMenu = memo(function LayerPickerMenu({ layers, onClose, 
           side="bottom"
           sideOffset={0}
         >
-          <DropdownMenu.Label className="px-2 py-1 text-[11px] font-medium uppercase tracking-wide text-muted" id={labelId}>
+          <DropdownMenu.Label className="px-2 py-1 text-[11px] font-semibold uppercase tracking-wide text-muted" id={labelId}>
             Layers under pointer
           </DropdownMenu.Label>
           {entries.map((layer) => (
@@ -1671,6 +1673,7 @@ export function CanvasView() {
   const comparisonDividerPointerIdRef = useRef<number | null>(null);
   const inlineTextAreaRef = useRef<HTMLTextAreaElement | null>(null);
   const inlineTextActionsRef = useRef<HTMLDivElement | null>(null);
+  const inlineTextBoxControlsRef = useRef<HTMLSpanElement | null>(null);
   const inlineTextLockNoticeRef = useRef<string | null>(null);
   const inlineTextToastRef = useRef<(message: string, tone: ToastTone, lifetime?: NotificationLifetime) => void>(() => undefined);
   const inlineTextComposingRef = useRef(false);
@@ -4243,15 +4246,11 @@ export function CanvasView() {
     const previewAntsPresent = wandPreviewBoundary !== null || overlayPreviewBoundary !== null;
     /** The live values behind the last PAINTED frame; `null` until this instance paints once. */
     let paintedOverlaySignature: OverlayLiveSignature | null = null;
-    let lightHandleInk: string | null = null;
+    let canvasInk = readCanvasInk();
     const refreshHandleInk = () => {
-      const root = globalThis.document.documentElement;
-      lightHandleInk = root.dataset.theme === 'light'
-        ? getComputedStyle(root).getPropertyValue('--canvas-ink').trim()
-        : null;
+      canvasInk = readCanvasInk();
       paintedOverlaySignature = null;
     };
-    refreshHandleInk();
     window.addEventListener(APPEARANCE_RESOLVED_EVENT, refreshHandleInk);
 
 
@@ -4346,13 +4345,13 @@ export function CanvasView() {
       context.restore();
     };
 
-    const drawRect = (rect: RectShape, accent = '#3b82f6') => {
-      accent = lightHandleInk ?? accent;
+    const drawRect = (rect: RectShape) => {
+      const accent = canvasInk.ink;
       const a = toScreen({ x: rect.x, y: rect.y });
       const w = rect.w * viewport.zoom;
       const h = rect.h * viewport.zoom;
       context.strokeStyle = accent;
-      context.lineWidth = lightHandleInk ? 2 : 1;
+      context.lineWidth = canvasInk.light ? 2 : 1;
       context.setLineDash([]);
       context.strokeRect(a.x, a.y, w, h);
 
@@ -4399,9 +4398,11 @@ export function CanvasView() {
       context.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
       context.fillStyle = '#ececf0';
       context.fillText(label, x + padX, y + height / 2);
+      // The other readouts place their text on the default baseline; a leaked 'middle' drops it below their pill's centre.
+      context.textBaseline = 'alphabetic';
     };
 
-    const drawCropShield = (rect: RectShape) => {
+    const drawCropShield = (rect: RectShape, dragging: boolean) => {
       if (!document) {
         return;
       }
@@ -4420,7 +4421,7 @@ export function CanvasView() {
       const cropHeight = crop.h * viewport.zoom;
 
       context.save();
-      context.fillStyle = 'rgba(0, 0, 0, 0.42)';
+      context.fillStyle = cropShadeFill(dragging);
       context.beginPath();
       context.rect(documentOrigin.x, documentOrigin.y, documentWidth, documentHeight);
       context.rect(cropOrigin.x, cropOrigin.y, cropWidth, cropHeight);
@@ -4431,8 +4432,12 @@ export function CanvasView() {
     // Draws the general transform quad: a rotated box and a perspective quad are
     // the same four document-space corners (ADR 0012). Square handles mark the
     // corners (perspective), diamonds the edge midpoints (skew), circles rotate.
-    const drawTransformQuad = (quadCorners: TransformCorners, accent = '#5a98ff') => {
-      accent = lightHandleInk ?? accent;
+    // The handle being dragged fills with the outline's ink; the rotate circles step aside while a side or corner moves.
+    const drawTransformQuad = (quadCorners: TransformCorners, drag: { mode: string; handleIndex?: number } | null = null) => {
+      const accent = canvasInk.ink;
+      const handleFill = (kind: 'corner' | 'edge', index: number) => (
+        drag?.mode === kind && drag.handleIndex === index ? accent : '#1f1f22'
+      );
       const corners = quadCorners.map(toScreen);
       const first = corners[0];
 
@@ -4440,8 +4445,7 @@ export function CanvasView() {
         return;
       }
 
-      context.strokeStyle = accent;
-      context.lineWidth = lightHandleInk ? 2 : 1;
+      const outlineWidth = canvasInk.light ? 2 : 1;
       context.setLineDash([]);
       context.beginPath();
       context.moveTo(first.x, first.y);
@@ -4455,26 +4459,32 @@ export function CanvasView() {
       }
 
       context.closePath();
+      context.strokeStyle = FRAME_CASING;
+      context.lineWidth = outlineWidth + 2;
+      context.stroke();
+      context.strokeStyle = accent;
+      context.lineWidth = outlineWidth;
       context.stroke();
 
-      for (const midpoint of transformEdgeMidpoints(quadCorners).map(toScreen)) {
+      for (const [index, midpoint] of transformEdgeMidpoints(quadCorners).map(toScreen).entries()) {
         context.save();
         context.translate(midpoint.x, midpoint.y);
         context.rotate(Math.PI / 4);
-        context.fillStyle = '#1f1f22';
+        context.fillStyle = handleFill('edge', index);
         context.strokeStyle = accent;
         context.fillRect(-3, -3, 6, 6);
         context.strokeRect(-3, -3, 6, 6);
         context.restore();
       }
 
-      for (const corner of corners) {
-        context.fillStyle = '#1f1f22';
+      for (const [index, corner] of corners.entries()) {
+        context.fillStyle = handleFill('corner', index);
         context.strokeStyle = accent;
         context.fillRect(corner.x - 4, corner.y - 4, 8, 8);
         context.strokeRect(corner.x - 4, corner.y - 4, 8, 8);
       }
 
+      if (drag && drag.mode !== 'rotate') return;
       for (const handle of transformRotateHandles(quadCorners, viewport.zoom).map(toScreen)) {
         context.beginPath();
         context.arc(handle.x, handle.y, 4.5, 0, Math.PI * 2);
@@ -4559,7 +4569,7 @@ export function CanvasView() {
           (guide.orientation === 'vertical' ? viewport.panX : viewport.panY) + guide.position * viewport.zoom,
         ) + 0.5;
 
-        const stroke = guideStrokeStyle(active);
+        const stroke = guideStrokeStyle(active, canvasInk);
         context.lineWidth = stroke.lineWidth;
         context.strokeStyle = stroke.strokeStyle;
         context.beginPath();
@@ -4586,13 +4596,15 @@ export function CanvasView() {
         const width = frame.width * viewport.zoom;
         const height = frame.height * viewport.zoom;
         context.setLineDash([5, 4]);
-        context.strokeStyle = 'rgba(52, 211, 153, 0.82)';
+        context.strokeStyle = inkAlpha(canvasInk.ink, 0.82);
         context.strokeRect(left + 0.5, top + 0.5, width, height);
         const safeLeft = left + frame.safeArea.left * viewport.zoom;
         const safeTop = top + frame.safeArea.top * viewport.zoom;
         const safeWidth = width - (frame.safeArea.left + frame.safeArea.right) * viewport.zoom;
         const safeHeight = height - (frame.safeArea.top + frame.safeArea.bottom) * viewport.zoom;
-        context.strokeStyle = 'rgba(122, 168, 255, 0.78)';
+        // One ink for the frame and its safe area: the finer dash tells them apart.
+        context.setLineDash([2, 3]);
+        context.strokeStyle = inkAlpha(canvasInk.ink, 0.78);
         context.strokeRect(safeLeft + 0.5, safeTop + 0.5, Math.max(0, safeWidth), Math.max(0, safeHeight));
         // Column strokes are deliberately clipped to the frame's content box.
         // A half-pixel canvas stroke otherwise leaks into the margin at every
@@ -4655,10 +4667,10 @@ export function CanvasView() {
         context.lineTo(endX, endY);
         context.setLineDash([...dash]);
         context.lineWidth = 3;
-        context.strokeStyle = 'rgba(14,14,16,0.58)';
+        context.strokeStyle = inkCasing(canvasInk, 0.58);
         context.stroke();
         context.lineWidth = 1;
-        context.strokeStyle = `rgba(122,168,255,${accentAlpha.toString()})`;
+        context.strokeStyle = inkAlpha(canvasInk.ink, accentAlpha);
         context.stroke();
       };
 
@@ -4698,10 +4710,10 @@ export function CanvasView() {
           context.beginPath();
           context.arc(centreX, centreY, 4, 0, Math.PI * 2);
           context.lineWidth = 3;
-          context.strokeStyle = 'rgba(14,14,16,0.7)';
+          context.strokeStyle = inkCasing(canvasInk, 0.7);
           context.stroke();
           context.lineWidth = 1;
-          context.strokeStyle = 'rgba(122,168,255,0.9)';
+          context.strokeStyle = inkAlpha(canvasInk.ink, 0.9);
           context.stroke();
           break;
         }
@@ -4791,8 +4803,8 @@ export function CanvasView() {
 
       context.setLineDash([]);
       context.lineWidth = 1;
-      context.fillStyle = 'rgba(59,130,246,0.12)';
-      context.strokeStyle = 'rgba(14,14,16,0.9)';
+      context.fillStyle = inkAlpha(canvasInk.ink, 0.12);
+      context.strokeStyle = inkCasing(canvasInk, 0.9);
 
       if (footprintCorners) {
         const screenCorners = footprintCorners.map(toScreen);
@@ -4804,7 +4816,7 @@ export function CanvasView() {
         context.closePath();
         context.fill();
         context.stroke();
-        context.strokeStyle = 'rgba(90,152,255,0.95)';
+        context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
         context.stroke();
       } else {
         const origin = toScreen({ x: rect.x, y: rect.y });
@@ -4812,7 +4824,7 @@ export function CanvasView() {
         const height = Math.max(5, rect.h * viewport.zoom);
         context.fillRect(origin.x, origin.y, width, height);
         context.strokeRect(origin.x - 1, origin.y - 1, width + 2, height + 2);
-        context.strokeStyle = 'rgba(90,152,255,0.95)';
+        context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
         context.strokeRect(origin.x, origin.y, width, height);
       }
     };
@@ -4840,14 +4852,14 @@ export function CanvasView() {
 
       context.setLineDash([]);
       context.lineWidth = 1;
-      context.strokeStyle = 'rgba(14,14,16,0.95)';
+      context.strokeStyle = inkCasing(canvasInk, 0.95);
       context.beginPath();
       context.moveTo(anchor.x - 7, anchor.y);
       context.lineTo(anchor.x + 7, anchor.y);
       context.moveTo(anchor.x, anchor.y - 7);
       context.lineTo(anchor.x, anchor.y + 7);
       context.stroke();
-      context.strokeStyle = 'rgba(90,152,255,0.95)';
+      context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
       context.beginPath();
       context.moveTo(anchor.x - 6, anchor.y);
       context.lineTo(anchor.x + 6, anchor.y);
@@ -4988,11 +5000,11 @@ export function CanvasView() {
       }
 
       if (wandPreviewBoundary) {
-        drawMarchingAnts(context, wandPreviewBoundary, liveSignature.antsPreviewStep, 'preview');
+        drawMarchingAnts(context, wandPreviewBoundary, liveSignature.antsPreviewStep, 'preview', canvasInk);
       }
 
       if (overlayPreviewBoundary) {
-        drawMarchingAnts(context, overlayPreviewBoundary, liveSignature.antsPreviewStep, 'preview');
+        drawMarchingAnts(context, overlayPreviewBoundary, liveSignature.antsPreviewStep, 'preview', canvasInk);
       }
 
       if (interaction?.type === 'marquee') {
@@ -5005,7 +5017,7 @@ export function CanvasView() {
           dpr: canvasSize.dpr,
           canvasSize,
           cursorScreen: brushCursorRef.current,
-          lightInk: lightHandleInk,
+          ink: canvasInk,
         });
       } else if (interaction?.type === 'text-placement') {
         drawRect(interaction.rect);
@@ -5018,12 +5030,14 @@ export function CanvasView() {
           toScreen,
           canvasSize,
           cursorScreen: brushCursorRef.current,
+          ink: canvasInk,
         });
       } else if (interaction?.type === 'magneticLasso') {
         drawMagneticLassoDragOverlay(context, interaction, {
           toScreen,
           canvasSize,
           cursorScreen: brushCursorRef.current,
+          ink: canvasInk,
         });
       } else if (interaction?.type === 'shape') {
         // Preview the primitive the tool will actually commit, not a generic
@@ -5036,7 +5050,7 @@ export function CanvasView() {
         );
         context.setLineDash([]);
         context.lineWidth = 1;
-        context.strokeStyle = '#5a98ff';
+        context.strokeStyle = canvasInk.ink;
         strokeDocumentPolylines(context, toScreen, flattenVectorPath(preview));
         // A line's drag box is signed so the line keeps its direction; the
         // readout measures the box it spans.
@@ -5047,7 +5061,7 @@ export function CanvasView() {
 
         context.setLineDash([]);
         context.lineWidth = 1;
-        context.strokeStyle = '#5a98ff';
+        context.strokeStyle = canvasInk.ink;
 
         if (draft) {
           strokeDocumentPolylines(context, toScreen, flattenVectorPath(draft));
@@ -5061,7 +5075,7 @@ export function CanvasView() {
           const from = toScreen(last);
           const to = toScreen(interaction.cursor);
           context.setLineDash([4, 4]);
-          context.strokeStyle = '#7aa8ff';
+          context.strokeStyle = canvasInk.ink;
           context.beginPath();
           context.moveTo(from.x, from.y);
           context.lineTo(to.x, to.y);
@@ -5069,31 +5083,30 @@ export function CanvasView() {
           context.setLineDash([]);
         }
 
-        drawPenAnchors(context, toScreen, interaction.anchors, interaction.cursor);
+        drawPenAnchors(context, toScreen, interaction.anchors, interaction.cursor, canvasInk);
       } else if (interaction?.type === 'gradient') {
         const start = toScreen(interaction.start);
         const end = toScreen(interaction.current);
         context.setLineDash([]);
-        context.strokeStyle = '#5a98ff';
+        context.strokeStyle = canvasInk.ink;
         context.lineWidth = 1;
         context.beginPath();
         context.moveTo(start.x, start.y);
         context.lineTo(end.x, end.y);
         context.stroke();
-        context.fillStyle = '#3b82f6';
+        context.fillStyle = canvasInk.ink;
         context.fillRect(start.x - 3, start.y - 3, 6, 6);
         context.fillRect(end.x - 3, end.y - 3, 6, 6);
       } else if (interaction?.type === 'crop') {
         const cropRect = document ? cropOutputRect(interaction.rect, document, interaction.angle ?? 0, interaction.constrain !== false) : interaction.rect;
 
         if (rectHasArea(cropRect)) {
-          drawCropShield(cropRect);
-          drawRect(cropRect, '#5a98ff');
+          drawCropShield(cropRect, interaction.drag !== undefined);
           drawRectMeasurement(cropRect);
           const a = toScreen({ x: cropRect.x, y: cropRect.y });
           const w = cropRect.w * viewport.zoom;
           const h = cropRect.h * viewport.zoom;
-          context.strokeStyle = 'rgba(236,236,240,0.45)';
+          context.strokeStyle = cropThirdsInk(interaction.drag !== undefined);
           context.beginPath();
           context.moveTo(a.x + w / 3, a.y);
           context.lineTo(a.x + w / 3, a.y + h);
@@ -5104,13 +5117,11 @@ export function CanvasView() {
           context.moveTo(a.x, a.y + (h * 2) / 3);
           context.lineTo(a.x + w, a.y + (h * 2) / 3);
           context.stroke();
+          drawCropFrame(context, { x: a.x, y: a.y, w, h }, interaction.drag?.kind ?? null);
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
-            context.strokeStyle = '#ffd60a';
-            context.beginPath();
-            context.moveTo(start.x, start.y);
-            context.lineTo(end.x, end.y);
-            context.stroke();
+            drawHorizonLine(context, start, end);
+            drawHudPill(rotationAngleText(interaction.angle ?? 0), end);
           }
         }
       } else if (interaction?.type === 'transform') {
@@ -5122,7 +5133,7 @@ export function CanvasView() {
           offset: { x: interaction.rect.x, y: interaction.rect.y },
           rotation: interaction.rotation,
           size: { w: interaction.rect.w, h: interaction.rect.h },
-        }), '#5a98ff');
+        }), interaction);
         const measured = corners ? transformMeasurement(corners) : null;
         drawRectMeasurement(measured?.rect ?? interaction.rect, measured?.size);
 
@@ -5133,7 +5144,7 @@ export function CanvasView() {
         const layer = activeRasterLayer(document);
 
         if (layer) {
-          drawTransformQuad(transformCorners(layer), '#5a98ff');
+          drawTransformQuad(transformCorners(layer));
           const measured = layer.quad ? transformMeasurement(transformCorners(layer)) : null;
           drawRectMeasurement(measured?.rect ?? layerRect(layer), measured?.size);
         }
@@ -5157,9 +5168,9 @@ export function CanvasView() {
           const selected = activeTool === 'directSelect' ? vectorEdit?.ref ?? vectorSelection : null;
           context.setLineDash([]);
           context.lineWidth = 1;
-          context.strokeStyle = 'rgba(90,152,255,0.65)';
+          context.strokeStyle = inkAlpha(canvasInk.ink, 0.65);
           strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content));
-          drawVectorEditAnchors(context, toScreen, vectorAnchorsInDocumentSpace(vectorLayer, content), selected);
+          drawVectorEditAnchors(context, toScreen, vectorAnchorsInDocumentSpace(vectorLayer, content), selected, canvasInk);
         }
       }
 
@@ -5181,14 +5192,14 @@ export function CanvasView() {
 
         context.setLineDash([]);
         context.lineWidth = 1;
-        context.strokeStyle = 'rgba(14,14,16,0.95)';
+        context.strokeStyle = inkCasing(canvasInk, 0.95);
         context.beginPath();
         context.moveTo(source.x - markerSize - 1, source.y);
         context.lineTo(source.x + markerSize + 1, source.y);
         context.moveTo(source.x, source.y - markerSize - 1);
         context.lineTo(source.x, source.y + markerSize + 1);
         context.stroke();
-        context.strokeStyle = 'rgba(90,152,255,0.95)';
+        context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
         context.beginPath();
         context.moveTo(source.x - markerSize, source.y);
         context.lineTo(source.x + markerSize, source.y);
@@ -5268,7 +5279,7 @@ export function CanvasView() {
 
               if (Math.hypot(preview.x - cursor.x, preview.y - cursor.y) > 2) {
                 context.setLineDash([4, 4]);
-                context.strokeStyle = 'rgba(90,152,255,0.45)';
+                context.strokeStyle = inkAlpha(canvasInk.ink, 0.45);
                 context.beginPath();
                 context.moveTo(cursor.x, cursor.y);
                 context.lineTo(preview.x, preview.y);
@@ -5276,14 +5287,14 @@ export function CanvasView() {
               }
 
               context.setLineDash([]);
-              context.strokeStyle = 'rgba(90,152,255,0.85)';
+              context.strokeStyle = inkAlpha(canvasInk.ink, 0.85);
               context.beginPath();
               context.arc(preview.x, preview.y, metrics.outerRadius, 0, Math.PI * 2);
               context.stroke();
 
               if (metrics.innerRadius) {
                 context.setLineDash([3, 3]);
-                context.strokeStyle = 'rgba(90,152,255,0.45)';
+                context.strokeStyle = inkAlpha(canvasInk.ink, 0.45);
                 context.beginPath();
                 context.arc(preview.x, preview.y, metrics.innerRadius, 0, Math.PI * 2);
                 context.stroke();
@@ -5297,8 +5308,8 @@ export function CanvasView() {
         context.strokeStyle = 'rgba(58,58,66,0.98)';
         context.fillRect(panelX, panelY, panelWidth, panelHeight);
         context.strokeRect(panelX + 0.5, panelY + 0.5, panelWidth - 1, panelHeight - 1);
-        context.fillStyle = 'rgba(59,130,246,0.25)';
-        context.strokeStyle = 'rgba(90,152,255,0.95)';
+        context.fillStyle = 'rgba(236,236,240,0.12)';
+        context.strokeStyle = 'rgba(236,236,240,0.55)';
         context.fillRect(panelX + 7, panelY + 8, 20, 18);
         context.strokeRect(panelX + 7.5, panelY + 8.5, 19, 17);
         context.font = '10px Inter, system-ui, sans-serif';
@@ -5327,7 +5338,7 @@ export function CanvasView() {
           context.strokeStyle = activeTool === 'eraser'
             ? 'rgba(239,68,68,0.95)'
             : activeTool === 'clone' || activeTool === 'heal'
-              ? 'rgba(90,152,255,0.95)'
+              ? inkAlpha(canvasInk.ink, 0.95)
               : 'rgba(236,236,240,0.95)';
           context.beginPath();
           context.arc(cursor.x, cursor.y, metrics.outerRadius, 0, Math.PI * 2);
@@ -5338,7 +5349,7 @@ export function CanvasView() {
             context.strokeStyle = activeTool === 'eraser'
               ? 'rgba(239,68,68,0.55)'
               : activeTool === 'clone' || activeTool === 'heal'
-                ? 'rgba(90,152,255,0.55)'
+                ? inkAlpha(canvasInk.ink, 0.55)
                 : 'rgba(236,236,240,0.55)';
             context.beginPath();
             context.arc(cursor.x, cursor.y, metrics.innerRadius, 0, Math.PI * 2);
@@ -11527,7 +11538,7 @@ export function CanvasView() {
         {effectSoloAnnouncement}
       </div>
       <div aria-atomic="true" aria-live="polite" className="sr-only">
-        {historyScrubPreview ? 'Previewing history state: ' + historyScrubPreview.label + '. Release or move focus away to restore the current canvas.' : ''}
+        {historyScrubPreview ? 'Previewing history step: ' + historyScrubPreview.label + '. Release or move focus away to restore the current canvas.' : ''}
       </div>
       <canvas
         className="absolute inset-0 h-full w-full"
@@ -11610,7 +11621,7 @@ export function CanvasView() {
               <InlineTextEditorPlaneLazy
                 onLoadClose={cancelInlineTextEdit}
                 containerRef={containerRef}
-                controlsHost={inlineTextActionsRef}
+                controlsHost={inlineTextBoxControlsRef}
                 fallbackHeight={inlineTextEdit.bounds.h}
                 layer={inlineTextLayer}
                 onLayoutChange={inlineTextBox.changeLayout}
@@ -11620,22 +11631,24 @@ export function CanvasView() {
               />
             </Suspense>
           </InlineTextInput>
-          <div className="flex w-max items-center justify-between gap-2 whitespace-nowrap rounded-floating bg-panel p-1.5 shadow-xl shadow-black/30 ring-1 ring-inset ring-border" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
+          <div aria-label={inlineTextStripCopy.label} className="flex w-max items-center gap-3 whitespace-nowrap rounded-floating bg-panel p-1.5 pl-3 shadow-xl shadow-black/30 ring-1 ring-inset ring-border" role="group" ref={inlineTextActionsRef} style={{ left: inlineTextActionsPosition?.x, position: 'absolute', top: inlineTextActionsPosition?.y }}>
             <span className="text-[11px] text-muted">{inlineTextEditorKeyHint}</span>
-            <span className="flex gap-1">
+            {/* The box controls sit before Cancel, so Apply is always the last thing in the strip. */}
+            <span className="flex items-center gap-1.5">
+              <span className="contents" ref={inlineTextBoxControlsRef} />
               <button
                 className={QUIET_ACTION_CLASS}
                 onClick={cancelInlineTextEdit}
                 type="button"
               >
-                Cancel
+                {inlineTextStripCopy.cancel}
               </button>
               <button
                 className="btn btn-solid focus-ring mo-press inline-flex min-h-8 items-center justify-center rounded border border-action-border bg-action px-2.5 text-[12px] font-medium text-on-action hover:bg-action-hover [@media(pointer:coarse)]:min-h-11"
                 onClick={commitInlineTextEdit}
                 type="button"
               >
-                Commit
+                {inlineTextStripCopy.apply}
               </button>
             </span>
           </div>
@@ -11712,7 +11725,7 @@ export function CanvasView() {
       }) : null}
       {compareEffectsPeek && comparisonGeometry ? (
         <div
-          className="pointer-events-none absolute z-[12] max-w-[calc(100%-24px)] -translate-x-1/2 truncate rounded border border-border bg-panel px-2.5 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-lg shadow-black/30 backdrop-blur-sm"
+          className="pointer-events-none absolute z-[12] max-w-[calc(100%-24px)] -translate-x-1/2 truncate rounded border border-border bg-panel px-2.5 py-1 text-[11px] font-medium tracking-normal text-primary shadow-lg shadow-black/30 backdrop-blur-sm"
           data-effect-comparison-label="before"
           style={{
             left: (comparisonGeometry.visibleDocumentRect.left + comparisonGeometry.visibleDocumentRect.right) * 0.5,
@@ -11726,7 +11739,7 @@ export function CanvasView() {
         <>
           {comparisonGeometry.beforeRect.width >= 104 ? (
             <div
-              className="pointer-events-none absolute z-[12] max-w-[180px] truncate rounded border border-border bg-panel px-2 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-md shadow-black/25 backdrop-blur-sm"
+              className="pointer-events-none absolute z-[12] max-w-[180px] truncate rounded border border-border bg-panel px-2 py-1 text-[11px] font-medium tracking-normal text-primary shadow-md shadow-black/25 backdrop-blur-sm"
               data-effect-comparison-label="before"
               style={{
                 left: comparisonGeometry.beforeRect.left + 8,
@@ -11738,7 +11751,7 @@ export function CanvasView() {
           ) : null}
           {comparisonGeometry.afterRect.width >= 72 ? (
             <div
-              className="pointer-events-none absolute z-[12] max-w-[120px] truncate rounded border border-border bg-panel px-2 py-1 text-[10px] font-medium uppercase tracking-[0.12em] text-primary shadow-md shadow-black/25 backdrop-blur-sm"
+              className="pointer-events-none absolute z-[12] max-w-[120px] truncate rounded border border-border bg-panel px-2 py-1 text-[11px] font-medium tracking-normal text-primary shadow-md shadow-black/25 backdrop-blur-sm"
               data-effect-comparison-label="after"
               style={{
                 right: canvasSize.width - comparisonGeometry.afterRect.right + 8,
@@ -11978,7 +11991,7 @@ export function CanvasView() {
         ports={editorGuardPorts}
       /></Suspense> : null}
       <div
-        className="pointer-events-none absolute z-30 w-32 rounded border border-border bg-panel px-2 py-1 text-center text-xs text-primary shadow-lg"
+        className="pointer-events-none absolute z-30 w-32 rounded border border-border bg-panel px-2 py-1 text-center text-[12px] leading-4 text-primary shadow-lg"
         data-heal-edge-readout
         hidden
         ref={healEdgeReadoutRef}
@@ -12015,14 +12028,11 @@ export function CanvasView() {
           data-selection-hud={selectionIsEmpty ? 'empty' : 'active'}
           onPointerDown={(event) => event.stopPropagation()}
         >
-          <div className="flex min-h-7 min-w-[min(12rem,100%)] flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]">
+          <div className={`flex min-h-7 ${selectionBounds ? '' : 'min-w-[min(12rem,100%)]'} flex-auto items-center gap-2 rounded bg-input px-2 text-[12px]`}>
             <span className="shrink-0 text-muted">Selection</span>
             <span className="numeric min-w-0 break-words text-secondary" role={selectionIsEmpty ? 'status' : undefined}>
               {selectionBounds
-                ? selectionHudSummary(selectionBounds, document.selection?.feather ?? 0, {
-                    height: document.height,
-                    width: document.width,
-                  })
+                ? selectionHudSummary(selectionBounds, document.selection?.feather ?? 0)
                 : selectionHudEmptySummary()}
             </span>
           </div>

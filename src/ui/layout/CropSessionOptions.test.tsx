@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -154,8 +154,8 @@ describe('cropOrientationLabel', () => {
   });
 });
 
-describe('Custom toggle', () => {
-  it('does not bring back a stale out-of-range alert when Custom is turned off and on', async () => {
+describe('Custom ratio', () => {
+  it('does not bring back a stale out-of-range alert when Ratio leaves Custom and returns', async () => {
     const user = userEvent.setup();
     useCropSession.setState({ custom: true });
     render(<CropSessionOptions restart={vi.fn()} />);
@@ -165,11 +165,44 @@ describe('Custom toggle', () => {
     fireEvent.blur(width);
     expect(screen.getByRole('alert')).toBeTruthy();
 
-    const toggle = screen.getByRole('button', { name: COPY.custom });
-    await user.click(toggle);
-    await user.click(toggle);
+    act(() => { useCropSession.setState({ custom: false }); });
+    expect(screen.queryByRole('spinbutton')).toBeNull();
+    act(() => { useCropSession.setState({ custom: true }); });
 
     expect(screen.queryByRole('alert')).toBeNull();
     expect(screen.getByRole('spinbutton', { name: COPY.customWidth }).hasAttribute('aria-invalid')).toBe(false);
+  });
+});
+
+describe('Flip', () => {
+  const press = () => {
+    const restart = vi.fn();
+    render(<CropSessionOptions restart={restart} />);
+    const flip = screen.getByRole('button', { name: COPY.flip });
+    fireEvent.click(flip);
+    return { flip, restart };
+  };
+
+  it('turns a ratio with two different sides', () => {
+    useCropSession.setState({ custom: true, width: 3, height: 2, flipped: false });
+    const { flip, restart } = press();
+    expect(restart).toHaveBeenCalledOnce();
+    expect(useCropSession.getState().flipped).toBe(true);
+    expect(flip.getAttribute('aria-pressed')).toBe('true');
+  });
+
+  it('refuses a ratio that reads the same turned, without redrawing the box', () => {
+    useCropSession.setState({ custom: true, width: 2, height: 2, flipped: false });
+    const { flip, restart } = press();
+    expect(flip.getAttribute('aria-disabled')).toBe('true');
+    expect(restart).not.toHaveBeenCalled();
+    expect(useCropSession.getState().flipped).toBe(false);
+  });
+
+  it('refuses Free, where there is no ratio to turn', () => {
+    useCropSession.setState({ custom: false, flipped: false });
+    const { flip, restart } = press();
+    expect(flip.getAttribute('aria-disabled')).toBe('true');
+    expect(restart).not.toHaveBeenCalled();
   });
 });

@@ -14,32 +14,32 @@ function recoveryCopies(count: number): string {
 export const recoveryCheckpointUnavailableMessage = 'This recovery copy is unavailable or incomplete.';
 
 export const RECOVERY_RESTORE_BATCH_COPY = {
-  title: 'Recovery Progress and Results',
-  stop: 'Stop After Current',
-  stopping: 'Stopping After Current…',
-  finished: 'Batch Finished',
-  stopHelp: 'The current restore finishes before the batch stops. Later recovery copies stay available to restore explicitly.',
-  stoppingHelp: 'Stop requested. Waiting for the current restore to finish; no later recovery copy will start.',
-  resultsHelp: 'Results stay here until this review is closed or refreshed. Remaining recovery copies can be selected for a fresh restore attempt.',
+  title: 'Restore Progress',
+  stop: 'Stop After This One',
+  stopping: 'Stopping…',
+  finished: 'Finished',
+  stopHelp: 'If you stop, the current restore finishes first. The rest stay here to restore later.',
+  stoppingHelp: 'Waiting for the current restore to finish. No other recovery copy will start.',
+  resultsHelp: 'Results stay here until you close or refresh this review. You can restore any copy still listed below.',
   waiting: 'Waiting',
   restoring: 'Restoring…',
   restored: 'Restored',
-  skipped: 'Skipped — source tab is open',
-  unconfirmed: 'Restoration not confirmed',
-  unattempted: 'Not attempted',
-  unconfirmedHelp: 'Inspect open tabs before trying again. This result does not confirm whether the document changed.',
+  skipped: 'Skipped: already open in a tab',
+  unconfirmed: 'Could not confirm it was restored',
+  unattempted: 'Not started',
+  unconfirmedHelp: 'Check your open tabs before trying again. The document may or may not have changed.',
   current: (summary: string) => 'Restoring “' + summary + '”.',
 } as const;
 
 export function recoveryRestoreBatchSummary(statuses: readonly RecoveryRestoreStatus[]): string {
   const counts = { waiting: 0, restoring: 0, restored: 0, skipped: 0, unconfirmed: 0, unattempted: 0 };
   for (const status of statuses) counts[status] += 1;
-  const completed = 'This batch: ' + recoveryCopies(counts.restored) + ' restored; '
-    + recoveryCopies(counts.skipped) + ' skipped; '
-    + recoveryCopies(counts.unconfirmed) + ' with restoration not confirmed';
-  return completed + (counts.waiting + counts.restoring > 0
-    ? '; ' + recoveryCopies(counts.waiting) + ' waiting; ' + recoveryCopies(counts.restoring) + ' restoring.'
-    : '; ' + recoveryCopies(counts.unattempted) + ' not attempted.');
+  // Only what happened is said; the first part names the noun and the rest lean on it.
+  const parts = ([
+    [counts.restored, 'restored'], [counts.skipped, 'skipped'], [counts.unconfirmed, 'not confirmed'],
+    [counts.restoring, 'restoring'], [counts.waiting, 'waiting'], [counts.unattempted, 'not started'],
+  ] as const).filter(([count]) => count > 0);
+  return parts.map(([count, label], index) => (index === 0 ? recoveryCopies(count) : count.toString()) + ' ' + label).join(', ') + (parts.length > 0 ? '.' : '');
 }
 
 export function recoveryRestoreOutcome(restored: number, total: number): { message: string; tone: 'error' | 'info' } {
@@ -72,7 +72,7 @@ export const recoveryDiscardRetryLabel = 'Retry Delete';
 export const RECOVERY_REVIEW_LABEL = 'Review Recovery Copies';
 /** The Hub rail's entry, short enough for the 168 px rail (the File menu and dialogs keep the longer label). */
 export const RECOVERY_RAIL_LABEL = 'Recovery Copies…';
-export const RECOVERY_REVIEW_EMPTY = 'There are no recovery copies to restore.';
+export const RECOVERY_REVIEW_EMPTY = 'No recovery copies are waiting.';
 /** Why File → Review Recovery Copies… is unavailable: nothing waits outside the open tabs. */
 export const RECOVERY_NONE_WAITING = 'No unsaved work from an earlier session is waiting';
 export const RECOVERY_REVIEW_NONE_AVAILABLE = 'The recovery copies found belong to open tabs or were already restored in this session.';
@@ -81,20 +81,34 @@ export const RECOVERY_REVIEW_RESTORING = 'Restoring recovery copies…';
 export const RECOVERY_REVIEW_FAILURE = 'The recovery review could not complete. Close this review and try again.';
 /** The post-restore toast's caveat; the 8-bit and float-precision facts live only under How it works. */
 export const RECOVERY_REVIEW_BOUNDARY = 'Undo history starts empty.';
-export const RECOVERY_REVIEW_EXCLUSION = 'Recovery copies belonging to currently open tabs are excluded.';
+export const RECOVERY_REVIEW_EXCLUSION = 'Documents already open in a tab are not listed.';
 
 export function recoveryReviewCount(count: number): string {
   return recoveryCopies(count);
 }
 
+/** The stored one-line summary as a name and its size, so a row can lead with the name. A name may itself hold ` · `. */
+export function recoverySummaryParts(summary: string): { name: string; size: string } {
+  const match = /^(.*) · (\d+ × \d+(?: · \d+ layers?)?)$/su.exec(summary);
+  return match ? { name: match[1]!, size: match[2]! } : { name: summary, size: '' };
+}
+
 const olderRecoveryCopy = 'This copy may be missing your latest edits.';
 
 /** A review row's note for a copy written after its document was last saved; the strip says the same. */
-const newerRecoveryRowCopy = 'Newer than the saved photo.';
+const newerRecoveryRowCopy = 'Has edits made after your last save.';
+
+/** What sets a copy apart: a reason to restore it first, then a warning about what it may lack. */
+export function recoveryReviewNotes(mayMissLatestEdits = false, newerThanSave = false): { text: string; warn: boolean }[] {
+  return [
+    ...(newerThanSave ? [{ text: newerRecoveryRowCopy, warn: false }] : []),
+    ...(mayMissLatestEdits ? [{ text: olderRecoveryCopy, warn: true }] : []),
+  ];
+}
 
 export function recoveryReviewAutosave(age: string, mayMissLatestEdits = false, newerThanSave = false): string {
-  const notes = [newerThanSave ? newerRecoveryRowCopy : '', mayMissLatestEdits ? olderRecoveryCopy : ''].filter(Boolean);
-  return 'Saved ' + age + (notes.length > 0 ? '. ' + notes.join(' ') : '');
+  const notes = recoveryReviewNotes(mayMissLatestEdits, newerThanSave).map((note) => note.text);
+  return 'Autosaved ' + age + (notes.length > 0 ? '. ' + notes.join(' ') : '');
 }
 
 export function recoveryReviewSelectedCount(count: number): string {
@@ -128,11 +142,11 @@ export const RECOVERY_REVIEW_COPY = {
   subtitle: 'Bring back work from an earlier session.',
   about: 'How it works',
   aboutFacts: [
-    'Recovery copies keep 8-bit pixels; full float precision is not preserved.',
-    'New tiled recovery copies also keep named selections; older ones may omit them.',
-    'Recovery starts with empty undo history.',
+    'Pixels come back at 8 bits per channel; full float precision is not kept.',
+    'Named selections come back too, though older recovery copies may lack them.',
+    'Undo history starts empty.',
     RECOVERY_REVIEW_EXCLUSION,
-    'A listed recovery copy can still fail to restore if its saved data is damaged.',
+    'A recovery copy can still fail to restore if its data is damaged.',
   ],
   notNow: 'Not Now',
   loading: RECOVERY_REVIEW_LOADING,
@@ -146,12 +160,12 @@ export const RECOVERY_REVIEW_COPY = {
   clearSelection: 'Clear Selection',
   selectedCount: recoveryReviewSelectedCount,
   selectionLabel: recoveryReviewSelectionLabel,
-  retryReading: 'Retry Reading',
-  refresh: 'Refresh Recovery Copies',
+  retryReading: 'Try Again',
+  refresh: 'Refresh List',
   inventoryRead: 'Recovery copy list loaded.',
-  inventoryUnavailable: 'Recovery storage is unavailable, so the recovery copy list cannot be shown. Your recovery copies may still be there. Use Retry Reading later.',
-  inventoryUnconfirmed: 'Could not read the recovery copy list. Your recovery copies may still be there. Use Retry Reading to try again.',
-  previousResults: 'This list is from the last successful read and may be out of date. Restore and Delete are off until the recovery copy list loads again.',
+  inventoryUnavailable: 'Recovery storage is unavailable, so the recovery copy list cannot be shown. Your recovery copies may still be there. Choose Try Again later.',
+  inventoryUnconfirmed: 'Could not read the recovery copy list. Your recovery copies may still be there. Choose Try Again to read it again.',
+  previousResults: 'This list may be out of date. Restore and Delete are off until it loads again.',
 } as const;
 
 /**
@@ -172,10 +186,10 @@ export const RECOVERY_STARTUP_NOTICE_COPY = {
   restoreNote: RESTORE_NOTE,
   restoreHint: 'Opens it in the editor. Undo history starts empty.',
   /** Several copies, some written after their document was saved. */
-  newerCopies: 'Some have edits newer than the saved photo.',
+  newerCopies: 'Some have edits made after your last save.',
   olderCopy: olderRecoveryCopy,
   olderCopies: 'Some copies may be missing your latest edits.',
-  missing: (count: number) => `No recovery copy was found for ${countNoun(count, 'document')} with unsaved work when you left.`,
+  missing: (count: number) => `${countNoun(count, 'document')} had unsaved work when you left, but no recovery copy was found.`,
   restoring: (name: string) => 'Restoring “' + (name.trim() || 'Untitled') + '”…',
   unconfirmed: 'Recovery copies from an earlier session could not be read. Unsaved work may still be on this device.',
   unavailable: 'Recovery storage is unavailable, so unsaved work from an earlier session cannot be checked.',
@@ -203,17 +217,18 @@ export const RECOVERY_SELECTED_DELETE_COPY = {
   boundary: 'The recovery copies listed here are deleted from this device. This cannot be undone. Saved project files and Library snapshots are not affected. An older recovery copy saved separately for the same document may still appear in a later review.',
   unsupported: 'This older recovery copy will be kept. It can be restored but not deleted here.',
   unsupportedHelp: 'Older recovery copies cannot be deleted here, so they stay on this device and can still be restored. Restoring a recovery copy does not always delete it from this device.',
-  ready: 'Ready for deletion after confirmation.',
+  ready: 'Will be deleted.',
   cleared: 'This reviewed recovery copy was deleted.',
-  superseded: 'This recovery copy changed or is gone since you reviewed it, so nothing was deleted. Go back to Recovery Copies and use Refresh Recovery Copies to see the current list.',
+  superseded: 'This recovery copy changed or is gone since you reviewed it, so nothing was deleted. Go back to Recovery Copies and choose Refresh List to see the current list.',
   protected: 'Deletion was skipped because this recovery copy belongs to an open tab or another live window. Close that tab before retrying this same recovery copy.',
   failed: 'Could not confirm this recovery copy was deleted. Retry checks this same recovery copy and never deletes a newer one.',
-  pending: 'Deleting reviewed recovery copies…',
+  pending: 'Deleting recovery copies…',
   cancel: 'Cancel',
   back: 'Back to Recovery Copies',
   retry: 'Retry Unconfirmed or Skipped',
-  confirm: 'Delete Reviewed Recovery Copies',
-  inventoryNotice: 'Deletion finished. The recovery copies still listed are the ones you reviewed earlier. Use Refresh Recovery Copies to see the current list.',
+  /** Names how many go: older copies in the list are kept, so they are not counted. */
+  confirm: (count: number) => count > 0 ? 'Delete ' + countNoun(count, 'Recovery Copy', 'Recovery Copies') : 'Delete',
+  inventoryNotice: 'Deletion finished. The recovery copies still listed are the ones you reviewed earlier. Choose Refresh List to see the current list.',
   /** Before confirming: how many go, and how many older ones stay. */
   scope: (reviewed: number, admitted: number) => {
     const kept = reviewed - admitted;

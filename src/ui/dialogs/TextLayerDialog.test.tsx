@@ -66,6 +66,9 @@ function expectFocusableRefusal(button: HTMLButtonElement, reason: string): void
   expect(button.getAttribute('aria-disabled')).toBe('true');
   expect(button.disabled).toBe(false);
   expect(button.getAttribute('title')).toBe(reason);
+  // The line a person reads is the button's description; the reason is not in the page twice.
+  expect(screen.getAllByText(reason)).toHaveLength(1);
+  expect(button.getAttribute('aria-describedby')).toBe(screen.getByText(reason).id);
   button.focus();
   expect(document.activeElement).toBe(button);
 }
@@ -195,8 +198,8 @@ describe('TextLayerDialog', () => {
     const view = renderDialog(createProps({ content: '', defaultContent: 'New text', name: 'Text', onSubmit }));
 
     let create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
-    expectFocusableRefusal(create, 'Enter some text to create the layer.');
-    expect(visibleReason('Enter some text to create the layer.')).toBeTruthy();
+    expectFocusableRefusal(create, 'Enter some text to add the layer.');
+    expect(visibleReason('Enter some text to add the layer.')).toBeTruthy();
     await user.click(create);
     fireEvent.submit(create.form!);
     expect(onSubmit).not.toHaveBeenCalled();
@@ -207,7 +210,7 @@ describe('TextLayerDialog', () => {
       </TooltipProvider>,
     );
     create = screen.getByRole('button', { name: 'Add Text Layer' }) as HTMLButtonElement;
-    expectFocusableRefusal(create, 'Enter some text to create the layer.');
+    expectFocusableRefusal(create, 'Enter some text to add the layer.');
     fireEvent.submit(create.form!);
     expect(onSubmit).not.toHaveBeenCalled();
   });
@@ -317,14 +320,14 @@ describe('TextLayerDialog', () => {
         <TextLayerDialog {...createProps({ content: 'A headline', name: '  ' })} />
       </TooltipProvider>,
     );
-    expect(visibleReason('Enter a name to create the layer.')).toBeTruthy();
+    expect(visibleReason('Enter a name to add the layer.')).toBeTruthy();
 
     view.rerender(
       <TooltipProvider>
         <TextLayerDialog {...createProps({ content: ' ', name: '  ' })} />
       </TooltipProvider>,
     );
-    expect(visibleReason('Enter a name and some text to create the layer.')).toBeTruthy();
+    expect(visibleReason('Enter a name and some text to add the layer.')).toBeTruthy();
   });
 
   it('labels the spacing row in plain words that match its accessible name', () => {
@@ -332,9 +335,9 @@ describe('TextLayerDialog', () => {
 
     expect(screen.queryByText('Tracking')).toBeNull();
     const spacing = screen.getByRole('spinbutton', { name: TEXT_LAYER_DIALOG_COPY.letterSpacingInputLabel });
-    expect(TEXT_LAYER_DIALOG_COPY.letterSpacingRowLabel).toBe('Spacing');
+    expect(TEXT_LAYER_DIALOG_COPY.letterSpacingRowLabel).toBe('Letter spacing');
     const row = spacing.closest('.grid');
-    expect(row?.firstElementChild?.textContent).toBe('Spacing');
+    expect(row?.firstElementChild?.textContent).toBe('Letter spacing');
   });
 
   it('takes arithmetic in Size, Line height and Spacing and prints each unit outside the value', async () => {
@@ -415,7 +418,7 @@ describe('TextLayerDialog', () => {
     await user.click(spacing);
     await user.clear(spacing);
     await user.type(spacing, '-500{Enter}');
-    expect(screen.getByRole('status').textContent).toBe('Spacing set to the -20 px minimum.');
+    expect(screen.getByRole('status').textContent).toBe('Letter spacing set to the -20 px minimum.');
 
     await user.clear(spacing);
     await user.type(spacing, '4');

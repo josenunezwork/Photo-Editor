@@ -5,20 +5,10 @@ export const RECENTS_SECTION_COPY = {
   emptyDescription: 'Photos and projects you open, save or export appear here.',
   startAction: 'Choose Photos…',
   activityHeading: 'Files',
-  /** Read per use: on desktop, drop the browser file-picker explanation. */
-  get activityDescription(): string | null {
-    return savesGoStraightToDownloads()
-      ? null
-      : 'Cards marked “Choose again to open” ask you to pick the file once more.';
-  },
-  reopenAction: 'Reopen file',
-  /** Appended to a card's meta line when its file must be picked again; the card itself does that on click. */
-  pickAgainMeta: ' · Choose again to open',
-  /** Read per use: the desktop app saves directly rather than through browser downloads. */
-  get pickAgainAction(): string {
-    return savesGoStraightToDownloads() ? 'Open' : 'Choose File Again…';
-  },
+  /** Under a card whose file must be chosen again; the card itself does that on click. */
+  pickAgainNote: 'Choose again to open',
   reopenLabel: (name: string) => `Reopen ${name}`,
+  /** Read per use: the desktop app saves directly rather than through browser downloads. */
   pickAgainLabel: (name: string) =>
     savesGoStraightToDownloads() ? `Open ${name}` : `Choose ${name} again`,
 } as const;

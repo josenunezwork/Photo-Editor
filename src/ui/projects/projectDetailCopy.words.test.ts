@@ -2,6 +2,7 @@
 
 import { describe, expect, it } from 'vitest';
 
+import { PROJECT_AUTOMATION_LOCAL_COPY } from '@/ui/automation/projectMission/projectAutomationWorkspaceCopy';
 import { PROJECT_DETAIL_COPY, PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 
 describe('project page words', () => {
@@ -53,6 +54,11 @@ describe('project page words', () => {
     expect(PROJECT_DETAIL_COPY.runRecipe).toBe('Apply Recorded Steps…');
     expect(PROJECT_DETAIL_COPY.recipeNeedsPhotos).toBe('Add photos before applying recorded steps');
     expect(PROJECT_DETAIL_COPY.recipeIngestBusy).toBe('Finish adding files before applying recorded steps');
+    expect(PROJECT_AUTOMATION_LOCAL_COPY.title).toBe('Apply Recorded Steps');
+    expect(PROJECT_AUTOMATION_LOCAL_COPY.queue).toBe('Add to Queue');
+    expect(PROJECT_AUTOMATION_LOCAL_COPY.submitted).toBe('Your recorded steps are queued.');
+    const applyLines = Object.values(PROJECT_AUTOMATION_LOCAL_COPY).map(line => (typeof line === 'function' ? line('running') : line));
+    for (const line of applyLines) expect(line).not.toMatch(/recipe/i);
     for (const line of [PROJECT_DETAIL_COPY.runRecipe, PROJECT_DETAIL_COPY.recipeNeedsPhotos, PROJECT_DETAIL_COPY.recipeIngestBusy]) expect(line).not.toMatch(/recipe/i);
   });
 });

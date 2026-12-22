@@ -56,7 +56,7 @@ The preset buttons set width and height only — DPI and fill stay as you left t
 The same three presets appear in the Project Hub's Start section, after a **Quick Canvas** card. The **Letter** card (named **Letter Print** to screen readers) is
 **8.5 × 11 in at 300 DPI**, creating a **2550 × 3300 px** transparent canvas. The **New Document**
 dialog still keeps the DPI you chose there; the Hub tile is the explicit print-intent shortcut.
-In both workspaces the **Canvas presets** block sits behind the **More starting options**
+In both workspaces the **Canvas presets** block sits behind the **More ways to start**
 disclosure. Each tile's tooltip spells out the full setup, for example
 `Create HD canvas - 1920 × 1080 px · 72 DPI · Transparent background`.
 
@@ -65,7 +65,7 @@ disclosure. Each tile's tooltip spells out the full setup, for example
 Two paths skip the dialog and create a **1600 × 1000 px, 72 DPI, transparent** document
 immediately:
 
-- **Quick Canvas** in the Project Hub's Start section, the first card under **More starting options**
+- **Quick Canvas** in the Project Hub's Start section, the first card under **More ways to start**
   (accessible name: "Create a quick 1600 by 1000 pixel transparent canvas").
 - The **+** button at the right end of the document tab strip (named and tooltipped **New Document**).
 
@@ -73,16 +73,15 @@ immediately:
 
 The Project Hub is the front door. Its **Start** section is the same in both workspaces:
 
-- The **drop area** comes first. Drop an image or a `.gimpshop`, `.ora` or `.psd` document on it, or
-  press its one button, **Open File**, to open the file picker.
-- One row of three below it: **New Canvas** (opens the New Document dialog), **Paste Image**, and
-  **Open Sample Document**.
-- **Import Folder as Project…** is visible on browsers with a directory picker. It adds up to
-  5,000 supported files from six folder levels to one project, without opening photo tabs.
-- **More starting options** — one disclosure, closed by default and remembered on this device —
-  holds **Open Folder in Tabs**, **Quick Canvas**, **Make Marketplace-Ready Images**, **Prepare Image
-  Sizes…**, **Open Sample Document** and the canvas presets. On browsers without a directory picker
-  **Open Folder in Tabs** becomes **Select Multiple Images**.
+- The **drop area** comes first. Drop photos on it, or anywhere in the window, or press **Choose
+  Photos…**. Several photos or a folder become one project; one photo opens in the editor.
+- **Import Folder…** sits beside it on browsers with a directory picker. It adds up to 5,000
+  supported files from six folder levels to one project, without opening photo tabs.
+- **Try a sample** offers one sample photo and one sample project of six photos.
+- **More ways to start** — one disclosure, closed by default and remembered on this device — holds
+  **New Project…**, **New Canvas…**, **Paste Image**, **Open Folder in Tabs…**, **Quick Canvas**, the
+  canvas presets, **Make Marketplace-Ready Images…**, **Prepare Image Sizes…** and **Open Sample
+  Document**. Without a directory picker, **Open Folder in Tabs…** becomes **Select Multiple Images…**.
 
 ### Sample documents
 
@@ -129,11 +128,15 @@ if the tab limit is reached partway through, the remainder are skipped with
 
 **File ▸ Open Recent…** lists remembered files. When a re-grantable handle was captured, reopening
 uses that exact handle after a permission re-check. The chosen row and search stay visible while
-the attempt is pending or needs attention. **Retry Reopen** deliberately retries that same handle;
+the attempt is pending or needs attention. **Try Again** retries that same handle;
 **Choose Again…** lets you locate a file yourself when access is unavailable.
 
 The footer offers **Open…** once, for any file; **Clear Recent** appears beside it only when there
 are remembered files to clear. With an empty list, focus starts on **Open…**.
+
+A list of five or more files has a search field. **↓** moves from it into the rows, **↑** and **↓**
+move between rows, and **Enter** in the field opens the first match. A shorter list has no search and
+starts on the newest file.
 
 The dialog closes after a confirmed document open. An unconfirmed open does not prove that a
 portable Library project import failed; inspect the native result before retrying. Closing the
@@ -670,7 +673,7 @@ TIFF, since the live preview snapshot is 8-bit.
 **Quality.** A percentage, used by the lossy encoders.
 
 **Responsive size queue.** Up to **8** queued sizes, each with its own scale, dimensions, and file
-name suffix, exported in one run. The four quick-scale buttons add the common sizes; **Add size**
+name suffix, exported in one run. The four quick-scale buttons add the common sizes; **Add Size**
 queues the next free size in the ladder and selects it, so a full delivery set can be built without
 leaving the dialog. Scale, Width and Height edit the selected size rather than creating one, with
 Scale on its own row and Width and Height sharing the row beneath it.
@@ -752,14 +755,14 @@ checkpoint the notice names it ("Unsaved work on “Tote bag” from 23 hr ago."
 and **Not Now**, and **Restore** restores that one
 directly, followed by the usual restore message. **Not Now** (its tooltip says nothing is deleted) hides the notice for this session and
 keeps every checkpoint. If the checkpoint list could not be read, the notice says so and offers
-**Review…**, where **Retry Reading** lives. If the editor is on screen when the list is
+**Review…**, where **Try Again** lives. If the editor is on screen when the list is
 read, the same line arrives as a notification. Open the review at any time from **File ▸ Review
 Recovery Copies…** (in both the editor and Hub, or in Search Commands), **Open Documents**, or
 the Project Hub rail's **Recovery Copies…** button, including while another document is open.
 
 Each row names its saved document state and age. The footer is **Delete… · Not Now · Restore**, left to right;
 **Not Now** closes the review like the header ×. The review says that a restore brings back visible
-pixels, masks and the active selection; its **About recovery** disclosure states the rest: pixels are
+pixels, masks and the active selection; its **How it works** disclosure, below the list, states the rest: pixels are
 8-bit, undo history and full float precision are not kept, and new tiled checkpoints also preserve
 named selections while older checkpoints may omit them.
 The complete named collection must fit native capacity when restored. Malformed or oversized
@@ -770,19 +773,19 @@ restore; with none checked it restores all offered checkpoints (**Restore All 3*
 starts with none selected; Select All and Clear Selection help adjust the set when more than one
 checkpoint is offered, and a single checkpoint needs no checking. **Delete…** with none checked
 reviews every offered checkpoint. Deletion starts
-only after **Delete Reviewed Recovery Copies**. Closing leaves undecided checkpoints stored; it does
+only after the counted **Delete 3 Recovery Copies** button. Closing leaves undecided checkpoints stored; it does
 not stop a Restore or confirmed deletion already started.
 
 During restoration, each admitted row shows whether it is waiting, restoring, restored, skipped
-because its source tab is open, unconfirmed, or unattempted. **Stop After Current** lets the active
+because it is already open in a tab, unconfirmed, or not started. **Stop After This One** lets the active
 native restore settle, then prevents later checkpoints from starting. An unexpected exception also
 stops later work. Unconfirmed and unattempted choices remain selected in their original review order;
 choose Restore again only when you want another attempt. Scalar results stay visible until
 close or refresh. A result marked unconfirmed does not establish rollback or unchanged pixels.
 
 A storage read failure is shown as unavailable or unconfirmed recovery information, rather than an
-empty checkpoint list. Use **Retry Reading** after a failure or **Refresh Recovery Copies** while idle;
-either one is the small control beside the checkpoint count above the list.
+empty checkpoint list. Use **Try Again** after a failure or **Refresh List** while idle;
+**Try Again** sits beside the checkpoint count above the list, **Refresh List** under **How it works**.
 During refresh, previous rows remain visible as previous results and cannot be restored or deleted.
 A failed refresh keeps that read-only context available.
 

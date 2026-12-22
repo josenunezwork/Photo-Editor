@@ -24,12 +24,13 @@ import { useEditorStore } from '@/state/editorStore';
 import { wholeLayerFilterCoverage } from '@/ui/canvas/pixelOps/wholeLayerFilterSelection';
 import { ParamControlList, type ParamGroupGestureFactory } from '@/ui/panels/properties/ParamControl';
 import { itemSpecs, planCustomControls } from '@/ui/panels/properties/custom/customControlRegistry';
+import { EffectParameterLabel } from '@/ui/panels/properties/ParameterSliderControls';
 import type { EffectGesture, EffectGestureFactory } from '@/ui/panels/properties/useEffectDraftGesture';
 import { Dialog, DraftNumberInput, Select, Slider, ToggleGroup } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { ClampNotice, heldClampNotice, heldClampText, type HeldClampNotice } from '@/ui/primitives/clampNotice';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_RESET_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { rememberPhotoActionValues, rememberedPhotoActionValues } from './photoActionSessionMemory';
-import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
 
 /**
  * The one dialog for every parameterised photo action (IMP32).
@@ -48,9 +49,10 @@ import { ClampNotice, clampNoticeText } from './SizeOnlyDialog';
  * button, or a Select trigger. None of the three forwards a ref today, so the
  * focus target is resolved from the rendered subtree instead — which keeps the
  * real control focused, so arrow keys drive it, rather than parking focus on an
- * inert wrapper that swallows them.
+ * inert wrapper that swallows them. Never a bare `button`: a row's name is a reset
+ * button that comes before its slider, and Enter on it would reset instead of apply.
  */
-const FIRST_PARAM_CONTROL_SELECTOR = '[role="slider"], button:not([disabled]), select';
+const FIRST_PARAM_CONTROL_SELECTOR = '[role="slider"], [role="radio"][aria-checked="true"], [role="combobox"]';
 
 function useFirstParamControlRef(container: RefObject<HTMLElement>): RefObject<HTMLElement> {
   return useMemo(
@@ -176,8 +178,11 @@ function useValueGestures(
  */
 const LABEL_CLASS = 'break-words text-[12px] leading-4 text-secondary';
 const CHOICE_ROW_CLASS = 'flex items-center justify-between gap-3';
+/** Brings the inspector's 11 px radius and seed rows up to this dialog's 12 px label and unit. */
+const CUSTOM_ROW_CLASS = '[&_[data-radius-glyph]_div]:text-[12px] [&_[data-radius-glyph]_div]:text-secondary [&_[role=group]]:text-[12px] [&_[role=group]]:text-secondary';
 
 function ParamControl({
+  createGesture,
   defaultValue,
   label,
   method,
@@ -185,6 +190,8 @@ function ParamControl({
   spec,
   value,
 }: {
+  /** Drives the name of a number row: drag it to scrub, double-click it to reset. */
+  readonly createGesture: EffectGestureFactory<AdjustmentParamValue>;
   readonly defaultValue: boolean | number | string | undefined;
   readonly label: string;
   readonly method: string;
@@ -192,18 +199,27 @@ function ParamControl({
   readonly spec: EditorCommandParamSpec;
   readonly value: boolean | number | string | undefined;
 }) {
-  // Why a typed number was moved into range; cleared by the next commit.
-  const [notice, setNotice] = useState<string | null>(null);
+  // Why a typed number was moved into range, shown only while the field still holds that number.
+  const [notice, setNotice] = useState<HeldClampNotice | null>(null);
   if (spec.kind === 'number') {
     const current = typeof value === 'number' ? value : spec.min;
     const unit = photoActionParamUnit(method, spec.name);
     const suffix = photoActionUnitSuffix(unit);
     // A percent field shows and takes whole percents; the stored value stays the 0-1 fraction.
     const percent = unit === 'percent';
+    const shown = photoActionDisplayNumber(unit, current, spec.integer);
     return (
       <div className="space-y-1">
         <div className="flex items-center justify-between gap-2">
-          <span className={LABEL_CLASS}>{label}</span>
+          <span className={LABEL_CLASS}>
+            <EffectParameterLabel
+              createGesture={createGesture}
+              defaultValue={typeof defaultValue === 'number' ? defaultValue : undefined}
+              label={label}
+              scrub={{ max: spec.max, min: spec.min, step: sliderStep(spec) }}
+              value={current}
+            />
+          </span>
           <div className="flex shrink-0 items-center gap-0.5">
             <DraftNumberInput
               aria-label={`${label} value`}
@@ -211,10 +227,10 @@ function ParamControl({
               max={percent ? Math.round(spec.max * 100) : spec.max}
               min={percent ? Math.round(spec.min * 100) : spec.min}
               // The field clamps to min/max; an integer parameter also never takes a typed fraction.
-              onClamp={(typed, committed) => setNotice(clampNoticeText(label, typed, committed, suffix || undefined))}
+              onClamp={(typed, committed) => setNotice(heldClampNotice(label, typed, committed, suffix))}
               onCommit={(next) => { setNotice(null); onChange(spec.name, photoActionStoredNumber(unit, next, spec.integer)); }}
               step={percent ? 1 : sliderStep(spec)}
-              value={photoActionDisplayNumber(unit, current, spec.integer)}
+              value={shown}
               variant="inline"
             />
             {suffix ? (
@@ -231,7 +247,6 @@ function ParamControl({
           onChange={(next) => onChange(spec.name, next)}
           onThumbDoubleClick={() => {
             if (typeof defaultValue === 'number') {
-              setNotice(null);
               onChange(spec.name, defaultValue);
             }
           }}
@@ -239,7 +254,7 @@ function ParamControl({
           value={current}
           valueText={formatPhotoActionParamValue(method, spec.name, current, spec.integer)}
         />
-        <ClampNotice text={notice} />
+        <ClampNotice text={heldClampText(notice, { [label]: shown })} />
       </div>
     );
   }
@@ -372,10 +387,9 @@ export function PhotoActionDialog({
 
   const footer = (
     <>
-      {/* aria-disabled, not disabled: pressing Reset lands the values on their defaults, and a natively disabled button would drop focus. */}
       <button
         aria-disabled={atDefaults || undefined}
-        className={`btn btn-ghost focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded px-2 text-[12px] font-medium text-secondary transition-[color,background-color,transform] duration-[var(--motion-fast)] ease-pro hover:bg-control-fill-hover hover:text-primary active:scale-[.98]`}
+        className={DIALOG_RESET_BUTTON_CLASS}
         onClick={() => { if (!atDefaults) resetToDefaults(); }}
         type="button"
       >
@@ -440,17 +454,19 @@ export function PhotoActionDialog({
         <div className="space-y-3">
           <div className="space-y-3" ref={paramsRef}>
             {layout.map((row) => row.kind === 'custom' ? (
-              <ParamControlList
-                createGesture={gestures.parameter}
-                createGroupGesture={gestures.group}
-                histogram={null}
-                key={row.key}
-                node={node}
-                setParam={gestures.setParam}
-                specs={row.specs}
-              />
+              <div className={CUSTOM_ROW_CLASS} key={row.key}>
+                <ParamControlList
+                  createGesture={gestures.parameter}
+                  createGroupGesture={gestures.group}
+                  histogram={null}
+                  node={node}
+                  setParam={gestures.setParam}
+                  specs={row.specs}
+                />
+              </div>
             ) : (
               <ParamControl
+                createGesture={gestures.parameter(row.spec.name)}
                 defaultValue={table.defaults[row.spec.name]}
                 key={row.spec.name}
                 label={photoActionParamLabel(method, row.spec.name)}
@@ -470,9 +486,11 @@ export function PhotoActionDialog({
         <button aria-hidden="true" className="sr-only" data-dialog-form-submit disabled={selectionMissesLayer} tabIndex={-1} type="submit" />
 
         <p className="text-[11px] leading-4 text-muted">
-          {table.selectionClippable && liveDocument?.selection
-            ? 'Changes only the selected part of this layer. Undo once to put it back.'
-            : "Changes this layer's pixels. Undo once to put them back."}
+          {!liveDocument?.selection
+            ? "Changes this layer's pixels. Undo once to put them back."
+            : table.selectionClippable
+              ? 'Changes only the selected part of this layer. Undo once to put it back.'
+              : 'Changes the whole layer, not just the selection. Undo once to put it back.'}
         </p>
       </form>
     </Dialog>

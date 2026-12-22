@@ -483,6 +483,7 @@ export function cropCursorClass(target: RectDragKind | null): string | null {
 
 export function CropGeometryInput({
   accessibleLabel,
+  invalidReasonId,
   label,
   max,
   min = 0,
@@ -492,6 +493,8 @@ export function CropGeometryInput({
   value,
 }: {
   accessibleLabel: string;
+  /** Set while the typed number is refused: the id of the line that says why. */
+  invalidReasonId?: string;
   label: string;
   max: number;
   /** The smallest number the box can hold: 0 for a position, 1 for a side. */
@@ -518,11 +521,13 @@ export function CropGeometryInput({
   }
 
   return (
-    <label className="flex items-center gap-1 text-[11px] text-muted">
+    <label className="flex items-center gap-1 text-[11px] text-secondary">
       <span>{label}</span>
       <input
+        aria-describedby={invalidReasonId}
+        aria-invalid={invalidReasonId ? true : undefined}
         aria-label={accessibleLabel}
-        className="focus-ring numeric h-7 w-14 rounded border border-border bg-input px-1.5 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-hover"
+        className="focus-ring numeric h-7 w-14 rounded bg-control-fill px-1.5 text-right text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover aria-[invalid=true]:ring-1 aria-[invalid=true]:ring-danger"
         max={max}
         min={min}
         onBlur={() => {

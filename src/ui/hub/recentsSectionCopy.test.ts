@@ -21,20 +21,14 @@ describe('RECENTS_SECTION_COPY', () => {
 
   it('keeps the existing browser file-picker wording on the web', () => {
     installPlatformHost(webPlatformHost);
-    expect(COPY.activityDescription).toBe('Cards marked “Choose again to open” ask you to pick the file once more.');
-    expect(COPY.pickAgainAction).toBe('Choose File Again…');
     expect(COPY.activityHeading).toBe('Files');
     expect(COPY.pickAgainLabel('Shop.gimpshop')).toBe('Choose Shop.gimpshop again');
-    expect(COPY.reopenAction).toBe('Reopen file');
     expect(COPY.reopenLabel('Shop.jpg')).toBe('Reopen Shop.jpg');
   });
 
-  it('drops the file-picker line and uses Open on desktop', () => {
+  it('uses Open on desktop', () => {
     installPlatformHost(desktopHost);
-    expect(COPY.activityDescription).toBeNull();
-    expect(COPY.pickAgainAction).toBe('Open');
     expect(COPY.pickAgainLabel('Shop.gimpshop')).toBe('Open Shop.gimpshop');
-    expect(COPY.reopenAction).toBe('Reopen file');
     expect(COPY.reopenLabel('Shop.jpg')).toBe('Reopen Shop.jpg');
 
     const strings = [
@@ -42,8 +36,6 @@ describe('RECENTS_SECTION_COPY', () => {
       COPY.emptyDescription,
       COPY.startAction,
       COPY.activityHeading,
-      COPY.reopenAction,
-      COPY.pickAgainAction,
       COPY.reopenLabel('Shop.jpg'),
       COPY.pickAgainLabel('Shop.gimpshop'),
     ];
@@ -53,17 +45,11 @@ describe('RECENTS_SECTION_COPY', () => {
   });
 
   it('reads the platform host dynamically after import', () => {
-    expect(COPY.activityDescription).toBe('Cards marked “Choose again to open” ask you to pick the file once more.');
-    expect(COPY.pickAgainAction).toBe('Choose File Again…');
     expect(COPY.pickAgainLabel('Shop.gimpshop')).toBe('Choose Shop.gimpshop again');
 
     installPlatformHost(desktopHost);
-    expect(COPY.activityDescription).toBeNull();
-    expect(COPY.pickAgainAction).toBe('Open');
     expect(COPY.pickAgainLabel('Shop.gimpshop')).toBe('Open Shop.gimpshop');
 
     installPlatformHost(webPlatformHost);
-    expect(COPY.activityDescription).toBe('Cards marked “Choose again to open” ask you to pick the file once more.');
-    expect(COPY.pickAgainAction).toBe('Choose File Again…');
   });
 });

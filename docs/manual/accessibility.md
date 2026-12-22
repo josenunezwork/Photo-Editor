@@ -41,23 +41,12 @@ is applied to the document root before React renders, so there is no flash of th
 also drives `color-scheme` (native form controls, scrollbars) and the installed-app/mobile browser
 chrome colour.
 
-### Accent colour and action contrast
+### Accent and action contrast
 
-The same Preferences section offers eight accent presets and a custom colour picker. Whatever you
-choose is **automatically adjusted to clear a contrast floor** before it is applied — this is not a
-suggestion in the UI, it is arithmetic in the code:
-
-- On the **light** theme the accent is darkened until it clears **4.5:1** against the panel surface,
-  where it is used for state and focus. On the **dark** theme it stays recognisably close to the
-  hue you chose; its derived hover/focus-ring colour is still floored at **3:1**, which rescues a
-  near-black custom hue.
-- Accent is not used under white primary-button labels. Primary actions have a stable blue action
-  fill, and destructive actions have their own stable red fill; both are measured for white-label
-  contrast in both themes. Your personalised accent therefore stays a state and focus cue rather
-  than becoming a variable text-background pair.
-
-The adjustment walks your hue toward black or white in fine steps and stops at the first value that
-clears the floor, so the accent stays recognisably the colour you picked.
+The accent is a neutral graphite ink, dark on the light theme and light on the dark one. It marks
+selection, focus and other state, and clears **4.5:1** against the panels it sits on in both themes.
+Primary actions use the same ink as a fill with the opposite ink for their labels; destructive
+actions have their own red fill.
 
 ---
 
@@ -170,7 +159,7 @@ if it is closed. Ordinary **Window ▸ Panels** commands retain their existing r
 - Navigator’s **Remember View**, **Return to View** and **Forget View** are named buttons. A
   remembered destination describes zoom and document coordinates; continuous pan/zoom changes do
   not enter a live region. The memory lasts only for the current Navigator visit.
-- The selected effect’s **Enable Effect / Disable Effect** stays beside its parameters when search
+- The selected effect’s **Hide / Show** eye stays beside its parameters when search
   hides the row. Stored enabled state and temporary Solo visibility are described separately.
 - History search includes named snapshots. **Show State in Timeline** reveals and focuses a retained
   state without changing the document; returning to it remains a separate activation.
@@ -191,7 +180,7 @@ if it is closed. Ordinary **Window ▸ Panels** commands retain their existing r
 **Review Selected Layers** is a separate named member list, preserving the treegrid's keyboard
 model; its control appears for a selection of more than one layer, and collapsing it when only one
 layer is selected moves focus to **Find Layers** (or **Filters**) rather than the page. In a short
-stack, **Find Layers** reveals search and filters and focuses the search field; **Hide Find Layers**
+stack, **Find Layers** reveals search and filters and focuses the search field; **Close Find**
 returns focus to it. The toolbar **Move Layer** icon keeps its accessible name. Exact-match collection distinguishes search matches from contextual rows. Ask's comparison
 chooser dismisses on Escape from either its trigger or its choices. Plan review controls include
 their step heading and target in their accessible description.
@@ -364,7 +353,7 @@ Stated plainly, because guessing wastes time:
   Dodge/Burn, Sponge, and Liquify have no keyboard stroke gesture. Their *options* are fully
   keyboard-adjustable; the stroke is not.
 - **Freehand drawing and marquee drag gestures are pointer-only.** For a positioned rectangle or
-  ellipse, use **Exact size…** (Create Shape Selection) in the Marquee options: its labelled numeric fields,
+  ellipse, use **Exact size…** (Exact Size Selection) in the Marquee options: its labelled numeric fields,
   combine mode, feather and explicit Apply are keyboard-reachable. Select All, Invert, Color Range,
   numeric feather/grow/shrink/border dialogs and saved selections provide other keyboard paths.
   Browser accessibility acceptance for the new shape review remains pending.
@@ -390,7 +379,7 @@ technology reliably announces:
   Backslash to return to After.* while you hold `\`;
 - auditioning a look preset — *Previewing <preset>. <node>. Enter or Space applies. Esc restores.*;
 - entering and leaving an effect solo preview;
-- scrubbing history — *Previewing history state: <label>. Release or move focus away to restore the
+- scrubbing history — *Previewing history step: <label>. Release or move focus away to restore the
   current canvas.*
 
 ### Switching tools
@@ -501,7 +490,7 @@ Document, Save Project As, Preferences, Open Recent and Export Image footers —
 high whenever the device reports a coarse pointer, and below the 768 px breakpoint on any device.
 A tablet in landscape is a coarse pointer at desktop width, so it keeps the 44 px targets; a mouse
 above the breakpoint still gets the 32 px desktop density. The smaller controls beneath that family
-follow on a coarse pointer too: Canvas Size's anchor cells and Preferences' accent swatches, theme
+follow on a coarse pointer too: Canvas Size's anchor cells and Preferences' theme
 toggles and workspace rows reach the floor, and Export Image's Add-size and quick-scale chips
 grow to 36 px beside the dialog's 44 px actions.
 
@@ -591,10 +580,6 @@ defect worth reporting — the global CSS rule is supposed to cover everything e
 **System** is the default on a fresh profile, so a saved **Dark** or **Light** choice overrides it.
 Switch it back to **System** from **View ▸ Appearance ▸ System** or **Edit ▸ Preferences…**
 (**Cmd/Ctrl+,**) under **Appearance** — both work from the Project Hub as well as the editor.
-
-**I picked an accent colour and got a different one.**
-Expected. Accents are adjusted toward black or white until they clear their contrast floor. The
-adjustment is minimal — it stops at the first value that passes.
 
 **A dialog will not close on Esc.**
 A few dialogs are deliberately non-dismissable, most notably **Automation Recovery Required**, which

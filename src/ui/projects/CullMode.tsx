@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
-import { Check, ChevronLeft, ChevronRight, Columns2, Keyboard, Pin, Star, X, ZoomIn } from 'lucide-react';
+import { Check, ChevronLeft, ChevronRight, Columns2, Keyboard, Pin, Star, X } from 'lucide-react';
 
 import { countNoun } from '@/lib/shell/copyFormat';
 import { cullActionAdvances, cullKeyAction, cullShortcutRows, type CullAction } from '@/lib/shell/cullKeys';
@@ -41,17 +41,19 @@ import {
   CULL_COMPARE_PIN,
   CULL_COMPARE_PREVIOUS,
   CULL_COMPARE_REFERENCE,
+  CULL_COMPLETE_BACK_HINT,
   CULL_DONE_LABEL,
   CULL_LOCK_ZOOM,
   CULL_LOCK_ZOOM_HINT,
-  CULL_REENTER_LABEL,
   CULL_SHOW_PICKS_LABEL,
   CULL_SHOW_REJECTS_LABEL,
   CULL_SAVING_INLINE_LABEL,
+  CULL_NONE_UNFLAGGED_STATUS,
   cullCompleteHeading,
   cullCompleteStatus,
   cullCurrentPhotoStatus,
   cullFocusPhoto,
+  cullResumedNote,
   cullTally,
   cullCounterLabel,
   cullTallySummary,
@@ -265,7 +267,7 @@ const CULL_SHORTCUTS_TIP = 'Keyboard shortcuts (?)';
 const CULL_CLOSE_TIP = 'Close';
 const CULL_ICON_BUTTON_CLASS =
   'hover:bg-control-fill-hover [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10';
-// Previous/Next sit over the preview, 12 px in from its left and right edges, vertically centred: 32 px round,
+// Previous/Next sit in the preview's 56 px side margins, 12 px from the edge, vertically centred: 32 px round,
 // above the panes and below the closing overlay (z-20). `!` beats the size="sm" 28 px square.
 const CULL_ARROW_BUTTON_CLASS =
   'absolute top-1/2 z-10 -translate-y-1/2 !h-8 !w-8 !rounded-full bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover [@media(pointer:coarse)]:!h-10 [@media(pointer:coarse)]:!w-10 ';
@@ -380,6 +382,8 @@ export function CullMode() {
     const index = savedIndex >= 0 ? savedIndex : cullRequest?.initialIndex ?? 0;
     return { index: Math.max(0, Math.min(Math.floor(index), count - 1)), comparison: null };
   });
+  const [resumed, setResumed] = useState(() => rememberPosition && projectId !== null && selection.index > 0
+    && documents[selection.index]?.id === readProjectGridView(projectId).cullPhotoId);
   // Synchronous selection mirror so rapid keypress bursts between renders always target the next photo.
   const selectionRef = useRef<CullSelection>(selection);
   const focusedPhotoIdRef = useRef<string | null>(
@@ -671,6 +675,7 @@ export function CullMode() {
     const nextChallenger = visibleDocuments[destination.challengerIndex]?.id ?? null;
     const nextFocusedId = visibleDocuments[destination.focusedIndex]?.id ?? null;
 
+    setResumed(false);
     selectionRef.current = next;
     focusedPhotoIdRef.current = nextFocusedId;
     currentIdRef.current = nextFocusedId;
@@ -892,22 +897,52 @@ export function CullMode() {
     [],
   );
 
+  /** Leaves the end band with the last photo still selected. */
+  const reenterFinalPhoto = useCallback(() => {
+    completedRef.current = null;
+    setCompletedDocumentId(null);
+    setLiveStatus('');
+    rootRef.current?.focus();
+  }, []);
+
   const navigate = useCallback((delta: number) => {
     if (selectionBlocked()) return;
     if (completedRef.current !== null) {
-      if (delta < 0) {
-        completedRef.current = null;
-        setCompletedDocumentId(null);
-        setLiveStatus('');
-        const next = neighbouringSelection(selectionRef.current, -1, documentsRef.current);
-        if (next) commitSelection(next);
-        else rootRef.current?.focus();
-      }
+      // The end band stands after the last photo, so one step back is that photo.
+      if (delta < 0) reenterFinalPhoto();
       return;
     }
     const next = neighbouringSelection(selectionRef.current, delta, documentsRef.current);
     if (next) commitSelection(next);
-  }, [commitSelection, selectionBlocked]);
+  }, [commitSelection, reenterFinalPhoto, selectionBlocked]);
+
+  /** Home, End and Shift+→. In Compare the pinned photo is never the target, as with the arrows. */
+  const jump = useCallback((to: 'first' | 'last' | 'next-unflagged') => {
+    if (selectionBlocked()) return;
+    const visibleDocuments = documentsRef.current;
+    const total = visibleDocuments.length;
+    const activeSelection = selectionRef.current;
+    const { comparison, challengerIndex, focusedIndex } = resolveCullSelection(activeSelection, visibleDocuments);
+    const from = comparison ? challengerIndex : focusedIndex;
+    const marks = computeOptimisticMarks(activeWriteRef.current, writeQueueRef.current);
+    // Next unflagged starts over after the last photo, so it also finds the ones passed by earlier.
+    const order = Array.from({ length: total }, (_, step) =>
+      to === 'first' ? step : to === 'last' ? total - 1 - step : (from + 1 + step) % total);
+    const target = order.find((index) => {
+      const photo = visibleDocuments[index]!;
+      return photo.id !== comparison?.referenceId && (to !== 'next-unflagged' || effectiveFlag(photo, marks) === null);
+    });
+    if (target === undefined) {
+      setLiveStatus(CULL_NONE_UNFLAGGED_STATUS);
+      setLiveStatusGeneration((generation) => generation + 1);
+      return;
+    }
+    if (completedRef.current !== null) reenterFinalPhoto();
+    if (target === from) return;
+    commitSelection(comparison
+      ? { ...activeSelection, comparison: { ...comparison, challengerId: visibleDocuments[target]!.id } }
+      : { index: target, comparison: null });
+  }, [commitSelection, reenterFinalPhoto, selectionBlocked]);
 
   const selectIndex = useCallback((nextIndex: number) => {
     if (selectionBlocked()) return;
@@ -1175,6 +1210,9 @@ export function CullMode() {
       case 'navigate':
         navigate(action.delta);
         break;
+      case 'jump':
+        jump(action.to);
+        break;
       case 'rate':
         applyRating(action.rating, advance);
         break;
@@ -1188,7 +1226,7 @@ export function CullMode() {
         applyFlag(null, advance);
         break;
     }
-  }, [activeZoom, applyFlag, applyRating, navigate, selectionBlocked, toggleCompare, toggleZoomLock, undoLastSessionMark]);
+  }, [activeZoom, applyFlag, applyRating, jump, navigate, selectionBlocked, toggleCompare, toggleZoomLock, undoLastSessionMark]);
 
   const keyHandlersRef = useRef({ executeKeyboardAction, onClose, shortcutsOpen });
   useLayoutEffect(() => { keyHandlersRef.current = { executeKeyboardAction, onClose, shortcutsOpen }; });
@@ -1235,6 +1273,7 @@ export function CullMode() {
       event.preventDefault();
       event.stopPropagation();
 
+      setResumed(false);
       if (event.repeat && (action.type === 'compare' || action.type === 'lock-zoom')) return;
 
       if (action.type === 'close') {
@@ -1253,8 +1292,8 @@ export function CullMode() {
       }
 
       if (completedRef.current !== null) {
-        // At End-of-Cull, allow ← (return to photo) and Cmd+Z (undo last slip); ignore other marking keys.
-        if (action.type === 'undo' || (action.type === 'navigate' && action.delta < 0)) {
+        // At End-of-Cull, allow the ways back to a photo (←, Home, End, Shift+→) and Cmd+Z (undo last slip); ignore marking keys.
+        if (action.type === 'undo' || action.type === 'jump' || (action.type === 'navigate' && action.delta < 0)) {
           executeKeyboardAction(action);
         }
         return;
@@ -1330,33 +1369,29 @@ export function CullMode() {
   const headerControlsBlocked = persistenceFailure !== null || closing || isComplete;
   const filmstripBlocked = persistenceFailure !== null || closing;
 
-  // The band's tally reads optimistic + durable flags so the last mark is counted immediately.
-  const completeCounts = useMemo(
-    () => (isComplete ? cullTally(displayDocuments.map(documentFlag)) : null),
-    [displayDocuments, isComplete],
-  );
-  const completeTally = completeCounts ? cullTallySummary(completeCounts) : '';
+  // Reads optimistic + durable flags, so the header and the end band count a mark as soon as it is made.
+  const tally = useMemo(() => cullTally(displayDocuments.map(documentFlag)), [displayDocuments]);
+  const completeTally = cullTallySummary(tally);
 
   // Done is the next step once every photo is sorted, so it takes focus.
   useLayoutEffect(() => { if (isComplete) doneRef.current?.focus(); }, [isComplete]);
 
-  const reenterFinalPhoto = useCallback(() => {
-    completedRef.current = null;
-    setCompletedDocumentId(null);
-    setLiveStatus('');
-    rootRef.current?.focus();
-  }, []);
+  // Setting a flag moves on exactly as P and X do; a click that clears one stays, to re-judge.
+  const clickFlag = (value: 'pick' | 'reject') => {
+    if (flag === value) applyFlag(null, false);
+    else applyFlag(value, cullActionAdvances({ type: 'flag', flag: value }, comparison !== null));
+  };
 
   // Simple focus trap: wrap Tab / Shift+Tab within the overlay's focusables.
   const handleTrapKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
     trapModalTabKey(event, rootRef.current);
   };
 
-  // The counter starts with the "N of M" text (a wave-1 e2e contract) and only adds the project size after it;
+  // The counter starts with the "N of M" text (a wave-1 e2e contract) and only adds the project size and marks after it;
   // the project + document title and the rating/flag state read out beside it.
   const counterLabel = useMemo(
-    () => cullCounterLabel(safeIndex + 1, count, projectDocuments.length),
-    [safeIndex, count, projectDocuments.length],
+    () => cullCounterLabel(safeIndex + 1, count, projectDocuments.length, tally),
+    [safeIndex, count, projectDocuments.length, tally],
   );
   const ratingFlagReadout = useMemo(() => {
     const parts: string[] = [];
@@ -1385,10 +1420,10 @@ export function CullMode() {
     const isReference = side === 'reference';
     const sideLabel = isReference ? CULL_COMPARE_REFERENCE : CULL_COMPARE_CHALLENGER;
     const focused = comparison === null || comparison.side === side;
-    const focusLabel = cullFocusPhoto(sideLabel, photo.title);
+    const focusLabel = cullFocusPhoto(side, photo.title);
     const zoom = isReference ? referenceZoom : challengerZoom;
     const heading = comparison ? (
-      <div className="flex min-w-0 items-center gap-1.5 rounded bg-elevated px-1 py-0.5">
+      <div className={`flex min-w-0 items-center gap-1.5 rounded px-1 py-0.5 ${focused ? 'bg-accent-surface' : 'bg-elevated'}`}>
         <button
           aria-disabled={headerControlsBlocked}
           aria-label={focusLabel}
@@ -1422,6 +1457,7 @@ export function CullMode() {
         current={photo}
         focused={focused}
         heading={heading}
+        note={resumed ? cullResumedNote(safeIndex + 1) : undefined}
         onFocusedControlRemoved={onFocusedPreviewRemoved}
         onZoom={() => { if (!selectionBlocked()) zoom.toggle(); }}
         preview={isReference ? referencePreview : challengerPreview}
@@ -1435,7 +1471,7 @@ export function CullMode() {
 
   return (
     <div
-      aria-label="Cull mode"
+      aria-label="Cull"
       aria-modal="true"
       // OPAQUE bg-app (no /98 + backdrop-blur): a full-bleed sibling of ProjectHub,
       // it reads as a place, not an overlay — nothing may ghost through.
@@ -1483,15 +1519,6 @@ export function CullMode() {
             <span className="sr-only">
               {savingMark ? cullPersistenceSaving(savingMark.action, savingMark.documentTitle) : CULL_SAVING_INLINE_LABEL}
             </span>
-            <button
-              aria-label={savingMark ? cullPersistenceCloseNowLabel(savingMark.action, savingMark.documentTitle) : CULL_PERSISTENCE_CLOSE_NOW_LABEL}
-              className="btn btn-quiet focus-ring mo-press inline-flex h-6 shrink-0 items-center rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-              data-cull-close-now="true"
-              onClick={closeNow}
-              type="button"
-            >
-              {CULL_PERSISTENCE_CLOSE_NOW_LABEL}
-            </button>
           </div>
         ) : null}
 
@@ -1509,8 +1536,8 @@ export function CullMode() {
                   data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
                   data-cull-rating-star={star.toString()}
                   // Clicking the current rating clears it (matches the tile control);
-                  // clicking a different star sets it. Clicks never auto-advance —
-                  // only the keyboard cull keys do — so the user can keep adjusting.
+                  // clicking a different star sets it. A star click never moves on,
+                  // unlike the 1–5 keys and Pick/Reject, so the user can keep adjusting.
                   onClick={() => { if (!headerControlsBlocked) applyRating(rating === star ? null : star, false); }}
                   type="button"
                 >
@@ -1524,7 +1551,7 @@ export function CullMode() {
         <span aria-hidden="true" className="hidden h-4 w-px shrink-0 bg-hairline sm:block" />
 
         <div className="flex shrink-0 items-center gap-0.5 rounded bg-control-fill p-0.5 max-[479px]:order-4" role="group" aria-label={CULL_FLAG_GROUP} data-cull-flag="true">
-          <Tooltip content="Flag as pick (P)" side="bottom">
+          <Tooltip content="Flag as pick (P)" letterKeys side="bottom">
             <button
               aria-disabled={headerControlsBlocked}
               aria-label="Flag as pick"
@@ -1537,14 +1564,14 @@ export function CullMode() {
               }
               data-cull-flag-pick="true"
               data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
-              onClick={() => { if (!headerControlsBlocked) applyFlag(flag === 'pick' ? null : 'pick', false); }}
+              onClick={() => { if (!headerControlsBlocked) clickFlag('pick'); }}
               type="button"
             >
               <Check aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'pick' ? 'text-accent' : '')} />
               Pick
             </button>
           </Tooltip>
-          <Tooltip content="Flag as reject (X)" side="bottom">
+          <Tooltip content="Flag as reject (X)" letterKeys side="bottom">
             <button
               aria-disabled={headerControlsBlocked}
               aria-label="Flag as reject"
@@ -1557,7 +1584,7 @@ export function CullMode() {
               }
               data-cull-flag-reject="true"
               data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
-              onClick={() => { if (!headerControlsBlocked) applyFlag(flag === 'reject' ? null : 'reject', false); }}
+              onClick={() => { if (!headerControlsBlocked) clickFlag('reject'); }}
               type="button"
             >
               <X aria-hidden="true" className={'h-3.5 w-3.5 ' + (flag === 'reject' ? 'text-danger' : '')} />
@@ -1567,9 +1594,9 @@ export function CullMode() {
         </div>
 
         {desktop ? (
-          <div className="flex shrink-0 items-center gap-0.5">
+          <div className="flex shrink-0 items-center gap-2">
             {count > 1 ? (
-              <Tooltip content={CULL_COMPARE_HINT} side="bottom">
+              <Tooltip content={CULL_COMPARE_HINT} letterKeys side="bottom">
                 <IconButton
                   active={comparison !== null}
                   activeMarkOutside
@@ -1586,21 +1613,26 @@ export function CullMode() {
               </Tooltip>
             ) : null}
 
-            <Tooltip content={CULL_LOCK_ZOOM_HINT} side="bottom">
-              <IconButton
-                active={zoomLocked}
-                activeMarkOutside
-                aria-disabled={headerControlsBlocked}
-                aria-keyshortcuts="L"
-                className={`${CULL_ICON_BUTTON_CLASS} ${zoomLocked ? CULL_TOGGLE_ACTIVE_CLASS : ''}`}
-                data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
-                label={CULL_LOCK_ZOOM}
-                onClick={() => { if (!headerControlsBlocked) toggleZoomLock(); }}
-                size="sm"
-              >
-                <ZoomIn aria-hidden="true" className="h-4 w-4" />
-              </IconButton>
-            </Tooltip>
+            <div className="flex shrink-0 items-center rounded bg-control-fill p-0.5">
+              <Tooltip content={CULL_LOCK_ZOOM_HINT} letterKeys side="bottom">
+                <button
+                  aria-disabled={headerControlsBlocked}
+                  aria-keyshortcuts="L"
+                  aria-pressed={zoomLocked}
+                  className={
+                    'btn btn-ghost focus-ring inline-flex h-6 items-center rounded px-2 text-[12px] font-medium tabular-nums transition-colors duration-150 ease-pro active:scale-[.98] [@media(pointer:coarse)]:h-9 '
+                    + (zoomLocked
+                      ? 'bg-accent-surface-strong text-primary'
+                      : 'text-secondary hover:bg-control-fill-hover hover:text-primary')
+                  }
+                  data-cull-persistence-disabled={headerControlsBlocked ? 'true' : undefined}
+                  onClick={() => { if (!headerControlsBlocked) toggleZoomLock(); }}
+                  type="button"
+                >
+                  {CULL_LOCK_ZOOM}
+                </button>
+              </Tooltip>
+            </div>
           </div>
         ) : null}
 
@@ -1673,10 +1705,9 @@ export function CullMode() {
             aria-disabled={persistenceFailure !== null}
             className="hover:bg-control-fill-hover max-[479px]:order-2 [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
             data-cull-close="true"
-            label="Close cull mode"
+            label="Close Cull"
             onClick={onClose}
             size="sm"
-            title={persistenceFailure !== null ? CULL_CLOSE_BLOCKED : undefined}
           >
             <X aria-hidden="true" className="h-4 w-4" />
           </IconButton>
@@ -1710,7 +1741,7 @@ export function CullMode() {
         </div>
       ) : null}
 
-      <div className={`relative flex min-h-0 flex-1 gap-3 overflow-hidden bg-canvas ${comparison ? 'p-3' : 'p-6'}`} data-cull-preview="true">
+      <div className={`relative flex min-h-0 flex-1 gap-3 overflow-hidden bg-canvas ${comparison ? 'px-14 py-3' : 'px-14 py-6'}`} data-cull-preview="true">
         {showClosingOverlay ? (
           <div className="absolute inset-x-0 top-0 z-20 flex flex-wrap items-center gap-x-3 gap-y-1 border-b border-hairline bg-elevated px-3 py-1.5 sm:flex-nowrap sm:px-4" data-cull-persistence-saving="true">
             <span
@@ -1718,9 +1749,7 @@ export function CullMode() {
               className="min-w-0 shrink break-words text-[12px] leading-4 text-secondary"
               role="status"
             >
-              {savingMark
-                ? cullPersistenceClosingAfterSave(savingMark.action, savingMark.documentTitle)
-                : 'Saving remaining marks… Cull will close after they finish.'}
+              {cullPersistenceClosingAfterSave(waitingMarkCount)}
             </span>
             <button
               aria-label={savingMark ? cullPersistenceCloseNowLabel(savingMark.action, savingMark.documentTitle) : CULL_PERSISTENCE_CLOSE_NOW_LABEL}
@@ -1745,7 +1774,6 @@ export function CullMode() {
             label={comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO}
             onClick={() => { if (!filmstripBlocked) navigate(-1); }}
             size="sm"
-            title={`${comparison ? CULL_COMPARE_PREVIOUS : CULL_PREVIOUS_PHOTO} (←)`}
           >
             <ChevronLeft aria-hidden="true" className="h-4 w-4" />
           </IconButton>
@@ -1759,7 +1787,6 @@ export function CullMode() {
             label={comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO}
             onClick={() => { if (!headerControlsBlocked) navigate(1); }}
             size="sm"
-            title={`${comparison ? CULL_COMPARE_NEXT : CULL_NEXT_PHOTO} (→)`}
           >
             <ChevronRight aria-hidden="true" className="h-4 w-4" />
           </IconButton>
@@ -1768,20 +1795,18 @@ export function CullMode() {
         {challenger ? renderPane('challenger', challenger) : null}
       </div>
 
-      {isComplete && completeCounts ? (
+      {isComplete ? (
         <section className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-t border-hairline bg-elevated px-4 py-3" data-cull-complete="true">
           <div className="flex min-w-0 items-center gap-3">
-            <DialogIconTile icon={Check} tone="success" />
+            {tally.unflagged === 0 ? <DialogIconTile icon={Check} tone="success" /> : null}
             <div className="min-w-0">
-              <h2 className="text-[14px] font-semibold leading-5 text-primary">{cullCompleteHeading(count, completeCounts)}</h2>
+              <h2 className="text-[15px] font-semibold leading-5 text-primary">{cullCompleteHeading(count, tally)}</h2>
               {completeTally ? <p className="text-[12px] leading-4 text-secondary" data-cull-complete-tally="true">{completeTally}</p> : null}
+              <p className="text-[12px] leading-4 text-muted">{CULL_COMPLETE_BACK_HINT}</p>
             </div>
           </div>
           <div className="flex shrink-0 flex-wrap items-center gap-2">
-            <button className={DIALOG_CANCEL_BUTTON_CLASS} data-cull-reenter="true" onClick={reenterFinalPhoto} type="button">
-              {CULL_REENTER_LABEL}
-            </button>
-            {completeCounts.rejects > 0 && projectId ? (
+            {tally.rejects > 0 && projectId ? (
               <button
                 className={DIALOG_CANCEL_BUTTON_CLASS}
                 data-cull-show-rejects="true"
@@ -1791,7 +1816,7 @@ export function CullMode() {
                 {CULL_SHOW_REJECTS_LABEL}
               </button>
             ) : null}
-            {completeCounts.picks > 0 && projectId ? (
+            {tally.picks > 0 && projectId ? (
               <button
                 className={DIALOG_CANCEL_BUTTON_CLASS}
                 data-cull-show-picks="true"

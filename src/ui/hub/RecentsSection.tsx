@@ -1,7 +1,7 @@
-import { useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
+import { useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent as ReactKeyboardEvent } from 'react';
 import { HubEmptyState } from './HubEmptyState';
 import { useLibraryStore } from '@/state/libraryStore';
-import { History, Image as ImageIcon, FolderOpen, PackageCheck, PackageX } from 'lucide-react';
+import { History, FolderOpen, PackageCheck, PackageX } from 'lucide-react';
 
 import {
   projectExportReceiptStatus,
@@ -11,20 +11,23 @@ import {
 } from '@/lib/library/projectExportActivity';
 
 import {
-  formatRecentRelativeTime,
+  formatRecentExactTime,
+  formatRecentWhen,
   recentAssetHasHandle,
   recentLibraryHandle,
   recentLibraryLink,
+  recentLibraryPhoto,
   recentAssetThumbnail,
 } from '@/lib/library/recentAssetView';
 import type { LibraryProject, RecentAsset } from '@/lib/library/types';
-import { recentFileKindLabel, type RecentFileEntry } from '@/lib/recent/recent';
+import { recentFileKindLabel, recentFileProjectLabel, type RecentFileEntry } from '@/lib/recent/recent';
 import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
 import { warmEditorEntry } from '@/lib/shell/hubOpenTransition';
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { Tooltip } from '@/ui/primitives';
 
 import { PROJECT_EXPORT_ACTIVITY_COPY as EXPORT_COPY } from './projectExportActivityCopy';
+import { RECENT_FILE_KIND_ICON } from './recentFileKindIcon';
 import { RECENTS_SECTION_COPY } from './recentsSectionCopy';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
@@ -56,13 +59,13 @@ function ProjectExportRow({ receipt, projects }: { receipt: ProjectExportReceipt
       <Icon aria-hidden="true" className={`h-4 w-4 shrink-0 ${status === 'complete' ? 'text-success' : 'text-warn'}`} />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-baseline gap-1 text-[12px] font-medium text-primary">
-          <span className="truncate">{project ? project.name : EXPORT_COPY.unavailableProject}</span>
+          <span className="truncate" title={project?.name}>{project ? project.name : EXPORT_COPY.unavailableProject}</span>
           {archived ? <span className="shrink-0 font-normal text-muted">· {EXPORT_COPY.archived}</span> : null}
         </span>
         <span className="block break-words text-[11px] text-secondary" data-export-receipt-summary={status}>{summary}</span>
         {detail ? <span className="block break-words text-[11px] text-secondary">{detail}</span> : null}
       </span>
-      <span className="numeric shrink-0 text-[11px] text-muted">{formatRecentRelativeTime(receipt.at)}</span>
+      <span className="numeric shrink-0 text-[11px] text-muted" title={formatRecentExactTime(receipt.at) ?? undefined}>{formatRecentWhen(receipt.at)}</span>
     </>
   );
   const row = 'flex w-full min-w-0 items-center gap-2 rounded bg-panel px-2.5 py-2 text-left';
@@ -89,7 +92,7 @@ function ProjectExportList({ receipts, projects }: { receipts: readonly ProjectE
 
   return (
     <section aria-labelledby="recents-project-exports" className="mt-8">
-      <div className={DIALOG_SECTION_LABEL_CLASS} id="recents-project-exports">{EXPORT_COPY.heading}</div>
+      <h2 className={DIALOG_SECTION_LABEL_CLASS} id="recents-project-exports">{EXPORT_COPY.heading}</h2>
       <div className="mt-0.5 text-[11px] text-secondary">{EXPORT_COPY.description}</div>
       <ul className="mt-2 grid gap-1.5 lg:grid-cols-2">
         {visibleReceipts.map(receipt => <ProjectExportRow key={receipt.id} projects={projects} receipt={receipt} />)}
@@ -121,6 +124,16 @@ export function RecentsSection({
   onOpenFilePicker,
 }: RecentsSectionProps) {
   const projects = useLibraryStore(state => state.projects);
+  // Focus and expansion re-render the grid; a catalogue-sized library is searched only when it changes.
+  const cardSources = useMemo(() => new Map(recentPreview.map((entry) => {
+    const ownHandle = recentAssetHasHandle(recentAssets, entry);
+    const photo = ownHandle ? undefined : recentLibraryPhoto(entry, projects);
+    return [entry.id, {
+      canReopen: ownHandle || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects),
+      projectName: photo?.projectName,
+      thumbnail: recentAssetThumbnail(recentAssets, entry) ?? photo?.thumbnail,
+    }] as const;
+  })), [recentPreview, recentAssets, projects]);
   const exports = useSyncExternalStore(subscribeProjectExportActivity, readProjectExportActivity);
   const [activeRecentId, setActiveRecentId] = useState<string | null>(null);
   const recentButtonRefs = useRef(new Map<string, HTMLButtonElement>());
@@ -160,25 +173,22 @@ export function RecentsSection({
     );
   }
 
-  const activityDescription = RECENTS_SECTION_COPY.activityDescription;
-
   return (
     <div className="min-h-0 flex-1 overflow-y-auto p-4">
-      <div>
-        <div className={DIALOG_SECTION_LABEL_CLASS}>{RECENTS_SECTION_COPY.activityHeading}</div>
-        {activityDescription ? <div className="mt-0.5 text-[11px] text-secondary">{activityDescription}</div> : null}
-      </div>
+      <h2 className={DIALOG_SECTION_LABEL_CLASS}>{RECENTS_SECTION_COPY.activityHeading}</h2>
       <div
         className="mt-3 grid gap-x-6 gap-y-8"
         data-recents-grid="true"
         style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(224px, 1fr))' }}
       >
         {recentPreview.map((entry, index) => {
-          const thumbnail = recentAssetThumbnail(recentAssets, entry);
-          const hasHandle = recentAssetHasHandle(recentAssets, entry) || !!recentLibraryHandle(entry, projects) || !!recentLibraryLink(entry, projects);
+          const { canReopen: hasHandle, projectName, thumbnail } = cardSources.get(entry.id)!;
           const action = hasHandle ? RECENTS_SECTION_COPY.reopenLabel(entry.name) : RECENTS_SECTION_COPY.pickAgainLabel(entry.name);
+          const KindIcon = RECENT_FILE_KIND_ICON[entry.kind];
+          const exactTime = formatRecentExactTime(entry.timestamp);
           const isRovingActive = entry.id === rovingRecentId;
-          const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentRelativeTime(entry.timestamp)}${hasHandle ? '' : RECENTS_SECTION_COPY.pickAgainMeta}`;
+          const metaLine = `${recentFileKindLabel(entry.kind)} · ${formatRecentWhen(entry.timestamp)}`;
+          const note = hasHandle ? projectName && recentFileProjectLabel(projectName) : RECENTS_SECTION_COPY.pickAgainNote;
 
           return (
             <div
@@ -187,7 +197,15 @@ export function RecentsSection({
               key={entry.id}
               onFocusCapture={() => setActiveRecentId(entry.id)}
             >
-              <Tooltip content={action} side="top">
+              <Tooltip
+                content={(
+                  <span className="block max-w-[320px]">
+                    <span className="block break-words">{entry.name}</span>
+                    {exactTime ? <span className="numeric block text-secondary">{exactTime}</span> : null}
+                  </span>
+                )}
+                side="top"
+              >
                 <button
                   aria-label={action}
                   className="focus-ring flex w-full flex-col rounded-floating text-left"
@@ -212,18 +230,22 @@ export function RecentsSection({
                       <img alt="" className="block h-full w-full object-contain" draggable={false} src={thumbnail} />
                     ) : (
                       <span className="grid h-full w-full place-items-center text-muted">
-                        <ImageIcon aria-hidden="true" className="h-8 w-8" />
+                        <KindIcon aria-hidden="true" className="h-8 w-8" />
                       </span>
                     )}
                   </span>
                   <span className="flex w-full min-w-0 flex-col gap-1 px-1 pb-2 pt-2">
-                    <span className="min-w-0 truncate text-[13px] font-medium text-primary" title={entry.name}>
+                    <span className="min-w-0 truncate text-[13px] font-medium text-primary">
                       {entry.name}
                     </span>
-                    {/* Wraps rather than truncates: "Choose again to open" is the part a person needs, and it comes last. */}
                     <span className="numeric text-[11px] text-secondary" data-recent-card-meta={entry.id}>
                       {metaLine}
                     </span>
+                    {note ? (
+                      <span className="min-w-0 truncate text-[11px] text-secondary" data-recent-card-note={entry.id}>
+                        {note}
+                      </span>
+                    ) : null}
                   </span>
                 </button>
               </Tooltip>

@@ -907,7 +907,6 @@ export function MenuBar() {
   const appearance = useEditorStore((state) => state.appearance);
   const experienceMode = useEditorStore((state) => state.experienceMode);
   const setAppearanceTheme = useEditorStore((state) => state.setAppearanceTheme);
-  const setAppearanceAccent = useEditorStore((state) => state.setAppearanceAccent);
   const setExperienceMode = useEditorStore((state) => state.setExperienceMode);
   const zenMode = useEditorStore((state) => state.zenMode);
   const hubOpen = useEditorStore((state) => state.hubOpen);
@@ -1410,34 +1409,37 @@ export function MenuBar() {
   const documentWidth = document?.width ?? null;
   const documentHeight = document?.height ?? null;
 
-  useLayoutEffect(() => {
-    if (!canvasDialogOpen || documentWidth === null || documentHeight === null) {
-      return;
-    }
+  const seedCanvasSize = useCallback(() => {
+    if (documentWidth === null || documentHeight === null) return;
     setCanvasWidth(documentWidth);
     setCanvasHeight(documentHeight);
     setCanvasAnchor('center');
-  }, [canvasDialogOpen, documentHeight, documentId, documentWidth]);
-
+  }, [documentHeight, documentWidth]);
   useLayoutEffect(() => {
-    if (!scaleDialogOpen || documentWidth === null || documentHeight === null) {
-      return;
-    }
+    if (canvasDialogOpen) seedCanvasSize();
+  }, [canvasDialogOpen, documentId, seedCanvasSize]);
+
+  const seedScaleSize = useCallback(() => {
+    if (documentWidth === null || documentHeight === null) return;
     setScaleWidth(documentWidth);
     setScaleHeight(documentHeight);
     setScaleAspectLocked(true);
     setScaleAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
-  }, [scaleDialogOpen, documentHeight, documentId, documentWidth]);
-
+  }, [documentHeight, documentWidth]);
   useLayoutEffect(() => {
-    if (!casDialogOpen || documentWidth === null || documentHeight === null) {
-      return;
-    }
+    if (scaleDialogOpen) seedScaleSize();
+  }, [scaleDialogOpen, documentId, seedScaleSize]);
+
+  const seedCasSize = useCallback(() => {
+    if (documentWidth === null || documentHeight === null) return;
     setCasWidth(documentWidth);
     setCasHeight(documentHeight);
     setCasAspectLocked(false);
     setCasAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
-  }, [casDialogOpen, documentHeight, documentId, documentWidth]);
+  }, [documentHeight, documentWidth]);
+  useLayoutEffect(() => {
+    if (casDialogOpen) seedCasSize();
+  }, [casDialogOpen, documentId, seedCasSize]);
 
   const openNewDialog = useCallback(() => {
     setMenuDialogsMounted(true);
@@ -4830,15 +4832,17 @@ export function MenuBar() {
           </div>
         </button>
         {menuRowOverflow.present ? (
-          <button
-            aria-label={MENU_BAR_COPY.earlierMenus}
-            className="btn btn-ghost focus-ring mo-press ml-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-            disabled={menuRowOverflow.atStart}
-            onClick={() => scrollMenuRow('previous')}
-            type="button"
-          >
-            <ArrowLeft aria-hidden="true" className="h-4 w-4" />
-          </button>
+          <Tooltip content={MENU_BAR_COPY.earlierMenus} side="bottom">
+            <button
+              aria-label={MENU_BAR_COPY.earlierMenus}
+              className="btn btn-ghost focus-ring mo-press ml-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              disabled={menuRowOverflow.atStart}
+              onClick={() => scrollMenuRow('previous')}
+              type="button"
+            >
+              <ArrowLeft aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </Tooltip>
         ) : null}
         <nav
           aria-label="Application menus"
@@ -4868,15 +4872,17 @@ export function MenuBar() {
           </div>
         </nav>
         {menuRowOverflow.present ? (
-          <button
-            aria-label={MENU_BAR_COPY.laterMenus}
-            className="btn btn-ghost focus-ring mo-press mr-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
-            disabled={menuRowOverflow.atEnd}
-            onClick={() => scrollMenuRow('next')}
-            type="button"
-          >
-            <ArrowRight aria-hidden="true" className="h-4 w-4" />
-          </button>
+          <Tooltip content={MENU_BAR_COPY.laterMenus} side="bottom">
+            <button
+              aria-label={MENU_BAR_COPY.laterMenus}
+              className="btn btn-ghost focus-ring mo-press mr-1 grid h-7 w-7 shrink-0 place-items-center rounded text-muted transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+              disabled={menuRowOverflow.atEnd}
+              onClick={() => scrollMenuRow('next')}
+              type="button"
+            >
+              <ArrowRight aria-hidden="true" className="h-4 w-4" />
+            </button>
+          </Tooltip>
         ) : null}
         <div className="ml-auto flex h-full shrink-0 items-center">
           {LocalAgentRunShortcut && !hubOpen ? (
@@ -5008,11 +5014,12 @@ export function MenuBar() {
             onAnchorChange={setCanvasAnchor}
             onHeightChange={setCanvasHeight}
             onOpenChange={setCanvasDialogOpen}
+            onReset={seedCanvasSize}
             onSubmit={submitCanvasSize}
             onWidthChange={setCanvasWidth}
             open={canvasDialogOpen}
             sizeHint={canvasSizeHint}
-            summaryLabel="Canvas change"
+            summaryLabel="New size"
             title="Canvas Size"
             width={canvasWidth}
           />
@@ -5023,6 +5030,7 @@ export function MenuBar() {
             onAspectLockedChange={setScaleAspectLock}
             onHeightChange={setLinkedScaleHeight}
             onOpenChange={setScaleDialogOpen}
+            onReset={seedScaleSize}
             onSubmit={submitScaleImage}
             onWidthChange={setLinkedScaleWidth}
             open={scaleDialogOpen}
@@ -5038,11 +5046,12 @@ export function MenuBar() {
             onAspectLockedChange={setCasAspectLock}
             onHeightChange={setLinkedCasHeight}
             onOpenChange={setCasDialogOpen}
+            onReset={seedCasSize}
             onSubmit={submitContentAwareScale}
             onWidthChange={setLinkedCasWidth}
             open={casDialogOpen}
             sizeHint={casSizeHint}
-            summaryLabel="Carved output"
+            summaryLabel="New size"
             title="Content-Aware Scale"
             width={casWidth}
           />
@@ -5140,7 +5149,6 @@ export function MenuBar() {
             appearance={appearance}
             experienceMode={experienceMode}
             canResetWorkspace={canResetWorkspace}
-            onAccentChange={setAppearanceAccent}
             onExperienceModeChange={changeExperienceMode}
             onOpenChange={setPreferencesDialogOpen}
             onThemeChange={setAppearanceTheme}

@@ -98,7 +98,8 @@ describe('AskAreaChip', () => {
     expect(screen.queryByText(ASK_AREA_CHIP_COPY.hiddenUnderDraft)).toBeNull();
     expect(shape.style.opacity).toBe('');
     act(() => publishCanvasDraftPresence(true));
-    expect(chip.getAttribute('title')).toBe(ASK_AREA_CHIP_COPY.hiddenUnderDraft);
+    expect(chip.getAttribute('title')).toBeNull();
+    expect(screen.getByText('· under the draft').className).not.toContain('sr-only');
     expect(screen.getByText(ASK_AREA_CHIP_COPY.hiddenUnderDraft).className).toContain('sr-only');
     expect(shape.style.opacity).toBe('0.6');
     act(() => publishCanvasDraftPresence(false));

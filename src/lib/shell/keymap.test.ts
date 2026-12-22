@@ -257,7 +257,7 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     // not the brush-size keys either.
     for (const shortcut of [...Object.values(SHORTCUTS), 'F1']) {
       const sections = KEYBOARD_SHORTCUT_SECTIONS
-        .filter((section) => section.title !== 'Cull Mode' && section.title !== 'Ask')
+        .filter((section) => section.title !== 'Cull' && section.title !== 'Ask')
         .filter((section) => section.rows.some((row) => row.shortcut === shortcut))
         .map((section) => section.title);
 
@@ -426,8 +426,8 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     expect(hub?.rows).toContainEqual({ action: 'Jump to first or last section', shortcut: 'Home / End' });
   });
 
-  it('sources the Cull Mode section from the cull key hints', () => {
-    const cull = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Cull Mode');
+  it('sources the Cull section from the cull key hints', () => {
+    const cull = KEYBOARD_SHORTCUT_SECTIONS.find((section) => section.title === 'Cull');
 
     expect(cull).toBeDefined();
     expect(cull?.rows).toEqual([...CULL_SHORTCUT_HINTS]);

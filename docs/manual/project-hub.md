@@ -34,19 +34,19 @@ opens the dialog at any time from the Hub menu bar. A list that could not be rea
 too, with **Review…**. While the notice shows it stands in for the **Review Recovery
 Checkpoints** button; afterwards the button offers the same review. The button appears only when a stored checkpoint belongs to a tab that is
 not open (or the stored checkpoints cannot be read); with nothing to recover it is not shown. It says
-that a restore brings back visible pixels, masks and selection; **About recovery** holds the limits
+that a restore brings back visible pixels, masks and selection; **How it works** holds the limits
 (8-bit pixels, no Undo history or full float precision). **Restore** restores the checked documents,
 or all of them when none is checked, and says which. **Delete…** follows the same rule and opens a
-review before **Delete Reviewed Recovery Copies** confirms deletion. **Not Now** closes the review.
+review before a counted button such as **Delete 3 Recovery Copies** confirms deletion. **Not Now** closes the review.
 Older records without an exact saved identity remain restorable but cannot be deleted here.
 Failed chosen rows stay checked for retry; unchosen rows remain available. Closing the review leaves
 undecided checkpoints stored and does not stop a Restore or confirmed Delete already started.
-During restore, the review identifies the current checkpoint and each result. **Stop After Current**
+During restore, the review identifies the current checkpoint and each result. **Stop After This One**
 lets that restore finish and leaves later checkpoints unattempted. Unconfirmed and unattempted
 choices remain selected for an explicit later attempt; successful results stay visible until close
 or refresh. Closing the review still allows an authorized batch to continue.
-A failed inventory read shows a reading problem and **Retry Reading**. **Refresh Recovery Copies**, a
-small control beside the list heading, rereads while idle; earlier rows remain read-only until a successful fresh inventory is available.
+A failed inventory read shows a reading problem and **Try Again**. **Refresh List**,
+under **How it works**, rereads while idle; earlier rows remain read-only until a successful fresh inventory is available.
 
 **Open Documents** lets you search full tab names, filter to unsaved work, and see each tab's original
 position, current state and retained memory. Choosing a tab enters the editor after that tab becomes
@@ -116,27 +116,23 @@ a **Recovery Copies…** button appears at the bottom of the left rail. It is hi
 review itself is open and returns when you dismiss the notice or close the review with checkpoints
 still waiting.
 
-**Start.** On browsers with a directory picker, Start leads with *Bring in a folder of photos* and
-two buttons: **Import Folder as Project…** and **Try a Sample Project**. Import Folder as Project adds
-up to 5,000 supported files from six folder levels to one project, without opening each photo in a
-tab. Try a Sample Project draws six product photos on this device and makes them into a project, so
-you can try the project flow without your own photos. Below them is one row: **Open File**,
-**Import from Photos…** (desktop app only), **New Project**, **Paste Image** and **New Canvas**.
-Without a directory picker, Start leads with *Start with a photo*, **Open File** is the main button,
-and **Try a Sample Project** joins that row after **New Project**.
+**Start.** Start leads with *Drop photos here* and **Choose Photos…**, with **Import Folder…** beside it
+on browsers with a directory picker. Import Folder adds up to 5,000 supported files from six folder
+levels to one project, without opening each photo in a tab.
 
 Drop a photo or a `.gimpshop`, `.ora` or `.psd` document anywhere on Start to open it; drop several
 photos to start a project. Dropping or pasting a photo on the Start screen always opens it as a
 visible document tab, even if other documents are already open.
 
-Start offers two more samples, and neither makes a project. **Or Try a Sample** shows two illustrated
-scenes, *Citrus still life* and *Evening hills*; choosing one opens that single photo in the editor.
-**Open Sample Document** opens a layered demo document in the editor.
+**Try a sample** has two tiles. **Sample photo** opens a still life in the editor. **Sample project**
+draws six product photos on this device and makes them into a project, so you can try the project
+flow without your own photos.
 
-**More starting options** holds **Open Folder in Tabs** (or **Select Multiple Images** without a
-directory picker), the **Quick Canvas** card, **Make Marketplace-Ready Images**, **Prepare Image Sizes…**,
-**Open Sample Document** and the canvas presets. The disclosure is closed by default in both workspaces and
-remembers whether you left it open on this device. The projects line below is one quiet row.
+**More ways to start** holds **New Project…**, **Import from Photos…** (desktop app only), **New
+Canvas…**, **Paste Image**, **Open Folder in Tabs…** (or **Select Multiple Images…** without a directory
+picker), the **Quick Canvas** card and canvas presets, **Make Marketplace-Ready Images…**, **Prepare
+Image Sizes…** and **Open Sample Document**, a layered demo. It is closed by default and remembers
+whether you left it open on this device.
 
 **Search.** A search box sits in the header and appears only once your library has content
 — at least one project or one recent file. Below 640 px it collapses to a magnifier icon
@@ -163,11 +159,12 @@ a prepared look to a photo.
 
 The **Recents** section shows your twelve most-recent files as thumbnail cards. Each card
 shows a thumbnail when one was captured, the file name, its kind (**Image**, **Project**,
-or **Export**), and how long ago you last touched it. The section header reads *"Recent
-activity — Choose one to reopen it."*; to open another file use **Open File** in the hub header.
+or **Export**), and when you last used it: how long ago, or the date once it is four weeks old. A
+card that reopens a project's photo also names the project (*"From Spring Shelf"*). To open another
+file use **Open File** in the hub header.
 With nothing to show, the empty state reads *"No recent files yet"* and offers
 **Choose Photos…**, which opens the file picker. A card whose file must be picked again shows
-*"Choose again to open"* after its time.
+*"Choose again to open"* under its time.
 
 Clicking a card reopens the file, and the card's own accessible name tells you which
 behaviour to expect:
@@ -202,8 +199,8 @@ the RAW itself was decoded.
 bounded by the 24-tab live-document limit. When a batch exceeds it you get an
 informational toast: *"N files skipped — document tab limit."*
 
-**Open Folder in Tabs…** (File menu, command id `editor.file.open-folder`), **Open Folder in Tabs**
-under Start's **More starting options**, and the hub header's **Import** button all open
+**Open Folder in Tabs…** (File menu, command id `editor.file.open-folder`), **Open Folder in Tabs…**
+under Start's **More ways to start**, and the hub header's **Import** button all open
 images as tabs. On Chromium, the picker scans up to 200 supported files across the folder
 and its immediate subfolders. Opening the files is subject to the 24-tab live-document limit.
 On Safari and Firefox, which lack a directory picker, these actions open the multi-file picker
@@ -329,25 +326,25 @@ negatively phrased text — stays visible with an error but is not saved or hand
 **Add Photos…** and **Add Folder…** once the project has photos), **Continue This Project** (when a
 saved editing session exists), **Export Photos…** (when the project banner is not already offering
 an export), **Looks…** (when the project has photos), and **Project options**. **Project options**
-is one menu holding the project-wide actions; an item that cannot run now says why on a line under
-its name:
+is one menu holding the project-wide actions; hairlines group them, and an item that cannot run
+now says why in its tooltip:
 
 | Item | Notes |
 |---|---|
-| **Match to a Product List…** | Match photos to a CSV/TSV product list (SKU, title, view). Unavailable until the project has photos. |
-| **Export Photos…** | Appears here while the project banner offers a primary export button; otherwise sits in the title row. |
-| **Find Duplicates…** | Scan the project for duplicate photos. |
-| **Copy the Command…** | Copy a saved-look command-line invocation for a folder of photos. |
-| **Open Command-Line Results…** | Import CLI saved-look results as their own project. |
-| **Apply Recorded Steps…** | Opens the Run Recipe workflow to queue a saved recipe across project photos. |
-| **Run Automation…** | Runs a recorded History automation across project photos. |
-| **Project Activity…** | Opens Automation Jobs filtered to this project. |
-| **Archive Project** | Moves the project to the Archived view on this device. |
 | **Add “*document*”** | Shown when a document is open in the editor; captures that document into this project. |
 | **Add Folder…** | Chromium only; adds up to 200 images from a folder. Moves to the header **Add** menu once photos are added. Elsewhere it stays in the menu and says *"Folder import needs a Chromium browser"*. |
+| **Export Photos…** | Appears here while the project banner offers a primary export button; otherwise sits in the title row. |
+| **Match to a Product List…** | Match photos to a CSV/TSV product list (SKU, title, view). Unavailable until the project has photos. |
+| **Find Duplicates…** | Scan the project for duplicate photos. |
+| **Apply Recorded Steps…** | Queues saved steps on the project's photos. Each photo the steps change is saved as a new version. |
+| **Run Automation…** | Runs an automation recorded in History on the project's photos. You review the results; no photo is saved until you export. |
+| **Project Activity…** | Opens Automation Jobs filtered to this project. |
+| **Copy the Command…** | Copy a saved-look command-line invocation for a folder of photos. |
+| **Open Command-Line Results…** | Import CLI saved-look results as their own project. |
 | **Back Up Project…** | Writes a portable `.gimpshoproj` archive. Unavailable with no documents and while a backup is running. |
 | **Rename** | Puts the cursor in the title field (no dialog opens). |
 | **Color Label** | A submenu of the eight colours and **No Color Label**; the current one is checked. |
+| **Archive Project** | Moves the project to the Archived view on this device. |
 | **Delete Project…** | Opens the confirmation described below. |
 
 An unavailable item stays reachable by keyboard and its name states the reason; choosing it does
@@ -668,21 +665,22 @@ Filtering preserves selected documents, including hidden members. To prepare a n
 the results, use **Clear Selection**, then **Select Shown**. **Clear Filters** and **Reveal Hidden**
 reset the source criteria as well. **Recover Sources** continues to review the whole project.
 
-## Cull mode
+## Cull
 
 The **Cull** button opens a full-screen review surface — an opaque, edge-to-edge place, not
 a translucent overlay you can see the editor through. It is laid out in three rows.
 
 Cull walks the documents the grid is showing, in the order it is showing them, and opens on the
 first tile rather than the oldest photo in the project. Narrow to Picks, Rejects or a star rating
-first and Cull reviews only those — the tooltip counts them, reading *Cull the 12 documents
-shown, keyboard-first* instead of *Cull this project keyboard-first*. A document removed
+first and Cull reviews only those — the tooltip counts them, reading *Go through
+the 12 documents shown one by one: pick, reject or rate*. A document removed
 while cull is open simply drops out of the strip.
 
 **Control bar** (top): a project title and an "N of M" position counter, the current
-document's title, a live rating/flag readout, five click-to-set rating stars, **Pick** and
-**Reject** buttons, previous/next arrows, a **Close** button, and — on wider windows — the
-key legend: *"← → navigate · Space next · 1–5 rate & next · P pick & next · X reject & next · Z zoom · Esc close"*.
+document's title, the picks and rejects so far, five click-to-set rating stars, **Pick** and
+**Reject** buttons, **Compare** and **Keep 100%** on wider windows, the full key list (**?**) and a
+**Close** button. The main keys also stand in one line under the photo. When Cull reopens where you
+left it, that line says which photo it picked up at until you press a key.
 
 **Preview** (middle): the document letterboxed against a neutral canvas backdrop. Snapshot
 documents load their stored composite, and the next two are warmed in the background so
@@ -710,24 +708,27 @@ Keys:
 |---|---|
 | **←** / **→** | Previous / next document |
 | **Space** | Next document |
+| **Home** / **End** | First / last document |
+| **Shift+→** | Next unflagged document, starting over after the last |
 | **1**–**5** | Set that star rating, then advance |
 | **0** | Clear the rating (stay here) |
 | **P** | Flag as pick, then advance |
 | **X** | Flag as reject, then advance |
 | **U** | Clear the flag (stay here) |
 | **Cmd/Ctrl+Z** | Undo the last rating or flag mark |
-| **Z** | Toggle 100% zoom |
+| **Z** | Zoom to 100%, or back to fit |
 | **C** | Compare side by side |
-| **L** | Lock 100% zoom across photos |
-| **Esc** | Close cull mode |
+| **L** | Keep 100% between photos |
+| **Esc** | Close Cull |
 
 Rating and flagging from the keyboard **auto-advance** so you can keep judging without
-reaching for the mouse; clearing deliberately stays put so you can re-judge. After a durable
-keyboard rating or pick/reject on the final photo, Cull enters a completion boundary. It keeps that
-photo selected and offers **Review final photo**; choose it before making another Cull change.
-Clicking the
-stars or flag buttons with the mouse never advances, so you can keep adjusting the same
-photo. The digits **6**–**9** are deliberately swallowed while culling so the global
+reaching for the mouse; clearing deliberately stays put so you can re-judge. After a keyboard
+rating or pick/reject on the final photo, Cull shows its result: the picks, rejects and unflagged
+photos, with **Show Rejects in Grid**, **Show Picks in Grid** and **Done**. Press **←** to go back
+to the last photo and change it.
+Clicking **Pick**
+or **Reject** advances in the same way, except in Compare; clicking a flag again clears it and
+stays, and clicking a star never advances, so you can keep adjusting the same photo. The digits **6**–**9** are deliberately swallowed while culling so the global
 opacity shortcuts cannot change a layer underneath you. Keys typed into a text field are
 never intercepted, and Esc yields to any dialog stacked above cull. Native Space/Enter activation
 on a focused control is preserved; the Cull keys remain available on its controls and filmstrip
@@ -1047,7 +1048,7 @@ can be live at once. Close a tab and try again. A bulk open reports the remainde
 
 **"Permission to read the file was denied."** A File-backed document needs a fresh
 read-permission grant from the browser each session. Approve the prompt, or use **Load full
-preview** in cull mode to re-request it. Denying it means that document is skipped from a
+preview** in Cull to re-request it. Denying it means that document is skipped from a
 portable export rather than failing the whole archive.
 
 **"This photo’s saved copy is no longer on this device. Nothing else in the project changed. Add

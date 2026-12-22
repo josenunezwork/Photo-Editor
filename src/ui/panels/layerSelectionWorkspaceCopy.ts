@@ -15,8 +15,6 @@ export const LAYER_SELECTION_WORKSPACE_COPY = {
   group: 'Group',
   remove: 'Remove from selection',
   lastMember: 'Keep at least one layer selected',
-  organize: 'Clear filters to organize',
-  organizeScope: 'Clearing filters keeps this selection. Collapsed groups stay collapsed. Then use the existing Move or Group layer action.',
   targetScope: 'Edits go to layer pixels.',
   groupScope: 'A selected group brings the layers inside it along when you move, group, duplicate or delete.',
   unresolvedScope: 'The group structure could not be read. Check Layers before organizing.',

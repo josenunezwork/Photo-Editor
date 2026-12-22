@@ -127,7 +127,7 @@ describe('toolHintText', () => {
   });
 
   it('keeps the text tool hint to one clause', () => {
-    expect(toolHintText('text', rasterContext)).toBe('Click to place text.');
+    expect(toolHintText('text', rasterContext)).toBe('Click to add text, or drag a box for it. Click existing text to edit it.');
   });
 
   it('summarizes move and transform gestures for editable raster layers', () => {
@@ -214,7 +214,8 @@ describe('idle hints fit the status line', () => {
     expect(toolHintText('picker', rasterContext, 'MacIntel')).toBe('Click to sample the active color target; Option-click samples the opposite one.');
     expect(toolHintText('picker', rasterContext, 'Win32')).toBe('Click to sample the active color target; Alt-click samples the opposite one.');
     expect(toolHintText('clone', rasterContext, 'Win32')).toBe('Alt-click or Set source pins the clone source, then drag to paint pixels.');
-    expect(toolHintText('transform', rasterContext, 'Win32')).toContain('Alt scales from the centre');
+    expect(toolHintText('transform', rasterContext, 'Win32')).toContain('Drag a corner to scale (Alt: from center)');
+    expect(toolHintText('transform', rasterContext, 'Win32')).toContain('outside it to rotate');
   });
 
   it('leads crop with the drag', () => {
@@ -343,8 +344,8 @@ it('describes the explicit distort mode', () => {
 
 describe('toolHintText while Ask marks the photo', () => {
   const POINT_HINT = 'Click an object or background on the photo · Esc cancels';
-  const BRUSH_HINT = 'Drag to mark an area · Esc to finish';
-  const BRUSH_REFINE_HINT_MAC = 'Drag to add · ⌥-drag to remove · Esc to finish';
+  const BRUSH_HINT = 'Brush over the part to change · Esc finishes';
+  const BRUSH_REFINE_HINT_MAC = 'Drag to add · ⌥-drag to take away · Esc finishes';
   const DOWNLOAD_HINT = 'Finding what you clicked (first time only)…';
   const FINDING_HINT = 'Finding the object…';
   // The contexts that send other tools down their own branches; an armed Ask
@@ -378,8 +379,8 @@ describe('toolHintText while Ask marks the photo', () => {
   it('offers the take-away drag only once an area is marked, spelled per platform', () => {
     expect(askAreaHintText('brush', { hasMark: false }, 'MacIntel')).toBe(BRUSH_HINT);
     expect(askAreaHintText('brush', { hasMark: true }, 'MacIntel')).toBe(BRUSH_REFINE_HINT_MAC);
-    expect(askAreaHintText('brush', { hasMark: true }, 'Win32')).toBe('Drag to add · Alt-drag to remove · Esc to finish');
-    expect(askAreaHintText('brush', { hasMark: true }, 'Linux x86_64')).toContain('Alt-drag to remove');
+    expect(askAreaHintText('brush', { hasMark: true }, 'Win32')).toBe('Drag to add · Alt-drag to take away · Esc finishes');
+    expect(askAreaHintText('brush', { hasMark: true }, 'Linux x86_64')).toContain('Alt-drag to take away');
     expect(askAreaHintText('point', { hasMark: true }, 'MacIntel')).toBe(POINT_HINT);
     expect(toolHintText('move', { ...rasterContext, askAreaToolMode: 'brush', askAreaHasMark: true })).toBe(askAreaHintText('brush', { hasMark: true }));
   });

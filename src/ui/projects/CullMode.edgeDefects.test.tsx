@@ -303,7 +303,7 @@ describe('CullMode edge cases: single photo, odd titles, compare pinning, and re
 
     // Pin challenger A as reference swaps them: reference = A, challenger = B.
     const pinBtn = document.querySelector<HTMLButtonElement>('button[type="button"]:has(svg.lucide-pin)')
-      ?? [...document.querySelectorAll<HTMLButtonElement>('button')].find((btn) => btn.textContent?.includes('Pin as reference'));
+      ?? [...document.querySelectorAll<HTMLButtonElement>('button')].find((btn) => btn.textContent?.includes('Pin This One'));
     expect(pinBtn).toBeTruthy();
     fireEvent.click(pinBtn!);
     expect(document.querySelector('[data-cull-pane="reference"]')?.getAttribute('data-cull-pane-document')).toBe('a');

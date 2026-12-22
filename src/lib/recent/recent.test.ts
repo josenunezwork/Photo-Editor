@@ -276,7 +276,7 @@ describe('recentFilesEmptyState', () => {
   it('offers search recovery when filtering hides every recent entry', () => {
     expect(recentFilesEmptyState({ hasEntries: true, query: 'posterize' })).toEqual({
       actionLabel: 'Clear Search',
-      body: 'No recent files match “posterize”. Clear Search to return to the full recent-file list.',
+      body: 'No recent files match “posterize”.',
       kind: 'clear-search',
       title: 'No matching recent files',
     });
@@ -284,7 +284,7 @@ describe('recentFilesEmptyState', () => {
 
   it('trims the recent-file search query in recovery copy', () => {
     expect(recentFilesEmptyState({ hasEntries: true, query: '  vacation refs  ' })?.body).toBe(
-      'No recent files match “vacation refs”. Clear Search to return to the full recent-file list.',
+      'No recent files match “vacation refs”.',
     );
   });
 

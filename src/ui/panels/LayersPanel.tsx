@@ -69,7 +69,6 @@ import {
   layerGroupCompositingContextActionMeta,
   layerListEmptyState,
   layerMaskActionMeta,
-  layerPanelClearFiltersMeta,
   layerPanelFooterActionMeta,
   layerPanelHeaderControlMeta,
   layerPanelLockActionMeta,
@@ -138,7 +137,7 @@ import { LAYER_STYLE_SELECTION_WORKFLOW_COPY } from './layerStyleSelectionWorkfl
 import { useLayerPhotographicMergeWorkflow } from './useLayerPhotographicMergeWorkflow';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LayerWorkflowFilters } from './LayerWorkflowFilters';
-import { LAYER_FIND_TOOLS_COPY, layerFindToolsShown, loadLayerFindToolsOpen, persistLayerFindToolsOpen } from './layerFindTools';
+import { LAYER_FIND_TOOLS_COPY, LAYER_FIND_TOOLS_SHORTCUT, layerFindToolsShown, loadLayerFindToolsOpen, persistLayerFindToolsOpen } from './layerFindTools';
 import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 
@@ -255,6 +254,8 @@ interface LayerContextMenuItem {
   disabledReason?: string;
   label: string;
   shortcut?: string;
+  /** A color label's row draws its color; null is the dashed "None" chip. */
+  swatch?: string | null;
 }
 
 const layerColorOptions: Array<{ value: LayerColorLabel; label: string; color: string | null }> = [
@@ -283,7 +284,7 @@ const layerAnchorOptions: Array<{ anchor: LayerAnchor; label: string }> = [
   { anchor: 'bottom-right', label: 'bottom right' },
 ];
 
-/** "top left" -> "Top Left", for the title-case context menu rows. */
+/** "top left" -> "Top Left"; the Snap to… submenu above these rows names the target. */
 function anchorTitle(label: string): string {
   return label.replace(/\b\w/gu, (letter) => letter.toUpperCase());
 }
@@ -669,7 +670,7 @@ function contextMenuItems(
       action: layerAnchorAction('canvas', option.anchor),
       disabled: Boolean(layerAnchorDisabledReason),
       disabledReason: layerAnchorDisabledReason,
-      label: 'Snap Layer to Canvas ' + anchorTitle(option.label),
+      label: anchorTitle(option.label),
     })),
     {
       label: 'Reset Layer Transform',
@@ -731,7 +732,7 @@ function contextMenuItems(
       action: layerAnchorAction('selection', option.anchor),
       disabled: Boolean(selectionLayerAnchorDisabledReason),
       disabledReason: selectionLayerAnchorDisabledReason,
-      label: 'Snap Layer to Selection ' + anchorTitle(option.label),
+      label: anchorTitle(option.label),
     })),
     {
       label: 'Center Text in Canvas',
@@ -795,13 +796,14 @@ function contextMenuItems(
     },
     { label: '-' },
     ...layerColorOptions.map((option) => ({
-      // Every neighbouring family in this menu already names the selection.
+      // The submenu's own name says how many layers a label reaches, so each row is just its color.
       // The tick is suppressed under a multi-selection on purpose: this
       // component is handed `selectedLayerCount` but not `selectedLayerIds`, so
       // "every selected layer already carries this label" cannot be computed
       // truthfully here, and a tick derived from the right-clicked row alone
       // would claim a state for five layers on the evidence of one.
-      label: (batchSelection ? 'Label ' + selectedLayerCountLabel + ': ' : 'Label: ') + option.label,
+      label: option.label,
+      swatch: option.color,
       // A checkable item, not a text tick; absent under a multi-selection (see above).
       ...(batchSelection ? {} : { checked: layer.colorLabel === option.value }),
       action: layerColorAction(option.value),
@@ -909,10 +911,13 @@ function contextMenuItems(
   const alignAndSnap = layer.type === 'group'
     ? []
     : [
-        ...take('center-layer-canvas'),
-        ...takePrefix('snap-layer-canvas:'),
-        ...take('center-layer-selection'),
-        ...takePrefix('snap-layer-selection:'),
+        ...take('center-layer-canvas', 'center-layer-selection'),
+        { label: '-' },
+        // Nine corners share one refusal, so it is said once on the submenu that holds them.
+        { label: 'Snap to Canvas', children: takePrefix('snap-layer-canvas:'),
+          disabled: Boolean(layerAnchorDisabledReason), disabledReason: layerAnchorDisabledReason },
+        { label: 'Snap to Selection', children: takePrefix('snap-layer-selection:'),
+          disabled: Boolean(selectionLayerAnchorDisabledReason), disabledReason: selectionLayerAnchorDisabledReason },
       ];
   const selection = layer.type === 'group'
     ? []
@@ -986,7 +991,7 @@ function contextMenuItems(
     ...submenu('Vector', vectorItems, true),
     ...submenu('Copy as Code', handoff),
     ...submenu('Groups', groups),
-    ...submenu('Labels', takePrefix('label:')),
+    ...submenu(batchSelection ? 'Label ' + selectedLayerCountLabel : 'Labels', takePrefix('label:')),
     ...submenu('Masks', maskItems),
     // Only pixel and text layers draw styles; the store refuses the rest with a reason.
     ...submenu('Layer Styles', layer.type === 'raster' ? takePrefix('style-') : []),
@@ -1012,6 +1017,10 @@ const CONTEXT_PLACEMENT_AND_TEXT_EDITS = new Set([
 ]);
 
 const LAYER_TOOLS_LABEL = 'Layer tools';
+const NO_LAYER_SELECTED_REASON = 'Select a layer first';
+
+/** Where a row's name cell starts: the row's `px-2`, the 22px and 34px tracks and their two `gap-2` gutters. */
+const ROW_NAME_START_PX = 80;
 
 /** A footer button's registry shortcut, shown as the tooltip's key chip; a refusal reason stays bare. */
 function tooltipShortcut(shortcut: string, available: boolean): string | undefined {
@@ -1456,6 +1465,7 @@ export function LayersPanel() {
     && activeLayer
     && (activeLayer.clipToBelow || canLayerClipToBelow(document.layers, activeLayer.id)),
   );
+  const noSelectionReason = selectedLayerIds.length === 0 ? NO_LAYER_SELECTED_REASON : undefined;
   const clippingControlTooltip = !activeLayer
     ? 'Select a layer before changing clipping'
     : activeLayer.clipToBelow
@@ -1532,9 +1542,6 @@ export function LayersPanel() {
       ? (activeLayer?.locked ? 'Unlock ' : 'Lock ') + selectionCount.toString() + ' selected layers'
       : lockActionMeta.tooltip);
   const layerSearchMeta = layerPanelSearchMeta(Boolean(document));
-  const clearFiltersMeta = document && layerFilterActive
-    ? { ariaLabel: LAYER_WORKFLOW_FILTER_COPY.clear, tooltip: LAYER_WORKFLOW_FILTER_COPY.clear }
-    : layerPanelClearFiltersMeta(Boolean(document), layerFilterActive);
   const filterDisclosureMeta = layerWorkflowDisclosureMeta(
     Boolean(document),
     activeFacetFilterCount,
@@ -2288,7 +2295,8 @@ export function LayersPanel() {
   };
 
   const findButton = (
-    <Tooltip content={findToolsShown ? LAYER_FIND_TOOLS_COPY.hideTooltip : LAYER_FIND_TOOLS_COPY.revealTooltip} side="bottom">
+    <Tooltip content={findToolsShown ? LAYER_FIND_TOOLS_COPY.hideTooltip : LAYER_FIND_TOOLS_COPY.revealTooltip}
+      shortcut={tooltipShortcut(LAYER_FIND_TOOLS_SHORTCUT, !findToolsShown)} side="bottom">
       <button
         aria-expanded={findToolsShown}
         aria-label={findToolsShown ? LAYER_FIND_TOOLS_COPY.hide : LAYER_FIND_TOOLS_COPY.reveal}
@@ -2430,8 +2438,14 @@ export function LayersPanel() {
               />
             </div>
           ) : (
-            <LayerBlendModeControl document={document} activeLayer={activeLayer}
-              selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
+            // The note sits beside the menu it explains; pinned to the strip's corner it covered the opacity value.
+            <div className="flex min-w-0 items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <LayerBlendModeControl document={document} activeLayer={activeLayer}
+                  selectedLayerIds={selectedLayerIds} filterKey={layerFilterKey} />
+              </div>
+              <LayerBlendModeExplanation layer={activeLayer} />
+            </div>
           )}
           {/* Own row without headerActions: explicit row keeps DOM (focus) order while Find and More share row one. */}
           <div className={headerActions ? 'contents' : 'col-span-full row-start-2 min-w-0'}>
@@ -2441,7 +2455,6 @@ export function LayersPanel() {
           {headerActions ? null : headerButtons}
         </div>
 
-        <LayerBlendModeExplanation layer={activeLayer} />
         <LayerOpacityRecovery />
       </div>
 
@@ -2511,17 +2524,16 @@ export function LayersPanel() {
           <span className="truncate">{filterDisclosureMeta.label}</span>
           <ChevronDown aria-hidden="true" className={clsx('ml-auto h-3.5 w-3.5 shrink-0 transition-transform duration-150 ease-pro', layerFiltersExpanded && 'rotate-180')} />
         </button>
-        <TooltipIconButton
+        {layerFilterActive ? <TooltipIconButton
           className="h-6 w-6"
-          disabled={!document || !layerFilterActive}
-          label={clearFiltersMeta.ariaLabel}
+          label={LAYER_WORKFLOW_FILTER_COPY.clear}
           onClick={clearLayerFilters}
           side="bottom"
           size="sm"
-          tooltip={clearFiltersMeta.tooltip}
+          tooltip={LAYER_WORKFLOW_FILTER_COPY.clear}
         >
           <X aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
+        </TooltipIconButton> : null}
       </div> : null}
 
       {filteredViewNotice ? (
@@ -2595,7 +2607,6 @@ export function LayersPanel() {
 
       {document ? (
         <LayerSelectionWorkspace
-          clearFilters={clearLayerFilters}
           context={{ ...layerSelectionWorkspaceContext, document }}
           displayedLayerIds={filteredLayerIdSet}
           filterActive={layerFilterActive}
@@ -2686,25 +2697,26 @@ export function LayersPanel() {
                   type="button"
                 >
                   <Plus aria-hidden="true" className="h-3.5 w-3.5" />
-                  Add layer
+                  New Layer
                 </button>
                 <button
-                  className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+                  className="btn btn-ghost focus-ring mo-press inline-flex min-h-7 [@media(pointer:coarse)]:min-h-11 items-center gap-1.5 rounded px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary"
                   onClick={() => addFromEmptyStack(() => addGroup())}
                   type="button"
                 >
                   <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
-                  Add group
+                  New Group
                 </button>
               </div>
             ) : null}
-            {emptyState.kind === 'clear-filters' ? (
+            {/* The notice above the list already carries this same action when the selection is filtered out. */}
+            {emptyState.kind === 'clear-filters' && !filteredViewNotice ? (
               <button
                 className="btn btn-quiet focus-ring mo-press mt-3 min-h-7 [@media(pointer:coarse)]:min-h-11 rounded px-2.5 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
                 onClick={clearLayerFilters}
                 type="button"
               >
-                Clear filters
+                Clear Filters
               </button>
             ) : null}
           </div>
@@ -2780,7 +2792,7 @@ export function LayersPanel() {
           {LAYER_TOOLS_LABEL}
         </summary>
         <div className="grid max-h-[45%] gap-1.5 overflow-y-auto pb-1.5">
-        <div className="flex min-h-8 items-center justify-end gap-1" data-selected-layer-controls="true">
+        <div className="flex min-h-8 items-center gap-1" data-selected-layer-controls="true">
           <TooltipIconButton
             active={activeLayer?.locked ?? false}
             aria-pressed={selectedLockMixed ? 'mixed' : activeLayer?.locked ?? false}
@@ -2830,7 +2842,7 @@ export function LayersPanel() {
               >
                 <button
                   aria-hidden={!activeLayerCanClip || undefined}
-                  aria-label={activeLayer?.clipToBelow ? 'Release clipping mask' : 'Create clipping mask'}
+                  aria-label={activeLayer?.clipToBelow ? 'Release Clip' : 'Clip to Layer Below'}
                   aria-pressed={activeLayer?.clipToBelow ?? false}
                   className={clsx(
                     'focus-ring inline-flex h-7 items-center gap-1 rounded px-2 text-[11px] transition-colors duration-150 ease-pro active:scale-[.98]',
@@ -2857,7 +2869,7 @@ export function LayersPanel() {
               label={LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.launcher}
               launcherRef={photographicMergeWorkflow.launcherRef}
               onOpen={photographicMergeWorkflow.open}
-              tooltip={document ? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.tooltip : LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.unavailable}
+              tooltip={document ? noSelectionReason ?? LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.tooltip : LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY.unavailable}
             />
             {photographicMergeWorkflow.presentation && !PhotographicMergeWorkspace ? (
               <LayerWorkflowFallback
@@ -2884,7 +2896,7 @@ export function LayersPanel() {
               label={LAYER_NAMING_WORKFLOW_COPY.launcher}
               launcherRef={namingWorkflow.launcherRef}
               onOpen={namingWorkflow.open}
-              tooltip={document ? LAYER_NAMING_WORKFLOW_COPY.tooltip : LAYER_NAMING_WORKFLOW_COPY.unavailable}
+              tooltip={document ? noSelectionReason ?? LAYER_NAMING_WORKFLOW_COPY.tooltip : LAYER_NAMING_WORKFLOW_COPY.unavailable}
             />
             {namingWorkflow.presentation && !NamingWorkspace ? (
               <LayerWorkflowFallback
@@ -2909,7 +2921,7 @@ export function LayersPanel() {
               label={LAYER_ALIGNMENT_WORKFLOW_COPY.launcher}
               launcherRef={alignmentWorkflow.launcherRef}
               onOpen={alignmentWorkflow.open}
-              tooltip={document ? LAYER_ALIGNMENT_WORKFLOW_COPY.tooltip : LAYER_ALIGNMENT_WORKFLOW_COPY.unavailable}
+              tooltip={document ? noSelectionReason ?? LAYER_ALIGNMENT_WORKFLOW_COPY.tooltip : LAYER_ALIGNMENT_WORKFLOW_COPY.unavailable}
             />
             {alignmentWorkflow.presentation && !AlignmentWorkspace ? (
               <LayerWorkflowFallback
@@ -2934,7 +2946,7 @@ export function LayersPanel() {
               label={LAYER_STYLE_SELECTION_WORKFLOW_COPY.launcher}
               launcherRef={styleSelectionWorkflow.launcherRef}
               onOpen={styleSelectionWorkflow.open}
-              tooltip={document ? LAYER_STYLE_SELECTION_WORKFLOW_COPY.tooltip : LAYER_STYLE_SELECTION_WORKFLOW_COPY.unavailable}
+              tooltip={document ? noSelectionReason ?? LAYER_STYLE_SELECTION_WORKFLOW_COPY.tooltip : LAYER_STYLE_SELECTION_WORKFLOW_COPY.unavailable}
             />
             {styleSelectionWorkflow.presentation && !StyleSelectionWorkspace ? (
               <LayerWorkflowFallback
@@ -2960,7 +2972,7 @@ export function LayersPanel() {
               label={LAYER_CLIPPING_WORKFLOW_COPY.launcher}
               launcherRef={clippingWorkflow.launcherRef}
               onOpen={clippingWorkflow.open}
-              tooltip={document ? LAYER_CLIPPING_WORKFLOW_COPY.tooltip : LAYER_CLIPPING_WORKFLOW_COPY.unavailable}
+              tooltip={document ? (activeLayer ? LAYER_CLIPPING_WORKFLOW_COPY.tooltip : NO_LAYER_SELECTED_REASON) : LAYER_CLIPPING_WORKFLOW_COPY.unavailable}
             />
             {clippingWorkflow.presentation && !ClippingWorkspace ? (
               <LayerWorkflowFallback
@@ -3025,20 +3037,20 @@ export function LayersPanel() {
         <div className="flex items-center gap-1">
           <PanelButton disabled={!document} icon={Plus} label={addLayerMeta.ariaLabel} onClick={addLayer} testId="drive-layers-add" shortcut={tooltipShortcut(SHORTCUTS.newLayer, Boolean(document))} tooltip={addLayerMeta.tooltip} />
           <DropdownMenu.Root onOpenChange={groupingWorkflow.onMenuOpenChange} open={groupingWorkflow.menuOpen}>
-            {document ? <Tooltip content={LAYER_GROUPING_WORKFLOW_COPY.tooltip}>
+            {document ? <Tooltip content={LAYER_GROUPING_WORKFLOW_COPY.tooltip} side="bottom">
               <DropdownMenu.Trigger asChild>
                 <IconButton aria-disabled={Boolean(groupingWorkflow.presentation)} label={LAYER_GROUPING_WORKFLOW_COPY.launcher}
                   ref={groupingWorkflow.launcherRef} size="sm">
-                  <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                  <FolderPlus aria-hidden="true" className="h-4 w-4" />
                 </IconButton>
               </DropdownMenu.Trigger>
-            </Tooltip> : <Tooltip content={addGroupMeta.tooltip}>
+            </Tooltip> : <Tooltip content={addGroupMeta.tooltip} side="bottom">
               <span aria-disabled="true" aria-label={addGroupMeta.ariaLabel}
                 className="focus-ring inline-flex rounded" role="button" tabIndex={0}>
                 <DropdownMenu.Trigger asChild disabled>
                   <IconButton aria-hidden="true" className="pointer-events-none" disabled label={LAYER_GROUPING_WORKFLOW_COPY.launcher}
                     ref={groupingWorkflow.launcherRef} size="sm" tabIndex={-1}>
-                    <FolderPlus aria-hidden="true" className="h-3.5 w-3.5" />
+                    <FolderPlus aria-hidden="true" className="h-4 w-4" />
                   </IconButton>
                 </DropdownMenu.Trigger>
               </span>
@@ -3072,7 +3084,7 @@ export function LayersPanel() {
             }))}
             trigger={(
               <IconButton className="disabled:pointer-events-none" disabled={!canCreateMask} label={addMaskMeta.ariaLabel} size="sm">
-                <SquareDashed aria-hidden="true" className="h-3.5 w-3.5" />
+                <SquareDashed aria-hidden="true" className="h-4 w-4" />
               </IconButton>
             )}
             triggerDisabled={!canCreateMask}
@@ -3080,37 +3092,38 @@ export function LayersPanel() {
             triggerTooltip={addMaskMeta.tooltip}
           />
           <PanelButton disabled={!activeLayer} icon={Copy} label={duplicateLayerMeta.ariaLabel} onClick={duplicateActiveLayer} shortcut={tooltipShortcut(SHORTCUTS.duplicateLayer, Boolean(activeLayer))} tooltip={duplicateLayerMeta.tooltip} />
-          <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
-        </div>
-        <div className="flex items-center gap-1">
-          {showMoveControls ? <>
-          {/* The Move Layer dialog's launcher: aria-disabled, not disabled, so its refusal stays a focusable name. */}
-          <Tooltip
-            content={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? LAYER_MOVE_COPY.openTooltip : LAYER_MOVE_COPY.unavailable}
-            onOpenChange={(next) => {
-              setMoveLauncherTooltipOpen(next && !moveDialogOpenRef.current && !moveLauncherTooltipQuietRef.current);
-            }}
-            open={!moveDialogOpen && moveLauncherTooltipOpen}
-            side="bottom"
-          >
-            <IconButton
-              aria-disabled={!activeLayer || layerFilterActive}
-              className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
-              label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? layerMoveTitle(selectionCount) : LAYER_MOVE_COPY.unavailable}
-              onBlur={() => {
-                if (!moveDialogOpenRef.current) moveLauncherTooltipQuietRef.current = false;
+          {showMoveControls ? (
+            // The Move Layer dialog's launcher: aria-disabled, not disabled, so its refusal stays a focusable name.
+            <Tooltip
+              content={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? LAYER_MOVE_COPY.openTooltip : LAYER_MOVE_COPY.unavailable}
+              onOpenChange={(next) => {
+                setMoveLauncherTooltipOpen(next && !moveDialogOpenRef.current && !moveLauncherTooltipQuietRef.current);
               }}
-              onClick={() => { if (activeLayer && !layerFilterActive) requestLayerMove(); }}
-              onPointerMove={() => {
-                if (!moveDialogOpenRef.current) moveLauncherTooltipQuietRef.current = false;
-              }}
-              ref={moveLauncherRef}
-              size="sm"
+              open={!moveDialogOpen && moveLauncherTooltipOpen}
+              side="bottom"
             >
-              <MoveVertical aria-hidden="true" className="h-4 w-4" />
-            </IconButton>
-          </Tooltip>
-          </> : null}
+              <IconButton
+                aria-disabled={!activeLayer || layerFilterActive}
+                className="aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent"
+                label={layerFilterActive ? REORDER_UNDER_FILTER_REFUSAL : activeLayer ? layerMoveTitle(selectionCount) : LAYER_MOVE_COPY.unavailable}
+                onBlur={() => {
+                  if (!moveDialogOpenRef.current) moveLauncherTooltipQuietRef.current = false;
+                }}
+                onClick={() => { if (activeLayer && !layerFilterActive) requestLayerMove(); }}
+                onPointerMove={() => {
+                  if (!moveDialogOpenRef.current) moveLauncherTooltipQuietRef.current = false;
+                }}
+                ref={moveLauncherRef}
+                size="sm"
+              >
+                <MoveVertical aria-hidden="true" className="h-4 w-4" />
+              </IconButton>
+            </Tooltip>
+          ) : null}
+        </div>
+        {/* Delete stands alone at the far edge, so a press meant for Duplicate or Move cannot land on it. */}
+        <div className="flex items-center">
+          <PanelButton disabled={!activeLayer} icon={Trash2} label={deleteLayerMeta.ariaLabel} onClick={() => activeLayer && requestDeleteLayer(activeLayer)} tooltip={deleteLayerMeta.tooltip} />
         </div>
       </div>
       {groupingWorkflow.presentation && !GroupingDialog ? (
@@ -3202,6 +3215,21 @@ function LayerContextMenuBody({ layer }: { layer: Layer }) {
   );
 }
 
+function LayerContextMenuLabel({ item }: { item: LayerContextMenuItem }) {
+  if (item.swatch === undefined) return <span className="min-w-0 truncate">{item.label}</span>;
+  return (
+    <span className="flex min-w-0 items-center gap-2">
+      <span
+        aria-hidden="true"
+        className={clsx('h-3 w-3 shrink-0 rounded-sm', item.swatch === null && 'border border-dashed border-muted')}
+        data-layer-label-swatch="true"
+        style={item.swatch === null ? undefined : { backgroundColor: item.swatch }}
+      />
+      <span className="min-w-0 truncate">{item.label}</span>
+    </span>
+  );
+}
+
 function LayerContextMenuEntries({
   items,
   layer,
@@ -3228,7 +3256,17 @@ function LayerContextMenuEntries({
             disabled={item.disabled}
           >
             <span className="min-w-0 truncate">{item.label}</span>
-            <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+            <span className="flex min-w-0 shrink items-center gap-2">
+              {disabledMeta.reasonLabel ? (
+                <span
+                  className="min-w-0 max-w-full truncate rounded bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted"
+                  title={disabledMeta.reasonLabel}
+                >
+                  {disabledMeta.reasonLabel}
+                </span>
+              ) : null}
+              <ChevronRight aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+            </span>
           </ContextMenu.SubTrigger>
           <ContextMenu.Portal>
             <ContextMenu.SubContent
@@ -3254,7 +3292,7 @@ function LayerContextMenuEntries({
           key={item.label + '-' + index.toString()}
           onSelect={() => item.action && !item.checked && onContextAction(layer, item.action)}
         >
-          <span className="min-w-0 truncate">{item.label}</span>
+          <LayerContextMenuLabel item={item} />
           <ContextMenu.ItemIndicator>
             <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
           </ContextMenu.ItemIndicator>
@@ -3278,7 +3316,7 @@ function LayerContextMenuEntries({
         key={item.label + '-' + index.toString()}
         onSelect={() => item.action && onContextAction(layer, item.action)}
       >
-        <span className="min-w-0 truncate">{item.label}</span>
+        <LayerContextMenuLabel item={item} />
         {disabledMeta.reasonLabel || item.shortcut ? (
           <span className="flex min-w-0 shrink items-center gap-2">
             {disabledMeta.reasonLabel ? (
@@ -3442,7 +3480,7 @@ const LayerRow = memo(function LayerRow({
   // eye on one of its descendants promises pixels that are never drawn. The
   // closed-eye case already reads correctly, so only an open eye is annotated.
   const blockedByGroup = layer.visible && blockingGroupName !== null;
-  const rowMeta = layerRowMetaText(layer, groupChildCount, { blockedByGroup, omitDefaults: true, omitLabeledColor: true });
+  const rowMeta = layerRowMetaText(layer, groupChildCount, { allowEmpty: true, blockedByGroup, omitDefaults: true, omitLabeledColor: true });
   const rowMetaTooltip = layerRowMetaTooltip(layer, groupChildCount, { blockedByGroup });
   const visibilityMeta = layerVisibilityActionMeta(layer, { blockedByGroupName: blockedByGroup ? blockingGroupName : null });
   const batchVisibilityMeta = batchVisibilityCount > 1
@@ -3454,7 +3492,8 @@ const LayerRow = memo(function LayerRow({
   const targetMeta = layerTargetActionMeta(layer, pixelActive);
   const maskMeta = layerMaskActionMeta(layer, maskActive);
   const editTargetLabel = maskActive ? LAYER_MASK_TARGET_COPY.editingMask
-    : pixelActive && layer.type === 'raster' ? LAYER_MASK_TARGET_COPY.editingPixels : null;
+    // Only a masked layer has two things to paint on; elsewhere the word would repeat the selection.
+    : pixelActive && layer.hasMask && layer.type === 'raster' ? LAYER_MASK_TARGET_COPY.editingPixels : null;
 
   return (
     <ContextMenu.Root>
@@ -3523,10 +3562,12 @@ const LayerRow = memo(function LayerRow({
                 'pointer-events-none absolute',
                 dropIndicator === 'inside'
                   ? 'inset-0.5 rounded bg-transparent ring-2 ring-inset ring-accent'
-                  : 'left-1 right-1 h-[2px] bg-accent',
+                  : 'left-1 right-1 h-[2px] rounded-full bg-accent',
                 dropIndicator === 'above' && 'top-0',
                 dropIndicator === 'below' && 'bottom-0',
               )}
+              // Beside a nested row the layer lands in that row's group, so the line starts at the nested name.
+              style={dropIndicator !== 'inside' && depth > 0 ? { left: ROW_NAME_START_PX + Math.min(depth, 3) * 10 } : undefined}
             />
           ) : null}
           <span className="grid place-items-center" role="gridcell">
@@ -3688,7 +3729,7 @@ const LayerRow = memo(function LayerRow({
                 </Tooltip>
               </div>
             )}
-            <Tooltip content={rowMetaTooltip} side="left">
+            {editTargetLabel || rowMeta ? <Tooltip content={rowMetaTooltip} side="left">
               {/*
                 `text-muted` composites to 2.69:1 on an active row's
                 `bg-accent-muted` and 3.09:1 on a multi-selected row's
@@ -3699,11 +3740,11 @@ const LayerRow = memo(function LayerRow({
               */}
               <div className={clsx('-mr-2 truncate pl-1 text-[11px] leading-[14px]', !active && !selected && 'text-secondary')}>
                 {editTargetLabel ? (
-                  <><span className="font-medium">{editTargetLabel}</span><span aria-hidden="true">{' · '}</span></>
+                  <><span className="font-medium">{editTargetLabel}</span>{rowMeta ? <span aria-hidden="true">{' · '}</span> : null}</>
                 ) : null}
                 {rowMeta}
               </div>
-            </Tooltip>
+            </Tooltip> : null}
           </div>
           <span className="grid place-items-center" role="gridcell">
             {layer.hasMask ? (

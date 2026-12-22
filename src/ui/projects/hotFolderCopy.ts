@@ -6,7 +6,9 @@ export const HOT_FOLDER_COPY = {
   launch: 'Watch Folder…',
   launchWatching: 'Watching Folder',
   title: 'Watch a folder',
-  intro: 'New photos dropped into the folder are added to this project. Kept results are saved into a folder inside it. Originals are never changed.',
+  /** The first pass adds the photos already in the folder too, so this must not promise new ones only. */
+  intro: 'Photos in this folder, and any you put there later, are added to this project. Results you keep are saved in a folder inside it. Originals are never changed.',
+  onDevice: 'Photos stay on this device. Nothing is uploaded.',
   chooseFolder: 'Choose Folder…',
   changeFolder: 'Change…',
   noFolder: 'No folder chosen',
@@ -22,10 +24,12 @@ export const HOT_FOLDER_COPY = {
   pause: 'Pause',
   resume: 'Resume',
   stop: 'Stop Watching',
+  /** Nothing is watching, but a folder from before is still remembered. */
+  removeSaved: 'Remove Saved Folder',
   /** Without the person's tick, while saved Looks load, or when the running Look is no longer saved: never a raw id. */
   watchingNoLook: (folder: string) => `Watching “${folder}” for new photos.`,
   counts: (queued: number, done: number, failed: number) => [
-    `${queued} waiting`, `${done} saved`, ...(failed > 0 ? [`${failed} could not be added`] : []),
+    `${queued} in queue`, `${done} kept and saved`, ...(failed > 0 ? [`${failed} could not be added`] : []),
   ].join(' · '),
   paused: (reason: HotFolderPauseReason | undefined, folder: string, output: string): string => {
     switch (reason) {

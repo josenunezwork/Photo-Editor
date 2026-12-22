@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { FolderOpen, Sparkles, TriangleAlert, X } from 'lucide-react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
@@ -33,12 +33,9 @@ import {
 } from '@/ui/primitives/dialogLayout';
 import {
   DIALOG_SECTION_LABEL_CLASS,
-  DialogChecklist,
-  DialogDetails,
   DialogEmptyState,
   DialogIconTile,
   DialogStatRow,
-  type DialogFact,
 } from '@/ui/primitives/dialogParts';
 import { DANGER_GHOST, GHOST } from './projectButtonStyles';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
@@ -73,15 +70,9 @@ const UI = {
   activityHeading: 'Photos',
   stateWatching: 'Watching',
   statePaused: 'Paused',
-  statWaiting: 'Waiting',
-  statSaved: 'Saved',
+  statQueued: 'In queue',
+  statSaved: 'Kept and saved',
   statFailed: 'Could not add',
-  detailsSummary: 'How watched folders work',
-  detailLocalLabel: 'Photos stay on this device',
-  detailLocalValue: 'Nothing uploaded',
-  detailOutputLabel: 'Kept results saved inside folder',
-  detailOriginalsLabel: 'Originals are never changed',
-  detailOriginalsValue: 'Kept untouched',
   subtitleSetup: (projectName: string) =>
     projectName ? `${projectName} · runs locally` : 'Runs a saved Look locally on new photos',
   subtitleWatching: (projectName: string, outputSubfolder: string) =>
@@ -414,6 +405,16 @@ function HotFolderPanelBody({ folders, project, opener }: {
     setSaved(null);
   };
 
+  // Nothing is running here: the saved folder goes, and the form stops showing it. The button leaves with it, so focus
+  // moves to the field it emptied.
+  const removeSaved = async () => {
+    const savedGrantId = saved?.grantId;
+    await stop();
+    if (!live.current) return;
+    setGrant(current => (current?.id === savedGrantId ? null : current));
+    (chooseFolderButtonRef.current ?? emptyPrimaryRef.current ?? popoverContentRef.current)?.focus();
+  };
+
   const handleOpenLooks = () => {
     setOpen(false);
     findEnabledLooksLauncher()?.click();
@@ -432,12 +433,6 @@ function HotFolderPanelBody({ folders, project, opener }: {
     if (picked.ok) await start({ ...active, grantId: picked.value.id, grantName: picked.value.name });
     else if (picked.code !== 'cancelled') setMessage(COPY.pickFailed);
   };
-
-  const detailFacts: readonly DialogFact[] = useMemo(() => [
-    { label: UI.detailLocalLabel, value: UI.detailLocalValue, tone: 'success' },
-    { label: UI.detailOutputLabel, value: outputName || HOT_FOLDER_DEFAULT_OUTPUT, tone: 'muted', glyph: FolderOpen },
-    { label: UI.detailOriginalsLabel, value: UI.detailOriginalsValue, tone: 'success' },
-  ], [outputName]);
 
   const subtitle = active && status.kind === 'watching'
     ? UI.subtitleWatching(project.name, active.outputSubfolder)
@@ -478,6 +473,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
               <div className="flex min-w-0 flex-1 flex-col">
                 <h2 className={DIALOG_RICH_TITLE_CLASS} id={titleId}>{COPY.title}</h2>
                 <p className={DIALOG_SUBTITLE_CLASS} id={subtitleId}>{subtitle}</p>
+                {isActive ? null : <p className={DIALOG_SUBTITLE_CLASS}>{COPY.onDevice}</p>}
               </div>
             </div>
             <Popover.Close asChild>
@@ -551,7 +547,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   <DialogStatRow
                     label={UI.activityHeading}
                     stats={[
-                      { label: UI.statWaiting, value: String(status.queued) },
+                      { label: UI.statQueued, value: String(status.queued) },
                       { label: UI.statSaved, value: String(status.done) },
                       ...(status.failed > 0 ? [{ label: UI.statFailed, value: String(status.failed) }] : []),
                     ]}
@@ -578,6 +574,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
               )
             ) : (
               <>
+                <p className="text-[12px] leading-5 text-secondary">{COPY.intro}</p>
+
                 <div className="space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{UI.folderHeading}</span>
                   <div className="flex min-h-10 items-center justify-between gap-2 rounded-floating bg-control-fill py-1.5 pl-3 pr-1.5">
@@ -660,10 +658,6 @@ function HotFolderPanelBody({ folders, project, opener }: {
                     <span>{message}</span>
                   </div>
                 ) : null}
-
-                <DialogDetails summary={UI.detailsSummary}>
-                  <DialogChecklist facts={detailFacts} label={UI.detailsSummary} />
-                </DialogDetails>
               </>
             )}
           </div>
@@ -704,8 +698,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
             ) : !canWatch ? (
               <>
                 {saved ? (
-                  <button className={DANGER_FOOTER_BUTTON_CLASS} onClick={() => { void stop(); }} type="button">
-                    {COPY.stop}
+                  <button className={DANGER_FOOTER_BUTTON_CLASS} onClick={() => { void removeSaved(); }} type="button">
+                    {COPY.removeSaved}
                   </button>
                 ) : null}
                 {readError ? (
@@ -750,8 +744,8 @@ function HotFolderPanelBody({ folders, project, opener }: {
             ) : (
               <>
                 {saved ? (
-                  <button className={DANGER_FOOTER_BUTTON_CLASS} onClick={() => { void stop(); }} type="button">
-                    {COPY.stop}
+                  <button className={DANGER_FOOTER_BUTTON_CLASS} onClick={() => { void removeSaved(); }} type="button">
+                    {COPY.removeSaved}
                   </button>
                 ) : null}
                 <button className={DIALOG_CANCEL_BUTTON_CLASS} onClick={() => setOpen(false)} type="button">
@@ -765,7 +759,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   ref={primaryActionRef}
                   type="button"
                 >
-                  {saved ? COPY.resume : COPY.start}
+                  {COPY.start}
                 </button>
               </>
             )}

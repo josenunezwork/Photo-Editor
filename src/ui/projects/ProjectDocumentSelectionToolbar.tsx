@@ -43,7 +43,7 @@ const SELECTION_TOGGLE = PROJECT_TOOLBAR_GHOST;
 const MENU_CONTENT = 'z-50 min-w-[220px] max-w-[300px] rounded-floating bg-elevated p-1 text-[13px] text-primary [box-shadow:var(--shadow-dialog)]';
 const MENU_ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[disabled]:pointer-events-none data-[disabled]:opacity-50 [@media(pointer:coarse)]:min-h-11';
 const MENU_SEPARATOR = 'my-1 h-px bg-hairline';
-const MENU_GROUP_LABEL = 'px-2 pb-0.5 pt-1.5 text-[11px] font-medium uppercase tracking-wide text-muted';
+const MENU_GROUP_LABEL = 'px-2 pb-0.5 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted';
 
 /**
  * Selection mode toggle in the project page's filter row. The floating toolbar

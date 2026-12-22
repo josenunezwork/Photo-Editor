@@ -11,7 +11,7 @@ export const EXPORT_DELIVERY_COPY = {
   publicationWarning: 'The editor requested the download. Check your browser’s downloads for the file.',
   invalidMaximum: 'The file size limit is invalid. Enter a positive whole number of bytes and try again.',
   unavailable: 'The export tools are still loading. Your photo is unchanged. Try again in a moment.',
-  activeTextEdit: 'Commit or cancel your text edit before exporting.',
+  activeTextEdit: 'Apply or cancel your text edit before exporting.',
   deepUnavailable: 'This device cannot export at 16-bit color. Your photo is unchanged. Choose 8-bit to export here.',
   webpTooLarge: `WebP can be at most ${MAX_WEBP_DIMENSION.toLocaleString('en-US')} px on each side. Choose a smaller size, or save as PNG or JPEG.`,
   reducedToFit: (finished: string, size: string) => `${finished}. The size was reduced to ${size}, the largest that can be saved.`,

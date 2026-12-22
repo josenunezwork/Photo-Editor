@@ -8,7 +8,7 @@ import {
   CircleHelp,
   Eraser,
   FileText,
-  History as ReviewReturnIcon,
+  History as HistoryPanelIcon,
   Layers,
   LocateFixed,
   MoreHorizontal,
@@ -17,17 +17,18 @@ import {
   Paintbrush,
   PaintBucket,
   Pencil,
-  Redo2,
   RotateCcw,
   RotateCw,
   Search,
   SlidersHorizontal,
+  Sparkles,
   SquareArrowOutUpRight,
   Trash2,
   X,
   type LucideIcon,
 } from 'lucide-react';
 import {
+  Fragment,
   memo,
   Suspense,
   useCallback,
@@ -141,6 +142,7 @@ import {
   HISTORY_THUMBNAIL_PLACEHOLDER_LABEL,
   HISTORY_THUMBNAIL_UNAVAILABLE_LABEL,
   HISTORY_TIMELINE_LABEL,
+  HISTORY_UNDONE_DIVIDER,
   historyBookmarkDeleteLabel,
   historyBookmarkJumpLabel,
   historyBookmarkJumpTooltip,
@@ -189,6 +191,7 @@ import {
   historyCurrentStateReadout,
   HISTORY_FOOTER_REDO_LABEL,
   HISTORY_FOOTER_UNDO_LABEL,
+  HISTORY_MEMORY_SHARE_SHOWN_FROM,
   historyFooterRedoTitle,
   historyFooterUndoTitle,
   historySnapshotLimitLabel,
@@ -203,7 +206,7 @@ import {
 import { historySnapshotDiscovery } from './historySnapshotDiscovery';
 import { useHistorySnapshotWorkflow, type HistorySnapshotReview } from './useHistorySnapshotWorkflow';
 import { useHistoryTimelineReturn } from './useHistoryTimelineReturn';
-import { HistoryTimelineReturnNotice } from './HistoryTimelineReturnNotice';
+import { HistoryTimelineReturnNotice, historyTimelineReturnNeedsAttention } from './HistoryTimelineReturnNotice';
 import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
 import type { RecordedSessionV1 } from './recorded-lazy/recordedSheetModel';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
@@ -242,10 +245,11 @@ const HISTORY_MENU_CONTENT_CLASS =
   'z-50 max-w-[min(320px,calc(100vw-24px))] min-w-[200px] rounded-floating border border-hairline bg-elevated p-1 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]';
 const HISTORY_MENU_ITEM_BASE_CLASS =
   'focus-ring flex min-h-7 cursor-default select-none items-center gap-2 rounded px-2 py-1 outline-none transition-colors duration-150 ease-pro';
-const HISTORY_MENU_ITEM_CLASS =
-  `${HISTORY_MENU_ITEM_BASE_CLASS} text-secondary data-[highlighted]:bg-hover data-[highlighted]:text-primary`;
 const HISTORY_MORE_MENU_ITEM_CLASS =
-  'focus-ring flex min-h-7 cursor-default select-none flex-col items-start justify-center gap-0.5 rounded px-2 py-1 text-secondary outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+  'focus-ring flex min-h-7 cursor-default select-none flex-col items-start justify-center gap-0.5 rounded px-2 py-1 outline-none transition-colors duration-150 ease-pro';
+const HISTORY_MENU_PLAIN_CLASS = 'text-secondary data-[highlighted]:bg-hover data-[highlighted]:text-primary';
+const HISTORY_MENU_ITEM_CLASS = `${HISTORY_MENU_ITEM_BASE_CLASS} ${HISTORY_MENU_PLAIN_CLASS}`;
+const HISTORY_MENU_DANGER_CLASS = 'text-danger data-[highlighted]:bg-danger-surface data-[highlighted]:text-primary';
 
 interface HistoryBookmarkPanelState {
   documentId: string | null;
@@ -532,6 +536,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
   // A search or kind filter that is narrowing the timeline is never hidden behind Find.
   const historyFindVisible = filtering || historyFindOpen || !historyFindBelowThreshold;
   const currentEntry = entries.find((entry) => entry.index === currentIndex);
+  const firstUndoneIndex = filteredEntries.find((entry) => entry.index > currentIndex)?.index ?? null;
   const currentStateHidden = filtering && !filteredEntries.some((entry) => entry.index === currentIndex);
   const stats = useMemo(() => historyTimelineStats(history), [history]);
   const kindFilterCounts = useMemo(
@@ -768,6 +773,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
     setHistoryKindFilter(null);
   }, []);
   const timelineReturn = useHistoryTimelineReturn(history, historyTimelineRef, clearHistoryPreview, clearTimelineReturnFilters, filtering);
+  const returnNeedsAttention = historyTimelineReturnNeedsAttention(timelineReturn.outcome);
 
   // Stable across revisions so a memoized row sees byte-identical props on a drag-preview frame.
   const handleHistoryRowFocus = useCallback((index: number, thumbnailKey: string) => {
@@ -1182,17 +1188,18 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         <div className="flex min-w-0 flex-nowrap items-center gap-1 overflow-hidden" data-history-recording-row="" data-history-recording-elsewhere="">
           <span aria-hidden="true" className="h-2 w-2 shrink-0 rounded-full bg-danger-action" />
           <span className="min-w-0 truncate text-[11px]" title={historyRecordingElsewhereLabel(recordingElsewhereTab.title)}>{historyRecordingElsewhereLabel(recordingElsewhereTab.title)}</span>
-          <button
-            aria-label={historyShowRecordingTabLabel(recordingElsewhereTab.title)}
-            className={HISTORY_SMALL_ACTION_CLASS}
-            data-history-show-recording-tab=""
-            disabled={actions?.documentTabsBusy ?? true}
-            onClick={() => { if (actions && !actions.documentTabsBusy) void actions.switchDocumentTab(recordingElsewhereTab.id); }}
-            title={historyShowRecordingTabLabel(recordingElsewhereTab.title)}
-            type="button"
-          >
-            <SquareArrowOutUpRight aria-hidden="true" className="h-3.5 w-3.5" focusable="false" />
-          </button>
+          <Tooltip content={historyShowRecordingTabLabel(recordingElsewhereTab.title)} side="bottom">
+            <button
+              aria-label={historyShowRecordingTabLabel(recordingElsewhereTab.title)}
+              className={HISTORY_SMALL_ACTION_CLASS}
+              data-history-show-recording-tab=""
+              disabled={actions?.documentTabsBusy ?? true}
+              onClick={() => { if (actions && !actions.documentTabsBusy) void actions.switchDocumentTab(recordingElsewhereTab.id); }}
+              type="button"
+            >
+              <SquareArrowOutUpRight aria-hidden="true" className="h-3.5 w-3.5" focusable="false" />
+            </button>
+          </Tooltip>
         </div>
       ) : null}
       {recordedSession ? (
@@ -1322,7 +1329,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                   aria-label={recipeRecorderDisabled
                     ? dropdownItemDisabledMeta(RECIPE_RECORDER_LABEL, true, recipeRecorderTooltip).ariaLabel
                     : RECIPE_RECORDER_LABEL}
-                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, recipeRecorderDisabled && 'cursor-not-allowed')}
+                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, HISTORY_MENU_PLAIN_CLASS, recipeRecorderDisabled && 'cursor-not-allowed')}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (recipeRecorderDisabled) {
@@ -1338,7 +1345,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 <DropdownMenu.Item
                   aria-disabled={copySummaryDisabled || undefined}
                   aria-label={copyMeta.ariaLabel}
-                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, copySummaryDisabled && 'cursor-not-allowed')}
+                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, HISTORY_MENU_PLAIN_CLASS, copySummaryDisabled && 'cursor-not-allowed')}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (copySummaryDisabled) {
@@ -1350,10 +1357,11 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 >
                   <span className={clsx(copySummaryDisabled && 'opacity-55')}>{HISTORY_COPY_SUMMARY_LABEL}</span>
                 </DropdownMenu.Item>
+                <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
                 <DropdownMenu.Item
                   aria-disabled={clearDisabled || undefined}
                   aria-label={clearMeta.ariaLabel}
-                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, clearDisabled && 'cursor-not-allowed')}
+                  className={clsx(HISTORY_MORE_MENU_ITEM_CLASS, clearDisabled ? clsx(HISTORY_MENU_PLAIN_CLASS, 'cursor-not-allowed') : HISTORY_MENU_DANGER_CLASS)}
                   onKeyDown={imeSafeActivation}
                   onSelect={(event) => {
                     if (clearDisabled) {
@@ -1385,7 +1393,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
             placeholder={HISTORY_SEARCH_PLACEHOLDER}
             value={historySearch}
           />
-          {!historySearchDisabled && filteredEntries.length > 0 ? (
+          {!historySearchDisabled && historySearch.trim() && filteredEntries.length > 0 ? (
             <p className="text-[11px] text-muted">{HISTORY_SEARCH_RESULT_HINT}</p>
           ) : null}
           {hasDocument && (hasHistoryCommands || filtering) ? (
@@ -1448,14 +1456,14 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
         <div
           className={clsx(
             'focus-ring',
-            currentStateHidden || timelineReturn.outcome
+            currentStateHidden || returnNeedsAttention
               ? 'rounded-floating bg-control-fill px-2.5 py-2'
               : '!mt-0',
           )}
           data-history-current-state="true"
           tabIndex={-1}
         >
-          <p className={currentStateHidden || timelineReturn.outcome ? 'break-words text-[11px] font-medium text-primary' : 'sr-only'}>
+          <p className={currentStateHidden || returnNeedsAttention ? 'break-words text-[11px] font-medium text-primary' : 'sr-only'}>
             {historyCurrentStateReadout(currentIndex, currentEntry.label)}
           </p>
           {currentStateHidden ? (
@@ -1509,13 +1517,12 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 'keeps the thumbnail lookup on the render path so cache recency stays timeline order'. */}
             {filteredEntries.map((entry) => {
               const thumbnailKey = documentId !== null ? historyThumbnailKey(documentId, entry.command, entry.index) : '';
-              return <HistoryRow
+              return <Fragment key={thumbnailKey}>{entry.index === firstUndoneIndex ? <HistoryUndoneDivider /> : null}<HistoryRow
                 annotation={withRecordingMerge(historyRowAnnotation(entry.command), recordingFolds?.merged.get(entry.index))}
                 command={entry.command}
                 currentIndex={currentIndex}
                 focusable={entry.index === focusableHistoryIndex}
                 index={entry.index}
-                key={thumbnailKey}
                 label={entry.label}
                 onFocus={handleHistoryRowFocus}
                 onKeyDown={handleHistoryRowKeyDown}
@@ -1527,7 +1534,7 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
                 thumbnailKey={thumbnailKey}
                 thumbnailStatus={documentId !== null ? thumbnailCache.status(thumbnailKey) : 'placeholder'}
                 timeLabel={historyStepTimeLabel(entry.command)}
-              />;
+              /></Fragment>;
             })}
           </>
         )}
@@ -1540,15 +1547,15 @@ export function HistoryPanel({ active = true, dockHeight }: { active?: boolean; 
       {/* With only the opening step there is nothing to count or bookmark yet, so the footer counts and the Bookmarks card wait for the first edit. */}
       {hasDocument ? (
         <div aria-label="History statistics" className="flex scroll-mb-2 flex-wrap items-center justify-between gap-x-2 gap-y-1 px-0.5 text-[11px] text-muted" ref={historyStatsRef} role="group">
-          {/* Words name the two counters ("12 undo · 3 redo"); the glyphs read like the Undo and Redo buttons above. */}
+          {/* Words name the two counters ("12 undo · 3 redo"); a side with no steps is left out. */}
           {entries.length === 1 ? <span /> : <span className="whitespace-nowrap">
-            <span title={historyFooterUndoTitle(stats.undoCount)}>
+            {stats.undoCount > 0 ? <span title={historyFooterUndoTitle(stats.undoCount)}>
               <span className="numeric text-secondary">{stats.undoCount.toString()}</span> {HISTORY_FOOTER_UNDO_LABEL}
-            </span>
-            {' · '}
-            <span title={historyFooterRedoTitle(stats.redoCount)}>
+            </span> : null}
+            {stats.undoCount > 0 && stats.redoCount > 0 ? ' · ' : null}
+            {stats.redoCount > 0 ? <span title={historyFooterRedoTitle(stats.redoCount)}>
               <span className="numeric text-secondary">{stats.redoCount.toString()}</span> {HISTORY_FOOTER_REDO_LABEL}
-            </span>
+            </span> : null}
           </span>}
           <HistoryMemoryStat meta={memoryMeta} />
         </div>
@@ -1893,7 +1900,7 @@ export function HistoryBookmarkRow({
               onKeyDown={imeSafeActivation}
               onSelect={() => { pendingActionRef.current = 'review'; }}
             >
-              <ReviewReturnIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
+              <HistoryPanelIcon aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
               <span>{HISTORY_BOOKMARK_RETURN_REVIEW_COPY.launch}</span>
             </DropdownMenu.Item>
             <DropdownMenu.Item
@@ -1908,7 +1915,7 @@ export function HistoryBookmarkRow({
             <DropdownMenu.Separator className="my-1 h-px bg-hairline" />
             <DropdownMenu.Item
               aria-label={historyBookmarkDeleteLabel(bookmark.name)}
-              className={clsx(HISTORY_MENU_ITEM_BASE_CLASS, 'text-danger data-[highlighted]:bg-danger-surface data-[highlighted]:text-primary')}
+              className={clsx(HISTORY_MENU_ITEM_BASE_CLASS, HISTORY_MENU_DANGER_CLASS)}
               onKeyDown={imeSafeActivation}
               onSelect={() => { pendingActionRef.current = 'delete'; }}
             >
@@ -2081,10 +2088,10 @@ function HistoryEmptyState({
   onClearSearch: (event: MouseEvent<HTMLButtonElement>) => void;
   state: HistoryPanelEmptyState;
 }) {
-  const Icon = state.kind === 'clear-search' ? Search : FileText;
+  const Icon = state.kind === 'clear-search' ? Search : HistoryPanelIcon;
 
   return (
-    <div className="flex min-h-[170px] flex-col items-center justify-center px-3 py-6 text-center">
+    <div className="flex flex-col items-center justify-center px-3 py-6 text-center">
       <Icon aria-hidden="true" className="mb-2 h-5 w-5 text-muted" />
       <div className="text-[12px] font-medium text-secondary">{state.title}</div>
       <div className="mt-1 max-w-[220px] text-[11px] leading-4 text-muted">{state.body}</div>
@@ -2181,15 +2188,15 @@ function HistoryFindToggle({
 }
 
 function HistoryMemoryStat({ meta }: { meta: HistoryMemoryUsageMeta }) {
-  // Not a focus stop: the figure and the share are on the line itself. The limit is the one fact
-  // a short footer leaves to the native title (the same words as the accessible name), so the line
-  // stays "Memory 366 KB · 0%" beside the counters in a 288 px dock. The byte figure never
-  // shrinks: it is what explains why history was trimmed.
+  // Not a focus stop: the figure is on the line itself. The limit, and the share while it is still
+  // small, are left to the native title (the same words as the accessible name), so the line stays
+  // "Memory 366 KB" beside the counters in a 288 px dock. The byte figure never shrinks: it is what
+  // explains why history was trimmed.
   return (
     <>
       <span aria-label={meta.ariaLabel} className="shrink-0 whitespace-nowrap px-0.5" role="group" title={meta.ariaLabel}>
         Memory <span className="numeric text-secondary">{meta.retainedLabel}</span>
-        {' · '}<span className="numeric text-secondary">{meta.percentLabel}</span>
+        {meta.percent >= HISTORY_MEMORY_SHARE_SHOWN_FROM ? <>{' · '}<span className="numeric text-secondary">{meta.percentLabel}</span></> : null}
       </span>
       {meta.releaseWarning ? <p className="basis-full text-secondary">{meta.releaseWarning}</p> : null}
     </>
@@ -2237,7 +2244,8 @@ function HistoryRowBase({
   thumbnailStatus,
   timeLabel = null,
 }: HistoryRowProps) {
-  const Icon = iconComponentForHistoryIcon(historyIconForCommand(command));
+  const ask = isAskStepLabel(label);
+  const Icon = ask ? Sparkles : iconComponentForHistoryIcon(historyIconForCommand(command));
   const phase = historyEntryPhase(index, currentIndex);
   const actionLabel = historyEntryActionLabel(index, currentIndex);
   const current = phase === 'current';
@@ -2270,8 +2278,8 @@ function HistoryRowBase({
           'focus-ring relative flex min-h-10 w-full items-center gap-2 px-2.5 text-left [@media(pointer:coarse)]:min-h-11',
           'transition-[background-color,color,opacity] duration-150 ease-pro motion-reduce:transition-none hover:bg-control-fill-hover hover:text-primary',
           current ? 'bg-accent-surface text-primary' : 'text-secondary',
-          // Undone steps recede; hover or focus brings one back to full strength so it stays readable.
-          phase === 'future' && 'opacity-55 hover:opacity-100 focus-visible:opacity-100',
+          // Undone steps recede but stay readable; hover or focus brings one back to full strength.
+          phase === 'future' && 'opacity-70 hover:opacity-100 focus-visible:opacity-100',
         )}
         data-history-index={index}
         data-history-phase={phase}
@@ -2321,9 +2329,13 @@ function HistoryRowBase({
         {/* The step number belongs to the row it numbers. On the current row it stays `text-primary`
             so it always clears AA contrast on `bg-accent-surface` (and never uses muted prose on
             elevated/active surfaces). */}
-        <span className={clsx('numeric w-4 shrink-0 text-right text-[11px]', current ? 'font-medium text-primary' : 'text-muted')}>{index + 2}</span>
+        <span className={clsx('numeric w-5 shrink-0 text-right text-[11px]', current ? 'font-medium text-primary' : 'text-muted')}>{index + 2}</span>
         <HistoryThumbnail thumbnail={thumbnail} status={thumbnailStatus} />
-        <Icon aria-hidden="true" className={clsx('h-3.5 w-3.5 shrink-0', current ? 'text-accent' : 'text-muted')} />
+        <Icon
+          aria-hidden="true"
+          className={clsx('h-3.5 w-3.5 shrink-0', current ? 'text-accent' : 'text-muted')}
+          data-history-ask-step={ask ? '' : undefined}
+        />
         <span className={clsx('min-w-0 flex-1 truncate text-[12px]', current && 'font-medium')}>{label}</span>
         {annotation ? (
           <span
@@ -2379,11 +2391,10 @@ function HistoryThumbnail({ thumbnail, status }: { thumbnail: { dataUrl: string 
   return (
     <span
       aria-label={status === 'unavailable' ? HISTORY_THUMBNAIL_UNAVAILABLE_LABEL : HISTORY_THUMBNAIL_PLACEHOLDER_LABEL}
-      className="flex h-7 w-9 shrink-0 items-center justify-center rounded bg-panel-raised text-[11px] text-secondary"
+      className={clsx('h-7 w-9 shrink-0 rounded bg-panel-raised', status === 'pending' && 'animate-pulse motion-reduce:animate-none')}
+      data-history-thumbnail-status={status}
       role="img"
-    >
-      {status === 'pending' ? '…' : '—'}
-    </span>
+    />
   );
 }
 
@@ -2401,11 +2412,22 @@ function HistoryPhaseBadge({ phase }: { phase: HistoryEntryPhase }) {
   if (phase === 'past') return null;
 
   return (
-    <span className="inline-flex shrink-0 items-center text-accent-hover" data-history-phase-badge="future">
-      <Redo2 aria-hidden="true" className="h-3.5 w-3.5" />
-      <span className="sr-only">Redo</span>
-    </span>
+    <span className="sr-only" data-history-phase-badge="future">Redo</span>
   );
+}
+
+/** Said once above the undone steps instead of an arrow on each. Hidden from screen readers: each row's name says "Redo to this step". */
+function HistoryUndoneDivider() {
+  return (
+    <div aria-hidden="true" className="mt-1 truncate border-t border-hairline px-2.5 pb-1 pt-1.5 text-[11px] leading-4 text-muted" data-history-undone-divider="" title={HISTORY_UNDONE_DIVIDER}>
+      {HISTORY_UNDONE_DIVIDER}
+    </div>
+  );
+}
+
+/** Every Keep from Ask is named "Ask: …" (askDraftBarCopy, generalImageCanvasHost); its guessed kind would hide who made it. */
+function isAskStepLabel(label: string): boolean {
+  return /^ask: /i.test(label);
 }
 
 function iconComponentForHistoryIcon(icon: HistoryIcon): LucideIcon {
@@ -2441,5 +2463,6 @@ function iconComponentForHistoryIcon(icon: HistoryIcon): LucideIcon {
     return FileText;
   }
 
-  return RotateCcw;
+  // Not an arrow: beside the Undo button, a counter-clockwise arrow on a row reads as a control.
+  return Pencil;
 }

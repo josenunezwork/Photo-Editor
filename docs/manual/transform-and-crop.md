@@ -192,12 +192,15 @@ button, or **Reset layer transform** in the Layers-panel row context menu. All t
 Two surfaces expose exact numbers.
 
 **Tool options bar** — with Move or Free Transform selected you get **X** and **Y** fields; Free
-Transform adds a rotation control. Beside them a quiet label shows the one fact the fields do not:
-the layer's size, for example `1600 × 1000 px`. Its tooltip keeps the whole sentence, for example
-`Transform · Raster layer · Sky · x 120, y 64 · 1600 × 1000 px · Angle 12 deg`. When the target
+Transform adds **Angle**, **W**, **H** and scale fields. With Move, a quiet label shows the one fact the fields
+do not: the layer's size, for example `1600 × 1000 px`. Its tooltip keeps the whole sentence, for example
+`Move · Raster layer · Sky · x 120, y 64 · 1600 × 1000 px`. When the target
 cannot take numeric geometry, a pill says why instead, naming the layer's kind from the same type
 ladder as the Layers panel and the status bar: `No active layer`, `Locked Raster layer · Sky`, or
 `Group layer · numeric controls unavailable`.
+
+With Free Transform the bar also has four buttons: rotate the layer 90° left or right, and flip it
+horizontally or vertically. Each press is one undoable step.
 
 **Adjust ▸ Position & transform** (Focus Dock in Essentials, right dock in Pro). Its collapsed
 summary shows `x, y · w×h`. Expanded, it offers:
@@ -233,7 +236,8 @@ first"*, *"Use the Text fit controls for editable text"*.
   active selection bounds instead.
 - **Snap Layer to Canvas** and **Snap Layer to Selection** place the layer on one of a 3×3 grid of
   anchors — top left, top centre, top right, centre left, centre, centre right, bottom left, bottom
-  centre, bottom right — in one undoable step.
+  centre, bottom right — in one undoable step. In the row context menu they are the **Snap to Canvas** and
+  **Snap to Selection** submenus.
 
 All of these move the layer's offset only; nothing is resampled or cropped. They read the layer's
 raw offset/size box rather than its rotated outline, and the `…to Selection` variants require an
@@ -292,10 +296,10 @@ Both require an unlocked raster layer.
 3. Apply.
 
 **Tool options bar (Crop):** a **Crop aspect ratio** select with `Free`, `Square`, `4:3`, `4:5`,
-`3:2`, `16:9`, `9:16` and `Original Ratio`. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
+`3:2`, `16:9`, `9:16`, `Original` and `Custom`. Custom opens two fields for the sides of your own ratio. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
 below, and the bar used to echo it in fragments cut mid-word.
 
-**Straighten** in the crop strip turns the crop up to 45° either way. **Auto** looks for a horizon or
+**Straighten** in the crop strip turns the crop up to 45° either way. Click the angle beside the slider to go back to 0°. **Auto** looks for a horizon or
 strong verticals on this device, **Draw horizon** lets you draw along one, and **Avoid empty corners**
 keeps the turned box inside the photo. The mask of a look or group is cut to the new frame where it
 shows, even after you moved it, so Straighten works with masked looks and groups too.
@@ -391,7 +395,7 @@ and leaves the dialog open; a second **Escape** closes the dialog.
 - A 3×3 **Anchor** pad (Top left, Top, Top right, Left, Center, Right, Bottom left, Bottom, Bottom
   right). The default is **Center**. The anchor decides where the existing content sits inside the new
   frame.
-- A **Canvas change** summary line, for example
+- A **New size** summary line, for example
   `1600 × 1000 px → 1920 × 1080 px · +320 W, +80 H · Anchor Center`. It appears only when the values
   would change the size; while W and H still match the document, no line is shown.
 
@@ -441,7 +445,7 @@ its shape and flat regions absorb the change. Either axis can grow or shrink.
 - **W** and **H** fields.
 - **Constrain proportions** — **off** by default here, since the point of the command is usually to
   change the proportions.
-- A **Carved output** summary line in the same format as Image Size, likewise shown only when the
+- A **New size** summary line in the same format as Image Size, likewise shown only when the
   size changes.
 
 Three things about this command are important and easy to be surprised by:

@@ -189,7 +189,9 @@ describe('Project Detail footer', () => {
       expect(footer.queryByText(label)).toBeNull();
     }
     expect(await footer.findByText(FOOTER_COPY.storageUsage(meter.usageLabel, meter.quotaLabel))).toBeTruthy();
-    expect(footer.getByText(FOOTER_COPY.browserStorage)).toBeTruthy();
+    // Storage is one more figure in the same list, set like Megapixels and Created.
+    const figure = (label: string) => footer.getByText(label).parentElement!;
+    expect(figure(FOOTER_COPY.browserStorage).className).toBe(figure(FOOTER_COPY.created).className);
     expect(FOOTER_COPY.browserStorage).toBe('GIMPshop storage');
     expect(FOOTER_COPY.size('1.0 MB')).toBe('1.0 MB');
     expect(FOOTER_COPY.storageUsage('170 MB', '801 GB')).toBe('170 MB of 801 GB');
@@ -459,6 +461,18 @@ describe('Project Detail import ownership', () => {
 
 
 describe('Project Detail notes recovery', () => {
+  it('shows the first line of closed Notes and Instructions, and hides it once each is open', () => {
+    renderDetail({ ...project('project-1', []), notes: 'Reshoot the blue one\nthen export', brief: { objective: 'White background', keep: [], avoid: [], successChecks: [], updatedAt: 1 } });
+    const notes = document.querySelector('[data-project-notes-toggle]')!;
+    expect(notes.textContent).toBe('Notes');
+    fireEvent.click(notes);
+    expect(notes.textContent).toBe('NotesReshoot the blue one');
+    const instructions = document.querySelector('[data-project-brief-toggle]')!;
+    expect(instructions.textContent).toBe('Instructions for AskWhite background');
+    fireEvent.click(instructions);
+    expect(instructions.textContent).toBe('Instructions for Ask');
+  });
+
   it('retains a failed edit in the textarea and retries the same bounded draft', async () => {
     const save = vi.fn()
       .mockRejectedValueOnce(new Error('Notes write failed.'))
@@ -473,6 +487,10 @@ describe('Project Detail notes recovery', () => {
     fireEvent.click(document.querySelector('[data-project-notes-toggle]') as Element);
     const notes = screen.getByRole('textbox', { name: 'Project notes' });
     fireEvent.change(notes, { target: { value: 'Keep this draft' } });
+    // Saving is said in the header row, so nothing below the field moves while typing.
+    const saving = document.querySelector('[data-project-notes-status]')!;
+    expect(saving.textContent).toBe(PROJECT_DETAIL_COPY.notesSaving);
+    expect(document.querySelector('[data-project-notes-toggle]')?.contains(saving)).toBe(true);
     fireEvent.blur(notes);
     await waitFor(() => expect(document.querySelector('[data-project-notes-status="failed"]')).not.toBeNull());
 
@@ -801,7 +819,7 @@ describe('Project Detail title row and Options', () => {
     }
   });
 
-  it.each([0, 2])('moves Watch Folder… and Schedule… into ⋯ after Project Activity… for %i photos and opens them from there', async (count) => {
+  it.each([0, 2])('keeps Watch Folder… and Schedule… with the other runs in ⋯, before Project Activity…, for %i photos and opens them from there', async (count) => {
     installPlatformHost({ ...webPlatformHost, folders: { pick: vi.fn() } as never, background: { hold: vi.fn(), release: vi.fn() } as never });
     try {
       const refs = Array.from({ length: count }, (_, index) => ({ ...versionedDocument(), id: `ref-${index + 1}` }));
@@ -815,9 +833,10 @@ describe('Project Detail title row and Options', () => {
       const watch = await screen.findByRole('menuitem', { name: HOT_FOLDER_COPY.launch });
       const schedule = screen.getByRole('menuitem', { name: SCHEDULE_RUN_COPY.launch });
       const history = screen.getByRole('menuitem', { name: PROJECT_DETAIL_COPY.recipeHistory });
-      expect(history.nextElementSibling?.getAttribute('role')).toBe('separator');
-      expect(history.nextElementSibling?.nextElementSibling).toBe(watch);
+      expect(watch.previousElementSibling?.hasAttribute('data-project-run-automation')).toBe(true);
       expect(watch.nextElementSibling).toBe(schedule);
+      expect(schedule.nextElementSibling).toBe(history);
+      expect(history.nextElementSibling?.getAttribute('role')).toBe('separator');
       await user.click(watch);
       expect((await screen.findByRole('dialog', { name: HOT_FOLDER_COPY.title })).textContent).toContain(HOT_FOLDER_COPY.title);
       await user.keyboard('{Escape}');
@@ -840,6 +859,10 @@ describe('Project Detail title row and Options', () => {
     await user.click(screen.getByRole('button', { name: 'Project options' }));
     const run = await screen.findByRole('menuitem', { name: PROJECT_DETAIL_COPY.runRecipe });
     expect(run.getAttribute('data-project-automation-open')).toBe('true');
+    // Both rows run saved steps on these photos; each says what it does with the results.
+    const described = (item: HTMLElement) => document.getElementById(item.getAttribute('aria-describedby') ?? '')?.textContent;
+    expect(described(run)).toBe('Saves a new version of each photo it changes, as it runs');
+    expect(described(screen.getByRole('menuitem', { name: 'Run Automation…' }))).toBe('You review the results; no photo is saved until you export');
     await user.click(run);
     expect(useLibraryStore.getState().projectAutomationProjectId).toBe(shown.id);
     expect(projectPhotoSelection(shown.id)).toEqual(['ref-2']);

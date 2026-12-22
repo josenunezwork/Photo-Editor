@@ -3,7 +3,7 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 export const LAYER_MOVE_COPY = {
   title: 'Move Layer',
   selectedTitle: 'Move Selected Layers',
-  openTooltip: 'Move Layer — choose where the selected layers go',
+  openTooltip: 'Choose where the selected layers go',
   unavailable: 'Select a layer to choose a destination',
   description: 'Choose a destination and position. Browsing keeps your layer selection unchanged. Selected groups move with their children.',
   search: 'Search destinations',
@@ -17,17 +17,17 @@ export const LAYER_MOVE_COPY = {
   cancel: 'Cancel',
   submit: 'Move',
   noResults: 'No destinations match this search.',
-  movingDestination: 'A moving layer or its descendant cannot be the destination',
+  movingDestination: 'This layer is part of the move',
   groupRequired: 'Choose a group for Inside Group',
   chooseDestination: 'Choose a destination before moving.',
   noGroup: 'This stack has no group to move into.',
   hiddenBySearch: 'Your destination is hidden by the search. Clear it to move.',
-  retired: 'The layer context changed. Review the current stack before choosing a new destination.',
-  noChange: 'The layers are already in this position. No move was applied.',
-  applied: 'The move was applied. You can reverse it with Undo.',
-  appliedWithFailure: 'The move was applied, but an additional update failed. Inspect the stack and History before continuing.',
-  notApplied: 'The move was not applied. The stack and History are unchanged.',
-  uncertain: 'The editor changed, but this move could not be confirmed. Inspect the stack and History before trying another move.',
+  retired: 'The layers changed. Check the stack, then choose again.',
+  noChange: 'Already in that position. Nothing moved.',
+  applied: 'Moved. You can undo it.',
+  appliedWithFailure: 'Moved, but another update failed. Check Layers and History before continuing.',
+  notApplied: 'Nothing moved. Layers and History are unchanged.',
+  uncertain: 'Could not confirm the move. Check Layers and History before trying again.',
 } as const;
 
 export function layerMoveTitle(count: number): string {

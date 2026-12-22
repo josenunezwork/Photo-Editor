@@ -100,7 +100,7 @@ export function transformToolHint(mode: 'scale' | 'distort' | undefined, platfor
   if (mode === 'distort') {
     return 'Drag a corner to distort; Enter applies, Esc cancels; release applies, Undo reverts.';
   }
-  return 'Drag corners to scale; ' + altKeyName(platform) + ' scales from the centre; release applies, Undo reverts.';
+  return 'Drag a corner to scale (' + altKeyName(platform) + ': from center), outside it to rotate; release applies, Undo reverts.';
 }
 
 /**
@@ -177,10 +177,10 @@ export function askAreaHintText(
     return 'Click an object or background on the photo · Esc cancels';
   }
   if (!state.hasMark) {
-    return 'Drag to mark an area · Esc to finish';
+    return 'Brush over the part to change · Esc finishes';
   }
   const key = shortcutPlatform(platform) === 'mac' ? '⌥' : 'Alt';
-  return 'Drag to add · ' + key + '-drag to remove · Esc to finish';
+  return 'Drag to add · ' + key + '-drag to take away · Esc finishes';
 }
 
 function canEditRasterLayer(context: ToolHintContext): boolean {
@@ -323,7 +323,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'text') {
-    return 'Click to place text.';
+    return 'Click to add text, or drag a box for it. Click existing text to edit it.';
   }
 
   if (activeTool === 'shape') {

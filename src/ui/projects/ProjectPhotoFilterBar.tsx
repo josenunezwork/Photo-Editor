@@ -152,7 +152,7 @@ export function ProjectPhotoFilterBar({ query, active, expanded, dateError, rese
             <SlidersHorizontal aria-hidden="true" className="h-3.5 w-3.5" />{COPY.filters}
             {!expanded && activeFilterCount > 0 ? (
               <span
-                className="numeric inline-flex h-4 min-w-4 items-center justify-center rounded-full bg-accent-surface px-1 text-[10px] font-semibold leading-none text-primary"
+                className="numeric inline-flex h-[18px] min-w-[18px] items-center justify-center rounded-full bg-accent-surface px-1 text-[11px] font-medium leading-none text-primary"
                 data-project-photo-filter-count="true"
               >
                 {activeFilterCount}
