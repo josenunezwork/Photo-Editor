@@ -480,6 +480,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [requestFooterHost, setRequestFooterHost] = useState<HTMLDivElement | null>(null);
   const [saved, setSaved] = useState<readonly SavedProjectMethod[] | null>(null);
   const [unavailableCount, setUnavailableCount] = useState(0);
+  const [unreadableCount, setUnreadableCount] = useState(0);
   const [roleReturnView, setRoleReturnView] = useState<'list' | 'samples' | null>(null);
   const coverage = useProjectMethodCoverage(project, saved, view === 'list' || view === 'run');
   const allJobs = useAutomationJobsStore(state => state.jobs);
@@ -887,10 +888,12 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     if (result) {
       setSaved(result.methods);
       setUnavailableCount(result.unavailableCount ?? 0);
+      setUnreadableCount(result.unreadableMethodIds?.length ?? 0);
       setLoadMessage(message => message === COPY.loadFailed ? null : message);
     } else if (!passive || result === null) {
       setSaved([]);
       setUnavailableCount(0);
+      setUnreadableCount(0);
       setDeleting(null);
       setLoadMessage(COPY.loadFailed);
     }
@@ -1034,7 +1037,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
       const imported = await readProjectStartLook(wanted).catch(() => null);
       if (!live.current) return;
       if (imported) applyImportedLook(imported, 'list'); else setLoadMessage(COPY.retryUnavailable);
-    } else if (!result.methods.length && !result.unavailableCount && view === 'list' && !repeatGoal && !newPhotos && (!fixedScope || fixedScope.length >= 3)) {
+    } else if (!result.methods.length && !result.unavailableCount && !result.unreadableMethodIds && view === 'list' && !repeatGoal && !newPhotos && (!fixedScope || fixedScope.length >= 3)) {
       const proposal = initialLookProposal.current;
       initialLookProposal.current = undefined;
       if (proposal) {
@@ -1673,7 +1676,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         ) : null}
         {loadMessage ? <p className="text-[12px] text-primary" role="status">{loadMessage}</p> : null}
         {unavailableCount > 0 ? <p className="text-[12px] text-primary" role="status">{COPY.newerVersionLooks(unavailableCount)}</p> : null}
-        {saved && !saved.length && !unavailableCount && !loadMessage ? <p className="text-[12px] text-secondary">{COPY.noSaved}</p> : null}
+        {unreadableCount > 0 ? <p className="text-[12px] text-primary" role="status">{COPY.unreadableLooks(unreadableCount)}</p> : null}
+        {saved && !saved.length && !unavailableCount && !unreadableCount && !loadMessage ? <p className="text-[12px] text-secondary">{COPY.noSaved}</p> : null}
         <DeletedLooks offered={!newPhotoLimit && !fixedScope} onRestored={async () => { onLooksChanged?.(); await rereadSaved(true); }}
           onUndoDone={() => setUndoDeletion(null)} projectId={project.id} savedLook={savedLookMenuTrigger} undoDeletion={undoDeletion}>
         <ul className="grid gap-2">

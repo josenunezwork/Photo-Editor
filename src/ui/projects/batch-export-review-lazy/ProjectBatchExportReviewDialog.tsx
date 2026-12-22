@@ -38,6 +38,7 @@ import {
   checkPresetName,
   presetDiffersFromDraft,
   readBatchExportPresets,
+  unreadableBatchExportPresets,
   removeBatchExportPreset,
   readRememberedSeveralPresetIds,
   resolveRememberedSeveralPresets,
@@ -265,6 +266,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
 }) {
   const id = useId();
   const [presets, setPresets] = useState<BatchExportPreset[]>(() => readBatchExportPresets());
+  const [unreadablePresets] = useState(() => unreadableBatchExportPresets());
   const [canSave] = useState(() => batchExportPresetsCanSave());
   const [chosenId, setChosenId] = useState('');
   const [naming, setNaming] = useState(false);
@@ -338,6 +340,7 @@ function ExportPresetRow({ draft, onApply, onPresetsChange, showSaveLink, disabl
             </button>
           ) : null}
         </div>
+        {unreadablePresets > 0 ? <p className={`${META_CLASS} col-span-2`} role="status">{COPY.presets.unreadable(unreadablePresets)}</p> : null}
         {chosen && ((canSave && changed) || !confirmingDelete) ? <div className="col-start-2 flex items-center gap-2" data-batch-export-preset-actions="true">
           {/* Update appears only once the chosen preset differs from the settings; it writes only when clicked. */}
           {canSave && changed ? (
