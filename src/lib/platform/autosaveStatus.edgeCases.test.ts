@@ -68,6 +68,6 @@ describe('autosaveStatus edge cases', () => {
     expect(autosaveDocumentProtectionMessage('failed', odd))
       .toBe('Crash recovery could not save “Café / "Summer" 🎨”. Save the project to keep your work.');
     expect(autosaveDocumentProtectionMessage('quota', '', 0))
-      .toContain('crash recovery was not saved for “Untitled”. Delete old copies');
+      .toContain('crash recovery was not saved for “Untitled”. Delete old recovery copies');
   });
 });

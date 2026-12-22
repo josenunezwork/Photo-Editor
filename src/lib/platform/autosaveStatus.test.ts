@@ -196,7 +196,7 @@ describe('autosaveProtectionMeta', () => {
       { tabId: 'tab-b', code: 'quota', documentName: 'Studio Portrait' },
     ]);
     expect(autosaveDocumentProtectionMessage('quota', 'Mountain Sunset', 4096))
-      .toMatch(/crash recovery was not saved for “Mountain Sunset”\..*Projects.*about 4\.0 KB needed/u);
+      .toMatch(/crash recovery was not saved for “Mountain Sunset” \(needs 4\.0 KB\)\..*Projects/u);
 
     for (const entry of getDiagnostics()) {
       expect(entry.message).not.toContain('Mountain Sunset');
@@ -233,14 +233,20 @@ it('exposes stable per-tab status and observes changes hidden by a worse tab', (
 
 describe('autosaveDocumentProtectionMessage storage-full pointer', () => {
   it('points at the File menu item by its current label', () => {
-    expect(autosaveDocumentProtectionMessage('quota', 'Poster')).toContain('File → Review Recovery Copies…');
+    expect(autosaveProtectionMeta({ code: 'quota', tabCount: 1 })?.tooltip).toContain('File → Review Recovery Copies…');
   });
 
   it('gives deleting old copies first, right after what went wrong, in the message and the status tooltip', () => {
     expect(autosaveDocumentProtectionMessage('quota', 'Poster', 4096)).toBe(
-      'Storage is full, so crash recovery was not saved for “Poster”. Delete old copies in File → Review Recovery Copies…, remove photos you no longer need in Projects, or save the project to a file (about 4.0 KB needed).',
+      'Storage is full, so crash recovery was not saved for “Poster” (needs 4.0 KB). Delete old recovery copies, remove photos in Projects, or save the project file.',
     );
     expect(autosaveProtectionMeta({ code: 'quota', tabCount: 1 })?.tooltip)
       .toContain('could not be saved — delete old copies in File → Review Recovery Copies…');
+  });
+
+  it('stays inside the four lines the editor notice shows, however long the document name', () => {
+    const message = autosaveDocumentProtectionMessage('quota', 'Lobby parcel locker front view, final retouch 2026-12-22.psd', 123.4 * 1024 ** 2);
+    expect(message.length).toBeLessThanOrEqual(168);
+    expect(message.endsWith('or save the project file.')).toBe(true);
   });
 });

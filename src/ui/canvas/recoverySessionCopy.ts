@@ -53,6 +53,8 @@ export const recoveryDismissalNote =
 export const RECOVERY_REVIEW_LABEL = 'Review Recovery Copies';
 /** The Hub rail's entry, short enough for the 168 px rail (the File menu and dialogs keep the longer label). */
 export const RECOVERY_RAIL_LABEL = 'Recovery Copies…';
+/** The storage-full notice's button: old copies are the first thing to clear. */
+export const RECOVERY_STORAGE_FULL_ACTION = 'Review Copies…';
 export const RECOVERY_REVIEW_EMPTY = 'No recovery copies are waiting.';
 /** Why File → Review Recovery Copies… is unavailable: nothing waits outside the open tabs. */
 export const RECOVERY_NONE_WAITING = 'No unsaved work from an earlier session is waiting';
