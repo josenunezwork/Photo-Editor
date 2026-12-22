@@ -14,6 +14,7 @@ import { Switch } from '@/ui/primitives/Switch';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import { ToggleGroup } from '@/ui/primitives/ToggleGroup';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useThrottledLiveAnnouncement } from '@/ui/hooks/useThrottledLiveAnnouncement';
 import { COPY, heldReason } from './copy';
 import { outputKey, readyRows, resultBinding, selectedOutputs, targetErrors, toTargets, type Selection, type TargetDraft, type TargetField } from './model';
 
@@ -50,16 +51,25 @@ function AspectBox({ width, height }: { width: number; height: number }) {
     <span className="text-center text-[11px] leading-3 tabular-nums text-muted">{valid ? `${width}×${height}` : '–'}</span>
   </div>;
 }
+/** A count that ticks: drawn on every tick, spoken at its start, each quarter and at most every five seconds. Give it a mounted live region. */
+function CountLine({ text, done, total, className }: { text: string; done: number; total: number; className?: string }) {
+  const spoken = useThrottledLiveAnnouncement({ phase: 'counting', text, progress: total ? done / total : null });
+  return <><p aria-hidden="true" className={className}>{text}</p><span className="sr-only">{spoken}</span></>;
+}
 /** What each selected file came to: the summary first, every file name behind a disclosure unless one needs a look. */
 function Receipt({ receipt }: { receipt: DeliveryReceipt }) {
   const requested = receipt.files.every(file => file.state === 'download-requested');
   const saved = receipt.files.filter(file => file.state === 'saved').length;
   const settled = requested || (!receipt.error && saved === receipt.files.length);
-  return <div role="status" data-size-pack-receipt={receipt.error ? 'error' : settled ? 'done' : 'saving'} className={`space-y-1 rounded-floating p-3 ${receipt.error ? 'bg-warn-surface' : settled ? 'bg-success-surface' : 'bg-control-fill'}`}>
-    <p className="flex items-center gap-2 font-medium">{receipt.error ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" /> : settled ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" /> : null}
-      {requested ? COPY.zipRequested(receipt.files.length) : COPY.savedCount(saved, receipt.files.length)}</p>
+  const icon = receipt.error ? <TriangleAlert aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-warn" /> : settled ? <Check aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-success" /> : null;
+  return <div data-size-pack-receipt={receipt.error ? 'error' : settled ? 'done' : 'saving'} className={`space-y-1 rounded-floating p-3 ${receipt.error ? 'bg-warn-surface' : settled ? 'bg-success-surface' : 'bg-control-fill'}`}>
+    {/* The outcome only: the file list below changes with every file, and in here all of it would be read again each time. */}
+    <div className="space-y-1" role="status">
+      {receipt.error || settled ? <p className="flex items-center gap-2 font-medium">{icon}{requested ? COPY.zipRequested(receipt.files.length) : COPY.savedCount(saved, receipt.files.length)}</p>
+        : <CountLine className="font-medium" done={saved} text={COPY.savedCount(saved, receipt.files.length)} total={receipt.files.length} />}
+      {receipt.error ? <p>{COPY.deliveryError(receipt.error)}</p> : null}
+    </div>
     <p className="break-all text-secondary">{receipt.directory}</p>
-    {receipt.error ? <p>{COPY.deliveryError(receipt.error)}</p> : null}
     {requested ? <p className="text-[11px] text-muted">{COPY.zipFact}</p> : null}
     <DialogDetails key={receipt.error ? 'error' : 'files'} defaultOpen={!!receipt.error} summary={COPY.receiptFiles}><ul className="max-h-32 space-y-0.5 overflow-y-auto break-all text-[11px] text-secondary">{receipt.files.map(file => <li key={file.filename}>{file.filename} · {file.state === 'saved' ? COPY.saved : file.state === 'uncertain' ? COPY.uncertain : file.state === 'download-requested' ? COPY.downloaded : COPY.unwritten}</li>)}</ul></DialogDetails>
   </div>;
@@ -267,7 +277,7 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
           <Switch className="w-full rounded-floating bg-control-fill px-3 py-2" label={COPY.srgbLabel} description={COPY.srgb} checked={srgb} onChange={e => { revoke(); setSrgb(e.target.checked); }} />
           <div className="space-y-2">
             <h3 className={DIALOG_SECTION_LABEL_CLASS}>{COPY.targets}</h3>
-            {targets.map((target, index) => <fieldset key={index} className="relative flex gap-3 rounded-floating bg-control-fill p-3">
+            {targets.map((target, index) => <fieldset key={index} aria-label={COPY.sizeGroup(index)} className="relative flex gap-3 rounded-floating bg-control-fill p-3">
               <AspectBox width={Number(target.width)} height={Number(target.height)} />
               <div className="grid min-w-0 flex-1 grid-cols-2 gap-2">
                 {(['name', 'width', 'height'] as TargetField[]).map(field => { const error = shownError(index, field); return <label className={`${field === 'name' ? 'col-span-2 pr-8' : ''} block text-[11px] text-muted`} key={field}>{COPY[field]}
@@ -324,11 +334,11 @@ export function ImageSizePack({ onClose, registerClose }: ImageSizePackSurfacePr
         </> : null}
       </section>
     </div>
-    <footer className="flex shrink-0 flex-wrap items-center gap-3 rounded-floating bg-dialog-footer p-3 text-[12px]" aria-label={COPY.delivery}>
+    <footer role="group" className="flex shrink-0 flex-wrap items-center gap-3 rounded-floating bg-dialog-footer p-3 text-[12px]" aria-label={COPY.delivery}>
       <div className="min-w-0 flex-1 basis-60 space-y-1">
         <div role="status" aria-live="polite" className="space-y-1">
-          {locked || settled ? <p className="tabular-nums">{busy ? (delivery.current?.active ? COPY.delivering : COPY.closedDelivery) : state.running ? COPY.progress(done, state.outcomes.length)
-            : selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes) : COPY.counts(ready.length, held)}</p>
+          {state.running && !busy ? <CountLine className="tabular-nums" done={done} text={COPY.progress(done, state.outcomes.length)} total={state.outcomes.length} />
+            : locked || settled ? <p className="tabular-nums">{busy ? (delivery.current?.active ? COPY.delivering : COPY.closedDelivery) : selectedRows.length ? COPY.selected(selectedRows.length, selectedBytes) : COPY.counts(ready.length, held)}</p>
             : blocked ? null : <p className="tabular-nums">{COPY.plan(files.length * targets.length)}</p>}
           {notice ? <p className="text-secondary">{notice}</p> : null}
         </div>

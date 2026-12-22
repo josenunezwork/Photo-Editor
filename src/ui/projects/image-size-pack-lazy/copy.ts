@@ -5,7 +5,7 @@ export const COPY = {
   scope: 'Plain PNG and standard JPEG photos with no transparency, colour profile or extra metadata. Anything else is skipped and left unchanged.',
   choose: 'Choose Photos…', replace: 'Replace…', targets: 'Sizes', add: 'Add Size', sizeLimit: `You can prepare up to ${countNoun(LIMITS.targets, 'size')} at once.`,
   name: 'Name', width: 'Width (px)', height: 'Height (px)', srgb: 'These photos have no colour profile; treat them as standard (sRGB) colour.', srgbLabel: 'Standard colour (sRGB)',
-  dropHint: 'Drop PNG or JPEG photos here', removeSize: (index: number) => `Remove Size ${index + 1}`,
+  dropHint: 'Drop PNG or JPEG photos here', removeSize: (index: number) => `Remove Size ${index + 1}`, sizeGroup: (index: number) => `Size ${index + 1}`,
   prepare: (sizes: number) => `Prepare ${countNoun(sizes, 'Size')}`, stop: 'Stop', fit: 'Fit', native: '100%', previewSize: 'Preview size', preview: 'Output preview', previewAction: 'Preview',
   results: 'Sized copies', photo: (index: number) => `Photo ${index + 1}`,
   pending: 'Waiting', held: 'Not made',
