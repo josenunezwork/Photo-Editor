@@ -43,6 +43,8 @@ export interface ToolHintContext {
    */
   pressRefusal?: (tool: ToolId) => string | null;
   transformMode?: 'scale' | 'distort';
+  /** Select > Transform Selection has the canvas, whatever the tool. */
+  transformingSelection?: boolean;
   /** True while a rotate drag is held: the idle hint would still tell the person to drag a corner. */
   transformRotating?: boolean;
   /**
@@ -308,6 +310,10 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
     if (toolHasFamily(activeTool, 'basic-paint')) {
       return QUICK_MASK_PAINT_HINT;
     }
+  if (context.transformingSelection) {
+    return 'Drag inside to move the outline, a handle to scale, outside to turn; Enter applies, Esc cancels.';
+  }
+
 
     if (QUICK_MASK_REFUSED_TOOL_IDS.has(activeTool)) {
       return QUICK_MASK_REFUSAL_HINT;

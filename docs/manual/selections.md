@@ -258,6 +258,7 @@ the radius does not change the selection. **View** shows the expected result on 
 its bounds. For example, Grow 8 px on a 240 × 180 px selection at
 x 100, y 60 reads:
 
+- **W**, **H** and **Angle** in the bar take typed numbers, in pixels and degrees. The box keeps its center.
 ```
 256 × 196 px at x 92, y 52
 ```

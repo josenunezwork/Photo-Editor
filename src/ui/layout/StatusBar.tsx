@@ -47,6 +47,7 @@ import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { useAskAreaHint } from './askAreaHint';
 import { groupContentBounds } from '@/lib/layer/groupContentBounds';
 import { useTransformRotating } from '@/ui/canvas/transformRotating';
+import { useTransformSelectionOpen } from '@/ui/canvas/transformSelectionState';
 
 const loadProjectSaveDetails = async () => ({
   default: (await import('@/ui/dialogs/ProjectSaveDetailsDialog')).ProjectSaveDetailsDialog,
@@ -334,6 +335,7 @@ export function StatusBar() {
   const hintMeta = toolHintStatusMeta(activeTool, {
     transformMode,
     transformRotating,
+    transformingSelection: useTransformSelectionOpen(),
     lassoMode: toolOptions.lassoMode,
     marqueeStyle: toolOptions.marqueeStyle,
     selectionMode: toolOptions.selectionMode,
