@@ -204,7 +204,7 @@ export function BatchTargetResultsGrid({
                     <span className="pointer-events-none absolute left-1 top-1 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] font-medium text-primary">
                       {COPY.after}
                     </span>
-                    <span className="pointer-events-none absolute bottom-1 right-1 inline-flex items-center gap-1 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[9px] text-secondary opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
+                    <span className="pointer-events-none absolute bottom-1 right-1 inline-flex items-center gap-1 rounded border border-border bg-panel-raised px-1.5 py-0.5 text-[11px] text-secondary opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100">
                       <Maximize2 aria-hidden="true" className="h-2.5 w-2.5" />
                       {COPY.compareHint}
                     </span>
