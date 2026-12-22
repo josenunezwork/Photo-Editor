@@ -79,8 +79,9 @@ it('draws one ring before the download sentence: filling with the bytes reported
   expect(marks).toHaveLength(1);
   expect(marks[0]!.getAttribute('data-busy-mark')).toBe('known');
   expect(marks[0]!.querySelector('[data-busy-mark-arc]')!.getAttribute('stroke-dasharray')).toBe('25 100');
-  expect(marks[0]!.nextElementSibling).toBe(screen.getByRole('status'));
-  expect(screen.getByRole('status').className.split(/\s+/u)).toContain('tabular-nums');
+  const drawn = marks[0]!.nextElementSibling!;
+  expect(drawn.textContent).toBe(screen.getByRole('status').textContent);
+  expect(drawn.className.split(/\s+/u)).toContain('tabular-nums');
   expect(filling.querySelector('[role="progressbar"]')).toBeNull();
   // The button has left; the line keeps a button's height so nothing under it moves.
   expect(filling.querySelector('[data-object-model-ask]')!.className.split(/\s+/u)).toContain('min-h-7');

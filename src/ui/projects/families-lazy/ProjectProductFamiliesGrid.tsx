@@ -44,6 +44,7 @@ import type { ScannedProductShape } from './productFamilyShapes';
 import { cachedProductShape, scanProjectFamilyShapes } from './projectFamilyScan';
 
 import { buildProductFamilyLayout, selectProductFamilyRows, productFamilyRevealOffset, type ProductFamilyViewport } from './productFamilyWindow';
+import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
 type ProductFamilyReveal = (photoId: string, block?: ScrollLogicalPosition) => void;
 
@@ -943,9 +944,8 @@ export function ProjectProductFamiliesGrid({
           {COPY.summary(projection.families.length, familyPhotoCount, projection.loose.length)}
         </p>
         {scanProgress ? (
-          <p className="numeric text-[11px] text-secondary" data-project-families-scanning="true" role="status">
-            {COPY.scanning(scanProgress.done, scanProgress.total)}
-          </p>
+          <ProgressStatus className="numeric text-[11px] text-secondary" data-project-families-scanning="true" phase="scanning"
+            done={scanProgress.done} total={scanProgress.total} text={COPY.scanning(scanProgress.done, scanProgress.total)} />
         ) : null}
       </div>
 

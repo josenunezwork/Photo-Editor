@@ -34,14 +34,14 @@ it.each([false, true])('names the ZIP using the project name captured for delive
   render(<ProjectDocumentSelectionResults {...props} result={{ ...result, outcomes }} />);
   const zipName = `${batchExportBaseName(exportProjectName)}.zip`;
   expect(screen.getByText(SELECTION_COPY.zipSaved(24, zipName))).toBeTruthy();
-  expect(screen.getByText(SELECTION_COPY.deliverySummary(24, 0, partial ? 1 : 0))).toBeTruthy();
+  expect(screen.getByText(SELECTION_COPY.deliverySummary(24, 0, partial ? 1 : 0), { selector: partial ? '[role="status"]' : 'p' })).toBeTruthy();
 });
 
 it('shows no ZIP receipt when every photo failed', () => {
   const outcomes = result.outcomes.map(outcome => ({ ...outcome, status: 'unconfirmed' as const }));
   render(<ProjectDocumentSelectionResults {...props} result={{ ...result, outcomes }} />);
   expect(screen.queryByText(/\.zip”/)).toBeNull();
-  expect(screen.getByText(SELECTION_COPY.deliverySummary(0, 0, 24))).toBeTruthy();
+  expect(screen.getByText(SELECTION_COPY.deliverySummary(0, 0, 24), { selector: '[role="status"]' })).toBeTruthy();
 });
 
 it('lets export status announce progress once and preserves progress for other operations', () => {
@@ -63,5 +63,5 @@ it('lets export status announce progress once and preserves progress for other o
   expect(deliveryProgress.textContent).not.toContain(title);
   expect(screen.queryByText(SELECTION_COPY.progress(1, 24))).toBeNull();
   rerender(<ProjectDocumentSelectionResults {...props} result={null} progress={progress} />);
-  expect(screen.getByText(SELECTION_COPY.progress(1, 24))).toBeTruthy();
+  expect(screen.getByText(SELECTION_COPY.progress(1, 24), { selector: '[role="status"]' })).toBeTruthy();
 });

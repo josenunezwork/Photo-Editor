@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { projectsInView, type ProjectLifecycleView } from '@/lib/library/projectLifecycle';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { exactTimeTitle } from '@/lib/shell/timeFormat';
@@ -124,6 +124,8 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   const [error, setError] = useState(false);
   // The one just archived or deleted is the one a person comes here for.
   const shown = projectsInView(projects, view).sort((a, b) => sortTime(b, view) - sortTime(a, view));
+  // Every row's buttons share their words, so each is described by its project's name.
+  const rowId = useId();
   const searchHit = useRef<HTMLLIElement>(null);
   const [restored, setRestored] = useState<{ name: string; view: 'archived' | 'deleted' } | null>(null);
   const section = useRef<HTMLElement>(null);
@@ -206,12 +208,12 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
                 style={{ backgroundColor: PROJECT_COLOR_HEX[project.colorTag] }}
               />
             ) : null}
-            <p className="min-w-0 break-words text-[13px] font-medium text-primary">{project.name}</p>
+            <p className="min-w-0 break-words text-[13px] font-medium text-primary" id={`${rowId}-${project.id}`}>{project.name}</p>
           </div>
           <p className="numeric text-[12px] text-secondary" data-project-row-meta={project.id} title={exactTimeTitle(lifecycleTime(project, view))}>{lifecycleRowMeta(project, view)}</p>
         </div>
-        <button aria-disabled={busy} className={SECONDARY} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
-        {view === 'deleted' ? <button aria-disabled={busy} className={DANGER_GHOST} onClick={() => {
+        <button aria-describedby={`${rowId}-${project.id}`} aria-disabled={busy} className={SECONDARY} onClick={() => void restore(project.id)} type="button">{view === 'deleted' ? COPY.restore : COPY.unarchive}</button>
+        {view === 'deleted' ? <button aria-describedby={`${rowId}-${project.id}`} aria-disabled={busy} className={DANGER_GHOST} onClick={() => {
           if (busy) return;
           const index = shown.findIndex(item => item.id === project.id);
           deleteNeighbour.current = (shown[index + 1] ?? shown[index - 1])?.id ?? null;

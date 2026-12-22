@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 
@@ -194,4 +194,14 @@ it('answers a hover with the whole file name and the exact time, not the action 
   expect(tooltip.textContent).toContain(entry.name);
   expect(tooltip.textContent).toContain('2026');
   expect(tooltip.textContent).not.toMatch(/Choose|Reopen/);
+});
+
+it('lists the files, and tells a screen reader when each was opened and what a click asks for', () => {
+  const entry = { id: 'photo', name: 'Portrait.jpg', kind: 'image', timestamp: Date.now() - 6 * 60 * 60 * 1000 } as const;
+  render(<TooltipProvider><RecentsSection onOpenFilePicker={vi.fn()} onOpenRecent={vi.fn()} recentAssets={{}} recentPreview={[entry]} /></TooltipProvider>);
+  const list = screen.getByRole('list', { name: COPY.activityHeading });
+  const card = within(within(list).getByRole('listitem')).getByRole('button', { name: COPY.pickAgainLabel(entry.name) });
+  // The card's name replaces the words drawn inside it, so they have to come back as its description.
+  const words = card.getAttribute('aria-describedby')!.split(' ').map(id => document.getElementById(id)?.textContent);
+  expect(words).toEqual(['Image · 6 hours ago', COPY.pickAgainNote]);
 });

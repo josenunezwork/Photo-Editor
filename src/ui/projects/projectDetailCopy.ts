@@ -29,6 +29,7 @@ export const PROJECT_DETAIL_COPY = {
   sortPrefix: 'Sort:',
   /** The toolbar controls' accessible names; the visible words are "Sort: Added" and "Cull". */
   sortName: (photosOnly: boolean) => `Sort ${photosOnly ? 'photos' : 'documents'}`,
+  photoGridName: (photosOnly: boolean) => photosOnly ? 'Photos' : 'Documents',
   /** The Cull button while a filter is on: it culls only the photos shown, so it says how many. */
   cullShown: (count: number) => `Cull ${count} Shown`,
   cullName: (photosOnly: boolean) => `Cull ${photosOnly ? 'photos' : 'documents'}`,

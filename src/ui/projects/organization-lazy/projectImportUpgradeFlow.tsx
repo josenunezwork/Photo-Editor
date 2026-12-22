@@ -18,6 +18,7 @@ import type {
   ProjectImportResultReview,
   ProjectImportResults,
 } from '@/ui/projects/useProjectImportResults';
+import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 
 function isPhotoOpenInCurrentTab(projectId: string, refId: string): boolean {
   const tabs = useDocumentTabsStore.getState();
@@ -442,11 +443,11 @@ export function ProjectImportUpgradeStrip({ result, shown, workflow }: ProjectIm
           </button>
         </>
       ) : upgrade.phase === 'replacing' ? (
-        <span className="min-w-0 flex-1 text-secondary" role="status">
-          {upgrade.stopping
+        <ProgressStatus as="span" className="min-w-0 flex-1 text-secondary" phase={upgrade.stopping ? 'stopping' : 'replacing'}
+          done={upgrade.done} total={upgrade.total}
+          text={upgrade.stopping
             ? PROJECT_IMPORT_UPGRADE_COPY.stoppingProgress(upgrade.done, upgrade.total)
-            : PROJECT_IMPORT_UPGRADE_COPY.replacingProgress(upgrade.done, upgrade.total)}
-        </span>
+            : PROJECT_IMPORT_UPGRADE_COPY.replacingProgress(upgrade.done, upgrade.total)} />
       ) : upgrade.phase === 'replaced' ? (
         <>
           <span className="min-w-0 flex-1 text-primary" role="status">

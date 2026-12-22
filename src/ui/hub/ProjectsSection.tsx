@@ -80,6 +80,7 @@ import { ProjectsLoading } from './ProjectsLoading';
 import { useReportHubProjectsCount } from './hubProjectsCountContext';
 import { projectHubAnchorProject, projectHubRestoreScrollTop, projectHubTopAnchor, readProjectHubBrowseState, rememberProjectHubBrowseState } from './projectHubBrowseState';
 import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket } from '@/ui/projects/projectImportResultModel';
+import { SpokenProgress } from '@/ui/projects/ProgressStatus';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Status, sort and drop helpers — Colour-filter reconciliation, status rollups, sort order and file-drop landing.
@@ -281,10 +282,10 @@ function DropLandingGrid({ landing }: { landing: DropLanding }) {
   const more = landing.total - landing.tiles.length;
   return (
     <section aria-label={START_SECTION_COPY.dropProjectGrid(landing.name)} className="flex flex-col" data-hub-drop-grid="true">
-      <h3 className="flex items-baseline gap-2 text-[13px] font-medium text-primary">
+      <h2 className="flex items-baseline gap-2 text-[13px] font-medium text-primary">
         <span className="truncate">{landing.name}</span>
         <span className="numeric shrink-0 text-[11px] font-normal text-secondary">{countNoun(landing.total, 'photo')}</span>
-      </h3>
+      </h2>
       <ul className="mt-1.5 grid items-start gap-2" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${DROP_TILE_SIZE.width.toString()}px, 100%), 1fr))` }}>
         {positions.map((index) => {
           const tile = landing.tiles[index]!;
@@ -1492,7 +1493,10 @@ export function ProjectsSection() {
               <DropLandingRail done={landingInView.done} total={landingInView.total} />
             </>
           ) : null}
-          <p className={landingInView.phase === 'adding' ? 'sr-only' : 'min-w-0 flex-1 text-primary'} role="status">{dropLandingStatus(landingInView)}</p>
+          {/* While photos are added the rail draws the count, so the sentence is only spoken. A queued drop is a new step. */}
+          {landingInView.phase === 'adding' ? null : <p aria-hidden="true" className="min-w-0 flex-1 text-primary">{dropLandingStatus(landingInView)}</p>}
+          <SpokenProgress phase={`${landingInView.phase}:${landingInView.name}`}
+            text={dropLandingStatus(landingInView)} done={landingInView.done} total={landingInView.total} />
           {landingInView.phase === 'adding' || landingInView.phase === 'stopping' ? (
             <button className={GHOST}
               disabled={landingInView.phase === 'stopping'} onClick={landingInView.stop} type="button">{START_SECTION_COPY.dropProjectStop}</button>
@@ -1710,9 +1714,11 @@ export function ProjectsSection() {
               {landingInFlight && landingInView ? <DropLandingGrid landing={landingInView} /> : null}
               {visibleProjects.length > 0 ? (
                 <div
+                  aria-label={PROJECTS_SECTION_COPY.projectGridName}
                   className="grid gap-x-5 gap-y-6"
                   data-project-grid="true"
                   ref={projectGridRef}
+                  role="list"
                   style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))' }}
                 >
                   {visibleProjects.map((project) => (
@@ -1765,10 +1771,11 @@ export function ProjectsSection() {
 
               {remoteProjects.length > 0 ? (
                 <section aria-label="Projects in the cloud" data-remote-project-section="true">
-                  <h3 className={`${DIALOG_SECTION_LABEL_CLASS} mb-2`}>
+                  <h2 className={`${DIALOG_SECTION_LABEL_CLASS} mb-2`}>
                     In cloud
-                  </h3>
+                  </h2>
                   <div
+                    role="list"
                     className="grid gap-x-5 gap-y-6"
                     style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(184px, 1fr))' }}
                   >
@@ -1777,6 +1784,7 @@ export function ProjectsSection() {
                         className="flex flex-col"
                         data-remote-project-card={remote.id}
                         key={remote.id}
+                        role="listitem"
                       >
                         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-floating bg-inset">
                           {remote.status === 'readable' && remote.thumbnail ? (
