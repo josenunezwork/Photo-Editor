@@ -11,6 +11,8 @@ import {
   type LocalSegmentationSelectionCandidateKind,
   type LocalSegmentationSourceBinding,
 } from '@/lib/automation/spatial/localSegmentation';
+import { choiceCardLabel } from '@/ui/primitives/choiceCard';
+import { ProgressFill } from '@/ui/primitives/ProgressFill';
 import {
   DIALOG_ACTION_HEIGHT_CLASS,
   DIALOG_CANCEL_BUTTON_CLASS,
@@ -600,10 +602,7 @@ export function CircleItCandidateHost({
               return (
                 <label
                   className={
-                    'flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-2 transition-[background-color,transform] duration-[var(--motion-fast)] ease-pro active:scale-[.99] focus-ring-has ' +
-                    (selected
-                      ? 'bg-accent-surface'
-                      : 'bg-control-fill hover:bg-control-fill-hover')
+                    'flex min-h-11 cursor-pointer items-center gap-2.5 rounded-floating px-2.5 py-2 ' + choiceCardLabel(selected)
                   }
                   data-circle-it-option={row.kind}
                   key={row.kind}
@@ -634,10 +633,7 @@ export function CircleItCandidateHost({
                         className="block h-1.5 w-full overflow-hidden rounded-full bg-control-track"
                         data-circle-it-coverage-bar=""
                       >
-                        <span
-                          className={'block h-full rounded-full transition-[width,background-color] duration-150 ease-pro ' + (selected ? 'bg-accent' : 'bg-secondary')}
-                          style={{ width: `${coveragePct.toString()}%` }}
-                        />
+                        <ProgressFill percent={coveragePct} tone={selected ? 'bg-accent' : 'bg-secondary'} />
                       </span>
                     ) : null}
                   </span>

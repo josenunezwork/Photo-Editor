@@ -68,6 +68,6 @@ describe('Activity controlled navigation', () => {
     rendered.rerender(<ActivityPanel cards={[]} onOpenReview={vi.fn()} />);
     expect(screen.getByText(COPY.empty)).toBeTruthy();
     // The explanation sits directly above the empty line and only when there is nothing to show.
-    expect(screen.getByText(COPY.history).nextElementSibling).toBe(screen.getByText(COPY.empty));
+    expect(screen.getByText(COPY.history).nextElementSibling?.contains(screen.getByText(COPY.empty))).toBe(true);
   });
 });

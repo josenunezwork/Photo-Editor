@@ -31,7 +31,6 @@ describe('CloseDocumentDialog', () => {
     expect(screen.queryByRole('button', { name: PROJECT_LINKED_COPY.saveTo('Sample products') })).toBeNull();
     expect(screen.getByText('Changes go to Sample products.')).toBeTruthy();
     const dialogText = screen.getByRole('alertdialog').textContent ?? '';
-    expect(dialogText).not.toContain(CLOSE_DOCUMENT_DIALOG_COPY.noFile);
     expect(dialogText).not.toContain(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice);
     const saveButton = screen.getByRole('button', { name: 'Save and Close' });
     expect(saveButton.className).toContain('bg-action');
@@ -73,7 +72,6 @@ describe('CloseDocumentDialog', () => {
     const resolve = vi.fn();
     render(<CloseDocumentDialog request={{ canSave: false, resolve, title: 'Untitled' }} />);
 
-    expect(screen.getByText(CLOSE_DOCUMENT_DIALOG_COPY.noFile)).toBeTruthy();
     expect(screen.getByText(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice)).toBeTruthy();
     expect(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice).toBe(
       'Save a Copy downloads a file. This document stays open until you close it.',
@@ -110,7 +108,8 @@ describe('CloseDocumentDialog', () => {
     render(<CloseDocumentDialog request={{ canSave: false, resolve, title: 'Untitled', feedback: CLOSE_DOCUMENT_DIALOG_COPY.copyRequested }} />);
     expect(screen.getByRole('status').textContent).toBe(CLOSE_DOCUMENT_DIALOG_COPY.copyRequested);
     // The status line replaces the advice it has just answered; the warning stays.
-    expect(screen.queryByText(CLOSE_DOCUMENT_DIALOG_COPY.noFile)).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save Another Copy' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy })).toBeNull();
     expect(screen.queryByText(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice)).toBeNull();
     expect(screen.getByText('“Untitled” has unsaved changes. They will be lost if you close without saving.')).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
@@ -144,14 +143,15 @@ describe('CloseDocumentDialog', () => {
 
   it('keeps the short sentence when the document can be saved in place', () => {
     const resolve = vi.fn();
-    render(<CloseDocumentDialog request={{ canSave: true, resolve, title: 'Untitled' }} />);
+    render(<CloseDocumentDialog request={{ canSave: true, saveFileName: 'beach.gimpshop', resolve, title: 'Untitled' }} />);
 
     const description = screen.getByRole('alertdialog').textContent ?? '';
 
     expect(description).toContain(CLOSE_DOCUMENT_DIALOG_COPY.description('Untitled'));
     expect(screen.queryByRole('button', { name: CLOSE_DOCUMENT_DIALOG_COPY.saveCopy })).toBeNull();
-    expect(description).not.toContain(CLOSE_DOCUMENT_DIALOG_COPY.noFile);
-    expect(description).not.toContain('Changes go to');
+    expect(description).not.toContain(CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice);
+    // Save and Close writes over a file, so the dialog says which one.
+    expect(description).toContain('Changes go to “beach.gimpshop”.');
     expect(screen.getByRole('button', { name: 'Save and Close' })).toBeTruthy();
   });
 

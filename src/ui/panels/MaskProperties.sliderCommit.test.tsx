@@ -22,7 +22,7 @@ function setupMask() {
   };
   return { doc, rerender };
 }
-/** The glyph scrubs by distance from its centre; pointer events are sent to the slider with a fixed 32 px box. */
+/** The glyph scrubs by distance from its centre, slower near 0; pointer events are sent to the slider with a fixed 32 px box. */
 function glyph(slider: HTMLElement) {
   vi.spyOn(slider, 'getBoundingClientRect').mockReturnValue({
     left: 0, right: 32, width: 32, top: 0, bottom: 32, height: 32, x: 0, y: 0, toJSON: () => ({}),
@@ -103,7 +103,7 @@ describe('MaskProperties slider commits', () => {
     const pointer = glyph(slider);
     pointer.send('pointerdown', 16);
     pointer.send('pointermove', 40);
-    expect(spin.value).toBe('25');
+    expect(spin.value).toBe('13');
     pointer.send('pointermove', 16);
     pointer.send('pointerup', 16);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
@@ -147,11 +147,11 @@ describe('MaskProperties slider commits', () => {
     expect(feather()).toBeGreaterThan(0);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     pointer.send('pointermove', 40);
-    expect(feather()).toBe(25);
+    expect(feather()).toBe(13);
     expect(isTransientRenderRevision(useEditorStore.getState().document!.revision)).toBe(true);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     pointer.send('pointerup', 40);
-    expect(feather()).toBe(25);
+    expect(feather()).toBe(13);
     expect(isTransientRenderRevision(useEditorStore.getState().document!.revision)).toBe(false);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
     expect(useEditorStore.getState().history.undoStack[0]!.label).toBe('Feather layer mask');
@@ -196,7 +196,7 @@ describe('MaskProperties slider commits', () => {
     const pointer = glyph(slider);
     pointer.send('pointerdown', 16);
     pointer.send('pointermove', 40);
-    expect(feather()).toBe(37);
+    expect(feather()).toBe(49);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     fireEvent.keyDown(window, { key: 'Escape' });
     pointer.send('pointerup', 40);

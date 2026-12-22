@@ -47,7 +47,8 @@ type TestDropdownItem = {
 const canvasActionsMock = vi.hoisted(() => ({
   current: null as null | {
     previewSelectionOverlay: (selection: unknown) => void;
-    saveProject: (fileName?: string) => Promise<boolean>;
+    saveProject?: (fileName?: string) => Promise<boolean>;
+    scaleImage?: (size: { height: number; width: number }) => void;
   },
 }));
 
@@ -70,9 +71,12 @@ function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: 
   return <div>{trigger}{renderItems(items)}</div>;
 }
 
-vi.mock('@/ui/primitives', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/ui/primitives')>()),
+vi.mock('@/ui/primitives/Dropdown', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Dropdown')>()),
   Dropdown: TestDropdown,
+}));
+vi.mock('@/ui/primitives/Tooltip', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Tooltip')>()),
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => canvasActionsMock.current }));
@@ -230,6 +234,19 @@ describe('MenuBar lazy dialog group', () => {
     await user.tab();
     expect(sized.getByText('New size')).toBeTruthy();
     expect(sized.queryByText('Scale output')).toBeNull();
+  });
+
+  it('resizes from the keyboard: open Image Size, type a width, press Enter', async () => {
+    const scaleImage = vi.fn();
+    canvasActionsMock.current = { previewSelectionOverlay: vi.fn(), scaleImage };
+    const user = renderEditorMenuBar();
+    await user.click(screen.getByRole('button', { name: 'Image Size…' }));
+    const width = within(await screen.findByRole('dialog', { name: 'Image Size' })).getByRole('spinbutton', { name: 'Width in pixels' });
+    await waitFor(() => expect(document.activeElement).toBe(width));
+    // The figure is selected on open, so typing replaces it.
+    await user.keyboard('1200{Enter}');
+    expect(scaleImage).toHaveBeenCalledExactlyOnceWith({ height: 600, width: 1200 });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   });
 
   it.each([

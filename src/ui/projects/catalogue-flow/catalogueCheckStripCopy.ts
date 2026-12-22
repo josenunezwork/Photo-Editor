@@ -81,6 +81,7 @@ export const CATALOGUE_CHECK_STRIP_COPY = {
   undone: (title: string) => `${title} needs you again.`,
   askOpened: (title: string) => `${title} is open in Ask. It leaves this list once its fix is saved.`,
   notSaved: PROJECT_METHOD_FIX_COPY.notSaved,
+  undoNotSaved: 'The choice could not be taken back on this device. Try again.',
   undoChanged: 'That decision changed since. Open the full review to see it.',
   legend: 'Keys',
   // One press for every open photo held for the same reason.

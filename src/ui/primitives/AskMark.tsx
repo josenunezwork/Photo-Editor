@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react';
 
+import { ASK_SATELLITE_SPARK, ASK_SPARK_PATH } from './askSpark';
 import { MOTION_EASE, MOTION_MS, motionStill, useMotionStill } from './motion';
 
 /**
@@ -8,7 +9,7 @@ import { MOTION_EASE, MOTION_MS, motionStill, useMotionStill } from './motion';
  * to a hairline. `tone="ask"` fills it with the Ask hue (`--ask`, light and dark); `tone="current"` follows the
  * surrounding text colour. It is decoration: the control that holds it carries the name.
  */
-export const ASK_MARK_PATH = 'M8 2.25Q8.9 7.1 13.75 8Q8.9 8.9 8 13.75Q7.1 8.9 2.25 8Q7.1 7.1 8 2.25Z';
+export const ASK_MARK_PATH = ASK_SPARK_PATH;
 
 export interface AskMarkProps {
   readonly size?: 14 | 16;
@@ -31,7 +32,7 @@ export const ASK_MARK_TWINKLE_MS = 300;
 const ASK_MARK_TURN_MS = 240;
 const MO = MOTION_MS;
 /** "A draft is waiting": the glyph family's small satellite. Every surface that draws it uses this exact path. */
-export const ASK_MARK_WAITING_PATH = 'M13 1.5Q13.23 2.77 14.5 3Q13.23 3.23 13 4.5Q12.77 3.23 11.5 3Q12.77 2.77 13 1.5Z';
+export const ASK_MARK_WAITING_PATH = ASK_SATELLITE_SPARK;
 
 /** A small four-point sparkle centred on (cx, cy), `r` units to each tip. */
 function satellitePath(cx: number, cy: number, r: number): string {

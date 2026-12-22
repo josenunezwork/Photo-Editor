@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { useSyncExternalStore } from 'react';
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { waitForHook as waitFor } from '@/test/waitForHook';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { GeneralImageSpendLedgerSnapshot } from '@/lib/automation/generalImage/types';
 import { pickFirstMember } from '@/lib/automation/project/groupEngine';

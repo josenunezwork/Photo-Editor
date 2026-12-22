@@ -8,7 +8,6 @@ export const CLOUD_PROJECT_DELETE_FAILED = 'This cloud project could not be dele
 export const CLOUD_PROJECT_CONTENT_UNAVAILABLE =
   'Saved content is unavailable. This cloud project can only be deleted.';
 export const CLOUD_PROJECT_CONTENT_UNAVAILABLE_LABEL = 'Content unavailable';
-export const CLOUD_DOCUMENT_DOWNLOAD_FAILED = 'This cloud document could not be downloaded.';
 export const CLOUD_DELETE_PENDING = 'Backup is off. The cloud copy still needs to be deleted.';
 export const CLOUD_COPY_KEPT = 'Backup is off. A copy remains in your account.';
 export const CLOUD_DELETE_COPY = 'Delete cloud copy';

@@ -4,12 +4,13 @@ import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { generalImagePlainNote } from './generalImagePlainNotes';
 import { GENERAL_IMAGE_LIVE_REQUIREMENTS_COPY as COPY, type GeneralImageLiveRequirementState } from './generalImageLiveRequirementsCopy';
+import { ASK_RING_RADIUS, ASK_TICK_PATH } from '@/ui/primitives/askSpark';
 
 /** Rows shown at most; past that the last row counts the rest, and Details keeps the full ledger. */
 const MAX_ROWS = 4;
 const GLYPH = 12;
 const STROKE = (1.25 * 16) / GLYPH;
-const RING = <circle cx="8" cy="8" r="5.75" />;
+const RING = <circle cx="8" cy="8" r={ASK_RING_RADIUS} />;
 
 type Row = Readonly<{ id: string; text: string; state: GeneralImageLiveRequirementState }>;
 
@@ -28,8 +29,8 @@ function RequirementMark({ state, tick }: Readonly<{ state: GeneralImageLiveRequ
   const tone = state === 'done' ? 'text-success' : state === 'active' ? 'text-ask' : state === 'declined' ? 'text-muted' : 'text-secondary';
   return <svg viewBox="0 0 16 16" width={GLYPH} height={GLYPH} fill="none" stroke="currentColor" strokeWidth={STROKE} strokeLinecap="round" strokeLinejoin="round"
     aria-hidden="true" focusable="false" className={`shrink-0 ${tone}`} data-general-image-requirement-mark={state}>
-    {state === 'declined' ? <path d="M5 8H11" /> : state === 'active' ? <circle cx="8" cy="8" r="5.75" strokeDasharray="3 3.02" /> : RING}
-    {state === 'done' ? <path ref={tick} d="M5.2 8.3l2 2 3.6-4" pathLength={1} strokeDasharray={1} strokeDashoffset={0} /> : null}
+    {state === 'declined' ? <path d="M5 8H11" /> : state === 'active' ? <circle cx="8" cy="8" r={ASK_RING_RADIUS} strokeDasharray="3 3.02" /> : RING}
+    {state === 'done' ? <path ref={tick} d={ASK_TICK_PATH} pathLength={1} strokeDasharray={1} strokeDashoffset={0} /> : null}
   </svg>;
 }
 

@@ -1,7 +1,7 @@
 export { Dialog } from './Dialog';
 export { ConfirmDialog } from './ConfirmDialog';
 export { DialogButtons } from './dialogLayout';
-export { Dropdown, SubmenuIndicator } from './Dropdown';
+export { Dropdown } from './Dropdown';
 export type { DropdownItem } from './Dropdown';
 export { IconButton } from './IconButton';
 export { TooltipIconButton } from './TooltipIconButton';
@@ -20,6 +20,8 @@ export type { ToggleGroupItem } from './ToggleGroup';
 export { Tooltip, TooltipProvider } from './Tooltip';
 export { CHECKBOX_ON_PHOTO_CLASS, Checkbox } from './Checkbox';
 export type { CheckboxProps } from './Checkbox';
+export { TextField } from './TextField';
+export type { TextFieldProps } from './TextField';
 export { Switch } from './Switch';
 export { RadioGroup } from './RadioGroup';
 export type { RadioGroupOption } from './RadioGroup';

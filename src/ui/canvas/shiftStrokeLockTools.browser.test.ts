@@ -48,7 +48,8 @@ async function drawJoinedAndWhole(page: Page) {
       };
       const deferred = { ...options, deferCpuRaster: true };
       const first = brush.beginBrushStroke(width, height, { x: 0, y: 0 }, corners[0]!, deferred, null);
-      if (mode === 'one') for (const corner of corners.slice(1)) brush.extendBrushStroke(first, corner, deferred, null);
+      // A line always stamps its clicked end, so the one-drag reference stamps its corners too.
+      if (mode === 'one') for (const corner of corners.slice(1)) brush.extendBrushStroke(first, corner, deferred, null, true);
       composite(first, true);
       if (mode === 'lines') {
         let earlier = brush.strokeCoverageStore(first)!;
@@ -90,7 +91,8 @@ describe('see-through Shift-click lines', () => {
     try {
       const page = await browser.newPage();
       await page.goto(url);
-      for (const result of await drawJoinedAndWhole(page)) {
+      const results = await drawJoinedAndWhole(page);
+      for (const result of results) {
         expect(result.painted).toBeGreaterThan(20);
         expect(result.joined).toBeLessThanOrEqual(3);
         // The same lines painted one over the other show the dark joint this guards against.

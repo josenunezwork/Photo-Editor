@@ -51,7 +51,7 @@ stronger than an overlay:
 - The application's own tree is not rendered at all until the first grant arrives.
 - The container that will hold it is marked `inert` and `aria-hidden` while you are blocked, so
   it cannot be reached by pointer, keyboard, or a screen reader.
-- The blocking screen is a modal dialog labelled **Hosted access required**, and focus is moved
+- The blocking screen is a modal dialog labeled **Hosted access required**, and focus is moved
   to its first control automatically.
 - Each state announces itself once, assertively: *"Sign in is required before the editor can be
   used."*, *"All free workspaces are active. You can retry or subscribe."*, *"Checking hosted
@@ -149,7 +149,7 @@ ten free seats are currently active, yours included.
 
 ## "Free capacity reached" — and the Pro checkout
 
-If every free seat is taken when you claim one, the gate shows a screen labelled **Free capacity
+If every free seat is taken when you claim one, the gate shows a screen labeled **Free capacity
 reached**, headed **All 10 free workspaces are active** (with the deployment's real limit).
 
 > Free seats reopen automatically when someone leaves. Upgrade now for guaranteed access without
@@ -218,7 +218,7 @@ admission claim then failed is told the payment arrived, rather than seeing only
 | **Your payment is still processing. The active workspace will refresh subscription access automatically.** | Still waiting, but you are already inside a workspace. Keep working. |
 | **Your payment is still processing. Use Try again shortly; access changes only after secure payment confirmation arrives.** | Still waiting, and you are still on a blocking screen. |
 | **Checkout was canceled. No subscription change was made.** | You backed out of Stripe. Nothing was charged and nothing changed. |
-| **Billing settings closed. Your access was refreshed.** | You returned from the customer portal. |
+| **Billing settings closed. Plan changes apply once your access is confirmed.** | You returned from the customer portal. |
 
 After a successful checkout the app re-checks your access up to **six** times, about three
 seconds apart, for at most **30 seconds** in total, and then stops and tells you it is still
@@ -252,29 +252,29 @@ app falls back to the billing portal for you rather than failing.
 
 **Delete account** and **Sign out**, side by side below a divider. Both are covered next.
 
-Close the dialog with **Esc**, by clicking outside it, or with the **×** button (labelled *Close
+Close the dialog with **Esc**, by clicking outside it, or with the **×** button (labeled *Close
 Hosted Account dialog*).
 
 ---
 
 ## Signing out — and the shared-browser choice
 
-**Sign out** never signs you out silently. It opens an alert dialog titled **Sign out of this
-browser?**, described as *"Choose what happens to the workspace data that exists only in this
-browser."* It leads with the reason it asks:
+**Sign out** never signs you out silently. It opens an alert dialog titled **Sign Out of This Browser?**, described as
+*"Choose what happens to local workspace data."* It says why it asks:
 
 > **Shared-browser warning:** keeping the local workspace means the next person who signs in on
 > this browser can see open documents and crash-recovery snapshots.
 
-Two buttons, and they are genuinely different actions:
+Choose **Keep local workspace** or **Erase local workspace**. The confirm button then names your
+choice. They are genuinely different actions:
 
 **Keep local workspace and sign out.** Releases your seat and clears your sign-in session. Every
-byte of local editing state — open documents, recovery checkpoints, presets, recents, Library
+byte of local editing state — open documents, recovery copies, presets, recents, Library
 projects — stays exactly where it is, ready for your next sign-in. This is the right choice on
 your own machine.
 
 **Erase local workspace and sign out.** Additionally clears the session data this browser has
-accumulated. The dialog states the scope itself:
+accumulated. **What gets erased** states the scope:
 
 > Erase removes the in-memory editor, recovery snapshots, automation history, presets, recents
 > (including their thumbnails and remembered file access), and GIMPshop preferences from this
@@ -462,7 +462,7 @@ allow `challenges.cloudflare.com`.
 only once — these links are single-use and expire. Request a new one from the form.
 
 **"Free capacity reached" and I am the only person I know using this.** Seats are counted across
-everyone on that deployment, not just your organisation. Use **Try a free seat again** in a
+everyone on that deployment, not just your organization. Use **Try a free seat again** in a
 minute, or subscribe for guaranteed admission.
 
 **I paid, and I am still on a blocking screen.** Access changes when the signed payment
@@ -482,8 +482,7 @@ open.** Your account holds one lease; another tab or device re-claimed it. **Try
 tab you want to keep using.
 
 **My work disappeared when I opened billing.** Checkout and the portal navigate the whole tab
-away from the app. Save or export before opening billing from a live session. (Crash recovery may
-still hold a checkpoint — see [History and undo](history-and-undo.md) and
+away from the app. Save or export before opening billing from a live session. (Crash recovery may still hold a recovery copy — see [History and undo](history-and-undo.md) and
 [Performance, storage, offline, and privacy](performance-and-privacy.md) — but it preserves
 visible 8-bit pixels, not undo history or full precision.)
 

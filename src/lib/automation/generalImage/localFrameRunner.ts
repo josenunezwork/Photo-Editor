@@ -142,7 +142,7 @@ export const LOCAL_FRAME_REFUSALS = Object.freeze({
   'margin-too-large': 'the requested margin leaves no room for the subject (half the frame or more).',
   'no-placement': 'the subject cannot be placed in the requested frame at the requested margin.',
   'transform-out-of-range': 'the frame placement falls outside the photo or the allowed scale range.',
-  'no-padding-colour': 'there is no backdrop colour to pad the reframed photo with.',
+  'no-padding-colour': 'there is no backdrop color to pad the reframed photo with.',
   'margins-unmeasured': 'the placed subject\'s margins could not be measured in the output.',
   'placement-off-target': 'the placed subject misses the requested position or fill by more than 3 pixels.',
 } as const);

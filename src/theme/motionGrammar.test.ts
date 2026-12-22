@@ -27,7 +27,7 @@ const resolved = (name: string): string => {
 describe('motion grammar tokens', () => {
   it('keeps every script duration equal to its CSS token', () => {
     const names: Record<Exclude<keyof typeof MOTION_MS, 'tick'>, string> = {
-      press: 'mo-press', swap: 'mo-swap', enter: 'mo-enter', arrive: 'mo-arrive', reveal: 'mo-reveal',
+      press: 'mo-press', swap: 'mo-swap', move: 'mo-move', enter: 'mo-enter', arrive: 'mo-arrive', reveal: 'mo-reveal',
       handoff: 'mo-handoff', exit: 'mo-exit', tempo: 'mo-tempo', stagger: 'mo-stagger',
     };
     for (const [key, name] of Object.entries(names)) expect(resolved(name), name).toBe(`${MOTION_MS[key as keyof typeof names]}ms`);

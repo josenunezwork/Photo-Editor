@@ -2,7 +2,7 @@ import { memo, useRef } from 'react';
 
 import { FileImage, TriangleAlert } from 'lucide-react';
 
-import { Dialog } from '@/ui/primitives';
+import { Dialog } from '@/ui/primitives/Dialog';
 import {
   CONFIRM_ACTION_BUTTON_CLASS,
   CONFIRM_CANCEL_BUTTON_CLASS,
@@ -21,7 +21,8 @@ export interface CloseDocumentRequest {
   canSaveCopy?: boolean;
   copyRequired?: boolean;
   saveToProject?: string;
-  leavingEditor?: boolean;
+  /** The opened file Save and Close writes, when `canSave`. */
+  saveFileName?: string;
   feedback?: string;
   storagePressure?: boolean;
   /** Small preview of the document; without it the body shows a document glyph. */
@@ -47,7 +48,8 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
     ? [CLOSE_DOCUMENT_DIALOG_COPY.switchToSave(title)]
     // Once a copy has gone out, its own status line says what is left to do.
     : request?.canSave === false && request.feedback !== CLOSE_DOCUMENT_DIALOG_COPY.copyRequested
-    ? [CLOSE_DOCUMENT_DIALOG_COPY.noFile, CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice]
+    ? [CLOSE_DOCUMENT_DIALOG_COPY.downloadNotice]
+    : request?.canSave && request.saveFileName ? [CLOSE_DOCUMENT_DIALOG_COPY.savesToFile(request.saveFileName)]
     : [];
   const description = (
     <>
@@ -56,8 +58,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
           : <FileImage className="h-5 w-5" strokeWidth={1.75} />}
       </span>
       <span className="flex min-w-0 flex-1 flex-col">
-      <span className="block text-primary">{request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveDescription(title)
-        : request?.storagePressure ? DOCUMENT_PAGING_COPY.unavailable : CLOSE_DOCUMENT_DIALOG_COPY.description(title)}</span>
+      <span className="block text-primary">{request?.storagePressure ? DOCUMENT_PAGING_COPY.unavailable : CLOSE_DOCUMENT_DIALOG_COPY.description(title)}</span>
       {request?.feedback ? <span className="mt-2 block" role="status">{request.feedback}</span> : null}
       {lines.map((line) => <span className="mt-1 block" key={line}>{line}</span>)}
       </span>
@@ -74,8 +75,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
   const primaryClass = `${CONFIRM_ACTION_BUTTON_CLASS} shrink-0 whitespace-nowrap`;
   const discardButton = (
     <button
-      aria-label={request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveWithoutSaving
-        : request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : CLOSE_DOCUMENT_DIALOG_COPY.closeWithoutSaving}
+      aria-label={request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : CLOSE_DOCUMENT_DIALOG_COPY.closeWithoutSaving}
       className={savePrimary
         // With a save path, discarding is a quiet danger link on the far left, away from the primary.
         ? `focus-ring ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto shrink-0 whitespace-nowrap rounded px-2 text-[12px] font-medium text-ai-error-raised transition-colors duration-150 ease-pro hover:bg-danger-surface hover:underline`
@@ -83,8 +83,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
       onClick={() => request?.resolve('discard')}
       type="button"
     >
-      {request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveWithoutSaving
-        : request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : CLOSE_DOCUMENT_DIALOG_COPY.closeWithoutSaving}
+      {request?.storagePressure ? DOCUMENT_PAGING_COPY.savedClose : CLOSE_DOCUMENT_DIALOG_COPY.closeWithoutSaving}
     </button>
   );
 
@@ -115,7 +114,9 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
         ) : null}
         {!request?.saveToProject && request?.canSave === false && !request.canSwitchToSave && request.canSaveCopy !== false ? (
           <button className={primaryClass} onClick={() => request.resolve('save-copy')} type="button">
-            {request.copyRequired ? PROJECT_LINKED_COPY.saveCopy : CLOSE_DOCUMENT_DIALOG_COPY.saveCopy}
+            {request.copyRequired ? PROJECT_LINKED_COPY.saveCopy
+              : request.feedback === CLOSE_DOCUMENT_DIALOG_COPY.copyRequested ? CLOSE_DOCUMENT_DIALOG_COPY.saveAnotherCopy
+                : CLOSE_DOCUMENT_DIALOG_COPY.saveCopy}
           </button>
         ) : null}
         {savePrimary ? null : discardButton}
@@ -138,7 +139,7 @@ export const CloseDocumentDialog = memo(function CloseDocumentDialog({ request }
       // The header × cancels, like Escape: it never discards.
       showCloseButton
       subtitle={title}
-      title={request?.leavingEditor ? CLOSE_DOCUMENT_DIALOG_COPY.leaveTitle : CLOSE_DOCUMENT_DIALOG_COPY.title}
+      title={CLOSE_DOCUMENT_DIALOG_COPY.title}
       tone="danger"
     >
       {null}
