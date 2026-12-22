@@ -36,11 +36,14 @@ const STRICT_RENDER_BACKLOG = [
   'ui/automation/agentRun/creative/partner/useAskSetController.round15carbon.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetController.round15carbon2.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetController.round17consent.test.tsx',
+  'ui/automation/agentRun/creative/partner/useAskSetController.round17engine.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetController.round18carbon.test.tsx',
+  'ui/automation/agentRun/creative/partner/useAskSetController.round8.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetController.skiprun.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetController.spendretry.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetController.tabKeepNote.test.tsx',
   'ui/automation/agentRun/creative/partner/useAskSetController.test.tsx',
+  'ui/automation/agentRun/creative/partner/useAskSetEngine.test.tsx',
 ];
 
 /** The modules whose mounts must be rehearsed as the app mounts them (`src/main.tsx` renders under StrictMode). */

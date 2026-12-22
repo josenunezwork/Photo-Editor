@@ -1,0 +1,171 @@
+// @vitest-environment jsdom
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { resetLocalFontSessionForTests } from '@/lib/shell/localFontSession';
+import { ToolOptionsBar } from './ToolOptionsBar';
+import { type TextContent } from '@/model/Layer';
+import type { ToolOptionsState } from '@/model/EditorValueTypes';
+import type { TextDraftLayout } from '@/lib/text/textDraft';
+import { createBlankDocument } from '@/model/Document';
+import { useEditorStore } from '@/state/editorStore';
+import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
+
+const canvasActionsMock = vi.hoisted(() => ({
+  inlineTextStyle: null as TextContent | null,
+  isCanvasEditActive: vi.fn(() => false),
+  showToast: vi.fn(),
+  startCropPreview: undefined as undefined | (() => boolean),
+  updateInlineTextStyle: undefined as undefined | ((patch: TextDraftLayout) => void),
+  focusInlineText: undefined as undefined | (() => void),
+}));
+
+vi.mock('@/ui/canvas/CanvasActionsContext', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/canvas/CanvasActionsContext')>()),
+  useCanvasActions: () => canvasActionsMock,
+}));
+import { TooltipProvider } from '@/ui/primitives';
+
+class ResizeObserverMock {
+  static callbacks = new Set<ResizeObserverCallback>();
+
+  constructor(private readonly callback: ResizeObserverCallback) {
+    ResizeObserverMock.callbacks.add(callback);
+  }
+
+  disconnect() {
+    ResizeObserverMock.callbacks.delete(this.callback);
+  }
+
+  observe() {}
+  unobserve() {}
+
+  static notify(): void {
+    for (const callback of ResizeObserverMock.callbacks) {
+      callback([], {} as ResizeObserver);
+    }
+  }
+}
+
+vi.stubGlobal('ResizeObserver', ResizeObserverMock);
+Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', {
+  configurable: true,
+  value: vi.fn(),
+});
+Element.prototype.hasPointerCapture ??= () => false;
+Element.prototype.setPointerCapture ??= () => undefined;
+Element.prototype.releasePointerCapture ??= () => undefined;
+
+const baseline = useEditorStore.getState();
+const baselineToolOptions: ToolOptionsState = {
+  ...baseline.toolOptions,
+  gradientStops: baseline.toolOptions.gradientStops.map((stop) => ({ ...stop })),
+};
+const baselineViewport = { ...baseline.viewport };
+const baselineForeground = baseline.foregroundColor;
+const baselineBackground = baseline.backgroundColor;
+
+function freshToolOptions(): ToolOptionsState {
+  return {
+    ...baselineToolOptions,
+    gradientStops: baselineToolOptions.gradientStops.map((stop) => ({ ...stop })),
+  };
+}
+
+function renderBar(): ReturnType<typeof render> {
+  return render(
+    <CanvasActionsProvider>
+      <TooltipProvider>
+        <ToolOptionsBar />
+      </TooltipProvider>
+    </CanvasActionsProvider>,
+  );
+}
+
+beforeEach(() => {
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.setState({
+    activeTool: 'move',
+    backgroundColor: baselineBackground,
+    customBrushTips: [],
+    customTextStylePresets: [],
+    decodedBrushTips: {},
+    foregroundColor: baselineForeground,
+    lastPickedColor: null,
+    quickMaskActive: false,
+    savedColors: [],
+    toolOptions: freshToolOptions(),
+    viewport: { ...baselineViewport },
+  });
+});
+
+afterEach(() => {
+  cleanup();
+  useEditorStore.getState().setDocument(null);
+  useEditorStore.setState({
+    activeTool: 'move',
+    backgroundColor: baselineBackground,
+    customBrushTips: [],
+    customTextStylePresets: [],
+    decodedBrushTips: {},
+    foregroundColor: baselineForeground,
+    lastPickedColor: null,
+    quickMaskActive: false,
+    savedColors: [],
+    toolOptions: freshToolOptions(),
+    viewport: { ...baselineViewport },
+  });
+  vi.clearAllMocks();
+  canvasActionsMock.inlineTextStyle = null;
+  canvasActionsMock.updateInlineTextStyle = undefined;
+  canvasActionsMock.focusInlineText = undefined;
+  ResizeObserverMock.callbacks.clear();
+  resetLocalFontSessionForTests();
+});
+
+describe('preset and specialist controls', () => {
+  function renderTwoTextLayers() {
+    useEditorStore.getState().setDocument(createBlankDocument(240, 160, 'Two text layers test'));
+    act(() => useEditorStore.getState().addTextLayer({ color: '#336633', content: 'Second', fontSize: 24, letterSpacing: 2 }));
+    const other = useEditorStore.getState().document!.activeLayerId!;
+    act(() => useEditorStore.getState().addTextLayer({ color: '#336633', content: 'First', fontSize: 24, letterSpacing: 2 }));
+    const picked = useEditorStore.getState().document!.activeLayerId!;
+    useEditorStore.getState().setActiveTool('text');
+    useEditorStore.setState({ canvasSize: { width: 1200, height: 800, dpr: 1 }, hubOpen: false });
+    renderBar();
+    // As on the canvas: the press on other text selects it before the picker or field hears of the press.
+    const canvas = window.document.body.appendChild(window.document.createElement('div'));
+    canvas.addEventListener('pointerdown', () => act(() => useEditorStore.getState().setActiveLayer(other)));
+    const text = (id: string) => useEditorStore.getState().document?.layers.find((layer) => layer.id === id)?.text;
+    const depth = useEditorStore.getState().history.undoStack.length;
+    return { canvas, other, picked, text, added: () => useEditorStore.getState().history.undoStack.length - depth };
+  }
+
+  it('drops a scrub whose layer stopped being the selected one, and Undo and Redo carry a finished one', () => {
+    const { added, other, picked, text } = renderTwoTextLayers();
+    const grip = () => screen.getByRole('slider', { name: 'Text font size value' });
+    const pointer = (type: string, clientX: number) => {
+      grip().setPointerCapture = vi.fn();
+      grip().hasPointerCapture = vi.fn(() => false);
+      fireEvent(grip(), new MouseEvent(type, { bubbles: true, button: 0, clientX }));
+    };
+    const before = useEditorStore.getState().document?.layers;
+    pointer('pointerdown', 0);
+    pointer('pointermove', 40);
+    act(() => useEditorStore.getState().setActiveLayer(other));
+    pointer('pointerup', 40);
+    expect([text(picked)?.fontSize, text(other)?.fontSize, added()]).toEqual([24, 24, 0]);
+
+    act(() => useEditorStore.getState().setActiveLayer(picked));
+    pointer('pointerdown', 0);
+    pointer('pointermove', 20);
+    pointer('pointermove', 40);
+    pointer('pointerup', 40);
+    const size = text(picked)!.fontSize;
+    expect(size).toBeGreaterThan(24);
+    expect(added()).toBe(1);
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document?.layers).toEqual(before);
+    act(() => useEditorStore.getState().redo());
+    expect(text(picked)?.fontSize).toBe(size);
+  });
+});

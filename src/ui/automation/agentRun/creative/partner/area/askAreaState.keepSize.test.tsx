@@ -1,0 +1,53 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  askAreaClearedBySize,
+  rebindAskMarkedAreaAfterKeep,
+  rebindAskMarkedAreaAfterUndo,
+  resetAskAreaState,
+  resolveActiveAskArea,
+  setAskMarkedArea,
+} from './askAreaState';
+
+const photo = (revision: number, width = 16, height = 8, id = 'photo') => ({ id, revision, width, height, selection: null });
+const marked = () => {
+  const mask = new Float32Array(16 * 8);
+  mask.fill(1, 0, 40);
+  return mask;
+};
+const mark = (mask = marked()) => {
+  setAskMarkedArea({ documentId: 'photo', revision: 4, width: 16, height: 8 }, mask);
+  return mask;
+};
+
+beforeEach(() => resetAskAreaState());
+afterEach(() => resetAskAreaState());
+
+describe('Keep that changes the photo size (rebindAskMarkedAreaAfterKeep)', () => {
+  it('keeps the record so the cleared-by-size notice can show, and draws or sends nothing from it', () => {
+    mark();
+    rebindAskMarkedAreaAfterKeep(photo(4), photo(5, 12, 8));
+    expect(askAreaClearedBySize(photo(5, 12, 8))).toBe(true);
+    const area = resolveActiveAskArea(photo(5, 12, 8));
+    expect(area.hasArea).toBe(false);
+    expect(area.featheredMask).toBeNull();
+    expect(area.source).toBeNull();
+  });
+
+  it('never resurrects when a later edit returns the photo to the old size', () => {
+    mark();
+    rebindAskMarkedAreaAfterKeep(photo(4), photo(5, 12, 8));
+    const back = resolveActiveAskArea(photo(6));
+    expect(back.hasArea).toBe(false);
+    expect(back.featheredMask).toBeNull();
+    expect(askAreaClearedBySize(photo(6))).toBe(false);
+  });
+
+  it('comes back on Undo of the Keep only while it is the very mask the Keep used', () => {
+    const mask = mark();
+    rebindAskMarkedAreaAfterKeep(photo(4), photo(5, 12, 8));
+    expect(rebindAskMarkedAreaAfterUndo(marked(), photo(4))).toBe(false);
+    expect(rebindAskMarkedAreaAfterUndo(mask, photo(4))).toBe(true);
+    expect(resolveActiveAskArea(photo(4)).featheredMask).toBe(mask);
+    expect(askAreaClearedBySize(photo(4))).toBe(false);
+  });
+});
