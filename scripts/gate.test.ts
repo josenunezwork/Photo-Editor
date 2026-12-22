@@ -1418,8 +1418,8 @@ describe('the production build and the checks that read it', () => {
     const touched = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/App.tsx' });
     expect(touched.stdout).toContain('SELECT build, bundle-budget, chunk-evaluation: changed: src/App.tsx');
     // Nothing in the build imports this file, but its name selects the agentic steps, which start after the web build.
-    const agentic = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'scripts/chunk-policy-extra.ts' });
-    expect(agentic.stdout).toContain('SELECT agentic: changed: scripts/chunk-policy-extra.ts');
+    const agentic = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'scripts/chunk-policy.json' });
+    expect(agentic.stdout).toContain('SELECT agentic: changed: scripts/chunk-policy.json');
     expect(agentic.stdout).toContain('SELECT build, bundle-budget, chunk-evaluation: the agentic steps follow it');
   });
 
