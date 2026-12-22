@@ -40,7 +40,7 @@ import {
   EXPORT_DEEP_COLOR_TOOLTIP,
   EXPORT_DEEP_COLOR_UNAVAILABLE_TOOLTIP,
 } from '@/ui/dialogs/exportDeepColorCopy';
-import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, EXPORT_PREVIEW_FILE_SIZE_LABEL, EXPORT_PREVIEW_LOADING_LABEL, exportPreviewAssetLabel, type ExportPreviewFallbackReason } from './exportPreviewCopy';
+import { EXPORT_AVIF_PENDING_COPY, EXPORT_FORMAT_TOOLTIP, EXPORT_PREVIEW_FILE_SIZE_LABEL, EXPORT_PREVIEW_LOADING_LABEL, EXPORT_PREVIEW_ENCODED_LABEL, exportPreviewAssetLabel, type ExportPreviewFallbackReason } from './exportPreviewCopy';
 import { EXPORT_SCOPE_COPY } from './exportScopeCopy';
 import { DraftNumberInput, IconButton, Select, Slider, ToggleGroup, Tooltip } from '@/ui/primitives';
 import { BUSY_REFUSED_CLASS, busyRefusal } from '@/ui/primitives/busyRefusal';
@@ -2002,11 +2002,14 @@ export function ExportDialog({
                 >{previewImage}</ExportEncodingComparisonOwner>}
 
                 <div className="space-y-2">
-                  <ToggleGroup coarse="floor" label={EXPORT_FLOW_COPY.previewMode}
-                    items={[{ value: 'fit', label: EXPORT_FLOW_COPY.fit }, { value: 'actual', label: EXPORT_FLOW_COPY.actualPixels,
-                      disabled: actualPixelsUnavailable !== null, disabledReason: actualPixelsUnavailable ?? undefined }]}
-                    value={previewAt100 ? 'actual' : 'fit'} onValueChange={(value) => setPreviewAt100(value === 'actual')} />
-                  <div className="text-[11px] text-muted" data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
+                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+                    <ToggleGroup coarse="floor" label={EXPORT_FLOW_COPY.previewMode}
+                      items={[{ value: 'fit', label: EXPORT_FLOW_COPY.fit }, { value: 'actual', label: EXPORT_FLOW_COPY.actualPixels,
+                        disabled: actualPixelsUnavailable !== null, disabledReason: actualPixelsUnavailable ?? undefined }]}
+                      value={previewAt100 ? 'actual' : 'fit'} onValueChange={(value) => setPreviewAt100(value === 'actual')} />
+                    {/* The settled label only repeats the heading above; loading, sample and refusal labels stay in view. */}
+                    <div className={previewAssetLabel === EXPORT_PREVIEW_ENCODED_LABEL ? 'sr-only' : 'text-[11px] text-muted'} data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
+                  </div>
                   {displayedPreview.error ? <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}
                   {simple ? null : <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className={DIALOG_SECTION_LABEL_CLASS}>Show preview on</span>

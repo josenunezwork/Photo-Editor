@@ -3,6 +3,8 @@ import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { CullWait } from '@/ui/projects/CullWait';
 import { PASTED_IMAGE_NAME } from '@/lib/layer/layerNames';
 import { layerTransformSize } from '@/lib/layer/layerQuad';
+import { layerContentCorners } from '@/lib/layer/layerContentBounds';
+import { layerContentFrame } from '@/lib/layer/layerContentGeometry';
 import type { BackdropReplacementPreviewSpec } from '@/engine/backdropReplacementPreview';
 import { commitInlineTextPlacement, useInlineTextBox, useInlineTextFocus, useInlineTextStylePublication } from './hooks/useInlineTextBox';
 import { useInlineTextExit } from './hooks/useInlineTextExit';
@@ -40,10 +42,12 @@ import { useRecoveryReview, type RecoveryRestoreReviewResult } from '@/ui/canvas
 import { useDocumentTabPreview } from '@/ui/canvas/hooks/useDocumentTabPreview';
 import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { windowTitle } from '@/lib/shell/windowTitle';
-import { restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
+import { createRecoveryStorageRetry } from './recoveryStorageRetry';
+import { recoveryRestoreRefusal, restoreRecoveryBatch, type RecoveryRestoreBatchControls } from './recoveryRestoreBatch';
 import {
   recoveryCleanupFailureMessage,
   recoveryCleanupRetryLabel,
+  RECOVERY_STORAGE_FULL_ACTION,
   recoveryCheckpointUnavailableMessage,
   recoveryRestoreBatchSummary,
   RECOVERY_REVIEW_BOUNDARY,
@@ -297,7 +301,7 @@ import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
+import { mirrorPoints, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
   removeBackgroundReviewIsCurrent,
@@ -3581,6 +3585,7 @@ export function CanvasView() {
           compositor.readEffectiveMaskPixelsSrgbAsync(layer, signal, () => !sourceDocumentEditIsActive()),
         isDocumentEditActive: sourceDocumentEditIsActive,
         readMaskPixels: (layer) => compositor.readMaskPixelsSrgb(layer),
+        readLayerPixelBounds: (layer) => compositor.readLayerPixelBounds(layer),
         readLayerPixels: (layer) => compositor.readLayerPixelsSrgb(layer),
         readLayerSelectionPixelsAsync: (layer, alpha, signal) =>
           compositor.readLayerSelectionPixelsAsync(layer, alpha, signal, () => !sourceDocumentEditIsActive()),
@@ -5161,10 +5166,10 @@ export function CanvasView() {
         const layer = activeRasterLayer(document);
 
         if (layer) {
-          const quad = transformCorners(layer);
+          const quad = layerContentCorners(layer);
           drawTransformQuad(quad);
           const shown = cornersOnScreen(quad);
-          drawFrameSize(shown, layer.quad ? transformMeasurement(quad) : layer.size, claimHandles({ zones: transformHandleZones(shown), drag: null }));
+          drawFrameSize(shown, layer.quad ? transformMeasurement(quad) : layerContentFrame(layer).size, claimHandles({ zones: transformHandleZones(shown), drag: null }));
         }
       }
 
@@ -5317,6 +5322,16 @@ export function CanvasView() {
           const light = (alpha: number) => inkAlpha(ringInk, alpha);
           if (adjusting) drawBrushFalloff(context, cursor, metrics.outerRadius, adjusting, (alpha) => inkAlpha(canvasInk.ink, alpha));
           if (trail) drawBrushTrail(context, cursor, toScreen(trail), light);
+          // Fainter rings where symmetry will paint too; Quick Mask strokes are never mirrored.
+          if (!quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')) {
+            const axis = { cx: viewport.panX + document.width * viewport.zoom / 2, cy: viewport.panY + document.height * viewport.zoom / 2 };
+            const radial = { mirror: toolOptions.symmetryMirror, segments: toolOptions.symmetrySegments };
+            context.globalAlpha = 0.55;
+            for (const copy of mirrorPoints(cursor, toolOptions.symmetryMode, axis, radial)) {
+              drawBrushRing(context, copy, { ...metrics, innerRadius: null }, light);
+            }
+            context.globalAlpha = 1;
+          }
           drawBrushRing(context, cursor, metrics, light);
           drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
           if (adjusting) drawHudPill(adjusting.label, { x: cursor.x + metrics.outerRadius * Math.SQRT1_2, y: cursor.y + metrics.outerRadius * Math.SQRT1_2 });
@@ -5398,7 +5413,7 @@ export function CanvasView() {
       // which sources actually moved; anything it cannot prove is re-read.
       const maskKey = (layer: Layer) => JSON.stringify(layer.hasMask ? [layer.maskProperties,
         layer.type !== 'raster' || layer.maskProperties?.offset ? [layer.offset, layer.size, layer.rotation, layer.quad] : null] : null);
-      void import('@/engine/layerThumbnailRetention').then(({ retainLayerThumbnailsAsync }) => (
+      void import('@/engine/layerThumbnailRetention').then(({ layerThumbnailSize, retainLayerThumbnailsAsync }) => (
         controller.signal.aborted || useEditorStore.getState().document !== current || compositorRef.current !== compositor ? null : retainLayerThumbnailsAsync<ThumbnailWitness>(
         current.layers.map((layer) => layer.id),
         retention.entries,
@@ -5425,12 +5440,13 @@ export function CanvasView() {
               return {};
             }
 
+            const { width, height } = layerThumbnailSize(layerSourceSize(layer));
             const [layerThumb, maskThumb] = await Promise.all([
               layer.type === 'raster'
-                ? compositor.captureLayerThumbnailAsync(layer, false, 40, 32, controller.signal)
+                ? compositor.captureLayerThumbnailAsync(layer, false, width, height, controller.signal)
                 : Promise.resolve(null),
               layer.hasMask
-                ? compositor.captureLayerThumbnailAsync(layer, true, 40, 32, controller.signal)
+                ? compositor.captureLayerThumbnailAsync(layer, true, width, height, controller.signal)
                 : Promise.resolve(null),
             ]);
             return {
@@ -5656,6 +5672,7 @@ export function CanvasView() {
     autosaveUnprotectedTabsSnapshot,
   );
   const autosaveSaveProjectActionRef = useRef<(tabId?: string) => void>(() => undefined);
+  const reviewRecoveryCopiesRef = useRef<() => void>(() => undefined);
   const autosaveProtectionToastedRef = useRef(new Map<string, { readonly code: UnprotectedAutosaveCode; readonly documentId: string }>());
   useEffect(() => {
     const toasted = autosaveProtectionToastedRef.current;
@@ -5689,8 +5706,8 @@ export function CanvasView() {
       if (shown) retire(shown.documentId);
       toasted.set(entry.tabId, { code: entry.code, documentId });
       const action = entry.code === 'quota' ? {
-        label: OPEN_PROJECTS_FOR_STORAGE,
-        run: openProjectsForStorage,
+        label: RECOVERY_STORAGE_FULL_ACTION,
+        run: () => { reviewRecoveryCopiesRef.current(); },
       } : {
         label: AUTOSAVE_SAVE_PROJECT_ACTION_LABEL,
         run: () => {
@@ -6453,7 +6470,8 @@ export function CanvasView() {
 
   const restoreSessions = useCallback(async (sessions: StoredSession[], controls: RecoveryRestoreBatchControls): Promise<RecoveryRestoreReviewResult> => {
     const result = await restoreRecoveryBatch(sessions, async (session) => {
-      if (documentTabsRef.current.some((tab) => tab.id === (session.tabId ?? 'current'))) return 'skipped';
+      const refusal = recoveryRestoreRefusal(session, documentTabsRef.current, activeDocumentTabIdRef.current, useEditorStore.getState().document !== null);
+      if (refusal) return refusal;
       const cleanupWitness = recoveryCheckpointWitnessFromOffer(session);
       let keepCheckpoint = false;
       let restoredTabId = null as string | null;
@@ -6494,12 +6512,34 @@ export function CanvasView() {
     const notice = recoveryRestoreBatchSummary(result.statuses);
     if (controls.canPresent()) {
       const restored = result.statuses.includes('restored');
-      showToast(notice + (restored ? ' ' + RECOVERY_REVIEW_BOUNDARY : ''), result.retained.length > 0 ? 'error' : 'info');
+      showToast(notice + (restored ? ' ' + RECOVERY_REVIEW_BOUNDARY : ''), result.retained.length > 0 || (!restored && result.statuses.includes('kept')) ? 'error' : 'info');
     }
     return { retained: result.retained, unattempted: result.unattempted, notice };
-  }, [documentTabsRef, openProject, recoverySuccessObserverRef, restoreTiledSession, runAsNewDocumentTab, showToast]);
+  }, [activeDocumentTabIdRef, documentTabsRef, openProject, recoverySuccessObserverRef, restoreTiledSession, runAsNewDocumentTab, showToast]);
 
-  const recoveryReview = useRecoveryReview(restoreSessions, showToast);
+  const autosaveDeferMs = useCallback((): number => {
+    const deferMs = contextCheckpointDeferMs({
+      now: Date.now(),
+      lastViewportActivityAt: lastViewportActivityAtRef.current,
+      gestureActive: canvasInteractionState.panRef.current !== null
+        || pinchRef.current !== null
+        || sourceDocumentEditIsActive()
+        || hasPendingRasterCommit()
+        || hasActiveMaskPropertiesDraft()
+        || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
+    });
+    return deferMs;
+  }, [canvasInteractionState.panRef, pinchRef, sourceDocumentEditIsActive]);
+  const autosaveRetryPortRef = useRef({ deferMs: autosaveDeferMs, write: autosaveRecovery });
+  autosaveRetryPortRef.current = { deferMs: autosaveDeferMs, write: autosaveRecovery };
+  const [autosaveStorageRetry] = useState(() => createRecoveryStorageRetry({
+    deferMs: () => autosaveRetryPortRef.current.deferMs(),
+    write: () => autosaveRetryPortRef.current.write(),
+  }));
+  useEffect(() => autosaveStorageRetry.cancel, [autosaveStorageRetry]);
+
+  const recoveryReview = useRecoveryReview(restoreSessions, showToast, autosaveStorageRetry.request);
+  reviewRecoveryCopiesRef.current = recoveryReview.review;
   const { observeHandled: observeRecoveryHandled } = recoveryReview;
   useLayoutEffect(() => {
     recoverySuccessObserverRef.current = observeRecoveryHandled;
@@ -6519,16 +6559,7 @@ export function CanvasView() {
 
     let timer = 0;
     const runOrDefer = () => {
-      const deferMs = contextCheckpointDeferMs({
-        now: Date.now(),
-        lastViewportActivityAt: lastViewportActivityAtRef.current,
-        gestureActive: canvasInteractionState.panRef.current !== null
-          || pinchRef.current !== null
-          || sourceDocumentEditIsActive()
-          || hasPendingRasterCommit()
-          || hasActiveMaskPropertiesDraft()
-          || contextRestoreStoreBusy(useEditorStore.getState(), useDocumentTabsStore.getState()),
-      });
+      const deferMs = autosaveDeferMs();
       if (deferMs > 0) {
         timer = window.setTimeout(runOrDefer, deferMs);
         return;
@@ -6538,7 +6569,7 @@ export function CanvasView() {
     timer = window.setTimeout(runOrDefer, contextCheckpointDelayMs(resourceCheckpointRef.current?.tabs, document.id));
 
     return () => window.clearTimeout(timer);
-  }, [autosaveRecovery, canvasInteractionState.panRef, dirty, document, history, pinchRef, sourceDocumentEditIsActive]);
+  }, [autosaveDeferMs, autosaveRecovery, dirty, document, history]);
 
   const hasInlineTextDraft = useCallback((documentId: string) => inlineTextEditRef.current?.documentId === documentId, []);
   const {
@@ -11730,9 +11761,10 @@ export function CanvasView() {
             // to the snap threshold, and once focused it owns Arrow, Shift+Arrow,
             // Delete and Escape from any tool. Suppressing the outline left the
             // only keyboard target on the canvas with nothing to show for focus.
+            // A layer dragged across a guide keeps the move cursor: the strips step aside while the canvas is pressed.
             className={vertical
-              ? 'focus-ring absolute z-[8] cursor-ew-resize border-0 bg-transparent p-0'
-              : 'focus-ring absolute z-[8] cursor-ns-resize border-0 bg-transparent p-0'}
+              ? 'focus-ring absolute z-[8] cursor-ew-resize border-0 bg-transparent p-0 [:active>&:not(:active)]:!pointer-events-none'
+              : 'focus-ring absolute z-[8] cursor-ns-resize border-0 bg-transparent p-0 [:active>&:not(:active)]:!pointer-events-none'}
             data-canvas-guide-id={guide.id}
             key={guide.id}
             onBlur={() => setSelectedGuideId((current) => (current === guide.id ? null : current))}

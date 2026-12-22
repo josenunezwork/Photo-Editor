@@ -88,6 +88,12 @@ describe('inspectInitialLocalSubmissionV1', () => {
     }
   });
 
+  it.each(['darken it, but not the background', 'make it warmer except the background', 'darken it but not the label'])('never flashes “%s” over the whole photo', text => {
+    expect(inspectInitialLocalSubmissionV1({
+      text, document: createBlankDocument(1600, 1100, 'Photo'), photoStatistics: analysePhotoStatistics(new Uint8ClampedArray(64).fill(120)),
+    })).toEqual({ kind: 'admit-first' });
+  });
+
   it('still shows an angle the person gave at once', () => {
     expect(inspectInitialLocalSubmissionV1({
       text: 'rotate it 3 degrees', document: createBlankDocument(1600, 1100, 'Photo'), photoStatistics: null,

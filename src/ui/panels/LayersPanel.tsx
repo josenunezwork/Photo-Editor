@@ -56,7 +56,8 @@ import { canCreateLayerMask, hasVisibleLayerBelowMask, LAYER_MASK_TARGET_COPY, l
 import { activeLayerWorkflowFilterCount, DEFAULT_LAYER_WORKFLOW_FILTERS, layerWorkflowFilterKey, type LayerWorkflowFilters as WorkflowFilters } from '@/lib/layer/layerWorkflowFilters';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
 import { layerStackStatusMeta, layerStackSummaryCopyMeta, layerStackSummaryPayload, type LayerStackStatusChipId } from '@/lib/layer/layerStackSummary';
-import { layerDocumentBounds, layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
+import { layerContentBounds } from '@/lib/layer/layerContentBounds';
+import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { navigatorFitRectViewport } from '@/lib/shell/navigator';
 import { stampVisibleActionMeta } from '@/lib/stampVisible';
 import {
@@ -2264,7 +2265,7 @@ export function LayersPanel() {
     }
 
     const nextViewport = navigatorFitRectViewport(
-      layerDocumentBounds(layer),
+      layerContentBounds(layer),
       currentDocument.width,
       currentDocument.height,
       state.canvasSize.width,

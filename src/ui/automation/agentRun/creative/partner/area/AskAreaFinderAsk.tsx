@@ -13,6 +13,9 @@ import { downloadAskAreaFinder, reconsiderAskAreaFinder } from './askAreaSegment
  */
 const dropSecondPress = (event: MouseEvent) => { if (event.detail > 1) { event.preventDefault(); event.stopPropagation(); } };
 
+/** In the narrow box the shared line wraps: its buttons get a row of their own, set off from the sentence and at the right. */
+const ASK_LINE_ROOM = 'min-w-0 [&>[data-object-model-ask]]:gap-y-1.5 [&>[data-object-model-ask]>:last-child:not(:first-child)]:ml-auto';
+
 /**
  * The object finder's download question over Ask's box: the project screens' own line, with this model's sentence. The
  * running download is not drawn here; the composer bar already shows it with its Cancel. `photoKey` names the open
@@ -46,8 +49,8 @@ export function AskAreaFinderAsk({ photoKey, onAnswered }: {
     download() { void downloadAskAreaFinder(); onAnswered(); },
     withdraw: declineAskAreaFinder,
   };
-  return <div className="contents" onClickCapture={dropSecondPress}>
+  return <div className={ASK_LINE_ROOM} onClickCapture={dropSecondPress}>
     <ObjectModelAsk ask={model} question={ASK_AREA_COPY.finderAsk} onNotNow={onAnswered} />
-    {sendHeld ? <p role="alert" className="text-[12px] leading-4 text-primary" data-ask-area-finder="send-held">{ASK_AREA_COPY.finderSendHeld}</p> : null}
+    {sendHeld ? <p role="alert" className="pt-1 text-[12px] leading-4 text-primary" data-ask-area-finder="send-held">{ASK_AREA_COPY.finderSendHeld}</p> : null}
   </div>;
 }

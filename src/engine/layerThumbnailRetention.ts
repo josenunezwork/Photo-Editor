@@ -12,6 +12,16 @@
  * whose proof no longer holds.
  */
 
+const THUMBNAIL_LONG_EDGE = 64;
+const THUMBNAIL_SHORT_EDGE = 4;
+
+/** Capture size in the source's own proportions, so no layer is drawn squashed. */
+export function layerThumbnailSize(source: { readonly w: number; readonly h: number }): { width: number; height: number } {
+  const scale = THUMBNAIL_LONG_EDGE / Math.max(1, source.w, source.h);
+  const edge = (length: number) => Math.max(THUMBNAIL_SHORT_EDGE, Math.round(length * scale));
+  return { width: edge(source.w), height: edge(source.h) };
+}
+
 /** The encoded images the layers panel shows for one layer. */
 export interface RetainedThumbnailImage {
   layer?: string;

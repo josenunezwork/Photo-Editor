@@ -1,4 +1,4 @@
-import { layerTransformPosition, layerTransformSize } from '@/lib/layer/layerQuad';
+import { layerContentPosition, layerContentSize } from '@/lib/layer/layerContentGeometry';
 import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { croppedLayerRefusal, layerAlignTargetBounds } from '@/lib/layer/layerAlign';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
@@ -747,7 +747,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
     const watch = { frame: 0, x, y, move: (event: { clientX: number; clientY: number }) => { watch.x = event.clientX; watch.y = event.clientY; } };
     const check = () => {
       const box = chip.getBoundingClientRect();
-      if (chip.isConnected && watch.x >= box.left && watch.x <= box.right && watch.y >= box.top && watch.y <= box.bottom) {
+      // The browser hit-tests whole pixels and chips sit on half ones, so an entry can report a point just outside the box.
+      if (chip.isConnected && watch.x >= box.left - 1 && watch.x <= box.right + 1 && watch.y >= box.top - 1 && watch.y <= box.bottom + 1) {
         watch.frame = window.requestAnimationFrame(check);
       } else {
         endLookPresetHover(presetId);
@@ -1234,7 +1235,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
   // See the empty branch: the layout frame leads only when the document has one.
   const layoutFrames = document ? <LayoutFramesSection document={document} onChange={setLayoutFrames} /> : null;
   const layoutFramesLead = (document?.layoutFrames.length ?? 0) > 0;
-  const position = layerTransformPosition(activeLayer);
+  const position = layerContentPosition(activeLayer);
   const notes = [
     selectedLayerCount > 1 ? inspectorSelectionNote(selectedLayerCount, shortenName(activeLayer.name)) : null,
     inspectorLayerNote(activeLayer),
@@ -1757,9 +1758,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           + ', '
           + Math.round(position.y).toString()
           + ' · '
-          + Math.round(layerTransformSize(activeLayer).w).toString()
+          + Math.round(layerContentSize(activeLayer).w).toString()
           + '×'
-          + Math.round(layerTransformSize(activeLayer).h).toString()
+          + Math.round(layerContentSize(activeLayer).h).toString()
         }
         title={activeLayer.text ? textPlacementCopy.canvasPosition : 'Position & transform'}
       >
@@ -1970,7 +1971,7 @@ function LayerPositionSection({
     }
   };
   const nudgeLayer = (axis: 'x' | 'y', delta: number) => {
-    runInspectorEdit(() => setLayerPosition(layer.id, axis, layerTransformPosition(layer)[axis] + delta));
+    runInspectorEdit(() => setLayerPosition(layer.id, axis, layerContentPosition(layer)[axis] + delta));
   };
   // One "Relative to" choice drives Fit, Fill, Crop, Center, Anchor and Align. It lives here only: the buttons call
   // the same store actions the canvas and selection twins called, so one press is still one History command.

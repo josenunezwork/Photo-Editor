@@ -1,12 +1,16 @@
-import type { ReactNode } from 'react';
+import { useState, type ReactNode, type RefObject } from 'react';
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import { ChevronRight } from 'lucide-react';
+import type { LibraryDocumentRef } from '@/lib/library/types';
 import { MenuCheck, MenuKeys, MenuReasonTip } from '@/ui/primitives/menuParts';
 import {
   MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS,
   REFUSED_ROW_PROPS, SUBMENU_PLACEMENT,
 } from '@/ui/primitives/menuStyles';
 import { useSubmenu } from '@/ui/primitives/useSubmenu';
+import { documentFlag, documentRating } from './browserModel';
+import type { ProjectGridTileHost } from './ProjectGridTile';
+import type { ProjectMenuMarks } from './projectMenuMarks';
 import { PROJECT_PLACEHOLDER_REFUSAL } from './refusedProjectControlCopy';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 
@@ -18,8 +22,8 @@ function Label({ marked, children }: { marked?: boolean; children: ReactNode }) 
 }
 
 /**
- * A photo's right-click menu. Each review action appears only when its handler is given, so a grid that backs
- * only Rename (the product families grid) keeps a one-item menu. Hints name keys the grid already handles.
+ * A photo's right-click menu. Each review action appears only when its handler is given. Hints name keys the grid
+ * already handles.
  */
 export function ProjectPhotoContextMenu({ children, disabled, many = false, canOpen = true, flag, rating, onRename, onInfo, onOpen, onFlag, onRate, onRemove, onOpenChange }: {
   children: ReactNode; disabled: boolean;
@@ -90,4 +94,39 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
       </ContextMenu.Content>
     </ContextMenu.Portal>
   </ContextMenu.Root>;
+}
+
+export type ProjectPhotoMenuHost = Pick<ProjectGridTileHost,
+  'open' | 'menuTargets' | 'menuMarks' | 'flagFromMenu' | 'rateFromMenu' | 'renameFromMenu' | 'info' | 'removeFromMenu'>;
+
+/** The right-click menu of a photo on the project page, the same in the plain grid and in By Product. */
+export function ProjectPhotoHostMenu({ host, photo, working, opener, children }: {
+  host: RefObject<ProjectPhotoMenuHost>;
+  photo: LibraryDocumentRef;
+  working: boolean;
+  /** The photo's own button, which takes focus back from the editor or the remove question. */
+  opener: () => HTMLButtonElement | null;
+  children: ReactNode;
+}) {
+  const [many, setMany] = useState(false);
+  // Read as the menu opens: the selection's shared marks, which the rows tick.
+  const [marks, setMarks] = useState<ProjectMenuMarks>({ flag: null, rating: null });
+  return <ProjectPhotoContextMenu disabled={working} many={many} canOpen={photo.source.kind !== 'placeholder'}
+    flag={marks.flag} rating={marks.rating}
+    onOpenChange={open => {
+      if (!open) return;
+      const several = (host.current?.menuTargets(photo) ?? 1) > 1;
+      setMany(several);
+      // Without a host answer, one photo reads its own marks and a selection ticks nothing.
+      setMarks(host.current?.menuMarks?.(photo)
+        ?? (several ? { flag: undefined, rating: undefined } : { flag: documentFlag(photo), rating: documentRating(photo) }));
+    }}
+    onOpen={() => { const button = opener(); if (button) host.current?.open(photo, button); }}
+    onFlag={value => host.current?.flagFromMenu(photo, value)}
+    onRate={value => host.current?.rateFromMenu(photo, value)}
+    onRename={() => host.current?.renameFromMenu(photo)}
+    onInfo={() => host.current?.info(photo)}
+    onRemove={() => host.current?.removeFromMenu(photo, opener())}>
+    {children}
+  </ProjectPhotoContextMenu>;
 }
