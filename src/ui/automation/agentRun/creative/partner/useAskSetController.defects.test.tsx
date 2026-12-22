@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { act, cleanup, waitFor } from '@testing-library/react';
+import { act, cleanup } from '@testing-library/react';
+import { waitForHook as waitFor } from '@/test/waitForHook';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { encodeGeneralImagePixels } from '@/lib/automation/generalImage/pixels';

@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { KeepJoinRead } from '@/lib/automation/project/keepJoin/keepJoinPick';
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { LibraryProject } from '@/lib/library/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
+import { passTime, skippableClock } from '@/test/skippableClock';
+import { waitForHook as waitFor } from '@/test/waitForHook';
 
 const mocks = vi.hoisted(() => ({
   answers: [] as KeepJoinRead[],
@@ -45,13 +47,15 @@ describe('useKeepJoin', () => {
   });
 
   it('reads again when the run changes in the jobs list, and once more after the record catches up', async () => {
-    // Real timers: the module loader itself waits on timers, so faking them stalls the record's import.
+    // A clock that keeps running: the module loader itself waits on timers, so one that stands still stalls the import.
+    skippableClock();
     const { KEEP_JOIN_REREAD_MS, useKeepJoin } = await import('./useKeepJoin');
     renderHook(() => useKeepJoin(project, 'job-1'));
     await waitFor(() => expect(mocks.calls).toHaveLength(1));
     act(() => { useAutomationJobsStore.setState({ jobs: [job(2)] }); });
     await waitFor(() => expect(mocks.calls).toHaveLength(2));
     expect(mocks.calls).toHaveLength(2);
+    await act(() => passTime(KEEP_JOIN_REREAD_MS));
     await waitFor(() => expect(mocks.calls).toHaveLength(3), { timeout: KEEP_JOIN_REREAD_MS + 1_500 });
   });
 
