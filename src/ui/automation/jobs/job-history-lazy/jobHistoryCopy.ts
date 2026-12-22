@@ -3,18 +3,18 @@ import { arrowText, countNoun } from '@/lib/shell/copyFormat';
 import { exactTimeText } from '@/lib/shell/timeFormat';
 
 export const JOB_HISTORY_COPY = Object.freeze({
-  title: 'Batch History',
+  title: 'Run History',
   description: 'Review recorded attempts and events saved on this device. This view does not confirm whether resuming is safe or whether exported files reached disk.',
   attempts: 'Attempts', phases: 'Current Steps', events: 'Recorded Events',
   attemptsHelp: 'Attempts appear in the order they ran. An interrupted attempt can mean a requested pause; its recorded reason is shown as saved.',
   phasesHelp: 'Shows the latest recorded steps for this run, not separate steps per attempt. Resuming can reset step progress.',
   eventsHelp: 'Recorded events are a summary of notable moments and sampled progress. Events are not tied to individual attempts, and run details and events are read separately.',
-  loadEvents: 'Load Recorded Events', refresh: 'Refresh', returnToJobs: 'Return to Activity', close: 'Close Batch History',
+  loadEvents: 'Load Recorded Events', refresh: 'Refresh', close: 'Close',
   reading: 'Reading saved details… Previous details, if shown, remain visible until each read finishes.',
   changed: 'This run changed since it was loaded or is no longer in Activity. Choose Refresh to load the latest saved details.',
   missing: 'This run could not be found. Any previously loaded details remain visible.',
   unreadable: 'The saved run record could not be read. Any previously loaded details remain visible.',
-  unsupported: 'The saved record is no longer a project batch run. Any previously loaded details remain visible.',
+  unsupported: 'The saved record is no longer a project run. Any previously loaded details remain visible.',
   jobFailed: 'Could not read the saved run details. Any previously loaded details remain visible.',
   eventsFailed: 'Could not read the recorded events. Any previously loaded events remain visible.',
   noAttempts: 'No attempts are recorded yet. A queued run may not have started.',

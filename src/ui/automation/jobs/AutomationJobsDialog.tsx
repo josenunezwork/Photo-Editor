@@ -145,6 +145,18 @@ import {
 import { countNoun } from '@/lib/shell/copyFormat';
 import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 
+/**
+ * The button a review was opened from, in the row Activity rebuilt after the review closed. Its element is new
+ * and the disclosure around it is shut again, so it is found by its words and its disclosures are opened.
+ */
+function reopenedRowControl(row: HTMLElement, label: string | null): HTMLButtonElement | null {
+  if (!label) return null;
+  const control = [...row.querySelectorAll('button')].find((button) => button.textContent === label && !button.disabled);
+  if (!control) return null;
+  for (let fold = control.closest('details'); fold; fold = fold.parentElement?.closest('details') ?? null) fold.open = true;
+  return control;
+}
+
 // Captured target results and their before/after compare load when a review opens, not with Jobs (ADR 0148).
 const AutomationJobTargetResults = retryableSurface(async () => {
   const module = await import('@/ui/automation/jobs/target-review-lazy/AutomationJobTargetResultsPanel');
@@ -2079,8 +2091,10 @@ export function AutomationJobsDialog({
     ? jobs.find((job) => job.id === targetResultsReview.jobId) ?? null
     : null;
   const targetResultsReturnJobIdRef = useRef<string | null>(null);
+  const targetResultsOpenerLabelRef = useRef<string | null>(null);
+  // Results replace Activity for a while; `open` alone keeps the control that opened Activity as the place to return to.
   useDialogFocusRestore(
-    open && targetResultsReview === null,
+    open,
     () => globalThis.document.getElementById('project-hub'),
   );
   const closeTooltip = useQuietCloseTooltip(open && targetResultsReview === null);
@@ -2138,6 +2152,7 @@ export function AutomationJobsDialog({
   }, [onOpenProjects, retireCheckpointReview, retireHistoryReview, retireStartReview, retireTargetResults]);
   const openTargetResults = useCallback((jobId: string, trigger: HTMLElement) => {
     targetResultsReturnJobIdRef.current = null;
+    targetResultsOpenerLabelRef.current = trigger instanceof HTMLButtonElement ? trigger.textContent : null;
     retireCheckpointReview();
     retireHistoryReview();
     retireStartReview();
@@ -2428,12 +2443,11 @@ export function AutomationJobsDialog({
     const root = contentRef.current;
     if (!root || !root.isConnected) return false;
     const row = root.querySelector<HTMLElement>(`[data-automation-job="${CSS.escape(jobId)}"]`);
-    const destination = row ?? root;
-    if (row) {
-      openEnclosingDisclosures(row);
-      row.scrollIntoView({ block: 'nearest' });
-    }
-    destination.focus({ preventScroll: true });
+    if (row) openEnclosingDisclosures(row);
+    const opener = row ? reopenedRowControl(row, targetResultsOpenerLabelRef.current) : null;
+    row?.scrollIntoView({ block: 'nearest' });
+    opener?.scrollIntoView({ block: 'nearest' });
+    (opener ?? row ?? root).focus({ preventScroll: true });
     if (consume) targetResultsReturnJobIdRef.current = null;
     return true;
   }, []);
@@ -3603,6 +3617,7 @@ export function AutomationJobsDialog({
       <AutomationJobTargetResults
         loadOpen={targetResultsReview !== null}
         review={targetResultsReview}
+        runName={targetResultsJob ? automationJobDisplayName(targetResultsJob) : undefined}
         stale={targetResults.stale}
         feedback={targetResults.reviewFeedback}
         onClose={() => {
