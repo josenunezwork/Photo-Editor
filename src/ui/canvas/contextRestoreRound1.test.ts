@@ -222,14 +222,12 @@ describe('finding 3: a capture is recorded only against the live state it starte
     expect(source).toContain('history: store.history,');
   });
 
-  it('keeps the last checkpoint until the capture is about to rewrite its pixels, and through a refused capture', () => {
+  it('drops the last checkpoint only when the capture is about to rewrite its pixels', () => {
+    // What a refused or interrupted capture does with it runs in contextRefusedCapture.test.ts.
     const source = canvasSource();
     const start = source.indexOf('if (captureStillCurrent()) try {');
     const capture = source.slice(start, source.indexOf('if (captureStillCurrent()) {', start));
-    // The only drop is inside the callback: before it, a refused or interrupted capture leaves a restorable checkpoint.
     expect(capture.split('resourceCheckpointRef.current = null')).toHaveLength(2);
     expect(capture).toContain('undefined, () => { resourceCheckpointRef.current = null; })');
-    const inner = source.slice(source.indexOf("performance.measure('gimpshop:context-checkpoint'", start), source.indexOf('return { ok: false, saved: 0,', start));
-    expect(inner.split('resourceCheckpointRef.current = null')).toHaveLength(2);
   });
 });

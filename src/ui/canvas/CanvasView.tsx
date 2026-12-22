@@ -6251,8 +6251,9 @@ export function CanvasView() {
             try { performance.measure('gimpshop:context-checkpoint', { start: captureStartedAt, end: performance.now() }); } catch { /* Timing only. */ }
           }
         } catch {
-          // A refused capture wrote nothing, so the last checkpoint (if the callback did not drop it) can still
-          // bring the photo back as it was then; planContextRestore never treats a stale one as exact.
+          // Refused with nothing moved, so for the photo itself (too large), and every later capture will be too: the
+          // last checkpoint would only get older. A loss or edit during the capture keeps it, untouched, to resume from.
+          if (captureStillCurrent()) resourceCheckpointRef.current = null;
         }
       }
 
@@ -6264,6 +6265,9 @@ export function CanvasView() {
     // The capture may have been dropped or refused; the stored copy is written
     // only from the context and tab list this run started from.
     if (!captureStillAllowed()) return refused();
+    // The stored copy is about to be newer than a checkpoint of earlier edits. Resuming that one after a display loss
+    // would let the next autosave overwrite or clear the newer copy, so it goes, whatever stopped the capture.
+    if (resourceCheckpointRef.current?.signature !== signatureAtStart) resourceCheckpointRef.current = null;
     let releaseResourceVisit: (() => void) | undefined;
     const savedTabIds: string[] = [];
     const result = await writeRecoveryCheckpointTabs(
