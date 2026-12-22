@@ -35,6 +35,7 @@ export const PROJECT_GRID_COPY = {
   conflict: 'These photos changed. Reopen Rename to review the current names.',
   quickLook: 'Quick Look', previewUnavailable: 'A larger preview is unavailable. Open the saved source to grant file access.',
   quickLookPosition: (position: number, total: number) => `${position.toString()} of ${total.toString()}`,
+  quickLookSelectedPosition: (position: number, total: number) => `${position.toString()} of ${total.toString()} selected`,
   quickLookClose: 'Close',
   quickLookPrevious: 'Previous photo',
   quickLookNext: 'Next photo',

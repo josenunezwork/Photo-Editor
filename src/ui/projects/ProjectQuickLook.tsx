@@ -24,6 +24,8 @@ export interface ProjectQuickLookProps {
   readonly photo: LibraryDocumentRef;
   readonly index: number;
   readonly count: number;
+  /** The photos walked are the selected ones, not every shown photo. */
+  readonly ofSelection?: boolean;
   readonly onNavigate: (key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown') => void;
   readonly onClose: () => void;
 }
@@ -37,7 +39,7 @@ interface Comparison {
   error?: string;
 }
 
-export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: ProjectQuickLookProps) {
+export function ProjectQuickLook({ photo, index, count, ofSelection = false, onNavigate, onClose }: ProjectQuickLookProps) {
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [loaded, setLoaded] = useState<{ photoId: string; url: string | null; unavailable: boolean } | null>(null);
   useEffect(() => {
@@ -183,7 +185,7 @@ export function ProjectQuickLook({ photo, index, count, onNavigate, onClose }: P
       <span className="hidden min-w-0 truncate text-[11px] text-muted sm:inline">{canCompare ? COPY.quickLookCompareHint : COPY.quickLookHint}</span>
       <div className="flex items-center gap-1">
         <span className="numeric px-1 text-[12px] text-secondary" data-quick-look-counter="true">
-          {COPY.quickLookPosition(index + 1, count)}
+          {ofSelection ? COPY.quickLookSelectedPosition(index + 1, count) : COPY.quickLookPosition(index + 1, count)}
         </span>
         <Tooltip content={COPY.quickLookPrevious} shortcut="←" side="top">
           <button

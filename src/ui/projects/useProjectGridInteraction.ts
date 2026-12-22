@@ -450,8 +450,16 @@ export function useProjectGridInteraction(ports: GridPorts) {
     revealPhotoInPane(id, true, 'start');
   };
   const landOnPhoto = useCallback((id: string) => landRef.current(id), []);
-  const quickLookIndex = quickLookId ? allIndexById.get(quickLookId) ?? -1 : -1;
-  const quickLook = quickLookIndex >= 0 ? allShown[quickLookIndex] ?? null : null;
+  // Opened on one of several selected photos, Quick Look walks those; otherwise every shown photo.
+  const quickLookPhotos = useMemo(() => {
+    if (quickLookId === null || ports.selected.size < 2 || !ports.selected.has(quickLookId)) return allShown;
+    const chosen = allShown.filter(photo => ports.selected.has(photo.id));
+    return chosen.length > 1 ? chosen : allShown;
+  }, [quickLookId, ports.selected, allShown]);
+  const quickLookSelection = quickLookPhotos !== allShown;
+  const quickLookIndex = quickLookId === null ? -1
+    : quickLookSelection ? quickLookPhotos.findIndex(photo => photo.id === quickLookId) : allIndexById.get(quickLookId) ?? -1;
+  const quickLook = quickLookIndex >= 0 ? quickLookPhotos[quickLookIndex] ?? null : null;
   const beginRename = (photo: LibraryDocumentRef, targets: readonly LibraryDocumentRef[]) => {
     const active = document.activeElement instanceof HTMLElement && !document.activeElement.closest('[role="menu"], [data-radix-menu-content]')
       ? document.activeElement
@@ -566,13 +574,14 @@ export function useProjectGridInteraction(ports: GridPorts) {
       setGridFocused(false);
     }
   });
-  // Quick Look previews all shown photos (pinned, first-row, and windowed) and moves roving focus without changing selection.
+  // Quick Look moves roving focus (pinned, first-row and windowed photos alike) without changing the selection. Selected
+  // photos may lie anywhere in the grid, so Up and Down step through them one by one.
   const stepQuickLook = (key: 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown') => {
     if (ports.busy || quickLookIndex < 0) return;
-    const nextIndex = gridArrowIndex(quickLookIndex, key, gridColumns(), allShown.length);
-    const nextPhoto = allShown[nextIndex];
+    const nextIndex = gridArrowIndex(quickLookIndex, key, quickLookSelection ? 1 : gridColumns(), quickLookPhotos.length);
+    const nextPhoto = quickLookPhotos[nextIndex];
     if (!nextPhoto || nextPhoto.id === quickLookId) return;
-    setFocusedPhoto(nextPhoto.id, indexById.get(nextPhoto.id) ?? nextIndex);
+    setFocusedPhoto(nextPhoto.id, indexById.get(nextPhoto.id) ?? allIndexById.get(nextPhoto.id) ?? nextIndex);
     setQuickLookId(nextPhoto.id);
     revealPhotoInPane(nextPhoto.id, false, 'nearest');
   };
@@ -656,6 +665,8 @@ export function useProjectGridInteraction(ports: GridPorts) {
     returnToPhoto,
     quickLook,
     quickLookIndex,
+    quickLookCount: quickLookPhotos.length,
+    quickLookSelection,
     openQuickLook: (photo: LibraryDocumentRef) => {
       if (ports.busy) return;
       quickLookSpot.current = lastProjectTileSpot(ports.pane.current, photo.id);
