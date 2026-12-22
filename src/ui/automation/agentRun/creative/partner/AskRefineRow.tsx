@@ -158,7 +158,7 @@ export function AskRefineRow({
         </p>
       ) : null}
       {paidHoldNotice ? (
-        <div data-ask-refine-paid-hold="true" className="text-center">
+        <div data-ask-refine-paid-hold="true" className="floating-material rounded-full border border-border px-2.5 py-0.5 text-center shadow-sm">
           {paidHoldNotice}
         </div>
       ) : null}
