@@ -14,10 +14,12 @@ import { useEditorStore } from '@/state/editorStore';
 import { currentHistoryIndex, type HistoryState } from '@/state/history';
 
 import {
+  HISTORY_JUMP_WOULD_CLEAR_REDO,
   HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE,
   HISTORY_SNAPSHOT_JUMP_UNCONFIRMED_NOTICE,
   historySnapshotStateChoice,
 } from './historyPanelCopy';
+import { draftHeldBackJump } from './useHistoryTimelineReturn';
 
 interface HistorySnapshotStateOption {
   readonly value: string;
@@ -208,7 +210,8 @@ export function useHistorySnapshotWorkflow() {
       if (!mountedRef.current || after.document?.id !== documentId
         || after.documentReplacementEpoch !== before.documentReplacementEpoch
         || !final || final.entryIndex !== currentHistoryIndex(after.history)) {
-        return { status: 'refused', notice: HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE };
+        return { status: 'refused', notice: final && draftHeldBackJump(after, final.entryIndex)
+          ? HISTORY_JUMP_WOULD_CLEAR_REDO : HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE };
       }
       return { status: 'confirmed', name: final.name };
     };

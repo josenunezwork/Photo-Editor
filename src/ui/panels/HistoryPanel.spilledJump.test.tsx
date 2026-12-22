@@ -12,6 +12,7 @@ import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 
 import { HistoryPanel } from './HistoryPanel';
 import {
+  HISTORY_JUMP_WOULD_CLEAR_REDO,
   HISTORY_SNAPSHOT_JUMP_REFUSED_NOTICE,
   HISTORY_TIMELINE_RETURN_REFUSED,
   HISTORY_TIMELINE_RETURN_UNCERTAIN,
@@ -178,33 +179,80 @@ describe('HistoryPanel jumps over spilled history and active drafts', () => {
     });
   });
 
-  // DEFECT (src/state/editorStore.ts:5703-5756, src/ui/panels/useHistoryTimelineReturn.ts:242-255):
-  // Clicking an earlier History row while an opacity slider draft is active causes
-  // jumpToHistory() to invoke undo(), which silently commits the uncommitted
-  // opacity draft (wiping any existing Redo steps!) and mutates the timeline
-  // length, making useHistoryTimelineReturn report status="uncertain"
-  // (HISTORY_TIMELINE_RETURN_UNCERTAIN) even though the user only clicked a row.
-  it.fails('does not wipe Redo or report an uncertain timeline when clicking an earlier History row during an active opacity draft', () => {
+  /** Opening state, Step 1 (current), Step 2 in Redo, and an opacity change still in progress. */
+  function openOpacityDraftOverRedo() {
     const store = useEditorStore.getState();
-    store.setDocument(createBlankDocument(8, 8, 'Opacity draft jump'));
+    const doc = createBlankDocument(8, 8, 'Opacity draft jump');
+    store.setDocument(doc);
     const layerId = useEditorStore.getState().activeLayerId!;
+    const created = createHistoryBookmark([], useEditorStore.getState().history, 'Opening');
+    persistHistoryBookmarks(doc.id, created.bookmarks);
     store.setLayerName(layerId, 'Step 1');
     store.setLayerName(layerId, 'Step 2');
-    store.undo(); // cursor at Step 1 (index 0), Step 2 is in Redo
-
+    store.undo();
     const draft = store.beginLayerOpacityChange(layerId);
-    expect(draft.status).toBe('started');
-    if (draft.status !== 'started') return;
+    if (draft.status !== 'started') throw new Error('Expected an opacity draft.');
     store.previewLayerOpacity(draft.token, 0.4);
+    return { token: draft.token, bookmark: created.bookmark! };
+  }
+
+  it('does not wipe Redo or report an uncertain timeline when clicking an earlier History row during an active opacity draft', () => {
+    const { token } = openOpacityDraftOverRedo();
+    const before = useEditorStore.getState();
 
     renderPanel();
-    const openingRow = screen.getByRole('option', { name: new RegExp(HISTORY_BASELINE_LABEL, 'i') });
-    fireEvent.click(openingRow);
+    const openingRow = () => screen.getByRole('option', { name: new RegExp(HISTORY_BASELINE_LABEL, 'i') });
+    fireEvent.click(openingRow());
 
-    // Clicking an earlier row during an active draft should either cleanly block
-    // like effectDraft or settle without reporting an uncertain timeline corruption
-    // and without destroying the Step 2 redo entry.
     expect(screen.queryByText((content) => content.includes(HISTORY_TIMELINE_RETURN_UNCERTAIN))).toBeNull();
-    expect(useEditorStore.getState().history.redoStack.some((entry) => entry.label === 'Rename layer')).toBe(true);
+    expect(screen.getAllByText((content) => content.includes(HISTORY_JUMP_WOULD_CLEAR_REDO)).length).toBeGreaterThan(0);
+    const held = useEditorStore.getState();
+    expect(held.history).toBe(before.history);
+    expect(held.history.redoStack.some((entry) => entry.label === 'Rename layer')).toBe(true);
+    expect(held.document).toBe(before.document);
+    expect(held.opacityDraft).toBe(before.opacityDraft);
+
+    // Cancelling, as the notice says, lets the same click arrive with every Redo step kept.
+    act(() => { useEditorStore.getState().cancelLayerOpacityChange(token); });
+    fireEvent.click(openingRow());
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().history.redoStack).toHaveLength(2);
+    expect(screen.queryByText((content) => content.includes(HISTORY_JUMP_WOULD_CLEAR_REDO))).toBeNull();
+  });
+
+  it('does not blame Redo when an unmoved opacity draft dropped a jump that was loading', async () => {
+    const step = spilledStep();
+    const store = useEditorStore.getState();
+    store.setDocument(createBlankDocument(8, 8, 'Unmoved draft during a load'));
+    const layerId = useEditorStore.getState().activeLayerId!;
+    store.setLayerName(layerId, 'Step 1');
+    store.commitCompletedResourceCommand('Stroke 2', () => undefined, () => undefined, undefined, 1024, {
+      spillController: step.spill,
+    });
+    store.setLayerName(layerId, 'Step 3');
+    store.undo();
+    const before = useEditorStore.getState().history;
+
+    renderPanel();
+    fireEvent.click(screen.getByRole('option', { name: new RegExp(HISTORY_BASELINE_LABEL, 'i') }));
+    expect(step.hydrate).toHaveBeenCalled();
+    act(() => { expect(store.beginLayerOpacityChange(layerId).status).toBe('started'); });
+    act(() => { step.finish(); });
+
+    // Settling an unmoved draft adds no step, so going back would keep Redo.
+    await waitFor(() => {
+      expect(screen.getAllByText((content) => content.includes(HISTORY_TIMELINE_RETURN_REFUSED)).length).toBeGreaterThan(0);
+    });
+    expect(screen.queryByText((content) => content.includes(HISTORY_JUMP_WOULD_CLEAR_REDO))).toBeNull();
+    expect(useEditorStore.getState().history).toBe(before);
+  });
+
+  it('says why a Bookmark jump was held back during an active opacity draft', () => {
+    const { bookmark } = openOpacityDraftOverRedo();
+    const before = useEditorStore.getState().history;
+    const { container } = renderPanel();
+    fireEvent.click(container.querySelector<HTMLButtonElement>(`[data-history-snapshot-id="${bookmark.id}"]`)!);
+    expect(screen.getAllByText((content) => content.includes(HISTORY_JUMP_WOULD_CLEAR_REDO)).length).toBeGreaterThan(0);
+    expect(useEditorStore.getState().history).toBe(before);
   });
 });

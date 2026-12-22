@@ -1005,6 +1005,7 @@ export interface EditorState extends AnnotationSlice, BrushTipLibrarySlice, Chan
    * Returns 'loading' when steps on the path are still on disk: the cursor has not moved, and the jump
    * runs once they are read. `whenLoaded` is then called exactly once, after that deferred jump ran or
    * was dropped (a failed read, a newer edit); it is never called for a jump that returns 'ran'.
+   * A jump to an earlier step moves nothing while an open opacity or adjustment draft would clear Redo by settling.
    */
   jumpToHistory: (entryIndex: number, whenLoaded?: () => void) => 'ran' | 'loading';
   clearHistory: () => void;
@@ -1164,6 +1165,11 @@ function normalizeEffectParamForCompare(type: AdjustmentOpType, key: string, val
   return value;
 }
 
+function layerOpacityDraftChanged(draft: ActiveLayerOpacityDraft, current: Document): boolean {
+  return draft.layerIds.some((layerId) => findLayerById(draft.before.layers, layerId)?.opacity
+    !== findLayerById(current.layers, layerId)?.opacity);
+}
+
 function effectNodesEqualByValue(before: AdjustmentNode | null, after: AdjustmentNode | null): boolean {
   if (before === after) return true;
   if (!before || !after) return false;
@@ -1176,6 +1182,22 @@ function effectNodesEqualByValue(before: AdjustmentNode | null, after: Adjustmen
     && stableParamHash(normalizeEffectParamForCompare(before.type, key, before.params[key]!))
       === stableParamHash(normalizeEffectParamForCompare(after.type, key, after.params[key]!)),
   );
+}
+
+/**
+ * Whether settling the open opacity or adjustment draft would add a History step, and so clear Redo. The History
+ * panel words its notice from this same answer. A mask property draft is left out on purpose: a click finds one
+ * open only in the short wait after a finished key burst, and that finished edit is about to clear Redo whatever
+ * the jump does.
+ */
+export function settlingDraftClearsRedo(
+  { document, history, opacityDraft, effectDraft }: Pick<EditorState, 'document' | 'history' | 'opacityDraft' | 'effectDraft'>,
+): boolean {
+  if (!document || history.redoStack.length === 0) return false;
+  return (opacityDraft?.phase === 'active' && layerOpacityDraftChanged(opacityDraft, document))
+    || (effectDraft?.phase === 'active' && !effectNodesEqualByValue(
+      findLayerEffect(effectDraft.before, effectDraft.layerId, effectDraft.nodeId),
+      findLayerEffect(document, effectDraft.layerId, effectDraft.nodeId)));
 }
 
 // ── 6. Publication identity registries ───────────────────────────────────────
@@ -5909,9 +5931,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       settleRasterEditsBeforeHistoryMoves();
       assertDocumentMutationAllowed();
       sanitizeTombstonedHistory();
+      const targetUndoLength = Math.max(0, entryIndex + 1);
+      // The first Undo of a backward jump would settle the draft as a new step and drop the Redo steps the
+      // person still sees listed, so the jump waits for them to finish or cancel it.
+      if (targetUndoLength < get().history.undoStack.length && settlingDraftClearsRedo(get())) return 'ran';
       // A jump names where History ends up, so presses still waiting on a load before it no longer matter.
       queuedHistorySteps = null;
-      const targetUndoLength = Math.max(0, entryIndex + 1);
       // Load every step on the path before moving at all. Stepping as far as the first step still on
       // disk and waiting there left the photo on a state the person never chose for the length of the load.
       {
@@ -6310,9 +6335,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       if (!draft) return opacityDraftRefusal(token);
       const ownerAdmissionGeneration = opacityAdmissionGeneration;
       const after = get().document!;
-      const changed = draft.layerIds.some(targetId => findLayerById(draft.before.layers, targetId)?.opacity
-        !== findLayerById(after.layers, targetId)?.opacity);
-      if (!changed) {
+      if (!layerOpacityDraftChanged(draft, after)) {
         settleOpacityState(draft, (state) => {
           if (!ownsLayerOpacityDraft(draft, state)) return state;
           recordIsolationDocument(state, undefined, draft.before);
