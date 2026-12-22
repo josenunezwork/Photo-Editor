@@ -5,6 +5,7 @@ import { Checkbox, Slider, Tooltip } from '@/ui/primitives';
 import { BUTTON_GHOST, BUTTON_PRIMARY } from '@/ui/primitives/buttonStyles';
 import { clampNoticeText } from '@/ui/primitives/clampNotice';
 import { CropGeometryInput } from '@/ui/canvas/geometry/rectTransform';
+import { rotationAngleText } from '@/ui/canvas/canvasHudText';
 import { cropActionStripCopy } from './cropActionStripCopy';
 
 export interface CropPreviewCompletion {
@@ -124,6 +125,14 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
   };
   /** The id of the line that says why, while this field holds a refused number. */
   const reasonFor = (field: string) => (refusal !== '' && refusedField === field ? statusId : undefined);
+
+  const angleText = rotationAngleText(angle);
+  const straightened = angleText !== rotationAngleText(0);
+  const resetAngle = () => {
+    if (!straightened) return;
+    clearAutoMessage();
+    onAngleChange?.(0);
+  };
 
   const status = idle ? cropActionStripCopy.idle : finishFields ? cropActionStripCopy.finishFields
     : refusal ? refusal : clampNote ? clampNote
@@ -263,9 +272,12 @@ export const CropActionStrip = forwardRef<CropPreviewCompletion, CropActionStrip
         <div className="flex min-w-40 flex-1 items-center gap-2">
           <span>{cropActionStripCopy.straighten}</span>
           <div className="min-w-12 flex-1">
-            <Slider label={cropActionStripCopy.straighten} max={45} min={-45} onChange={value => { clearAutoMessage(); onAngleChange(value * Math.PI / 180); }} origin={0} step={0.1} value={angle * 180 / Math.PI} valueText={`${(angle * 180 / Math.PI).toFixed(1)}°`} />
+            <Slider label={cropActionStripCopy.straighten} max={45} min={-45} onChange={value => { clearAutoMessage(); onAngleChange(value * Math.PI / 180); }} onThumbDoubleClick={resetAngle} origin={0} step={0.1} value={angle * 180 / Math.PI} valueText={angleText} />
           </div>
-          <output className="w-12 shrink-0 text-right tabular-nums">{(angle * 180 / Math.PI).toFixed(1)}°</output>
+          <Tooltip content={straightened ? cropActionStripCopy.resetAngle : cropActionStripCopy.resetAngleIdle} side="top">
+            {/* One button in both states, so resetting with the keyboard keeps focus here. */}
+            <button aria-disabled={!straightened || undefined} aria-label={cropActionStripCopy.resetAngleLabel(angleText)} className="focus-ring h-7 w-12 shrink-0 rounded px-1 text-right text-[12px] tabular-nums text-primary transition-colors duration-150 ease-pro hover:bg-button-fill aria-disabled:cursor-default aria-disabled:text-secondary aria-disabled:hover:bg-transparent" onClick={resetAngle} type="button">{angleText}</button>
+          </Tooltip>
         </div>
         <Tooltip content={cropActionStripCopy.autoHint} side="top">
           {/* aria-disabled, not disabled: a disabled button never opens its tooltip. */}

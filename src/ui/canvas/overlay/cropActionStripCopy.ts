@@ -4,6 +4,10 @@ export const cropActionStripCopy = {
   customHeight: 'Custom aspect height',
   flip: 'Flip',
   straighten: 'Straighten',
+  resetAngle: 'Reset to 0°',
+  resetAngleIdle: 'Not turned',
+  /** The angle readout is the reset button; its name starts with the figure it shows. */
+  resetAngleLabel: (angle: string) => `${angle}, reset straighten`,
   auto: 'Auto',
   autoHint: 'Find a horizon or strong verticals on this device',
   draw: 'Draw horizon',
