@@ -3,6 +3,7 @@ import { batchExportBaseName } from '@/lib/library/batchExport';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_FOOTER_CLASS, DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
 import { PROJECT_BATCH_EXPORT_COPY } from './projectBatchExportCopy';
+import { TriangleAlert } from 'lucide-react';
 import { PROJECT_DOCUMENT_SELECTION_COPY as COPY } from './projectDetailCopy';
 import { ProjectUndoButton } from './ProjectUndoButton';
 import { refusedProjectControlName } from './refusedProjectControlCopy';
@@ -208,7 +209,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
     <Dialog description={removal ? COPY.removeBody(removal.targets.length, projectName) : undefined} dismissable={!busy} initialFocusRef={cancel}
       onOpenChange={open => { if (!open) cancelRemoval(); }} open={removal !== null} returnFocusFallback={projectFocus}
       returnFocusTarget={removalResultFocus} role="alertdialog" showCloseButton={!busy}
-      title={removalTitle}>
+      icon={TriangleAlert} title={removalTitle} tone="danger">
       {removal ? <details className="mt-2">
         <summary className="focus-ring cursor-pointer rounded text-[12px] text-secondary hover:text-primary">{COPY.removeDetails}</summary>
         <TargetPages items={removal.targets} render={target => <><span className="font-medium text-primary">“{target.title}”</span> · {COPY[target.sourceKind === 'folder' ? 'handle' : target.sourceKind]}</>} />
@@ -232,7 +233,7 @@ export function ProjectDocumentSelectionResults({ result, removal, projectName, 
         ) : (
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={cancelRemoval} ref={cancel} type="button">{COPY.cancel}</button>
         )}
-        <button className={'btn btn-solid btn-danger focus-ring-danger mo-press rounded border border-transparent bg-danger-action px-3 text-[12px] font-medium text-white hover:bg-danger-action-hover ' + DIALOG_ACTION_HEIGHT_CLASS}
+        <button className={'btn btn-solid btn-danger focus-ring-danger mo-press rounded border border-transparent bg-danger-action px-3 text-[13px] font-medium text-white hover:bg-danger-action-hover ' + DIALOG_ACTION_HEIGHT_CLASS}
           disabled={busy || removal?.targets.length === 0} onClick={() => {
             if (!removal || !isCurrentView()) return;
             const handoff = { targets: removal.targets, isCurrentView };

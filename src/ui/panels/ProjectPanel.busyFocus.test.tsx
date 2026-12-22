@@ -287,7 +287,7 @@ describe('ProjectPanel Remove from project while busy', () => {
     expect(busyRemove.disabled).toBe(false);
     expect(busyRemove.getAttribute('aria-disabled')).toBe('true');
     await user.click(busyRemove);
-    expect(screen.queryByRole('alertdialog', { name: 'Remove Document' })).toBeNull();
+    expect(screen.queryByRole('alertdialog', { name: 'Remove Photo' })).toBeNull();
     expect(removeDocumentFromProject).not.toHaveBeenCalled();
     act(() => resolveAdd?.(snapshotRef({ id: 'new-ref', title: 'Current edit' })));
     await waitFor(() => expect(busyRemove.getAttribute('aria-disabled')).toBeNull());

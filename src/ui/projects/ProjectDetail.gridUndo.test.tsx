@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 // Cmd+Z on the project page takes back the newest rating, flag, name, product detail or grouping, then the one before, against real storage.
 import { IDBFactory } from 'fake-indexeddb';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadProjectStrict, mutateProject, saveProject } from '@/lib/library/libraryDb';
@@ -891,6 +891,11 @@ await user.click(document.querySelector('[data-project-options-trigger]')!);
       const storedProject = (await loadProjectStrict(id))!;
       expect(storedProject.documents.map((doc) => doc.id)).toEqual(['a']);
     });
+    // The Remove button left with its last reject: closing the result lands on a control of this page.
+    const result = await screen.findByRole('alertdialog', { name: 'Rejects Removed' });
+    await user.click(within(result).getAllByRole('button', { name: 'Close' }).at(-1)!);
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).toBeNull());
+    await waitFor(() => expect(document.activeElement?.closest('[data-project-detail]')).not.toBeNull());
   });
 
   it('applies P, 5, 0, and U to a 3-photo selection in one Undo step each while keeping unfocused-selection single edits isolated', async () => {

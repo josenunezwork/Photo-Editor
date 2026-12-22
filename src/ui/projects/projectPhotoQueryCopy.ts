@@ -1,3 +1,4 @@
+import { photoRemovalConsequence } from './projectDeleteCopy';
 import { countNoun } from '@/lib/shell/copyFormat';
 import { projectPhotoQueryActive, type ProjectPhotoQuery } from './projectPhotoQueryModel';
 import {
@@ -85,5 +86,5 @@ export function projectPhotoCullTooltip(active: boolean, shown: number, photosOn
 }
 
 export function projectPhotoRemoveRejectsBody(project: string, count: number): string {
-  return `Remove all ${countNoun(count, 'rejected document')} from “${project}”, including those hidden by filters? Snapshot documents have their stored pixels deleted; linked files stay on your device.`;
+  return `Remove all ${countNoun(count, 'rejected photo')} from “${project}”, including those hidden by filters? ${photoRemovalConsequence(count)}`;
 }

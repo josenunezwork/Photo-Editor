@@ -101,3 +101,11 @@ it('shows archived and deleted dates plus the project color dot when set', () =>
   const delDot = deletedView.container.querySelector('[data-project-row="del-colored"] [data-project-row-color="red"]');
   expect(delDot?.getAttribute('aria-label')).toBe('Color label red');
 });
+
+it('shows what an archived or deleted project stores on this device, and no figure when a photo has no recorded size', () => {
+  const sized = (index: number): LibraryDocumentRef => ({ ...photo(index, null), storageBytes: 5 * 1024 * 1024 });
+  useLibraryStore.setState({ projects: [archived('sized', [sized(1), sized(2)]), archived('unknown', [sized(3), photo(4, null)])] });
+  const { container } = render(<ProjectLifecycleList view="archived" />);
+  expect(container.querySelector('[data-project-row-meta="sized"]')?.textContent).toMatch(/^2 photos · 10(\.0)? MB · Archived /);
+  expect(container.querySelector('[data-project-row-meta="unknown"]')?.textContent).toMatch(/^2 photos · Archived /);
+});

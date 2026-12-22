@@ -1943,6 +1943,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
 
   // Remove every reject-flagged document in batched IDB chunks (25 per
   // transaction) so large cleanups finish quickly with live progress and Stop.
+  /** Remove All Project Rejects leaves with the last reject, so its dialogs return focus to a control that stays. */
+  const rejectRemovalFocus = () => selectionTriggerRef.current ?? addPhotosRef.current;
   const confirmRemoveRejects = async () => {
     if (rejectRemovalProgress !== null) return;
     const request = selection.reserveWork();
@@ -4625,6 +4627,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       <ConfirmDialog
         body={projectDeleteConfirmationBody(project)} confirmLabel={PROJECT_LIFECYCLE_COPY.deleteConfirm} facts={PROJECT_DELETE_FACTS(project.documents.length)}
         failureMessage={PROJECT_CLEANUP_COPY.deleteFailed} icon={Trash2} onConfirm={confirmDelete} onOpenChange={setDeleteOpen} open={deleteOpen}
+        // Deleting leaves this page: the project list takes focus, never the canvas behind it.
+        returnFocusFallback={() => document.querySelector<HTMLElement>('button[data-project-card]')
+          ?? document.querySelector<HTMLElement>('button[data-project-create-first], button[data-project-create]')}
         subtitle={project.name} title={PROJECT_LIFECYCLE_COPY.deleteTitle} tone="danger"
       />
 
@@ -4659,6 +4664,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           }}
           open
           result={rejectRemovalResult}
+          returnFocusFallback={rejectRemovalFocus}
         />
       ) : null}
 
@@ -4743,6 +4749,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           setRemoveRejectsOpen(open);
         }}
         open={removeRejectsOpen}
+        returnFocusFallback={rejectRemovalFocus}
         role="alertdialog"
         showCloseButton={false}
         title={PROJECT_PHOTO_QUERY_COPY.removeRejects}

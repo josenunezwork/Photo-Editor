@@ -362,17 +362,16 @@ or **Use Stored Name**. A failed read keeps the uncertainty. “No readable proj
 means the record may be missing or invalid, and checking does not recreate it. Leaving the view
 retires this feedback while an admitted rename can still finish.
 
-**Deleting a project.** The **Delete Project** dialog spells out what goes, and it counts the
-documents that live nowhere else. A project of linked files reads *Delete the project
-“*name*”? Its N document references will be removed. The original files stay on your device.*
-A project whose documents were captured as snapshots reads instead *… All of them are stored only
-here, so their pixels are deleted with the project.* — or *… their pixels and saved versions are
-deleted with the project.* when any of them carries version history. In a mixed project the
-sentence counts the stored ones and keeps the reassurance for the linked files: *… 2 of them are
-stored only here, so their pixels are deleted with the project. Linked files stay on your device.* In a hosted, signed-in build, for a project that is or has been backed up, a
-checkbox appears — *"Also delete the cloud backup. Leave unchecked to keep an 'In cloud'
-copy in your account"* — checked by default. If the cloud delete fails, the error is shown
-and the local delete is not performed, so you are never left with an orphaned cloud copy.
+**Deleting a project.** **Delete Project** moves the project to **Recently deleted**. Its photos, edits
+and saved versions stay there, and you can restore it, until you delete it permanently. Photo files and
+exports on your computer and Cloud backups stay where they are.
+
+**Archived and Recently deleted.** Once a project has been archived or deleted, a switch above the list
+offers **Active**, **Archived** and **Recently deleted**. Each row shows the photo count, what the project
+stores on this device when that is known, and when it was put away. **Unarchive** returns a project to Projects. **Restore** returns
+it to where it was: Projects, or Archived if it was archived first. **Delete Permanently…** deletes the
+photos, edits, saved versions and notes saved in the project and cannot be undone. Photo files and exports
+on your computer, other projects (including duplicates) and Cloud backups stay where they are.
 
 **Looks…** opens the Saved Looks and catalogue consistency workflow (needs at least 3 photos). To
 queue a deterministic recipe or run a recorded automation across the project, open **Project options
@@ -490,8 +489,8 @@ The tile's action row offers:
 - **Export** — downloads this one document. A File-backed document exports its original
   bytes; a snapshot rebuilds and encodes a PNG.
 - **Versions (N)** — snapshot documents only; see *Version history*.
-- **Remove** — asks first. For a snapshot: *"Its stored snapshot will be deleted."* For a
-  File document: *"The reference is removed; your file stays on your device."*
+- **Remove** — asks first: *"Its edits and saved versions in this project are deleted too. This can’t be
+  undone. Photo files and exports on your computer are not deleted."*
 
 Document actions are mutually exclusive: while a snapshot capture, reopen, or export is in
 flight, the other buttons on every tile are disabled. An opening document stays named above the
@@ -576,8 +575,9 @@ documents shown"* plus two actions:
   titles remain possible. File arrival on disk remains unconfirmed.
 - **Remove All Project Rejects** — targets every
   reject-flagged document in the project, whether or not the current filter shows it, and
-  the confirmation names that count. It confirms first (*"Snapshot documents have their
-  stored pixels deleted; linked files stay on your device"*), then removes them one at a
+  the confirmation names that count. It confirms first (*"Their edits and saved versions
+  in this project are deleted too. This can’t be undone. Photo files and exports on your computer are not
+  deleted."*), then removes them one at a
   time. The outcome is reported in a **Rejects Removed** dialog, or **Reject
   Removal Needs Attention** when a removal was not confirmed. Review the named entries and the
   current project before trying again; a failed update can follow a completed removal.
