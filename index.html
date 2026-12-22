@@ -17,7 +17,12 @@
 
     <!-- Installable PWA -->
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#1c1c1e" />
+    <meta name="theme-color" content="#1c1c1e" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#ececec" media="(prefers-color-scheme: light)" />
+    <!-- The stylesheet's default is dark. Until the app sets data-theme, a light system would see a dark page. -->
+    <style>
+      @media (prefers-color-scheme: light) { :root:not([data-theme]) body { background: #ececec; } }
+    </style>
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-title" content="GIMPshop Web" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
