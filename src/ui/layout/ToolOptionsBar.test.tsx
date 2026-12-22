@@ -1541,6 +1541,20 @@ describe('preset and specialist controls', () => {
     expect(useEditorStore.getState().toolOptions.gradientColorMode).toBe('custom');
   });
 
+  it('previews the colors the next gradient drag will use, reversed when Reverse is on', () => {
+    act(() => {
+      useEditorStore.getState().setForegroundColor('#112233');
+      useEditorStore.getState().setBackgroundColor('#445566');
+    });
+    renderReadyBar('gradient');
+    const ramp = () => document.querySelector<HTMLElement>('[data-gradient-strip] > span')!.style.backgroundImage;
+    expect(ramp()).toMatch(/^linear-gradient\(90deg, (#112233|rgb\(17, 34, 51\)), (#445566|rgb\(68, 85, 102\))\)$/);
+    setOptions({ gradientReverse: true });
+    expect(ramp()).toMatch(/^linear-gradient\(270deg/);
+    setOptions({ gradientColorMode: 'fg-transparent' });
+    expect(ramp()).toMatch(/#11223300|rgba\(17, 34, 51, 0\)/);
+  });
+
   it('explains the custom gradient Reset and the two-stop minimum in tooltips, and adds a % to opacity', async () => {
     const user = userEvent.setup();
     setOptions({ gradientColorMode: 'custom' });

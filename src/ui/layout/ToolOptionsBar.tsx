@@ -900,9 +900,16 @@ export function ToolOptionsBar() {
               />
             </div>
           </div>
-          <div className="flex w-[182px] items-center gap-2">
+          <div className="flex items-center gap-2">
             <span className="text-[11px] text-secondary">Color</span>
-            <div className="min-w-0 flex-1">
+            {options.gradientColorMode === 'custom' ? null : (
+              <GradientStrip
+                className="h-3 w-10 shrink-0 rounded-sm"
+                reverse={options.gradientReverse}
+                stops={foregroundColor + ', ' + (options.gradientColorMode === 'fg-transparent' ? foregroundColor + '00' : backgroundColor)}
+              />
+            )}
+            <div className="w-[146px]">
               <Select
                 label="Gradient color"
                 onChange={(value) => updateToolOptions({ gradientColorMode: value as GradientColorMode })}
@@ -915,6 +922,7 @@ export function ToolOptionsBar() {
             <GradientRampEditor
               blendSpace={options.gradientBlendSpace}
               onChange={(gradientStops) => updateToolOptions({ gradientStops })}
+              reverse={options.gradientReverse}
               stops={options.gradientStops}
             />
           ) : null}
@@ -1468,10 +1476,10 @@ function gradientPreviewStops(stops: readonly GradientStop[]): string {
 }
 
 /** A ramp over the checkerboard, so transparent parts read as transparent. */
-function GradientStrip({ className, stops }: { className: string; stops: string }) {
+function GradientStrip({ className, reverse = false, stops }: { className: string; reverse?: boolean; stops: string }) {
   return (
     <span aria-hidden="true" className={'checkerboard block overflow-hidden border border-border ' + className} data-gradient-strip="">
-      <span className="block h-full w-full" style={{ backgroundImage: `linear-gradient(90deg, ${stops})` }} />
+      <span className="block h-full w-full" style={{ backgroundImage: `linear-gradient(${reverse ? '270deg' : '90deg'}, ${stops})` }} />
     </span>
   );
 }
@@ -1488,10 +1496,13 @@ function gradientStopAt(stops: readonly GradientStop[], offset: number, blendSpa
 function GradientRampEditor({
   blendSpace,
   onChange,
+  reverse,
   stops,
 }: {
   blendSpace: GradientBlendSpace;
   onChange: (stops: GradientStop[]) => void;
+  /** The bar's strip shows what the next drag paints; the editor below it keeps the stops' own order. */
+  reverse: boolean;
   stops: readonly GradientStop[];
 }) {
   const normalized = normalizeGradientStops(stops);
@@ -1543,7 +1554,7 @@ function GradientRampEditor({
           className="btn btn-quiet focus-ring mo-press numeric flex h-7 w-28 items-center gap-2 rounded bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
           type="button"
         >
-          <GradientStrip className="h-3 flex-1 rounded-sm" stops={cssGradient} />
+          <GradientStrip className="h-3 flex-1 rounded-sm" reverse={reverse} stops={cssGradient} />
           {normalized.length.toString()} stops
         </button>
       </Popover.Trigger>
