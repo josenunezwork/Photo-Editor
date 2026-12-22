@@ -894,8 +894,10 @@ export function createCreativeAssignmentCoordinatorV1(options: CreativeAssignmen
             }
             // MAGIC1 L2 item 2: a partly understood request names what it skipped.
             const skipped = ownClauses.filter((clause) => clause.support !== 'executable').map((clause) => clause.wording);
+            const skippedProductEdits = ownClauses.flatMap(({ support, operation, wording }) => support === 'guided'
+              && (operation?.kind === 'frame-subject' || operation?.kind === 'floor-shadow') ? [{ wording, kind: operation.kind }] : []);
             reply = describeCreativeAssignmentDraftReplyV1({
-              text: input.text, before: beforeGraph, after: settledGraph, skipped,
+              text: input.text, before: beforeGraph, after: settledGraph, skipped, skippedProductEdits,
               ...(clauseBudgetOverflow ? { overflow: clauseBudgetOverflow } : {}),
               requestedScope: request.scope, targetForRegion: options.targetForSubjectBackgroundRegion,
               backgroundAlreadySoft: options.isSubjectBackgroundFeatureless?.() === true,

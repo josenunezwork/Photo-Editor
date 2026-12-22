@@ -14,12 +14,19 @@ export const PRODUCT_DRAFT_COPY = Object.freeze({
   noSubject: 'I couldn’t cleanly separate the product from the background in this photo.',
   enlargement: 'The product is too small for that size and margin. Try a smaller square or more margin.',
   noFloor: 'There isn’t enough room beneath the product for a contact shadow.',
-  layered: 'This product draft needs a single, unmasked photo layer.',
+  layered: 'I can only centre the product or add a floor shadow on one flat photo layer. Choose Flatten Image, then ask again.',
+  besideDraft: 'I can only centre the product or add a floor shadow on one flat photo layer. Keep this draft, choose Flatten Image, then ask again.',
+  besideProduct: 'This can’t join a draft that centres the product or adds a floor shadow. Keep that draft, then ask again.',
   invalidFrame: 'Choose a square size up to 8192 × 8192 px and a margin between 2% and 35%.',
   backgroundLayer: 'Background',
   whiteLayer: 'White Background',
   shadowLayer: 'Contact Shadow',
 });
+
+/** Refusals whose answer is a next step on the photo or the draft, never a better subject mark. */
+export const PRODUCT_DRAFT_NEXT_STEPS: ReadonlySet<string> = new Set([
+  PRODUCT_DRAFT_COPY.layered, PRODUCT_DRAFT_COPY.besideDraft, PRODUCT_DRAFT_COPY.besideProduct,
+]);
 
 /** The reply under a subject or background draft Ask made with the subject it found itself; a click corrects it. */
 export const SUBJECT_BACKGROUND_DRAFT_COPY = Object.freeze({

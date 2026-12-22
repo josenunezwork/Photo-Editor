@@ -1,4 +1,4 @@
-import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
+import { PRODUCT_DRAFT_COPY, PRODUCT_DRAFT_NEXT_STEPS, SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import { describeImageEngineFallback, describeImageEngineFallbackPlan, type ImageEngineFallbackAlternative, type ImageEngineFallbackPlan } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { AskEngineNeededReply } from './AskEngineNeededReply';
 import { ASK_OFFER_COPY } from './askOfferCopy';
@@ -524,9 +524,11 @@ export function AskExperience(props: AskExperienceProps) {
   // “Remove this” over a marked area names its target through the area, so Heal and Clone are offered for it too.
   const retouchWords = retouchTarget && !readRetouchRemoveTarget(latestWords) ? `remove the ${retouchTarget.target}` : latestWords;
   const wordsForTools = requestParts ? [] : retouchTarget || (!view.currentDraft && view.publication !== 'committed' && latestMessage?.replyDrafted !== true && describeImageEngineFallback(latestWords)) ? [retouchWords] : toolWords;
-  const selectionTools = subjectBackgroundFailure ? (props.editorCommands ?? []).filter(command =>
+  const nextStep = subjectBackgroundFailure !== null && PRODUCT_DRAFT_NEXT_STEPS.has(subjectBackgroundFailure);
+  const selectionTools = nextStep ? [] : subjectBackgroundFailure ? (props.editorCommands ?? []).filter(command =>
     command.id === 'tool:lasso' || command.id === 'tool:wand' || command.id === 'tool:marquee').slice(0, 3) : [];
-  const toolCommands = selectionTools.length > 0 ? selectionTools : [...new Map(wordsForTools.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
+  const toolCommands = nextStep ? subjectBackgroundFailure === PRODUCT_DRAFT_COPY.layered ? askEditorCommands(props.editorCommands ?? [], 'flatten image') : []
+    : selectionTools.length > 0 ? selectionTools : [...new Map(wordsForTools.flatMap(words => askEditorCommands(props.editorCommands ?? [], words)).map(command => [command.id, command])).values()].slice(0, 3);
   const hasTools = !engineRouted && !offTopic && !setReviewOpen && !props.projectReplyOverride && !needsLightingPoint && !taskWorkspaceActive && !markRemovalWorking
     && !(markRemovalRequest && markRemovalDraft && view.reply?.kind === 'draft') && toolCommands.length > 0;
   const hasRetouchTools = hasTools && toolCommands.some(command => command.id === 'tool:heal' || command.id === 'tool.heal')
@@ -1027,7 +1029,7 @@ export function AskExperience(props: AskExperienceProps) {
         canOfferEngine && !engineHeld && !(props.engineAutoOpenPaused === true && declinedRemoval && onReviewDeclinedRemoval !== undefined) && (enginePrompt.kind !== 'none' || engineReplyShown || props.engineSetupOpen === true || onCheckEngine !== undefined)) : null].filter(Boolean).join(' ')
     : null;
   const unservedReply = replySettled && !currentRequestDrafted && askCanReviewKeep(view)
-    ? (view.retainedDraftAfterRefusal || subjectBackgroundFailure ? askPreviousDraftLine(view.refusal)
+    ? (view.retainedDraftAfterRefusal || subjectBackgroundFailure ? askPreviousDraftLine(view.refusal, subjectBackgroundFailure)
       : unservedReason ? ASK_COPY.requestNotApplied(areaWords(unservedReason) ?? unservedReason) : null)
     : null;
   const engineFallbackReply = !engineRouted && !currentRequestDrafted && view.reply?.kind === 'hint' ? describeImageEngineFallback(latestWords) : null;

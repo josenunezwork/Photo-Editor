@@ -1,3 +1,4 @@
+import { PRODUCT_DRAFT_NEXT_STEPS } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 import type { CreativePartnerSourceRefusalDetailV1 } from '@/ui/canvas/agent/partner/creativePartnerCanvasTypes';
 import type { CreativeAssignmentDecisionKindV1, CreativeAssignmentInvolvementV1, CreativeAssignmentRefusalV1, CreativeAssignmentSupportV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import { countNoun } from '@/lib/shell/copyFormat';
@@ -306,7 +307,8 @@ export const ASK_REFUSAL_COPY: Readonly<Record<CreativeAssignmentRefusalV1, stri
 };
 
 /** A request refused on an open draft names a reason a person can act on after saying the earlier draft is still there. */
-export const askPreviousDraftLine = (reason: CreativeAssignmentRefusalV1 | null | undefined): string => reason === 'mask-hides-photo' || reason === 'turn-hides-backdrop'
+export const askPreviousDraftLine = (reason: CreativeAssignmentRefusalV1 | null | undefined, failure: string | null = null): string => failure !== null && PRODUCT_DRAFT_NEXT_STEPS.has(failure)
+  ? `${ASK_COPY.previousDraftStillReady} ${failure}` : reason === 'mask-hides-photo' || reason === 'turn-hides-backdrop'
   ? `${ASK_COPY.previousDraftStillReady} ${ASK_REFUSAL_COPY[reason]}` : ASK_COPY.previousDraftStillReady;
 
 export const ASK_DECISION_COPY: Readonly<Record<CreativeAssignmentDecisionKindV1, string>> = {

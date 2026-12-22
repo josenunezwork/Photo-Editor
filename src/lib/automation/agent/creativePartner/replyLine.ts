@@ -147,6 +147,9 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   backToKept: 'Back to what you kept.',
   /** MAGIC1 L2 item 2: a request Ask understood in part; the rest is named, never silently dropped. */
   skipped: (wordings: readonly string[]) => `${wordings.length === 1 ? 'One part' : 'Some parts'} weren’t applied here.`,
+  /** Centring or a floor shadow left out of a draft it cannot join; the rest of the request is on the photo. */
+  skippedProductEdit: (frame: boolean, shadow: boolean) => `${frame && shadow ? 'Framing the product and a floor shadow need' : frame
+    ? 'Framing the product needs' : 'A floor shadow needs'} a flat photo: Keep this, choose Flatten Image, then ask again.`,
   /** A mixed request drafted its plain on-device part; the compositing part(s) need the image engine. */
   skippedNeedsEngine: (wordings: readonly string[]) => `${wordings.length === 1 ? 'One part needs' : 'Some parts need'} the image engine.`,
   /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */
@@ -339,6 +342,8 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
   text: string; before: CreativeAssignmentGraphV1; after: CreativeAssignmentGraphV1; undone?: boolean;
   /** MAGIC1 L2: clauses of this request Ask could not do; named after the description, and carried as `skipped`. */
   skipped?: readonly string[];
+  /** Those of `skipped` that are centring or a floor shadow which could be drafted, only not with the rest. */
+  skippedProductEdits?: readonly Readonly<{ wording: string; kind: 'frame-subject' | 'floor-shadow' }>[];
   overflow?: readonly string[];
   requestedScope?: CreativeAssignmentScopeV1;
   targetForRegion?: (region: CreativeAssignmentRegionV1) => DraftScopeRegionTargetV1 | null;
@@ -380,7 +385,10 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     return listed;
   })();
   const parts = Object.freeze(singleIntentListed.map(item => item.part));
-  const skipped = Object.freeze([...new Set((input.skipped ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
+  const plainWording = (item: string) => item.trim().replace(/[.!?]+$/u, '').slice(0, 120);
+  const skipped = Object.freeze([...new Set((input.skipped ?? []).map(plainWording).filter(Boolean))]);
+  const productEdits = input.skippedProductEdits ?? [];
+  const productWordings = new Set(productEdits.map(item => plainWording(item.wording)));
   const overflow = Object.freeze([...new Set((input.overflow ?? []).map(item => item.trim().replace(/[.!?]+$/u, '').slice(0, 120)).filter(Boolean))]);
   // A recolour drafted from a marked object's “make it green” (see readMarkedSubjectRecolorWordingV1) is described as one.
   const markedRecolor = changes.length > 0 && changes.every(change => change.kind === 'color-range' || change.kind === 'recolor')
@@ -399,10 +407,11 @@ export function describeCreativeAssignmentDraftReplyV1(input: Readonly<{
     const text = overflow.length > 0 ? copy.appliedPartialBudget(repairedText, overflow) : repairedText;
     if (skipped.length === 0) return Object.freeze({ kind: 'draft' as const, text, parts: replyParts });
     const engineParts = skipped.filter(isCompositeIntegrationRequestV1);
-    const otherSkipped = skipped.filter(item => !isCompositeIntegrationRequestV1(item));
+    const otherSkipped = skipped.filter(item => !isCompositeIntegrationRequestV1(item) && !productWordings.has(item));
     const notes: string[] = [];
     if (engineParts.length > 0) notes.push(copy.skippedNeedsEngine(engineParts));
     if (otherSkipped.length > 0) notes.push(copy.skipped(otherSkipped));
+    if (productEdits.length > 0) notes.push(copy.skippedProductEdit(productEdits.some(item => item.kind === 'frame-subject'), productEdits.some(item => item.kind === 'floor-shadow')));
     return Object.freeze({ kind: 'draft' as const, text: `${text.replace(/[.]+$/u, '')}. ${notes.join(' ')}`, parts: replyParts, skipped });
   };
   if (input.undone === true) return reply(copy.undone(undoneChanges(changes), target), false);

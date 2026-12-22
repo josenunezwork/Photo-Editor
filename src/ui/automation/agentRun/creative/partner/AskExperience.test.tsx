@@ -9,7 +9,7 @@ import { GENERAL_IMAGE_CANDIDATE_COPY } from '@/ui/automation/agentRun/generalIm
 import { CREATIVE_ASSIGNMENT_REPLY_COPY_V1 } from '@/lib/automation/agent/creativePartner/replyLine';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
 import { creativeAssignmentRefusalExamplesV1 } from '@/lib/automation/agent/creativePartner/workingExamples';
-import { SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
+import { PRODUCT_DRAFT_COPY, SUBJECT_BACKGROUND_REFUSAL_COPY } from '@/ui/canvas/agent/partner/creativePartnerSubjectBackgroundCopy';
 // @vitest-environment jsdom
 import { useState } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
@@ -1164,6 +1164,17 @@ describe('subject and background limitations', () => {
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
     expect(onOpenEngine).toHaveBeenCalledExactlyOnceWith('blur the background');
     expect(onInput).not.toHaveBeenCalled();
+  });
+  it('says to flatten the photo, with the button for it, when centring cannot use its layers', () => {
+    const view = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' }), run = vi.fn();
+    const commands = [{ id: 'tool:lasso', title: 'Lasso', group: 'Tools', enabled: true, run: vi.fn() },
+      { id: 'image:flatten', title: 'Flatten Image', group: 'Image', enabled: true, run }];
+    render(<AskExperience {...props({ view, subjectBackgroundFailure: PRODUCT_DRAFT_COPY.layered,
+      messages: [{ id: 'request', role: 'user', text: 'centre the product' }], editorCommands: commands, getEditorCommands: () => commands })} />);
+    expect(screen.getAllByRole('status').some(element => element.textContent === PRODUCT_DRAFT_COPY.layered)).toBe(true);
+    expect(screen.queryByRole('button', { name: 'Lasso' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Flatten Image' }));
+    expect(run).toHaveBeenCalledOnce();
   });
   it('does not offer the engine when disconnected or retain the limitation after success', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' });

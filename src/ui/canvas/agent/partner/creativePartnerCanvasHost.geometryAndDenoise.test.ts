@@ -18,6 +18,7 @@ import { resetAskAreaState, setAskMarkedArea } from '@/ui/automation/agentRun/cr
 import { askOperationChangesNothing } from '@/ui/automation/agentRun/creative/partner/useAskKeep';
 import { askPreviousDraftLine } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { cutAreaMaskOnFrameV1 } from '@/ui/canvas/agent/creativePartnerGeometryAndDenoise';
+import { PRODUCT_DRAFT_COPY } from './creativePartnerSubjectBackgroundCopy';
 import {
   createCreativePartnerCanvasSessionV1,
   type CreativePartnerCanvasDependenciesV1,
@@ -1886,6 +1887,79 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     [...ask.h.maskStore.values()][0]!.storageMutationGeneration++;
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'refused' });
     expect(useEditorStore.getState().document).toBe(document);
+  });
+
+  /** An off-centre product on white whose cutout is read from the pixels. */
+  const shopPhoto = async () => {
+    subjectCutout.compute.mockImplementation(async (image: { width: number; height: number; rgba: Uint8Array }) => ({
+      alpha: Uint8Array.from({ length: image.width * image.height }, (_, i) => image.rgba[i * 4]! < 128 ? 255 : 0), method: 'plain-background' }));
+    return conversing(productPhoto(400, 300).pixels);
+  };
+  const FRAMING_LEFT_OUT = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.skippedProductEdit(true, false);
+  const SHADOW_LEFT_OUT = CREATIVE_ASSIGNMENT_REPLY_COPY_V1.skippedProductEdit(false, true);
+
+  it.each([
+    ['remove the background and centre the product', ['color-fill'], FRAMING_LEFT_OUT],
+    ['brighten it and sharpen it and add a soft floor shadow', ['exposure', 'shadows-highlights', 'sharpen'], SHADOW_LEFT_OUT],
+    ['crop to square and centre the product', ['crop'], FRAMING_LEFT_OUT],
+    ['rotate it 3 degrees and add a soft floor shadow', ['straighten'], SHADOW_LEFT_OUT],
+    ['reduce noise and centre the product and add a soft floor shadow', ['denoise'], CREATIVE_ASSIGNMENT_REPLY_COPY_V1.skippedProductEdit(true, true)],
+  ] as const)('drafts the rest of "%s", names the part left out, and keeps it in one step', async (text, kinds, leftOut) => {
+    const ask = await shopPhoto();
+    const before = useEditorStore.getState().document!;
+    expect(ask.h.session.client.dispatch({ type: 'submit', text, context: ask.view().inputContext }).code).toBe('accepted');
+    // The part left out leaves the request partly answered, which Ask shows as a choice beside the draft.
+    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'awaiting-choice', refusal: null, publicationReview: expect.anything() }));
+    expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toEqual(kinds);
+    expect(ask.view().reply!.text.endsWith(` ${leftOut}`)).toBe(true);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    useEditorStore.getState().undo();
+    expect(useEditorStore.getState().document!.layers).toEqual(before.layers);
+  });
+
+  it.each(['make the background white and centre the product', 'centre the product and make the background white'])('drafts and keeps both parts of "%s"', async text => {
+    const ask = await shopPhoto();
+    await ask.say(text);
+    expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toEqual(['frame-subject', 'color-fill']);
+    expect(ask.view().reply).not.toHaveProperty('skipped');
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+  });
+
+  it.each([
+    ['remove the background', 'centre the product', PRODUCT_DRAFT_COPY.besideDraft],
+    ['add a soft floor shadow', 'brighten it', PRODUCT_DRAFT_COPY.besideProduct],
+  ])('leaves the draft of "%s" open when "%s" cannot join it, and says what to do first', async (first, second, reason) => {
+    const ask = await shopPhoto();
+    await ask.say(first);
+    const { operations } = ask.view().currentDraft!.graph;
+    expect(ask.h.session.client.dispatch({ type: 'steer', text: second, context: ask.view().inputContext! }).code).toBe('accepted');
+    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: 'unsupported' }));
+    expect(ask.h.session.subjectBackground!.getFailure!()).toBe(reason);
+    expect(ask.view().currentDraft!.graph.operations).toEqual(operations);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+  });
+
+  it.each(['crop to square', 'rotate it 3 degrees', 'brighten it', 'remove the background'].flatMap(kept =>
+    ['centre the product', 'add a soft floor shadow', 'centre the product and add a soft floor shadow'].map(asked => [kept, asked] as const)))('after keeping "%s", "%s" says to flatten the photo, and is drafted once it is flat', async (kept, asked) => {
+    const ask = await shopPhoto();
+    await ask.say(kept);
+    expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    const document = useEditorStore.getState().document!;
+    expect(ask.h.session.client.dispatch({ type: 'submit', text: asked, context: ask.view().inputContext }).code).toBe('accepted');
+    await vi.waitFor(() => expect(ask.view()).toMatchObject({ execution: 'idle', refusal: 'unsupported' }));
+    expect(ask.h.session.subjectBackground!.getFailure!()).toBe(PRODUCT_DRAFT_COPY.layered);
+    expect([ask.h.shownPreview(), useEditorStore.getState().document]).toEqual([null, document]);
+
+    // What Flatten Image leaves: one photo layer of the canvas's size.
+    const flat = productPhoto(document.width, document.height);
+    ask.h.layerStore.set('flat', { width: flat.width, height: flat.height, data: flat.pixels });
+    useEditorStore.getState().setDocument({ ...document, layers: [createRasterLayer({ id: 'flat', name: 'Background', width: flat.width, height: flat.height })], activeLayerId: 'flat' });
+    expect(await ask.h.session.admitSource(useEditorStore.getState().document!)).toEqual({ code: 'admitted' });
+    await ask.say(asked);
+    expect(ask.view().refusal).toBeNull();
+    expect(ask.view().currentDraft!.graph.operations.map(operation => operation.kind)).toEqual([...asked.includes('centre') ? ['frame-subject'] : [], ...asked.includes('shadow') ? ['floor-shadow'] : []]);
   });
 
   it.each(['add a soft floor shadow', 'centre the product with an even margin'])('refuses "%s" while the photo layer is larger than the canvas, as a kept crop leaves it', async text => {

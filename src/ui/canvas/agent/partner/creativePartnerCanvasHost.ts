@@ -232,6 +232,10 @@ export function selectionCoverageV1(
   return Object.freeze({ edited, protected: protectedFound });
 }
 
+type ProductEditValue = Extract<CreativeAssignmentOperationValueV1, { kind: 'frame-subject' | 'floor-shadow' }>;
+const isProductEdit = (operation: CreativeAssignmentOperationValueV1): operation is ProductEditValue =>
+  operation.kind === 'frame-subject' || operation.kind === 'floor-shadow';
+
 /** A settled draft whose photo cannot be read is tried again this quickly, then once a second this many times. */
 const REVIEW_QUICK_RETRY_MS = [50, 100, 200, 400, 800] as const;
 const REVIEW_SLOW_RETRIES = 30;
@@ -338,6 +342,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   let invalidationAvailable: boolean | null = null;
   let publishing = false;
   let productDraftFailure: string | null = null;
+  /** The centring or floor shadow the last step asked for on a photo that cannot take it. */
+  let blockedProductEdit: ProductEditValue | null = null;
   let publicationAbort: AbortController | null = null;
   let admission = 0;
   let preparingReview = false;
@@ -673,6 +679,58 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
   });
   type PhotoStepRequest = Parameters<CreativeAssignmentStagePortsV1['interpret']>[0]
     & Readonly<{ conversation?: CreativeAssignmentConversationV1 | null }>;
+  const productEditNextStep = (request: PhotoStepRequest) => hasUnkeptDraftOperationsV1(request.graph, keptGraph()?.draft.graph ?? null)
+    ? PRODUCT_DRAFT_COPY.besideDraft : PRODUCT_DRAFT_COPY.layered;
+  /** Centring and a floor shadow on a photo that is not one flat layer: said before a subject is looked for. */
+  const photoBlocksProductEdit = (request: PhotoStepRequest, operation: ProductEditValue): boolean => {
+    const graph = { ...request.graph, regions: [], protection: null,
+      operations: [{ ...operation, scope: { kind: 'whole-photo' as const }, instanceId: 'product-edit' }] };
+    if (native?.productEditBlock?.(graph) !== 'photo') return false;
+    productDraftFailure = productEditNextStep(request); blockedProductEdit = operation;
+    return true;
+  };
+  /**
+   * “Make the background white and centre the product”: a white background asked for first only brightens a near-white one,
+   * as a masked look the centring cannot be drafted with. Asked for after the centring it is the plate the product is
+   * laid on, and both are drafted. The two orders ask for the same picture.
+   */
+  const productEditsBeforeWhiteBackdrop = (request: PhotoStepRequest, steps: readonly string[]): readonly string[] => {
+    const at = steps.findIndex(text => readBackgroundReplacementRequestV1(text)?.isWhiteStudio === true);
+    if (at < 0) return steps;
+    const later = steps.slice(at).filter(text => readCreativeAssignmentShopOperationV1(text, request) !== null
+      || readSubjectBackgroundRequest(text, 'local', request.attempt.source)?.some(target => target.operations.some(isProductEdit)) === true);
+    return later.length === 0 ? steps : [...steps.slice(0, at), ...later, ...steps.slice(at).filter(text => !later.includes(text))];
+  };
+  /**
+   * Centring and a floor shadow rewrite one flat photo layer, so some edits cannot be drafted with them. The part asked
+   * for now is then left out by name and the rest is drafted, instead of the adapter refusing the whole request.
+   */
+  const leaveOutBlockedProductEdits = (request: PhotoStepRequest,
+    interpreted: ReturnType<typeof interpretCreativeAssignmentLocallyV1>): ReturnType<typeof interpretCreativeAssignmentLocallyV1> => {
+    if (interpreted.code !== 'interpreted' || request.attempt.origin !== 'local') return interpreted;
+    const submitted = new Set(interpreted.submittedClauseIds);
+    const asked = interpreted.brief.clauses.filter(clause => submitted.has(clause.clauseId));
+    if (asked.length > 0 && asked.every(clause => clause.support === 'guided' && clause.operation && isProductEdit(clause.operation))) {
+      productDraftFailure = productEditNextStep(request);
+      return refused('unsupported');
+    }
+    if (!native?.productEditBlock?.(interpreted.graph)) return interpreted;
+    if (request.graph.operations.some(isProductEdit)) {
+      productDraftFailure = PRODUCT_DRAFT_COPY.besideProduct;
+      return refused('unsupported');
+    }
+    const operations = interpreted.graph.operations.filter(operation => !isProductEdit(operation));
+    if (JSON.stringify(operations) === JSON.stringify(request.graph.operations)) {
+      productDraftFailure = productEditNextStep(request);
+      return refused('unsupported');
+    }
+    const clauses = interpreted.brief.clauses.map(clause => submitted.has(clause.clauseId) && clause.support === 'executable'
+      && clause.operation && isProductEdit(clause.operation) ? { ...clause, support: 'guided' as const, assessment: 'unserved' as const } : clause);
+    const graph = parseCreativeAssignmentGraphV1({ ...interpreted.graph, operations });
+    const brief = parseCreativeAssignmentBriefV1({ ...interpreted.brief, clauses });
+    return graph && brief ? { ...interpreted, graph, brief }
+      : refused(recordCreativeAssignmentRefusalV1('photo-step-brief', creativeAssignmentParseRefusalV1({ operations, clauses })));
+  };
   const interpretCompoundPhoto = async (request: PhotoStepRequest, signal: AbortSignal, briefWhite: boolean,
     words: readonly string[]): Promise<ReturnType<typeof interpretCreativeAssignmentLocallyV1>> => {
     const limit = CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1;
@@ -687,7 +745,9 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         overflowWordings = words.slice(index);
         break;
       }
+      blockedProductEdit = null;
       const result = await stages.interpretPhotoStep({ ...request, graph, brief, text }, signal, briefWhite, index * limit);
+      const blocked = blockedProductEdit as ProductEditValue | null;
       if (result.code === 'refused') {
         if (result.reason === 'capacity' || result.reason === 'clause-budget') {
           overflowWordings = words.slice(index);
@@ -697,8 +757,8 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const clauseId = `intent-${request.attempt.intentRevision}-${index * limit}`;
         const clauses = consolidateCreativeAssignmentClausesV1({
           clauses: [...brief.clauses, {
-            clauseId, wording: text, required: true, acceptanceMethod: 'mechanical', operation: null,
-            scope: request.scope, support: result.reason, assessment: 'unserved', dependsOn: [], conflictsWith: [],
+            clauseId, wording: text, required: true, acceptanceMethod: 'mechanical', operation: blocked,
+            scope: request.scope, support: blocked ? 'guided' : result.reason, assessment: 'unserved', dependsOn: [], conflictsWith: [],
           }],
           operations: graph.operations, submittedIds: new Set([...submitted, clauseId]),
         });
@@ -760,6 +820,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           return refused('needs-clarification');
         }
         if (hasMarkedAskArea || request.scope.kind !== 'whole-photo') return refused('unsupported');
+        if (photoBlocksProductEdit(request, shopOperation)) return refused('unsupported');
         const local = interpretCreativeAssignmentLocallyV1({ ...request, stepOffset });
         const edits = local.code === 'interpreted' && shopEditsInGraphV1(local.graph);
         if (!edits) return local;
@@ -1100,6 +1161,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
           ? targets[0]!.operations[0]!
           : null;
         if (subjectFrameOp && (subjectFrameOp.kind === 'frame-subject' || subjectFrameOp.kind === 'floor-shadow')) {
+          if (photoBlocksProductEdit(request, subjectFrameOp)) return refused('unsupported');
           if (!fitWholeProduct && subjectFrameOp.kind === 'frame-subject' && subjectFrameOp.square === 1
             && request.attempt.source.width === request.attempt.source.height) {
             const clauseId = `intent-${request.attempt.intentRevision}-${stepOffset ?? 0}`;
@@ -1619,10 +1681,11 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
       } else if (compound && compound.steps.length > 1
         && compound.steps.some(text => readCreativeAssignmentShopOperationV1(text, request)
           || readSubjectBackgroundRequest(text, 'local', request.attempt.source))) {
-        interpreted = await interpretCompoundPhoto(request, signal, briefWhite, compound.steps);
+        interpreted = await interpretCompoundPhoto(request, signal, briefWhite, productEditsBeforeWhiteBackdrop(request, compound.steps));
       } else {
         interpreted = await stages.interpretPhotoStep(request, signal, briefWhite);
       }
+      interpreted = leaveOutBlockedProductEdits(request, interpreted);
       if (interpreted.code !== 'interpreted') return interpreted;
       if (projectBriefGraphBlock(projectRules, interpreted.graph, lightBackgroundRegion?.regionId ?? null)) return refused('unsupported');
       const budgetInfo = 'clauseBudgetExceeded' in interpreted && interpreted.clauseBudgetExceeded === true
