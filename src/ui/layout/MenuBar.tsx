@@ -3052,6 +3052,10 @@ export function MenuBar() {
           { label: '-' },
           { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Copies…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
           { commandId: 'editor.file.document-info', humanOnly: true, label: 'Document Info…', opensDialog: true, sideEffect: 'view', disabled: !hasDocument, onSelect: () => setDocumentInfoOpen(true) },
+          { commandId: 'editor.file.duplicate-document', humanOnly: true, label: 'Duplicate Document', sideEffect: 'external',
+            disabled: !hasDocument || actions?.canAddDocumentTab === false,
+            disabledReason: hasDocument && actions?.canAddDocumentTab === false ? documentTabLimitMessage() : undefined,
+            onSelect: () => { void actions?.duplicateDocumentTab?.(actions.activeDocumentTabId); } },
           // Discards the open document with its layers and undo history. It was
           // gated only as a side effect of living in the File menu, whose group
           // rule classifies everything as external; the loss is the point here.

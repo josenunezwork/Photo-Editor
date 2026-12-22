@@ -7,7 +7,7 @@ import { labeledDocumentTabs } from '@/lib/document/documentTabLabels';
 import { documentTabStripKeyboardAction } from '@/lib/document/documentTabs';
 import { shortenName } from '@/lib/shell/copyFormat';
 import { SHORTCUTS } from '@/lib/shell/shortcutLabels';
-import { openProjectHub } from '@/lib/shell/projectHub';
+import { openProjectHub, showPhotoInProject } from '@/lib/shell/projectHub';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -647,7 +647,8 @@ export function DocumentTabStrip() {
               void runStripOperation(() => actions.duplicateDocumentTab!(tabMenu.tabId), tabRefs.current.get(tabMenu.tabId));
             })}
             onShowProject={(projectId) => {
-              const target = { section: 'projects' as const, projectId };
+              const photoId = projectOf(tabDocumentId(tabMenu.tabId))?.photo?.id;
+              const target = { section: 'projects' as const, projectId, onApplied: () => { if (photoId) showPhotoInProject(photoId); } };
               if (actions?.leaveEditorForProjectHub) void actions.leaveEditorForProjectHub(target);
               else openProjectHub(target);
             }}

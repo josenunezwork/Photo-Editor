@@ -429,6 +429,20 @@ describe('DocumentTabStrip', () => {
       expect(within(await open('Photo d')).getByRole('menuitem', { name: `${DOCUMENT_TAB_MENU_COPY.duplicate}, unavailable: ${documentTabLimitMessage()}` })).toBeTruthy();
     });
 
+    it('shows a project photo in its project, at that photo', async () => {
+      const project = { id: 'proj-show', name: 'Shoot', createdAt: 1, updatedAt: 1, documents: [{ id: 'ref-9', title: 'Photo a', addedAt: 1 }] };
+      useLibraryStore.setState({ projects: [project as never], hubSearchHitRefId: null });
+      const photo = createBlankDocument(100, 100, 'Photo a');
+      useEditorStore.setState({ document: photo });
+      rememberProjectDocumentLink(photo.id, { projectId: 'proj-show', refId: 'ref-9', projectCreatedAt: 1 });
+      const leaveEditorForProjectHub = vi.fn<NonNullable<CanvasActions['leaveEditorForProjectHub']>>(async (options) => { options?.onApplied?.(); });
+      renderStrip(makeActions({ closeDocumentTab: closing(), documentTabs: four, leaveEditorForProjectHub } as Partial<CanvasActions>));
+      fireEvent.contextMenu(screen.getAllByRole('tab')[0]!, { clientX: 40, clientY: 20 });
+      fireEvent.click(await screen.findByRole('menuitem', { name: /Show in/ }, { timeout: 20_000 }));
+      await waitFor(() => expect(useLibraryStore.getState().hubSearchHitRefId).toBe('ref-9'));
+      expect(leaveEditorForProjectHub).toHaveBeenCalledWith(expect.objectContaining({ section: 'projects', projectId: 'proj-show' }));
+    });
+
     it('opens from the keyboard with Shift+F10 and gives focus back to the tab on Escape', async () => {
       renderStrip(makeActions({ closeDocumentTab: closing(), documentTabs: four }));
       const tab = screen.getByRole('tab', { name: 'Photo a' });

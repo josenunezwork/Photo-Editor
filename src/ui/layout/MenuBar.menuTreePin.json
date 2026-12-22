@@ -66,6 +66,14 @@
             "humanOnly": true
           },
           {
+            "label": "Duplicate Document",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.duplicate-document",
+            "sideEffect": "external",
+            "humanOnly": true
+          },
+          {
             "label": "Close Document",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -2863,6 +2871,14 @@
             "commandId": "editor.file.document-info",
             "sideEffect": "view",
             "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Duplicate Document",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.duplicate-document",
+            "sideEffect": "external",
             "humanOnly": true
           },
           {
@@ -5790,6 +5806,13 @@
             "commandId": "editor.file.document-info",
             "sideEffect": "view",
             "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Duplicate Document",
+            "disabled": false,
+            "commandId": "editor.file.duplicate-document",
+            "sideEffect": "external",
             "humanOnly": true
           },
           {
