@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "c5b291b328d8e7e30a5a384faa79098f7a1de527",
-  "editorRevision": "c5b291b328d8e7e30a5a384faa79098f7a1de527",
+  "qualifiedBase": "b2404c17a5eb6d994c1954011c0c6e8597682247",
+  "editorRevision": "b2404c17a5eb6d994c1954011c0c6e8597682247",
   "files": [
     {
       "path": "index.html",
@@ -10831,8 +10831,8 @@
     },
     {
       "path": "src/lib/rect.ts",
-      "sha256": "4ee34d5842cc0acd6fa6a3b1b272d231b98e0350f8c5e5489e068423eb5cd044",
-      "bytes": 9504
+      "sha256": "5ff55cca902d819b4c7f4f28c5f722fa9b2344aaf422b01d6e5d6513e5f20e6e",
+      "bytes": 9866
     },
     {
       "path": "src/lib/referenceImages/database.ts",
@@ -11041,8 +11041,8 @@
     },
     {
       "path": "src/lib/selection/selectionInteraction.ts",
-      "sha256": "e5581cf744e721c53237ba1bcc426c69c053d3db6b8085defba5fa9c8ea294de",
-      "bytes": 9045
+      "sha256": "c6700073dc85206b39263701c372ce917f12525db65f9e6974e2d66ea2a66083",
+      "bytes": 9274
     },
     {
       "path": "src/lib/selection/subjectBackgroundColours.ts",
@@ -15676,8 +15676,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/gestureGeometry.ts",
-      "sha256": "a4e257751d7ce1f04ec7f006c35c245c7fa1f5abc0875e971235d2c1ea0fe8ef",
-      "bytes": 19358
+      "sha256": "c45803d6115e7c4e7295c9987c1d47a916d46ca872c71e405b8d92452ee3a208",
+      "bytes": 19872
     },
     {
       "path": "src/ui/canvas/hooks/interactionTypes.ts",
@@ -15766,8 +15766,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "c3f0b258cd3d0539147e424f0a0c938429c1ca07171e312387f61f1592e56fb0",
-      "bytes": 393545
+      "sha256": "de76de0208520f14b945255ba37718612d7c537c8f359927617cba7286f58b69",
+      "bytes": 394538
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
