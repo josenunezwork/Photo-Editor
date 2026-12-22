@@ -1068,7 +1068,7 @@ export const PROJECT_METHOD_NEED_CHECK_GROUPS = Object.freeze({
     fix: 'This step held these photos so the look wouldn’t change them.',
   },
   'other-check': {
-    title: 'Needs a closer look',
+    title: 'Needs a check',
     fix: 'Open in the editor to check the photo, or try again with other settings.',
   },
 });
