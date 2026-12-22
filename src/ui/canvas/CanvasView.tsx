@@ -322,6 +322,7 @@ import { useCropPreviewEntry } from './hooks/useCropPreviewEntry';
 import { useZoomRegionGesture } from '@/ui/canvas/hooks/useZoomRegionGesture';
 import { CLIPBOARD_COPY } from '@/lib/clipboard/clipboardCopy';
 import { clipboardPasteErrorMessage, preferredClipboardImageType } from '@/ui/canvas/hooks/useCanvasKeyboardInteraction';
+import { drawSourceMark, drawSourceRing } from './overlay/cloneSourceMark';
 import { ZoomRegionOverlay } from '@/ui/canvas/overlay/ZoomRegionOverlay';
 import { drawsStraightLines, useStraightPaintGesture } from '@/ui/canvas/hooks/useStraightPaintGesture';
 import { StraightPaintPreview } from '@/ui/canvas/overlay/StraightPaintPreview';
@@ -5268,34 +5269,8 @@ export function CanvasView() {
       }
 
       if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
-        const source = toScreen(sourcePoint);
-        const markerSize = 7;
-        const panelWidth = 164;
-        const panelHeight = 34;
-        const panelX = clampNumber(source.x + 12, 6, Math.max(6, canvasSize.width - panelWidth - 6));
-        const panelY = clampNumber(source.y - panelHeight - 12, 6, Math.max(6, canvasSize.height - panelHeight - 6));
-        // The options bar's own words; Healing has no alignment to state.
-        const modeText = (activeTool === 'heal' ? '' : (toolOptions.cloneAligned ? 'Aligned' : 'Same spot') + ' · ') + (toolOptions.cloneSampleMerged ? 'All layers' : 'This layer');
-        const coordText = 'x ' + Math.floor(sourcePoint.x).toString() + ', y ' + Math.floor(sourcePoint.y).toString();
-
-        context.setLineDash([]);
-        context.lineWidth = 1;
-        context.strokeStyle = inkCasing(canvasInk, 0.95);
-        context.beginPath();
-        context.moveTo(source.x - markerSize - 1, source.y);
-        context.lineTo(source.x + markerSize + 1, source.y);
-        context.moveTo(source.x, source.y - markerSize - 1);
-        context.lineTo(source.x, source.y + markerSize + 1);
-        context.stroke();
-        context.strokeStyle = inkAlpha(canvasInk.ink, 0.95);
-        context.beginPath();
-        context.moveTo(source.x - markerSize, source.y);
-        context.lineTo(source.x + markerSize, source.y);
-        context.moveTo(source.x, source.y - markerSize);
-        context.lineTo(source.x, source.y + markerSize);
-        context.stroke();
-        context.strokeRect(source.x - 3, source.y - 3, 6, 6);
-
+        // The mark rides on the point the next dab copies: the picked source until the pointer or an Aligned offset moves it.
+        let mark = sourcePoint;
         if (brushCursorRef.current) {
           const layer = activeRasterLayer(document);
           const cursor = brushCursorRef.current;
@@ -5324,6 +5299,7 @@ export function CanvasView() {
             const sourceIsValid = toolOptions.cloneSampleMerged
               ? previewSource.x >= 0 && previewSource.y >= 0 && previewSource.x < document.width && previewSource.y < document.height
               : layerContainsDocumentPoint(layer, previewSource);
+            mark = previewSource;
 
             if (sourceIsValid) {
               const preview = toScreen(previewSource);
@@ -5365,50 +5341,12 @@ export function CanvasView() {
                 );
               }
 
-              if (Math.hypot(preview.x - cursor.x, preview.y - cursor.y) > 2) {
-                context.setLineDash([4, 4]);
-                context.strokeStyle = inkAlpha(canvasInk.ink, 0.45);
-                context.beginPath();
-                context.moveTo(cursor.x, cursor.y);
-                context.lineTo(preview.x, preview.y);
-                context.stroke();
-              }
-
-              context.setLineDash([]);
-              context.strokeStyle = inkAlpha(canvasInk.ink, 0.85);
-              context.beginPath();
-              context.arc(preview.x, preview.y, metrics.outerRadius, 0, Math.PI * 2);
-              context.stroke();
-
-              if (metrics.innerRadius) {
-                context.setLineDash([3, 3]);
-                context.strokeStyle = inkAlpha(canvasInk.ink, 0.45);
-                context.beginPath();
-                context.arc(preview.x, preview.y, metrics.innerRadius, 0, Math.PI * 2);
-                context.stroke();
-                context.setLineDash([]);
-              }
+              drawSourceRing(context, preview, cursor, metrics, canvasInk);
             }
           }
         }
 
-        context.fillStyle = 'rgba(31,31,34,0.94)';
-        context.strokeStyle = 'rgba(58,58,66,0.98)';
-        context.fillRect(panelX, panelY, panelWidth, panelHeight);
-        context.strokeRect(panelX + 0.5, panelY + 0.5, panelWidth - 1, panelHeight - 1);
-        context.fillStyle = 'rgba(236,236,240,0.12)';
-        context.strokeStyle = 'rgba(236,236,240,0.55)';
-        context.fillRect(panelX + 7, panelY + 8, 20, 18);
-        context.strokeRect(panelX + 7.5, panelY + 8.5, 19, 17);
-        context.font = '10px Inter, system-ui, sans-serif';
-        context.fillStyle = '#ececf0';
-        context.fillText('SRC', panelX + 9, panelY + 21);
-        context.font = '11px Inter, system-ui, sans-serif';
-        context.fillStyle = '#ececf0';
-        context.fillText(modeText, panelX + 35, panelY + 15);
-        context.font = '10px Inter, system-ui, sans-serif';
-        context.fillStyle = '#a6a6b0';
-        context.fillText(coordText, panelX + 35, panelY + 28);
+        drawSourceMark(context, toScreen(mark), canvasSize, canvasInk);
       } else {
         cloneCursorPreviewRef.current.reset();
       }
