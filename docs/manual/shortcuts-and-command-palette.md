@@ -520,6 +520,7 @@ without an image is left alone.
 | Mask to selection (replace / add / subtract / intersect) | Cmd/Ctrl+click / Cmd/Ctrl+Shift+click / Cmd/Ctrl+Alt+click / Cmd/Ctrl+Shift+Alt+click mask |
 | Layer alpha to selection (replace / add / subtract / intersect) | Cmd/Ctrl+click / Cmd/Ctrl+Shift+click / Cmd/Ctrl+Alt+click / Cmd/Ctrl+Shift+Alt+click layer thumbnail |
 | Copy mask to another layer | Alt+drag mask |
+| Duplicate a layer where you drop it | Alt+drag layer |
 
 **Cmd/Ctrl-click** also works on a **pixel layer thumbnail** in the Layers panel to load that layer's
 alpha as a selection (with the same Shift / Alt / Shift+Alt combine modifiers) without switching the

@@ -54,9 +54,10 @@ function pointer(type: 'pointerdown' | 'pointermove' | 'pointerup', target: Wind
   fireEvent(target, event);
 }
 
-function drag(type: 'dragOver' | 'drop', target: HTMLElement, dataTransfer: DataTransfer, clientY = 0) {
+function drag(type: 'dragOver' | 'drop', target: HTMLElement, dataTransfer: DataTransfer, clientY = 0, altKey = false) {
   const event = createEvent[type](target, { dataTransfer });
   Object.defineProperty(event, 'clientY', { value: clientY });
+  Object.defineProperty(event, 'altKey', { value: altKey });
   fireEvent(target, event);
 }
 
@@ -122,6 +123,110 @@ it('drops below the last row at the bottom of the stack', () => {
   expect(row('A').querySelector('[data-layer-drop-indicator="below"]')).not.toBeNull();
   drag('drop', panel, data, 3 * ROW + 12);
   expect(names()).toEqual(['C', 'A', 'B']);
+});
+
+it('Alt puts a copy where the row is dropped, in one History step, and marks the line with a plus', () => {
+  openStack([raster('A'), raster('B'), raster('C')], 'C');
+  const data = transfer();
+  fireEvent.dragStart(row('C'), { dataTransfer: data });
+  expect(data.effectAllowed).toBe('copyMove');
+  const plus = () => document.querySelector('[data-layer-drop-copy]');
+  drag('dragOver', row('A'), data, 3 * ROW - 2);
+  expect(plus()).toBeNull();
+  drag('dragOver', row('A'), data, 3 * ROW - 2, true);
+  expect(row('A').contains(plus())).toBe(true);
+  expect(data.dropEffect).toBe('copy');
+  drag('drop', row('A'), data, 3 * ROW - 2, true);
+  expect(names()).toEqual(['C copy', 'A', 'B', 'C']);
+  expect(undoLabels()).toHaveLength(1);
+  expect(layer('C copy').id).toBe(useEditorStore.getState().activeLayerId);
+  act(() => useEditorStore.getState().undo());
+  expect(names()).toEqual(['A', 'B', 'C']);
+});
+
+it('Alt copies a group with its layers beside its own row, and into another group', () => {
+  const groups = ['G1', 'G2'].map((name) => createGroupLayer({ height: 32, id: name, name, width: 32 }));
+  openStack([raster('A', { parentId: 'G1' }), groups[0]!, groups[1]!], 'G1');
+  const altDrop = (target: string, clientY: number) => {
+    const data = transfer();
+    fireEvent.dragStart(row('G1'), { dataTransfer: data });
+    drag('dragOver', row(target), data, clientY, true);
+    drag('drop', row(target), data, clientY, true);
+  };
+  // Rows: G2, G1, A. The middle of a group's own row is above or below it, never inside it.
+  altDrop('G1', ROW + 18);
+  const copy = layer('G1 copy');
+  expect(copy.parentId).toBeNull();
+  expect(names().filter((name) => name === 'A')).toHaveLength(2);
+  expect(useEditorStore.getState().document!.layers.some((entry) => entry.name === 'A' && entry.parentId === copy.id)).toBe(true);
+  act(() => useEditorStore.getState().undo());
+  altDrop('G2', 20);
+  expect(layer('G1 copy').parentId).toBe('G2');
+});
+
+it('a closed group opens under a resting drag without touching the document, and closes again unless dropped into', () => {
+  vi.useFakeTimers();
+  try {
+    const group = createGroupLayer({ collapsed: true, height: 32, id: 'G', name: 'G', width: 32 });
+    openStack([raster('A', { parentId: 'G' }), group, raster('B')], 'B');
+    const before = useEditorStore.getState().document;
+    // Rows: B, G.
+    const hold = (data: DataTransfer, ms: number) => {
+      fireEvent.dragStart(row('B'), { dataTransfer: data });
+      drag('dragOver', row('G'), data, ROW + 20);
+      act(() => { vi.advanceTimersByTime(ms); });
+    };
+    let data = transfer();
+    hold(data, 400);
+    // Passing over its edge starts the wait again.
+    drag('dragOver', row('G'), data, ROW + 2);
+    act(() => { vi.advanceTimersByTime(400); });
+    expect(screen.queryByRole('row', { name: 'A' })).toBeNull();
+    drag('dragOver', row('G'), data, ROW + 20);
+    act(() => { vi.advanceTimersByTime(600); });
+    expect(row('G').getAttribute('aria-expanded')).toBe('true');
+    expect(row('A')).toBeTruthy();
+    expect(useEditorStore.getState().document).toBe(before);
+    fireEvent.dragEnd(row('B'), { dataTransfer: data });
+    expect(screen.queryByRole('row', { name: 'A' })).toBeNull();
+
+    data = transfer();
+    hold(data, 600);
+    // Rows: B, G, A.
+    drag('dragOver', row('A'), data, 3 * ROW - 2);
+    drag('drop', row('A'), data, 3 * ROW - 2);
+    expect(layer('B').parentId).toBe('G');
+    expect(layer('G').collapsed).toBe(false);
+    expect(undoLabels()).toEqual(['Reorder layer']);
+  } finally { vi.useRealTimers(); }
+});
+
+it('says once that layers show through a mask, over the panel, then keeps the words on an info mark', () => {
+  vi.useFakeTimers();
+  try {
+    openStack([raster('A'), raster('B', { hasMask: true })], 'B');
+    const words = /^Layers below show through the mask/;
+    const status = () => screen.getByTestId('drive-layers-panel').querySelector('p[role="status"]')!;
+    expect(status().textContent).toBe('');
+    act(() => useEditorStore.setState({ activeEditTarget: { kind: 'mask', layerId: 'B' } }));
+    expect(status().textContent).toMatch(words);
+    expect(status().className).toContain('absolute');
+    act(() => { vi.advanceTimersByTime(5000); });
+    expect(status().className).toContain('opacity-0');
+    expect(screen.getByRole('button', { name: words })).toBeTruthy();
+  } finally { vi.useRealTimers(); }
+});
+
+it('says over the panel why a typed opacity became another number', () => {
+  openStack([raster('A')], 'A');
+  fireEvent.click(document.querySelector('[data-scrub-readout]')!);
+  const field = screen.getByRole('spinbutton', { name: /opacity/i });
+  fireEvent.change(field, { target: { value: '-20' } });
+  fireEvent.keyDown(field, { key: 'Enter' });
+  expect(layer('A').opacity).toBe(0);
+  const status = screen.getByTestId('drive-layers-panel').querySelector('p[role="status"]')!;
+  expect(status.textContent).toBe('Opacity set to the 0 % minimum.');
+  expect(status.className).toContain('absolute');
 });
 
 it('duplicates or groups layers dropped on those footer buttons, and asks before deleting', async () => {

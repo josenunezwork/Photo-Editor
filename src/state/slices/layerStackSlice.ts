@@ -9,6 +9,7 @@ import {
   cloneLayerForest,
   expandedLayerTreeIds,
   insertClonesAfterSourceAnchors,
+  insertClonesAtDrop,
   insertLayer,
   insertionIndexAboveActive,
   isolateLayerVisibilityInDocument,
@@ -277,7 +278,13 @@ export function createLayerStackSlice<State extends LayerStackSliceState>(ports:
         active.id,
         options.name,
       );
-      const layersWithClones = insertClonesAfterSourceAnchors(before, rootIds, clones, idMap);
+      const layersWithClones = options.dropAt
+        ? insertClonesAtDrop(before, rootIds, clones, idMap, options.dropAt)
+        : insertClonesAfterSourceAnchors(before, rootIds, clones, idMap);
+      if (!layersWithClones) {
+        return;
+      }
+
       const activeCloneId = idMap.get(active.id) ?? clones[0]?.id ?? null;
       const selectedCloneIds = normalizeSelectedLayerIds(
         {
