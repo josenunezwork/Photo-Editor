@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 //
-// The selected-layers review: an icon Remove per member whose reason for being unavailable reaches keyboard users,
-// and the organize explanation shown once, in its tooltip.
+// The selected-layers review: an icon Remove per member whose reason for being unavailable reaches
+// keyboard users.
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
@@ -31,7 +31,6 @@ function Harness({ filterActive }: { filterActive: boolean }) {
   const ids = new Set(document.layers.map((layer) => layer.id));
   return (
     <LayerSelectionWorkspace
-      clearFilters={() => undefined}
       context={{ activeEditTarget, activeLayerId, document, documentReplacementEpoch, selectedLayerIds }}
       displayedLayerIds={ids}
       filterActive={filterActive}
@@ -76,20 +75,15 @@ describe('LayerSelectionWorkspace review', () => {
     expect((await screen.findByRole('tooltip')).textContent).toBe('Keep at least one layer selected');
   });
 
-  it('shows the organize explanation once, in its tooltip only', async () => {
+  it('offers no second way to clear filters; the filter row beside it owns that', () => {
     renderReview(true);
     const section = screen.getByRole('region', { name: COPY.review });
-    expect(section.textContent).not.toContain(COPY.organizeScope);
-    const organize = within(section).getByRole('button', { name: COPY.organize });
-    act(() => organize.focus());
-    expect((await screen.findByRole('tooltip')).textContent).toBe(COPY.organizeScope);
-    expect(section.textContent).not.toContain(COPY.organizeScope);
+    expect(within(section).queryByRole('button', { name: /filters/iu })).toBeNull();
   });
 
   it('opens with the short edit-target line and sentence-case labels', () => {
     renderReview(true);
     expect(screen.getByText('Edits go to layer pixels.')).toBeTruthy();
-    expect(screen.getByRole('button', { name: 'Clear filters to organize' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Review selected layers · 2 layers' })).toBeTruthy();
     expect([COPY.select, COPY.add]).toEqual(['Select matches', 'Add matches']);
   });

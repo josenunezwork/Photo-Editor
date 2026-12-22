@@ -13,7 +13,6 @@ import {
   layerListEmptyState,
   layerMaskActionMeta,
   layerPanelFooterActionMeta,
-  layerPanelClearFiltersMeta,
   layerPanelFilterDisclosureMeta,
   layerPanelHeaderControlMeta,
   layerPanelLockActionMeta,
@@ -154,29 +153,6 @@ describe('layerPanelSearchMeta', () => {
     expect(layerPanelSearchMeta(true)).toEqual({
       ariaLabel: 'Search layers',
       tooltip: 'Search the layer stack by name, masks, effects, styles, labels, or state',
-    });
-  });
-});
-
-describe('layerPanelClearFiltersMeta', () => {
-  it('explains why filter clearing is unavailable before a document exists', () => {
-    expect(layerPanelClearFiltersMeta(false, true)).toEqual({
-      ariaLabel: 'Open or create a document to clear layer filters',
-      tooltip: 'Open or create a document to clear layer filters',
-    });
-  });
-
-  it('describes the inactive clear-filters state', () => {
-    expect(layerPanelClearFiltersMeta(true, false)).toEqual({
-      ariaLabel: 'No active layer filters to clear',
-      tooltip: 'No active layer filters to clear',
-    });
-  });
-
-  it('describes the active clear-filters action', () => {
-    expect(layerPanelClearFiltersMeta(true, true)).toEqual({
-      ariaLabel: 'Clear layer search and label filters',
-      tooltip: 'Clear layer search and label filters',
     });
   });
 });

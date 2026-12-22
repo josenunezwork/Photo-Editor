@@ -201,27 +201,6 @@ export function layerPanelSearchMeta(hasDocument: boolean): LayerRowActionMeta {
   };
 }
 
-export function layerPanelClearFiltersMeta(hasDocument: boolean, filterActive: boolean): LayerRowActionMeta {
-  if (!hasDocument) {
-    return {
-      ariaLabel: 'Open or create a document to clear layer filters',
-      tooltip: 'Open or create a document to clear layer filters',
-    };
-  }
-
-  if (!filterActive) {
-    return {
-      ariaLabel: 'No active layer filters to clear',
-      tooltip: 'No active layer filters to clear',
-    };
-  }
-
-  return {
-    ariaLabel: 'Clear layer search and label filters',
-    tooltip: 'Clear layer search and label filters',
-  };
-}
-
 export function layerPanelFilterDisclosureMeta(
   hasDocument: boolean,
   activeFilterCount: number,

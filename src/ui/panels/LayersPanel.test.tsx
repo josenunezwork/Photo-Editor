@@ -1375,7 +1375,7 @@ describe('LayersPanel groups, filters, and rename', () => {
     const disclosure = screen.getByRole('button', { name: layerWorkflowDisclosureMeta(true, 0, false).ariaLabel });
     expect(disclosure.getAttribute('aria-expanded')).toBe('false');
     expect(screen.queryByRole('group', { name: FILTER_COPY.group })).toBeNull();
-    expect(screen.getByRole('button', { name: 'No active layer filters to clear' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByRole('button', { name: FILTER_COPY.clear })).toBeNull();
 
     disclosure.focus();
     await user.keyboard('{Enter}');
@@ -1425,7 +1425,7 @@ describe('LayersPanel groups, filters, and rename', () => {
     expect(screen.getByRole('treegrid', { name: 'Layers' }).getAttribute('aria-rowcount')).toBe('4');
     revealFindLayers();
     expect(screen.getByRole('button', { name: 'Showing all layer labels, 4 layers' }).getAttribute('aria-pressed')).toBe('true');
-    expect(screen.getByRole('button', { name: 'No active layer filters to clear' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.queryByRole('button', { name: FILTER_COPY.clear })).toBeNull();
   });
 
   it('forces a collapsed group open only in filtered results so a matching descendant stays discoverable', async () => {

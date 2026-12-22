@@ -849,8 +849,8 @@ counts with **Filters**, which opens the colour-label swatches.
 
 With fewer than eight layers and no active search or filter, the search field, the counts-and-Filters
 row and **Select Matches** / **Add Matches** wait behind one **Find Layers** control. Choosing it shows
-them and moves focus to the search field; they stay until you choose **Hide Find Layers** (the chevron
-beside the copy button), which clears any active search or filter and returns focus to **Find
+them and moves focus to the search field, as does **Cmd/Ctrl+F** while Layers has focus; they stay until you
+choose **Close Find** (the same button), which clears any active search or filter and returns focus to **Find
 Layers**. At eight or more layers, or while a search or filter is active, they always show.
 
 **Search** matches far more than names. The indexed text for each layer includes:
@@ -912,8 +912,8 @@ selected group come along, and lets you deselect individual layers while keeping
 selected. After Select Matches, Add Matches or a removal, edits go to layer pixels; changing the
 active layer may clear the selected effect and Solo preview.
 
-**Clear Filters to Organize** preserves that selection and the groups' stored expansion state.
-Then use the existing Move or Group controls. Reviewing or collecting never moves or groups layers.
+Clearing the filters keeps that selection and the groups' stored expansion state, so you can then
+use the Move or Group controls. Reviewing or collecting never moves or groups layers.
 
 ### Aligning the complete selection
 

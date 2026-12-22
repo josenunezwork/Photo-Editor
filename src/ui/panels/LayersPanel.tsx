@@ -69,7 +69,6 @@ import {
   layerGroupCompositingContextActionMeta,
   layerListEmptyState,
   layerMaskActionMeta,
-  layerPanelClearFiltersMeta,
   layerPanelFooterActionMeta,
   layerPanelHeaderControlMeta,
   layerPanelLockActionMeta,
@@ -138,7 +137,7 @@ import { LAYER_STYLE_SELECTION_WORKFLOW_COPY } from './layerStyleSelectionWorkfl
 import { useLayerPhotographicMergeWorkflow } from './useLayerPhotographicMergeWorkflow';
 import { LAYER_PHOTOGRAPHIC_MERGE_WORKFLOW_COPY } from './layerPhotographicMergeWorkflowCopy';
 import { LayerWorkflowFilters } from './LayerWorkflowFilters';
-import { LAYER_FIND_TOOLS_COPY, layerFindToolsShown, loadLayerFindToolsOpen, persistLayerFindToolsOpen } from './layerFindTools';
+import { LAYER_FIND_TOOLS_COPY, LAYER_FIND_TOOLS_SHORTCUT, layerFindToolsShown, loadLayerFindToolsOpen, persistLayerFindToolsOpen } from './layerFindTools';
 import { LAYER_WORKFLOW_FILTER_COPY, layerWorkflowDisclosureMeta } from './layerWorkflowFilterCopy';
 import { BusyMark } from '@/ui/primitives/BusyMark';
 
@@ -1541,9 +1540,6 @@ export function LayersPanel() {
       ? (activeLayer?.locked ? 'Unlock ' : 'Lock ') + selectionCount.toString() + ' selected layers'
       : lockActionMeta.tooltip);
   const layerSearchMeta = layerPanelSearchMeta(Boolean(document));
-  const clearFiltersMeta = document && layerFilterActive
-    ? { ariaLabel: LAYER_WORKFLOW_FILTER_COPY.clear, tooltip: LAYER_WORKFLOW_FILTER_COPY.clear }
-    : layerPanelClearFiltersMeta(Boolean(document), layerFilterActive);
   const filterDisclosureMeta = layerWorkflowDisclosureMeta(
     Boolean(document),
     activeFacetFilterCount,
@@ -2297,7 +2293,8 @@ export function LayersPanel() {
   };
 
   const findButton = (
-    <Tooltip content={findToolsShown ? LAYER_FIND_TOOLS_COPY.hideTooltip : LAYER_FIND_TOOLS_COPY.revealTooltip} side="bottom">
+    <Tooltip content={findToolsShown ? LAYER_FIND_TOOLS_COPY.hideTooltip : LAYER_FIND_TOOLS_COPY.revealTooltip}
+      shortcut={tooltipShortcut(LAYER_FIND_TOOLS_SHORTCUT, !findToolsShown)} side="bottom">
       <button
         aria-expanded={findToolsShown}
         aria-label={findToolsShown ? LAYER_FIND_TOOLS_COPY.hide : LAYER_FIND_TOOLS_COPY.reveal}
@@ -2525,17 +2522,16 @@ export function LayersPanel() {
           <span className="truncate">{filterDisclosureMeta.label}</span>
           <ChevronDown aria-hidden="true" className={clsx('ml-auto h-3.5 w-3.5 shrink-0 transition-transform duration-150 ease-pro', layerFiltersExpanded && 'rotate-180')} />
         </button>
-        <TooltipIconButton
+        {layerFilterActive ? <TooltipIconButton
           className="h-6 w-6"
-          disabled={!document || !layerFilterActive}
-          label={clearFiltersMeta.ariaLabel}
+          label={LAYER_WORKFLOW_FILTER_COPY.clear}
           onClick={clearLayerFilters}
           side="bottom"
           size="sm"
-          tooltip={clearFiltersMeta.tooltip}
+          tooltip={LAYER_WORKFLOW_FILTER_COPY.clear}
         >
           <X aria-hidden="true" className="h-3.5 w-3.5" />
-        </TooltipIconButton>
+        </TooltipIconButton> : null}
       </div> : null}
 
       {filteredViewNotice ? (
@@ -2609,7 +2605,6 @@ export function LayersPanel() {
 
       {document ? (
         <LayerSelectionWorkspace
-          clearFilters={clearLayerFilters}
           context={{ ...layerSelectionWorkspaceContext, document }}
           displayedLayerIds={filteredLayerIdSet}
           filterActive={layerFilterActive}
