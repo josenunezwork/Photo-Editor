@@ -2,7 +2,7 @@ import { useCallback, useId, useLayoutEffect, useMemo, useRef, useState, useSync
 
 import * as Popover from '@radix-ui/react-popover';
 import { clsx } from 'clsx';
-import { Check, ChevronDown, HardDrive, Search } from 'lucide-react';
+import { Check, ChevronDown, HardDrive, Search, TriangleAlert } from 'lucide-react';
 
 import {
   buildFontCatalog,
@@ -286,7 +286,7 @@ export function FontBrowser({ align = 'end', disabled = false, onChange, trigger
           {missingFallback ? (
             <span className="flex min-w-0 items-center gap-1.5">
               <span className="min-w-0 truncate" style={{ fontFamily: value }}>{selectedLabel}</span>
-              <span aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full bg-warn" data-font-missing="true" />
+              <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" data-font-missing="true" />
             </span>
           ) : (
             <span className="min-w-0 truncate" style={{ fontFamily: value }}>{selectedLabel}</span>

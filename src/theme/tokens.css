@@ -51,7 +51,7 @@
   --ai-advisory-surface: var(--warn-surface);
   --ai-error: var(--danger);
   --ai-error-raised: #ff8279;
-  /* Primary actions stay contrast-safe even when the personalized accent changes. */
+  /* Primary actions share the graphite ink; kept apart so a fill can change without moving selection marks. */
   --action: #d1d1d6;
   --action-hover: #e5e5ea;
   --action-border: #d1d1d6;
@@ -67,7 +67,7 @@
   --graph-red: #ff453a;
   --graph-green: #30d158;
   --graph-blue: #0a84ff;
-  /* State washes track the chosen accent on the opaque panel. See tokens.contrast.test.ts. */
+  /* State washes mix the accent into the opaque panel. See tokens.contrast.test.ts. */
   --accent-surface: color-mix(in srgb, var(--accent) 10%, var(--bg-panel));
   --accent-surface-strong: color-mix(in srgb, var(--accent) 20%, var(--bg-panel));
   --accent-veil: color-mix(in srgb, var(--accent) 18%, transparent);

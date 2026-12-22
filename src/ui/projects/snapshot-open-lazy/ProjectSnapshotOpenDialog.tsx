@@ -284,7 +284,7 @@ export function ProjectSnapshotOpenDialog({ view, start, stop, continueEditing }
             role="progressbar"
           >
             <div
-              className="h-full rounded-full bg-action transition-[width] duration-150 ease-pro"
+              className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
               style={{ width: `${Math.round(progressRatio * 100).toString()}%` }}
             />
           </div>

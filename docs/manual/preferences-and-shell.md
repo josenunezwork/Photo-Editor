@@ -63,17 +63,12 @@ switching to before you press it — *Switch to Pro workspace*, then **Pro** and
 - **Theme** — a three-way segmented control: **Dark**, **Light**, **System**. On **System** the app
   follows the operating-system preference and re-resolves live when the OS setting changes.
   **View ▸ Appearance** is the same setting, chosen directly.
-- **Accent** — eight named preset swatches, each with a tooltip: **Graphite** (the default), **Indigo**, **Violet**,
-  **Magenta**, **Rose**, **Amber**, **Emerald**, **Teal**. Below them is a pill reading **Custom…**
-  with a colour well labelled **Custom accent color**; hover the pill to see the current hex. Any accent is reachable.
 
-Theme and accent are saved to this browser's local storage and applied to the page root before the
+The theme is saved to this browser's local storage and applied to the page root before the
 app paints, which is why there is no flash of the wrong theme on reload. The theme also drives
 native form controls and scrollbars, the browser/PWA chrome colour, and the WebGL canvas backdrop,
-so the solid area around the document matches the surface palette. Your accent remains personal:
-it marks selection, focus, and other state. Primary buttons use a separate, stable blue fill with
-white labels, and destructive buttons use a separate red fill, so changing the accent never makes
-an action label harder to read. Fields and segmented controls use a stronger boundary than panel
+so the solid area around the document matches the surface palette. The accent is
+a graphite ink that marks selection, focus, and other state; destructive buttons use a red fill. Fields and segmented controls use a stronger boundary than panel
 dividers, making editable controls easier to pick out in either theme.
 
 ### Editor
@@ -130,7 +125,7 @@ Choose **Forget** to confirm or **Don’t forget** (or press **Esc**) to leave t
 | Setting | Survives a reload? |
 | --- | --- |
 | Workspace (Essentials / Pro) | Yes — saved locally |
-| Theme and accent | Yes — saved locally |
+| Theme | Yes — saved locally |
 | Show panels, the collapsed/focused panel set, panel width | Yes — saved locally |
 | The hidden state of the Essentials contextual action bar | Yes — saved locally |
 | Show rulers, show pixel grid | Yes — saved locally; malformed or unavailable storage uses the existing defaults |

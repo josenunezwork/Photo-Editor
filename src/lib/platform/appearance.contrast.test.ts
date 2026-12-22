@@ -4,24 +4,18 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 
 import {
-  ACCENT_PRESETS,
-  GRAPHITE_ACCENT,
   NON_TEXT_CONTRAST_FLOOR,
   TEXT_CONTRAST_FLOOR,
-  accentVarsFor,
   contrastRatio,
   relativeLuminance,
   type ResolvedThemeMode,
 } from '@/lib/platform/appearance';
 
 /*
- * Contrast floors for the two theme-aware colour systems: the derived accent
- * trio (lib/platform/appearance.ts) and the `--danger` token (theme/tokens.css).
+ * Contrast floors for the accent ink and the `--danger` token (theme/tokens.css).
  *
  * These assert measured ratios rather than exact hexes, so retuning a hue stays
- * possible while regressing below AA does not. The surface hexes are read back
- * out of tokens.css so the appearance module's own copy of `--bg-panel` cannot
- * silently drift away from the stylesheet it is measuring against.
+ * possible while regressing below AA does not.
  */
 
 const TOKENS_CSS = readFileSync(resolve(import.meta.dirname, '../../theme/tokens.css'), 'utf8');
@@ -78,65 +72,20 @@ describe('contrast helpers', () => {
   });
 });
 
-describe('derived accent contrast across every preset and theme', () => {
+describe('accent ink contrast', () => {
   for (const theme of THEMES) {
+    const root = theme === 'dark' ? ROOT : LIGHT_ROOT;
     const surfaces = SURFACES[theme];
 
-    for (const preset of ACCENT_PRESETS) {
-      it(preset.name + ' clears the ring floor on ' + theme, () => {
-        const vars = accentVarsFor(preset.value, theme);
-        // The focus ring is drawn in --accent-hover (see the .focus-ring rule in
-        // index.css, whose comment claims exactly this floor).
-        expect(contrastRatio(vars.accentHover, surfaces.panel)).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-        expect(contrastRatio(vars.accentHover, surfaces.panelRaised)).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-        expect(contrastRatio(vars.accentHover, surfaces.app)).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-      });
-    }
-  }
-
-  for (const preset of ACCENT_PRESETS) {
-    it(preset.name + ' reads as body text on the light theme', () => {
-      const vars = accentVarsFor(preset.value, 'light');
-      expect(contrastRatio(vars.accent, SURFACES.light.panel)).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
-      expect(contrastRatio(vars.accent, SURFACES.light.panelRaised)).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+    it('clears the ring and text floors on ' + theme, () => {
+      for (const surface of [surfaces.panel, surfaces.panelRaised, surfaces.app]) {
+        // The focus ring is drawn in --accent-hover (see the .focus-ring rule in index.css).
+        expect(contrastRatio(tokenValue(root, 'accent-hover'), surface)).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
+        expect(contrastRatio(tokenValue(root, 'accent'), surface)).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
+      }
+      expect(contrastRatio(tokenValue(root, 'on-accent'), tokenValue(root, 'accent'))).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
     });
   }
-
-  it('leaves the dark-theme accent exactly as the user chose it', () => {
-    for (const preset of ACCENT_PRESETS.filter((entry) => entry.value !== GRAPHITE_ACCENT)) {
-      expect(accentVarsFor(preset.value, 'dark').accent).toBe(preset.value);
-    }
-  });
-
-  it('puts the better-reading ink on every accent fill', () => {
-    for (const theme of THEMES) {
-      for (const preset of ACCENT_PRESETS) {
-        const vars = accentVarsFor(preset.value, theme);
-        // 3:1 is the glyph floor (a check mark, a switch knob); presets are not label fills.
-        expect(contrastRatio(vars.onAccent, vars.accent), preset.name + ' on ' + theme)
-          .toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-      }
-    }
-  });
-
-  it('rescues a near-black custom hue on the dark theme', () => {
-    // The custom picker accepts any hex, including hues that derive a ring far
-    // below the floor (#101015 lands at 1.2:1 before clamping).
-    const vars = accentVarsFor('#101015', 'dark');
-    expect(contrastRatio(vars.accentHover, SURFACES.dark.panel)).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-  });
-
-  it('rescues a near-white custom hue on the light theme', () => {
-    const vars = accentVarsFor('#fafafa', 'light');
-    expect(contrastRatio(vars.accent, SURFACES.light.panel)).toBeGreaterThanOrEqual(TEXT_CONTRAST_FLOOR);
-    expect(contrastRatio(vars.accentHover, SURFACES.light.panel)).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
-  });
-
-  it('keeps the muted tint pale on light and deep on dark', () => {
-    const light = accentVarsFor('#3b82f6', 'light');
-    const dark = accentVarsFor('#3b82f6', 'dark');
-    expect(relativeLuminance(light.accentMuted)).toBeGreaterThan(relativeLuminance(dark.accentMuted));
-  });
 });
 
 describe('--danger token', () => {

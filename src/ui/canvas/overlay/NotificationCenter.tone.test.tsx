@@ -34,10 +34,7 @@ function card(message: string): HTMLElement {
 
 describe('toast state families', () => {
   /**
-   * `--accent` is user-personalisable at runtime, so on several presets the
-   * success check and the info glyph rendered as literally the same hue — while
-   * the error toast beside them already used the measured danger family. Each
-   * state now wears its own measured family, with the hue on the frame and the
+   * Each state wears its own measured family, with the hue on the frame and the
    * icon only, never on the label text.
    */
   it('keeps success, error and info on three separate measured families', () => {
@@ -70,6 +67,11 @@ describe('toast state families', () => {
     expect(success.querySelector('svg')?.classList.contains('text-success')).toBe(true);
     view.rerender(<TooltipProvider><NotificationCenter active={[notice(3, 'info')]} history={[]} onClearHistory={vi.fn()} onDismiss={vi.fn()} /></TooltipProvider>);
     expect(card('info notice.').className).toContain('bg-panel');
+  });
+
+  it('counts errors on the bell instead of showing a bare red dot', () => {
+    render(<TooltipProvider><NotificationCenter active={[]} history={[notice(1, 'error'), notice(2, 'error'), notice(3, 'info')]} onClearHistory={vi.fn()} onDismiss={vi.fn()} /></TooltipProvider>);
+    expect(screen.getByRole('button', { name: 'Recent notifications, 3 total, 2 errors' }).textContent).toBe('2');
   });
 
   it('renders a toast action as a quiet borderless secondary button', () => {

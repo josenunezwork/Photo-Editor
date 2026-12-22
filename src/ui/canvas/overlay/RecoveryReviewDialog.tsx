@@ -1,5 +1,5 @@
 import { useId, useLayoutEffect, useRef } from 'react';
-import { FileImage, History, Trash2 } from 'lucide-react';
+import { FileImage, History, Trash2, TriangleAlert } from 'lucide-react';
 import { Checkbox, Dialog } from '@/ui/primitives';
 import { DialogDetails, DialogEmptyState } from '@/ui/primitives/dialogParts';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
@@ -42,7 +42,10 @@ function CopyFacts({ summary, age, mayMissLatestEdits, newerThanSave }: Pick<Rec
     <span className="block break-words text-[13px] font-medium leading-5 text-primary">{name}</span>
     <span className="mt-0.5 block text-[11px] leading-4 tabular-nums text-muted">{copy.autosave(age)}{size ? ' · ' + size : ''}</span>
     {recoveryReviewNotes(mayMissLatestEdits, newerThanSave).map((note) => (
-      <span className={'mt-0.5 block text-[11px] leading-4 ' + (note.warn ? 'text-warn' : 'text-secondary')} key={note.text}>{note.text}</span>
+      <span className={'mt-0.5 flex items-center gap-1 text-[11px] leading-4 ' + (note.warn ? 'text-primary' : 'text-secondary')} key={note.text}>
+        {note.warn ? <TriangleAlert aria-hidden="true" className="h-3 w-3 shrink-0 text-warn" /> : null}
+        <span className="min-w-0">{note.text}</span>
+      </span>
     ))}
   </>;
 }

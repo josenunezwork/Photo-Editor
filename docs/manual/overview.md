@@ -267,9 +267,9 @@ press **Esc**, or click the exit button in the top-right corner.
 
 **Theme.** **View ▸ Appearance** offers **System**, **Light**, and **Dark** directly.
 **Edit ▸ Preferences…** (**Cmd/Ctrl+,**, under **Appearance**) offers **System**, **Light**, and
-**Dark**, plus an accent color. The choice is saved locally and applied before the app paints, and the solid WebGL canvas
-surround follows it. The accent is for selection, focus, and state; stable blue and red action
-fills keep primary and destructive button labels readable in every accent choice. Transparency is
+**Dark**. The choice is saved locally and applied before the app paints, and the solid WebGL canvas
+surround follows it. A graphite accent marks selection, focus, and state; red marks
+destructive actions. Transparency is
 shown by a checkerboard only inside the document, not across the surrounding workspace.
 
 ## Ask

@@ -59,7 +59,9 @@ export function StepRailV1<Key extends string>({ label, stages, icons, onGo }: {
                 {stage.state === 'done' ? (
                   <span aria-hidden="true" className="absolute -bottom-0.5 -right-0.5 grid h-2.5 w-2.5 place-items-center rounded-full bg-accent text-on-accent"><Check className="h-2 w-2" strokeWidth={3} /></span>
                 ) : stage.state === 'needs' ? (
-                  <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 h-2 w-2 rounded-full bg-warn" />
+                  <span aria-hidden="true" className="absolute -right-0.5 -top-0.5 grid h-2.5 w-2.5 place-items-center rounded-full bg-warn text-[var(--bg-app)]">
+                    <svg className="h-2 w-2" fill="none" stroke="currentColor" strokeLinecap="round" strokeWidth={1.5} viewBox="0 0 8 8"><path d="M4 1.5v2.75M4 6.5v.01" /></svg>
+                  </span>
                 ) : null}
               </span>
               <span aria-hidden="true" className={'text-[10px] leading-3 ' + (stage.state === 'blocked' ? 'text-muted' : stage.state === 'optional' ? 'text-secondary' : 'text-primary')}>{stage.label}</span>

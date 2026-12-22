@@ -2,6 +2,7 @@ import type { PointShape, RectShape } from '@/model/Selection';
 import { selectionBoundsFromPoints } from '@/lib/selection/selectionInteraction';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { inkCasing, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import type { MagneticLassoInteraction } from '@/ui/canvas/hooks/interactionTypes';
 
 function clampRectToBounds(
@@ -20,15 +21,11 @@ function clampRectToBounds(
   };
 }
 
-/** Dark `--canvas-ink`: one ink for every selection drag, so Marquee, Lasso and Magnetic Lasso draw the same line. */
-const DRAG_INK = '#54a7ff';
 const VERTEX_FILL = '#1f1f22';
 
-/** Light appearance passes its darker `--canvas-ink`, which needs a white halo instead of a dark one. */
-function dragStrokes(lightInk: string | null): { readonly inner: string; readonly halo: string } {
-  return lightInk
-    ? { inner: lightInk, halo: 'rgba(255,255,255,0.82)' }
-    : { inner: DRAG_INK, halo: 'rgba(12,14,18,0.78)' };
+/** One ink and one casing for every selection drag, so Marquee, Lasso and Magnetic Lasso draw the same line. */
+function dragStrokes(ink: CanvasInk): { readonly inner: string; readonly halo: string } {
+  return { inner: ink.ink, halo: inkCasing(ink, 0.8) };
 }
 
 const CANVAS_EDGE_MARGIN = 6;
@@ -127,7 +124,7 @@ export function drawMarqueeDragOverlay(
     readonly dpr: number;
     readonly canvasSize: { readonly width: number; readonly height: number };
     readonly cursorScreen: LocalPoint | null;
-    readonly lightInk: string | null;
+    readonly ink: CanvasInk;
   },
 ): void {
   const {
@@ -139,14 +136,14 @@ export function drawMarqueeDragOverlay(
     dpr,
     canvasSize,
     cursorScreen,
-    lightInk,
+    ink,
   } = options;
   const clamped = documentBounds ? clampRectToBounds(rect, documentBounds) : rect;
   if (clamped.w <= 0 || clamped.h <= 0) {
     return;
   }
 
-  const { inner: innerStroke, halo: outerStroke } = dragStrokes(lightInk);
+  const { inner: innerStroke, halo: outerStroke } = dragStrokes(ink);
 
   context.save();
   context.setLineDash([]);
@@ -233,11 +230,11 @@ export function drawLassoDragOverlay(
     readonly toScreen: (point: LocalPoint) => LocalPoint;
     readonly canvasSize: { readonly width: number; readonly height: number };
     readonly cursorScreen: LocalPoint | null;
-    readonly lightInk: string | null;
+    readonly ink: CanvasInk;
   },
 ): void {
   const { mode, points, preview, toScreen, canvasSize, cursorScreen } = options;
-  const { inner, halo } = dragStrokes(options.lightInk);
+  const { inner, halo } = dragStrokes(options.ink);
   if (points.length === 0) {
     return;
   }
@@ -308,11 +305,11 @@ export function drawMagneticLassoDragOverlay(
     readonly toScreen: (point: LocalPoint) => LocalPoint;
     readonly canvasSize: { readonly width: number; readonly height: number };
     readonly cursorScreen: LocalPoint | null;
-    readonly lightInk: string | null;
+    readonly ink: CanvasInk;
   },
 ): void {
   const { toScreen, canvasSize, cursorScreen } = options;
-  const { inner, halo } = dragStrokes(options.lightInk);
+  const { inner, halo } = dragStrokes(options.ink);
   const strokePolyline = (points: readonly { x: number; y: number }[]) => {
     if (points.length < 2) {
       return;

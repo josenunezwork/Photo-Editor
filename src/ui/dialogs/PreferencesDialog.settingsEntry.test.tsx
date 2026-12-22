@@ -20,7 +20,7 @@ afterEach(cleanup);
 
 function prefs(open: boolean, accountsRequest: number, onOpenChange = vi.fn()) {
   return <TooltipProvider><PreferencesDialog
-    appearance={DEFAULT_APPEARANCE} canResetWorkspace experienceMode="pro" onAccentChange={vi.fn()}
+    appearance={DEFAULT_APPEARANCE} canResetWorkspace experienceMode="pro"
     onExperienceModeChange={vi.fn()} onOpenChange={onOpenChange} onResetWorkspace={vi.fn()} onThemeChange={vi.fn()}
     onTogglePixelGrid={vi.fn()} open={open} showPixelGrid={false} accountsRequest={accountsRequest} /></TooltipProvider>;
 }

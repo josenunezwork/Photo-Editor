@@ -81,7 +81,7 @@ describe('review rows say which copies are newer than the saved photo', () => {
     const items = within(dialog).getByRole('list', { name: copy.identities }).querySelectorAll('li');
     expect(items[0]!.textContent).toContain('Autosaved 1 min ago · 10 × 10 · 1 layer' + NEWER);
     expect(within(items[0]! as HTMLElement).getByText('Poster')).toBeTruthy();
-    expect(within(items[0]! as HTMLElement).getByText(NEWER).className).not.toContain('text-warn');
+    expect(within(items[0]! as HTMLElement).getByText(NEWER).parentElement?.querySelector('svg.text-warn')).toBeNull();
     expect(items[1]!.textContent).not.toContain(NEWER);
     expect(within(dialog).getByRole('checkbox', { name: copy.selectionLabel('Poster · 10 × 10 · 1 layer', '1 min ago', false, true) }).getAttribute('aria-label'))
       .toBe('Select recovery copy: Poster · 10 × 10 · 1 layer · Autosaved 1 min ago. ' + NEWER);
@@ -94,7 +94,9 @@ describe('review rows say which copies are newer than the saved photo', () => {
     const newer = within(dialog).getByText(NEWER);
     const older = within(dialog).getByText('This copy may be missing your latest edits.');
     expect(newer.compareDocumentPosition(older) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(older.className).toContain('text-warn');
+    // The warning is a shape beside readable text; the note about a newer copy has none.
+    expect(older.parentElement?.querySelector('svg.text-warn')).not.toBeNull();
+    expect(newer.parentElement?.querySelector('svg.text-warn')).toBeNull();
   });
 
   it('leads each row with the name, keeping a name that itself contains a separator whole', () => {

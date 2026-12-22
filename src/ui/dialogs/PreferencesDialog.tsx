@@ -1,15 +1,9 @@
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react';
 
-import { Check, KeyRound, RotateCcw, SlidersHorizontal } from 'lucide-react';
-import { clsx } from 'clsx';
+import { KeyRound, RotateCcw, SlidersHorizontal } from 'lucide-react';
 
 import {
-  ACCENT_PRESETS,
   APPEARANCE_RESOLVED_EVENT,
-  DEFAULT_ACCENT,
-  GRAPHITE_ACCENT,
-  accentVarsFor,
-  normalizeAccent,
   resolveThemeMode,
   type AppearanceState,
   type ResolvedThemeMode,
@@ -23,7 +17,7 @@ import {
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { ASK_PHOTO_OPEN_COPY } from '@/lib/shell/askPhotoOpenCopy';
 import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
-import { ColorSwatch, Dialog, Switch, ToggleGroup, Tooltip } from '@/ui/primitives';
+import { Dialog, Switch, ToggleGroup } from '@/ui/primitives';
 import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -37,7 +31,6 @@ export function PreferencesDialog({
   appearance,
   canResetWorkspace,
   experienceMode,
-  onAccentChange,
   onAccountsRequestHandled,
   onExperienceModeChange,
   onOpenChange,
@@ -50,7 +43,6 @@ export function PreferencesDialog({
   appearance: AppearanceState;
   canResetWorkspace: boolean;
   experienceMode: ExperienceMode;
-  onAccentChange: (accent: string) => void;
   onExperienceModeChange: (mode: ExperienceMode) => void;
   onOpenChange: (open: boolean) => void;
   onResetWorkspace: () => void;
@@ -145,13 +137,6 @@ export function PreferencesDialog({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only a new request opens Accounts; new callback identities are not one
   }, [accountsRequest, desktopAccounts]);
 
-  const effectiveTheme = appearance.theme === 'system' ? resolvedSystemTheme : appearance.theme;
-  const normalizedAccent = normalizeAccent(appearance.accent) ?? DEFAULT_ACCENT;
-  const resolvedAccent = accentVarsFor(normalizedAccent, effectiveTheme).accent;
-  // Pass the chosen hex to the picker so Light-mode contrast clamping does not pull the handle back during drags.
-  const pickerAccent = normalizedAccent === GRAPHITE_ACCENT ? resolvedAccent : normalizedAccent;
-  const accentAdjusted = normalizedAccent !== GRAPHITE_ACCENT && resolvedAccent.toLowerCase() !== pickerAccent.toLowerCase();
-
   const footer = (
     <button
       className={`${DIALOG_CANCEL_BUTTON_CLASS} shrink-0 whitespace-nowrap`}
@@ -216,47 +201,6 @@ export function PreferencesDialog({
               />
               {appearance.theme === 'system' ? (
                 <p className="text-[11px] leading-4 text-muted">{COPY.themeFollowing(resolvedSystemTheme)}</p>
-              ) : null}
-            </div>
-          </div>
-          <div className="grid grid-cols-[60px_1fr] items-start gap-3 text-[12px] text-secondary">
-            <span className="pt-1">{COPY.accent}</span>
-            <div className="flex min-w-0 flex-col gap-2">
-              <div className="grid w-fit grid-cols-8 gap-1.5 [@media(pointer:coarse)]:grid-cols-4">
-                {ACCENT_PRESETS.map((preset) => {
-                  const active = normalizedAccent === preset.value.toLowerCase();
-                  // Graphite is a per-theme ink, not a hex, so every swatch paints the fill and check it resolves to.
-                  const swatch = accentVarsFor(preset.value, effectiveTheme);
-
-                  return (
-                    <Tooltip content={preset.name} key={preset.id} side="top">
-                      <button
-                        aria-label={COPY.accentNamed(preset.name)}
-                        aria-pressed={active}
-                        className={clsx(
-                          'focus-ring grid h-6 w-6 place-items-center rounded-full transition-transform duration-150 ease-pro hover:scale-105 active:scale-95 [@media(pointer:coarse)]:h-9 [@media(pointer:coarse)]:w-9',
-                          active
-                            ? '[&:not(:focus-visible)]:ring-[1.5px] [&:not(:focus-visible)]:ring-primary [&:not(:focus-visible)]:ring-offset-1 [&:not(:focus-visible)]:ring-offset-elevated'
-                            : '[&:not(:focus-visible)]:shadow-[inset_0_0_0_1px_var(--hairline)]',
-                        )}
-                        onClick={() => onAccentChange(preset.value)}
-                        style={{ backgroundColor: swatch.accent, color: swatch.onAccent }}
-                        type="button"
-                      >
-                        {active ? <Check aria-hidden="true" className="h-3.5 w-3.5 drop-shadow" strokeWidth={2.5} /> : null}
-                      </button>
-                    </Tooltip>
-                  );
-                })}
-              </div>
-              <div className="inline-flex w-fit max-w-full items-center gap-2 rounded-floating bg-control-fill py-0.5 pl-1.5 pr-2.5">
-                <ColorSwatch hideLabel label={COPY.customAccent} onChange={onAccentChange} value={pickerAccent} />
-                <Tooltip content={<span className="numeric font-mono uppercase">{pickerAccent}</span>} side="top">
-                  <span className="whitespace-nowrap text-[11px] text-secondary">{COPY.customAccentChip}</span>
-                </Tooltip>
-              </div>
-              {accentAdjusted ? (
-                <p className="text-[11px] leading-4 text-muted">{COPY.accentAdjusted(resolvedAccent)}</p>
               ) : null}
             </div>
           </div>

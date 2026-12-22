@@ -287,7 +287,7 @@ A successful add reports *Added vertical guide.* or *Added horizontal guide.*
   guide, **↑/↓** for a horizontal one. Plain arrows move 1 px; **Shift+arrow** moves 10 px. A nudge
   that would leave the canvas is ignored.
 - A focused guide — and one you are dragging, or the draft under the pointer while you pull one
-  from a ruler — draws at double width in the brighter accent, so you can see which guide the arrow
+  from a ruler — draws at double width, so you can see which guide the arrow
   keys are about to move. The invisible strip you are focused on shows the same focus ring as every
   other control.
 - **Delete** or **Backspace** removes a focused guide. **Escape** clears the guide selection.

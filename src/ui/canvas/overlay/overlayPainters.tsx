@@ -25,6 +25,7 @@ import type { Guide } from '@/model/Guide';
 import type { Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
+import { inkAlpha, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
 import { gridText } from '@/lib/shell/copyFormat';
 
@@ -82,6 +83,7 @@ export function drawPenAnchors(
   toScreen: (point: LocalPoint) => LocalPoint,
   anchors: readonly PenDraftAnchor[],
   cursor: LocalPoint | null,
+  { ink }: CanvasInk,
 ): void {
   const first = anchors[0];
   // Screen pixels per document pixel, read off the projection itself.
@@ -101,12 +103,12 @@ export function drawPenAnchors(
       const handleScreen = toScreen(handle);
       context.setLineDash([]);
       context.lineWidth = 1;
-      context.strokeStyle = 'rgba(122,168,255,0.8)';
+      context.strokeStyle = inkAlpha(ink, 0.8);
       context.beginPath();
       context.moveTo(screen.x, screen.y);
       context.lineTo(handleScreen.x, handleScreen.y);
       context.stroke();
-      context.fillStyle = '#7aa8ff';
+      context.fillStyle = ink;
       context.beginPath();
       context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);
       context.fill();
@@ -116,8 +118,8 @@ export function drawPenAnchors(
   anchors.forEach((anchor, index) => {
     const screen = toScreen(anchor);
     const isClosingTarget = index === 0 && canClose;
-    context.fillStyle = isClosingTarget ? '#3b82f6' : '#1f1f22';
-    context.strokeStyle = '#5a98ff';
+    context.fillStyle = isClosingTarget ? ink : '#1f1f22';
+    context.strokeStyle = ink;
     context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
     context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
   });
@@ -165,6 +167,7 @@ export function drawVectorEditAnchors(
   toScreen: (point: LocalPoint) => LocalPoint,
   anchors: readonly VectorEditAnchor[],
   selected: VectorAnchorRef | null,
+  { ink }: CanvasInk,
 ): void {
   for (const anchor of anchors) {
     const screen = toScreen(anchor.point);
@@ -177,12 +180,12 @@ export function drawVectorEditAnchors(
       const handleScreen = toScreen(handle);
       context.setLineDash([]);
       context.lineWidth = 1;
-      context.strokeStyle = 'rgba(122,168,255,0.8)';
+      context.strokeStyle = inkAlpha(ink, 0.8);
       context.beginPath();
       context.moveTo(screen.x, screen.y);
       context.lineTo(handleScreen.x, handleScreen.y);
       context.stroke();
-      context.fillStyle = '#7aa8ff';
+      context.fillStyle = ink;
       context.beginPath();
       context.arc(handleScreen.x, handleScreen.y, 2.5, 0, Math.PI * 2);
       context.fill();
@@ -192,8 +195,8 @@ export function drawVectorEditAnchors(
   for (const anchor of anchors) {
     const screen = toScreen(anchor.point);
     const isSelected = sameAnchorRef(anchor.ref, selected);
-    context.fillStyle = isSelected ? '#3b82f6' : '#1f1f22';
-    context.strokeStyle = isSelected ? '#93bbff' : '#5a98ff';
+    context.fillStyle = isSelected ? ink : '#1f1f22';
+    context.strokeStyle = isSelected ? '#ffffff' : ink;
     context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
     context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
   }
@@ -236,17 +239,11 @@ export interface GuideStroke {
  * How a guide is painted. `active` means the guide is focused, being dragged,
  * or is the ruler draft under the pointer.
  *
- * The two hues are fixed blues (a guide is a mark on the photo, not themed
- * chrome) that sit close together, well under the 3:1 a state change needs
- * to be seen on an arbitrary photograph. So the state rides on the stroke WIDTH: a doubled
- * line is perceptible independently of hue, on a light frame, a dark frame or
- * a busy one, and the brighter hue then reinforces it. Values are canvas2d
- * paint literals because a 2D context cannot read a CSS custom property.
+ * The state rides on the stroke WIDTH, never on a second hue: a doubled line is
+ * perceptible on a light frame, a dark frame or a busy one.
  */
-export function guideStrokeStyle(active: boolean): GuideStroke {
-  return active
-    ? { lineWidth: 2, strokeStyle: '#7aa8ff' }
-    : { lineWidth: 1, strokeStyle: '#3b82f6' };
+export function guideStrokeStyle(active: boolean, { ink }: CanvasInk): GuideStroke {
+  return { lineWidth: active ? 2 : 1, strokeStyle: ink };
 }
 
 export function guideAccessibleLabel(guide: Guide): string {

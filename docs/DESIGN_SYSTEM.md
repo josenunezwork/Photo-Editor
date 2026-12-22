@@ -222,8 +222,8 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
 }
 ```
 
-Ask has a dedicated darkroom-inspired coral signature (ADR 0112 amendment), independent of
-personal accent settings. Use `--ask` for frames and progress, `--ask-hover` for focus, `--ask-muted`
+Ask has a dedicated darkroom-inspired coral signature (ADR 0112 amendment), separate from
+the graphite accent. Use `--ask` for frames and progress, `--ask-hover` for focus, `--ask-muted`
 for quiet tinted surfaces, and the action/label pair for solid actions. The top-bar Ask pill rests on
 the tint with primary text. Composer focus, starting-point hover/focus, draft badge, Keep,
 and the engine progress line share the signature. While a draft shows, Keep over the photo is the
@@ -272,8 +272,7 @@ use the raised tone; panel fields use the darker inset, while buttons on a panel
 `--control-button-fill-on-panel` (quiet labels brighten to primary on hover). Buttons on raised
 panels keep the inset (draft-lookbuttons). Hover lifts the fill, focus retains the accent
 ring. Secondary actions use quiet fills. Segmented controls have a filled track and a raised selected
-segment. `prefers-contrast: more` restores the 3:1 `--border-control` outlines, independently of theme
-or accent choice. Light fields keep their ordinary outlines; light buttons separate by fill, as dark ones do
+segment. `prefers-contrast: more` restores the 3:1 `--border-control` outlines, independently of theme. Light fields keep their ordinary outlines; light buttons separate by fill, as dark ones do
 (Buttons, below). This is a user preference, not a claim that ordinary fill steps reach 3:1. Text still requires 4.5:1.
 
 | Control relationship at rest | Measured contrast | Product floor |
@@ -328,7 +327,7 @@ on a bare `var()` colour; `npm run ui:contract:check` rejects it.
 `src/theme/proseAdmission.ts` records both themes' prose admission; `tokens.contrast.test.ts`
 measures it against the shipped CSS. Graphite admits all three text tokens on raised chrome and
 has no raised-prose backlog exemptions. Accent washes still require primary prose because a
-personalized hue can bring secondary or muted below AA.
+mid-grey wash can bring secondary or muted below AA.
 
 **Shadow ramp (guidance, not a mechanical sweep mandate).** Depth is expressed with three deliberate
 tiers rather than ad-hoc per-element shadows. Pick the tier by elevation; do **not** sweep the codebase
@@ -345,7 +344,8 @@ Ink action buttons and solid accent fills draw keyboard focus as a `--bg-input` 
 `--action-border` outer ring, in both appearances, because an ink ring would vanish into the ink fill.
 The crop frame is white in a dark casing in both appearances, with a grip on every handle: it frames the photo and
 is not a selection. Light transform outlines use `--canvas-ink` at 2px so fractional canvas positions retain
-an opaque edge, with at least 3:1 contrast over both white and black. Dark transform outlines keep their existing ink.
+an opaque edge, with at least 3:1 contrast over both white and black; dark outlines stay 1px. Every other mark painted over
+the photo reads the same token through `src/ui/canvas/overlay/canvasInk.ts`: tell marks apart by dash or width, never by a second hue.
 
 **Radius spelling.** Use the bare Tailwind `rounded` utility (which maps to `--radius`), never
 `rounded-md`. The two render identically, so `rounded-md` is pure drift — normalize it to `rounded`.
