@@ -2403,7 +2403,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
         const mod = await import('@/ui/projects/marketplace-batch-lazy/subjectCutout');
         let refusalReason: SubjectCutoutRefusalReason | null = null;
         const outcome = await mod.computeSubjectCutout({ ...source, rgba, documentId }, signal, undefined, {
-          retainRuntime: true, onRefusalReason: reason => { refusalReason = reason; },
+          retainRuntime: true, litBackdrop: true, onRefusalReason: reason => { refusalReason = reason; },
         });
         if (outcome) return outcome;
         return refusalReason ? { alpha: null, refusalReason } : null;
