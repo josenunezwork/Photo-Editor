@@ -4763,6 +4763,8 @@ export function MenuBar() {
     }
 
     setNewGuideDialogOpen(false);
+    // An added guide is always seen, even if guides were hidden.
+    if (!useEditorStore.getState().showGuides) toggleGuides();
     showDocumentEditSuccess(actions?.showToast, 'Added ' + newGuideOrientation + ' guide.', before);
   };
 

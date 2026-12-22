@@ -314,7 +314,11 @@ vi.mock('@/ui/dialogs/DuplicateLayerDialog', () => ({ DuplicateLayerDialog: () =
 vi.mock('@/ui/dialogs/RenameLayerDialog', () => ({ RenameLayerDialog: () => null }));
 vi.mock('@/ui/dialogs/TextLayerDialog', () => ({ TextLayerDialog: () => null }));
 vi.mock('@/ui/dialogs/SizeOnlyDialog', () => ({ SizeOnlyDialog: () => null }));
-vi.mock('@/ui/dialogs/NewGuideDialog', () => ({ NewGuideDialog: () => null }));
+vi.mock('@/ui/dialogs/NewGuideDialog', () => ({
+  NewGuideDialog: ({ onSubmit, open }: { onSubmit: (position: number) => void; open: boolean }) => (
+    open ? <button onClick={() => onSubmit(10)} type="button">Submit the guide</button> : null
+  ),
+}));
 vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({
   RecentFilesDialog: ({ onClear, open }: { onClear: () => void; open: boolean }) => (
     open ? <button onClick={onClear} type="button">Clear recent files</button> : null
@@ -1822,6 +1826,14 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
   };
   const row = (menu: string, id: string) => leaves(menu).find((item) => item.commandId === id);
   const title = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id)?.title;
+
+  it('shows guides again when New Guide adds one while they are hidden', async () => {
+    render_({ showGuides: false });
+    fireEvent.click(screen.getByRole('button', { name: 'New Guide…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit the guide' }));
+    expect(useEditorStore.getState().document?.guides).toMatchObject([{ orientation: 'vertical', position: 10 }]);
+    expect(useEditorStore.getState().showGuides).toBe(true);
+  });
 
   it.each([
     ['editor.view.toggle-rulers', 'Rulers', 'showRulers', 'Hide Rulers', 'Show Rulers'],
