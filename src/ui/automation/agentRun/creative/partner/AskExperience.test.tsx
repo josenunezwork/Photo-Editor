@@ -103,6 +103,20 @@ describe('Ask controlled continuity and admission', () => {
     }
   });
 
+  it('announces each thing a set came to, once', () => {
+    const view = { ...creativeAssignmentViewFixtureV1(), announcement: null, brief: null }, projectRequest = { matches: () => true, submit: vi.fn() };
+    const said = (reply: string): AskMessage[] => [{ id: 'request-1', role: 'user', text: 'make it warmer', reply }];
+    const mounted = render(<AskExperience {...props({ view, projectRequest, messages: said('Making drafts: 0 of 1…') })} />);
+    expect(screen.getByRole('status').textContent).toBe('Making drafts: 0 of 1…');
+    mounted.rerender(<AskExperience {...props({ view, projectRequest, messages: said('Drafted 1 of 6 photos.') })} />);
+    expect(screen.getByRole('status').textContent).toBe('Drafted 1 of 6 photos.');
+    const spoken = screen.getByRole('status').firstElementChild;
+    mounted.rerender(<AskExperience {...props({ view: { ...view, viewRevision: view.viewRevision + 1 }, projectRequest, messages: said('Drafted 1 of 6 photos.') })} />);
+    expect(screen.getByRole('status').firstElementChild).toBe(spoken);
+    mounted.rerender(<AskExperience {...props({ view, projectRequest, messages: said('Made all 6 warmer.') })} />);
+    expect(screen.getByRole('status').textContent).toBe('Made all 6 warmer.');
+  });
+
   it('announces each request reply once, without the generic completion or strength ticks', async () => {
     const checked = await creativeAssignmentCheckedViewFixtureV1();
     const reply = { kind: 'draft' as const, text: ASK_STARTERS[0]!.label, parts: [] };

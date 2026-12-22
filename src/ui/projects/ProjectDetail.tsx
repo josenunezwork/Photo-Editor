@@ -600,7 +600,11 @@ function AskSetGridBar({ set, results, before, notice = null, noticeKey = 0, onN
   // Nothing ticked: Keep All ticks every draft and keeps them. Some ticked: it keeps those and reads "Keep N".
   const keep = askSetGridKeep(results);
   const keepRefused = keeping || set.preparing || keep.count === 0;
-  return <section aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
+  const bar = useRef<HTMLElement | null>(null);
+  // Drafts can arrive while the page is scrolled, which would leave their bar, with Keep and Discard, under the pinned
+  // header (the page's scroll padding). It comes into view once; scrolling on after that is the person's.
+  useEffect(() => { bar.current?.scrollIntoView?.({ block: 'nearest' }); }, []);
+  return <section ref={bar} aria-label={`${ASK_SET_GRID_COPY.region}: ${line}`} tabIndex={-1}
     className="focus-ring mt-2 flex min-h-9 w-full min-w-0 items-center gap-2 rounded-panel bg-panel pl-3 pr-1 text-[13px] text-primary"
     data-ask-set-grid-bar="true">
     <AskMark size={14} live={{ working: set.preparing || keeping }} />
@@ -3495,7 +3499,8 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
         edits={edits} lookState={lookState} detailsOpen={detailsOpen} measuring={!askResult && fullSize.pendingPhotoIds.has(ref.id)}
         showProductSlot={hasProductMatches} showOriginal={holdingOriginals} compact={compact}
         offerSetAside={!askResult && setAside.offered(ref.id)}
-        lookStateWord={!askResult && setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
+        lookStateWord={askResult ? askResult.number !== null && lookState !== 'none' ? ASK_SET_GRID_COPY.numbered(projectLookStateWord(lookState), askResult.number) : undefined
+          : setAside.ids.has(ref.id) ? SET_ASIDE_COPY.stateWord : undefined}
         fixKind={askResult ? undefined : photoFixKinds.get(ref.id)}
         usualChoice={!askResult && remembered.touchedRefIds.has(ref.id)}
         details={detailsOpen ? (
@@ -4259,7 +4264,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       </section> : null}
 
       {/* Only once the look is known to be there, so an unavailable look never flashes the line. */}
-      {lookHiddenForSelection && lookProposalAvailable === true ? <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-secondary" data-project-look-hidden="true">
+      {lookHiddenForSelection && !lookFolded && lookProposalAvailable === true ? <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px] text-secondary" data-project-look-hidden="true">
         <p>{PROJECT_DETAIL_COPY.lookHiddenWhileSelecting}</p>
         <button className={SECONDARY}
           onClick={() => { focusLookOnReveal.current = true; setLookRevealedForSelection(true); }} ref={showLookRef} type="button">{PROJECT_DETAIL_COPY.showLook}</button>
@@ -4268,7 +4273,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       {lookProposalShown && lookFolded ? <div className="mt-3 flex min-h-8 items-center gap-2 text-[12px] text-secondary" data-project-look-folded="true">
         <p className="min-w-0 flex-1">{CATALOGUE_LOOK_PROPOSAL_COPY.title}</p>
         <button className={SECONDARY}
-          onClick={() => setLookFoldedFor(null)} type="button">{ASK_SET_GRID_COPY.showLook}</button>
+          onClick={() => { setLookFoldedFor(null); if (lookHiddenForSelection) setLookRevealedForSelection(true); }} type="button">{ASK_SET_GRID_COPY.showLook}</button>
       </div> : null}
       {lookProposalShown && !lookFolded && !lookHiddenForSelection && modelAsking ? <div className="px-3"><Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk ask={modelAsk} /></Suspense></div> : null}
       {lookProposalShown ? <div hidden={lookHiddenForSelection || lookFolded} ref={lookProposalRegionRef}><Suspense fallback={null}><CatalogueLookProposal key={`${project.id}:${modelAsk.failures}`} project={project} suspended={methodsOpen !== null} adopt={lookProposalAdopt} onTrying={setLookTrying}

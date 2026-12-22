@@ -45,6 +45,12 @@ export interface AskSetScopeLineProps {
   readonly onFinishSample: () => void;
 }
 
+/** Both buttons leave as they are pressed; focus goes to the box, where Send leaves it, instead of to the page. */
+function toAskBox(button: HTMLElement): void {
+  if (document.activeElement !== button) return;
+  button.closest('[data-ask-experience]')?.querySelector<HTMLElement>('[data-ask-composer="true"]')?.focus({ preventScroll: true });
+}
+
 const sameIds = (a: readonly string[], b: ReadonlySet<string>) => a.length === b.size && a.every(id => b.has(id));
 
 /** The grid's product groups of two photos or more, read when the picker opens; none until they have loaded. */
@@ -114,14 +120,15 @@ export function AskSetScopeLine({ request, changesDrafts, sample, preparing, rem
           {preparing ? COPY.sampleDrafting(sample.total) : COPY.sampleShown(sample.total, sample.name)}
         </p>
         <button type="button" data-ask-set-sample-rest="true" className={`${ASK_PRIMARY_CLASS} shrink-0`} disabled={!sample.ready || blocked}
-          aria-describedby={blocked ? hintId : undefined} onClick={onFinishSample}>{COPY.rest(sample.total)}</button>
+          aria-describedby={blocked ? hintId : undefined} onClick={event => { toAskBox(event.currentTarget); onFinishSample(); }}>{COPY.rest(sample.total)}</button>
       </div>
       {blocked ? <p id={hintId} className="text-secondary">{COPY.sampleKeepFirst}</p> : null}
     </div>;
   }
 
   if (changesDrafts) {
-    const drafts = project && grid.publication?.projectId === project.id ? grid.publication.tiles.length : 0;
+    // A kept photo is no draft any more: words leave it as kept.
+    const drafts = project && grid.publication?.projectId === project.id ? grid.publication.tiles.filter(tile => tile.status !== 'kept').length : 0;
     return drafts > 0 ? <p data-ask-set-scope="drafts" className="px-3 pt-2 text-[12px] font-medium leading-4 text-primary">{COPY.drafts(drafts)}</p> : null;
   }
 
@@ -186,6 +193,6 @@ export function AskSetScopeLine({ request, changesDrafts, sample, preparing, rem
       </Popover.Portal>
     </Popover.Root>
     {canTryOneFirst(request, scope, photos.length) ? <button type="button" data-ask-set-try-one="true" className={`${ASK_QUIET_ACTION_CLASS} shrink-0`}
-      title={COPY.tryOneHint(photos.length)} onClick={onTryOne}>{COPY.tryOne}</button> : null}
+      title={COPY.tryOneHint(photos.length)} onClick={event => { toAskBox(event.currentTarget); onTryOne(); }}>{COPY.tryOne}</button> : null}
   </div>;
 }

@@ -131,6 +131,15 @@ it.each([
   expect(screen.getByRole('button', { name: 'Cancel' })).toBeTruthy();
 });
 
+it('a clicked mark keeps its ring but shows no working light while the question waits for the person', async () => {
+  point();
+  await asked();
+  expect(document.querySelector('[data-ask-area-finding="point"]')).not.toBeNull();
+  expect(document.querySelector('[data-energy-live]')).toBeNull();
+  press('Download');
+  await waitFor(() => expect(document.querySelector('[data-energy-live]')).not.toBeNull());
+});
+
 it('arming Brush or Point, and the prefetch itself, request nothing and ask nothing', async () => {
   act(() => setAskAreaToolMode('brush'));
   await settle();

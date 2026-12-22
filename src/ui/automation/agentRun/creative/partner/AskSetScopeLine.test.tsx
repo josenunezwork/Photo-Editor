@@ -9,6 +9,7 @@ import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { publishAskProjectStandingNeedYou, resetAskProjectStanding } from '@/ui/projects/askProjectStanding';
+import { publishAskSetGrid, type AskSetGridPublication } from './askSetGridResults';
 import { AskSetScopeLine, type AskSetScopeLineProps } from './AskSetScopeLine';
 import type { AskSetRememberedScope } from './askSetTargets';
 import { renderStrict } from './testing/renderStrict';
@@ -113,6 +114,41 @@ it('offers one photo first only for a request that treats each photo alone on th
   act(() => { rememberProjectPhotoSelection(project.id, ['p1']); });
   view.rerender(<AskSetScopeLine {...props} request={read('make it warmer')} />);
   expect(tryOne()).toBeNull();
+});
+
+it('counts the drafts its words can still change, not the photos already kept', () => {
+  const tile = (n: number, status: string) => ({ id: `t${n}`, ordinal: n, name: `Photo ${n}`, projectRefId: `p${n}`, status, afterUrl: null,
+    checked: false, skipped: false, isReferenceSource: false, busyAction: null, matteConfidence: 'none' });
+  const publish = (statuses: readonly string[]) => publishAskSetGrid({ projectId: project.id, label: 'warmer', preparing: false, preparedCount: 3,
+    keepingAll: false, keepProgress: null, onToggle: vi.fn(), onKeepAll: vi.fn(), onDiscard: vi.fn(), onStop: vi.fn(),
+    tiles: statuses.map((status, i) => tile(i + 1, status)) } as unknown as AskSetGridPublication);
+  try {
+    publish(['ready', 'ready', 'ready']);
+    line({ changesDrafts: true });
+    const said = () => document.querySelector('[data-ask-set-scope="drafts"]')?.textContent ?? null;
+    expect(said()).toBe('These 3 drafts');
+    act(() => publish(['kept', 'ready', 'kept']));
+    expect(said()).toBe('This draft');
+    act(() => publish(['kept', 'kept', 'kept']));
+    expect(said()).toBeNull();
+  } finally { publishAskSetGrid(null); }
+});
+
+it('hands keyboard focus to the box as the pressed button leaves', () => {
+  const { view, props } = line({ request: read('make it warmer') });
+  const box = document.createElement('textarea');
+  box.dataset.askComposer = 'true';
+  view.container.setAttribute('data-ask-experience', 'true');
+  view.container.append(box);
+  const tryOne = screen.getByRole('button', { name: 'Try One First' });
+  tryOne.focus();
+  fireEvent.click(tryOne);
+  expect(document.activeElement).toBe(box);
+  view.rerender(<AskSetScopeLine {...props} sample={{ name: 'Lamp', total: 5, ready: true, keepFirst: false }} />);
+  const rest = screen.getByRole('button', { name: 'Do the Other 4' });
+  rest.focus();
+  fireEvent.click(rest);
+  expect(document.activeElement).toBe(box);
 });
 
 it('goes from one good sample to the rest in one press, and waits while the sample is not ready or would lose a hand pick', () => {

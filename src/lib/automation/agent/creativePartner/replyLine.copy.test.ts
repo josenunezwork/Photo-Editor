@@ -38,6 +38,7 @@ it.each([
   [COPY.splitTone(true, '10%'), 'Cool highlights and warm shadows, 10%'],
   [COPY.lessColor('yellow'), 'Less yellow'],
   [COPY.skipped(['add a border', 'remove a sign']), 'Some parts weren’t applied here.'],
+  [COPY.skipped(['add a border']), 'One part wasn’t applied here.'],
   [COPY.atLimit(['warmth', 'contrast']), 'That’s as far as I can take warmth and contrast here.'],
   [COPY.filmInLooks('Black and White Film'), 'For grain and a vignette too, choose Black and White Film in Looks.'],
   [COPY.framedEvenMargin, 'Centered with an even margin.'],

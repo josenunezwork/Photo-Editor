@@ -1328,13 +1328,14 @@
   }
 }
 
-/* The draft bar persists through Before and a closed Ask, so chrome follows the visible draft. */
+/* The draft bar persists through Before and a closed Ask, so chrome follows the visible draft. Once the draft is kept or
+   discarded the bar is only its short answer, and the tools come straight back. */
 @media not all and (prefers-contrast: more) {
   :is(#editor-tool-rail, section.graphite-top[data-document-state], [data-ask-panel-rail]) {
     transition: opacity var(--motion-fast) var(--ease-out);
   }
 
-  :root:not([data-theme='light']) .app-chrome:has(:is([data-ask-draft-bar], #canvas-workspace[data-effect-comparison-mode='peek'])) :is(#editor-tool-rail, section.graphite-top[data-document-state], [data-ask-panel-rail]):not(:hover):not(:focus-within) {
+  :root:not([data-theme='light']) .app-chrome:has(:is([data-ask-draft-bar]:not([data-ask-result-bar='settled']), #canvas-workspace[data-effect-comparison-mode='peek'])) :is(#editor-tool-rail, section.graphite-top[data-document-state], [data-ask-panel-rail]):not(:hover):not(:focus-within) {
     opacity: 0.6;
   }
 
