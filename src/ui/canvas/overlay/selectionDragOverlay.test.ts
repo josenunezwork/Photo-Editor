@@ -167,6 +167,20 @@ describe('selectionDragOverlay', () => {
     }))).toBe('#1f1f22');
   });
 
+  it('cases the live Magnetic Lasso path in both states, so it reads on a photo of its own colour', () => {
+    for (const livePathFallback of [false, true]) {
+      const { context } = createMockContext();
+      const strokes: string[] = [];
+      (context.stroke as ReturnType<typeof vi.fn>).mockImplementation(() => { strokes.push(String(context.strokeStyle)); });
+      drawMagneticLassoDragOverlay(context, {
+        type: 'magneticLasso', anchors: [{ x: 10, y: 10 }], cursor: { x: 60, y: 40 }, segments: [],
+        livePath: [{ x: 10, y: 10 }, { x: 60, y: 40 }], livePathFallback,
+      }, { toScreen: (p) => p, canvasSize: { width: 800, height: 600 }, cursorScreen: null, ink: DEFAULT_CANVAS_INK });
+      expect(strokes).toHaveLength(2);
+      expect(strokes[0]).toBe('rgba(14,14,16,0.8)');
+    }
+  });
+
   it('draws every selection drag in one ink per appearance', () => {
     const shared = { toScreen: (p: { x: number; y: number }) => p, canvasSize: { width: 800, height: 600 }, cursorScreen: null };
     const points = [{ x: 40, y: 40 }, { x: 200, y: 40 }, { x: 200, y: 200 }];

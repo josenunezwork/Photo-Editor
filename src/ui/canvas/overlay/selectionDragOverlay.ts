@@ -337,6 +337,10 @@ export function drawMagneticLassoDragOverlay(
     strokePolyline(segment);
   }
 
+  // The casing stays solid under a dashed fallback, so neither state fades into the photo.
+  context.lineWidth = 2.25;
+  context.strokeStyle = halo;
+  strokePolyline(interaction.livePath);
   context.setLineDash(interaction.livePathFallback ? [4, 4] : []);
   context.lineWidth = 1.15;
   context.strokeStyle = interaction.livePathFallback ? '#a6a6b0' : inner;
