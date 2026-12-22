@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "2ecfde918f8439ae975c40fb55fc72423fde4cfd",
-  "editorRevision": "2ecfde918f8439ae975c40fb55fc72423fde4cfd",
+  "qualifiedBase": "8bbbdf96fd49fc9c4105ce765efd7843acc86e4a",
+  "editorRevision": "8bbbdf96fd49fc9c4105ce765efd7843acc86e4a",
   "files": [
     {
       "path": "index.html",
@@ -3511,8 +3511,8 @@
     },
     {
       "path": "src/lib/automation/agent/agentCommandParityDecisions.ts",
-      "sha256": "f11dd7641084b1d8f32b61e806eacc39e5bfab0203cc9bd6329e5d7887de5f9e",
-      "bytes": 98135
+      "sha256": "949db126627c223db8fc681b1ddba0828252e31f7d9181987923b3fe58676641",
+      "bytes": 98313
     },
     {
       "path": "src/lib/automation/agent/agentDocumentGraph.ts",
@@ -7961,8 +7961,8 @@
     },
     {
       "path": "src/lib/automation/recipe/editorCommandCatalogPin.ts",
-      "sha256": "329fdf3df7ca24a8091af62a21f14092666b5c572f8916b125791eec740fad9b",
-      "bytes": 81173
+      "sha256": "53425bc2a5ce4c73e28345b9d19c15c3cb62a3ae03016345ff2d72ae3a348f9f",
+      "bytes": 81322
     },
     {
       "path": "src/lib/automation/recipe/editorCommands.ts",
@@ -9330,6 +9330,11 @@
       "bytes": 7887
     },
     {
+      "path": "src/lib/image/depthNoteOnce.ts",
+      "sha256": "1f16acaa044ba6485007c416b7462134e4eae878f839ede91aa201eaf19a2f8e",
+      "bytes": 790
+    },
+    {
       "path": "src/lib/image/documentColorSettings.ts",
       "sha256": "f7df47ab29dc65b5057dacde0ee1a5fa344a0f8a229c96d47f33fb0a59c0bf72",
       "bytes": 5186
@@ -9483,6 +9488,11 @@
       "path": "src/lib/layer/contactShadowCopy.ts",
       "sha256": "baad6f3e1e7f2c0b9c2b9e7c58d255006e236bbd604a3c402b7d47483dfb0578",
       "bytes": 388
+    },
+    {
+      "path": "src/lib/layer/groupContentBounds.ts",
+      "sha256": "9ed0529ecdf907953ed0b9b6a11d3e7917ad09e774875262a4bc73bf78656a85",
+      "bytes": 942
     },
     {
       "path": "src/lib/layer/layerAlign.ts",
@@ -11501,8 +11511,8 @@
     },
     {
       "path": "src/lib/shell/statusBar.ts",
-      "sha256": "a2875e0bd572c2a56963538c97de8e6b18e9d0ed021d2ba19dee33482d13a9ba",
-      "bytes": 12378
+      "sha256": "97285676fc4cd5b2e56639e3c4efbde092b9f26e958153994b37678de5f5a2d5",
+      "bytes": 12939
     },
     {
       "path": "src/lib/shell/timeFormat.ts",
@@ -11516,8 +11526,8 @@
     },
     {
       "path": "src/lib/shell/toolHints.ts",
-      "sha256": "a4dc803fca7db9ee53dfd144058c0fd12018ef066c4738e784276e122282de84",
-      "bytes": 16591
+      "sha256": "92316e3d5b18a53cdd0d039ee9b271185399ede1e1fd008e775a4bf72d0ce1da",
+      "bytes": 16907
     },
     {
       "path": "src/lib/shell/toolStatus.ts",
@@ -11841,8 +11851,8 @@
     },
     {
       "path": "src/state/editorStateHelpers.ts",
-      "sha256": "c1ca283476a0402c762ba45581e180a8f4a3077734285c536e5b47e76d94b7d9",
-      "bytes": 2370
+      "sha256": "951f93082cc263178dd4b97772312583596e2715ee68cdcbe1938b582cbc68e1",
+      "bytes": 2458
     },
     {
       "path": "src/state/editorStore.publicSurface.json",
@@ -12066,8 +12076,8 @@
     },
     {
       "path": "src/tools/paint/brush.ts",
-      "sha256": "7c575388f9ea6b1cc41078e722e740acd0aad6feee4414dae9a040686d530255",
-      "bytes": 66965
+      "sha256": "7749654bd622a4ae57b33fda2e9051c45ee79a2998d865e441712c155f002ef2",
+      "bytes": 67251
     },
     {
       "path": "src/tools/paint/brushTip.ts",
@@ -15786,8 +15796,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteraction.ts",
-      "sha256": "a2477808d35be7d0224328fa2ec01384b210367aef3c219b1e06dd02115edcd3",
-      "bytes": 397056
+      "sha256": "f05f228c6819c04d50faab8b31faa3d3746e4d97f6395f101f648b4804a50364",
+      "bytes": 397411
     },
     {
       "path": "src/ui/canvas/hooks/useCanvasInteractionState.ts",
@@ -15821,8 +15831,8 @@
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentIO.ts",
-      "sha256": "1b80ad10018caae784b5153ddd6a64fbf2d418dd57abb6facbe6e29d5de85066",
-      "bytes": 244395
+      "sha256": "15bf0d6b279af7601ee14c0db40600b7ba8283c717e2cf833538b5b70aa7f064",
+      "bytes": 244606
     },
     {
       "path": "src/ui/canvas/hooks/useDocumentTabPreview.ts",
@@ -16705,6 +16715,11 @@
       "bytes": 3539
     },
     {
+      "path": "src/ui/canvas/transformRotating.ts",
+      "sha256": "49f4e0f1f52e53a937b4d8b82a58fc66c11f31cb73c1b6ffe14fb3aa0b46e4b8",
+      "bytes": 255
+    },
+    {
       "path": "src/ui/canvas/transientDocumentLifecycle.ts",
       "sha256": "4bd22d73358c34f0442921661e07662401e9998e66a7d632cb989d9036f5720f",
       "bytes": 1959
@@ -16791,8 +16806,8 @@
     },
     {
       "path": "src/ui/dialogs/ExportDialog.tsx",
-      "sha256": "30518d6681673796b14b3b661a5e9fff626ee870e0d191edb7dadd11a3c969c8",
-      "bytes": 156460
+      "sha256": "36ff15886f7730a405f1d330954c515027e696d834ae197a6cb8dac3dcb020fe",
+      "bytes": 157629
     },
     {
       "path": "src/ui/dialogs/ExportFormatSetPanel.tsx",
@@ -17741,13 +17756,13 @@
     },
     {
       "path": "src/ui/layout/MenuBar.menuTreePin.json",
-      "sha256": "e8802590f0e8a4899552d80fdc16b921fb265072d5610a150c8b35176cd2f27a",
-      "bytes": 290840
+      "sha256": "afb3907c39751a1a34eccc42018f31c35e589e408986cea26bb46cfb747ec8a6",
+      "bytes": 291390
     },
     {
       "path": "src/ui/layout/MenuBar.tsx",
-      "sha256": "0fa964a45fa18d486bc351e02c644c19e4d1ecb67c615c35d7c38b5990af4607",
-      "bytes": 276813
+      "sha256": "866b5215de33a6e7a508fc280cafbd9805827934289788be803d51325acffec6",
+      "bytes": 276807
     },
     {
       "path": "src/ui/layout/PanelDock.tsx",
@@ -17761,13 +17776,13 @@
     },
     {
       "path": "src/ui/layout/StatusBar.tsx",
-      "sha256": "96ff1de6b1ec586ff835fd398fffaae0335ea99e4c8c3ffe27a8b58ba4a30a27",
-      "bytes": 26024
+      "sha256": "577203f8ee40dc080209830fb49b8b81511b5510daaf9d813dc76a357e0f7df3",
+      "bytes": 26360
     },
     {
       "path": "src/ui/layout/ToolGeometryControls.tsx",
-      "sha256": "230d3f05193e8c1164abc66a0ca7b8182910fa2efd278155aded156d75b93872",
-      "bytes": 3975
+      "sha256": "441672ed3d8343b44a95414274753aba2d2f1eae8ee5c4ce27ef0247d13b13ab",
+      "bytes": 4215
     },
     {
       "path": "src/ui/layout/ToolOptionsBar.tsx",
