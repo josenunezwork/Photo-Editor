@@ -111,9 +111,10 @@ export const IN_PLAIN_WORDS: readonly PlainReason[] = [
     says: 'Canceling this run could not be saved on this device.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
   { stored: ['The automation job was cancelled.', 'Cancelled by *.', 'Cancelled before the next target.', 'Cancelled at a confirmed target boundary.',
     'Cancelled at a completed target boundary.', 'Cancelled at a completed target boundary while the worker lease expired.',
-    'Cancelled at a method target boundary.'],
+    // The last one is also stored when a cancel beats a failure or a pause, so it never says the run was nearly finished.
+    'Cancelled at a method target boundary.', 'Cancelled before automation completion was committed.'],
     says: 'This run was canceled.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
-  { stored: ['Cancelled at the final target boundary.', 'Cancelled before automation completion was committed.'],
+  { stored: ['Cancelled at the final target boundary.'],
     says: 'This run was canceled just before it was recorded as finished.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },
   { stored: ['Cancelled while the worker lease expired; any running effects are not confirmed.'],
     says: 'This run was canceled, but the step it was on could not be confirmed.', photo: 'unsure', run: 'some-may-be-done', next: 'open-project' },

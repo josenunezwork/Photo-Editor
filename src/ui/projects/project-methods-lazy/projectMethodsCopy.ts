@@ -542,8 +542,11 @@ export const PROJECT_METHODS_COPY = Object.freeze({
   cardSubjectMaskFailed: (detail: string) => `Proposed outline didn’t pass checks (${detail}).`,
   cardSubjectMaskGeneric: 'Proposed outline didn’t pass safety checks.',
   cardCapabilitySafetyLimit: 'Stopped at its safety limit before changing the photo.',
-  /** A sample only the look model could answer, on a device without it. `ObjectModelNeedLine` holds the Download button. */
-  sampleNeedsModel: 'Finding the product in this photo needs a one-time download that isn’t on this device yet. Choose Download to get it, then try again.',
+  /**
+   * A sample only the look model could answer, tried on a device without it. Kept in the past tense and naming no button:
+   * the sentence outlives the download, and the project page's suggested look shows it with no Download beside it.
+   */
+  sampleNeedsModel: 'Finding the product in this photo needs a one-time download that wasn’t on this device. Once it is downloaded, try again.',
   cardCapabilityHeldByStep: (name: string, detail: string) => `Held by “${name}”: ${detail}`,
   cardCapabilityVerdictFallback: (name: string) => `Held by “${name}” for manual review.`,
   cardCleanedByStep: (name: string) => `Cleaned by “${name}”`,

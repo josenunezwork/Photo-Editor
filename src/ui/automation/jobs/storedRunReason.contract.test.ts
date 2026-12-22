@@ -158,6 +158,14 @@ describe('stored run reasons', () => {
   it('shows anything about sending or cost word for word', () => {
     const guarded = /\bsen[dt]\b|upload|charge|\bcosts?\b|spend|\bpa(?:y|id)\b/iu;
     expect(IN_PLAIN_WORDS.flatMap(row => row.stored).filter(text => guarded.test(text))).toEqual([]);
+    for (const text of AS_STORED) {
+      const stored = text.replaceAll('*', 'x');
+      for (const subject of ['photo', 'uncertain-photo', 'run', 'note'] as const) expect(storedRunReason(stored, subject)).toEqual({ known: true, stored, text: stored });
+    }
+  });
+
+  it('does not call a run nearly finished when it may have been failing or pausing', () => {
+    expect(storedRunReason('Cancelled before automation completion was committed.', 'note').text).toBe('This run was canceled.');
   });
 
   it('says a canceled run was canceled, and never that its photos were left alone', () => {

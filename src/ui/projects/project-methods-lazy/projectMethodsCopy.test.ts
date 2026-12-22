@@ -43,6 +43,10 @@ describe('PROJECT_METHODS_COPY percent formatting', () => {
   });
 });
 
+it('keeps the missing-download sentence true after the download and where no Download button shows', () => {
+  expect(COPY.sampleNeedsModel).toBe('Finding the product in this photo needs a one-time download that wasn’t on this device. Once it is downloaded, try again.');
+});
+
 describe('projectMethodReasonText refusal sentences', () => {
   const SPECIFIC_REFUSAL_CASES: readonly (readonly [string, string])[] = [
     ['logo-residual', 'Part of the corner logo remained after cleanup.'],
