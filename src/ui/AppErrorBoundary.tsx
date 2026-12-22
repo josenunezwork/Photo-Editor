@@ -187,7 +187,7 @@ export class AppErrorBoundary extends Component<AppErrorBoundaryProps, AppErrorB
         className="fixed inset-0 z-50 flex items-center justify-center bg-app p-6 text-primary"
         role="alert"
       >
-        <div className="w-[min(480px,100%)] rounded border border-border bg-panel-raised p-5 shadow-xl shadow-black/40">
+        <div className="w-[min(480px,100%)] rounded-dialog bg-elevated p-5 shadow-dialog">
           <h1 className="text-[15px] font-semibold leading-5 text-primary">{APP_ERROR_BOUNDARY_COPY.heading}</h1>
           <p className="mt-2 text-[12px] leading-5 text-secondary">{APP_ERROR_BOUNDARY_COPY.body}</p>
           <p

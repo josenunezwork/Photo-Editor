@@ -115,7 +115,7 @@ import { isEditableTarget } from '@/lib/shell/shortcutBoundaries';
 
 
 /** Tool popovers are popovers, not modals: the elevated surface without a DialogIconTile header. */
-const POPOVER_SURFACE_CLASS = 'z-50 rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
+const POPOVER_SURFACE_CLASS = 'z-50 rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
 const POPOVER_QUIET_BUTTON_CLASS = 'btn btn-quiet focus-ring mo-press inline-flex items-center rounded bg-button-fill text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover';
 const POPOVER_ACTIVE_ROW_CLASS = 'bg-accent-surface text-primary';
 

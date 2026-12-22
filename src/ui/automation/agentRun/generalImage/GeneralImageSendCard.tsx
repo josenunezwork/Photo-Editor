@@ -381,9 +381,9 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
     addReferenceRef.current?.focus();
   }, [referencePickerOpen]);
   const areaPreview = regionOverlayUrl
-    ? <img data-general-image-send-region-overlay="true" src={regionOverlayUrl} alt={resolvedRegionSummary ?? COPY.markArea} className="max-h-36 w-full rounded-[8px] object-contain" />
+    ? <img data-general-image-send-region-overlay="true" src={regionOverlayUrl} alt={resolvedRegionSummary ?? COPY.markArea} className="max-h-36 w-full rounded object-contain" />
     : (thumbnailMarked || cropFirst) && photoUrl && areaOverlayUrl
-      ? <div data-general-image-send-area-preview="true" className="relative mx-auto max-h-36 w-fit max-w-full overflow-hidden rounded-[8px]">
+      ? <div data-general-image-send-area-preview="true" className="relative mx-auto max-h-36 w-fit max-w-full overflow-hidden rounded">
         <img src={photoUrl} alt={COPY.areaPreviewAlt} className="block max-h-36 w-auto max-w-full object-contain" />
         <img src={areaOverlayUrl} alt="" aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full object-contain" />
       </div>
@@ -471,8 +471,8 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
                   }}
                 >
                   {photo.thumbnailUrl
-                    ? <img src={photo.thumbnailUrl} alt="" aria-hidden="true" className="h-7 w-9 shrink-0 rounded-[4px] object-contain" />
-                    : <span aria-hidden="true" className="h-7 w-9 shrink-0 rounded-[4px] border border-dashed border-border" />}
+                    ? <img src={photo.thumbnailUrl} alt="" aria-hidden="true" className="h-7 w-9 shrink-0 rounded-sm object-contain" />
+                    : <span aria-hidden="true" className="h-7 w-9 shrink-0 rounded-sm border border-dashed border-border" />}
                   <span className="min-w-0 flex-1 truncate">{photo.title}</span>
                   <span className="shrink-0 text-[11px] tabular-nums text-secondary">{dimensionText(photo.width, photo.height)}</span>
                 </button>
@@ -687,7 +687,7 @@ export function GeneralImageSendCard({ goal, worker, photoUrl, maxModelCostMicro
       </p> : null}
       {blockedReason ? <p className="text-[11px] leading-4 text-secondary">{blockedReason}</p> : null}
       {/* Said once, beside the greyed Send buttons, so the reason and its fix are never scrolled out under the footer. */}
-      {allowanceTooLow ? <div data-general-image-allowance-fix="true" role="status" className="grid gap-1.5 rounded-[8px] bg-warn-surface p-2 text-[11px] leading-4 text-primary">
+      {allowanceTooLow ? <div data-general-image-allowance-fix="true" role="status" className="grid gap-1.5 rounded bg-warn-surface p-2 text-[11px] leading-4 text-primary">
         <p>{rememberedAllowance
           ? COPY.rememberedAllowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))
           : COPY.allowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))}</p>

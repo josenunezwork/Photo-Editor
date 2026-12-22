@@ -12,7 +12,7 @@ const DIALOG_SURFACE_BASE =
 
 /** The one backdrop: dims and softly blurs the page with the same 120 ms fade in and out for every dialog. */
 export const DIALOG_OVERLAY_CLASS =
-  'fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out';
+  'fixed inset-0 z-50 bg-scrim backdrop-blur-[2px] data-[state=open]:animate-fade-in data-[state=closed]:animate-fade-out';
 
 export const DIALOG_SURFACE_WIDTH_CLASS = 'w-[min(420px,calc(100vw-24px))]';
 

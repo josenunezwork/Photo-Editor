@@ -204,7 +204,7 @@ export function SubjectPartsReview({ mode, choice, actionLabel, choose, keep, ca
 
   return (
     <section ref={panel} aria-labelledby="subject-parts-title" data-subject-parts-review
-      className="absolute right-3 top-14 z-30 max-w-[calc(100%-24px)] rounded-floating bg-elevated p-3 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]"
+      className="absolute right-3 top-14 z-30 max-w-[calc(100%-24px)] rounded-floating border border-hairline bg-elevated p-3 text-[12px] text-primary shadow-floating"
       onPointerDown={event => event.stopPropagation()} onPointerMove={event => event.stopPropagation()}
       onPointerUp={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
       onDrop={event => { event.preventDefault(); event.stopPropagation(); }}

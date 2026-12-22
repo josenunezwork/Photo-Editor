@@ -143,7 +143,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
               <MoreHorizontal aria-hidden="true" className="h-4 w-4" />
             </summary>
           </Tooltip>
-          <div className="absolute right-2 z-20 mt-1 max-h-[min(440px,60vh)] w-[250px] space-y-2 overflow-y-auto rounded-floating border border-border bg-elevated p-2 [box-shadow:var(--shadow-dialog)]">
+          <div className="absolute right-2 z-20 mt-1 max-h-[min(440px,60vh)] w-[250px] space-y-2 overflow-y-auto rounded-floating border border-hairline bg-elevated p-2 shadow-floating">
             <div>
               <ManagementRow icon={ArrowUp} label={effectWorkspaceActionLabel('up', label)} text={EFFECT_WORKSPACE_COPY.moveUp} onClick={() => onAction('up')}
                 refusal={filtering ? EFFECT_WORKSPACE_COPY.reorderHelp : index <= 0 ? EFFECT_WORKSPACE_COPY.atTop : null} />

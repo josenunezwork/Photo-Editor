@@ -136,7 +136,7 @@ const ESCALATES: Record<SurfacePresentation, boolean> = {
   dialog: false, inline: false, corner: false, page: true, 'seat-below': true, 'seat-above': true,
 };
 
-const FLOATING_NOTICE_CLASS = 'w-[min(22rem,calc(100vw-1rem))] rounded border border-border bg-panel-raised p-3 shadow-xl shadow-black/30';
+const FLOATING_NOTICE_CLASS = 'w-[min(22rem,calc(100vw-1rem))] rounded-floating border border-hairline bg-panel-raised p-3 shadow-floating';
 
 function SurfaceSeat({ children }: { children?: ReactNode }) {
   return <div className="relative min-h-8 min-w-0 bg-panel" data-surface-seat="failed">{children}</div>;

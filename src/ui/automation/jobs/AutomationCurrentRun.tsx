@@ -134,7 +134,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
           aria-labelledby="automation-current-run-title"
         >
           <h2
-            className="text-sm font-semibold"
+            className="text-[13px] font-semibold leading-5"
             id="automation-current-run-title"
           >
             {AUTOMATION_CURRENT_RUN_TITLE}
@@ -158,7 +158,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
           aria-labelledby="automation-current-run-title"
         >
           <h2
-            className="text-sm font-semibold"
+            className="text-[13px] font-semibold leading-5"
             id="automation-current-run-title"
           >
             {AUTOMATION_CURRENT_RUN_TITLE}
@@ -182,7 +182,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
           aria-labelledby="automation-current-run-title"
         >
           <h2
-            className="text-sm font-semibold"
+            className="text-[13px] font-semibold leading-5"
             id="automation-current-run-title"
           >
             {AUTOMATION_CURRENT_RUN_TITLE}
@@ -215,7 +215,7 @@ export function AutomationCurrentRun({ jobId }: AutomationCurrentRunProps) {
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div>
             <h2
-              className="text-sm font-semibold text-primary"
+              className="text-[13px] font-semibold leading-5 text-primary"
               id="automation-current-run-title"
             >
               {AUTOMATION_CURRENT_RUN_TITLE}

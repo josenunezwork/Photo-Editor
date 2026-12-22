@@ -28,7 +28,7 @@ const BROWSE_CONTEXT_ITEMS: readonly ToggleGroupItem[] = [
 ];
 
 const KEY_CAP_CLASS =
-  'numeric inline-flex min-w-5 items-center justify-center whitespace-nowrap rounded-[5px] bg-control-fill px-1.5 py-0.5 '
+  'numeric inline-flex min-w-5 items-center justify-center whitespace-nowrap rounded-sm bg-control-fill px-1.5 py-0.5 '
   + 'font-medium text-primary shadow-[inset_0_0_0_1px_var(--hairline),0_1px_0_var(--hairline)]';
 
 const EMPTY_STATE_BUTTON_CLASS =

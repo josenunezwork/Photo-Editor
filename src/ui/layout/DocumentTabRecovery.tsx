@@ -15,7 +15,7 @@ export function DocumentTabRecovery({ view, onRetry, onDismiss }: {
       </span>
       {view ? (
         <section aria-label={COPY.label} data-document-tab-recovery
-          className="pointer-events-auto max-h-[min(50vh,20rem)] w-full max-w-lg overflow-y-auto rounded border border-warn-border bg-panel px-3 py-2 text-xs text-primary shadow-xl shadow-black/30"
+          className="pointer-events-auto max-h-[min(50vh,20rem)] w-full max-w-lg overflow-y-auto rounded-floating border border-warn-border bg-panel px-3 py-2 text-[12px] leading-4 text-primary shadow-floating"
           onKeyDown={(event) => {
             if (event.key === 'Escape' && !event.nativeEvent.isComposing) {
               event.preventDefault(); event.stopPropagation(); onDismiss(view);

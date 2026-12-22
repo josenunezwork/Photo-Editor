@@ -93,6 +93,9 @@
   --button-disabled-fill: rgba(255, 255, 255, 0.05);
   --button-disabled-text: #929296;
   --ruler-ink: #8b8b90;
+  /* Radius follows size and nesting (docs/DESIGN_SYSTEM.md, Surfaces and chrome). Inner is a row in a floating surface: 10 less its 4 px frame. */
+  --radius-mark: 4px;
+  --radius-inner: 6px;
   --radius: 8px;
   --radius-panel: 12px;
   --radius-floating: 10px;
@@ -104,6 +107,15 @@
   --shadow-raised: rgba(0, 0, 0, 0.2);
   --shadow-floating: rgba(0, 0, 0, 0.3);
   --shadow-modal: rgba(0, 0, 0, 0.5);
+  /* Elevation: every shadow in the app is one of these two or --shadow-dialog (tailwind.config.js maps the size names onto them). */
+  --elevation-raised: 0 0 0 0.5px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.3);
+  --elevation-floating: 0 0 0 0.5px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.2), 0 16px 36px -10px rgba(0, 0, 0, 0.55);
+  /* The backdrop behind a dialog or drawer. */
+  --scrim: rgba(0, 0, 0, 0.52);
+  /* Divider ink where a line is one device pixel, half as wide as at 1x and so drawn deeper. */
+  --hairline-fine: rgba(255, 255, 255, 0.14);
+  --scroll-thumb: rgba(255, 255, 255, 0.2);
+  --scroll-thumb-hover: rgba(255, 255, 255, 0.34);
   --toolbar-w: 52px;
   --panel-w: 288px;
   --topbar-h: 40px;
@@ -165,8 +177,8 @@
   --bg-input: #ffffff;
   --bg-hover: #e4e4e4;
   --bg-active: #d8d8d8;
-  --border: #cccccc;
-  --border-strong: #adadad;
+  --border: rgba(0, 0, 0, 0.12);
+  --border-strong: rgba(0, 0, 0, 0.2);
   --border-control: #707070;
   --text-primary: #1c1c1c;
   --text-secondary: #4a4a4a;
@@ -230,6 +242,12 @@
   --shadow-raised: rgba(0, 0, 0, 0.08);
   --shadow-floating: rgba(0, 0, 0, 0.12);
   --shadow-modal: rgba(0, 0, 0, 0.18);
+  --elevation-raised: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.1);
+  --elevation-floating: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06), 0 14px 32px -10px rgba(0, 0, 0, 0.24);
+  --scrim: rgba(0, 0, 0, 0.34);
+  --hairline-fine: rgba(0, 0, 0, 0.2);
+  --scroll-thumb: rgba(0, 0, 0, 0.24);
+  --scroll-thumb-hover: rgba(0, 0, 0, 0.4);
   --checker-tint: rgba(0, 0, 0, 0.06);
   --mark-casing: rgba(255, 255, 255, 0.85);
   --tile-edge: rgba(0, 0, 0, 0.12);

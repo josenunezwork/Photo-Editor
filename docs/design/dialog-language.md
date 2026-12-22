@@ -36,7 +36,7 @@ The target is one lifted surface, lit from above, with content sitting *on* it r
 | Field / card fill | `--control-fill` **new** | `rgba(255,255,255,.06)` | `rgba(0,0,0,.045)` |
 | Field hover | `--control-fill-hover` **new** | `rgba(255,255,255,.09)` | `rgba(0,0,0,.07)` |
 | Dialog shadow | `--shadow-dialog` **new** | 1 px dark ring + `0 24px 64px -12px rgba(0,0,0,.7)` + 1 px top highlight `inset 0 1px 0 rgba(255,255,255,.06)` | 1 px `rgba(0,0,0,.08)` ring + `0 24px 48px -12px rgba(16,24,40,.22)` |
-| Scrim | existing overlay | `bg-black/55` stays; add `backdrop-blur-[2px]` | same |
+| Scrim | `--scrim` (`bg-scrim`) with `backdrop-blur-[2px]` | `rgba(0,0,0,.52)` | `rgba(0,0,0,.34)` |
 
 Rules:
 - **Shadows lift, borders divide.** The surface has no border; its edge is the shadow ring. Inside, use

@@ -1141,7 +1141,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               </button>
             </Tooltip>
             <AddPopover
-              contentClassName="z-50 w-[292px] rounded bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+              contentClassName="z-50 w-[292px] rounded-floating border border-hairline bg-panel-raised p-2 text-[12px] text-primary shadow-floating"
               iconClassName="h-3.5 w-3.5"
               label="Add adjustment"
               open={addPopoverOpen}
@@ -3380,7 +3380,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
             <LayerStylesToggleIcon aria-hidden="true" className="h-3 w-3" />
           </TooltipIconButton>
           <AddPopover
-            contentClassName="z-50 w-[278px] rounded bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
+            contentClassName="z-50 w-[278px] rounded-floating border border-hairline bg-panel-raised p-2 text-[12px] text-primary shadow-floating"
             iconClassName="h-3 w-3"
             label="Add layer style"
             open={styleAddPopoverOpen}

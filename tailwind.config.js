@@ -13,6 +13,7 @@ export default {
         elevated: 'var(--bg-elevated)',
         'dialog-footer': 'var(--bg-dialog-footer)',
         hairline: 'var(--hairline)',
+        scrim: 'var(--scrim)',
         // Spec name `control-fill`; the CSS variable is --field-fill because --control-fill is the older opaque fill.
         'control-fill': 'var(--field-fill)',
         'control-fill-hover': 'var(--control-fill-hover)',
@@ -82,12 +83,25 @@ export default {
       borderRadius: {
         DEFAULT: 'var(--radius)',
         md: 'var(--radius)',
+        lg: 'var(--radius)',
+        sm: 'var(--radius-mark)',
+        inner: 'var(--radius-inner)',
         panel: 'var(--radius-panel)',
         floating: 'var(--radius-floating)',
         dialog: 'var(--radius-dialog)',
       },
       boxShadow: {
+        // Three levels (docs/DESIGN_SYSTEM.md, Surfaces and chrome). Tailwind's size names land on them too, so a class
+        // written from habit cannot add a fourth depth; a `shadow-black/*` beside one has no effect.
+        raised: 'var(--elevation-raised)',
+        floating: 'var(--elevation-floating)',
         dialog: 'var(--shadow-dialog)',
+        sm: 'var(--elevation-raised)',
+        md: 'var(--elevation-raised)',
+        DEFAULT: 'var(--elevation-raised)',
+        lg: 'var(--elevation-floating)',
+        xl: 'var(--elevation-floating)',
+        '2xl': 'var(--shadow-dialog)',
         thumb: 'var(--thumb-shadow)',
       },
       spacing: {

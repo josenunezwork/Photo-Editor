@@ -1,6 +1,13 @@
 {
   "links": [
     {
+      "test": "src/theme/surfaces.contract.test.ts",
+      "reason": "Scans component sources and shared CSS for one-off shadows, radii, backdrops, type sizes and dividers.",
+      "include": ["^src/.*\\.tsx$", "^src/(?:ui|automationRuntime)/.*\\.ts$", "^src/index\\.css$", "^tailwind\\.config\\.js$"],
+      "exclude": ["\\.test\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/theme/hardCodedColors.contract.test.ts",
       "reason": "Scans component sources under src/ so a colour outside the theme tokens is listed with its reason.",
       "include": ["^src/.*\\.tsx$", "^src/(?:ui|automationRuntime)/.*\\.ts$"],

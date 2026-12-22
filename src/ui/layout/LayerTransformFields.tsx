@@ -241,7 +241,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
       {layer.quad || mode === 'distort' ? inline ? <Popover.Root>
         <Popover.Trigger className="btn btn-quiet focus-ring mo-press h-7 shrink-0 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover">{copy.cornerDisclosure}</Popover.Trigger>
         <Popover.Portal>
-          <Popover.Content aria-label={copy.cornerDisclosure} collisionPadding={8} className="z-50 w-[270px] rounded-floating bg-elevated p-3 text-primary [box-shadow:var(--shadow-dialog)] data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in" sideOffset={6}>
+          <Popover.Content aria-label={copy.cornerDisclosure} collisionPadding={8} className="z-50 w-[270px] rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in" sideOffset={6}>
             <div aria-hidden="true" className={DIALOG_SECTION_LABEL_CLASS + ' mb-2'}>{copy.cornerDisclosure}</div>
             {cornerFields}
           </Popover.Content>

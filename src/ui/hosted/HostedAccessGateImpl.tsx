@@ -984,7 +984,7 @@ function HostedFrame({
           <header className="flex items-start gap-3 px-6 pb-0 pt-5">
             {icon ? <DialogIconTile icon={icon} tone={tone} /> : null}
             <div className="min-w-0 flex-1">
-              <h1 className="text-[17px] font-semibold leading-6 text-primary">{title}</h1>
+              <h1 className="text-[20px] font-semibold leading-6 text-primary">{title}</h1>
               {subtitle ? <p className="mt-0.5 text-[12px] leading-4 text-secondary">{subtitle}</p> : null}
             </div>
           </header>
@@ -1013,7 +1013,7 @@ function HostedLoadingScreen({ checking }: { checking: boolean }) {
         <span aria-hidden="true" className="flex h-12 w-12 items-center justify-center rounded-full bg-accent-surface text-accent">
           <BusyMark size={24} />
         </span>
-        <h1 className="mt-4 text-[17px] font-semibold leading-6 text-primary">
+        <h1 className="mt-4 text-[20px] font-semibold leading-6 text-primary">
           {checking ? 'Finding an available workspace' : 'Securing your workspace'}
         </h1>
         <p className="mt-2 max-w-[330px] text-[12px] leading-5 text-secondary">

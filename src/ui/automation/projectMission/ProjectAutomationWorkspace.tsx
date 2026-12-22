@@ -379,7 +379,7 @@ export function ProjectAutomationWorkspace({
           data-gimpshop-focus-layer="true"
           aria-busy={running}
           aria-describedby="project-automation-description"
-          className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden border-border bg-panel text-primary shadow-2xl shadow-black/50 outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[min(860px,calc(100dvh-48px))] sm:w-[min(980px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
+          className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col overflow-hidden border-border bg-panel text-primary shadow-dialog outline-none sm:inset-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[min(860px,calc(100dvh-48px))] sm:w-[min(980px,calc(100vw-48px))] sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded"
           data-automation-workspace-host="true"
           onEscapeKeyDown={(event) => {
             if (enqueueInFlight.current) event.preventDefault();
@@ -401,7 +401,7 @@ export function ProjectAutomationWorkspace({
           <header className="sticky top-0 z-10 flex min-h-[56px] shrink-0 items-center justify-between border-b border-hairline bg-elevated px-4 sm:px-5">
             <DialogIconTile icon={ListChecks} tone="tool" />
             <div className="ml-3 min-w-0 flex-1">
-              <Dialog.Title className="truncate text-sm font-semibold">
+              <Dialog.Title className="truncate text-[15px] font-semibold leading-5">
                 {PROJECT_AUTOMATION_LOCAL_COPY.title}
               </Dialog.Title>
               <Dialog.Description
@@ -458,7 +458,7 @@ export function ProjectAutomationWorkspace({
                     )}
                     <div>
                       <h2
-                        className="text-sm font-semibold outline-none"
+                        className="text-[13px] font-semibold leading-5 outline-none"
                         id="project-automation-queued-title"
                         ref={queuedHeadingRef}
                         tabIndex={-1}
@@ -478,7 +478,7 @@ export function ProjectAutomationWorkspace({
             <main className="min-h-0 flex-auto overflow-y-auto p-4 sm:p-6">
               <div className="mx-auto max-w-3xl space-y-6">
                 <section aria-labelledby="project-automation-recipe-title">
-                  <h2 className="text-sm font-semibold" id="project-automation-recipe-title">
+                  <h2 className="text-[13px] font-semibold leading-5" id="project-automation-recipe-title">
                     {PROJECT_AUTOMATION_LOCAL_COPY.steps}
                   </h2>
                   <Select
@@ -512,7 +512,7 @@ export function ProjectAutomationWorkspace({
                 {selectedRecipe?.parameters?.length ? (
                   <section aria-labelledby="project-automation-variables-title">
                     <h2
-                      className="text-sm font-semibold"
+                      className="text-[13px] font-semibold leading-5"
                       id="project-automation-variables-title"
                     >
                       {PROJECT_AUTOMATION_LOCAL_COPY.values}
@@ -574,7 +574,7 @@ export function ProjectAutomationWorkspace({
 
                 <section aria-labelledby="project-automation-sources-title">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <h2 className="text-sm font-semibold outline-none" id="project-automation-sources-title" ref={photosHeadingRef} tabIndex={-1}>
+                    <h2 className="text-[13px] font-semibold leading-5 outline-none" id="project-automation-sources-title" ref={photosHeadingRef} tabIndex={-1}>
                       {PROJECT_AUTOMATION_LOCAL_COPY.photos}
                       <span className="ml-2 text-[12px] font-normal tabular-nums text-secondary" role="status">
                         {PROJECT_AUTOMATION_APPLY_COPY.chosen(chosen.size, sources.length)}

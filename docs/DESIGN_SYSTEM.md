@@ -90,6 +90,8 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --button-disabled-fill:  rgba(255, 255, 255, 0.05);
 --button-disabled-text:  #929296;
 --ruler-ink:             #8b8b90;
+--radius-mark:           4px;                        /* swatch, key cap, small thumbnail */
+--radius-inner:          6px;                        /* a row inside a floating surface */
 --radius:                8px;
 --radius-panel:          12px;
 --radius-floating:       10px;
@@ -100,6 +102,12 @@ follow the system by default. View → Appearance offers System, Light and Dark,
 --shadow-raised:         rgba(0, 0, 0, 0.2);
 --shadow-floating:       rgba(0, 0, 0, 0.3);
 --shadow-modal:          rgba(0, 0, 0, 0.5);
+--elevation-raised:      0 0 0 0.5px rgba(0, 0, 0, 0.3), 0 1px 3px rgba(0, 0, 0, 0.3);
+--elevation-floating:    0 0 0 0.5px rgba(0, 0, 0, 0.55), 0 2px 6px rgba(0, 0, 0, 0.2), 0 16px 36px -10px rgba(0, 0, 0, 0.55);
+--scrim:                 rgba(0, 0, 0, 0.52);        /* behind a dialog or drawer */
+--hairline-fine:         rgba(255, 255, 255, 0.14);  /* divider ink where the line is half a CSS pixel */
+--scroll-thumb:          rgba(255, 255, 255, 0.2);
+--scroll-thumb-hover:    rgba(255, 255, 255, 0.34);
 --toolbar-w:             52px;
 --panel-w:               288px;
 --topbar-h:              40px;
@@ -155,8 +163,8 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --bg-input: #ffffff;
   --bg-hover: #e4e4e4;
   --bg-active: #d8d8d8;
-  --border: #cccccc;
-  --border-strong: #adadad;
+  --border: rgba(0, 0, 0, 0.12);
+  --border-strong: rgba(0, 0, 0, 0.2);
   --border-control: #707070;
   --text-primary: #1c1c1c;
   --text-secondary: #4a4a4a;
@@ -217,6 +225,12 @@ intentionally darker than the chrome, keeping photographs off white while avoidi
   --shadow-raised: rgba(0, 0, 0, 0.08);
   --shadow-floating: rgba(0, 0, 0, 0.12);
   --shadow-modal: rgba(0, 0, 0, 0.18);
+  --elevation-raised: 0 0 0 0.5px rgba(0, 0, 0, 0.12), 0 1px 2px rgba(0, 0, 0, 0.1);
+  --elevation-floating: 0 0 0 0.5px rgba(0, 0, 0, 0.16), 0 2px 6px rgba(0, 0, 0, 0.06), 0 14px 32px -10px rgba(0, 0, 0, 0.24);
+  --scrim: rgba(0, 0, 0, 0.34);
+  --hairline-fine: rgba(0, 0, 0, 0.2);
+  --scroll-thumb: rgba(0, 0, 0, 0.24);
+  --scroll-thumb-hover: rgba(0, 0, 0, 0.4);
   --checker-tint: rgba(0, 0, 0, 0.06);
   --mark-casing: rgba(255, 255, 255, 0.85);
   --tile-edge: rgba(0, 0, 0, 0.12);
@@ -325,7 +339,7 @@ Floating popovers and the canvas overlay hooks use `.floating-material`: an 85% 
 and 20px backdrop blur. Without filter support, or with reduced transparency requested, they use an
 opaque raised fill. Panels and dialogs stay opaque. Toasts keep their state-coloured frames and icons.
 The initial 80% trial put blue glyphs below 3:1 over white; 85% raises them to 3.31:1.
-Existing shadow weights and keyboard/focus treatments remain unchanged.
+Menus and select lists are opaque: glass there put the photo's colour behind the words.
 
 The values above mirror `src/theme/tokens.css`; when a token changes, change it in `tokens.css`
 first and sync this list. **`npm run docs:check` enforces that every token declared in that file's
@@ -354,17 +368,8 @@ measures it against the shipped CSS. Graphite admits all three text tokens on ra
 has no raised-prose backlog exemptions. Accent washes still require primary prose because a
 mid-grey wash can bring secondary or muted below AA.
 
-**Shadow ramp (guidance, not a mechanical sweep mandate).** Depth is expressed with three deliberate
-tiers rather than ad-hoc per-element shadows. Pick the tier by elevation; do **not** sweep the codebase
-to force existing chrome onto it:
-- **Dialogs / modal layers** — `shadow-2xl shadow-black/50` (the highest surfaces: Radix dialogs).
-- **Floating chrome** — `shadow-xl shadow-black/30` (transient over-canvas panels: zoom readout,
-  notification toasts, suggestion strip, corner HUDs).
-- **Small raised affordances** — `shadow-sm shadow-black/20` (low-lift cards and inline raised controls).
+**Shadows** have three levels, listed under Surfaces and chrome.
 
-Light appearance maps existing black shadow utilities to `--shadow-raised` (small/medium),
-`--shadow-floating` (ordinary floating chrome), and `--shadow-modal` (2xl). The lighter ramp
-avoids black halos against neutral light chrome; dark utilities retain their existing values.
 Ink action buttons and solid accent fills draw keyboard focus as a `--bg-input` inset keyline with an
 `--action-border` outer ring, in both appearances, because an ink ring would vanish into the ink fill.
 The crop frame is white in a dark casing in both appearances, with a grip on every handle: it frames the photo and
@@ -373,8 +378,7 @@ an opaque edge, with at least 3:1 contrast over both white and black; dark outli
 the photo reads the same token through `src/ui/canvas/overlay/canvasInk.ts`: tell marks apart by dash or width, never by a second hue.
 
 **Radius spelling.** Use the bare Tailwind `rounded` utility (which maps to `--radius`), never
-`rounded-md`. The two render identically, so `rounded-md` is pure drift — normalize it to `rounded`.
-Sized variants (`rounded-lg`, `rounded-full`, etc.) are fine where a deliberately different radius is wanted.
+`rounded-md` or `rounded-lg`, which render the same. The whole scale is under Surfaces and chrome.
 
 ## Buttons
 
@@ -445,6 +449,29 @@ the light coral fill against light surfaces (2.06 to 2.58, hence the `--ask` edg
 surfaces (1.95 to 3.14, hence the increased-contrast edge), and the dark increased-contrast outline against the quiet
 fill on a raised panel (2.83; against the panel itself it is 3.85). Secondary text on the quiet fill fails on hover
 (4.11 dark raised), so a filled button always carries primary text.
+
+## Surfaces and chrome
+
+What everything sits in. Derived from the shared dialog, the menu family and the floating material over the photo.
+
+- **Four levels.** Chrome is flat (`bg-app`, `bg-panel`, no shadow). A label or grip lying on a photo is `shadow-raised`. What opens
+  over the page (menu, popover, tooltip, notice, canvas bar) is `shadow-floating`. What takes the page over (dialog, drawer) is
+  `shadow-dialog`. Tailwind's own `shadow-sm` to `shadow-2xl` resolve to these three, so no fourth depth exists. In Dark the step up is
+  mostly a lighter fill and a dark hairline outside the edge; in Light it is a faint ring and a soft neutral shadow, never grey mud.
+- **Radius follows size and nesting:** 4 px mark (`rounded-sm`: swatch, key cap, small thumbnail), 6 px `rounded-inner` (a row or tooltip:
+  10 px surface less its 4 px padding), 8 px `rounded` (control, tile, card), 10 px `rounded-floating`, 12 px `rounded-panel`, 14 px
+  `rounded-dialog`, and `rounded-full` for pills. A 2 px or 3 px corner belongs only to a drawn glyph.
+- **A hairline is one device pixel.** Dividers and surface edges use `border-hairline` (or `border-border`, `border-strong` on one side),
+  `divide-hairline`, or a 1 px `bg-hairline` rule. `src/index.css` thins them to half a CSS pixel on a 2x screen and deepens the ink to
+  match. Increased contrast keeps the full pixel. A border that says something (danger, warning, selected) stays 1 px or more.
+- **One backdrop:** `bg-scrim` with a 2 px blur behind every dialog and drawer.
+- **Spacing is on the 4 px grid** (2 px inside compact rows). Dialog: 16 px sides, 12 px header and footer, close at the top right, actions
+  right-aligned with the primary last. Menu: 4 px frame, 28 px rows, 8 px row sides, keys and arrows on one right edge.
+- **Type:** 20 px semibold page title or big number, 15 px semibold dialog title, 13 px semibold group title, 12 px body and labels (medium
+  when it names a thing), 11 px help. A section label is 11 px semibold uppercase, muted. Nothing else.
+- **Scrollbars** are a thumb with no track, so they take the colour of whatever they sit on.
+
+`src/theme/surfaces.contract.test.ts` keeps this from drifting.
 
 ## Copy conventions (product voice — binding for all user-facing strings)
 One product voice across menus, dialogs, tooltips, toasts, and empty states:

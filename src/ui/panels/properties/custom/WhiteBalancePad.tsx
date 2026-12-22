@@ -289,7 +289,7 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
         <div className={'absolute left-0 top-0 h-full w-full' + motion} data-testid="white-balance-puck-layer"
           style={{ transform: `translate(${(x - 1) * 100}%, ${(y - 1) * 100}%)` }}>
           <div className="absolute bottom-0 right-0 h-6 w-6 translate-x-1/2 translate-y-1/2 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11">
-            <span aria-hidden="true" className={'absolute inset-0 rounded-full border-2 shadow-[0_2px_8px_rgba(0,0,0,0.35)]' + haloMotion}
+            <span aria-hidden="true" className={'absolute inset-0 rounded-full border-2 shadow-raised' + haloMotion}
               data-dragging={dragging ? '' : undefined}
               style={{ borderColor: 'rgba(255, 255, 255, 0.25)', opacity: dragging ? 1 : 0, transform: dragging ? 'scale(1.5)' : 'scale(0.6)' }} />
             <svg aria-hidden="true" className={'absolute inset-0 h-full w-full drop-shadow' + (focused ? ' text-white' : ' text-accent')} fill="none" viewBox="0 0 24 24">

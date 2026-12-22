@@ -248,7 +248,7 @@ export function AgentDiffViewer({
         */
         <div className="cq-grid-pair mt-3 grid gap-3">
           <figure className="min-w-0">
-            <figcaption className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+            <figcaption className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
               Before
             </figcaption>
             <img
@@ -259,7 +259,7 @@ export function AgentDiffViewer({
             />
           </figure>
           <figure className="min-w-0">
-            <figcaption className="mb-1 text-[11px] font-medium uppercase tracking-wide text-muted">
+            <figcaption className="mb-1 text-[11px] font-semibold uppercase tracking-wide text-muted">
               After
             </figcaption>
             <img
