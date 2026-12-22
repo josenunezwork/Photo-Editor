@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { sampleTestVersion } from '@/lib/automation/generalImage/methodSampleTestFixtures';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
@@ -97,7 +97,7 @@ it('a press aimed at Run in Background keeps nothing when the run ends under it;
     await act(async () => { await vi.advanceTimersByTimeAsync(700); });
     expect(keepAll.getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(keepAll);
-    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
-    expect(keepProjectMethodResults).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
+    await waitFor(() => expect(keepProjectMethodResults).toHaveBeenCalledTimes(1));
   } finally { vi.useRealTimers(); }
 });
