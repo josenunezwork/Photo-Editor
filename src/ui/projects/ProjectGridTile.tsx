@@ -13,7 +13,7 @@ import { documentFlag, documentRating } from './browserModel';
 import type { ProjectMenuMarks } from './projectMenuMarks';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
 import { useProjectRunTileState, type ProjectRunTileState } from './catalogue-flow/useProjectRunTileState';
-import { ProjectFlagBadge } from './ProjectFlagBadge';
+import { ProjectFlagBadge, rejectDimClass } from './ProjectFlagBadge';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { ProjectPhotoHostMenu } from './ProjectPhotoContextMenu';
 import { NotThisOne } from './first-row/NotThisOne';
@@ -43,6 +43,7 @@ export interface ProjectGridTileHost {
   renameFromMenu: (photo: LibraryDocumentRef) => void;
   rename: (photo: LibraryDocumentRef) => void;
   info: (photo: LibraryDocumentRef) => void;
+  quickLook: (photo: LibraryDocumentRef) => void;
   /** How many photos the right-click menu acts on: the selection when the photo belongs to it, otherwise 1. */
   menuTargets: (photo: LibraryDocumentRef) => number;
   /** The flag and rating the menu's actions would change, shared across them (see `sharedMenuMarks`). Optional. */
@@ -407,7 +408,7 @@ function ProjectGridTileView({
     <ProjectPhotoHostMenu host={host} photo={ref} working={working} opener={() => target.current}>
     <div
       className={
-        'group relative flex min-w-0 flex-col rounded-lg border border-transparent transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-panel-raised '
+        'group relative flex min-w-0 flex-col rounded-lg border border-transparent transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-panel-raised data-[state=open]:border-secondary data-[state=open]:bg-panel-raised '
         // Selected = the ring plus the accent fill on the whole tile; a search hit is the ring alone, so the two read apart.
         + (selected ? 'bg-accent-surface ring-2 ring-accent hover:bg-accent-surface' : searchHit ? 'ring-2 ring-accent' : '')
       }
@@ -443,7 +444,9 @@ function ProjectGridTileView({
             const opener = event.currentTarget;
             if (!working && !isPlaceholder) call(actions => actions.open(ref, opener));
           }}>
-          <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} draft={draft} wipe={sawRun.current} peek={peeking || showOriginal} />
+          <div className={rejectDimClass(flag, selected)}>
+            <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} draft={draft} wipe={sawRun.current} peek={peeking || showOriginal} />
+          </div>
         </button>
         {selectionMode ? <Checkbox aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected} label=""
           className="on-photo-check absolute left-1.5 top-1.5 z-10" rowClassName="min-h-4" disabled={working} tabIndex={accessoryTabIndex}

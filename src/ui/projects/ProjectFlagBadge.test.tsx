@@ -13,7 +13,7 @@ describe('ProjectFlagBadge', () => {
     expect(badge.classList).toContain('w-4');
     expect(badge.classList).toContain('rounded-full');
     expect(badge.classList).toContain('border-accent');
-    expect(badge.classList).toContain('bg-accent-surface');
+    expect(badge.classList).toContain('bg-accent');
     expect(badge.querySelector('svg')).not.toBeNull();
     expect(badge.querySelector('.sr-only')?.textContent).toBe('Pick');
     expect(badge.textContent).toBe('Pick');
@@ -22,8 +22,8 @@ describe('ProjectFlagBadge', () => {
     const { container } = render(<ProjectFlagBadge flag="reject" label="Reject" />);
     const badge = container.querySelector<HTMLElement>('[data-project-doc-flag-badge="reject"]')!;
     expect(badge.classList).toContain('h-4');
-    expect(badge.classList).toContain('border-danger');
-    expect(badge.classList).toContain('bg-danger-surface');
+    expect(badge.classList).toContain('border-danger-action');
+    expect(badge.classList).toContain('bg-danger-action');
     expect(badge.querySelector('.sr-only')?.textContent).toBe('Reject');
   });
 });

@@ -3417,6 +3417,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
       renameFromMenu: ref => grid.beginRename(ref, selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref]),
       rename: ref => grid.beginRename(ref, [ref]),
       info: grid.openInfo,
+      quickLook: grid.openQuickLook,
       menuTargets: ref => selection.ids.has(ref.id) ? selection.ids.size : 1,
       menuMarks: ref => sharedMenuMarks(selection.ids.has(ref.id) ? captureSelectedDocuments() : [ref]),
       flagFromMenu: (ref, value) => {

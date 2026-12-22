@@ -6,7 +6,7 @@ import type { LibraryDocumentRef } from '@/lib/library/types';
 import { documentFlag, documentRating } from './browserModel';
 import { cullPhotoIdentity } from './cullModeCopy';
 import { LibraryThumbnailImage } from './LibraryThumbnailImage';
-import { ProjectFlagBadge } from './ProjectFlagBadge';
+import { ProjectFlagBadge, rejectDimClass } from './ProjectFlagBadge';
 
 const PHOTO_WIDTH = 96;
 const PHOTO_GAP = 6;
@@ -114,8 +114,7 @@ export function CullFilmstrip({ documents, currentIndex, interactionBlocked, per
                   </div>
                 )}
                 value={ref.thumbnail}
-                // Rejects recede, so the picks and what is left stand out along the strip.
-                wrapperClassName={'block h-full w-full transition-opacity duration-150 ease-pro motion-reduce:transition-none ' + (flag === 'reject' && !isCurrent ? 'opacity-40' : '')}
+                wrapperClassName={'block ' + rejectDimClass(flag, isCurrent)}
               />
               {flag ? <ProjectFlagBadge flag={flag} label={flag === 'pick' ? 'Pick' : 'Reject'} /> : null}
               {rating !== null ? (

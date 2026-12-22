@@ -1,4 +1,4 @@
-import { useState, type ReactNode, type RefObject } from 'react';
+import { useRef, useState, type ReactNode, type RefObject } from 'react';
 import * as ContextMenu from '@radix-ui/react-context-menu';
 import { ChevronRight } from 'lucide-react';
 import type { LibraryDocumentRef } from '@/lib/library/types';
@@ -25,7 +25,7 @@ function Label({ marked, children }: { marked?: boolean; children: ReactNode }) 
  * A photo's right-click menu. Each review action appears only when its handler is given. Hints name keys the grid
  * already handles.
  */
-export function ProjectPhotoContextMenu({ children, disabled, many = false, canOpen = true, flag, rating, onRename, onInfo, onOpen, onFlag, onRate, onRemove, onOpenChange }: {
+export function ProjectPhotoContextMenu({ children, disabled, many = false, canOpen = true, flag, rating, onRename, onInfo, onOpen, onQuickLook, onFlag, onRate, onRemove, onOpenChange }: {
   children: ReactNode; disabled: boolean;
   /** The menu acts on a multi-photo selection, so Rename and Remove say Photos. */
   many?: boolean;
@@ -38,6 +38,7 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
   /** Facts about one photo, so a multi-photo selection has no such row. */
   onInfo?: () => void;
   onOpen?: () => void;
+  onQuickLook?: () => void;
   onFlag?: (value: 'pick' | 'reject' | null) => void;
   /** Null clears the rating. */
   onRate?: (value: number | null) => void;
@@ -45,6 +46,7 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
   onOpenChange?: (open: boolean) => void;
 }) {
   const submenu = useSubmenu();
+  const quickLook = useRef(false);
   // Every row starts at one edge: rows without a tick keep its column while the menu has rows that can carry one.
   const ticks = Boolean(onFlag || onRate);
   const name = (label: string) => ticks ? <Label>{label}</Label> : label;
@@ -53,12 +55,20 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
   return <ContextMenu.Root onOpenChange={onOpenChange}>
     <ContextMenu.Trigger asChild disabled={disabled}>{children}</ContextMenu.Trigger>
     <ContextMenu.Portal>
-      <ContextMenu.Content {...MENU_PLACEMENT} className={CONTENT} data-project-photo-menu="">
+      <ContextMenu.Content {...MENU_PLACEMENT} className={CONTENT} data-project-photo-menu=""
+        onCloseAutoFocus={event => {
+          // Opened once the menu is gone: the closing menu would take focus back behind the dialog.
+          if (!quickLook.current) return;
+          quickLook.current = false;
+          event.preventDefault();
+          onQuickLook?.();
+        }}>
         {onOpen ? <>
           <MenuReasonTip reason={openRefusal}><ContextMenu.Item disabled={disabled} className={ITEM}
             aria-label={openRefusal ? `${COPY.menu.open}, unavailable: ${openRefusal}` : undefined}
             onSelect={event => { if (openRefusal) event.preventDefault(); else onOpen(); }}
             {...(openRefusal ? REFUSED_ROW_PROPS : {})}>{name(COPY.menu.open)}<MenuKeys keys="Enter" /></ContextMenu.Item></MenuReasonTip>
+          {onQuickLook ? <ContextMenu.Item disabled={disabled} onSelect={() => { quickLook.current = true; }} className={ITEM}>{name(COPY.quickLook)}<MenuKeys keys="Space" /></ContextMenu.Item> : null}
           <ContextMenu.Separator className={MENU_SEPARATOR_CLASS} />
         </> : null}
         {onFlag ? <>
@@ -97,7 +107,7 @@ export function ProjectPhotoContextMenu({ children, disabled, many = false, canO
 }
 
 export type ProjectPhotoMenuHost = Pick<ProjectGridTileHost,
-  'open' | 'menuTargets' | 'menuMarks' | 'flagFromMenu' | 'rateFromMenu' | 'renameFromMenu' | 'info' | 'removeFromMenu'>;
+  'open' | 'menuTargets' | 'menuMarks' | 'flagFromMenu' | 'rateFromMenu' | 'renameFromMenu' | 'info' | 'quickLook' | 'removeFromMenu'>;
 
 /** The right-click menu of a photo on the project page, the same in the plain grid and in By Product. */
 export function ProjectPhotoHostMenu({ host, photo, working, opener, children }: {
@@ -122,6 +132,7 @@ export function ProjectPhotoHostMenu({ host, photo, working, opener, children }:
         ?? (several ? { flag: undefined, rating: undefined } : { flag: documentFlag(photo), rating: documentRating(photo) }));
     }}
     onOpen={() => { const button = opener(); if (button) host.current?.open(photo, button); }}
+    onQuickLook={() => host.current?.quickLook(photo)}
     onFlag={value => host.current?.flagFromMenu(photo, value)}
     onRate={value => host.current?.rateFromMenu(photo, value)}
     onRename={() => host.current?.renameFromMenu(photo)}
