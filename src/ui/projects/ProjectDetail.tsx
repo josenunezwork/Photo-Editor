@@ -3182,7 +3182,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     }] : []),
     // Adding lives in one place: the empty project's drop box, then the header's Add ▾ menu once photos exist.
     ...(hasPhotos ? [] : [...(!canPickFolder ? [refusedAddFolder] : [])]),
-    ...(hasPhotos && bandOffersExport ? [{
+    ...(hasPhotos && (bandOffersExport || titleRow.layout === 'folded') ? [{
       key: 'export-photos', label: PROJECT_DETAIL_COPY.exportPhotos, dataAttribute: 'data-project-export-photos',
       detail: exportPhotosRefusal ?? undefined, refused: exportPhotosRefusal !== null,
       onSelect: () => beginProjectExportReview(),
@@ -3920,13 +3920,14 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           <div className={`relative ml-auto flex min-w-0 items-center gap-x-2 gap-y-2 ${titleRow.layout === 'stacked' ? 'basis-full flex-wrap' : 'shrink-0'}`} ref={titleRow.actions}>
             {hasPhotos ? <ProjectAddMenu items={addMenuItems} label={PROJECT_DETAIL_COPY.add} triggerClassName={HEADER_SECONDARY}
               triggerRef={addPhotosRef} /> : null}
-            {hasPhotos && !bandOffersExport ? (
+            {hasPhotos && !bandOffersExport && titleRow.layout !== 'folded' ? (
               <Tooltip content={exportPhotosRefusal} open={exportPhotosRefusal === null ? false : undefined} side="bottom">
                 <button
                   aria-disabled={exportPhotosRefusal !== null || undefined}
                   aria-label={refusedProjectControlName(PROJECT_DETAIL_COPY.exportPhotos, exportPhotosRefusal)}
                   className={HEADER_SECONDARY}
                   data-project-export-photos="true"
+                  data-project-title-foldable="true"
                   onClick={() => { if (exportPhotosRefusal === null) beginProjectExportReview(); }}
                   type="button"
                 >
@@ -3996,7 +3997,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
               total={project.documents.length} photosOnly={photosOnly} sourceInventory={photoQuery.sourceInventory} titleInputRef={photoQuery.titleInputRef}
               onChange={patch => { tileCull.cancelFocus(); photoQuery.change(patch); }}
               onClear={() => { tileCull.cancelFocus(); photoQuery.clear(); }} onExpandedChange={photoQuery.setExpanded} resetVersion={photoQuery.resetVersion}
-              stackGridControls={titleRow.layout === 'stacked'}>
+              gridControls={titleRow.tools}>
               <div className="flex shrink-0 items-center gap-1">
                 <div className="relative" data-doc-sort="true">
                   {/* The label reads inside the control ("Sort: Added"); the trigger's name stays "Sort photos" (or "Sort documents" in a mixed project). */}
@@ -4031,7 +4032,7 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
                       type="button"
                     >
                       <Flag aria-hidden="true" className="h-3.5 w-3.5" />
-                      {cullLabel}
+                      {titleRow.tools === 'compact' ? null : cullLabel}
                     </button>
                   </Tooltip>
                 ) : null}
