@@ -227,7 +227,7 @@ export function openLookRunChecks(
     const key = reviewLookKey(job);
     const newer = key ? settledByLook.get(key) ?? new Set<string>() : new Set<string>();
     const run = readWaitingRun(job, items, undefined, refsById, newer, undefined, fixedPhotoIds);
-    const open = new Set([...run.checkPhotoIds, ...run.stalePhotoIds.filter(id => !newer.has(id) && !fixedPhotoIds.has(id))]);
+    const open = new Set([...run.checkPhotoIds, ...run.stalePhotoIds.filter(id => !newer.has(id))]);
     const resolved = items.filter(item => item.needsCheck && !open.has(item.documentRefId)).length;
     counts.set(job.id, Math.max(0, (job.batchSummary?.needsCheck ?? 0) - resolved));
     if (key) settledByLook.set(key, new Set([...newer, ...run.settledPhotoIds]));
@@ -345,12 +345,12 @@ function readWaitingRun(
       if (ref.source.kind !== 'placeholder' && item && !projectMethodReviewItemMissing(item, target.documentRefId, true)
         && !projectMethodItemHasStaleLook(item)) {
         const state = projectMethodReviewItemState(item);
-        if (state === 'changed' || state === 'needs-check') stalePhotoIds.push(target.documentRefId);
+        if ((state === 'changed' || state === 'needs-check') && !fixedPhotoIds?.has(target.documentRefId)) stalePhotoIds.push(target.documentRefId);
       }
       continue;
     }
     if (!item || projectMethodReviewItemMissing(item, target.documentRefId, !live)) {
-      if (!blockedByStaleLook && !newerResults?.has(target.documentRefId)) checkPhotoIds.push(target.documentRefId);
+      if (!blockedByStaleLook && !newerResults?.has(target.documentRefId) && !fixedPhotoIds?.has(target.documentRefId)) checkPhotoIds.push(target.documentRefId);
       continue;
     }
     const state = projectMethodReviewItemState(item);
