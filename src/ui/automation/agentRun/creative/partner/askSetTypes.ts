@@ -27,6 +27,8 @@ export interface AskSetSample {
   readonly intent: AskSetCompiledIntent;
   /** The request's own reply line: finishing the sample is the same turn, so its result replaces the sample's words. */
   readonly reply: AskSetReplyHandler;
+  /** How many photos the reply last said the request covers; absent until the sample is drafted and said so. */
+  readonly saidTotal?: number;
 }
 
 /** The sample as Ask's scope line shows it. */

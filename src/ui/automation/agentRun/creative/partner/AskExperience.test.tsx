@@ -1,3 +1,5 @@
+import { useLibraryStore } from '@/state/libraryStore';
+import type { LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import { addLayer, createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
@@ -102,6 +104,20 @@ describe('Ask controlled continuity and admission', () => {
       fireEvent.keyDown(field, { key: 'ArrowDown' });
       expect(field.value).toBe(expected);
     }
+  });
+
+  it('announces each thing a set came to, once', () => {
+    const view = { ...creativeAssignmentViewFixtureV1(), announcement: null, brief: null }, projectRequest = { matches: () => true, submit: vi.fn() };
+    const said = (reply: string): AskMessage[] => [{ id: 'request-1', role: 'user', text: 'make it warmer', reply }];
+    const mounted = render(<AskExperience {...props({ view, projectRequest, messages: said('Making drafts: 0 of 1…') })} />);
+    expect(screen.getByRole('status').textContent).toBe('Making drafts: 0 of 1…');
+    mounted.rerender(<AskExperience {...props({ view, projectRequest, messages: said('Drafted 1 of 6 photos.') })} />);
+    expect(screen.getByRole('status').textContent).toBe('Drafted 1 of 6 photos.');
+    const spoken = screen.getByRole('status').firstElementChild;
+    mounted.rerender(<AskExperience {...props({ view: { ...view, viewRevision: view.viewRevision + 1 }, projectRequest, messages: said('Drafted 1 of 6 photos.') })} />);
+    expect(screen.getByRole('status').firstElementChild).toBe(spoken);
+    mounted.rerender(<AskExperience {...props({ view, projectRequest, messages: said('Made all 6 warmer.') })} />);
+    expect(screen.getByRole('status').textContent).toBe('Made all 6 warmer.');
   });
 
   it('announces each request reply once, without the generic completion or strength ticks', async () => {
@@ -1731,6 +1747,20 @@ it('routes a project question to triage before a project export claims it', () =
   expect(exportSubmit).toHaveBeenCalledWith('export everything as square 2000 px JPEGs');
 });
 
+
+it('says a request starts on these photos when it covers a set, and on this photo when it covers one', () => {
+  const before = useLibraryStore.getState();
+  const documents = ['a', 'b'].map(id => ({ id, title: id, width: 1, height: 1, layerCount: 1, thumbnail: null, addedAt: 1, source: { kind: 'snapshot', tileDocumentId: id } }));
+  const shop = (count: number) => ({ projects: [{ id: 'shop', name: 'Shop', createdAt: 1, updatedAt: 1, documents: documents.slice(0, count) } as LibraryProject], hubProjectId: 'shop' });
+  try {
+    useLibraryStore.setState(shop(2));
+    render(<AskExperience {...props({ view: noSource(), canAdmitProjectSet: true })} />);
+    expect(screen.getByText('Send your request to start on these photos.').className).toContain('sr-only');
+    act(() => { useLibraryStore.setState(shop(1)); });
+    expect(screen.queryByText('Send your request to start on these photos.')).toBeNull();
+    expect(screen.getByText('Send your request to start on this photo.')).toBeTruthy();
+  } finally { useLibraryStore.setState({ projects: before.projects, hubProjectId: before.hubProjectId }); }
+});
 
 it('replaces the project scope hint with live set progress and a ready count', () => {
   const input = props({ view: noSource() });

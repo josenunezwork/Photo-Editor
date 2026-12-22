@@ -93,7 +93,7 @@ const VALID_NON_TARGET_VOCABULARY = [
   'grained', 'glows', 'glowing', 'glowed', 'sharply', 'warmly', 'coolly', 'darkly', 'brightly',
   'softly', 'harshly', 'deeply', 'richly', 'purely', 'vibrantly', 'deepened', 'crush', 'crushed',
   'tame', 'tamed', 'calm', 'calmed', 'blown', 'open', 'opened', 'brightened', 'lightened',
-  'darkened', 'softened', 'sharpened',
+  'darkened', 'softened', 'sharpened', 'underexposed', 'overexposed', 'darkness', 'coolness',
 ] as const;
 
 const VALID_VOCABULARY: ReadonlySet<string> = new Set([

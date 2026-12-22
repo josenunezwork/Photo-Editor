@@ -93,6 +93,10 @@ describe('AskPresenceMark', () => {
     view.rerender(<Panel thread={ended('needs-you')} />);
     await settle();
     expect(pose()).toBe('needs');
+    // The download question in the box is Ask's question too.
+    view.rerender(<Panel thread={<div data-object-model-ask="ask" />} />);
+    await settle();
+    expect(pose()).toBe('needs');
     view.rerender(<Panel thread={ended('cannot')} />);
     await settle();
     expect(pose()).toBe('refused');

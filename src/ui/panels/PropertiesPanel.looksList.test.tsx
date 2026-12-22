@@ -237,3 +237,29 @@ describe('Save Effect Preset', () => {
     expect(useEditorStore.getState().customPresets).toHaveLength(1);
   });
 });
+
+describe('Look hover', () => {
+  function hoverVividAt(clientY: number) {
+    vi.useFakeTimers();
+    try {
+      renderPanel();
+      const chip = look('vivid');
+      // Chips sit on half pixels; the browser hit-tests whole ones, so the first position can be just above the box.
+      vi.spyOn(chip, 'getBoundingClientRect').mockReturnValue(new DOMRect(1298.25, 726.5, 130, 28));
+      fireEvent(chip, Object.assign(new MouseEvent('pointerover', { bubbles: true, clientX: 1321.77, clientY }), { pointerType: 'mouse' }));
+      runFrames();
+      act(() => { vi.advanceTimersByTime(200); });
+      return chip.getAttribute('data-look-previewing');
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('shows the preview when the pointer enters on the edge pixel, a fraction outside the box', () => {
+    expect(hoverVividAt(726.45)).toBe('true');
+  });
+
+  it('ends the hover when the chip is no longer under the pointer', () => {
+    expect(hoverVividAt(700)).not.toBe('true');
+  });
+});

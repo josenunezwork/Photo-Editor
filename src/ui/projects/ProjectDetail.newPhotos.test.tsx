@@ -84,6 +84,16 @@ describe('where a finished import leaves the person', () => {
     await waitFor(() => expect(ringed()).toEqual([]), { timeout: NEW_PHOTOS_RING_MS + 1500 });
   });
 
+  it('keeps what stands above the grid on screen when the first new photo leads the grid', async () => {
+    const { finish } = await startImport([]);
+    const scrolls = vi.mocked(Element.prototype.scrollIntoView);
+    scrolls.mockClear();
+    await finish();
+    await waitFor(() => expect(document.activeElement).toBe(target('new-2')));
+    // 'start' would put the suggested look, which sits above the first row, out of sight.
+    expect(scrolls.mock.calls).toEqual([[{ block: 'nearest' }]]);
+  });
+
   it('leaves a person who is working on the page where they are, and offers the way to the photos', async () => {
     const { showToast, finish } = await startImport();
     const old = target('old-1')!;
