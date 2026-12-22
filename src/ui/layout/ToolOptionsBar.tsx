@@ -194,6 +194,9 @@ export function ToolOptionsBar() {
   const activeToolMeta = toolTooltipMeta(activeTool, {
     ...askAreaHint,
     transformMode: options.transformMode,
+    lassoMode: options.lassoMode,
+    marqueeStyle: options.marqueeStyle,
+    selectionMode: options.selectionMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),

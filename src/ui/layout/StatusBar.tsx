@@ -325,6 +325,8 @@ export function StatusBar() {
   const hintMeta = toolHintStatusMeta(activeTool, {
     transformMode,
     lassoMode: toolOptions.lassoMode,
+    marqueeStyle: toolOptions.marqueeStyle,
+    selectionMode: toolOptions.selectionMode,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
