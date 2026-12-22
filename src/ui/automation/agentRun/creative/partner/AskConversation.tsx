@@ -21,7 +21,7 @@ import { AskTurnGlyph, AskTurnMark, useAskKeepStanding } from './AskTurnGlyph';
 import { askTurnFate } from './askTurnFate';
 import { AskChangeList } from './AskChangeList';
 import { useAskProjectEarlierChoices } from './useAskProjectEarlierChoices';
-import { ASK_WORKING_CLOCK_AFTER_MS, askWorkingElapsed } from './askWorkingCopy';
+import { ASK_WORKING_CLOCK_AFTER_MS, ASK_WORKING_STEPS, askWorkingElapsed } from './askWorkingCopy';
 import { AskOutcomeSeat, askOutcomeKind, useAskOutcomeRetry } from './AskOutcomeMark';
 import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import type { PaletteCommand } from '@/lib/command/commandPaletteCore';
@@ -251,6 +251,21 @@ function useAskWorkingClock(): number | null {
 }
 
 /**
+ * How far the request is, as four dots at the row's right edge: the engine's live line draws the same ones. They follow the
+ * step the sentence names and never a clock, and a sentence that is not one of the four draws none. Hidden from screen
+ * readers, which are told the step in words.
+ */
+function AskWorkingSteps({ line }: Readonly<{ line: string }>) {
+  const current = ASK_WORKING_STEPS.indexOf(line);
+  if (current < 0) return null;
+  return <span data-ask-working-steps={current + 1} aria-hidden="true" className="ml-auto inline-flex shrink-0 items-center gap-1 animate-fade-in motion-reduce:animate-none">
+    {ASK_WORKING_STEPS.map((step, index) => <span key={step} data-ask-working-step={index < current ? 'done' : index === current ? 'live' : 'todo'}
+      className={`block h-1.5 rounded-full transition-[width,background-color] duration-[var(--mo-enter)] ease-pro motion-reduce:transition-none ${index < current ? 'w-1.5 bg-[var(--text-secondary)]'
+        : index === current ? 'w-3.5 bg-ask' : 'w-1.5 border border-control bg-transparent'}`} />)}
+  </span>;
+}
+
+/**
  * Ask's line while a request runs: the stage, a mark that moves (still under reduced motion), and Stop beside it. A long
  * request also says, quietly, how long it has run; the clock is hidden from screen readers so they are not told each second.
  */
@@ -302,6 +317,7 @@ export function AskWorking({ line, action, leaving = null }: Readonly<{ line: st
       {seconds === null ? null : <span data-ask-working-clock="true" aria-hidden="true" className="numeric shrink-0 text-secondary">{`·\u00a0${askWorkingElapsed(seconds)}`}</span>}
     </p>
     {action}
+    <AskWorkingSteps line={line} />
   </div>;
 }
 
