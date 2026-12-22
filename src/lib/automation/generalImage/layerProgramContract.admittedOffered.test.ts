@@ -286,13 +286,13 @@ describe('closed reasons for what the turn did not offer', () => {
 describe('person-selection is offered only with the person\'s mark', () => {
   const marked: LayerProgramWireScene = { ...scene, hasUserMask: true };
   const withScene = (context: GeneralImageLayerProgramContext, next: LayerProgramWireScene): GeneralImageLayerProgramContext => ({ ...context, scene: next });
-  // ag-partialdecline: the plan's optional `declined` list is pinned in layerProgramDeclined.test.ts; digests leave it out.
+  // ag-partialdecline: the plan's optional `declined` and `coverage` lists are covered in layerProgramDeclined.test.ts; digests leave them out.
   const withoutDeclined = (schema: unknown): unknown => JSON.parse(JSON.stringify(schema), (key, value: unknown) => {
     if (!value || typeof value !== 'object' || Array.isArray(value) || !('properties' in value)) return value;
     const node = value as { properties: Record<string, unknown>; required?: unknown };
     if (!node.properties || typeof node.properties !== 'object' || !('declined' in node.properties)) return value;
-    const { declined: _declined, ...properties } = node.properties;
-    return { ...node, properties, ...(Array.isArray(node.required) ? { required: node.required.filter(name => name !== 'declined') } : {}) };
+    const { declined: _declined, coverage: _coverage, ...properties } = node.properties;
+    return { ...node, properties, ...(Array.isArray(node.required) ? { required: node.required.filter(name => name !== 'declined' && name !== 'coverage') } : {}) };
   });
   const digest = (context: GeneralImageLayerProgramContext, compact: boolean) =>
     createHash('sha256').update(JSON.stringify(withoutDeclined(generalImageLayerProgramSchema(context, true, compact)))).digest('hex').slice(0, 16);
