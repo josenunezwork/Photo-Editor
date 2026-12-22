@@ -6,7 +6,6 @@ import { layerSourceSize } from '@/model/Layer';
 import type { EditorDocumentSession } from '@/state/editorStore';
 import { documentLutAssetBytes } from '@/model/LutAsset';
 import { byteSizeText } from '@/lib/shell/byteFormat';
-import { countNoun } from '@/lib/shell/copyFormat';
 import { documentTabLimitMessage, MAX_DOCUMENT_TABS } from '@/lib/document/documentTabLimit';
 import { historyRetainedBufferBytes } from '@/lib/history/historyRetainedBuffers';
 import type { Selection } from '@/model/Selection';
