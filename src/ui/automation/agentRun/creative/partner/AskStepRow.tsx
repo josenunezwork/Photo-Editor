@@ -22,7 +22,10 @@ const TEXT_TONE: Readonly<Record<AskStepTone, string>> = {
   'not-kept': 'text-muted', replaced: 'text-muted', 'no-change': 'text-muted',
 };
 
-const TOGGLE_CLASS = 'focus-ring grid h-6 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-center gap-2 rounded px-1 text-left transition-colors duration-150 ease-pro hover:bg-button-fill';
+const TOGGLE_CLASS = 'focus-ring grid min-h-6 min-w-0 flex-1 grid-cols-[minmax(0,1fr)_auto] items-start gap-2 rounded px-1 text-left transition-colors duration-150 ease-pro hover:bg-button-fill';
+
+/** Ask's own sentences wrap whole within this; longer words a person typed keep one line until the row is opened. */
+const WRAPPED_WORDS = 80;
 
 /** Closed it points right; open it points down. The step row and the fold line share it. */
 function StepChevron({ open, className = '' }: Readonly<{ open: boolean; className?: string }>) {
@@ -47,7 +50,7 @@ export interface AskStepRowProps {
 }
 
 /**
- * One settled turn as one 24 px line: its mark, what it reads as, and one state word. Click or Enter opens it in
+ * One settled turn as one row: its mark, what it reads as, and one state word. Click or Enter opens it in
  * place to the person's exact words, Ask's whole reply and Ask Again; nothing in it is ever cut short once open.
  */
 export function AskStepRow({ step, open, onToggle, action = null, again = null, details = null, showInHistory = false, rowRef }: AskStepRowProps) {
@@ -57,14 +60,14 @@ export function AskStepRow({ step, open, onToggle, action = null, again = null, 
   const showCopy = asked && canCopyAskTurn();
   const reply = asked ? formatAskReplySentence(message.reply) : null;
   return <li ref={rowRef} tabIndex={rowRef ? -1 : undefined} data-ask-row-id={step.id} data-ask-step={step.tone} data-ask-request={asked ? 'true' : undefined} className={rowRef ? 'focus-ring min-w-0 rounded' : 'min-w-0'}>
-    <div className="group/step flex h-6 min-w-0 items-center gap-1">
+    <div className="group/step flex min-h-6 min-w-0 items-start gap-1">
       {/* The mark sits outside the row's button: a kept step's mark is itself the way to its History entry. */}
-      <span className="-mt-0.5 flex shrink-0"><AskTurnMark fate={step.glyph} inHistory={!isAskRestoredTurn(message)} /></span>
+      <span className="flex h-6 shrink-0 items-center"><AskTurnMark fate={step.glyph} inHistory={!isAskRestoredTurn(message)} /></span>
       <button type="button" data-ask-step-toggle="true" aria-expanded={open} aria-controls={open ? panelId : undefined} title={step.primary}
         onClick={onToggle} className={`group/step ${TOGGLE_CLASS}`}>
-        <span data-ask-step-primary="true" className={`min-w-0 truncate text-[13px] leading-6 ${TEXT_TONE[step.tone]}`}>{step.primary}</span>
+        <span data-ask-step-primary="true" className={`min-w-0 py-0.5 text-[13px] leading-5 ${step.primary.length > WRAPPED_WORDS ? 'truncate' : 'break-words'} ${TEXT_TONE[step.tone]}`}>{step.primary}</span>
         {/* The chevron keeps its seat and shows on hover, on focus and while open, so a still list stays plain text. */}
-        <span className="flex shrink-0 items-center gap-1 text-muted">
+        <span className="flex h-6 shrink-0 items-center gap-1 text-muted">
           {step.meta ? <span data-ask-step-state="true" className="shrink-0 text-[11px] leading-6 text-muted">{step.meta}</span> : null}
           <StepChevron open={open} className={`shrink-0 ${open ? '' : 'opacity-0 group-hover/step:opacity-100 group-focus-visible/step:opacity-100'}`} />
         </span>
