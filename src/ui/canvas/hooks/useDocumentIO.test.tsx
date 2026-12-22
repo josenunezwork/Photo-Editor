@@ -1027,6 +1027,10 @@ describe('useDocumentLifecycle close ordering', () => {
       expect(reason).toMatch(/^This document is too large to export as PSD\. It needs about .+ of memory, above the 1\.0 KB limit\. No download was requested\./);
       expect(showToast).toHaveBeenLastCalledWith(reason, 'error');
       expect(ports.tabOperationBusyRef.current).toBe(false);
+      // The export dialog shows the reason it is handed, so no notice repeats it behind the dialog.
+      showToast.mockClear();
+      await expect(result.current.exportPhotoshop(undefined, { reviewPrepared: async () => 'discard' })).resolves.toEqual({ status: 'not-requested', reason });
+      expect(showToast).not.toHaveBeenCalled();
       load.mockResolvedValue({ ...photoshop, createPhotoshopDocument: () => { throw new Error('raw writer text'); } });
       await expect(result.current.exportPhotoshop()).resolves.toMatchObject({ status: 'not-requested', reason: LAYERED_EXPORT_COPY.failed });
     } finally { load.mockRestore(); }
