@@ -374,28 +374,25 @@ describe('StatusBar', () => {
   });
 
   /*
-    G2: the Pro Hint field's 380 px floor made the DOCUMENT scroll sideways at
-    1024 px with a long hint active — measured 2026-09-16 at 1024x768 coarse
-    with the transform tool: the row's min-content came to 1041 px against a
-    1024 px viewport, and the census counted `hOverflow` on both Ask surfaces.
-    jsdom lays nothing out, so the guard is on the class string: a floor the
-    row cannot honour must not exist below the width where it fits.
+    A minimum width on the Pro Hint field once scrolled the document sideways
+    at 1024 px, and at 1280 px it left the next fact's middot far from a short
+    hint. jsdom lays nothing out, so the guard is on the class string.
   */
-  it('floors the Pro Hint field only from the width the whole row fits at', () => {
+  it('keeps the Pro Hint whole before the other fields without giving it a minimum width', () => {
     const document = createBlankDocument(20, 10, 'Hint floor', 300);
     useEditorStore.setState({ activeTool: 'transform', document, experienceMode: 'pro' });
     render(<StatusBar />);
 
     const footer = screen.getByRole('contentinfo', { name: 'Editor status' });
-    const hint = footer.querySelector<HTMLElement>('[class*="min-[1280px]:min-w-[380px]"]')!;
+    const hint = footer.querySelector<HTMLElement>('[class*="min-[1280px]:shrink-[0.1]"]')!;
     expect(hint).not.toBeNull();
 
     // Below 1280 the sentence truncates like every other field...
     expect(hint.className).toContain('min-w-0');
-    // ...and from 1280 up the floor that keeps a typical hint whole returns.
-    expect(hint.className).toContain('min-[1280px]:min-w-[380px]');
-    // An ungated 380 px floor is the defect itself; it must not come back.
-    expect(hint.className).not.toMatch(/(?:^| )min-w-\[380px\]/u);
+    // ...and from 1280 up the other fields give way first.
+    expect(hint.className).toContain('min-[1280px]:shrink-[0.1]');
+    // Any minimum width overflows a narrow row and strands the next middot after a short hint.
+    expect(hint.className).not.toMatch(/min-w-\[/u);
     // The field ends where its sentence ends: a grow share stretched the box and left the next
     // fact's middot stranded mid-bar, far from the hint it separates.
     expect(hint.className).toContain('flex-[0_1_auto]');
@@ -544,7 +541,7 @@ describe('StatusBar', () => {
       await waitFor(() => expect(screen.queryByText(/^Tool hint:/)).toBeNull());
       expect(screen.getByRole('contentinfo').children.length).toBe(fieldsBefore);
       // An empty hint field leads with no middot: it would separate nothing.
-      expect(screen.getByRole('contentinfo').querySelector('[class*="min-[1280px]:min-w-[380px]"]')!.className).not.toContain('before:content');
+      expect(screen.getByRole('contentinfo').querySelector('[class*="min-[1280px]:shrink-[0.1]"]')!.className).not.toContain('before:content');
 
       // Closing Ask unmounts its shell, which never resets the leftover mode; the bar must not keep claiming it.
       act(() => useAgentWorkspaceStore.setState({ open: false, retained: false }));

@@ -293,6 +293,8 @@ export interface RectDragSession {
   kind: RectDragKind;
   start: LocalPoint;
   baseRect: RectShape;
+  /** Crop redraw only: the straighten angle of the box being replaced, so an abandoned redraw gives it back. */
+  baseAngle?: number;
 }
 
 interface RectInteraction {
@@ -300,8 +302,8 @@ interface RectInteraction {
   angle?: number;
   constrain?: boolean;
   drawHorizon?: boolean;
-  /** baseAngle is the straighten angle before this line, which Escape puts back. */
-  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number };
+  /** baseAngle is the straighten angle before this line, which Escape puts back; angle is what releasing the line sets. */
+  horizon?: { start: LocalPoint; current: LocalPoint; pointerId: number; baseAngle: number; angle: number };
   start: LocalPoint;
   current: LocalPoint;
   rect: RectShape;
