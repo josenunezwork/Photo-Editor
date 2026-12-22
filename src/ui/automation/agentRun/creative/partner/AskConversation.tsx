@@ -649,7 +649,7 @@ export function AskConversation({ onReviewSavedPhoto, view, messages = [], onWit
       : outcome ? <AskOutcome line={outcome.line} action={outcome.action} reveal={outcome.line !== spoken0.current.outcome} />
       : messages.length || view.brief ? <AskReply line={hasLaterOutcome || messages.find(message => message.id === latestRequestId)?.discarded ? null : reply} kind={replyKind} detail={replyDetail} action={replyAction} reveal={reply !== spoken0.current.reply} /> : null}
     {turnRoute && turnRoute.requestId === latestRequestId && nowTurn == null && nowReply == null
-      ? <p data-ask-turn-route="true" className="min-w-0 break-words px-1 text-[11px] leading-4 text-secondary">{turnRoute.line}</p> : null}
+      ? <p key={turnRoute.requestId} data-ask-turn-route="true" className="min-w-0 break-words px-1 text-[11px] leading-4 text-secondary animate-fade-in motion-reduce:animate-none">{turnRoute.line}</p> : null}
     {askReplied && !working && !question ? <AskProjectEarlierLine line={earlierLine} /> : null}
     {waiting || latestDiscarded ? null : nowBelow}
     <AskChangeList withdrawEnabled={view.actions['withdraw-clause'].enabled}

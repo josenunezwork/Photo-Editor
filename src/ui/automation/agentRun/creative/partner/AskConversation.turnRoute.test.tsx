@@ -23,6 +23,8 @@ describe('Ask turn route line', () => {
     expect(document.querySelector('[data-ask-working]')?.nextElementSibling).toBe(line());
     expect(line()?.className).toContain('text-[11px]');
     expect(line()?.className).toContain('text-secondary');
+    // It fades in where it stands, whole from the first frame for a screen reader; still under reduced motion.
+    expect(line()?.className).toContain('animate-fade-in motion-reduce:animate-none');
   });
   it('stays on the finished result under the reply', () => {
     render(<AskConversation view={creativeAssignmentViewFixtureV1()} messages={messages} reply="Brighter now." turnRoute={route} />);
