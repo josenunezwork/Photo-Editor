@@ -92,7 +92,7 @@ function OpParameters({ nodeId, type }: { nodeId: string; type: AdjustmentOpType
   const node = layer.effects.find((effect) => effect.id === nodeId)!;
   const gestures = useEffectDraftGesture(layer.id, nodeId);
   return <TooltipProvider>
-    <EffectDraftSlider createGesture={gestures.opacity} label="Strength" max={1} min={0} step={0.01} value={node.opacity} />
+    <EffectDraftSlider createGesture={gestures.opacity} label="Strength" max={1} min={0} step={0.01} value={node.opacity ?? 1} />
     <ParamControlList createGesture={gestures.parameter} createGroupGesture={gestures.group} histogram={null} node={node}
       setParam={(name, value) => useEditorStore.getState().setEffectParam(layer.id, nodeId, name, value)}
       specs={getOpDefinition(type).params} />
