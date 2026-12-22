@@ -34,6 +34,8 @@ to be sorted again.
    for one request, and that box now shows every line, not only the first.
 7. **The person is told first.** Back Up Project opens a list of what is and is not in the file before making it. A new
    part must be added to that list in the same change.
+8. **Only Back Up Project carries these parts.** The archive writer adds them when its caller passes `fullBackup`. Any
+   other `.gimpshoproj` holds none of them, because it may be handed to someone else.
 
 ## Left out on purpose
 

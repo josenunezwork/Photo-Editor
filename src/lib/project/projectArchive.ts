@@ -192,8 +192,12 @@ export interface BuildProjectArchiveDeps {
 export interface BuildProjectArchiveOptions {
   /** Limits that the resulting archive must also pass when opened; defaults to {@link PROJECT_ARCHIVE_LIMITS}. */
   limits?: Partial<ArchiveLimits>;
-  /** Parts of the project kept outside its Library record. */
-  details?: Pick<ProjectArchiveProjectDetails, 'view' | 'looks'>;
+  /**
+   * Makes the person's own full backup: adds product details, product groups, the product list and shots, Instructions
+   * for Ask, decisions, and these parts kept outside the Library record. Only Back Up Project sets it. Without it the
+   * file holds none of them, because a portable file may be handed to someone else.
+   */
+  fullBackup?: Pick<ProjectArchiveProjectDetails, 'view' | 'looks'>;
   /** Called with the photos finished so far, included or left out. */
   onProgress?: (done: number, total: number) => void;
   /** Writes ZIP64 records even when the archive is small, so tests can prove that path. */
@@ -308,7 +312,7 @@ export async function buildProjectArchiveWithManifest(
     if (thumbnail && thumbnailEntry) {
       writer.add(thumbnailEntry, { bytes: thumbnail, deflate: true }, 1);
     }
-    documents.push({ ...documentEntry(ref, sourceKind, entry), ...(thumbnailEntry ? { thumbnail: thumbnailEntry } : {}) });
+    documents.push({ ...documentEntry(ref, sourceKind, entry), ...(options.fullBackup ? documentDetailsForArchive(ref) : {}), ...(thumbnailEntry ? { thumbnail: thumbnailEntry } : {}) });
   };
 
   for (const [index, ref] of project.documents.entries()) {
@@ -361,7 +365,7 @@ export async function buildProjectArchiveWithManifest(
     ...(project.colorTag !== undefined ? { colorTag: project.colorTag } : {}),
     createdAt: project.createdAt,
     updatedAt: project.updatedAt,
-    ...projectDetailsForArchive(project, options.details),
+    ...(options.fullBackup ? projectDetailsForArchive(project, options.fullBackup) : {}),
   }, documents, excluded);
 }
 
@@ -717,7 +721,6 @@ function documentEntry(
     addedAt: ref.addedAt,
     ...(ref.rating !== undefined ? { rating: ref.rating } : {}),
     ...(ref.flag !== undefined ? { flag: ref.flag } : {}),
-    ...documentDetailsForArchive(ref),
     sourceKind,
     entry,
   };
