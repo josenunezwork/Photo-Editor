@@ -295,6 +295,9 @@ are the subject.
 
 **Saved Look.** When the project has saved looks that can still be used, a row names them; click it to
 open **Looks…**.
+To remove one, choose **Saved Looks ▸ More ▸ Delete…**. It deletes every version of the look, and the question
+says how many photos in this project were made with it. Kept photos stay as they are, Undo works on them as before, and
+drafts can still be kept. While a run uses the look it cannot be deleted. Deleting a look cannot be undone.
 
 **Instructions for Ask.** The closed row shows the first instruction and how many more there are, or
 **Decisions only** or **None yet**. Open it to write a **Goal** and one-item-per-line lists for **Keep**,
@@ -600,7 +603,8 @@ photos go out, how many are left out, and why (*"38 photos · 4 left out: still 
 their names. After an earlier export, **Changed or new since last export** is one of the choices. The
 finished export's receipt repeats what was left out.
 
-**Batch actions.** While a filter is narrowing the grid, a bar appears with two actions:
+**Batch actions.** While a filter is narrowing the grid, two actions can appear: the export button in the toolbar,
+and, with the Rejects filter on, a bar under the toolbar:
 
 - **Export Picks…** (with the Picks filter on) / **Export Shown…** (any other filter) —
   downloads exactly the filtered set, one file each. Stored snapshots become PNG; linked files

@@ -63,7 +63,11 @@ const threePhotos = () => project('project-1', ['ref-1', 'ref-2', 'ref-3'].map(i
 const stub = () => document.querySelector<HTMLElement>('[data-look-stub]');
 const lookLine = () => screen.queryByText(PROJECT_DETAIL_COPY.lookHiddenWhileSelecting);
 const showLook = () => screen.queryByRole('button', { name: PROJECT_DETAIL_COPY.showLook });
-const isHidden = (element: HTMLElement) => element.closest('[hidden]') !== null;
+/** Invisible, not collapsed: the look keeps its height, so selecting a photo never moves the grid under the pointer. */
+const isHidden = (element: HTMLElement) => {
+  expect(element.closest('[hidden]')).toBeNull();
+  return getComputedStyle(element.closest('[data-project-look-invisible]') ?? element).visibility === 'hidden';
+};
 
 describe('Project page: the suggested look and the selection bar', () => {
   it('with no selection the look shows and no line renders', async () => {
