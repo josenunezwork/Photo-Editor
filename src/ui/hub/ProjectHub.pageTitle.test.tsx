@@ -136,7 +136,7 @@ describe('Project Hub header title', () => {
     expect(sectionHeader.querySelector('[data-project-sort]')).not.toBeNull();
   });
 
-  it('updates the top-bar count when Projects filters narrow the grid and hides it on Archived', async () => {
+  it('updates the top-bar count when Projects filters narrow the grid and counts the archived rows on Archived', async () => {
     useLibraryStore.setState({
       projects: [
         makeProject('p-1', 'Red one', { colorTag: 'red' }),
@@ -165,7 +165,7 @@ describe('Project Hub header title', () => {
 
     await userEvent.click(screen.getByRole('button', { name: PROJECT_LIFECYCLE_COPY.archived }));
     await waitFor(() => {
-      expect(header.querySelector('[data-project-count]')).toBeNull();
+      expect(header.querySelector('[data-project-count]')?.textContent).toBe('1');
     });
     expect(screen.getByRole('heading', { level: 1, name: 'Projects' }).className).not.toContain('sr-only');
 
