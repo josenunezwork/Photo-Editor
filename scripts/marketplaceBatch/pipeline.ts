@@ -28,7 +28,7 @@ import { CutoutChild, type ChildSpawn, type ChildResponse } from './pythonChild'
 import { encodeMaskPng, maskFromAlpha, segmentSource, type CoarseMask, type SegmenterPorts } from './segmentation';
 import { batchArtifact, batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, missing, refuseHeldOutPath, withBatchJournal, type BatchJournal } from '../catalogue/batchJournal';
 import { directory } from '../catalogue/storage';
-import { PersistentPhotoWorker, superviseBatch } from '../catalogue/batchSupervisor';
+import { PersistentPhotoWorker, superviseBatch, WorkerLosses } from '../catalogue/batchSupervisor';
 import { marketplaceTriage, writeBatchTriage, type TriagePhoto } from '../catalogue/batchTriage';
 import type { runPresentationFrame } from '../catalogue/presentationFrameProgram';
 
@@ -260,8 +260,9 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
     return child;
   };
   const useIsolatedWorkers = !deps.frameProgram && !deps.samPorts && !deps.spawnChild && args.sam === 'none';
+  const losses = new WorkerLosses();
   const workers = useIsolatedWorkers ? Array.from({ length: Math.min(args.concurrency, files.length) },
-    () => new PersistentPhotoWorker<MarketplaceWork, MarketplaceWorkerResult>('marketplace')) : [];
+    () => new PersistentPhotoWorker<MarketplaceWork, MarketplaceWorkerResult>('marketplace', undefined, undefined, losses)) : [];
   const ownsSam = deps.samPorts === undefined;
   const sam31 = ownsSam && args.sam === 'sam31' && args.sam31 ? new Sam31Runner(args.sam31) : undefined;
   let samPorts: SegmenterPorts = deps.samPorts ?? {};
@@ -299,7 +300,7 @@ async function runBatch(args: BatchArgs, deps: BatchDependencies, outDir: string
       const publish = (path: string, bytes: Uint8Array) => batchWrite(outDir, path, bytes);
       const run = async () => {
         if (!isolated) return processImage({ ...work, deps, getChild, samPorts, samLock, getBrowserDecoder, publish });
-        const { image, files } = await isolated.request(work);
+        const { image, files } = await isolated.request(work, file);
         for (const { path, bytes } of files) await publish(path, bytes);
         return image;
       };

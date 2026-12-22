@@ -22,6 +22,17 @@ const WORKER = `
   process.on('disconnect', () => process.exit(0));
 `;
 
+/** Stands in for Chromium: its own process group, so killing the worker's group misses it. */
+const BROWSER_WORKER = `
+  import { spawn } from 'node:child_process';
+  import { writeFileSync } from 'node:fs';
+  process.on('message', ({ work }) => {
+    const browser = spawn(process.execPath, ['-e', 'setTimeout(() => {}, 30000)'], { stdio: 'ignore', detached: true });
+    writeFileSync(work.pidFile, String(browser.pid));
+    if (work.kind === 'crash') process.kill(process.pid, 'SIGKILL');
+  });
+`;
+
 type Work = { kind: 'ok' | 'send-then-exit' | 'orphan'; photo: string; pidFile?: string };
 let root = '';
 const grandchildren: number[] = [];
@@ -57,6 +68,17 @@ it('rejects the pending photo within 1 s, naming the signal, when a disconnected
     // The next photo gets a fresh worker; the dead one's late 'close' cannot touch it.
     await expect(worker.request({ kind: 'ok', photo: 'next' })).resolves.toMatchObject({ photo: 'next' });
   } finally { await worker.close(); }
+}, 20_000);
+
+it.each(['crash', 'hang'])('leaves no browser behind a worker lost to a %s', async kind => {
+  await writeFile(join(root, 'browser.mjs'), BROWSER_WORKER);
+  const pidFile = join(root, kind + '.pid');
+  const worker = new PersistentPhotoWorker<{ kind: string; pidFile: string }, never>('test-photo', 3000, join(root, 'browser.mjs'));
+  await expect(worker.request({ kind, pidFile })).rejects.toMatchObject({ kind: kind === 'hang' ? 'timeout' : 'crash' });
+  await worker.close();
+  const pid = Number(await readFile(pidFile, 'utf8'));
+  grandchildren.push(pid);
+  await expect.poll(() => { try { process.kill(pid, 0); return 'running'; } catch { return 'gone'; } }).toBe('gone');
 }, 20_000);
 
 it('settles a normal close() once and keeps a result sent just before the worker exits', async () => {

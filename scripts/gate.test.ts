@@ -11,7 +11,7 @@ import {
   classifyUnitTest, competingJobs, pinCheckArgs, bundleBudgetArgs, excludedUnitTests, importedFiles, isInfrastructure,
   listFiles, parseOptions, planGroups, needsHostedCheck, runSteps, failureReasons, unitFailureReasons, snapshotHintLines, staticSteps, UNIT_GUARDS, MAX_CHANGED_FILES, unitFallback, selectUnitFiles, scopeLine, relatedCoversCorpus,
   manifestChange, packageManifestChange, invokedScriptReferences, narrowRetry,
-  retriesAfterFailure, desktopSteps, DESKTOP_INSTALL_HINT, agenticSteps, AGENTIC_TRIGGER_PATHS, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
+  retriesAfterFailure, artifactReason, desktopSteps, DESKTOP_INSTALL_HINT, agenticSteps, AGENTIC_TRIGGER_PATHS, scriptGroupSelection, stopsOnRed, REAL_CATALOGUE_TESTS, realCatalogueTests, landerCapacity, unitTimeoutArgs, unitTimeoutEnv, layoutLines,
 } from './gate.mjs';
 import type { GateStep } from './gate.mjs';
 import { relatedScriptTests } from './gate/relatedTests.mjs';
@@ -300,7 +300,7 @@ function gateCli(args: string[], psBody = 'exit 0', npmBody = 'echo unit-groups=
   for (const folder of ['scripts/gate', 'scripts/featureProjects/workingSet', 'src', 'tests/runner', 'tests/unit']) mkdirSync(resolve(root, folder), { recursive: true });
   // The desktop step is red without installed dependencies; a fixture has them unless a case says otherwise.
   if (options.desktopDeps !== false) mkdirSync(resolve(root, 'desktop/node_modules'), { recursive: true });
-  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/contractLinks.json', 'scripts/gate/contractLinks.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
+  const gateFiles = ['scripts/gate.mjs', 'scripts/gate-unit-shards.mjs', 'scripts/gate/contractLinks.json', 'scripts/gate/contractLinks.mjs', 'scripts/gate/importedFiles.mjs', 'scripts/gate/nodeRuntime.mjs', 'scripts/gate/pythonRuntime.mjs', 'scripts/gate/relatedTests.mjs', 'scripts/gate/build.mjs', 'scripts/gate/buildStamp.mjs', 'scripts/featureProjects/workingSet/entry-runtime.json', 'package.json', 'tests/runner/dependency-qualification.json'];
   for (const file of gateFiles) copyFileSync(resolve(file), resolve(root, file));
   if (options.requiredNode) {
     const runtimePath = resolve(root, 'scripts/featureProjects/workingSet/entry-runtime.json');
@@ -1391,6 +1391,42 @@ describe('the gate critical path (discovery overlap, shard layout, lander timeou
     expect(red.status).toBe(1);
     expect(red.stdout).toContain('one at a time');
     expect(red.stdout).toContain('unit=unproven');
+  }, 120_000);
+});
+
+describe('the production build and the checks that read it', () => {
+  it('are needed by anything the build or those checks take in', () => {
+    for (const file of ['src/App.tsx', 'src/App.test.tsx', 'src/index.css', 'public/_headers', 'index.html', 'package.json', 'package-lock.json', 'tailwind.config.js', 'postcss.config.js',
+      'vite.config.ts', 'tsconfig.app.json', '.env.production', 'native/heal-wasm/heal.wasm', 'scripts/bundle-baseline.json', 'scripts/bundle-growth-allowances.json',
+      'scripts/chunk-policy.ts', 'scripts/sw-build.ts', 'scripts/check-bundle-budget.ts', 'scripts/worker-closure-guard.ts', 'scripts/check-chunk-evaluation.ts', 'scripts/gate/build.mjs']) {
+      expect(artifactReason({}, ['docs/example.md', file]), file).toBe(`changed: ${file}`);
+    }
+    expect(artifactReason({ full: true }, [])).toBe('full');
+    expect(artifactReason({}, null)).toBe('changed files unknown');
+  });
+
+  it('are not needed by documents, script tests, pins or scripts nothing in the build imports', () => {
+    expect(artifactReason({}, ['docs/example.md', 'README.md', 'scripts/gate.test.ts', 'tests/e2e/example.spec.ts', 'scripts/check-docs.ts', 'scripts/featureProjects/workingSet/editor-source.json'])).toBeNull();
+    expect(artifactReason({}, [])).toBeNull();
+  });
+
+  it('leave the plan together, and only for a scoped gate', () => {
+    expect(staticSteps({ full: false, artifact: false }).map(step => step.name)).toEqual(staticSteps({ full: false }).map(step => step.name).filter(name => name !== 'build'));
+    expect(staticSteps({ full: true, artifact: false }).map(step => step.name)).toContain('build');
+    const quiet = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'docs/example.md' });
+    expect(quiet.stdout).toContain('SKIP build, bundle-budget, chunk-evaluation: no changed file');
+    const touched = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'src/App.tsx' });
+    expect(touched.stdout).toContain('SELECT build, bundle-budget, chunk-evaluation: changed: src/App.tsx');
+    // Nothing in the build imports this file, but its name selects the agentic steps, which start after the web build.
+    const agentic = gateCli(['--plan'], 'exit 0', 'echo ok', undefined, { changedPath: 'scripts/chunk-policy.json' });
+    expect(agentic.stdout).toContain('SELECT agentic: changed: scripts/chunk-policy.json');
+    expect(agentic.stdout).toContain('SELECT build, bundle-budget, chunk-evaluation: the agentic steps follow it');
+  });
+
+  it('a gate run without them stays green, and says so', () => {
+    const run = gateCli([], 'exit 0', 'echo ok', undefined, { changedPath: 'docs/example.md' });
+    expect(run.stdout, run.stderr).toContain('GATE_RESULT=GREEN');
+    expect(run.stdout).not.toMatch(/=== (?:build|bundle-budget|chunk-evaluation)\b/);
   }, 120_000);
 });
 
