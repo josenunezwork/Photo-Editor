@@ -23,7 +23,7 @@ import {
   type BatchRow,
 } from './batchJournal';
 import { firstLine, PersistentPhotoWorker, WorkerLosses, WorkerLostError } from './batchSupervisor';
-import { emptyTally, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
+import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText, type BatchTally } from './batchTally';
 import { writeBatchTriage } from './batchTriage';
 import { hash } from './identity';
 import {
@@ -439,7 +439,7 @@ export async function runRoleProgramBatch(input: {
             : (await journal.append(outcome.row), outcome.row);
           if (receipt.result && 'evidence' in receipt.result) photos.push(receipt.result.evidence);
           else failedInputs.push({ photo: source.name, reason: receipt.reason ?? 'No candidate' });
-          if (outcome.kind === 'reused') tally.alreadyDone++;
+          if (outcome.kind === 'reused') tallyAlreadyDone(tally, receipt.status === 'abstained');
           else if (receipt.status === 'failed') tallyFailed(tally, source.name, firstLine(receipt.reason ?? ''));
           else tallyFinished(tally, source.name, receipt.retries ?? 0, receipt.status === 'abstained');
         },

@@ -334,3 +334,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0325 | [An unfinished path takes Undo, and folding a group is not a History step](0325-an-unfinished-path-takes-undo-and-folding-a-group-is-not-a.md) |
 | 0326 | [Draft ADR: pushes run the related tests, releases rest on the full run](0326-draft-adr-pushes-run-the-related-tests-releases-rest-on-the.md) |
 | 0327 | [a catalogue batch finishes by itself](0327-a-catalogue-batch-finishes-by-itself.md) |
+| 0328 | [the other batch commands continue by themselves too](0328-the-other-batch-commands-continue-by-themselves-too.md) |

@@ -1,5 +1,6 @@
 import { batchWrite } from './batchJournal';
 import { classCascadeSpendCap } from './classCascadePaid';
+import { CatalogueUsageError } from './spec';
 import { heroSpecWarnings, mergeHeroSpec, readHeroSpec } from './heroSpec';
 import {
   dryRunFixCatalogue,
@@ -31,7 +32,9 @@ For cohort-mask removal, --ghost-suppression requires --rail-extrusion and six d
 It removes residual registered ink, blends seams, and checks the hardware before writing a result.
 Registered cohort removal supports --tone-harmonisation with --cohort-mask-engine IMAGE.
 Hardware mode corrects tone on the source grid and preserves source framing and dimensions.
-Destinations must be separate from originals. Use --resume to verify and continue a run.
+Destinations must be separate from originals. Running the same command again continues the run in --out:
+finished photos are kept, the others are made. --resume also continues with changed settings; --fresh makes every photo
+again and deletes nothing (report and --report fix).
 Use --on-error report-and-continue to treat review, skipped and clean-source rows as success for report and fix.
 Class cascade processes exactly the census files and tries registered siblings before local removal.
 --class-cascade contacts Gemini for clean plates by default within --spend-cap USD (default and maximum $3); --no-paid keeps it local.
@@ -66,6 +69,7 @@ async function main() {
   }
   const options = new Map<string, string>();
   let resume = false;
+  let fresh = false;
   let dryRun = false;
   let includeWebp = false;
   let formats: ConsistencyInputFormats | undefined;
@@ -95,6 +99,7 @@ async function main() {
       continue;
     }
     if (key === '--resume' && !resume) { resume = true; continue; }
+    if (key === '--fresh' && !fresh) { fresh = true; continue; }
     if (key === '--dry-run' && !dryRun) { dryRun = true; continue; }
     if (key === '--include-webp' && !includeWebp) { includeWebp = true; continue; }
     if (key === '--formats') { setFormats(argv[++i]); continue; }
@@ -118,6 +123,10 @@ async function main() {
     const value = argv[++i];
     if (!['--input', '--report', '--out', '--width', '--height', '--margin', '--hero', '--comparable-views', '--text-census', '--text-artwork', '--cohort-mask-engine', '--spend-cap', '--concurrency', '--collect-batch', '--batch-wait-minutes'].includes(key) || options.has(key) || !value || value.startsWith('--')) throw new Error('Unknown, repeated or missing argument: ' + key);
     options.set(key, value);
+  }
+  if (resume && fresh) throw new Error('--resume keeps finished photos and --fresh makes them again; choose one');
+  if (fresh && (options.has('--collect-batch') || removeSharedOverlay || options.has('--text-census') || options.has('--cohort-mask-engine'))) {
+    throw new Error('--fresh is supported only for consistency report and --report fix');
   }
   if (includeWebp && formats !== undefined) throw new Error('Cannot combine --include-webp with --formats');
   const inputFormats: ConsistencyInputFormats = formats ?? (includeWebp ? 'webp' : 'png-jpeg');
@@ -194,7 +203,7 @@ async function main() {
     const input = options.get('--input');
     if (!input || options.size !== 2 || wholeSet || toneAnchors) throw new Error('Shared overlay removal accepts only --input and --out');
     const { removeSharedCatalogueOverlays } = await import('./sharedOverlayIO');
-    const result = await removeSharedCatalogueOverlays(input, out, resume);
+    const result = await removeSharedCatalogueOverlays(input, out, true);
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError === 'fail' && (result.failed || result.abstained)) process.exitCode = 2;
     return;
@@ -207,7 +216,7 @@ async function main() {
       process.stdout.write(JSON.stringify(plan) + '\n');
       return;
     }
-    const result = await fixCatalogue(options.get('--report')!, out, resume, concurrencyFrom(options));
+    const result = await fixCatalogue(options.get('--report')!, out, resume, concurrencyFrom(options), { fresh });
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError !== 'report-and-continue' && (result.skipped || result.needsReview || result.needsCleanSource)) process.exitCode = 2;
   } else {
@@ -238,7 +247,7 @@ async function main() {
       return;
     }
     const result = await reportCatalogue(options.get('--input')!, out, policy, wholeSet ? 'whole-set' : 'product-groups',
-      toneAnchors === 'hardware', resume, options.get('--comparable-views'), presentation, concurrencyFrom(options), inputFormats);
+      toneAnchors === 'hardware', resume, options.get('--comparable-views'), presentation, concurrencyFrom(options), inputFormats, { fresh });
     process.stdout.write(JSON.stringify(result) + '\n');
     if (onError !== 'report-and-continue' && (result.errors || result.unverifiedViews)) process.exitCode = 2;
   }
@@ -250,4 +259,4 @@ function concurrencyFrom(options: ReadonlyMap<string, string>): number | undefin
   if (!/^\d+$/u.test(value) || count < 1 || count > 16) throw new Error('--concurrency must be an integer from 1 to 16');
   return count;
 }
-main().catch(error => { process.stderr.write(String(error) + '\n'); process.exitCode = 1; });
+main().catch(error => { process.stderr.write((error instanceof CatalogueUsageError ? error.message : String(error)) + '\n'); process.exitCode = 1; });
