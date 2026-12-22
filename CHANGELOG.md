@@ -14,6 +14,33 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ## [Unreleased]
 
+### Two days of changes across the app (2026-12-20 to 2026-12-22)
+
+#### Ask
+- When **Ask** opens the image engine because it cannot make a change on this device, it always stops at the Send card and says why.
+- The line under the box names the image service that paid images go to, with the most it may spend.
+- **Send** waits for an object you just marked. Pressing it again sends without the mark.
+- On a set, **Try One First** names the photo it will draft, photo numbers match the drafts, and **Esc** asks before dropping drafts you have not kept.
+
+#### Projects
+- **Undo** and **Redo** work on the project page for ratings, flags, names, product details and groups.
+- Select photos with a dragged box, arrow keys and **Shift**, find one with **/**, and open **Photo Info** with **I**.
+- **Run Automation…** can try one photo first, and **Stop** keeps the finished ones.
+- The desktop app's **Watch Folder…** and **Schedule…** buttons say what each is doing.
+
+#### Editor
+- **Canvas Size** has margins, shapes, fills and units. **Trim** and **Revert to Saved** are new.
+- Style only the letters you select, with **Cmd/Ctrl+B** and **Cmd/Ctrl+I**. The color picker keeps recent colors, and **Esc** puts the old color back.
+- Moving, aligning and transforming go by the visible artwork. Filter dialogs show an area at 100%.
+
+#### Look and feel
+- US spelling, icons, cursors and button styles match across the app. Fewer notices interrupt, and recent ones stay in a list.
+
+#### Privacy and consent
+- Both large on-device models, the one looks use to find the product and the one behind Ask's marks, ask before they download. After **Not Now**, photos that need the first one wait for a check.
+- **Photo Info** says which exports carry a photo's location.
+- When storage is full, the crash-recovery notice says what to delete, then saving tries again by itself.
+
 ### Added
 - **Save as Project Look…** turns a compatible framing kept in **Ask** into a reusable Project Look after you review and accept three passing samples.
 - In look review, **Need a check** supports J/K navigation, exports the held photos and reasons as CSV, and lets you retry a cutout on one photo by marking the product.
@@ -149,7 +176,7 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 
 ### Fixed
 - **Pen** draws the Fill and Stroke its options show, on open and closed paths.
-- **Esc** closes the image engine's Send card without sending anything, and puts the keyboard back where it was.
+- **Esc** closes the image engine's Send card; nothing leaves this computer. It also puts the keyboard back where it was.
 - Paid image-engine removals of an object with its shadow, such as “the cable and its shadow”, are no longer cut off in a straight line across the shadow with a dark block at the edge. The far end of a long shadow can still be left behind. What is sent and what it costs are unchanged.
 - The installed app works offline after one online visit. Before, a photo edited offline could not autosave or recover, draw the selection outline, use the Magic Wand or save to a project, because those parts were fetched only on first use. They are now stored at install. Larger everyday parts, such as Ask and opening HEIC and Photoshop files, download in the background once the page is idle, but not under data saver or on a 2G connection. The cut-out, Point and enlarging models still need a connection the first time you use them. An update downloads only the files that changed and keeps what you already downloaded.
 - Crash recovery keeps saving after 24 copies. Before, autosave stopped storing new copies once 24 were kept, counting earlier crashes and other windows, so the newest work had none. Free storage is now the only limit, and when it is full the notice says you can delete old copies in **Review Recovery Checkpoints**. Two windows saving at the same moment no longer make a save fail.

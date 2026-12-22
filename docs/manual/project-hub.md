@@ -25,9 +25,9 @@ already clicked a section yourself.
 
 If the previous session left unsaved tabs, a one-line notice under the header says "Unsaved work
 on 3 documents from an earlier session." (or names the one document and its age) with **Restore**,
-**Review…** (when a single recovery copy is available), and **Dismiss**. It never opens over the Hub
+**Review…** (when a single recovery copy is available), and **Not Now**. It never opens over the Hub
 or takes focus. **Restore** opens **Review Recovery Copies** when there are several, or restores a
-single copy directly (**Review…** opens the dialog for that one). **Dismiss** hides the notice for
+single copy directly (**Review…** opens the dialog for that one). **Not Now** hides the notice for
 this session and leaves the recovery copies in place. **File ▸ Review Recovery Copies…** also
 opens the dialog at any time from the Hub menu bar. A list that could not be read is stated there
 too, with **Review…**. While the notice shows it stands in for the **Recovery Copies…** button in the left rail; afterwards
@@ -98,7 +98,7 @@ When two open documents share a name (open the sample twice and you have two), e
 number, *Tab 2*, *Tab 3*, matching its place in the editor's tab strip.
 
 **Recovery copies.** At startup, waiting recovery copies are told by the one-line notice under the
-header (**Restore** · **Dismiss**). Otherwise, when a recovery copy is waiting for a tab that is not open,
+header (**Restore** · **Not Now**). Otherwise, when a recovery copy is waiting for a tab that is not open,
 a **Recovery Copies…** button appears at the bottom of the left rail. It is hidden while the notice or the recovery
 review itself is open and returns when you dismiss the notice or close the review with copies still waiting.
 
@@ -176,9 +176,7 @@ the layered formats `.gimpshop`, `.ora` (OpenRaster), and `.psd` / `.psb`. A `.g
 file is recognized too, but it is a *project* archive and is routed into the Library rather
 than a document tab (see *Portable project archives*).
 
-Camera RAW containers such as CR2, NEF, ARW, and DNG are **not** supported. A decoder
-was technically qualified, but it is not included until its modified LibRaw
-binary has a distribution-cleared corresponding-source build. Project pickers and folder
+Camera RAW containers such as CR2, NEF, ARW, and DNG are **not** supported. Project pickers and folder
 scans do not admit RAW files, and the app never opens an embedded preview while claiming
 the RAW itself was decoded.
 
@@ -273,7 +271,7 @@ With nothing at all: *"No projects yet — Drop a folder of photos here to edit 
 with two buttons: a solid **Import Folder…** and a quiet **Try a Sample Project** (without a folder picker, **New Project…** takes the solid place). The note that the browser may clear saved projects is no longer on this screen; a project's own footer carries it.
 
 If storage cannot be read the pane keeps its title, **Projects could not be loaded**, and names
-what happened. With browser storage switched off: *Library snapshot storage is unavailable in this browser.* — with no **Try Again** button, because retrying calls the same
+what happened. With browser storage switched off: *Projects can’t save in this browser. Use Save Project As… to keep a file.* — with no **Try Again** button, because retrying calls the same
 missing API. With another GIMPshop Web tab holding the database open: *Another GIMPshop Web tab has
 the library database open. Close that tab, then try again.* — with **Try Again**. For anything
 else: *Reload the page, then choose Try Again.* — with **Try Again**. Except when browser storage
@@ -300,7 +298,7 @@ open **Looks…**.
 
 **Instructions for Ask.** The closed row shows the first instruction and how many more there are, or
 **Decisions only** or **None yet**. Open it to write a **Goal** and one-item-per-line lists for **Keep**,
-**Avoid** and **Final Checks**. Two kinds of line are protected: label or text colours that must not change
+**Avoid** and **Final Checks**. Two kinds of line are protected: label or text colors that must not change
 (for example *Keep label colors unchanged*), and a white background (*Keep the background white*). **What
 Ask Does with These** lists the lines it protects as you type. Ask refuses a draft it makes on this device
 when it would break a protected line; it shows every other line as a note and does not check it. Looks and
@@ -384,6 +382,33 @@ suggests one look for all of them. Your files stay where they are."* with one so
 this box is the one place to add (Options has no Add Photos… of its own). With 1 or 2 photos, one line
 above the grid reads *"Add 2 more photos to get a suggested look."* (or *"Add 1 more photo…"*) followed
 by a quiet **Add Photos…**.
+
+### The suggested look
+
+With 3 or more photos and no look yet, the page can offer a **Suggested look**. **Use This Look on All N** makes drafts
+first; your photos change only when you press **Keep** on the results. **Adjust** and **Describe a Change in Ask**
+change the look before you use it, and **Not Now** puts the offer away.
+
+Finding the product in a photo can need a one-time 176 MB download that then runs on this device. The page asks first,
+with **Download** and **Not Now**. After **Not Now** you can still apply the look: photos that need the download wait for a
+check, and are never skipped or marked done. The line that counts them has **Download…**, which asks again. When it says
+*Download finished. Apply the look again to do the photos that were waiting.*, apply the look once more. Your **Not Now**
+lasts until you press **Download…** or leave the page. The download carries no photo or project data.
+
+### Watch a folder, and schedule a run (desktop app)
+
+These two are only in the desktop app. Open them from **Project options**; while one is on, its button also sits in the
+project's header.
+
+- **Watch Folder…** adds the photos in a folder you choose, and any you put there later, to this project. It works
+  while the app is open, even with this project closed. After the app closes nothing is watched until you press
+  **Start Watching** again. Originals are never changed; results you keep are saved in a folder inside the watched one,
+  which you make first. Photos stay on this device. A tick lets the look run by itself when photos arrive: it makes
+  drafts only, and nothing is kept, sent or paid for without you.
+- **Schedule…** runs a saved look at a time you set, on photos that don’t have the look yet. You tick a box that lets the
+  run start by itself; without it, nothing can be scheduled. It makes drafts only, and nothing is kept, sent or paid
+  for without you. A run starts only while the app is open; **Run when the app next opens if missed** covers the rest.
+  **Cancel Run** removes it.
 
 ## Adding files to a project
 
@@ -843,7 +868,7 @@ last edited. Open **Project Info** for **Layers**, **Megapixels**, **Created**, 
 **Times opened**. The three timestamps show a relative label; hover or focus one to see
 the absolute date. **Times opened** reads *"Never"* until the project has been opened.
 Where the browser exposes a storage estimate, a **GIMPshop storage** meter follows (**GIMPshop on this Mac** in the desktop app), showing
-used against quota; its bar changes color as it passes 70% and again at 90%.
+used against quota. From 80% used, a bar shows it under the photos too.
 
 Every number here is computed on your device from data the app already stores — the
 project's document list, each snapshot's stored byte estimate, and the document revision
@@ -1090,17 +1115,18 @@ corrupt."** Opening stops with an error instead of pretending the document is ed
 silently flattening it. Snapshot headers are checked before any large raster allocation, so
 a damaged record fails safely.
 
-**"This editable snapshot is too large for this device. Choose Save Flattened to continue."** The app offers
+**"This photo is too large to save with its layers on this device. Choose Save Flattened to continue."** The app offers
 **Save Flattened** — one rendered layer — and never takes that step on its own. If neither fits, you get *"This snapshot exceeds this device’s available Library storage
 budget."* Free some space or make the document smaller. If the browser has no storage available:
-*"Library snapshot storage is unavailable in this browser."*
+*Projects can’t save in this browser. Use Save Project As… to keep a file.*
+In the desktop app: *Projects can’t save on this device right now. Restart the app and try again.*
 
 **"The photo changed before you confirmed, so nothing was added. Review it and try again."** A flattened
 capture is bound to the exact document revision it was assessed against. Review the
 document and try again.
 
 **"Projects could not be loaded."** The library database could not be read, and the pane says
-which failure it hit. *"Library snapshot storage is unavailable in this browser"* means this browser exposes no local
+which failure it hit. *Projects can’t save in this browser. Use Save Project As… to keep a file.* means this browser exposes no local
 database at all — private browsing, or storage switched off — and no retry is offered, because
 none can succeed; enable browser storage and reload. *"Another GIMPshop Web tab has the library
 database open"* means an older tab is holding the database against an upgrade; close it and
@@ -1127,15 +1153,16 @@ system wrote the files; confirm them yourself.
 ## Boundaries
 
 - Project data — metadata, thumbnails, snapshots, versions, ratings, notes, analytics, and
-  captured file handles — stays in this browser on this device. The only thing that can
-  leave is a project you opt into **Cloud backup** in a hosted build, and even then only its
-  metadata and snapshot documents.
+  captured file handles — stays in this browser on this device. A project leaves
+  only when you opt it into **Cloud backup** in a hosted build, and even then only its
+  metadata and snapshot documents. In the `agentic` build, photos you choose to send with Ask's model or the image
+  engine go to the service named before you send.
 - **Cloud backup is absent from standalone builds** and off by default in hosted builds. It
   is backup, not conflict-free sync: last-write-wins, no live merging, and multi-user
   collaboration is not offered.
 - A portable archive is **not guaranteed** to contain remote-only, unreadable,
   permission-denied, or intentionally excluded documents. Inspect the result dialog before
   treating the file as a complete backup.
-- Camera RAW is unsupported until a distribution-cleared decoder ships.
+- Camera RAW files are not supported in the editor or in project imports.
 - Survival of browser-managed IndexedDB is not guaranteed if the browser clears site data or
   disables storage.
