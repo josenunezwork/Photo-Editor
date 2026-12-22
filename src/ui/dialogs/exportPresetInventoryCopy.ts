@@ -22,10 +22,13 @@ export const EXPORT_PRESET_INVENTORY_COPY = {
   concurrency: 'Presets are shared by every open window; the last save wins.',
 } as const;
 
+const exportPresetsLeftOut = (count: number) => count === 1
+  ? 'A saved preset couldn’t be read, so it isn’t listed. It’s still on this device, unchanged.'
+  : countNoun(count, 'saved preset') + ' couldn’t be read, so they aren’t listed. They’re still on this device, unchanged.';
 export const exportPresetInventoryNotice = (inventory: ExportPresetInventory) => inventory.kind === 'unavailable'
   ? EXPORT_PRESET_INVENTORY_COPY.unavailable : inventory.kind === 'unreadable'
     ? inventory.reason === 'oversized' ? EXPORT_PRESET_INVENTORY_COPY.oversized : EXPORT_PRESET_INVENTORY_COPY.unreadable
-    : '';
+    : inventory.unreadable ? exportPresetsLeftOut(inventory.unreadable.length) : '';
 export const exportPresetEntryLabel = (name: string, origin: 'stored' | 'session') => name + (origin === 'session' ? ' · Session only' : ' · Saved');
 export const exportPresetPreviousLabel = (name: string) => 'Previously chosen · “' + name + '”';
 export const exportPresetModifiedLabel = (name: string) => 'Modified · “' + name + '”';

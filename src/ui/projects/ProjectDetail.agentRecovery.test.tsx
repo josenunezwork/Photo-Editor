@@ -15,6 +15,7 @@ import { ProjectDetail } from './ProjectDetail';
 import { PROJECT_DETAIL_COPY, projectVersionDescription } from './projectDetailCopy';
 import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { PROJECT_ARCHIVE_RECEIPT_COPY } from './projectArchiveReceiptCopy';
+import { PROJECT_BACKUP_COPY } from './projectBackupCopy';
 
 vi.mock('./SyncControls', () => ({
   CloudBackupSection: () => null, PlaceholderDownloadButton: () => null, ProjectCardSyncBadge: () => null,
@@ -114,6 +115,10 @@ describe('Project Detail saved recovery', () => {
     const user = userEvent.setup();
     mount();
     await chooseProjectOption(user, PROJECT_DETAIL_COPY.backupProjectName);
+    const pressBackUp = async () => user.click(within(await screen.findByRole('dialog', { name: PROJECT_BACKUP_COPY.title }))
+      .getByRole('button', { name: PROJECT_BACKUP_COPY.start }));
+    expect(screen.queryByRole('alertdialog')).toBeNull();
+    await pressBackUp();
     let delivery = await screen.findByRole('alertdialog', { name: PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle });
     expect(delivery.textContent).toContain(PROJECT_ARCHIVE_RECEIPT_COPY.empty);
     expect(within(delivery).getByRole('region', { name: PROJECT_ARCHIVE_RECEIPT_COPY.skippedPhotos }).textContent).toContain('Portrait');
@@ -127,6 +132,7 @@ describe('Project Detail saved recovery', () => {
     expect(excluded.textContent).toContain(PROJECT_ARCHIVE_RECEIPT_COPY.excludedPixels);
     expect(details.textContent).toContain(PROJECT_ARCHIVE_RECEIPT_COPY.detached);
     await user.click(within(details).getByRole('button', { name: PROJECT_ARCHIVE_RECEIPT_COPY.exportAgain }));
+    await pressBackUp();
     delivery = await screen.findByRole('alertdialog', { name: PROJECT_ARCHIVE_RECEIPT_COPY.emptyTitle });
     expect(within(delivery).getByRole('region', { name: PROJECT_ARCHIVE_RECEIPT_COPY.skippedPhotos }).textContent).toContain('Portrait');
     expect(await loadProjectStrict(project.id)).toEqual(project);

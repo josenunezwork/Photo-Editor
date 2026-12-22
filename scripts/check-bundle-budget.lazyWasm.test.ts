@@ -10,6 +10,7 @@ import {
   sharedLazyWasmPagePlugin,
   sharedLazyWasmWorkerPlugin,
 } from '../vite.config';
+import { offlineTier } from './offline-plan';
 import { buildPrecacheManifest } from './sw-build';
 import {
   APPROVED_WASM_ARTIFACTS,
@@ -51,6 +52,8 @@ const ICC = LAZY_WASM_MODULES.find((module) => module.feature === 'icc-transform
 const iccSize = { rawBytes: 186_016, gzipBytes: 84_401, sha256: ICC.sha256 };
 const MOZJPEG = LAZY_WASM_MODULES.find((module) => module.feature === 'mozjpeg-encode')!;
 const mozjpegSize = { rawBytes: 251_524, gzipBytes: 58_953, sha256: MOZJPEG.sha256 };
+const RAW = LAZY_WASM_MODULES.find((module) => module.feature === 'raw-decode')!;
+const rawSize = { rawBytes: 1_044_947, gzipBytes: 274_800, sha256: RAW.sha256 };
 const jpegSize = { rawBytes: 52_889, gzipBytes: 19_700, sha256: JPEG.sha256 };
 const FILL = LAZY_WASM_MODULES.find((module) => module.feature === 'fill')!;
 const fillSize = { rawBytes: 56_416, gzipBytes: 22_981, sha256: FILL.sha256 };
@@ -71,6 +74,7 @@ const mainBuild = (): WasmReport => ({
     'assets/fill-FiLlHaSh.wasm': { ...fillSize },
     'heic-lazy/libheif-BfiPCEgt.wasm': { ...heicSize },
     'heic-lazy/icc_transform-12345678.wasm': { ...iccSize },
+    'heic-lazy/raw_decoder-12345678.wasm': { ...rawSize },
     'assets/mozjpeg_enc-24d4177f.wasm': { ...mozjpegSize },
   },
 });
@@ -100,6 +104,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       'assets/fill-FiLlHaSh.wasm',
       'heic-lazy/libheif-BfiPCEgt.wasm',
       'heic-lazy/icc_transform-12345678.wasm',
+      'heic-lazy/raw_decoder-12345678.wasm',
       'assets/mozjpeg_enc-24d4177f.wasm',
     ]);
     expect(gate(report)).toEqual([]);
@@ -114,6 +119,7 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       ['heal', 'worker-lazy/heal-HeAlHaSh.wasm', healSize],
       ['fill', 'worker-lazy/fill-FiLlHaSh.wasm', fillSize],
       ['icc-transform', 'worker-lazy/icc_transform-12345678.wasm', iccSize],
+      ['raw-decode', 'worker-lazy/raw_decoder-12345678.wasm', rawSize],
       ['mozjpeg-encode', 'worker-lazy/mozjpeg_enc-24d4177f.wasm', mozjpegSize],
       ['heic-decode', 'worker-lazy/libheif-BfiPCEgt.wasm', heicSize],
     ];
@@ -232,9 +238,9 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     expect(evaluateWasmBudget(withLazy, budget(LAZY_WASM_MODULES))).toEqual([]);
   });
 
-  it('admits the HEIC decoder alone as a reviewed codec, over the module ceilings and outside the shared cap', () => {
-    expect(LAZY_WASM_MODULES.filter((module) => module.reviewedCodec).map((module) => module.feature)).toEqual(['heic-decode']);
-    expect(heicSize.rawBytes).toBeGreaterThan(LAZY_WASM_MODULE_MAX_RAW_BYTES);
+  it('admits only the HEIC and camera RAW decoders as reviewed codecs, over the module ceilings and outside the shared cap', () => {
+    expect(LAZY_WASM_MODULES.filter((module) => module.reviewedCodec).map((module) => module.feature)).toEqual(['heic-decode', 'raw-decode']);
+    for (const size of [heicSize, rawSize]) expect(size.rawBytes).toBeGreaterThan(LAZY_WASM_MODULE_MAX_RAW_BYTES);
     const unnamed = LAZY_WASM_MODULES.map(({ reviewedCodec: _reviewedCodec, ...module }) => module);
     const errors = gate(mainBuild(), unnamed);
     expect(errors.some((line) => line.includes('heic-decode') && line.includes('raw, over its 512.00 kB budget'))).toBe(true);
@@ -262,6 +268,18 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
     const bytes = readFileSync(new URL(`../${HEIC.sourcePath}`, import.meta.url));
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(HEIC.sha256);
     expect(bytes.length).toBe(heicSize.rawBytes);
+  });
+
+  it('pins the committed camera RAW binary to its loader, inside its own budget, fetched on first use only', async () => {
+    const { RAW_WASM_SHA256 } = await import('@/lib/image/rawImageDecode');
+    const { createHash } = await import('node:crypto');
+    const bytes = readFileSync(new URL(`../${RAW.sourcePath}`, import.meta.url));
+    expect([createHash('sha256').update(bytes).digest('hex'), RAW_WASM_SHA256]).toEqual([RAW.sha256, RAW.sha256]);
+    expect(bytes.byteLength).toBeLessThanOrEqual(RAW.rawBudgetBytes);
+    expect(measureGzipBytes(bytes)).toBeLessThanOrEqual(RAW.gzipBudgetBytes);
+    const emitted = sharedLazyWasmFileName(RAW.sourcePath, resolve(import.meta.dirname, '..'));
+    expect(buildPrecacheManifest([emitted])).not.toContain(emitted);
+    expect(offlineTier(emitted)).toBe('online-once');
   });
 
   it('pins the committed filters binary', async () => {
@@ -310,8 +328,8 @@ describe('lazy WASM feature modules (ADR 0011, 2026-12-11)', () => {
       const stem = module.sourcePath.split('/').pop()!.replace(/\.wasm$/u, '');
       files[`${spec!.outputRoot}/${stem}-AAAAAAAA.wasm`] = { ...size };
     }
-    const heic = LAZY_WASM_MODULES.find((entry) => entry.reviewedCodec)!;
-    files['heic-lazy/libheif-BfiPCEgt.wasm'] = { ...heicSize, sha256: heic.sha256 };
+    files['heic-lazy/libheif-BfiPCEgt.wasm'] = { ...heicSize };
+    files['heic-lazy/raw_decoder-AAAAAAAA.wasm'] = { ...rawSize };
     expect(evaluateLazyWasmModules({ files }, LAZY_WASM_MODULES, quiet)).toEqual([]);
     // Lowered shared caps stay within ~10% headroom above the measured single-copy total, so duplicating them fails.
     expect(LAZY_WASM_TOTAL_RAW_BUDGET_BYTES).toBeGreaterThanOrEqual(rawTotal);
@@ -390,12 +408,13 @@ describe('shared lazy WASM single-emission Vite plugins (pf-wasmdedupe)', () => 
     { sourcePath: 'native/png-wasm/png_encoder.wasm', loaderPath: ['src', 'lib', 'export', 'pngWasmEncode.ts'] },
     { sourcePath: 'native/colour-wasm/icc_transform.wasm', loaderPath: ['src', 'lib', 'image', 'iccTransformWasm.ts'] },
     { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', loaderPath: ['src', 'lib', 'export', 'mozjpegEncode.ts'] },
+    { sourcePath: 'native/raw-wasm/raw_decoder.wasm', loaderPath: ['src', 'lib', 'image', 'rawImageDecode.ts'] },
   ] as const;
 
-  it('registers every non-reviewed LAZY_WASM_MODULES entry in SHARED_LAZY_WASM_SPECS and keeps >64 kB gzip modules out of precache', () => {
-    const nonReviewed = LAZY_WASM_MODULES.filter((entry) => !entry.reviewedCodec).map((entry) => entry.sourcePath).sort();
+  it('registers every LAZY_WASM_MODULES entry but libheif, which has its own plugin, in SHARED_LAZY_WASM_SPECS and keeps >64 kB gzip modules out of precache', () => {
+    const shared = LAZY_WASM_MODULES.filter((entry) => entry.feature !== 'heic-decode').map((entry) => entry.sourcePath).sort();
     const registered = SHARED_LAZY_WASM_SPECS.map((entry) => entry.sourcePath).sort();
-    expect(registered).toEqual(nonReviewed);
+    expect(registered).toEqual(shared);
 
     for (const spec of SHARED_LAZY_WASM_SPECS) {
       const emitted = sharedLazyWasmFileName(spec.sourcePath, root);

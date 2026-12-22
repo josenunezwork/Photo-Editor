@@ -181,7 +181,7 @@ describe('prepared method evidence persistence', () => {
       const row = rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as Record<string, unknown>;
       store.put({ ...row, evidence: { ...(row.evidence as object), preparation: { ...preparation, resolvedInvocationDigest: '9'.repeat(64) } } });
     });
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject(refusedAsUnreadable);
   });
 });
 
@@ -310,6 +310,9 @@ describe('explicit saved-method advisory observations', () => {
   });
 });
 
+/** The changed look is never loaded, nor its evidence; it is only named as one this build cannot read. */
+const refusedAsUnreadable = { status: 'ready', methods: [], evidence: [], selectedEvidence: [], learning: [], unreadableMethodIds: ['method-1'] };
+
 describe('project image methods', () => {
   it('checks project identity, isolates projects and removes explicit records', async () => {
     const initial = await listProjectMethods('project');
@@ -386,7 +389,7 @@ describe('project image methods', () => {
       const row = rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as unknown as { id: string; evidence: typeof first; evidenceDigest: string };
       store.put({ ...row, evidence: { ...row.evidence, serviceContextDigest: 'c'.repeat(64) } });
     });
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject(refusedAsUnreadable);
   });
 
   it('refuses context evidence that has no bound source digest', async () => {
@@ -396,7 +399,7 @@ describe('project image methods', () => {
     await runImageMethodTransaction('project', 'readwrite', (_identity, _rows, store) => {
       store.put({ id: JSON.stringify(['image-method', 'project', version.methodId, version.contentDigest]), projectId: 'project', version, evidence: { basis: 'human', requirementCount: 1, serviceContextDigest: 'b'.repeat(64) } });
     });
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject(refusedAsUnreadable);
   });
 
   it('loads legacy evidence without claiming prior source reuse', async () => {
@@ -418,11 +421,80 @@ describe('project image methods', () => {
       const row = rows.find(value => typeof value === 'object' && value !== null && 'version' in value) as { id: string; projectId: string; version: GeneralImageMethodVersion; evidence: { basis: string; requirementCount: number; sourceDigest: string }; evidenceDigest: string };
       store.put({ ...row, evidence: { ...row.evidence, sourceDigest: 'b'.repeat(64) } });
     });
-    expect(await listProjectMethods('project')).toEqual({ status: 'corrupt' });
+    expect(await listProjectMethods('project')).toMatchObject(refusedAsUnreadable);
   });
 
   it('refuses changed source code under a previously calculated digest', async () => {
     const initial = await listProjectMethods('project'); if (initial.status !== 'ready') throw new Error('missing project');
     expect(await saveManuallyAcceptedMethod('project', initial.fence, { ...method, definition: { ...definition, guidance: 'Tampered.' } }, () => true, { basis: 'human', requirementCount: 1, sourceDigest: 'a'.repeat(64) })).toEqual({ status: 'invalid' });
+  });
+});
+
+describe('one row that cannot be read', () => {
+  async function saveSecond(version: GeneralImageMethodVersion) {
+    const { fence } = await currentMethods();
+    expect(await saveManuallyAcceptedMethod('project', fence, version, () => true,
+      { basis: 'human', requirementCount: 1, sourceDigest: 'a'.repeat(64) })).toEqual({ status: 'saved' });
+  }
+  const allRows = () => runImageMethodTransaction('project', 'readonly', (_identity, rows) => JSON.stringify(rows));
+  async function poison(methodId: string, change: (row: Record<string, unknown>) => Record<string, unknown>) {
+    await runImageMethodTransaction('project', 'readwrite', (_identity, rows, store) => {
+      const row = rows.find(value => (value as { version?: { methodId?: string } }).version?.methodId === methodId) as Record<string, unknown>;
+      store.put(change(row));
+    });
+  }
+
+  it.each([
+    ['a time that is not a number', (row: Record<string, unknown>) => ({ ...row, savedAt: Number.NaN })],
+    ['an endless time', (row: Record<string, unknown>) => ({ ...row, savedAt: Number.POSITIVE_INFINITY })],
+    ['a time before 1970', (row: Record<string, unknown>) => ({ ...row, savedAt: -1 })],
+    ['a member this build does not know', (row: Record<string, unknown>) => ({ ...row, addedLater: true })],
+    ['a changed program', (row: Record<string, unknown>) => ({ ...row, version: { ...(row.version as object), definition: { ...definition, guidance: 'Something else.' } } })],
+    ['changed evidence', (row: Record<string, unknown>) => ({ ...row, evidenceDigest: '0'.repeat(64) })],
+    ['no version at all', (row: Record<string, unknown>) => ({ ...row, version: null })],
+    ['a loop', (row: Record<string, unknown>) => { const loop: Record<string, unknown> = { ...row }; loop.version = { ...(row.version as object), provenance: loop }; return loop; }],
+  ])('with %s is left out, named and kept, and the other look still loads', async (_name, change) => {
+    await savedLearning();
+    await saveSecond({ ...method, methodId: 'method-2' });
+    await poison('method-2', change);
+    const loaded = await currentMethods();
+    expect(loaded.methods.map(item => item.methodId)).toEqual(['method-1']);
+    expect(loaded.evidence.map(item => item.methodId)).toEqual(['method-1']);
+    expect(loaded.selectedEvidence.map(item => item.methodId)).toEqual(['method-1']);
+    expect(loaded.unreadableMethodIds).toEqual(['method-2']);
+    const kept = await runImageMethodTransaction('project', 'readonly', (_identity, rows) => rows.length);
+    expect(kept).toBe(3);
+  });
+
+  it('is carried through byte for byte when another look is saved, and still blocks a save of the same look', async () => {
+    await savedLearning();
+    await saveSecond({ ...method, methodId: 'method-2' });
+    await poison('method-2', row => ({ ...row, addedLater: true }));
+    const poisoned = () => runImageMethodTransaction('project', 'readonly', (_identity, rows) =>
+      JSON.stringify(rows.filter(row => (row as { addedLater?: boolean }).addedLater)));
+    const before = await poisoned();
+    await saveSecond({ ...method, methodId: 'method-3' });
+    expect((await currentMethods()).methods.map(item => item.methodId).sort()).toEqual(['method-1', 'method-3']);
+    expect(await poisoned()).toBe(before);
+    const all = await allRows();
+    const { fence } = await currentMethods();
+    expect(await saveManuallyAcceptedMethod('project', fence, { ...method, methodId: 'method-2' }, () => true,
+      { basis: 'human', requirementCount: 1, sourceDigest: 'a'.repeat(64) })).toEqual({ status: 'corrupt' });
+    expect(await allRows()).toBe(all);
+  });
+
+  it('counts a look from a newer version that carries a save time as newer, not as damage', async () => {
+    await savedLearning();
+    const newer = { ...definition, schema: 'general-image-method-v7' };
+    const contentDigest = await sha256Text(canonicalStableJson(newer, { maxDepth: 16, maxNodes: 5000, maxStringCodeUnits: 80000, maxUtf8Bytes: 200000 }), { domain: 'general-image-method-v7' });
+    await runImageMethodTransaction('project', 'readwrite', (_identity, _rows, store) => store.put({
+      id: JSON.stringify(['image-method', 'project', 'newer', contentDigest]), projectId: 'project', savedAt: Date.UTC(2099, 0, 1), capabilityUpdatedAt: {},
+      version: { methodId: 'newer', version: 1, contentDigest, parentDigest: null, definition: newer, provenance: { model: 'on-device', route: 'routine' } },
+      evidence: { basis: 'human', requirementCount: 1 },
+    }));
+    const loaded = await currentMethods();
+    expect(loaded.methods.map(item => item.methodId)).toEqual(['method-1']);
+    expect(loaded.unavailableMethods).toHaveLength(1);
+    expect(loaded.unreadableMethodIds).toBeUndefined();
   });
 });

@@ -285,7 +285,11 @@ function localTarget(rawTarget: string): string | null {
   return withoutFragment ? decodeURIComponent(withoutFragment) : null;
 }
 
-async function assertExactPath(absolutePath: string, repositoryRoot = root): Promise<void> {
+/** Folder listings read during one run of the check; the tree does not change under it. */
+type FolderListings = Map<string, readonly string[]>;
+const runListings: FolderListings = new Map();
+
+async function assertExactPath(absolutePath: string, repositoryRoot = root, listings: FolderListings = new Map()): Promise<void> {
   const relativePath = relative(repositoryRoot, absolutePath);
 
   if (relativePath.startsWith('..' + sep) || relativePath === '..') {
@@ -298,7 +302,11 @@ async function assertExactPath(absolutePath: string, repositoryRoot = root): Pro
   let current = repositoryRoot;
 
   for (const part of relativePath.split(sep).filter(Boolean)) {
-    const entries = await readdir(current);
+    let entries = listings.get(current);
+    if (entries === undefined) {
+      entries = await readdir(current);
+      listings.set(current, entries);
+    }
 
     if (!entries.includes(part)) {
       const caseInsensitiveMatch = entries.find((entry) => entry.toLowerCase() === part.toLowerCase());
@@ -322,6 +330,7 @@ export async function checkMarkdownReferences(
   repositoryRoot: string,
   file: string,
   markdown: string,
+  listings?: FolderListings,
 ): Promise<Set<string>> {
   const absoluteFile = resolve(repositoryRoot, file);
   const imageTargets = new Set<string>();
@@ -335,7 +344,7 @@ export async function checkMarkdownReferences(
     if (!target) continue;
 
     const absoluteTarget = resolve(dirname(absoluteFile), target);
-    await assertExactPath(absoluteTarget, repositoryRoot);
+    await assertExactPath(absoluteTarget, repositoryRoot, listings);
     if (reference.alt !== null) imageTargets.add(absoluteTarget);
   }
 
@@ -459,7 +468,7 @@ for (const file of markdownFiles) {
   const absoluteFile = resolve(root, file);
   const markdown = await readFile(absoluteFile, 'utf8');
   markdownByFile.set(file, markdown);
-  markdownImageTargetsByFile.set(file, await checkMarkdownReferences(root, file, markdown));
+  markdownImageTargetsByFile.set(file, await checkMarkdownReferences(root, file, markdown, runListings));
 }
 
 const screenshotDirectory = resolve(root, 'docs/screenshots');
@@ -1263,7 +1272,7 @@ const sameNames = sameNameFailures(tracked);
 if (sameNames.length > 0) throw new Error(sameNames.join('\n'));
 for (const file of referenceCheckedFiles(markdownFiles, tracked)) {
   if (markdownByFile.has(file)) continue;
-  await checkMarkdownReferences(root, file, await readFile(resolve(root, file), 'utf8'));
+  await checkMarkdownReferences(root, file, await readFile(resolve(root, file), 'utf8'), runListings);
 }
 const instructionDocs = runInstructionDocChecks(root, markdownFiles);
 for (const notice of instructionDocs.notices) console.log(notice);

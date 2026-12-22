@@ -102,7 +102,7 @@ describe('ExportQueuePanel clamp notices', () => {
     renderPanel();
     await userEvent.setup().click(screen.getByText('Scale, width and height'));
     await typeAndBlur('Scale %', '0');
-    expect(status()).toBe('Scale % set to the 1 % minimum.');
+    expect(status()).toBe('Scale % set to the 1% minimum.');
   });
 
   it('clears on the next size commit', async () => {

@@ -4,8 +4,14 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { rememberDialogOpener } from '@/ui/primitives/useDialogFocusRestore';
 
+/** What a new project starts from other than nothing: `create` makes it, setup included, in place of the store's own. */
+export interface ProjectCreationStart {
+  readonly id: string;
+  readonly create: (name: string) => Promise<Readonly<{ id: string; name: string }>>;
+}
+
 export type ProjectCreationView =
-  | { readonly phase: 'draft' | 'pending' | 'unconfirmed'; readonly name: string }
+  | { readonly phase: 'draft' | 'pending' | 'unconfirmed'; readonly name: string; readonly start?: ProjectCreationStart }
   | { readonly phase: 'created'; readonly project: Readonly<{ id: string; name: string }>; readonly canOpen: boolean };
 
 interface CreationOwner {
@@ -125,9 +131,9 @@ export function useProjectCreationWorkflow(destination: Destination, onOpenProje
     }
   };
 
-  const begin = (opener: HTMLButtonElement) => {
+  const begin = (opener: HTMLButtonElement, start?: ProjectCreationStart) => {
     if (!mounted.current || owner.current || !isCreationSurface(destination)) return;
-    const next: ProjectCreationView = { phase: 'draft', name: '' };
+    const next: ProjectCreationView = { phase: 'draft', name: '', ...(start ? { start } : {}) };
     owner.current = { view: next, active: true, pending: false };
     rememberDialogOpener(opener);
     setView(next);
@@ -136,14 +142,20 @@ export function useProjectCreationWorkflow(destination: Destination, onOpenProje
   const changeName = (shown: ProjectCreationView, name: string) => {
     const request = owner.current;
     if (!request || request.view !== shown || shown.phase !== 'draft' || !current(request)) return;
-    publish(request, { phase: 'draft', name });
+    publish(request, { ...shown, name });
   };
 
-  const create = async (request: CreationOwner, name: string) => {
+  const changeStart = (shown: ProjectCreationView, start: ProjectCreationStart | null) => {
+    const request = owner.current;
+    if (!request || request.view !== shown || shown.phase !== 'draft' || !current(request)) return;
+    publish(request, { phase: 'draft', name: shown.name, ...(start ? { start } : {}) });
+  };
+
+  const create = async (request: CreationOwner, name: string, start?: ProjectCreationStart) => {
     try {
       let created: Readonly<{ id: string; name: string }>;
       try {
-        const { id, name: actualName } = await useLibraryStore.getState().createProject(name);
+        const { id, name: actualName } = await (start?.create ?? useLibraryStore.getState().createProject)(name);
         created = { id, name: actualName };
       } catch {
         publish(request, { phase: 'unconfirmed', name });
@@ -172,7 +184,7 @@ export function useProjectCreationWorkflow(destination: Destination, onOpenProje
     request.pending = true;
     setPending(true);
     publish(request, { phase: 'pending', name });
-    void create(request, name);
+    void create(request, name, shown.start);
   };
 
   const close = (shown: ProjectCreationView) => {
@@ -197,7 +209,7 @@ export function useProjectCreationWorkflow(destination: Destination, onOpenProje
     openDestination(request);
   };
 
-  return { view, pending, busy: pending || view !== null, begin, changeName, submit, close, viewProjects, openProject };
+  return { view, pending, busy: pending || view !== null, begin, changeName, changeStart, submit, close, viewProjects, openProject };
 }
 
 export type ProjectCreationWorkflow = ReturnType<typeof useProjectCreationWorkflow>;

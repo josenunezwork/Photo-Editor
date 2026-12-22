@@ -136,7 +136,7 @@ describe('ColorPickerPanel keyboard', () => {
     const hex = screen.getByRole<HTMLInputElement>('textbox', { name: 'Hex' });
     fireEvent.change(hex, { target: { value: '#12zz' } });
     expect(hex.getAttribute('aria-invalid')).toBe('true');
-    expect(screen.getByRole('alert').textContent).toBe('Type a hex color such as #3366cc.');
+    expect(screen.getByRole('alert').textContent).toBe('Type a color such as #3366cc, rgb(51 102 153) or tomato.');
     fireEvent.blur(hex);
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.change(hex, { target: { value: 'f80' } });

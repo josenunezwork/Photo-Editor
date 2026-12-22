@@ -2048,7 +2048,7 @@ describe('LayersPanel footer, clipboard, context menu, and drag wiring', () => {
     const transfer = dataTransfer();
 
     fireEvent.dragStart(row('Hero Glow'), { dataTransfer: transfer });
-    expect(transfer.effectAllowed).toBe('move');
+    expect(transfer.effectAllowed).toBe('copyMove');
     expect(transfer.getData('text/plain')).toBe('');
     expect(transfer.getData('application/x-gimpshop-layer-selection')).toMatch(/^[0-9a-f-]{36}$/);
     expect(selectedIds()).toEqual(new Set([hero.id]));

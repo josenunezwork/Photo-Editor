@@ -279,7 +279,7 @@ export function navigatorViewSummary(
 ): NavigatorViewSummary {
   if (documentWidth <= 0 || documentHeight <= 0) {
     return {
-      ariaLabel: 'Open a document to use Navigator view details',
+      ariaLabel: 'Open or create a document to use Navigator view details',
       coverageLabel: 'No coverage',
       coveragePercentLabel: 'None',
       documentLabel: 'No document',
@@ -314,8 +314,8 @@ export function navigatorViewSummary(
 export function navigatorViewCopyMeta(hasDocument: boolean): NavigatorViewCopyMeta {
   if (!hasDocument) {
     return {
-      ariaLabel: 'Open a document to copy Navigator view summary',
-      tooltip: 'Open a document to copy Navigator view summary',
+      ariaLabel: 'Open or create a document to copy Navigator view summary',
+      tooltip: 'Open or create a document to copy Navigator view summary',
     };
   }
 

@@ -279,7 +279,8 @@ export function getLayerChildren(document: Document, parentId: string | null): L
   return document.layers.filter((layer) => layer.parentId === parentId);
 }
 
-export function flattenLayerTreeTopDown(document: Document): Layer[] {
+/** `openIds` names closed groups to walk into anyway. */
+export function flattenLayerTreeTopDown(document: Document, openIds?: ReadonlySet<string>): Layer[] {
   const result: Layer[] = [];
   // Defense-in-depth: a cyclic parentId from an untrusted project file could
   // otherwise drive unbounded recursion. `visited` bounds each layer to one emit.
@@ -298,7 +299,7 @@ export function flattenLayerTreeTopDown(document: Document): Layer[] {
       visited.add(layer.id);
       result.push(layer);
 
-      if (layer.type === 'group' && !layer.collapsed) {
+      if (layer.type === 'group' && (!layer.collapsed || openIds?.has(layer.id))) {
         visit(layer.id);
       }
     }
@@ -320,6 +321,8 @@ export type LayerColorFilter = LayerColorLabel | 'all';
 export interface LayerTreeFilter extends Partial<LayerWorkflowFilters> {
   query?: string;
   colorLabel?: LayerColorFilter;
+  /** Closed groups shown open. A filter opens every group already. */
+  openIds?: ReadonlySet<string>;
 }
 
 const LAYER_COLOR_SEARCH_TEXT: Record<LayerColorLabel, string> = {
@@ -509,7 +512,7 @@ export function filterLayerTreeTopDown(document: Document, filter: string | Laye
 
   if (!normalizedQuery && colorLabel === 'all' && activeLayerWorkflowFilterCount(facets) === 0) {
     return {
-      layers: flattenLayerTreeTopDown(document),
+      layers: flattenLayerTreeTopDown(document, typeof filter === 'string' ? undefined : filter.openIds),
       matchingLayerIds: new Set(),
       query: '',
       colorLabel: 'all',

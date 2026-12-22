@@ -505,6 +505,27 @@ export function wandSampleSourceToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
+export function quickSelectModeToggleItems(): ToolToggleOptionMeta[] {
+  return selectionModeToggleItems().filter(({ value }) => value === 'add' || value === 'subtract');
+}
+
+export function quickSelectSampleSourceToggleItems(): ToolToggleOptionMeta[] {
+  return [
+    {
+      ariaLabel: 'Follow edges in the merged visible image',
+      label: 'All layers',
+      tooltip: 'Follow the edges of everything you see',
+      value: 'on',
+    },
+    {
+      ariaLabel: 'Follow edges in the active layer only',
+      label: 'This layer',
+      tooltip: 'Follow the edges of the active layer only',
+      value: 'off',
+    },
+  ];
+}
+
 export function magneticSampleSourceToggleItems(): ToolToggleOptionMeta[] {
   return [
     {

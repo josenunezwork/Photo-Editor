@@ -11,5 +11,5 @@ export const menuCommandsCopy = {
   // Window's Collapse All Panels and Expand All Panels are disabled by the same
   // `essentialsFocusDock` boolean and said it twice, at 210px and 230px against
   // the same 200px chip - the only two truncations in the Window menu.
-  essentialsFocusesOnePanel: 'Essentials focuses one panel',
+  essentialsFocusesOnePanel: 'Essentials shows one panel',
 } as const;

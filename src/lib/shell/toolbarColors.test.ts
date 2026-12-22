@@ -108,15 +108,15 @@ describe('toolbar color labels', () => {
   it('builds target-aware HEX input metadata with format guidance', () => {
     expect(colorHexInputMeta('foreground', '#abc')).toEqual({
       ariaLabel: 'Foreground HEX color #AABBCC',
-      error: 'Invalid foreground HEX. Use #RGB or #RRGGBB.',
+      error: 'Invalid foreground color. Try #3366CC, rgb(51 102 153) or tomato.',
       label: 'HEX',
-      tooltip: 'Foreground HEX #AABBCC - accepts #RGB or #RRGGBB. Enter applies; Esc reverts.',
+      tooltip: 'Foreground HEX #AABBCC - takes any CSS color: #3366CC, rgb(), hsl() or a name. Enter applies; Esc reverts.',
     });
     expect(colorHexInputMeta('background', 'not-a-color')).toEqual({
       ariaLabel: 'Background HEX color',
-      error: 'Invalid background HEX. Use #RGB or #RRGGBB.',
+      error: 'Invalid background color. Try #3366CC, rgb(51 102 153) or tomato.',
       label: 'HEX',
-      tooltip: 'Background HEX color - accepts #RGB or #RRGGBB. Enter applies; Esc reverts.',
+      tooltip: 'Background HEX color - takes any CSS color: #3366CC, rgb(), hsl() or a name. Enter applies; Esc reverts.',
     });
   });
 

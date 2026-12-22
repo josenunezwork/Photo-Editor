@@ -78,7 +78,7 @@ function useKeptLanded(): readonly [boolean, () => void] {
 /** A temporary seat: opening a panel uses the dock's normal selection and focus handoff. */
 export function AskPanelRail() {
   const [keptLanded, clearKeptLanded] = useKeptLanded();
-  return <aside id="editor-panel-dock" data-ask-panel-rail="true" tabIndex={-1}
+  return <aside aria-label="Panels" id="editor-panel-dock" data-ask-panel-rail="true" tabIndex={-1}
     className="col-span-2 flex min-h-0 flex-col items-center gap-1 border-l border-strong bg-panel py-2">
     <AskLaunch />
     {/* Ask's seat moves the focus; the seats below change the layout. */}

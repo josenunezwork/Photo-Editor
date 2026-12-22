@@ -1,6 +1,6 @@
 import { formatBytes } from '@/lib/document/documentStats';
 import { LIMITS } from '@/lib/export/pngSizePack/contract';
-import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
+import { countNoun, countText, dimensionText } from '@/lib/shell/copyFormat';
 export const COPY = {
   scope: 'Plain PNG and standard JPEG photos with no transparency, color profile or extra metadata. Anything else is skipped and left unchanged.',
   choose: 'Choose Photos…', replace: 'Replace…', targets: 'Sizes', add: 'Add Size', sizeLimit: `You can prepare up to ${countNoun(LIMITS.targets, 'size')} at once.`,
@@ -16,14 +16,14 @@ export const COPY = {
   noneReady: 'None of these sizes could be made.',
   allReady: (count: number) => `Select All (${count})`, clearSelection: 'Clear Selection',
   selectOutput: (filename: string) => `Select ${filename}`, inspect: (filename: string) => `Preview ${filename}`,
-  counts: (ready: number, held: number) => `${countNoun(ready, 'copy', 'copies')} ready${held ? ` · ${held} not made` : ''}`,
+  counts: (ready: number, held: number) => `${countNoun(ready, 'copy', 'copies')} ready${held ? ` · ${countText(held)} not made` : ''}`,
   plan: (copies: number) => `Makes ${countNoun(copies, 'copy', 'copies')}.`,
   preparing: 'Preparing sizes',
   invalidTargets: 'Correct the highlighted size fields before preparing.',
   targetErrors: { name: 'Enter a name of 1–80 characters.', 'duplicate-name': 'Another size has this name.', dimension: 'Enter whole pixels from 1 to 4096, up to 2,073,600 px in all (1920 × 1080).', 'duplicate-dimensions': 'Another size has these dimensions.' },
   delivery: 'Prepare and save', directory: 'Save to Folder…', zip: 'Download ZIP',
   receiptFiles: 'Files', zipRequested: (count: number) => `ZIP of ${countNoun(count, 'copy', 'copies')} requested.`,
-  savedCount: (saved: number, total: number) => `${saved} of ${countNoun(total, 'copy', 'copies')} saved and checked.`,
+  savedCount: (saved: number, total: number) => `${countText(saved)} of ${countNoun(total, 'copy', 'copies')} saved and checked.`,
   zipFact: 'A ZIP download can’t confirm that the files were saved.',
   selectFirst: 'Select at least one copy first.', stopped: 'Stopped. Earlier results and selections were cleared.',
   delivering: 'Saving… Closing or stopping prevents further writes; files already created stay.',
@@ -34,9 +34,9 @@ export const COPY = {
   saved: 'Saved and checked', uncertain: 'May be saved; not checked', unwritten: 'Not written', downloaded: 'Download requested',
   duplicate: (index: number) => `Identical to Photo ${index + 1}; both are kept.`,
   files: (count: number) => countNoun(count, 'photo'),
-  progress: (done: number, total: number) => `${done} of ${countNoun(total, 'copy', 'copies')} finished`,
+  progress: (done: number, total: number) => `${countText(done)} of ${countNoun(total, 'copy', 'copies')} finished`,
   bytes: (bytes: number) => formatBytes(bytes),
-  selected: (count: number, bytes: number, held = 0) => `${countNoun(count, 'copy', 'copies')} selected · ${formatBytes(bytes)}${held ? ` · ${held} not made` : ''}`,
+  selected: (count: number, bytes: number, held = 0) => `${countNoun(count, 'copy', 'copies')} selected · ${formatBytes(bytes)}${held ? ` · ${countText(held)} not made` : ''}`,
   dimensions: dimensionText,
   wrongType: (skipped: number) => `${countNoun(skipped, 'file')} not added. Only PNG and JPEG photos work here.`,
   needFiles: 'Choose PNG or JPEG photos first.',
@@ -55,8 +55,8 @@ const reasons: Record<string, string> = {
   'invalid-png': 'This PNG is incomplete or unsupported.', 'invalid-crc': 'This PNG is damaged or incomplete. Choose another file.',
   'invalid-stream': 'This PNG’s image data is damaged or incomplete.',
   'upscale-required': 'This size would enlarge the photo.', 'projected-frame-below-one-pixel': 'The photo would become thinner than one pixel.',
-  'source-bytes-limit': 'This file is over the 32 MB limit.', 'source-dimensions-limit': 'This photo is over 8 million pixels or 8192 px on a side.',
-  'target-dimensions-limit': 'Enter whole dimensions within 2,073,600 pixels and 4096 px on a side.',
+  'source-bytes-limit': 'This file is over the 32 MB limit.', 'source-dimensions-limit': 'This photo is over 8 million pixels or 8,192 px on a side.',
+  'target-dimensions-limit': 'Enter whole dimensions within 2,073,600 pixels and 4,096 px on a side.',
   'target-name': 'Enter a size name of 1–80 characters.', 'duplicate-target': 'Size names and dimensions must be distinct.',
   'resample-work-or-memory-limit': 'This photo is too large to resize to this size here.', 'retained-memory-limit': 'This photo and size need more memory for previews than this tool has.',
   'batch-work-limit': 'This photo and size need more work than this tool can do in one go.', 'stopped': 'Stopped. Prepare the sizes again to make this copy.',

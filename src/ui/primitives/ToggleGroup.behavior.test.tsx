@@ -67,7 +67,7 @@ describe('ToggleGroup segmented behaviour', () => {
   it('never selects an unavailable segment, by key or by click', () => {
     const onChange = vi.fn();
     render(<Harness onChange={onChange} />);
-    fireEvent.click(screen.getByRole('button', { name: /Stretch/ }));
+    fireEvent.click(screen.getByRole('radio', { name: /Stretch/ }));
     expect(onChange).not.toHaveBeenCalled();
   });
 

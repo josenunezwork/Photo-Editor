@@ -279,7 +279,7 @@ function main() {
       const refusal = reuseDist === null ? 'not requested' : distReuseRefusal(root, reuseDist, buildEnv);
       if (reuseDist !== null) console.log(refusal ? `bundle baseline: rebuilding (${reuseDist} not reusable: ${refusal})` : `bundle baseline: reusing the gate build in ${reuseDist}/`);
       // Standalone `vite build` produces the exact shipped dist/ bytes without duplicating tsc -b (~24 s vs ~58 s).
-      if (refusal) run(process.execPath, [resolve(root, 'node_modules/vite/bin/vite.js'), 'build'], buildEnv, true);
+      if (refusal) run(process.execPath, [resolve(root, 'node_modules/vite/bin/vite.js'), 'build'], { GIMPSHOP_BUILD_CACHE: '1', ...buildEnv }, true);
       run(
         process.execPath,
         [resolve(root, 'node_modules/vite-node/vite-node.mjs'), resolve(root, 'scripts/check-bundle-budget.ts'), '--write-baseline', bundleBaselinePath],

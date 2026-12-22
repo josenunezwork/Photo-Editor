@@ -119,8 +119,8 @@ it('a choice that made nothing says so as an alert and records nothing', async (
   await waitFor(() => expect(within(small).getByRole('button', { name: 'Keep Own Size (1)' })).toBeTruthy());
   await userEvent.click(within(small).getByRole('button', { name: 'Keep Own Size (1)' }));
   expect(resolve.calls).toEqual([expect.objectContaining({ choice: 'keep-size', ordinals: [0] })]);
-  await act(async () => { resolve.next!({ requested: 1, promoted: [], stillNeedYou: 1 }); });
-  expect(screen.getByRole('alert').textContent).toBe('No draft could be made. These photos still need you.');
+  await act(async () => { resolve.next!({ requested: 1, promoted: [], stillNeedYou: 1, why: [['source-enlargement-required']] }); });
+  expect(screen.getByRole('alert').textContent).toBe('No draft could be made. Product too small at its own size. This photo still needs you.');
   expect(appendEvent).not.toHaveBeenCalled();
   expect(onChoicesRecorded).not.toHaveBeenCalled();
 });

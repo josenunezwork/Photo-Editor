@@ -1814,6 +1814,9 @@ GIMP's `flow = 0` case only (no mixing with the foreground brush color) and does
 option. It works through an evolving 8-bit sRGB CPU buffer and preserves the sampled alpha through the same
 coverage interpolation.
 
+Up to Spacing 25% dabs land at most 2% of the size apart, at the same `r`: the pickup slips back by `1 - r` of each
+gap, so the drag length does not change. GIMP stamps once per pitch, which repeats any finer detail like beads.
+
 Source: GIMP master (consulted 2026-08-05), `app/paint/gimpsmudge.c`, accumulator update and paint-buffer blend.
 
 **Sources (Paint/Gradient):** GIMP `app/paint`, `app/core`, `app/gegl`, `app/operations`; GEGL operations reference;

@@ -30,11 +30,11 @@ function renderFor(tool: ToolId, options: Parameters<ReturnType<typeof useEditor
 beforeEach(() => { useEditorStore.setState({ document: null }); });
 afterEach(() => { cleanup(); useEditorStore.setState({ document: null, activeTool: 'move' }); });
 
-it('heal in automatic mode shows the 80 the dab uses, within 80-95', () => {
-  const slider = renderFor('heal', { healHardness: 20, healAutomatic: true });
-  expect(slider.getAttribute('aria-valuenow')).toBe('80');
-  expect(slider.getAttribute('aria-valuemin')).toBe('80');
-  expect(slider.getAttribute('aria-valuemax')).toBe('95');
+it('Spot Healing has no Hardness slider: its 80 to 95 range read as an empty track at 80%', () => {
+  renderFor('heal', { healAutomatic: false });
+  act(() => useEditorStore.getState().updateToolOptions({ healAutomatic: true }));
+  expect(screen.queryByRole('slider', { name: 'Brush hardness' })).toBeNull();
+  expect(screen.getByRole('slider', { name: 'Brush size' })).not.toBeNull();
 });
 
 it('heal with a sampled source shows 0-95 and caps 100 at 95', () => {
@@ -69,13 +69,11 @@ it('setting Heal to 0 leaves the Brush hardness at 80', () => {
   expect(useEditorStore.getState().toolOptions.brushHardness).toBe(80);
 });
 
-it('setting Brush to 30 leaves Heal on its own value, floored while automatic', () => {
+it('setting Brush to 30 leaves Heal on its own value', () => {
   const slider = renderFor('brush', { brushHardness: 80, healHardness: 90, healAutomatic: false });
   act(() => useEditorStore.getState().updateToolOptions({ brushHardness: 30 }));
   expect(slider.getAttribute('aria-valuenow')).toBe('30');
   switchTool('heal');
   expect(hardnessSlider().getAttribute('aria-valuenow')).toBe('90');
-  act(() => useEditorStore.getState().updateToolOptions({ healHardness: 10, healAutomatic: true }));
-  expect(hardnessSlider().getAttribute('aria-valuenow')).toBe('80');
   expect(useEditorStore.getState().toolOptions.brushHardness).toBe(30);
 });

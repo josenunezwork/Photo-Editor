@@ -265,6 +265,47 @@ describe('ProjectQuickLook before and after', () => {
     await screen.findByText(COPY.previewUnavailable);
   });
 
+  it('shows the photo’s marks and sets them with the grid’s keys, once per press', async () => {
+    const onRate = vi.fn(), onFlag = vi.fn();
+    render(<ProjectQuickLook count={2} index={0} onClose={vi.fn()} onFlag={onFlag} onNavigate={vi.fn()} onRate={onRate}
+      photo={photo('a', { rating: 3, flag: 'pick' })} />, { wrapper: TooltipProvider });
+    expect(screen.getByRole('button', { name: COPY.menu.stars(3) }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: COPY.menu.pick }).getAttribute('aria-pressed')).toBe('true');
+    for (const key of ['x', 'u', '4', '0']) { press(key); press(key, true); }
+    expect(onFlag.mock.calls).toEqual([['reject'], [null]]);
+    expect(onRate.mock.calls).toEqual([[4], [null]]);
+    // Pressing what is set clears it.
+    fireEvent.click(screen.getByRole('button', { name: COPY.menu.pick }));
+    expect(onFlag).toHaveBeenLastCalledWith(null);
+    await screen.findByText(COPY.previewUnavailable);
+  });
+
+  it('does not read the picture again when only its marks change', async () => {
+    mocks.previewFile.mockResolvedValue(null);
+    const view = open(photo('a'));
+    await screen.findByText(COPY.previewUnavailable);
+    view.navigateTo(photo('a', { flag: 'reject' }), 0);
+    expect(mocks.previewFile).toHaveBeenCalledTimes(1);
+    view.navigateTo(photo('b'), 1);
+    await waitFor(() => expect(mocks.previewFile).toHaveBeenCalledTimes(2));
+  });
+
+  it('shows the photo at actual size with Z and keeps it so on the next photo', async () => {
+    mocks.previewFile.mockResolvedValue(new File(['x'], 'a.png', { type: 'image/png' }));
+    vi.stubGlobal('URL', Object.assign(URL, { createObjectURL: () => 'blob:full', revokeObjectURL: () => undefined }));
+    const view = open(photo('a'));
+    await waitFor(() => expect(screen.getByRole('img', { name: 'a' }).getAttribute('src')).toBe('blob:full'));
+    const zoom = () => document.querySelector('[data-quick-look-zoom]')!.getAttribute('data-quick-look-zoom');
+    expect(zoom()).toBe('fit');
+    press('z');
+    expect(zoom()).toBe('100');
+    expect(screen.getByRole('img', { name: 'a' }).style.width).toBe('4px');
+    view.navigateTo(photo('b'), 1);
+    expect(zoom()).toBe('100');
+    press('z');
+    expect(zoom()).toBe('fit');
+  });
+
   it('opens Quick Look keyboard shortcuts on ? from a focused button inside the dialog and ignores text inputs', async () => {
     open(kept('keyboard'));
     const close = screen.getByRole('button', { name: COPY.quickLookClose });

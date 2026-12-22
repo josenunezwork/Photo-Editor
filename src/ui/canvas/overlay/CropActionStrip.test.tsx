@@ -71,6 +71,9 @@ describe('CropActionStrip seated before a box exists', () => {
     // Same controls as the live strip, so the row cannot change height later.
     expect(strip.querySelectorAll('input[type="number"]')).toHaveLength(4);
     expect(strip.querySelectorAll('[inert]')).toHaveLength(2);
+    // Every button is flat (`.btn` drops the fill of a refused one), and no fade greys the words below AA.
+    expect([...strip.querySelectorAll('button')].filter(button => button.getAttribute('aria-disabled') !== 'true')).toEqual([]);
+    expect(strip.querySelector('[class*="opacity-50"]')).toBeNull();
     expect(strip.querySelector('[role="status"]')?.textContent).toBe(cropActionStripCopy.idle);
     expect(completionRef.current?.apply()).toBe(false);
     expect(onApply).not.toHaveBeenCalled();

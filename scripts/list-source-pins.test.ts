@@ -9,6 +9,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   buildSourcePinInventory,
+  openParsedTests,
   danglingSourcePinEntries,
   retiredHistoricalSourcePinExists,
   RETIRED_SOURCE_REVISION,
@@ -586,7 +587,7 @@ describe('source-pin inventory adapters', () => {
 
 describe('live source-pin inventory', () => {
   it('contains the required chunk, source-reader, and current-SHA examples', async () => {
-    const inventory = await buildSourcePinInventory(repositoryRoot);
+    const inventory = await buildSourcePinInventory(repositoryRoot, openParsedTests());
     const byPath = new Map(inventory.entries.map((entry) => [entry.path, entry]));
 
     expect(byPath.get('src/lib/shell/keymap.ts')?.dependents).toContain('chunk-pin');

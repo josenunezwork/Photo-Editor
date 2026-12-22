@@ -35,7 +35,6 @@ import { createGradientPixels } from '@/tools/paint/gradient';
 import { computeWandSelection } from '@/tools/select/fuzzy';
 import {
   cloneSourceRefusalCopy,
-  liveContentPaintRefusalCopy,
   useCanvasInteraction,
   useCanvasInteractionState,
   type CanvasInteractionPorts,
@@ -43,6 +42,7 @@ import {
   BUCKET_OUTSIDE_LAYER_HINT,
 } from './useCanvasInteraction';
 import type { InlineTextEditState } from './interactionTypes';
+import { paintRefusalCopy } from './paintRefusal';
 
 const selectionMath = vi.hoisted(() => ({ loaded: false, module: {}, load: vi.fn<() => Promise<unknown>>() }));
 vi.mock('@/tools/select/wandSelectionMathLoader', () => ({
@@ -211,7 +211,7 @@ describe('live content paint refusal re-arms for a new target', () => {
     // The second text layer is active: the refusal names it exactly once.
     act(() => result.current.onPointerDown(pointerDown(12, 12)));
     expect(showToast).toHaveBeenCalledTimes(1);
-    expect(showToast).toHaveBeenLastCalledWith(liveContentPaintRefusalCopy('Subhead'), 'info');
+    expect(showToast).toHaveBeenLastCalledWith(paintRefusalCopy.liveContentNewLayer('Subhead', 'text'), 'info', expect.objectContaining({ label: 'New Layer' }));
 
     // A second stroke on the same layer stays quiet — one hint per target.
     act(() => result.current.onPointerDown(pointerDown(12, 12)));
@@ -221,7 +221,7 @@ describe('live content paint refusal re-arms for a new target', () => {
     act(() => useEditorStore.getState().setActiveLayer(first));
     act(() => result.current.onPointerDown(pointerDown(12, 12)));
     expect(showToast).toHaveBeenCalledTimes(2);
-    expect(showToast).toHaveBeenLastCalledWith(liveContentPaintRefusalCopy('Headline'), 'info');
+    expect(showToast).toHaveBeenLastCalledWith(paintRefusalCopy.liveContentNewLayer('Headline', 'text'), 'info', expect.objectContaining({ label: 'New Layer' }));
     act(() => result.current.onPointerDown(pointerDown(12, 12)));
     expect(showToast).toHaveBeenCalledTimes(2);
 
@@ -229,7 +229,7 @@ describe('live content paint refusal re-arms for a new target', () => {
     act(() => useEditorStore.getState().setDocument(textLayerDocument('B', ['Caption'])));
     act(() => result.current.onPointerDown(pointerDown(12, 12)));
     expect(showToast).toHaveBeenCalledTimes(3);
-    expect(showToast).toHaveBeenLastCalledWith(liveContentPaintRefusalCopy('Caption'), 'info');
+    expect(showToast).toHaveBeenLastCalledWith(paintRefusalCopy.liveContentNewLayer('Caption', 'text'), 'info', expect.objectContaining({ label: 'New Layer' }));
 
     unmount();
   });
@@ -739,7 +739,7 @@ describe('hidden drawable refusal', () => {
     act(() => result.current.onPointerDown(press));
     act(() => result.current.endPointer({ ...press, type: 'pointerup', buttons: 0 }));
 
-    expect(showToast).toHaveBeenCalledExactlyOnceWith(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info', expect.objectContaining({ label: 'Show Layer' }));
     expect(bridge?.copyLayer).not.toHaveBeenCalled();
     expect(bridge?.applyCoverageRegion).not.toHaveBeenCalled();
     expect(bridge?.applyCoverage).not.toHaveBeenCalled();
@@ -764,7 +764,7 @@ describe('hidden drawable refusal', () => {
     act(() => result.current.onPointerDown(press));
     act(() => result.current.endPointer({ ...press, type: 'pointerup', buttons: 0 }));
 
-    expect(showToast).toHaveBeenCalledExactlyOnceWith(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info');
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(HIDDEN_DRAWABLE_EDIT_NOTICE, 'info', undefined);
     expect(bridge?.copyMask).not.toHaveBeenCalled();
     expect(useEditorStore.getState().history).toBe(history);
     unmount();
@@ -1084,7 +1084,7 @@ describe('the canvas cursor agrees with the press before it happens', () => {
     const { result, unmount } = renderHook(useHarness, { initialProps: { activeTool: 'heal' as const, showToast, compositor: {} as unknown as Compositor } });
     expect(result.current.pressBlock?.kind).toBe('mask');
     act(() => result.current.onPointerDown(pointerDown(12, 12)));
-    expect(showToast).toHaveBeenCalledWith('Healing needs an unlocked, untransformed raster layer.', 'info');
+    expect(showToast).toHaveBeenCalledExactlyOnceWith(paintRefusalCopy.maskSelected, 'info', expect.objectContaining({ label: 'Edit Pixels' }));
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     unmount();
   });

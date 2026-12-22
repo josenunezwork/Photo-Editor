@@ -55,6 +55,10 @@ export const GENERAL_IMAGE_LAYER_PROGRAM_COPY = /*#__PURE__*/ Object.freeze({
   groundingUnresolved: (noun: string) => `I couldn’t confirm which part matches “${noun}”. This edit was skipped.`,
   groundingCaptionLocation: 'Point to the caption so I can tell which text to remove.',
   planningStatus: 'Planning the edits…',
+  /** Sent to the planner once when its plan leaves out part of the request; never shown. */
+  coverageRepairNote: (parts: readonly string[]): string =>
+    `Your last plan left out: ${parts.map(part => `"${part}"`).join('; ')}. Return the whole plan again. Give each left-out part its own intent and layer or reframe, or list it in declined with the reason, and account for it in coverage.`,
+  coverageRepairJournal: (parts: readonly string[]): string => `The plan left out ${parts.map(part => `“${part}”`).join(', ')}. Asking for it once more.`,
   rememberedEdit: 'Remembered edit',
   rememberedStepsSummary: 'These steps are grounded on the current photo.',
   rememberedStep: (step: number) => `Reuse edit step ${step} where it serves the current request.`,
@@ -162,13 +166,15 @@ export function layerProgramDeclinedLine(part: Readonly<{ say: string; reason: s
   return `I didn’t ${declinedMidSentence(part.say)}: ${declinedMidSentence(part.reason)}.`;
 }
 
-/** A finished or partial summary followed by one sentence per declined part; with none, the summary unchanged. */
-export function layerProgramSummaryWithDeclined(
-  summary: string,
-  declined: readonly Readonly<{ say: string; reason: string }>[] | undefined,
-): string {
-  if (!declined?.length) return summary;
+/** One line for a part of the request the plan neither did nor declined, in the person's own words: "Not done: straighten." */
+export function layerProgramNotAddressedLine(part: string): string {
+  return `Not done: ${declinedPlainText(part)}.`;
+}
+
+/** A finished or partial summary followed by one sentence per part of the request left out; with none, the summary unchanged. */
+export function layerProgramSummaryWithLeftOut(summary: string, lines: readonly string[]): string {
+  if (!lines.length) return summary;
   const lead = summary.trim();
   const closed = !lead || /[.!?…]$/u.test(lead) ? lead : `${lead}.`;
-  return [closed, ...declined.map(layerProgramDeclinedLine)].filter(Boolean).join(' ');
+  return [closed, ...lines].filter(Boolean).join(' ');
 }

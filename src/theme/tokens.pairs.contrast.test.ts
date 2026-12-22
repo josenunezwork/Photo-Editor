@@ -195,6 +195,52 @@ describe('the chosen segment lifts off its track', () => {
   });
 });
 
+describe('light: shapes that used to melt into a white surface', () => {
+  const light = THEMES.light;
+  const WHITE_HOSTS = ['bg-panel-raised', 'bg-elevated', 'bg-dialog-footer'] as const;
+
+  it('shows the whole length of a slider at 3:1, and its fill against the rest', () => {
+    expect(shortfalls(light, ['slider-track'], [...PANELS, 'bg-inset'], NON_TEXT_CONTRAST_FLOOR)).toEqual([]);
+    for (const host of PANELS) {
+      expect(ratio(light, 'accent', `slider-track / ${host}`), host).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
+    }
+  });
+
+  it('recesses a well that sits on white, and keeps its words readable', () => {
+    for (const host of WHITE_HOSTS) expect(ratio(light, 'bg-inset-on-raised', host), host).toBeGreaterThanOrEqual(1.09);
+    expect(shortfalls(light, ['text-primary', 'text-secondary', 'text-muted'], ['bg-inset-on-raised'], TEXT_CONTRAST_FLOOR)).toEqual([]);
+    expect(shortfalls(light, ['control-edge'], ['bg-inset-on-raised'], NON_TEXT_CONTRAST_FLOOR)).toEqual([]);
+  });
+
+  it('tells the chosen row from the page it sits on', () => {
+    for (const host of PANELS) expect(ratio(light, 'accent-surface', host), host).toBeGreaterThanOrEqual(1.15);
+  });
+
+  it('tells a resting field from its host', () => {
+    for (const at of on('field-fill')) expect(contrastRatio(hex(surface(light, at)), hex(token(light, at.split(' / ')[1]!))), at).toBeGreaterThanOrEqual(1.13);
+  });
+
+  it('keeps an unavailable menu row or control readable while it fades', () => {
+    const [r, g, b] = token(light, 'text-primary');
+    const [r2, g2, b2] = token(light, 'text-secondary');
+    const share = Number(light.get('dim-opacity'));
+    for (const host of PANELS) {
+      const below = token(light, host);
+      for (const ink of [[r, g, b, share], [r2, g2, b2, share]] as Rgba[]) {
+        expect(contrastRatio(hex(over(ink, below)), hex(below)), host).toBeGreaterThanOrEqual(NON_TEXT_CONTRAST_FLOOR);
+      }
+    }
+  });
+
+  it('starts the page in the system theme, with the colours the app then paints', () => {
+    const page = readFileSync(resolve(import.meta.dirname, '../../index.html'), 'utf8');
+    const early = /@media \(prefers-color-scheme: light\) \{ :root:not\(\[data-theme\]\) body \{ background: (#[\da-f]{6}); \} \}/.exec(page)?.[1];
+    expect(early).toBe(light.get('bg-app'));
+    const chrome = (scheme: string) => new RegExp(`name="theme-color" content="(#[\\da-f]{6})" media="\\(prefers-color-scheme: ${scheme}\\)"`).exec(page)?.[1];
+    expect([chrome('light'), chrome('dark')]).toEqual([light.get('bg-app'), THEMES.dark.get('bg-app')]);
+  });
+});
+
 describe('the rules that read those tokens', () => {
   const declared = (selector: string, prop: string) => {
     const values: string[] = [];
@@ -208,6 +254,28 @@ describe('the rules that read those tokens', () => {
     expect(declared(":where(input[type='checkbox'], input[type='radio'])", 'box-shadow')).toEqual(['inset 0 0 0 1.5px var(--control-edge)']);
     expect(declared(":where(input[type='checkbox'][role='switch'])", 'background-color')).toEqual(['var(--control-edge)']);
     expect(declared(":where(input[type='color'])", 'box-shadow')).toEqual(['inset 0 0 0 1px var(--control-edge)']);
+  });
+
+  it('hands a well on a white host the recessed fill, and the white one back inside a grey panel', () => {
+    expect(declared(":root[data-theme='light'] :is(.bg-elevated, .bg-panel-raised)", '--bg-inset')).toEqual(['var(--bg-inset-on-raised)']);
+    expect(declared(":root[data-theme='light'] :is(.bg-panel, .bg-app)", '--bg-inset')).toEqual(['var(--bg-input)']);
+  });
+
+  it('steps a raised card down on a white dialog, and lifts it again on a panel inside one', () => {
+    expect(declared(":root[data-theme='light'] .bg-elevated", '--bg-panel-raised')).toEqual(['var(--bg-panel)']);
+    expect(declared(":root[data-theme='light'] :is(.bg-panel, .bg-app)", '--bg-panel-raised')).toEqual([THEMES.light.get('bg-panel-raised')]);
+    expect(ratio(THEMES.light, 'bg-panel', 'bg-elevated')).toBeGreaterThanOrEqual(1.07);
+  });
+
+  it('keeps rules on shared fills out of every layer, where Tailwind would copy them onto an empty ::after', () => {
+    const layered: boolean[] = [];
+    STYLES.walkRules(/^(?::root\[data-theme='light'\] :is\(\.bg-(?:elevated|panel),|:root :is\(div, section, article)/, rule => {
+      let inside = false;
+      let at: postcss.Node | undefined = rule.parent;
+      for (; at; at = at.parent) if (at.type === 'atrule' && (at as postcss.AtRule).name === 'layer') inside = true;
+      layered.push(inside);
+    });
+    expect(layered).toEqual([false, false, false]);
   });
 
   it('gives the select chevron 3:1 on a hovered field in each theme', () => {

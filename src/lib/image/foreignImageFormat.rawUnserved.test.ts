@@ -1,20 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { writeSyntheticDng } from './rawDng.testFixture';
 
-// Review round 1 (F2): while the RAW decoder is not served, a DNG that reaches the open path keeps the route it had
-// before RAW support (the file unchanged, for the TIFF route), and no refusal shows an HTTP status or a hash.
+// When the RAW decoder cannot be fetched, a DNG is refused as such: handed on, the TIFF decoder would open its small
+// preview as if it were the photo. No refusal shows an HTTP status or a hash.
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); vi.resetModules(); });
 
 const dng = () => writeSyntheticDng({ patches: [[200, 100, 50]], columns: 1, patchSize: 4 }).bytes as Uint8Array<ArrayBuffer>;
 
-describe('browser DNG open while the decoder is not served', () => {
+describe('browser DNG open while the decoder cannot be fetched', () => {
   for (const [label, response] of [['404', () => new Response(null, { status: 404 })], ['SPA fallback page', () => new Response('<!doctype html>', { status: 200 })]] as const) {
-    it(`a TIFF-named DNG is handed on unchanged (${label})`, async () => {
+    it(`a TIFF-named DNG is refused, not opened as its preview (${label})`, async () => {
       vi.stubGlobal('location', new URL('http://127.0.0.1/'));
       vi.spyOn(globalThis, 'fetch').mockImplementation(async () => response());
       const { toBrowserDecodableImageFile } = await import('./foreignImageFormat');
       const file = new File([dng()], 'scan.tif', { type: 'image/tiff' });
-      await expect(toBrowserDecodableImageFile(file)).resolves.toBe(file);
+      await expect(toBrowserDecodableImageFile(file)).rejects.toMatchObject({ name: 'RawDecoderUnavailableError', code: 'unavailable' });
     });
 
     it(`the decoder's refusal is plain words (${label})`, async () => {

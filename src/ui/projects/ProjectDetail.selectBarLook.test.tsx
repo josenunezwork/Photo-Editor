@@ -5,6 +5,8 @@ import { useEffect } from 'react';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { writeProjectGridView } from './projectGridViewState';
+import { CATALOGUE_BAND_COPY } from './catalogue-flow/catalogueBandCopy';
+import { setLookProposalDismissed } from './catalogue-flow/catalogueLookProposalMemory';
 import { detailTree, installProjectDetailHarness, project, renderDetail, versionedDocument } from './ProjectDetail.interactions.harness';
 
 // Selecting a photo must not move the photos: the look keeps its place, and what the selection adds sits on the floating bar.
@@ -148,5 +150,15 @@ describe('Project page: the suggested look and the selection bar', () => {
     if (name.includes('Rejects')) expect(photo('ref-1')).toBeNull();
     expect(isHidden(stub()!)).toBe(false);
     expect(flowAboveGrid()).toEqual(before);
+  });
+
+  it('brings the put-away look back with Suggest a Look while rejects wait for review', async () => {
+    setLookProposalDismissed('project-1', true);
+    const rejected = threePhotos();
+    renderDetail({ ...rejected, documents: rejected.documents.map((ref, index) => index === 0 ? { ...ref, flag: 'reject' as const } : ref) });
+    expect(stub()).toBeNull();
+    await userEvent.setup().click(await screen.findByRole('button', { name: CATALOGUE_BAND_COPY.showProposal }));
+    await waitFor(() => expect(stub()).not.toBeNull());
+    expect(isHidden(stub()!)).toBe(false);
   });
 });

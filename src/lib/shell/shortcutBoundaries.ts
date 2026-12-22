@@ -6,7 +6,8 @@ import { hasOpenModalLayer } from './focusLayer';
 // workspace, the Project Hub. `keymap.ts` asks these before it dispatches and re-exports the
 // public names. The four it does not re-export (`documentHistoryShortcut`,
 // `isStandardEditableTarget`, `isDocumentNavigationBoundary`, `commandChordSurvivesBoundary`)
-// exist for that dispatch alone; import everything else through `@/lib/shell/keymap`.
+// exist for that dispatch and for the drafts that take its History keys first; import everything else
+// through `@/lib/shell/keymap`.
 
 // A closed menubar trigger (`button[role="menuitem"][aria-expanded="false"]`) receives focus after
 // Escape closes a menu; let global editor shortcuts keep working there, matching closed Select triggers.

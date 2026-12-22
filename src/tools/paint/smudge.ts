@@ -17,6 +17,22 @@ export interface SmudgeStrokeBounds {
   y1: number;
 }
 
+/** Widest gap between dabs, as a share of the brush, that still drags detail as one streak. */
+const SMUDGE_STREAK_PITCH = 0.02;
+/** Up to this Spacing a smudge is one continuous drag; a wider one is asked for, and keeps its separate dabs. */
+const SMUDGE_CONTINUOUS_SPACING = 25;
+
+/**
+ * How many dabs stand in for one at the set Spacing. Each dab lays the pickup down whole, so any
+ * detail smaller than the pitch (a speck, a hair) used to repeat along the stroke like beads. Rate is
+ * not rescaled: per dab the pickup slips back by (1 - rate) of the gap, so closer dabs drag colour just as far.
+ */
+function smudgeSubdivision(options: SmudgeOptions): number {
+  if (options.spacing > SMUDGE_CONTINUOUS_SPACING) return 1;
+  const pitch = dabPitch(options.size, options.spacing, 1);
+  return Math.max(1, Math.ceil(pitch / Math.max(1, options.size * SMUDGE_STREAK_PITCH)));
+}
+
 export type SmudgeRegionReader = (rect: { x: number; y: number; w: number; h: number }) => Uint8Array | null;
 
 const SMUDGE_TILE_SHIFT = 8;
@@ -125,13 +141,14 @@ export function extendSmudgeStroke(stroke: SmudgeStroke, sample: BrushSample, op
   const distance = Math.hypot(displayDx, displayDy);
   if (distance <= 0.0001) return;
 
+  const subdivision = smudgeSubdivision(options);
   // Pressure always sizes a smudge dab, so the pitch follows the dab (see `dabPitch`).
   stroke.distanceSinceLastDab = walkDabPositions(
     distance,
     stroke.distanceSinceLastDab,
     stroke.last.pressure,
     sample.pressure,
-    (pressure) => dabPitch(options.size, options.spacing, pressure),
+    (pressure) => dabPitch(options.size, options.spacing, pressure) / subdivision,
     (t) => applySmudgeDab(stroke, {
       x: stroke.last.x + dx * t,
       y: stroke.last.y + dy * t,

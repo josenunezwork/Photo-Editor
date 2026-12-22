@@ -883,13 +883,13 @@ describe('pickerLastPickMeta', () => {
       color: '#AABBCC',
       copyAriaLabel: 'Copy last picked color #AABBCC to clipboard',
       copyTooltip: 'Copy #AABBCC to clipboard',
-      detail: 'BG · This layer · 5×5 · x 42, y 17',
       label: 'Last #AABBCC',
       oppositeAriaLabel: 'Send last picked color #AABBCC to the foreground swatch',
       oppositeTarget: 'foreground',
       oppositeTooltip: 'Send #AABBCC to the foreground swatch',
       saveAriaLabel: 'Save last picked color #AABBCC to the saved palette',
       saveTooltip: 'Save #AABBCC to the saved palette',
+      target: 'to BG',
       tooltip: 'Last pick: #AABBCC - BG · This layer · 5×5 · x 42, y 17',
     });
   });

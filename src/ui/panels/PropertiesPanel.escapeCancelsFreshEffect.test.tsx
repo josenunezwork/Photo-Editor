@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDock';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
@@ -61,6 +61,14 @@ describe('Escape in a freshly added parameterised adjustment or filter panel', (
     expect(history().undoStack).toHaveLength(0);
     expect(history().redoStack).toHaveLength(0);
     expect(useEditorStore.getState().selectedEffectId).not.toBe(node.id);
+  });
+
+  it('hands focus to Add once the cancelled editor has gone', async () => {
+    const { region } = openFresh('curves');
+    region.focus();
+    fireEvent.keyDown(region, { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement?.closest('[data-inspector-effects-header]')).not.toBeNull());
+    expect(document.activeElement?.getAttribute('aria-haspopup')).toBe('dialog');
   });
 
   it('does not cancel a zero-parameter instant effect like Invert on Escape', () => {
