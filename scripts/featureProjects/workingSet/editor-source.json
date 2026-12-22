@@ -1,7 +1,7 @@
 {
   "version": 2,
-  "qualifiedBase": "b2404c17a5eb6d994c1954011c0c6e8597682247",
-  "editorRevision": "b2404c17a5eb6d994c1954011c0c6e8597682247",
+  "qualifiedBase": "43dda993b2b06ad2cd9ac478e547a8736bf66898",
+  "editorRevision": "43dda993b2b06ad2cd9ac478e547a8736bf66898",
   "files": [
     {
       "path": "index.html",
@@ -17991,8 +17991,8 @@
     },
     {
       "path": "src/ui/panels/HistoryPanel.tsx",
-      "sha256": "5811f97fdf18ac1510c9c5e8dadf89955815d2df57a795925ec12c5ef4a38c6e",
-      "bytes": 111818
+      "sha256": "8df46808a753cc47500c8b8cc0b520e5cdfdfe16efdf29fd817eb25b42e765d4",
+      "bytes": 111771
     },
     {
       "path": "src/ui/panels/HistoryPanelRecording.ts",
@@ -18296,13 +18296,13 @@
     },
     {
       "path": "src/ui/panels/history-return-lazy/HistoryBookmarkReturnReview.tsx",
-      "sha256": "2e0ff5ef15216f8779ac3c1fb1cf429247da32287676415d516fcb9bdb65c0bd",
-      "bytes": 4552
+      "sha256": "5b4395aa6898da0c9f0dcaecb0a41993e4e3cf36e6e6692890e2b14118fb2cbd",
+      "bytes": 4612
     },
     {
       "path": "src/ui/panels/history-return-lazy/bookmarkReturnReviewCopy.ts",
-      "sha256": "55ed33d76f6bd309a87796d1f78afca2aab069d503fde34d24731f33b14ee17d",
-      "bytes": 2023
+      "sha256": "ab328469a07da589e6ad56e31fd3e9abfe47b85095f0d2e60a757110846684a2",
+      "bytes": 2101
     },
     {
       "path": "src/ui/panels/history-return-lazy/bookmarkReturnReviewModel.ts",
@@ -18311,8 +18311,8 @@
     },
     {
       "path": "src/ui/panels/history-return-lazy/useBookmarkReturnReview.ts",
-      "sha256": "5c1d0aeb4a5045d81416b0c387e44b7a4796e45951f7af39707fbaf6c9cc158f",
-      "bytes": 10104
+      "sha256": "a8d9601823d474622589ac3ae2ee49d6e61d41c1561d50fc4db027118c85e412",
+      "bytes": 10737
     },
     {
       "path": "src/ui/panels/historyBookmarkReturnReviewCopy.ts",
@@ -19091,8 +19091,8 @@
     },
     {
       "path": "src/ui/panels/useHistoryBookmarkReturnReview.ts",
-      "sha256": "d05502ce8f898b9961572b5e6935d1588c3b86af7ebfa0b4e280a08b1c9b182a",
-      "bytes": 14919
+      "sha256": "3f128b0394f3df215938016078560e8e6cfb640e3a3ad9c70911c74e74ab9e4b",
+      "bytes": 15224
     },
     {
       "path": "src/ui/panels/useHistoryRecipeWorkflow.ts",

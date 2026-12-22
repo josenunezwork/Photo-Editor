@@ -278,6 +278,11 @@ export function historySnapshotRenamedToast(name: string): string {
   return `Renamed history bookmark to “${name}”.`;
 }
 
+/** Toast when a jump lands after its preview was closed. A jump from the bookmark's own row needs none. */
+export function historySnapshotJumpedToast(name: string): string {
+  return `Jumped to history bookmark “${name}”.`;
+}
+
 /** Toast after a bookmark is removed. The state itself is untouched. */
 export function historySnapshotDeletedToast(name: string): string {
   return `Deleted history bookmark “${name}”.`;
