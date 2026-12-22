@@ -4258,8 +4258,9 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
           onDone={() => selection.clearMarkNotice(selection.markNoticeId)} srOnly />
       ) : null}
 
-      {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 space-y-1 text-[11px]" data-project-saved-result="true">
-        {savedResults.map(result => <div key={result.key} className="flex flex-wrap items-center gap-2">
+      {savedResults.length > 0 ? <section aria-label={PROJECT_DETAIL_COPY.savedRegion} className="mt-1.5 space-y-1 px-3 text-[11px]" data-project-saved-result="true">
+        {/* The band already says the last export in words, so that line is only read aloud; a Show in Finder button keeps it on screen. */}
+        {savedResults.map(result => <div key={result.key} className={result.key === 'export' && !result.reveal && stageModel.stage === 'delivered' ? 'sr-only' : 'flex flex-wrap items-center gap-2'}>
           <p className="text-primary" role="status">{result.line}</p>
           {result.reveal ? <button className={SECONDARY}
             onClick={result.reveal.run} type="button">{result.reveal.label}</button> : null}
