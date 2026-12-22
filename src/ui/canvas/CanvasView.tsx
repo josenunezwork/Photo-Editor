@@ -299,7 +299,7 @@ import { toolHasFamily } from '@/model/toolRegistry';
 import { clearPendingStrokeBounds, strokeCoverageSource, strokeDirtyRect, strokePendingDirtyRect } from '@/tools/paint/brush';
 import { rasterizeQuickMaskTint, refreshQuickMaskTintRegion, type QuickMaskTint } from './overlay/quickMaskOverlay';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
-import { normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
+import { mirrorPoints, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   prepareRemoveBackgroundReview,
   removeBackgroundReviewIsCurrent,
@@ -5320,6 +5320,16 @@ export function CanvasView() {
           const light = (alpha: number) => inkAlpha(ringInk, alpha);
           if (adjusting) drawBrushFalloff(context, cursor, metrics.outerRadius, adjusting, (alpha) => inkAlpha(canvasInk.ink, alpha));
           if (trail) drawBrushTrail(context, cursor, toScreen(trail), light);
+          // Fainter rings where symmetry will paint too; Quick Mask strokes are never mirrored.
+          if (!quickMaskActive && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser')) {
+            const axis = { cx: viewport.panX + document.width * viewport.zoom / 2, cy: viewport.panY + document.height * viewport.zoom / 2 };
+            const radial = { mirror: toolOptions.symmetryMirror, segments: toolOptions.symmetrySegments };
+            context.globalAlpha = 0.55;
+            for (const copy of mirrorPoints(cursor, toolOptions.symmetryMode, axis, radial)) {
+              drawBrushRing(context, copy, { ...metrics, innerRadius: null }, light);
+            }
+            context.globalAlpha = 1;
+          }
           drawBrushRing(context, cursor, metrics, light);
           drawLiquifyRingMarks(context, cursor, metrics.outerRadius, liveSignature.liquifyMark);
           if (adjusting) drawHudPill(adjusting.label, { x: cursor.x + metrics.outerRadius * Math.SQRT1_2, y: cursor.y + metrics.outerRadius * Math.SQRT1_2 });
