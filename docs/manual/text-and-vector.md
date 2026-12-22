@@ -482,14 +482,15 @@ layer keeps its id, its type, and everything else about it.
 4. Drag on the canvas.
 
 Modifiers during the drag: **Shift** constrains to a square or circle, **Alt** (**Option** on a Mac) draws from the
-center — the same as the Marquee. **Esc** during the drag abandons it.
+center — the same as the Marquee. Hold **Space** to move the shape while you draw it. **Esc**
+during the drag abandons it.
 
 Colors are captured once, at creation: **fill takes the foreground swatch, stroke takes the
 background swatch.** The options bar shows the two colors in its colors chip beside the **Fill** and **Stroke** buttons. After creation the layer owns its colors and you edit them in the
 Adjust panel, not here.
 
 Defaults are fill-on, stroke-off, width 4, kind Rect. The tool's status hint reads: *Drag to
-draw a shape layer; Shift constrains to a square or circle.*
+draw; Shift constrains, Alt draws from the center, Space moves it, Esc cancels.*
 
 Three guards apply on release:
 
