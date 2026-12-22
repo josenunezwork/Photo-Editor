@@ -27,16 +27,43 @@ export type BrandLogoImport =
 const LONGEST_EDGES = [BRAND_KIT_LIMITS.maxLogoDimension, 1_448, 1_024];
 const refuse = (error: BrandLogoImportError): BrandLogoImport => ({ ok: false, error });
 
+/** Elements an SVG may draw once every `<use>` is copied out; nested ones multiply, and a few lines can ask for billions. */
+const MAX_SVG_ELEMENTS = 200_000;
+/** The short namespace names older Illustrator files declare. A longer, nested or linked entity can expand without limit. */
+const PLAIN_ENTITY = /<!ENTITY\s+[\w.-]+\s+(["'])[^"'&%<>]{0,100}\1\s*>/g;
+
 const isSvgFile = (file: File) => file.type === 'image/svg+xml' || /\.svg$/i.test(file.name);
 
+function drawnElements(document: Document): number {
+  const counted = new Map<Element, number>();
+  const count = (element: Element): number => {
+    const known = counted.get(element);
+    if (known !== undefined) return known;
+    counted.set(element, 0);
+    let total = 1;
+    for (const child of element.children) total += count(child);
+    if (element.localName === 'use') {
+      const href = element.getAttribute('href') ?? element.getAttributeNS('http://www.w3.org/1999/xlink', 'href') ?? '';
+      const target = href.startsWith('#') ? document.getElementById(href.slice(1)) : null;
+      if (target) total += count(target);
+    }
+    counted.set(element, total);
+    return total;
+  };
+  return count(document.documentElement);
+}
+
 /**
- * The SVG with its size written out at the longest edge a kit keeps, or null when it says no size at all. An image
+ * The SVG with its size written out at the longest edge a kit keeps, or null when it says no size at all or would
+ * expand past what a logo needs. An image
  * element runs no script and loads nothing an SVG links to, so the drawing cannot reach the network.
  */
 export function sizedSvgText(text: string, longestEdge: number): string | null {
+  if ((text.match(/<!ENTITY/gi)?.length ?? 0) !== (text.match(PLAIN_ENTITY)?.length ?? 0)) return null;
   const parsed = new DOMParser().parseFromString(text, 'image/svg+xml');
   const root = parsed.documentElement;
   if (root.localName !== 'svg' || root.namespaceURI !== 'http://www.w3.org/2000/svg' || parsed.querySelector('parsererror')) return null;
+  if (drawnElements(parsed) > MAX_SVG_ELEMENTS) return null;
   const pixels = (name: string) => {
     const match = /^\s*(\d*\.?\d+)(px)?\s*$/.exec(root.getAttribute(name) ?? '');
     return match ? Number(match[1]) : 0;
@@ -48,8 +75,12 @@ export function sizedSvgText(text: string, longestEdge: number): string | null {
   if (!(width > 0 && height > 0)) return null;
   if (!hasBox) root.setAttribute('viewBox', `0 0 ${width} ${height}`);
   const scale = longestEdge / Math.max(width, height);
-  root.setAttribute('width', String(Math.max(1, Math.round(width * scale))));
-  root.setAttribute('height', String(Math.max(1, Math.round(height * scale))));
+  for (const [name, length] of [['width', width], ['height', height]] as const) {
+    const size = String(Math.max(1, Math.round(length * scale)));
+    root.setAttribute(name, size);
+    // The file's own CSS would win over the attribute and could ask for any size.
+    (root as unknown as SVGSVGElement).style.setProperty(name, `${size}px`, 'important');
+  }
   return new XMLSerializer().serializeToString(parsed);
 }
 
@@ -70,6 +101,8 @@ async function svgPixels(file: File): Promise<Rgba8Pixels | null> {
     const image = new Image();
     image.src = url;
     await image.decode();
+    // Before any pixel is allocated: CSS such as min-width can still ask for more.
+    if (Math.max(image.naturalWidth, image.naturalHeight) > BRAND_KIT_LIMITS.maxLogoDimension) return null;
     return await bitmapPixels(image);
   } finally {
     URL.revokeObjectURL(url);

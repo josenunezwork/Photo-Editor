@@ -64,4 +64,16 @@ describe('sizedSvgText', () => {
     expect(sizedSvgText('<p>hello</p>', 2_048)).toBeNull();
     expect(sizedSvgText('<svg', 2_048)).toBeNull();
   });
+
+  it('holds its size against the file\'s own CSS, and refuses a drawing that expands without limit', () => {
+    const styled = root(sizedSvgText(svg('viewBox="0 0 4 2" style="width:90000px;height:90000px"'), 2_048)) as unknown as SVGSVGElement;
+    expect([styled.style.width, styled.style.getPropertyPriority('width'), styled.style.height]).toEqual(['2048px', 'important', '1024px']);
+
+    const levels = Array.from({ length: 9 }, (_, level) => `<g id="u${level + 1}">${`<use href="#u${level}"/>`.repeat(10)}</g>`).join('');
+    const open = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1">';
+    expect(sizedSvgText(`${open}<path id="u0" d="M0 0h1v1z"/>${levels}</svg>`, 2_048)).toBeNull();
+    expect(sizedSvgText(`${open}<path id="u0" d="M0 0h1v1z"/><use href="#u0"/></svg>`, 2_048)).not.toBeNull();
+    expect(sizedSvgText(`<!DOCTYPE svg [<!ENTITY a "aaaa"><!ENTITY b "&a;&a;">]>${open}<text>&b;</text></svg>`, 2_048)).toBeNull();
+    expect(sizedSvgText(`<!DOCTYPE svg [<!ENTITY ns_svg "http://www.w3.org/2000/svg">]>${open}<path d="M0 0h1v1z"/></svg>`, 2_048)).not.toBeNull();
+  });
 });
