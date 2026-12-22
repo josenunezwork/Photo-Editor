@@ -18,9 +18,10 @@ const FIELD_SEAT = 'min-w-0 [&>label]:gap-1 [&>label>span]:min-w-0';
 
 /** Transform on a group or several selected layers edits their shared frame; anything else edits the one layer. */
 export function ToolGeometryControls({ layer, tool }: { layer: Layer | null; tool: 'move' | 'transform' }) {
-  const document = useEditorStore((state) => state.document);
   const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
-  const set = tool === 'transform' ? layerSetTarget(document, layer?.id, selectedLayerIds) : null;
+  // Read only when there may be a set, so one layer's slider previews leave the bar alone.
+  const document = useEditorStore((state) => (tool === 'transform' && (layer?.type === 'group' || selectedLayerIds.length > 1) ? state.document : null));
+  const set = document ? layerSetTarget(document, layer?.id, selectedLayerIds) : null;
   return set ? <LayerSetTransformFields inline target={set} /> : <LayerGeometryControls layer={layer} tool={tool} />;
 }
 

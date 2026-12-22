@@ -43,6 +43,8 @@ export interface ToolHintContext {
    */
   pressRefusal?: (tool: ToolId) => string | null;
   transformMode?: 'scale' | 'distort';
+  /** Free Transform holds a group or several selected layers; `pressRefusal` answers when none of them can move. */
+  transformsSet?: boolean;
   /** True while a rotate drag is held: the idle hint would still tell the person to drag a corner. */
   transformRotating?: boolean;
   /**
@@ -386,11 +388,11 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
   }
 
   if (activeTool === 'transform') {
-    if (!canEditRasterLayer(context)) {
+    if (!context.transformsSet && !canEditRasterLayer(context)) {
       return 'Select an unlocked pixel layer to transform.';
     }
 
-    return context.transformRotating ? TRANSFORM_ROTATING_HINT : transformToolHint(context.transformMode, platform);
+    return context.transformRotating ? TRANSFORM_ROTATING_HINT : transformToolHint(context.transformsSet ? 'scale' : context.transformMode, platform);
   }
 
   if (isSelectionTool(activeTool)) {

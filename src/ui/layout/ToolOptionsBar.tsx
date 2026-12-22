@@ -210,7 +210,8 @@ export function ToolOptionsBar() {
   const retouchSourceSet = useEditorStore((state) => cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
   const activeToolMeta = toolTooltipMeta(activeTool, {
     ...askAreaHint,
-    transformMode: transformsSet ? 'scale' : options.transformMode,
+    transformMode: options.transformMode,
+    transformsSet,
     lassoMode: options.lassoMode,
     marqueeStyle: options.marqueeStyle,
     selectionMode: options.selectionMode,

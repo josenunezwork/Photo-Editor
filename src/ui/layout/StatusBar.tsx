@@ -334,7 +334,8 @@ export function StatusBar() {
   const askAreaArmed = useAskAreaHint().askAreaToolMode !== 'idle';
   const transformRotating = useTransformRotating((state) => state.rotating);
   const hintMeta = toolHintStatusMeta(activeTool, {
-    transformMode: layerSetTarget(document, activeLayer?.id, selectedLayerIds) ? 'scale' : transformMode,
+    transformMode,
+    transformsSet: layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null,
     transformRotating,
     lassoMode: toolOptions.lassoMode,
     marqueeStyle: toolOptions.marqueeStyle,
