@@ -169,7 +169,9 @@ describe('one name for the image engine', () => {
     expect([DOOR.action.restart, DESKTOP_ENGINE_COPY.restart]).toEqual(Array(2).fill('Restart Image Engine'));
     expect(ENGINE_FAILURE_COPY.actions.fixInEngine).toBe('Fix in Image Engine…');
     expect([DOOR.address, GENERAL_IMAGE_SETUP_COPY.pairing]).toEqual(Array(2).fill('Image Engine Address'));
-    expect(ENGINE_SPENDING_COPY.limits).toBe('Image Engine Spending Limits');
+    expect(ENGINE_SPENDING_COPY.limits).toBe('Spending limits');
+    expect(ENGINE_SPENDING_COPY.limitsLink).toBe(`${ENGINE_SPENDING_COPY.limits}…`);
+    expect(ENGINE_SPENDING_COPY.saveFailed).toBe('Could not confirm the change. Close and reopen Spending limits to check the current limits.');
     // The "Engine on · …" headlines and the door's connected tick keep the short form.
     expect([DOOR.headline.onImagesOn, DOOR.connected]).toEqual(['Engine on · paid images on', 'Engine on']);
   });
