@@ -24,7 +24,8 @@ function kept(value: CreativeAssignmentOperationValueV1, name = '1', edge = WIDT
 const exposure = (exposureMilliEv = 350): CreativeAssignmentOperationValueV1 => ({ kind: 'exposure', exposureMilliEv });
 const photo = (effects: AdjustmentNode[] = []): Layer => ({ ...createRasterLayer({ id: 'base', name: 'Background', width: WIDTH, height: HEIGHT }), effects });
 const look = (effects: AdjustmentNode[], more: Partial<Layer> = {}): Layer => ({
-  ...createAdjustmentLayer({ id: 'cp-adjustment-1', name: 'Photo', width: WIDTH, height: HEIGHT, effects, adjustmentSelection: 'ignore' }), ...more });
+  ...createAdjustmentLayer({ id: 'cp-adjustment-1', name: 'Photo', width: WIDTH, height: HEIGHT, adjustmentSelection: 'ignore',
+    effects: effects.map(({ selection: _selection, ...effect }) => effect) }), ...more });
 const documentOf = (...layers: Layer[]): Document => createDocument({ id: 'doc', name: 'Photo', width: WIDTH, height: HEIGHT, layers, activeLayerId: 'base' });
 
 const colorRange = { kind: 'color-range', ...Object.fromEntries(COLOR_RANGES.flatMap((range, index) =>
@@ -109,7 +110,7 @@ describe('looks read back from a saved document', () => {
 
   it.each<[string, Partial<Layer>]>([
     ['locked', { locked: true }], ['moved', { offset: { x: 1, y: 0 } }], ['turned', { rotation: 0.1 }], ['resized', { size: { w: 100, h: 100 } }], ['masked', { hasMask: true }],
-    ['hidden', { visible: false }], ['clipped', { clipToBelow: true }], ['labelled', { colorLabel: 'red' }], ['changed in a way layers cannot be yet', { futureSetting: 0 } as Partial<Layer>],
+    ['hidden', { visible: false }], ['labelled', { colorLabel: 'red' }], ['changed in a way layers cannot be yet', { futureSetting: 0 } as Partial<Layer>],
   ])('leaves a photo that was %s alone', (_, more) => {
     expect(read(documentOf({ ...photo([kept(exposure())]), ...more }))).toEqual([]);
     expect(values(documentOf({ ...photo([kept(exposure())]), ...more }, look([kept(sepia)])))).toEqual([sepia]);

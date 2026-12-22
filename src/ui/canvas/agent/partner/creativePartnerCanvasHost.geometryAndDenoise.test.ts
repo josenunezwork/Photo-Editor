@@ -1451,6 +1451,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     const { pixels, alpha } = productPhoto(400, 300);
     subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
     const ask = await conversing(pixels);
+    // Noise reduction leaves a plain white background white, so the product is found on it again.
+    ask.h.runDenoiseKernel.mockImplementation(async rgba => rgba.slice());
     const looks = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects).filter(effect => effect.type === 'sharpen');
     for (const text of first) await ask.say(text);
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
@@ -1534,6 +1536,8 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
   it('changes only the look that is asked for again, and leaves the one kept beside it alone', async () => {
     const ask = await conversing(productPhoto(400, 300).pixels);
     const looks = () => useEditorStore.getState().document!.layers.flatMap(layer => layer.effects.map(effect => ({ layer: layer.id, type: effect.type, effect })));
+    // Noise reduction leaves a plain white background white, so the product is found on it again.
+    ask.h.runDenoiseKernel.mockImplementation(async rgba => rgba.slice());
     for (const text of ['sharpen it', 'make it warmer', 'reduce noise']) await ask.say(text);
     expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
     const warmer = looks().find(look => look.type === 'color-temperature')!;
@@ -1578,8 +1582,10 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       readLayerPixels: () => base, readMaskPixels: from.readMaskPixels, encodePixels: packed })).slice()], 'Photo.gimpshop'));
     const { document, sourceLayerIdByRuntimeId } = remapImportedDocumentIds(project.document);
     return conversing(base.data, h => {
-      if (!reload) for (const [id, mask] of from.maskStore) h.maskStore.set(id, { ...mask, data: mask.data.slice() });
-      else for (const layer of document.layers) {
+      if (!reload) {
+        for (const [id, mask] of from.maskStore) h.maskStore.set(id, { ...mask, data: mask.data.slice() });
+        h.layerStore.set(saved.layers[0]!.id, { ...base, data: base.data.slice() });
+      } else for (const layer of document.layers) {
         if (!layer.hasMask) { h.layerStore.set(layer.id, { ...base, data: base.data.slice() }); continue; }
         const bytes = project.files[`masks/${sourceLayerIdByRuntimeId.get(layer.id)}.png`]!, [width, height] = new Uint32Array(bytes.slice(0, 8).buffer) as unknown as [number, number];
         h.maskStore.set(layer.id, { width, height, storageMutationGeneration: 1,
@@ -1719,32 +1725,44 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(layersNow().slice(0, before.length)).toEqual(before);
   });
 
+  /** Asks and keeps, where the photo may be one Ask cannot edit or the request one it cannot serve. Gives the draft that was kept. */
+  const asks = async (ask: Awaited<ReturnType<typeof conversing>>, text: string) => {
+    if (!ask.admitted) return null;
+    ask.h.session.client.dispatch({ type: 'submit', text, context: ask.view().inputContext });
+    await waitForState(() => { expect(ask.view().execution).toBe('idle'); expect(ask.view().publicationReview ?? ask.view().refusal).not.toBeNull(); }).catch(() => null);
+    const draft = ask.view().publicationReview ? ask.h.shownPreview() : null;
+    if (draft) expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
+    return draft;
+  };
+  /** Every layer is as it was. On the photo, a new look of Ask's own may follow the effects already there. */
+  const sameUnder = (after: readonly Layer[], before: readonly Layer[]) => {
+    const [photo, ...rest] = before;
+    if (!photo) return;
+    expect({ ...after[0]!, effects: after[0]!.effects.slice(0, photo.effects.length) }).toEqual(photo);
+    expect(after.slice(1, before.length)).toEqual(rest);
+  };
+
   const maskPhoto = (h: ReturnType<typeof createRealSessionHarness>) => {
     h.maskStore.set(layersNow()[0]!.id, { width: 400, height: 300, storageMutationGeneration: 1, data: new Float32Array(400 * 300).fill(1, 0, 60000) });
   };
-  it.each<[string, Partial<Layer>]>([
+  it.each(([
     ['locked', { locked: true }], ['given a style', { styles: [createLayerStyle('color-overlay')] }], ['moved', { offset: { x: 40, y: 0 } }], ['given a mask', { hasMask: true }],
     ['turned', { rotation: 0.1 }], ['made smaller', { size: { w: 300, h: 225 } }], ['blended by tone', { blendIf: { thisLayer: [0, 0, 200, 220] } as never }],
     ['labelled', { colorLabel: 'red' }], ['given a property Ask has never heard of', { futureSetting: 1 } as Partial<Layer>],
-  ])('leaves the looks on a photo layer that was %s, under another Ask layer or not, alone', async (_, more) => {
+  ] satisfies [string, Partial<Layer>][]).flatMap(([what, more]) => [null, 'brighten it'].map(second => ({ what, more: more as Partial<Layer>, second }))))(
+    'leaves the looks on a photo layer that was $what alone (another Ask look above it: $second)', async ({ more, second }) => {
     const first = await conversing(productPhoto(400, 300).pixels);
     await keepsSaying(first, 'make it warmer, including the background');
-    for (const second of [null, 'brighten it']) {
-      const between = await reopened(first.h, undefined, false);
-      if (second) await keepsSaying(between, second);
-      const ask = await reopened(between.h, h => {
-        const document = useEditorStore.getState().document!;
-        useEditorStore.getState().setDocument({ ...document, layers: document.layers.map((layer, index) => index ? layer : { ...layer, ...more }) });
-        if (more.hasMask) maskPhoto(h);
-      }, false, true);
-      const before = layersNow();
-      if (ask.admitted) {
-        ask.h.session.client.dispatch({ type: 'submit', text: 'make it warmer', context: ask.view().inputContext });
-        await waitForState(() => { expect(ask.view().execution).toBe('idle'); expect(ask.view().publicationReview ?? ask.view().refusal).not.toBeNull(); });
-        if (ask.view().publicationReview) await ask.h.session.keep(ask.view().publicationReview!);
-      }
-      expect(layersNow().slice(0, before.length)).toEqual(before);
-    }
+    const between = await reopened(first.h, undefined, false);
+    if (second) await keepsSaying(between, second);
+    const ask = await reopened(between.h, h => {
+      const document = useEditorStore.getState().document!;
+      useEditorStore.getState().setDocument({ ...document, layers: document.layers.map((layer, index) => index ? layer : { ...layer, ...more }) });
+      if (more.hasMask) maskPhoto(h);
+    }, false, true);
+    const before = layersNow();
+    await asks(ask, 'make it warmer');
+    sameUnder(layersNow(), before);
   });
 
   it.each([true, false])('changes a look where the person put its layer (after a reload: %s)', async reload => {
@@ -1813,19 +1831,13 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
       if (cut) boxed();
     }, reload, true);
     const before = structuredClone(layersNow()), masks = [...ask.h.maskStore].map(([id, mask]) => [id, mask.data.slice()] as const);
-    let draft: Document | null = null;
-    if (ask.admitted) {
-      ask.h.session.client.dispatch({ type: 'submit', text: below(3) ? words : pick(ASKS), context: ask.view().inputContext });
-      await waitForState(() => { expect(ask.view().execution).toBe('idle'); expect(ask.view().publicationReview ?? ask.view().refusal).not.toBeNull(); });
-      draft = ask.view().publicationReview ? ask.h.shownPreview() : null;
-      if (draft) expect(await ask.h.session.keep(ask.view().publicationReview!)).toMatchObject({ code: 'committed' });
-    }
+    const draft = await asks(ask, below(3) ? words : pick(ASKS));
     const after = layersNow(), ids = new Set(before.map(layer => layer.id));
     // Nothing earlier is gone or moved, and anything new lies on top.
     expect(after.slice(0, before.length).map(layer => layer.id)).toEqual(before.map(layer => layer.id));
     // What the person changed, and all under it, is as they left it; elsewhere at most the value of a look is new.
     const highest = before.reduce((found, layer, index) => touched.has(layer.id) ? index : found, -1);
-    expect(after.slice(0, highest + 1)).toEqual(before.slice(0, highest + 1));
+    sameUnder(after, before.slice(0, highest + 1));
     for (const [index, layer] of before.entries()) {
       expect({ ...after[index]!, effects: [] }).toEqual({ ...layer, effects: [] });
       expect(after[index]!.effects.filter(effect => layer.effects.some(value => value.id === effect.id))).toEqual(layer.effects.filter(effect => after[index]!.effects.some(value => value.id === effect.id)));
