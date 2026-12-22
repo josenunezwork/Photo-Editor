@@ -6,7 +6,7 @@ import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/s
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { createGroupFoldHistory } from './groupFoldHistory';
-import { createLayerVisibilityHistory } from './layerVisibilityHistory';
+import { createLayerVisibilityHistory, showsSameLayers } from './layerVisibilityHistory';
 import { effectActionHistoryLabel, effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { measurePointTextInkV1, planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
@@ -1279,6 +1279,13 @@ export function matchesDocumentResourceRedo(command: Command, before: Document, 
   return witness?.supportsIsolatedResourceReplay === true && witness.before === before && witness.after === after;
 }
 
+/** Whether `document` is what `command` left, apart from layers shown, hidden or folded since. It may belong to a background tab. */
+export function documentStandsAtCommandResult(document: Document, command: Command): boolean {
+  const witness = completedDocumentCommandWitnesses.get(command);
+  return !!witness && (documentMatchesHistoryCheckpoint(document, witness.after)
+    || documentMatchesHistoryCheckpoint(document, witness.initialPublishedAfter));
+}
+
 interface CompletedResourceCommandWitness {
   predecessor: Document | null;
   initialPublishedAfter: Document | null;
@@ -1371,6 +1378,8 @@ const commandsByDocumentCommitWitness = new WeakMap<DocumentCommitWitness, WeakR
 // receipts need to prove which command published the exact reviewed document;
 // a subscriber may otherwise replace it with an indistinguishable clone.
 const publishedCommandsByDocument = new DocumentIdentityWeakMap<Command>();
+/** The command that published the document a fold or a shown or hidden layer changed: still the newest, so an offer to undo it can still do so. */
+const commandsUnderViewChange = new DocumentIdentityWeakMap<Command>();
 /** Opaque lineage labels are weakly associated with exact published documents. */
 const publishedDocumentLineage = new DocumentIdentityWeakMap<object>();
 // File ancestry is separate from command ownership and History checkpoints.
@@ -1395,6 +1404,11 @@ export function documentMatchesHistoryCheckpoint(document: Document | null, targ
   if (document === target) return true;
   const checkpoint = documentHistoryCheckpoints.get(target);
   return checkpoint !== undefined && documentHistoryCheckpoints.get(document) === checkpoint;
+}
+
+/** Whether a recovery copy of `captured` holds `document`: an eye press keeps the History checkpoint, so the shown layers must match too. */
+export function recoveryCopyHoldsDocument(document: Document, captured: Document): boolean {
+  return documentMatchesHistoryCheckpoint(document, captured) && showsSameLayers(document, captured);
 }
 
 function linkPublishedDocuments(command: Command, published: Document, exactPredecessor?: Document): void {
@@ -3874,9 +3888,6 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     executeCommand(command, options);
   };
 
-  /** The command that published the document a fold or a shown or hidden layer changed: still the newest, so an edit notice's Undo can still undo it. */
-  const commandsUnderViewChange = new DocumentIdentityWeakMap<Command>();
-
   /**
    * Publishes a document that differs only in which groups are folded or which layers are shown: no History. It keeps
    * the checkpoint of `before`, without which the next Undo or Redo of a retained-pixel command refuses to run.
@@ -3924,15 +3935,21 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (!document) return;
     const after = buildNext(document);
     if (after === document) return;
-    layerVisibility.change(document.id);
-    publishViewedDocument(document, after, { dirty: true });
+    publishViewedDocument(document, layerVisibility.change(document, after), { dirty: true });
   };
+
+  /** An isolated replay must publish its command's exact document for its owner to verify, so the view waits for the release. */
+  let viewHeldForRelease: { readonly command: Command; readonly history: HistoryState; readonly before: Document; readonly replayed: Document } | null = null;
 
   /** Puts back the folds and the shown and hidden layers a replay of `command` over `before` took from an older document. */
   const keepViewAfterReplay = (command: Command, history: HistoryState, before: Document | null): void => {
     const state = get();
-    if (!before || !state.document || state.history !== history || activeDocumentIsolation
+    if (!before || !state.document || state.history !== history
       || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine) return;
+    if (activeDocumentIsolation) {
+      viewHeldForRelease = { command, history, before, replayed: state.document };
+      return;
+    }
     const document = groupFolds.keep(command, layerVisibility.keep(command, before, state.document));
     const dirty = state.dirty && !(layerVisibility.hasChanged(document.id) && cleanHistory.isCleanShowing(history, document));
     if (document === state.document) {
@@ -5038,6 +5055,12 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         throw error;
       }
       activeDocumentIsolation = null;
+      const held = viewHeldForRelease;
+      viewHeldForRelease = null;
+      // The release has already succeeded: a subscriber that throws here must not report it as failed.
+      try {
+        if (held && get().document === held.replayed) keepViewAfterReplay(held.command, held.history, held.before);
+      } catch { /* The kept view was published before the subscriber ran. */ }
     },
     assertDocumentIsolation: (token) => {
       if (!isActiveIsolationToken(token)) {
@@ -8600,6 +8623,15 @@ export function commandPublishedForDocument(document: Document | null): Command 
   }
 
   return publishedCommandsByDocument.get(document) ?? null;
+}
+
+/**
+ * As {@link commandPublishedForDocument}, but still answers after layers were shown, hidden or folded, which add no
+ * History step. For offers to undo that command; a caller that must prove an untouched document keeps the exact one.
+ */
+export function newestCommandForDocument(document: Document | null): Command | null {
+  return commandPublishedForDocument(document)
+    ?? (document && useEditorStore.getState().document === document ? commandsUnderViewChange.get(document) ?? null : null);
 }
 
 /** Resolves the exact command that produced a completed-document witness. */

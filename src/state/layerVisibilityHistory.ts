@@ -27,10 +27,24 @@ export function createLayerVisibilityHistory() {
   const commandChanges = new WeakMap<Command, ReadonlySet<string>>();
   /** How a layer was left when a replay took it out of the document, for when a later replay brings it back. */
   const absent = new Map<string, Map<string, boolean>>();
+  /** The highest revision each document has published. Redo keeps its steps past an eye press, so `+ 1` alone could repeat one of theirs. */
+  const highest = new Map<string, number>();
+  const seen = (documentId: string, ...revisions: readonly number[]): number => {
+    const revision = Math.max(highest.get(documentId) ?? 0, ...revisions);
+    highest.set(documentId, revision);
+    return revision;
+  };
+  const withUnusedRevision = (document: Document, ...revisions: readonly number[]): Document => {
+    const revision = seen(document.id, ...revisions) + 1;
+    highest.set(document.id, revision);
+    return { ...document, revision };
+  };
 
   return {
-    change(documentId: string): void {
-      changed.add(documentId);
+    /** `after`, the photo with other layers shown than `before`, as it is to be published. */
+    change(before: Document, after: Document): Document {
+      changed.add(after.id);
+      return withUnusedRevision(after, before.revision);
     },
     hasChanged(documentId: string): boolean {
       return changed.has(documentId);
@@ -39,9 +53,11 @@ export function createLayerVisibilityHistory() {
     forget(documentId: string): void {
       changed.delete(documentId);
       absent.delete(documentId);
+      highest.delete(documentId);
     },
     /** Notes what `command` itself showed or hid, as it enters History. One that joins a gesture carries the gesture's. */
     record(history: HistoryState, command: Command, before: Document | null, after: Document | null): void {
+      if (after) seen(after.id, after.revision);
       const own = visibilityDifferences(before, after);
       const top = history.undoStack.at(-1);
       const joined = top && command.coalesceKey && top.coalesceKey === command.coalesceKey ? commandChanges.get(top) : undefined;
@@ -65,7 +81,7 @@ export function createLayerVisibilityHistory() {
         return { ...layer, visible };
       });
       // A revision neither side has used: caches and Ask's source binding key on it, and the stored one showed other layers.
-      return differs ? { ...replayed, layers, revision: Math.max(before.revision, replayed.revision) + 1 } : replayed;
+      return differs ? withUnusedRevision({ ...replayed, layers }, before.revision, replayed.revision) : replayed;
     },
   };
 }

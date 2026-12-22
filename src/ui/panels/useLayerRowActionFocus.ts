@@ -126,11 +126,17 @@ function rowActionPublication(claim: LayerRowActionFocusClaim, history: HistoryS
   return publications === 1 ? command : null;
 }
 
+/** One publication after the claim's document. An eye keeps Redo, so it skips the revisions those steps already hold. */
+function isNextRevision(claim: LayerRowActionFocusClaim, document: Document): boolean {
+  return claim.label === null ? document.revision > claim.document.revision : document.revision === claim.document.revision + 1;
+}
+
 function armRowActionFocus(claim: LayerRowActionFocusClaim): boolean {
   const state = useEditorStore.getState();
   const postDocument = claim.postDocument;
   if (!postDocument || state.document !== postDocument
-    || postDocument.id !== claim.document.id || postDocument.revision !== claim.document.revision + 1
+    || postDocument.id !== claim.document.id
+    || !isNextRevision(claim, postDocument)
     || postDocument.selection !== claim.document.selection
     || state.documentReplacementEpoch !== claim.documentReplacementEpoch
     || !selectionMatches(claim, state)) return false;
@@ -245,7 +251,7 @@ export function useLayerRowActionFocus(
       if (state.document === claim.document && claim.postDocument === null) return;
       if (state.document === claim.postDocument && claim.postDocument !== null) return;
       if (claim.postDocument !== null || !state.document
-        || state.document.id !== claim.document.id || state.document.revision !== claim.document.revision + 1
+        || state.document.id !== claim.document.id || !isNextRevision(claim, state.document)
         || state.document.selection !== claim.document.selection) {
         retire();
         return;

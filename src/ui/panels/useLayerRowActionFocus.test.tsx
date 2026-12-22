@@ -35,6 +35,17 @@ beforeEach(() => {
 });
 afterEach(() => { cleanup(); useEditorStore.getState().setDocument(null); vi.restoreAllMocks(); });
 
+it('Hide still moves focus when a step in Redo already holds the next revision', () => {
+  useEditorStore.getState().setLayerName('b', 'renamed');
+  useEditorStore.getState().undo();
+  render(<FilteredList />);
+  const button = screen.getByRole('button', { name: 'Hide a' });
+  button.focus();
+  fireEvent.click(button);
+  expect(useEditorStore.getState().history.redoStack).toHaveLength(1);
+  expect(document.activeElement).toBe(screen.getByTestId('b'));
+});
+
 it.each([['Hide', 0], ['Lock', 1]])('%s from the keyboard moves focus to the next row when the filter takes its own away', (action, steps) => {
   render(<FilteredList />);
   const press = (name: string) => { const button = screen.getByRole('button', { name }); button.focus(); fireEvent.click(button); };
