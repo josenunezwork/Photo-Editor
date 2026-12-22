@@ -19,6 +19,8 @@ export interface NotchStepperProps {
   defaultValue?: number;
   /** Unit shown after the figure and spoken with it, e.g. "levels". */
   suffix?: string;
+  /** Draws the tonal bands the value leaves above the notches. Only for a count of tones; it says nothing about other counts. */
+  tones?: boolean;
   /** A typed readout entry (clamped by the field); a drag, key or button goes through `createGesture`. */
   onSet: (value: number) => void;
 }
@@ -45,11 +47,10 @@ function useReducedMotion(): boolean {
 const clampIndex = (index: number, count: number) => Math.min(count - 1, Math.max(0, index));
 
 /**
- * A row of notches for a small whole-number range (levels, segments, counts): the filled notches equal the value,
- * a strip above previews that many tonal bands, and the pointer maps to the nearest notch at the track level so a
+ * A row of notches for a small whole-number range (levels, segments, counts): the filled notches equal the value, and the pointer maps to the nearest notch at the track level so a
  * notch never has to be hit exactly. Meant for ranges of at most 32 steps; longer ranges still work but crowd.
  */
-export function NotchStepper({ createGesture, label, value, min, max, step, defaultValue, suffix, onSet }: NotchStepperProps) {
+export function NotchStepper({ createGesture, label, value, min, max, step, defaultValue, suffix, tones = false, onSet }: NotchStepperProps) {
   const unit = step > 0 ? step : 1;
   const count = Math.max(1, Math.floor((max - min) / unit + 1e-9) + 1);
   const valueAt = (index: number) => Number((min + clampIndex(index, count) * unit).toFixed(6));
@@ -138,12 +139,12 @@ export function NotchStepper({ createGesture, label, value, min, max, step, defa
           {suffixText ? <span aria-hidden="true" className="text-muted">{suffixText}</span> : null}
         </span>
       </div>
-      <div aria-hidden="true" className="flex h-3 gap-px overflow-hidden rounded bg-inset" data-notch-preview={bands}>
+      {tones ? <div aria-hidden="true" className="flex h-3 gap-px overflow-hidden rounded bg-inset" data-notch-preview={bands}>
         {Array.from({ length: bands }, (_, band) => (
           <span className="h-full flex-1" key={band}
             style={{ background: 'color-mix(in srgb, var(--text-primary) ' + Math.round(bands === 1 ? 50 : (band / (bands - 1)) * 100) + '%, var(--bg-inset))' }} />
         ))}
-      </div>
+      </div> : null}
       <div className="flex items-center gap-1">
         <Tooltip content={'Decrease ' + label} side="top">
           <button aria-label={'Decrease ' + label} className={stepButton} disabled={value <= min} tabIndex={-1} type="button" onClick={() => stepBy(-1)}>

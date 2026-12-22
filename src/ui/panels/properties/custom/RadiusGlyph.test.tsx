@@ -234,3 +234,17 @@ describe('RadiusGlyph', () => {
     for (const bad of [Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY]) expect(blurDotShape(bad)).toEqual(blurDotShape(0));
   });
 });
+
+describe('RadiusGlyph as a percentage', () => {
+  it('shows, speaks and takes whole percents while it stores the fraction', () => {
+    const onSet = vi.fn();
+    render(<TooltipProvider><RadiusGlyph createGesture={() => null} label="Feather" max={1} min={0} onSet={onSet} percent step={0.01} value={0.4} variant="blur" /></TooltipProvider>);
+    expect(screen.getByRole('slider', { name: 'Feather' }).getAttribute('aria-valuetext')).toBe('40%');
+    const field = screen.getByRole('spinbutton', { name: 'Feather value' }) as HTMLInputElement;
+    expect(field.value).toBe('40');
+    fireEvent.change(field, { target: { value: '55' } });
+    fireEvent.keyDown(field, { key: 'Enter' });
+    fireEvent.blur(field);
+    expect(onSet).toHaveBeenCalledWith(0.55);
+  });
+});

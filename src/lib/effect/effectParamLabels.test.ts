@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { getOpDefinition } from '@/engine/ops/registry';
+import { getOpDefinition, OP_DEFINITIONS, opDisplayLabel } from '@/engine/ops/registry';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { filterOpCategories } from '@/lib/shell/opSearch';
 import { effectStackResults } from '@/ui/panels/properties/effectStackBrowserModel';
-import { effectParamDisplayLabel, effectParamDisplaySpec } from './effectParamLabels';
+import { effectParamApplies, effectParamDisplayLabel, effectParamDisplaySpec } from './effectParamLabels';
 
 describe('effect parameter display labels', () => {
   it.each([
@@ -12,6 +12,10 @@ describe('effect parameter display labels', () => {
     ['box-blur', 'radiusX', 'Horizontal radius'],
     ['box-blur', 'radiusY', 'Vertical radius'],
     ['pixelize', 'sizeX', 'Size X'],
+    ['lens-correction', 'main', 'Curvature'],
+    ['lens-distortion', 'main', 'Curvature'],
+    ['glitch', 'blockSize', 'Block size'],
+    ['emboss', 'azimuth', 'Light angle'],
   ] as const)('%s %s reads %s', (type, name, label) => {
     const spec = getOpDefinition(type).params.find((p) => p.name === name)!;
     expect(effectParamDisplayLabel(type, spec)).toBe(label);
@@ -23,6 +27,20 @@ describe('effect parameter display labels', () => {
     expect(effectParamDisplaySpec('gaussian-blur', x!)).toBe(effectParamDisplaySpec('gaussian-blur', x!));
     const [vibrance] = getOpDefinition('vibrance').params;
     expect(effectParamDisplaySpec('vibrance', vibrance!)).toBe(vibrance);
+  });
+
+  it('shows CRT Scanlines while the registered label, which ids and the Ask policy use, stays', () => {
+    expect(opDisplayLabel('scanlines')).toBe('CRT Scanlines');
+    expect(getOpDefinition('scanlines').label).toBe('Scanlines (CRT)');
+    for (const op of OP_DEFINITIONS) if (op.type !== 'scanlines') expect(opDisplayLabel(op.type)).toBe(op.label);
+  });
+
+  it('leaves out the Chromatic Aberration angle in Radial mode only, where the shader never reads it', () => {
+    const node = (type: AdjustmentNode['type'], mode: string) => ({ type, params: { mode } });
+    expect(effectParamApplies(node('chromatic-aberration', 'radial'), 'angle')).toBe(false);
+    expect(effectParamApplies(node('chromatic-aberration', 'linear'), 'angle')).toBe(true);
+    expect(effectParamApplies(node('chromatic-aberration', 'radial'), 'amount')).toBe(true);
+    expect(effectParamApplies(node('motion-blur', 'radial'), 'angle')).toBe(true);
   });
 
   it('ignores Object.prototype keys and falls back to the registry label', () => {

@@ -68,7 +68,7 @@ describe('InstantEffectPill', () => {
     expect(pill()?.textContent).toContain('Radius 2 px');
     expect(effects()[0]?.params).toMatchObject({ stdDevX: 2, stdDevY: 2 });
     await run(() => store().addEffectToActiveLayer('invert-perceptual'));
-    expect(pill()?.textContent).toContain('Opacity 100%');
+    expect(pill()?.textContent).toContain('Strength 100%');
   });
 
   it('answers a menu filter with its name, strength, Less, More and Undo, without taking focus', async () => {

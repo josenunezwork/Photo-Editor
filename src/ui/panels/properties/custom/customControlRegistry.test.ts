@@ -71,7 +71,7 @@ describe('planCustomControls', () => {
 
   it('shows the wave scope for amplitude and wavelength, with Phase and the centre still listed (Waves)', () => {
     const plan = planFor('waves');
-    expect(plan.map(item => item.control)).toEqual(['waveScope', 'plain', 'point']);
+    expect(plan.map(item => item.control)).toEqual(['waveScope', 'fill', 'point']);
     expect(plan[0]).toMatchObject({ phase: { name: 'phase' } });
     expect(plan[1]).toMatchObject({ spec: { name: 'phase' } });
   });
@@ -124,7 +124,7 @@ function plainScalarSliders(): string[] {
 describe('control census', () => {
   /** Plain on purpose: no meaning in the rules fits them (paired range ends, positions, a phase, a 64-step count). */
   const LEFT_PLAIN = [
-    'posterize.levels', 'threshold.high', 'threshold.low', 'tilt-shift.center', 'waves.phase',
+    'posterize.levels', 'threshold.high', 'threshold.low',
   ];
 
   it('leaves plain only the sliders no meaning fits', () => {
@@ -146,7 +146,7 @@ describe('control census', () => {
   });
 
   it('maps lengths, counts and soft edges by meaning', () => {
-    expect(planFor('vignette').find(item => item.id === 'feather')).toMatchObject({ control: 'glyph', variant: 'blur' });
+    expect(planFor('vignette').find(item => item.id === 'feather')).toMatchObject({ control: 'glyph', variant: 'blur', percent: true });
     expect(planFor('halftone').find(item => item.id === 'dotSize')).toMatchObject({ control: 'glyph', variant: 'size' });
     expect(planFor('noise-hsv').find(item => item.id === 'holdness')).toMatchObject({ control: 'notch' });
     expect(planFor('emboss').find(item => item.id === 'azimuth')).toMatchObject({ control: 'angle' });

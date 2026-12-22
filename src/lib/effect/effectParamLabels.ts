@@ -1,4 +1,5 @@
-import type { ParamSpec } from '@/engine/ops/registry';
+import type { ParamSpec, SliderParamSpec } from '@/engine/ops/registry';
+import type { AdjustmentNode } from '@/model/AdjustmentNode';
 
 /**
  * Inspector and History wording for parameters whose registry `label` reads differently from the
@@ -8,11 +9,27 @@ import type { ParamSpec } from '@/engine/ops/registry';
 const DISPLAY_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
   'gaussian-blur': { stdDevX: 'Horizontal radius', stdDevY: 'Vertical radius' },
   'box-blur': { radiusX: 'Horizontal radius', radiusY: 'Vertical radius' },
+  clouds: { color1: 'Low color', color2: 'High color' },
+  emboss: { azimuth: 'Light angle', elevation: 'Light height' },
+  glitch: { blockSize: 'Block size', rgbShift: 'RGB shift' },
+  'lens-correction': { main: 'Curvature', edge: 'Edge curvature', xShift: 'X shift', yShift: 'Y shift', caRed: 'Red fringe', caBlue: 'Blue fringe' },
+  'lens-distortion': { main: 'Curvature', edge: 'Edge curvature' },
 };
 
 export function effectParamDisplayLabel(opType: string, spec: Pick<ParamSpec, 'name' | 'label'>): string {
   const labels = Object.hasOwn(DISPLAY_LABELS, opType) ? DISPLAY_LABELS[opType] : undefined;
   return labels && Object.hasOwn(labels, spec.name) ? labels[spec.name]! : spec.label;
+}
+
+/** A 0..1 amount with a step of 0.01 or coarser is shown, typed and spoken as a percentage. */
+export function readsAsPercent(spec: Pick<SliderParamSpec, 'max' | 'min' | 'step' | 'suffix'>): boolean {
+  return spec.min >= 0 && spec.max <= 1 && spec.step >= 0.01 && !spec.suffix?.trim();
+}
+
+/** False for a setting the effect ignores while another holds its present value; the inspector leaves its row out. */
+export function effectParamApplies(node: Pick<AdjustmentNode, 'params' | 'type'>, name: string): boolean {
+  // A radial shift points away from the middle everywhere, so the shader never reads Angle.
+  return !(node.type === 'chromatic-aberration' && name === 'angle' && node.params.mode !== 'linear');
 }
 
 const displaySpecs = new WeakMap<ParamSpec, ParamSpec>();

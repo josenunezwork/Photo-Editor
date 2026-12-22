@@ -144,10 +144,10 @@ describe('stepAppliedEffect', () => {
 
   it('uses opacity explicitly when an op has no meaningful strength', async () => {
     let offer = (await offerFrom(() => store().addEffectToActiveLayer('invert-perceptual')))!;
-    expect(appliedEffectStatus(offer, store())).toMatchObject({ valueText: 'Opacity 100%', canMore: false });
+    expect(appliedEffectStatus(offer, store())).toMatchObject({ valueText: 'Strength 100%', canMore: false });
     offer = stepAppliedEffect(offer, 'less')!;
     expect(node(offer)?.opacity).toBeCloseTo(0.8);
-    expect(appliedEffectStatus(offer, store())?.valueText).toBe('Opacity 80%');
+    expect(appliedEffectStatus(offer, store())?.valueText).toBe('Strength 80%');
   });
 
   it('keeps a negative effect direction through zero and then More', async () => {

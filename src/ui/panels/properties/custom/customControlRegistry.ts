@@ -1,4 +1,5 @@
 import { getOpDefinition, hasOp, type ParamSpec, type SliderParamSpec } from '@/engine/ops/registry';
+import { readsAsPercent } from '@/lib/effect/effectParamLabels';
 
 import { CHANNEL_MIXER_CELLS, type ChannelMixerCell } from './ChannelMixerMatrix';
 import type { RadiusGlyphVariant } from './RadiusGlyph';
@@ -20,7 +21,7 @@ export type CustomControlItem =
   | { id: string; control: SingleControl; spec: ScalarSlider }
   /** `tint`: a channel amount in its channel's colour. `percent`: a 0..1 amount read as 0..100%. */
   | { id: string; control: 'fill'; spec: ScalarSlider; tint?: string; percent?: boolean }
-  | { id: string; control: 'glyph'; spec: ScalarSlider; variant: RadiusGlyphVariant }
+  | { id: string; control: 'glyph'; spec: ScalarSlider; variant: RadiusGlyphVariant; percent?: boolean }
   /** The seven hue-shift ranges as a ring; the per-range rows stay below it. */
   | { id: string; control: 'hueRing'; spec: SliderParamSpec }
   | { id: string; control: 'point'; label: string; x: ScalarSlider; y: ScalarSlider }
@@ -63,7 +64,7 @@ const MEANING_NOTCH_NAMES = new Set(['holdness', 'detail', 'lineSize']);
 /** Amounts that fill from the low end: how much of an effect, not which way. */
 const MEANING_FILL_NAMES = new Set([
   'amount', 'intensity', 'strength', 'scale', 'edge', 'elevation', 'rgbOffset', 'rgbShift', 'depth', 'density', 'opacity', 'mix',
-  'coverage', 'overlap', 'roundness', 'midpoint', 'width', 'saturation', 'saturationDistance', 'valueDistance',
+  'coverage', 'overlap', 'roundness', 'midpoint', 'width', 'center', 'phase', 'saturation', 'saturationDistance', 'valueDistance',
 ]);
 /** One colour per colour channel, so a channel amount reads as its channel at a glance. */
 export const CHANNEL_TINTS: Readonly<Record<string, string>> = {
@@ -73,11 +74,6 @@ export const CHANNEL_TINTS: Readonly<Record<string, string>> = {
 const MEANING_GLYPH_VARIANTS: Readonly<Record<string, RadiusGlyphVariant>> = {
   feather: 'blur', softness: 'blur', dotSize: 'size', blockSize: 'size', distance: 'size',
 };
-/** A 0..1 amount with a step of 0.01 or coarser is shown as a percentage. */
-function isUnitAmount(spec: ScalarSlider): boolean {
-  return spec.min >= 0 && spec.max <= 1 && spec.step >= 0.01 && !spec.suffix?.trim();
-}
-
 /** The most notches the stepper is built for; a longer or fractional range keeps the slider. */
 const MAX_NOTCHES = 32;
 
@@ -108,14 +104,14 @@ function singleControl(spec: ParamSpec, byMeaning: boolean): CustomControlItem |
   if (spec.name === 'threshold' && spec.min === 0 && spec.max === 1) return { id, control: 'threshold', spec };
   if ((NOTCH_NAMES.has(spec.name) || (byMeaning && MEANING_NOTCH_NAMES.has(spec.name))) && Number.isInteger(spec.min) && Number.isInteger(spec.max) && Number.isInteger(spec.step)
     && (spec.max - spec.min) % spec.step === 0 && (spec.max - spec.min) / spec.step + 1 <= MAX_NOTCHES) return { id, control: 'notch', spec };
-  if (FILL_NAMES.has(spec.name) && spec.min === 0) return byMeaning ? { id, control: 'fill', spec, percent: isUnitAmount(spec) } : { id, control: 'fill', spec };
+  if (FILL_NAMES.has(spec.name) && spec.min === 0) return byMeaning ? { id, control: 'fill', spec, percent: readsAsPercent(spec) } : { id, control: 'fill', spec };
   const variant = Object.hasOwn(GLYPH_VARIANTS, spec.name) ? GLYPH_VARIANTS[spec.name] : undefined;
-  if (variant) return { id, control: 'glyph', spec, variant };
+  if (variant) return { id, control: 'glyph', spec, variant, ...(byMeaning && readsAsPercent(spec) ? { percent: true } : {}) };
   if (!byMeaning) return null;
-  if (Object.hasOwn(CHANNEL_TINTS, spec.name)) return { id, control: 'fill', spec, tint: CHANNEL_TINTS[spec.name]!, percent: isUnitAmount(spec) };
+  if (Object.hasOwn(CHANNEL_TINTS, spec.name)) return { id, control: 'fill', spec, tint: CHANNEL_TINTS[spec.name]!, percent: readsAsPercent(spec) };
   const lengthVariant = Object.hasOwn(MEANING_GLYPH_VARIANTS, spec.name) ? MEANING_GLYPH_VARIANTS[spec.name] : undefined;
-  if (lengthVariant && spec.min >= 0) return { id, control: 'glyph', spec, variant: lengthVariant };
-  if (MEANING_FILL_NAMES.has(spec.name) && spec.min >= 0) return { id, control: 'fill', spec, percent: isUnitAmount(spec) };
+  if (lengthVariant && spec.min >= 0) return { id, control: 'glyph', spec, variant: lengthVariant, ...(readsAsPercent(spec) ? { percent: true } : {}) };
+  if (MEANING_FILL_NAMES.has(spec.name) && spec.min >= 0) return { id, control: 'fill', spec, percent: readsAsPercent(spec) };
   // A range that crosses zero is a "less / more" setting: it grows from the middle.
   if (spec.min < 0 && spec.max > 0) return { id, control: 'bipolar', spec };
   return null;

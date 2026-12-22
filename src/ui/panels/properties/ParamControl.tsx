@@ -24,7 +24,7 @@ import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGes
 import type { OpenEffectColorReview } from './EffectColorReviewLauncher';
 import { EFFECT_COLOR_REVIEW_COPY } from './effectColorReviewCopy';
 import { BALANCE_RANGE_LABELS } from './rangeAdjustmentCopy';
-import { effectParamDisplaySpec } from '@/lib/effect/effectParamLabels';
+import { effectParamApplies, effectParamDisplaySpec } from '@/lib/effect/effectParamLabels';
 import { isSeedLocked, setSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
 import { AngleDial } from './custom/AngleDial';
 import { CHANNEL_MIXER_CELLS, ChannelMixerMatrix, type ChannelMixerCell } from './custom/ChannelMixerMatrix';
@@ -284,7 +284,7 @@ const PAIR_CONTROLS = new Set<CustomControlItem['control']>(['point', 'sizePair'
 export function ParamControlList({ createGesture, createGroupGesture, histogram, isComposing, node, openColorReview, setParam, skip, specs }: ParamControlListProps) {
   const plan = useMemo(() => planCustomControls(node.type, specs.filter(spec => spec.name !== skip)
     .map(spec => effectParamDisplaySpec(node.type, spec))), [node.type, skip, specs]);
-  return <>{plan.flatMap((item): CustomControlItem[] => PAIR_CONTROLS.has(item.control) && !createGroupGesture
+  return <>{plan.filter(item => itemSpecs(item).every(spec => effectParamApplies(node, spec.name))).flatMap((item): CustomControlItem[] => PAIR_CONTROLS.has(item.control) && !createGroupGesture
     ? itemSpecs(item).map(spec => ({ id: spec.name, control: 'plain' as const, spec }))
     : [item]).map(item => item.control === 'plain'
     ? <ParamControl createGesture={createGesture} histogram={histogram} isComposing={isComposing} key={item.id} node={node}
@@ -338,7 +338,7 @@ function CustomParamControlView({ createGesture, createGroupGesture, histogram, 
     case 'notch': {
       const { spec } = item;
       return <NotchStepper createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
-        max={spec.max} min={spec.min} onSet={set(spec)} step={spec.step} suffix={suffix(spec)} value={num(spec)} />;
+        max={spec.max} min={spec.min} onSet={set(spec)} step={spec.step} suffix={suffix(spec)} tones={spec.name === 'levels'} value={num(spec)} />;
     }
     case 'threshold': {
       const { spec } = item;
@@ -359,7 +359,7 @@ function CustomParamControlView({ createGesture, createGroupGesture, histogram, 
     case 'glyph': {
       const { spec } = item;
       return <RadiusGlyph createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
-        max={spec.max} min={spec.min} onSet={set(spec)} step={spec.step} suffix={suffix(spec)} value={num(spec)} variant={item.variant} />;
+        max={spec.max} min={spec.min} onSet={set(spec)} percent={item.percent} step={spec.step} suffix={suffix(spec)} value={num(spec)} variant={item.variant} />;
     }
     case 'hueRing': {
       const { spec } = item;

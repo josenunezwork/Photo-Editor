@@ -38,9 +38,9 @@ function makeGesture() {
   return { log, createGesture };
 }
 
-function Harness({ start = 4, createGesture, onSet = () => {} }: { start?: number; createGesture: ReturnType<typeof makeGesture>['createGesture']; onSet?: (v: number) => void }) {
+function Harness({ start = 4, createGesture, onSet = () => {}, tones = true }: { start?: number; tones?: boolean; createGesture: ReturnType<typeof makeGesture>['createGesture']; onSet?: (v: number) => void }) {
   const [value, setValue] = useState(start);
-  return <TooltipProvider><NotchStepper label="Levels" min={2} max={17} step={1} defaultValue={6} suffix="levels" value={value}
+  return <TooltipProvider><NotchStepper label="Levels" min={2} max={17} step={1} defaultValue={6} suffix="levels" tones={tones} value={value}
     createGesture={() => {
       const gesture = createGesture();
       return gesture ? { preview: v => { setValue(v); return gesture.preview(v); }, commit: gesture.commit, cancel: gesture.cancel } : null;
@@ -66,6 +66,12 @@ describe('NotchStepper render', () => {
     expect(slider.querySelectorAll('[data-notch]').length).toBe(16);
     expect(slider.querySelectorAll('[data-filled]').length).toBe(3);
     expect(document.querySelector('[data-notch-preview]')!.children.length).toBe(4);
+  });
+
+  it('draws no tonal bands for a count that is not tones, such as segments', () => {
+    render(<Harness createGesture={makeGesture().createGesture} tones={false} />);
+    expect(screen.getByRole('slider', { name: 'Levels' })).toBeTruthy();
+    expect(document.querySelector('[data-notch-preview]')).toBeNull();
   });
 
   it('exposes one named slider with value, range and spoken text', () => {
