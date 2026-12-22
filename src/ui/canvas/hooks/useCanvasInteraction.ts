@@ -6854,12 +6854,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
 
+    let closedUnchangedText = false;
     if (inlineTextEdit) {
       const settlement = commitInlineTextEdit();
       if (inlineTextSettlementRequiresRetry(settlement)) {
         event.preventDefault();
         return;
       }
+      closedUnchangedText = settlement.status === 'unchanged';
     }
 
     if (event.button === 2) {
@@ -7312,6 +7314,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         // belongs to it, so it may not mint a second layer over the headline
         // the user was aiming at. Nothing can open, so say why instead.
         refuseLockedTextGesture(lockedTextLayer);
+        event.preventDefault();
+        return;
+      }
+
+      // Clicking away ends an edit and nothing more, whether or not it changed anything.
+      if (closedUnchangedText) {
         event.preventDefault();
         return;
       }
