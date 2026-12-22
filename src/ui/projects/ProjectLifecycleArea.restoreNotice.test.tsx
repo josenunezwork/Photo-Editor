@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ProjectLifecycleList } from './ProjectLifecycleArea';
@@ -107,4 +107,40 @@ it('a second row’s Restore pressed while the first is running waits, then rest
   await waitFor(() => expect(status(container)?.textContent).toBe(COPY.restoredNotice('b')));
   expect(restoreDeletedProject.mock.calls).toEqual([['a'], ['b']]);
   expect(useLibraryStore.getState().projects).toEqual([]);
+});
+/** Restores that finish only when told to, with a and b in Recently deleted and b's Restore waiting for a's. */
+const queueSecond = () => {
+  let finishFirst!: () => void;
+  const restoreDeletedProject = vi.fn(async (id: string) => {
+    if (id === 'a') await new Promise<void>(resolve => { finishFirst = resolve; });
+  });
+  useLibraryStore.setState({ projects: [make('a', { deletedAt: 2 }), make('b', { deletedAt: 1 })], restoreDeletedProject } as never);
+  const view = render(<ProjectLifecycleList view="deleted" />);
+  for (const button of screen.getAllByRole('button', { name: COPY.restore })) fireEvent.click(button);
+  expect(restoreDeletedProject.mock.calls).toEqual([['a']]);
+  const settle = async () => { await act(async () => { finishFirst(); await new Promise(resolve => setTimeout(resolve, 20)); }); };
+  return { view, settle, calls: () => restoreDeletedProject.mock.calls };
+};
+it('a waiting Restore is dropped when the person leaves the list', async () => {
+  const { view, settle, calls } = queueSecond();
+  view.unmount();
+  await settle();
+  expect(calls()).toEqual([['a']]);
+});
+it('a waiting Restore is dropped when the list changes view', async () => {
+  const { view, settle, calls } = queueSecond();
+  view.rerender(<ProjectLifecycleList view="archived" />);
+  await settle();
+  expect(calls()).toEqual([['a']]);
+});
+it.each([
+  ['is gone', []],
+  ['was deleted again since', [make('b', { deletedAt: 9 })]],
+  ['is another project under the same id', [make('b', { deletedAt: 1, createdAt: 5 })]],
+])('a waiting Restore is dropped when its project %s', async (_case, rows) => {
+  const { settle, calls } = queueSecond();
+  act(() => { useLibraryStore.setState({ projects: [make('a', { deletedAt: 2 }), ...rows] } as never); });
+  await settle();
+  expect(calls()).toEqual([['a']]);
+  expect(document.querySelector('section')?.getAttribute('aria-busy')).toBe('false');
 });

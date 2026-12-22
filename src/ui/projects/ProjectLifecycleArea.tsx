@@ -136,7 +136,8 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   const focusAfter = useRef<{ id: string | null } | null>(null);
   const deleteNeighbour = useRef<string | null>(null);
   const viewEpoch = useRef(0);
-  useEffect(() => { viewEpoch.current += 1; setRestored(null); }, [view]);
+  // Leaving counts too: the hub unmounts this list on a view change, and a Restore still waiting its turn must not run then.
+  useEffect(() => { setRestored(null); return () => { viewEpoch.current += 1; }; }, [view]);
   useLayoutEffect(() => {
     const want = focusAfter.current;
     if (!want || !restored) return;
@@ -161,7 +162,8 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     markPending(id, true);
     const epoch = viewEpoch.current;
     const index = shown.findIndex(item => item.id === id);
-    const name = shown[index]?.name ?? '';
+    const pressed = shown[index];
+    const name = pressed?.name ?? '';
     const row = Array.from(section.current?.querySelectorAll<HTMLElement>('[data-project-row]') ?? []).find(el => el.dataset.projectRow === id);
     const focusInside = !!row && row.contains(document.activeElement);
     const neighbour = (shown[index + 1] ?? shown[index - 1])?.id ?? null;
@@ -169,7 +171,13 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
     let settle!: () => void;
     lastRestore.current = new Promise<void>(resolve => { settle = resolve; });
     try {
-      if (pending.current.size > 1) await before;
+      if (pending.current.size > 1) {
+        await before;
+        if (viewEpoch.current !== epoch) return;
+        // Only the archive or deletion the person pressed on: not a row since gone, or archived or deleted again.
+        const now = projectsInView(useLibraryStore.getState().projects, view).find(item => item.id === id);
+        if (!pressed || now?.createdAt !== pressed.createdAt || lifecycleTime(now, view) !== lifecycleTime(pressed, view)) return;
+      }
       const result = view === 'deleted'
         ? await useLibraryStore.getState().restoreDeletedProject(id)
         : await useLibraryStore.getState().archiveProject(id, false);
