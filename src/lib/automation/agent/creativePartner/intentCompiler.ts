@@ -2272,6 +2272,16 @@ function isNeutralOperationValue(operation: CreativeAssignmentOperationValueV1):
   return values !== null && CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1[operation.kind].every(field => (values[field] ?? 0) === 0);
 }
 
+/** The first treatment these items take off the draft, in its own slot at zero, as "undo that" leaves one. */
+function zeroedTreatment(parsed: readonly ParsedItem[], program: PlanSnapshot): CreativeAssignmentOperationV1 | null {
+  for (const { operation, scope, remove, support } of parsed) {
+    const held = remove && support === 'executable' && operation ? findOperation(program, operation.kind, scope) : undefined;
+    const zero = held && operationOf('local', held.kind, NEUTRAL[held.kind]);
+    if (held && zero && isNeutralOperationValue(zero)) return { ...zero, scope: { ...held.scope }, instanceId: held.instanceId };
+  }
+  return null;
+}
+
 /** Combine independent fields in a native slot, but never guess between opposite directions. */
 function combineClauses(words: readonly string[], request: ProgramInput, allowOverBudget = false): readonly WordedItem[] {
   const singleClause = words.length === 1;
@@ -2595,11 +2605,16 @@ function interpretCreativeAssignmentV1(input: ProgramInput, route: 'local' | 'mo
   }
   if (route === 'local' && submittedIds.size === 0 && parsed.some(item => item.remove && item.support === 'executable')) {
     const resetId = `intent-${attempt.intentRevision}-${request.stepOffset ?? 0}`;
-    const vigPrev = clauses.findIndex(c => c.operation?.kind === 'vignette' && c.scope.kind === 'whole-photo');
+    // The clause stands for "taken off" as a zero vignette, which the check proves by the vignette's absence. While the
+    // draft holds a vignette that is false and Keep would never unlock, so there the treatment taken off stays at zero.
+    const zeroed = operations.some(op => op.kind === 'vignette' && op.scope.kind === 'whole-photo') ? zeroedTreatment(parsed, program) : null;
+    if (zeroed) operations.push(zeroed);
+    const vigPrev = zeroed ? -1 : clauses.findIndex(c => c.operation?.kind === 'vignette' && c.scope.kind === 'whole-photo');
     const id = vigPrev >= 0 ? clauses[vigPrev]!.clauseId : resetId;
     const resetClause: CreativeAssignmentClauseV1 = {
       clauseId: id, wording: activeWords[0]!, required: true, acceptanceMethod: 'mechanical',
-      operation: { kind: 'vignette', vignettePermille: 0 }, scope: { kind: 'whole-photo' },
+      operation: zeroed ? operationOf('local', zeroed.kind, NEUTRAL[zeroed.kind]) : { kind: 'vignette', vignettePermille: 0 },
+      scope: zeroed ? { ...zeroed.scope } : { kind: 'whole-photo' },
       support: 'executable', assessment: 'unattempted', dependsOn: [], conflictsWith: [],
     };
     if (vigPrev >= 0) clauses[vigPrev] = resetClause; else clauses.push(resetClause);

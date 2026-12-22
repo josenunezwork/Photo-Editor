@@ -162,6 +162,29 @@ describe('Ask single decision and exact review presentation', () => {
     expect(screen.getByText(ASK_REFUSAL_COPY['proof-unavailable'])).not.toBeNull();
   });
 
+  it('says a partial draft that was never shown to do what was asked cannot be kept, rather than that it is being checked', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const clause = checked.brief!.clauses[0]!;
+    const decision = { decisionId: 'partial-1', kind: 'partial' as const, attempt: creativeAssignmentAttemptFixtureV1(), branchIds: ['branch-1'], clauseIds: ['clause-1'], delegatedResolutionAllowed: false };
+    const view: CreativeAssignmentViewV1 = { ...checked, decision, execution: 'awaiting-choice', publication: 'none', publicationReview: null,
+      brief: { ...checked.brief!, clauses: [{ ...clause, assessment: 'unattempted' }] },
+      actions: { ...checked.actions, keep: { enabled: false, reason: 'proof-unavailable' } } };
+    const rendered = render(<AskDecisionSlot {...props(view)} />);
+    const keep = screen.getByRole('button', { name: ASK_COPY.keepPartial }) as HTMLButtonElement;
+    expect(keep.disabled).toBe(true);
+    expect(keep.dataset.askKeepChecking).toBeUndefined();
+    expect(screen.getByText(ASK_DRAFT_BAR_COPY.unprovenReason)).not.toBeNull();
+    expect(screen.queryByText(ASK_REFUSAL_COPY['proof-unavailable'])).toBeNull();
+    // With Keep on the bar over the photo, the slot must not promise what Keep would apply.
+    rendered.rerender(<AskDecisionSlot {...props(view, { keepOnPhoto: true })} />);
+    expect(screen.getByText(ASK_DRAFT_BAR_COPY.unprovenReason)).not.toBeNull();
+    // Proven parts whose photo could not be read for Keep end the same way, with that reason.
+    rendered.rerender(<AskDecisionSlot {...props({ ...view,
+      brief: { ...view.brief!, clauses: [{ ...clause, assessment: 'mechanically-verified' }, { ...clause, clauseId: 'clause-2', support: 'unsupported', operation: null, assessment: 'unserved' }] },
+      actions: { ...view.actions, keep: { enabled: false, reason: 'busy' } } })} />);
+    expect(screen.getByText(ASK_DRAFT_BAR_COPY.uncheckedReason)).not.toBeNull();
+  });
+
   it('offers the unavailable Keep and its reason while the first draft is still being checked', () => {
     const rendering = creativeAssignmentViewFixtureV1({ execution: 'rendering' });
     const input = props(rendering, { progressive: { displayId: 'display-2', branchId: 'branch-9', graphDigest: 'e'.repeat(64) } });

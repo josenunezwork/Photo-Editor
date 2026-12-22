@@ -9,6 +9,8 @@ export const ASK_DRAFT_BAR_COPY = Object.freeze({
   /** The photo could not be read to check the draft, after several tries. */
   unchecked: 'Can’t check yet.',
   uncheckedReason: 'I can’t read the photo right now, so this draft isn’t checked and can’t be kept yet. You can discard it or ask again.',
+  /** The draft's check ended and could not show that every drafted part is on the photo. */
+  unprovenReason: 'I can’t confirm this draft does what you asked, so it can’t be kept. Discard it, or ask again in other words.',
   /** A Keep's History step, named as the bar named its draft. */
   historyLabel: (name: string) => `Ask: ${name}`,
   /** The draft named by what is on the photo now: "Warmer +33%". */

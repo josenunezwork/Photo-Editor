@@ -1,5 +1,6 @@
 import { useRef, useState } from 'react';
 import type { CreativeAssignmentPublicationReviewV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
+import { creativeAssignmentPartialPublicationSupportedV1 } from '@/lib/automation/agent/creativePartner/assignmentCompleteness';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import { CREATIVE_ASSIGNMENT_AMOUNT_FIELDS_V1 } from '@/lib/automation/agent/creativePartner/intentCompiler';
 import { holdCanvasPresentation } from '@/lib/shell/canvasPresentationHold';
@@ -30,7 +31,7 @@ export interface AskKeepControl {
    * refuses Keep (`invalid-input`, checked last in the actions map). Said, never a dead button with no reason.
    */
   readonly samePhoto: boolean;
-  /** The draft's check could not read the photo, so it is no longer "checking". */
+  /** The draft's check ended without an answer, or cannot show the draft does what was asked, so it is no longer "checking". */
   readonly unchecked?: boolean;
   /** Why Keep is unavailable, or null while it is available. */
   readonly reason: string | null;
@@ -73,15 +74,19 @@ export function useAskKeep({ view, onKeep, progressing, comparing = false }: Ask
   const failure = failed !== null && failed.reviewId === view.publicationReview?.reviewId ? failed.message : null;
   const pending = pendingReview !== null && pendingReview === view.publicationReview?.reviewId;
   const canKeep = askCanReviewKeep(view) && !pending && !progressing && !comparing;
-  const checking = !canKeep && !pending && !comparing && view.publication !== 'committing'
+  // The checks of a partial draft are over when it is shown. One that leaves a drafted part unshown never gets a review.
+  const settledPartial = view.decision?.kind === 'partial' && view.execution === 'awaiting-choice';
+  const unproven = !canKeep && !comparing && !progressing && settledPartial && view.presentation === 'exact-draft'
+    && view.brief !== null && !creativeAssignmentPartialPublicationSupportedV1(view.brief);
+  const checking = !canKeep && !unproven && !pending && !comparing && view.publication !== 'committing'
     && (progressing || view.currentDraft !== null) && (progressing || view.execution === 'evaluating' || view.execution === 'rendering'
       || view.actions.keep.enabled === false && view.actions.keep.reason === 'proof-unavailable');
-  const unchecked = !canKeep && !pending && !comparing && !progressing && view.execution === 'idle' && view.presentation === 'exact-draft'
+  const unchecked = unproven || !canKeep && !pending && !comparing && !progressing && (view.execution === 'idle' || settledPartial) && view.presentation === 'exact-draft'
     && view.publication !== 'committing' && !view.actions.keep.enabled && view.actions.keep.reason === 'busy';
   const samePhoto = !progressing && view.execution === 'idle' && view.presentation === 'exact-draft' && view.currentDraft !== null
     && !view.actions.keep.enabled && view.actions.keep.reason === 'invalid-input';
   const reason = canKeep ? null : comparing ? ASK_COPY.beforeHeld : progressing ? ASK_REFUSAL_COPY['proof-unavailable']
-    : samePhoto ? ASK_COPY.samePhoto : unchecked ? ASK_DRAFT_BAR_COPY.uncheckedReason
+    : samePhoto ? ASK_COPY.samePhoto : unproven ? ASK_DRAFT_BAR_COPY.unprovenReason : unchecked ? ASK_DRAFT_BAR_COPY.uncheckedReason
     : !view.actions.keep.enabled ? askRefusalLine(view, view.actions.keep.reason) : pending ? ASK_COPY.keeping : ASK_REFUSAL_COPY['proof-unavailable'];
   const keep = () => {
     const review = view.publicationReview;

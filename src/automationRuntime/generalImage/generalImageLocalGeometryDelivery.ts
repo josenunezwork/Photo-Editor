@@ -75,7 +75,9 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
       reviewRevision: ports.view().intentRevision,
       hardChecks: 'passed',
       requirementIds,
-      metRequirementIds: perspective || resize ? requirementIds : [],
+      // A request drawn here was read in full, and a placement that measures wrong is refused, so it is done; `review`
+      // still says nobody has looked at it. A correction is drawn alone from the photo and may drop what came before.
+      metRequirementIds: perspective || resize || program.intent[0]?.say === ports.input()?.goal ? requirementIds : [],
       measurement: Object.freeze(
         measuredDelta ?? { changedPixels: totalPixels, totalPixels, meanAbsoluteDelta: 0, maxOutsideMaskDelta: null, opaquePixels },
       ),
@@ -188,7 +190,8 @@ export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: Loc
         reviewRevision: revision,
         hardChecks: 'passed',
         requirementIds: ids,
-        metRequirementIds: [],
+        // Whether it is also sharper is not measured (`sharpnessUnverified`).
+        metRequirementIds: !sharpnessRequested && plan.program.intent[0]?.say === captured.goal ? ids : [],
         measurement: Object.freeze({
           changedPixels: target.width * target.height,
           totalPixels: target.width * target.height,

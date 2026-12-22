@@ -9,6 +9,7 @@ import { PERSPECTIVE_STRAIGHTEN_COPY } from '@/lib/automation/generalImage/persp
 import { perspectiveRoomFixture } from '@/test/perspectiveRoomFixture';
 import { downsampleWholePhotoRgba } from '@/lib/automation/generalImage/wholePhotoScale';
 import { GENERAL_IMAGE_PROTOCOL, type GeneralImageCanvasPort, type GeneralImageWorkerPort } from '@/lib/automation/generalImage/types';
+import { generalImageResultLineFromView } from '@/ui/automation/agentRun/generalImage/generalImageResultLine';
 import { createGeneralImageTaskController } from './generalImageTaskController';
 
 const framing = 'Center the product. Resize to 240 × 200 px with 20 px margins.';
@@ -186,6 +187,7 @@ describe('local photo framing', () => {
     ['Make the background black.', 260, 180, [0, 0, 0]],
     [`${framing} ${background}`, 240, 200, [255, 255, 255]],
     ['Remove the background.', 260, 180, [0, 0, 0]],
+    ['make the background white and center the product', 260, 180, [255, 255, 255]],
   ] as const)('delivers %s with no worker calls', async (goal, width, height, corner) => {
     const { controller, worker, start, publish, gate, retained } = fixture();
     await start(goal);
@@ -198,6 +200,8 @@ describe('local photo framing', () => {
       post: [],
     });
     const candidate = controller.getSnapshot().candidates[0]!;
+    // Drawn as asked, so the bar never says "Not done", though nobody has looked at it yet.
+    expect(generalImageResultLineFromView(controller.getSnapshot(), candidate)?.kind).not.toBe('partial');
     expect(candidate.layerProgram).toBe(true);
     const rgba = decodeGeneralImagePixels(candidate.pixels)!;
     expect(Array.from(rgba.slice(0, 3))).toEqual(corner);
