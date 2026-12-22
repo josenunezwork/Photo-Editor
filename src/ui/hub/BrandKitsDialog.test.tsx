@@ -68,6 +68,8 @@ it('creates a brand kit from a saved look with swatches, and refuses bad colors 
   const storage = memoryStorage();
   renderDialog(storage);
   expect(screen.getByText(COPY.empty)).toBeTruthy();
+  // The actions sit in the pinned footer, outside the body that scrolls.
+  expect(screen.getByRole('button', { name: COPY.newKit }).closest('[data-dialog-scroll-hint]')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
 
   fireEvent.change(screen.getByRole('textbox', { name: COPY.nameLabel }), { target: { value: 'Storefront A' } });
@@ -346,7 +348,6 @@ it('with no saved looks the Look list gives way to the instruction, Save Brand K
   expect(screen.queryByRole('combobox', { name: COPY.lookFieldLabel })).toBeNull();
   const save = screen.getByRole('button', { name: COPY.save });
   expect(save.getAttribute('aria-disabled')).toBe('true');
-  expect(save.className).toContain('opacity-50');
   expect(screen.getByRole('heading', { name: 'New Brand Kit' })).toBeTruthy();
   expect(COPY.swatchesHint).toBe('Up to 8 hex colors, separated by commas');
 });
@@ -360,5 +361,4 @@ it('with a saved look the Look list is drawn on the control fill and Save Brand 
   expect(screen.queryByText(COPY.noLooks)).toBeNull();
   const save = screen.getByRole('button', { name: COPY.save });
   expect(save.getAttribute('aria-disabled')).toBeNull();
-  expect(save.className).not.toContain('opacity-50');
 });

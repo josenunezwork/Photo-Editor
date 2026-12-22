@@ -18,17 +18,17 @@ import { saveTextFile } from '@/lib/export/encode';
 import { useLibraryStore } from '@/state/libraryStore';
 import { ConfirmDialog, Dialog, Select } from '@/ui/primitives';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
+import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
+import { DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
 // Type only: the Look reader pulls the engine and method code, so it is loaded at first use below.
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
-import { GHOST, PRIMARY } from '@/ui/projects/projectButtonStyles';
+import { GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
 // Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
 const SECTION = 'grid gap-3 rounded-floating bg-control-fill p-3';
 const INPUT = 'focus-ring min-h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary transition-colors duration-150 ease-pro placeholder:text-muted hover:bg-control-fill-hover';
-/** Secondary on the dialog surface: the field fill, which stays visible on white (the lifted fill is white in light). */
-const BUTTON = 'btn btn-quiet focus-ring mo-press inline-flex min-h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11';
 const CHOOSE_LOOK = '__choose__';
 const KEEP_CURRENT = '__keep__';
 /** Where focus goes once the form or a delete leaves the list: a kit's Edit button, or New Brand Kit…. */
@@ -132,6 +132,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     },
   }).current;
   const unreadableId = useId();
+  const formId = useId();
 
   const formOpen = form !== null;
   useLayoutEffect(() => {
@@ -313,7 +314,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
 
   // Looks loaded and there are none to pick: the list would hold only its prompt, so the instruction takes its place.
   const noLooksToPick = form !== null && !form.editing && !looksFailed && looks !== null && looks.length === 0;
-  const formView = form ? <form aria-labelledby="brand-kit-form-title" className="grid gap-3" data-brand-kit-form="true"
+  const formView = form ? <form aria-labelledby="brand-kit-form-title" className="grid gap-3" data-brand-kit-form="true" id={formId}
     onSubmit={event => { event.preventDefault(); void submit(); }}>
     <h3 className="text-[13px] font-semibold text-primary" id="brand-kit-form-title">{form.editing ? COPY.formEditTitle : COPY.formNewTitle}</h3>
     <label className="grid gap-1 text-[12px] text-secondary">
@@ -339,7 +340,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     </div>
     {looksFailed ? <div className="flex flex-wrap items-center gap-2">
       <p className="text-[12px] text-primary" role="status">{COPY.looksFailed}</p>
-      <button className={BUTTON} onClick={() => { focusLooksOnLoad.current = true; loadLooks(); }} type="button">{COPY.looksRetry}</button>
+      <button className={SECONDARY} onClick={() => { focusLooksOnLoad.current = true; loadLooks(); }} type="button">{COPY.looksRetry}</button>
     </div>
       : looks === null ? <p className="text-[12px] text-secondary" role="status">{COPY.looksLoading}</p> : null}
     <label className="grid gap-1 text-[12px] text-secondary">
@@ -350,15 +351,20 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     </label>
     {/* Outside the label: the preview's swatch names must not join the field's accessible name. */}
     <SwatchRow swatches={normalizeBrandKitSwatches(form.swatches.split(',')) ?? []} />
-    <div className="flex flex-wrap justify-end gap-2">
-      {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
-      <button aria-disabled={busy || undefined} className={GHOST} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
-      <button aria-disabled={busy || noLooksToPick || undefined} className={noLooksToPick ? `${PRIMARY} opacity-50` : PRIMARY} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
-    </div>
   </form> : null;
 
+  // Pinned below the scrolling body: a long list of kits never pushes the one main action out of view.
+  const footer = form ? <>
+    {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
+    <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
+    <button aria-disabled={busy || noLooksToPick || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit">{busy ? COPY.saving : COPY.save}</button>
+  </> : <>
+    <button className={BUTTON_SECONDARY_LARGE} {...refused} onClick={() => { if (writable && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
+    <button className={DIALOG_SUBMIT_BUTTON_CLASS} {...refused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
+  </>;
+
   return <>
-    <Dialog description={COPY.description} dismissable={!busy} icon={Palette} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} surfaceWidthClass="w-[min(560px,calc(100vw-2rem))]" title={COPY.title}>
+    <Dialog description={COPY.description} dismissable={!busy} footer={footer} icon={Palette} initialFocusRef={initialFocus} onOpenChange={onOpenChange} open={open} scrollHint surfaceWidthClass={DIALOG_WIDTH_MD} title={COPY.title}>
       <div className="grid gap-3" data-brand-kits-dialog="true">
         {state.status === 'unreadable' ? <p className="text-[12px] text-primary" id={unreadableId} role="alert">{COPY.unreadable}</p> : null}
         {state.status === 'ok' && state.unreadableCount ? <p className="text-[12px] text-secondary">{COPY.skipped(state.unreadableCount)}</p> : null}
@@ -376,16 +382,12 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
                 </span>
               </div>
               <div className="flex flex-wrap justify-end gap-2">
-                <button aria-label={`${COPY.edit} ${kit.name}`} className={BUTTON} data-brand-kit-edit="true" {...refused} onClick={() => startForm(kit)} type="button">{COPY.edit}</button>
+                <button aria-label={`${COPY.edit} ${kit.name}`} className={SECONDARY} data-brand-kit-edit="true" {...refused} onClick={() => startForm(kit)} type="button">{COPY.edit}</button>
                 <button aria-label={`${COPY.saveToFile} ${kit.name}`} className={GHOST} onClick={() => saveToFile(kit)} type="button">{COPY.saveToFile}</button>
                 <button aria-label={`${COPY.delete} ${kit.name}`} className={GHOST} {...refused} onClick={() => { if (writable) setDeleting(kit); }} type="button">{COPY.delete}</button>
               </div>
             </li>)}
           </ul> : null}
-          <div className="flex flex-wrap justify-end gap-2">
-            <button className={BUTTON} {...refused} onClick={() => { if (writable && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
-            <button className={PRIMARY} {...refused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
-          </div>
         </div>}
         <input accept=".json,application/json" className="sr-only" data-brand-kit-file-input="true"
           onChange={event => void openFile(event.currentTarget.files?.[0])} ref={fileInput} tabIndex={-1} type="file" />
