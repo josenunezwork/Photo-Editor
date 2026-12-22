@@ -2993,7 +2993,7 @@ export function LayersPanel() {
                     activeLayer?.clipToBelow
                       ? 'bg-accent-muted text-primary'
                       : 'bg-button-fill text-primary hover:bg-button-fill-hover',
-                    !activeLayerCanClip && 'pointer-events-none opacity-45',
+                    !activeLayerCanClip && 'pointer-events-none opacity-dim',
                   )}
                   disabled={!activeLayerCanClip}
                   onClick={() => activeLayer && setLayerClipToBelow(activeLayer.id, !activeLayer.clipToBelow)}

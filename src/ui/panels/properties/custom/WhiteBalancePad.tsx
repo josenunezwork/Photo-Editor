@@ -331,7 +331,7 @@ export function WhiteBalancePad({ temperature, tint, temperatureRange, tintRange
             aria-pressed={photoPicker.active && photoPicker.available}
             className={'btn btn-quiet focus-ring mo-press inline-flex h-7 w-full items-center justify-center gap-1.5 rounded px-2 text-[11px] font-medium transition-colors duration-150 ease-pro [@media(pointer:coarse)]:h-11 '
               + (!photoPicker.available
-                ? 'cursor-not-allowed bg-button-fill text-secondary opacity-40'
+                ? 'cursor-not-allowed bg-button-fill text-secondary opacity-dim'
                 : photoPicker.active
                   ? 'bg-accent-surface text-primary'
                   : 'bg-button-fill text-primary hover:bg-button-fill-hover')}

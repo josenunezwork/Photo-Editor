@@ -289,7 +289,7 @@ const CULL_ICON_BUTTON_CLASS =
 // Previous/Next sit in the preview's 56 px side margins, 12 px from the edge, vertically centred: 32 px round,
 // above the panes and below the closing overlay (z-20). `!` beats the size="sm" 28 px square.
 const CULL_ARROW_BUTTON_CLASS =
-  'absolute inset-y-0 z-10 my-auto !h-8 !w-8 !rounded-full bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:opacity-40 [@media(pointer:coarse)]:!h-10 [@media(pointer:coarse)]:!w-10 ';
+  'absolute inset-y-0 z-10 my-auto !h-8 !w-8 !rounded-full bg-elevated shadow-[inset_0_0_0_1px_var(--hairline)] hover:bg-control-fill-hover aria-disabled:cursor-default aria-disabled:opacity-dim [@media(pointer:coarse)]:!h-10 [@media(pointer:coarse)]:!w-10 ';
 const CULL_TOGGLE_ACTIVE_CLASS =
   'bg-accent-surface-strong text-accent hover:bg-accent-surface-strong hover:text-accent';
 

@@ -320,7 +320,7 @@ export function MaskProperties({ layer, documentId, maskActive }: { layer: Layer
             }}>{COPY.enable}</button>}
           </div> : null}
           <div aria-describedby={lockedReason ? lockedId : undefined} role="group" aria-label={COPY.edits}
-            className={'space-y-3.5' + (lockedReason ? ' opacity-50' : '')} {...(lockedReason ? INERT : {})}>
+            className={'space-y-3.5' + (lockedReason ? ' opacity-dim' : '')} {...(lockedReason ? INERT : {})}>
             <div className="flex items-center gap-1.5">
               <button className={toggleButton + ' flex-1'} type="button" aria-pressed={layer.maskProperties?.inverted ?? false}
                 onClick={() => setProperties(layer.id, { inverted: !layer.maskProperties?.inverted })}>{COPY.invert}</button>

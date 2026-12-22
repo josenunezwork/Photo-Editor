@@ -172,7 +172,7 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
           <span className="text-secondary">{projection.summary}</span>
         </p>
         {onUndo ? (
-          <ProjectUndoButton busy={busy} className={COMPACT_ACTION_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>
+          <ProjectUndoButton busy={busy} className={COMPACT_ACTION_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-dim'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>
             {COPY.undoMarks}
           </ProjectUndoButton>
         ) : null}
@@ -202,12 +202,12 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
       {!isExport && anyRetryable ? <p className="mt-2 text-[11px] leading-5 text-secondary">{COPY.retryNotice}</p> : null}
       <div className="mt-3 flex flex-wrap gap-2">
         {onUndo && (result.operation.kind === 'rating' || result.operation.kind === 'flag' || result.operation.kind === 'clear-product')
-          ? <ProjectUndoButton busy={busy} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-50'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>{COPY.undoMarks}</ProjectUndoButton> : null}
+          ? <ProjectUndoButton busy={busy} className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-dim'} onFocusLost={onUndoFocusLost} onUndo={onUndo}>{COPY.undoMarks}</ProjectUndoButton> : null}
         {isExport ? (retryAvailable ? (
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onRetry} type="button">{PROJECT_BATCH_EXPORT_COPY.resume}</button>
         ) : null) : anyRetryable ? (retryRefusal !== null ? (
           <Tooltip content={retryRefusal} side="top">
-            <button aria-disabled aria-label={refusedProjectControlName(COPY.retry, retryRefusal)} className={DIALOG_CANCEL_BUTTON_CLASS + ' opacity-50'} type="button">{COPY.retry}</button>
+            <button aria-disabled aria-label={refusedProjectControlName(COPY.retry, retryRefusal)} className={DIALOG_CANCEL_BUTTON_CLASS + ' opacity-dim'} type="button">{COPY.retry}</button>
           </Tooltip>
         ) : (
           <button className={DIALOG_CANCEL_BUTTON_CLASS} disabled={busy} onClick={onRetry} type="button">{COPY.retry}</button>
@@ -230,7 +230,7 @@ export function ProjectDocumentSelectionResults({ result, removal, removing = fa
         {removing && onStop ? (
           <button
             aria-disabled={stopping || undefined}
-            className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-60'}
+            className={DIALOG_CANCEL_BUTTON_CLASS + ' aria-disabled:cursor-not-allowed aria-disabled:opacity-dim'}
             data-selection-removal-stop="true"
             onClick={() => {
               if (stopping) return;

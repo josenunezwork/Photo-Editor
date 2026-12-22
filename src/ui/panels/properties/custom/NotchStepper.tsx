@@ -127,7 +127,7 @@ export function NotchStepper({ createGesture, label, value, min, max, step, defa
   const suffixText = suffix?.trim();
   const spoken = numberText(value, 0) + (suffixText ? ' ' + suffixText : '');
   const motion = reduced ? '' : 'transition-[transform,box-shadow,background-color,opacity] duration-150 ease-pro';
-  const stepButton = 'focus-ring grid h-6 w-6 shrink-0 place-items-center rounded-floating text-muted hover:bg-control-fill-hover hover:text-secondary disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 transition-colors duration-150 ease-pro motion-reduce:transition-none';
+  const stepButton = 'focus-ring grid h-6 w-6 shrink-0 place-items-center rounded-floating text-muted hover:bg-control-fill-hover hover:text-secondary disabled:cursor-not-allowed disabled:opacity-dim [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11 transition-colors duration-150 ease-pro motion-reduce:transition-none';
 
   return (
     <div className="space-y-1" data-motion={reduced ? 'still' : 'live'} data-notch-stepper={label}>

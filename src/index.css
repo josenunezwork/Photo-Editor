@@ -592,7 +592,7 @@
 
   :where(input[type='checkbox'], input[type='radio'], input[type='range'], input[type='color'], select:not([multiple], [size])):where(:disabled, [aria-disabled='true']) {
     cursor: not-allowed;
-    opacity: 0.4;
+    opacity: var(--dim-opacity);
   }
 
   /* Range: the Slider's 4px track and 14px white thumb (no fill; a raw range cannot paint one without script). */

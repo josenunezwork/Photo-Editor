@@ -124,7 +124,7 @@ export function ProjectMethodComparison({ title, comparison, thumbnail, afterFal
         {pair ? <RgbaView actual={actual} className={imageClass} fit={!actual} label={photoLabel(COPY.after)} pixels={pair.after} />
           : <p className="min-w-0 break-words px-2 text-center text-[12px] text-secondary">{afterFallback}</p>}
         <figcaption className={CAPTION}>{COPY.after}</figcaption>
-        {onInspect ? <Tooltip content={inspectUnavailable ? PROJECT_METHOD_INSPECTOR_COPY.noPreview : PROJECT_METHOD_INSPECTOR_COPY.inspect} side="left"><IconButton aria-disabled={inspectUnavailable || undefined} className={`absolute right-2 top-2 ${OVERLAY}${inspectUnavailable ? ' cursor-not-allowed opacity-40' : ''}`}
+        {onInspect ? <Tooltip content={inspectUnavailable ? PROJECT_METHOD_INSPECTOR_COPY.noPreview : PROJECT_METHOD_INSPECTOR_COPY.inspect} side="left"><IconButton aria-disabled={inspectUnavailable || undefined} className={`absolute right-2 top-2 ${OVERLAY}${inspectUnavailable ? ' cursor-not-allowed opacity-dim' : ''}`}
           label={PROJECT_METHOD_INSPECTOR_COPY.inspect} onClick={event => { if (!inspectUnavailable) onInspect(event.currentTarget); }}
           size="sm" tabIndex={tabIndex}>
           <Maximize2 aria-hidden="true" size={14} />

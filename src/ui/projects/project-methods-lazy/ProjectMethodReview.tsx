@@ -2651,7 +2651,7 @@ function ReviewJob({ jobId, project, actions, footerHost, initialSection, focusA
         {showingHeld ? sectionLink(heldSegmentId, REVIEW_COPY.heldSegment(held.size))
           : otherSections.filter(section => section.count > 0).map(section => sectionLink(section.id, section.label))}
       </div> : null}
-      {held.size > 0 && !showingHeld ? <a aria-disabled={busy || undefined} className={`${GHOST}${busy ? ' pointer-events-none opacity-50' : ''}`} data-project-method-nav-show-held="true" href={`#${readySection.id}`} onClick={event => {
+      {held.size > 0 && !showingHeld ? <a aria-disabled={busy || undefined} className={`${GHOST}${busy ? ' pointer-events-none opacity-dim' : ''}`} data-project-method-nav-show-held="true" href={`#${readySection.id}`} onClick={event => {
         event.preventDefault();
         if (busy) return;
         setShowOnly({ kind: 'held' });

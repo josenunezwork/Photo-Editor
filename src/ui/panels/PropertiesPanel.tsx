@@ -1324,7 +1324,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 className={clsx(
                   'btn btn-ghost focus-ring mo-press inline-flex h-7 items-center justify-center rounded px-1.5 text-[12px] font-medium transition-colors duration-150 ease-pro',
                   effectSoloDisabled
-                    ? 'cursor-not-allowed text-muted opacity-40'
+                    ? 'cursor-not-allowed text-muted opacity-dim'
                     : effectSoloActive
                       ? 'bg-accent-surface-strong text-primary'
                       : 'text-secondary hover:bg-button-fill hover:text-primary',
@@ -1433,7 +1433,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                                     aria-current={active ? 'true' : undefined}
                                     aria-label={primaryLabel}
                                     className={clsx(
-                                      'focus-ring min-h-[50px] min-w-0 rounded px-2 py-1.5 text-left transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
+                                      'focus-ring min-h-[50px] min-w-0 rounded px-2 py-1.5 text-left transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-dim',
                                       active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
                                     )}
                                     disabled={!canAddToLayer && !canAddAsAdjustment}
@@ -2940,7 +2940,7 @@ function TextEditorSection({
             value={text.overflow ?? 'visible'}
           />
         </div>
-        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
+        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-dim [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
       </div>
       <InspectorInlineDisclosure
         id="text-styles"
