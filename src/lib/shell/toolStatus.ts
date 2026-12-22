@@ -638,13 +638,13 @@ export function gradientDitherToggleItems(): ToolToggleOptionMeta[] {
 export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
-      ariaLabel: 'Use fixed clone source',
+      ariaLabel: 'Same spot source',
       label: 'Same spot',
       tooltip: 'Every stroke copies from the source you set',
       value: 'fixed',
     },
     {
-      ariaLabel: 'Use aligned clone source',
+      ariaLabel: 'Aligned source',
       label: 'Aligned',
       tooltip: 'The source follows the brush from one stroke to the next',
       value: 'aligned',
@@ -652,20 +652,19 @@ export function cloneAlignmentToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-/** All layers / This layer sample source (All layers first, as in Wand, Bucket Fill, Magnetic Lasso and Picker), shared by Clone and Healing; `tool` picks the verb. */
-export function cloneSampleSourceToggleItems(tool: 'clone' | 'heal' = 'clone'): ToolToggleOptionMeta[] {
-  const verb = tool === 'heal' ? 'Heal' : 'Clone';
+/** All layers / This layer sample source (All layers first, as in Wand, Bucket Fill, Magnetic Lasso and Picker), shared by Clone and Healing. */
+export function cloneSampleSourceToggleItems(): ToolToggleOptionMeta[] {
   return [
     {
-      ariaLabel: verb + ' from the merged visible image',
+      ariaLabel: 'Sample all layers',
       label: 'All layers',
-      tooltip: verb + ' from everything you see',
+      tooltip: 'Sample everything you see',
       value: 'merged',
     },
     {
-      ariaLabel: verb + ' from the active layer',
+      ariaLabel: 'Sample this layer',
       label: 'This layer',
-      tooltip: verb + ' from the active layer only',
+      tooltip: 'Sample the active layer only',
       value: 'layer',
     },
   ];

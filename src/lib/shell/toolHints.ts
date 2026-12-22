@@ -97,7 +97,7 @@ function cloneSourceRoutesHint(platform: string): string {
 
 /** Healing keeps source texture and publishes one undoable stroke on release. */
 export function healToolHint(platform = currentPlatformLabel()): string {
-  return `Drag to repair; Spot Healing works up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px. ${cloneSourceRoutesHint(platform)} pins a source.`;
+  return `Drag to repair; Spot Healing works up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px. For your own source, ${cloneSourceRoutesHint(platform)}.`;
 }
 
 /** Transform's idle hints. Esc and Enter belong to Distort only. */
@@ -293,7 +293,7 @@ export function toolHintText(activeTool: ToolId, context: ToolHintContext, platf
       return 'Select an unlocked pixel layer to clone.';
     }
 
-    return cloneSourceRoutesHint(platform) + ' pins the clone source, then drag to paint ' + targetName(context) + '.';
+    return cloneSourceRoutesHint(platform) + ' first, then drag to paint ' + targetName(context) + '.';
   }
 
   if (activeTool === 'heal') {
