@@ -90,7 +90,7 @@ import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resize
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
 import { bumpRevision, updateLayer, type Document as EditorDocument } from '@/model/Document';
-import type { GuideOrientation } from '@/model/Guide';
+import type { Guide, GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   applyFeatherRadius,
@@ -2307,6 +2307,12 @@ function quadRotationDelta(start: TransformCorners, corners: TransformCorners): 
   return delta - Math.ceil((delta - Math.PI) / (2 * Math.PI)) * 2 * Math.PI;
 }
 
+/** The guides a Crop or Marquee edge snaps to now. Alt bypasses them, as it does for Move. */
+function edgeSnapGuides({ altKey }: { readonly altKey: boolean }): readonly Guide[] {
+  const { document, showGuides, snapToGuides } = useEditorStore.getState();
+  return document && showGuides && snapToGuides && !altKey ? document.guides : [];
+}
+
 export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInteractionResult {
   const {
     activeEditTarget,
@@ -2507,7 +2513,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (!spacePressedRef.current) {
         const constraints = resolveMarqueeDragConstraints(marqueeGestureRef.current, { shiftKey, altKey });
         const aspectRatio = aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
-        live.rect = normalizedRect(live.start, live.current, constraints.constrainAspect, constraints.fromCenter, aspectRatio);
+        const current = snapPointToGuides(live.current, edgeSnapGuides({ altKey }), useEditorStore.getState().viewport.zoom);
+        live.rect = normalizedRect(live.start, current, constraints.constrainAspect, constraints.fromCenter, aspectRatio);
       }
       if (brushCursorRef.current) {
         brushCursorRef.current = { ...brushCursorRef.current };
@@ -6469,11 +6476,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
   const panInReach = (pan: { panX: number; panY: number }, zoom = useEditorStore.getState().viewport.zoom) => (
     document ? clampViewportPan(pan, document, useEditorStore.getState().canvasSize, zoom) : pan
-  );
-
-  // Alt bypasses snapping for Crop and Marquee edges, as it does for Move.
-  const edgeSnapGuides = (event: { readonly altKey: boolean }) => (
-    document && showGuides && snapToGuides && !event.altKey ? document.guides : []
   );
 
   const startGuideDrag = (
