@@ -30,6 +30,15 @@ export function niceRulerStep(minDocumentUnits: number): number {
   return magnitude * 10;
 }
 
+/**
+ * How many parts to cut a major step into: round values between the labels (10 into 2s, 20 into 5s, 50 into 10s),
+ * and never a tick inside a single photo pixel.
+ */
+function rulerSubdivisions(majorStep: number): number {
+  if (majorStep < 10) return Math.max(1, Math.round(majorStep));
+  return Number(majorStep.toExponential()[0]) === 2 ? 4 : 5;
+}
+
 export function formatRulerValue(value: number): string {
   if (Math.abs(value) >= 100 || Math.abs(value - Math.round(value)) < EPSILON) {
     return Math.round(value).toString();
@@ -41,7 +50,7 @@ export function formatRulerValue(value: number): string {
 export function buildRulerTicks({
   documentLength,
   minMajorSpacing = 72,
-  subdivisions = 4,
+  subdivisions,
   viewportLength,
   viewportStart,
   zoom,
@@ -58,8 +67,9 @@ export function buildRulerTicks({
     return [];
   }
 
-  const majorStep = niceRulerStep(minMajorSpacing / zoom);
-  const minorStep = majorStep / Math.max(1, Math.round(subdivisions));
+  // The smallest thing on the ruler is a photo pixel, so no label falls between two.
+  const majorStep = Math.max(1, niceRulerStep(minMajorSpacing / zoom));
+  const minorStep = majorStep / Math.max(1, Math.round(subdivisions ?? rulerSubdivisions(majorStep)));
   const firstVisibleDocumentValue = Math.max(0, -viewportStart / zoom);
   const lastVisibleDocumentValue = Math.min(documentLength, (viewportLength - viewportStart) / zoom);
 

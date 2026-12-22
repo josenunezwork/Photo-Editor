@@ -35,6 +35,18 @@ describe('buildRulerTicks', () => {
     expect(ticks[0]).toMatchObject({ position: 0, major: false });
   });
 
+  it.each([
+    [1, [0, 20, 40, 60, 80, 100]],
+    [4, [0, 5, 10, 15, 20]],
+    [2, [0, 10, 20, 30, 40, 50]],
+    [16, [0, 1, 2, 3, 4, 5]],
+    [64, [0, 1, 2]],
+  ] as const)('puts the small ticks on round, whole pixels at %i×', (zoom, first) => {
+    const values = buildRulerTicks({ documentLength: 4000, viewportLength: 900, viewportStart: 0, zoom }).map((tick) => tick.value);
+    expect(values.slice(0, first.length)).toEqual(first);
+    expect(values.every(Number.isInteger)).toBe(true);
+  });
+
   it('clamps ticks to the document bounds', () => {
     const ticks = buildRulerTicks({
       documentLength: 128,
