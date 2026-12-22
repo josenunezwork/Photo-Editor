@@ -8,7 +8,7 @@ import { flushRecoveryCheckpoint, registerRecoveryCheckpointWriter } from '@/lib
 import { releaseRecoveryCopy } from '@/lib/platform/recoveryHold';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { isTiledRecoverySession, loadRecoverySession } from '@/lib/platform/sessionRecovery';
-import { createBlankDocument } from '@/model/Document';
+import { createBlankDocument, type Document } from '@/model/Document';
 import { createHistoryState } from '@/state/history';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore, type EditorDocumentSession } from '@/state/editorStore';
@@ -48,6 +48,7 @@ const macrotask = () => new Promise<void>((done) => { setImmediate(done); });
 const named = (name: string) => Object.assign(new Error(name), { name });
 const sessionTab = (id: string, session: EditorDocumentSession): DocumentTabSession =>
   ({ ...createEmptyDocumentTab(id), kind: 'document', title: session.document!.name, dirty: session.dirty, session });
+const dialog = (showSaveFilePicker: () => Promise<FileSystemFileHandle>) => { Object.assign(window, { showSaveFilePicker }); };
 const tabOpen = () => useDocumentTabsStore.getState().tabs.some((tab) => tab.id === 'source');
 
 function reset() {
@@ -83,7 +84,7 @@ async function run(base: Base, steps: readonly Step[]): Promise<string | null> {
     const here = wait++;
     for (const step of steps) if (step.wait === here) {
       reached += 1;
-      const turns = (left: number): Promise<void> => left === 0 ? Promise.resolve().then(() => act(step.event)) : Promise.resolve().then(() => turns(left - 1));
+      const turns = (left: number): Promise<unknown> => left === 0 ? Promise.resolve().then(() => act(step.event)) : Promise.resolve().then(() => turns(left - 1));
       running.push(turns(step.turns));
     }
     await macrotask();
@@ -171,8 +172,8 @@ async function run(base: Base, steps: readonly Step[]): Promise<string | null> {
   }
 
   try {
-    const pick = (disk: Disk, name: string) => { window.showSaveFilePicker = (async () => {
-      await at(); disk.bytes = []; await at(); return handleOn(disk, name); }) as never; };
+    const pick = (disk: Disk, name: string) => { dialog(async () => {
+      await at(); disk.bytes = []; await at(); return handleOn(disk, name); }); };
     pick(F, 'f.gimpshop');
     await autosave();
     if (base !== 'first save') {
@@ -187,7 +188,7 @@ async function run(base: Base, steps: readonly Step[]): Promise<string | null> {
     }
     wait = 0;
     if (base === 'save as') pick(G, 'g.gimpshop');
-    if (base === 'cancelled save as') window.showSaveFilePicker = (async () => { await at(); await at(); throw named('AbortError'); }) as never;
+    if (base === 'cancelled save as') dialog(async () => { await at(); await at(); throw named('AbortError'); });
     noRoom = base === 'save without room for 16 bits';
     failWrite = base === 'failed save over itself';
     const requested = base === 'first save' || base === 'save in place' || base === 'save without room for 16 bits' ? undefined : 'copy.gimpshop';
@@ -199,7 +200,7 @@ async function run(base: Base, steps: readonly Step[]): Promise<string | null> {
     // Work that waits for a finished tab change polls, and copies are written behind the scenes.
     await new Promise((done) => { setTimeout(done, 15); });
     const copy = await loadRecoverySession('source');
-    const copied = copy !== null && isTiledRecoverySession(copy) && versionOf(copy.document) === version && copy.layerResources[0]?.deepSource !== undefined;
+    const copied = copy !== null && isTiledRecoverySession(copy) && versionOf(copy.document as Document) === version && copy.layerResources[0]?.deepSource !== undefined;
     const open = tabOpen();
     if (copied) copiedOrders += 1;
     const held = open ? inFile() : heldWhenClosed;
