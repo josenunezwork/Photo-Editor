@@ -186,7 +186,7 @@ operation. It re-processes whatever is composited beneath it.
 
 With an active selection, the new layer gets a mask made from it, soft edges included, and the
 selection is cleared, so the adjustment stays where you selected. One Undo removes the layer and
-brings the selection back.
+brings the selection back; **Select ▸ Reselect** (**Shift+Cmd/Ctrl+D**) brings it back and keeps the layer.
 
 - **Layer ▸ New Adjustment Layer** offers **New Curves Adjustment Layer**, **New Levels
   Adjustment Layer**, **New Exposure Adjustment Layer**, **New Hue-Saturation Adjustment Layer**,

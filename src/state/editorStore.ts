@@ -8051,6 +8051,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
       attachOperatorHistoryRecipeMintWitnessV1(command, before, after, operatorNodeRecipeMintV1(node, true));
       adjustmentLayerCreations.add(command);
       executeCommand(command);
+      if (masked) set({ droppedSelection: { documentId: before.id, selection: before.selection! } });
     },
     toggleEffect: (layerId, nodeId) => {
       const document = get().document;

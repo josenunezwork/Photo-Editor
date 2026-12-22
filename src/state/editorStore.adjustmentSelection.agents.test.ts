@@ -35,7 +35,7 @@ afterEach(() => {
 });
 
 describe('a recording keeps the area when the new masked adjustment is tuned', () => {
-  function runRecordFlow(withBridge: boolean, tune = true) {
+  function runRecordFlow(withBridge: boolean, tune = true, reselect = false) {
     const W = 16;
     const H = 16;
     store().newDocument(W, H, 'white');
@@ -61,6 +61,7 @@ describe('a recording keeps the area when the new masked adjustment is tuned', (
       store().setSelectionDirect(createSelectionFromMask(W, H, leftHalf), 'Marquee select');
       store().addAdjustmentLayer('exposure');
       const addedLayer = store().document!.layers.at(-1)!;
+      if (reselect) store().reselect();
       const node = addedLayer.effects[0]!;
       if (tune) {
         const started = store().beginEffectParamChange(addedLayer.id, node.id, 'param');
@@ -79,6 +80,13 @@ describe('a recording keeps the area when the new masked adjustment is tuned', (
 
   it('keeps the selected half without a canvas bridge', () => {
     const recorded = runRecordFlow(false);
+    expect(recorded.unrecorded).toEqual([]);
+    expect(recorded.steps).toHaveLength(1);
+    expect(recorded.steps[0]!.binding).toEqual({ kind: 'relative-box', of: 'canvas', x0: 0, y0: 0, x1: 0.5, y1: 1 });
+  });
+
+  it('keeps the selected half when the person reselects it before tuning', () => {
+    const recorded = runRecordFlow(true, true, true);
     expect(recorded.unrecorded).toEqual([]);
     expect(recorded.steps).toHaveLength(1);
     expect(recorded.steps[0]!.binding).toEqual({ kind: 'relative-box', of: 'canvas', x0: 0, y0: 0, x1: 0.5, y1: 1 });

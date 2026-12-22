@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { recordedFromHistoryV1 } from '@/lib/automation/recorded/recordedFromHistory';
 import { createEmptySelection, createSelectionFromMask } from '@/model/Selection';
-import { useEditorStore } from './editorStore';
+import { reselectableSelection, useEditorStore } from './editorStore';
 import type { LayerResourceBridge } from './layerResourceBridge';
 
 const store = () => useEditorStore.getState();
@@ -101,4 +101,35 @@ it('a recording of select, then add an adjustment keeps the adjustment step', ()
   const recorded = recordedFromHistoryV1(store().history.undoStack, { startIndex: 0, endIndex: 1 }, new Map());
   expect(recorded.unrecorded).toEqual([]);
   expect(recorded.steps).toHaveLength(1);
+});
+
+it('Reselect brings back the selection a new adjustment took, and Undo restores it once', () => {
+  openWithBridge();
+  store().setSelectionDirect(createSelectionFromMask(WIDTH, HEIGHT, softCoverage()));
+  store().clearHistory();
+  const coverage = Array.from(softCoverage());
+  const live = () => { const selection = store().document!.selection; return selection && Array.from(selection.data); };
+
+  store().addAdjustmentLayer('levels');
+  expect(live()).toBeNull();
+  store().reselect();
+  expect(live()).toEqual(coverage);
+  expect(store().document!.layers.at(-1)!.hasMask).toBe(true);
+  expect(store().history.undoStack.map(command => command.label)).toEqual(['Add Levels adjustment layer', 'Reselect']);
+
+  store().undo();
+  expect(live()).toBeNull();
+  store().undo();
+  expect(live()).toEqual(coverage);
+  expect(store().document!.layers).toHaveLength(1);
+  expect(store().history.undoStack).toHaveLength(0);
+  expect(reselectableSelection(store())).toBeNull();
+});
+
+it('a failed add leaves nothing to reselect', () => {
+  openWithBridge(vi.fn(() => { throw new Error('upload failed'); }));
+  useEditorStore.setState({ droppedSelection: null });
+  store().setSelectionDirect(createSelectionFromMask(WIDTH, HEIGHT, softCoverage()));
+  expect(() => store().addAdjustmentLayer('levels')).toThrow('upload failed');
+  expect(store().droppedSelection).toBeNull();
 });
