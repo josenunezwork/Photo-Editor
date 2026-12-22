@@ -43,3 +43,12 @@ it('names the kit whose look cannot be used, and leaves focus on its button', as
   expect(document.activeElement).toBe(button);
   expect(onStart).not.toHaveBeenCalled();
 });
+
+it('shows the six latest kits, and the rest on request with focus on the first one uncovered', () => {
+  renderBar(storageWithKits(9));
+  expect(screen.getAllByRole('button', { name: /^Start from/u })).toHaveLength(6);
+  fireEvent.click(screen.getByRole('button', { name: 'Show All 9' }));
+  expect(screen.getAllByRole('button', { name: /^Start from/u })).toHaveLength(9);
+  expect(screen.queryByRole('button', { name: 'Show All 9' })).toBeNull();
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Start from Kit 7' }));
+});

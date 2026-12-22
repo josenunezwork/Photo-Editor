@@ -3,7 +3,10 @@ import { readBrandKits, type BrandKitV1 } from '@/lib/library/brandKitStore';
 import { Tooltip } from '@/ui/primitives';
 import { BRAND_KITS_COPY as COPY } from '@/ui/hub/brandKitsCopy';
 import { parseProjectLookFileText, type ImportedProjectLook } from './projectMethodShare';
-import { BUTTON } from './projectMethodsStyles';
+import { BUTTON, GHOST } from './projectMethodsStyles';
+
+/** Kits shown at once: about one row at 1280 px. The most recently saved come first. */
+const SHOWN_KITS = 6;
 
 /**
  * One-click "start from a brand kit" row for Make a Consistent Set. A kit's look goes through the
@@ -27,9 +30,18 @@ export function ProjectMethodBrandKitBar({
   /** The name of the kit whose look could not be read. */
   const [failed, setFailed] = useState<string | null>(null);
   const [starting, setStarting] = useState<string | null>(null);
+  const [showAll, setShowAll] = useState(false);
+  const row = useRef<HTMLDivElement>(null);
   const live = useRef(true);
+  // Show All leaves the page when pressed, so focus moves to the first kit it uncovered.
+  useEffect(() => {
+    if (showAll) row.current?.querySelectorAll<HTMLElement>('[data-brand-kit-start]')[SHOWN_KITS]?.focus();
+  }, [showAll]);
   useEffect(() => () => { live.current = false; }, []);
   if (!kits.length) return null;
+
+  // One more kit than fits is shown rather than hidden behind a button of the same size.
+  const shown = showAll || kits.length <= SHOWN_KITS + 1 ? kits : kits.slice(0, SHOWN_KITS);
 
   const start = async (kit: BrandKitV1) => {
     if (disabled || starting) return;
@@ -52,9 +64,9 @@ export function ProjectMethodBrandKitBar({
       <span className="font-medium text-primary" id="project-methods-brand-kits">{COPY.startTitle}</span>
       <span className="text-secondary">{COPY.startHelp}</span>
     </p>
-    <div className="flex flex-wrap gap-2">
+    <div className="flex flex-wrap gap-2" ref={row}>
       {/* Held with `aria-disabled` while a kit is read, so a refusal finds focus still on the button that was pressed. */}
-      {kits.map(kit => <Tooltip content={COPY.lookLabel(kit.lookName)} key={kit.id} side="top"><button aria-busy={starting === kit.id || undefined}
+      {shown.map(kit => <Tooltip content={COPY.lookLabel(kit.lookName)} key={kit.id} side="top"><button aria-busy={starting === kit.id || undefined}
         aria-disabled={starting !== null || undefined} aria-label={COPY.startKit(kit.name)} className={`${BUTTON} max-w-[240px]`} data-brand-kit-start={kit.id}
         disabled={disabled} onClick={() => void start(kit)} type="button">
         {kit.swatches.length ? <span aria-hidden="true" className="flex shrink-0 -space-x-1">
@@ -62,6 +74,7 @@ export function ProjectMethodBrandKitBar({
         </span> : null}
         <span className="min-w-0 truncate">{kit.name}</span>
       </button></Tooltip>)}
+      {shown.length < kits.length ? <button className={GHOST} disabled={disabled} onClick={() => setShowAll(true)} type="button">{COPY.startShowAll(kits.length)}</button> : null}
     </div>
     {failed ? <p className="text-[12px] text-primary" role="status">{COPY.startFailed(failed)}</p> : null}
   </div>;
