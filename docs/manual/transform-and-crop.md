@@ -115,7 +115,7 @@ perspective quad; X and Y retain the native whole-quad translation behavior.
   marks the area for Ask instead.
 - **Double-click** with Move over a text layer starts inline text editing instead of a move.
 
-**Lining up.** While you drag, the layer's edges and centre snap to the edges and centre of the canvas
+**Lining up.** While you drag, the layer's edges and center snap to the edges and center of the canvas
 and of the other visible layers within 6 screen pixels, and a line shows what it lines up with. A
 label by the pointer gives the distance moved, and says **Centered** in the middle of the canvas.
 Text and shapes line up by the words or the shape. Turning off **Snap to Guides** turns this off too.
@@ -418,7 +418,7 @@ would go, and gives the new size as you change the settings.
   canvas.
 
 When there is nothing to remove, or the whole photo matches, the dialog says so and **Trim** is
-unavailable. On apply (history label **Trim**), a toast reads *Trim applied.* It is one Undo step, and
+unavailable. On apply (history label **Trim**), the canvas changes at once. It is one Undo step, and
 like Crop it changes the frame only: layer pixels outside the new canvas are preserved. The photo is
 read on this device.
 
@@ -460,7 +460,7 @@ and leaves the dialog open; a second **Escape** closes the dialog.
 - Under it, the uncompressed size in megabytes and the print size at the document's resolution. They appear
   only when the values would change the size.
 
-On apply (history label **Canvas size**), a toast reads *Canvas size applied.* One Undo takes back the
+On apply (history label **Canvas size**), the canvas changes at once. One Undo takes back the
 size and the color together. Ordinary
 layers keep their pixels and shift by the anchor offset; group and adjustment layers are re-fitted to
 the new document size. Guides shift with the content. An active selection is dropped if its dimensions
