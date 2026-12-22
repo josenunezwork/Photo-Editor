@@ -105,6 +105,8 @@ export const ASK_SET_REVIEW_THREAD_COPY = {
   measuringLooks: 'Checking these photos on this device…',
   /** The check was replaced by another request or closed before it answered. */
   measuringEnded: 'The check ended before it finished.',
+  /** Whether a reply is the review's `replyAdjustedTiles`: the turn changed drafts another request made. */
+  isAdjustedTiles: (line: string) => /^Updated #\d/u.test(line),
   nothingToRepeat: 'No earlier change to a set of photos here to repeat. Say what to change.',
   replySetNotUnderstood: 'Not sure what to change on this set. Try “skip #2”, “make #3 warmer”, or “keep all”.',
 };

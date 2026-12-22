@@ -1,9 +1,9 @@
 import { isRepeatLastSetRequest, readSetSubsetRequest, type AskSetSubset } from '@/lib/automation/agent/creativePartner/setPlainWords';
 import { readAskSetRequest, type AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
-import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
+import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
 import type { AskMessage } from './askPresentationTypes';
 import { ASK_FIX_TURN } from './askSetReplies';
-import { ASK_SET_REVIEW_COPY } from './askSetReviewCopy';
+import { ASK_SET_REVIEW_THREAD_COPY } from './askSetCopy';
 
 /**
  * Words on a project page that need more than themselves to read: the project's own earlier request ("do the same as
@@ -23,7 +23,7 @@ export function readAskProjectSetWords(text: string, messages: readonly AskMessa
   if (isRepeatLastSetRequest(text)) {
     for (const message of [...messages].reverse()) {
       // A change to drafts already made ("a bit warmer") is not the request those drafts came from.
-      if (message.role !== 'user' || !message.reply || message.discarded || ASK_SET_REVIEW_COPY.isAdjustedTiles(message.reply)) continue;
+      if (message.role !== 'user' || !message.reply || message.discarded || ASK_SET_REVIEW_THREAD_COPY.isAdjustedTiles(message.reply)) continue;
       // A Check Consistency fix was measured for its photos; its title read as a request is another change.
       if (message.id.startsWith(ASK_FIX_TURN) || borrowsItsWords(message.text)) continue;
       const request = read(message.text);

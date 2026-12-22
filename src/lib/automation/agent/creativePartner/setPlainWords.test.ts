@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isRepeatLastSetRequest, readSetSubsetRequest } from './setPlainWords';
-import { setWordsReshapePhotos } from './setPhotoOperations';
+import { setWordsReshapePhotos } from './setDirectWords';
 import { readAskSetRequest } from './setRequestCompiler';
 
 const read = (text: string) => readAskSetRequest(text, { hasOpenDocument: false, availableSetCount: 6 })!;

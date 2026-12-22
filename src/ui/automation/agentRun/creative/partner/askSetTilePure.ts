@@ -6,8 +6,8 @@ import { hasSetGeometry, setCropPlacement, withoutIdleSetGeometry } from '@/lib/
 import {
   appendSetPhotoFollowUpWords,
   compileSetPhotoOperations,
-  type SetPhotoGeometryEvidence,
 } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
+import type { SetPhotoGeometryEvidence } from '@/lib/automation/agent/creativePartner/setDirectWords';
 import { SET_FRAMING_COPY } from '@/lib/automation/agent/creativePartner/setFramingCopy';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { TONE_KEPT_NO_PEERS } from '@/lib/marketplace/toneMatch';

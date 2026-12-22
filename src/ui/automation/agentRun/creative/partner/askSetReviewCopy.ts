@@ -319,8 +319,6 @@ export const ASK_SET_REVIEW_COPY = {
     `${photoNumbers(ordinals)} couldn’t be updated. Use Try Again on ${ordinals.length === 1 ? 'that photo' : 'those photos'} to try again.`,
   replyAdjustedTiles: (ordinals: readonly number[], words: string) =>
     `Updated ${photoNumbers(ordinals)} (${words}).`,
-  /** Whether a reply is the line above: the turn changed drafts another request made. */
-  isAdjustedTiles: (line: string) => /^Updated #\d/u.test(line),
   replyKeptUnchanged: (ordinals: readonly number[]) =>
     `${ordinals.map(n => `#${n}`).join(', ')} stay${ordinals.length === 1 ? 's' : ''} as kept. Undo first to change ${ordinals.length === 1 ? 'it' : 'them'}.`,
   replySkippedTiles: (ordinals: readonly number[]) =>

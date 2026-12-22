@@ -2,7 +2,7 @@ import { mapProjectBriefRules } from '@/lib/automation/agent/creativePartner/pro
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { withoutSetGeometry } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
-import { setWordsOnlyReshapePhotos } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
+import { setWordsOnlyReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
 import type { LibraryProjectBriefV1 } from '@/lib/library/types';
 import { ASK_PROJECT_COPY } from './host/askProjectCopy';
 import { askSetIntentReshapes } from './askSetTilePure';

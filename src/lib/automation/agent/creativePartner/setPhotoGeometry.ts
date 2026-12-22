@@ -1,5 +1,6 @@
 import type { CreativeAssignmentOperationValueV1 } from './assignmentTypes';
-import { cropOperationFromRectV1, cropRectFromOperationV1, type CreativeAssignmentSubjectBoundsV1 } from './geometryAndNoise';
+import { cropOperationFromRectV1, cropRectFromOperationV1 } from './cropOperationRect';
+import type { CreativeAssignmentSubjectBoundsV1 } from './geometryAndNoise';
 
 /**
  * Crop and straighten in a set draft. Both sit in a photo's operation list with its adjustments, in that photo's own

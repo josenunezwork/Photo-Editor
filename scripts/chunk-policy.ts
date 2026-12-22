@@ -507,6 +507,7 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/lib/automation/agent/creativePartner/colorTreatments.ts',
   'src/lib/automation/agent/creativePartner/imageEngineFallbackCopy.ts',
   'src/lib/automation/agent/creativePartner/markRemovalRequest.ts',
+  'src/lib/automation/agent/creativePartner/measuredPhotoCorrection.ts',
   'src/lib/automation/agent/creativePartner/productFramingIntent.ts',
   'src/lib/automation/agent/creativePartner/projectBriefRules.ts',
   'src/lib/automation/agent/creativePartner/providerTypes.ts',
@@ -555,6 +556,8 @@ export const AGENT_LEAF_SOURCE_PATHS = Object.freeze([
   'src/ui/primitives/RadioGroup.tsx',
   'src/ui/primitives/askGlyphs.tsx',
   'src/ui/primitives/askStatusGlyphs.tsx',
+  // Check Consistency hands its fix to Ask through this store.
+  'src/lib/shell/askSetFixRequest.ts',
 ] as const);
 
 /**

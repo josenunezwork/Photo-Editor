@@ -25,7 +25,7 @@ import { ASK_SET_REVIEW_COPY as COPY } from './askSetReviewCopy';
 import type { AskSetTileView, InternalTileData, AskSetResolvedScope, AskSetUnskipResult } from './askSetTypes';
 import { askSetIntentReshapes, sameWords, isEngineOnlySetIntent } from './askSetTilePure';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
-import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
+import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
 import type { AskActiveScope } from './askSetProjectScope';
 import type { AskSetCompiledIntent } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import type { MutableRefObject } from 'react';

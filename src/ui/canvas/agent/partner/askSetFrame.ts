@@ -1,9 +1,9 @@
 import type { CreativeAssignmentOperationValueV1 } from '@/lib/automation/agent/creativePartner/assignmentTypes';
-import { cropRectFromOperationV1 } from '@/lib/automation/agent/creativePartner/geometryAndNoise';
+import { cropRectFromOperationV1 } from '@/lib/automation/agent/creativePartner/cropOperationRect';
 import { setGeometryOf } from '@/lib/automation/agent/creativePartner/setPhotoGeometry';
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import type { CropOperation } from '@/lib/document/documentGeometry';
-import { cropOutputRect } from '@/tools/cropGeometry';
+import { cropOutputRect } from '@/tools/cropOutput';
 
 type Size = Readonly<{ width: number; height: number }>;
 

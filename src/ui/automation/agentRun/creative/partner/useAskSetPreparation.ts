@@ -32,7 +32,7 @@ import { ASK_DOCUMENT_COPY } from './host/askDocumentCopy';
 import { askSetLinkedFileStamp, askSetStampNeedsDigest } from './askSetSourceRevision';
 import type { AskSetReplyHandler } from './askSetReplies';
 import { askSetToneSummary, countAskSetOutcomes } from './askSetProgress';
-import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setPhotoOperations';
+import { setWordsReshapePhotos } from '@/lib/automation/agent/creativePartner/setDirectWords';
 import { selectProjectReviewPhotos } from '@/lib/library/projectPhotoSelection';
 import { clearProjectTriage } from '@/ui/projects/projectTriageActions';
 import { resolveAskSetTargets, type AskSetExactPhotos, type AskSetRememberedScope } from './askSetTargets';

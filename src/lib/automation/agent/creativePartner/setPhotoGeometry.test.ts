@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { setCropPlacement, setGeometryAsOnePhoto, withoutIdleSetGeometry } from './setPhotoGeometry';
-import { appendSetPhotoFollowUpWords, compileMeasuredDirectWordsForPhoto, compileSetPhotoOperations, setWordsReshapePhotos } from './setPhotoOperations';
+import { appendSetPhotoFollowUpWords, compileMeasuredDirectWordsForPhoto, compileSetPhotoOperations } from './setPhotoOperations';
+import { setWordsReshapePhotos } from './setDirectWords';
 import { readAskSetRequest } from './setRequestCompiler';
 
 const SIZE = { width: 1500, height: 1000 };
