@@ -31,6 +31,7 @@ function withIsolatedProjects(base: ViteUserConfig, parallel: boolean): ViteUser
     // These source tests intentionally load the real Vite/build-budget configuration,
     // whose Rollup dependency loads a native addon. Keep that build-tool boundary in forks.
     'src/lib/automation/benchmark/benchmarkTasks.test.ts',
+    'src/lib/export/mozjpegEncode.round1.test.ts',
     // NS1 scopes ambient coordination per worker; retain these two existing panel
     // mount exceptions. Other process boundaries and serial routing stay unchanged.
     ...(parallel ? [
