@@ -53,6 +53,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'wand-contiguous',
     'wand-criterion',
     'selection-feather',
+    'selection-subject',
     'magnetic-edge-source',
     'selection-subject',
     'marquee-size',
