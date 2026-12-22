@@ -61,6 +61,7 @@ import {
   projectPageContinueTabs,
 } from './hubModel';
 import { GHOST, ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
 import { hasLiveGroupEngineRun, reopenAskForHubGroupRun, useGroupEngineSending } from '@/ui/projects/group-engine/groupEngineBoard';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
@@ -243,6 +244,7 @@ export function ProjectHub(props: ProjectHubProps) {
   const allProjects = useLibraryStore((state) => state.projects);
   const remoteProjects = useLibraryStore((state) => state.remoteProjects);
   const searchableProjects = useMemo(() => allProjects.filter(project => project.deletedAt === undefined), [allProjects]);
+  const photoCounts = useMemo(() => new Map(searchableProjects.map(project => [project.id, project.documents.length])), [searchableProjects]);
   const projects = useMemo(() => searchableProjects.filter(project => project.archivedAt === undefined), [searchableProjects]);
   const projectCount = projects.length;
   // Arms the one first-run hint on a device that starts with no projects at all.
@@ -568,8 +570,10 @@ export function ProjectHub(props: ProjectHubProps) {
         role="option"
       >
         <span className="block min-w-0 truncate text-[13px]">{highlightRanges(result.title, result.titleRanges)}</span>
-        {result.kind === 'project' && result.archived ? (
-          <span className="block text-[11px] text-muted">{PROJECT_LIFECYCLE_COPY.archived}</span>
+        {result.kind === 'project' ? (
+          <span className="numeric block min-w-0 truncate text-[11px] text-muted" data-hub-search-project-context>
+            {PROJECT_LIFECYCLE_COPY.photos(photoCounts.get(result.projectId) ?? 0)}{result.archived ? ` · ${PROJECT_LIFECYCLE_COPY.archived}` : ''}
+          </span>
         ) : null}
         {result.kind === 'document' && result.projectName ? (
           <span className="block min-w-0 truncate text-[11px] text-muted">in {result.projectName}</span>
@@ -578,8 +582,7 @@ export function ProjectHub(props: ProjectHubProps) {
           <span className="block min-w-0 truncate text-[11px] text-muted">
             {result.kindOnly
               ? highlightRanges(PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind), [[
-                  PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind).length - result.recentKind.length,
-                  PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind).length,
+                  0, PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind).length,
                 ]])
               : PROJECT_HUB_SEARCH_COPY.recentContext(result.recentKind)}
           </span>
@@ -977,7 +980,7 @@ export function ProjectHub(props: ProjectHubProps) {
             />
             <input
               aria-activedescendant={
-                orderedResults[activeResultIndex]
+                searchActive && orderedResults[activeResultIndex]
                   ? `${HUB_SEARCH_LIST_ID}-option-${activeResultIndex}`
                   : undefined
               }
@@ -1015,7 +1018,7 @@ export function ProjectHub(props: ProjectHubProps) {
             {query ? (
               <button
                 aria-label={PROJECT_HUB_SEARCH_COPY.clearLabel}
-                className="focus-ring absolute right-1 top-1/2 inline-flex h-4 w-4 -translate-y-1/2 items-center justify-center rounded text-muted hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
+                className="focus-ring absolute right-1 top-1/2 inline-flex h-5 w-5 -translate-y-1/2 items-center justify-center rounded text-muted hover:text-primary [@media(pointer:coarse)]:h-10 [@media(pointer:coarse)]:w-10"
                 onMouseDown={(event) => {
                   event.preventDefault();
                 }}
@@ -1113,7 +1116,7 @@ export function ProjectHub(props: ProjectHubProps) {
                       ) : null}
                       {notesResults.length ? (
                         <div aria-label={PROJECT_HUB_SEARCH_COPY.notesGroup} role="group">
-                          <div className="px-3 pb-1 pt-1.5 text-[11px] font-semibold uppercase tracking-wide text-muted">
+                          <div className={`px-3 pb-1 pt-1.5 ${DIALOG_SECTION_LABEL_CLASS}`}>
                             {PROJECT_HUB_SEARCH_COPY.notesGroup}
                           </div>
                           {notesResults.map(renderSearchRow)}
@@ -1123,13 +1126,14 @@ export function ProjectHub(props: ProjectHubProps) {
                   )}
                 </div>
                 {matchTotal > orderedResults.length ? (
-                  <div className="border-t border-border px-3 py-1.5">
-                    <p className="text-[11px] text-secondary" data-hub-search-overflow>
+                  <div className="flex items-center justify-between gap-2 border-t border-border py-1 pl-3 pr-1">
+                    <p className="numeric min-w-0 truncate text-[11px] text-secondary" data-hub-search-overflow
+                      title={PROJECT_HUB_SEARCH_COPY.truncated(orderedResults.length, matchTotal, trimmedQuery)}>
                       {PROJECT_HUB_SEARCH_COPY.truncated(orderedResults.length, matchTotal, trimmedQuery)}
                     </p>
                     <button
                       aria-controls={HUB_SEARCH_LIST_ID}
-                      className="btn btn-ghost focus-ring mo-press mt-1 min-h-7 min-w-11 rounded px-2 text-[11px] font-medium text-accent-hover hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
+                      className="btn btn-ghost focus-ring mo-press min-h-7 min-w-11 shrink-0 rounded px-2 text-[12px] font-medium text-primary hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
                       data-hub-search-more
                       onClick={() => {
                         setSearchResultLimit((limit) => limit + HUB_SEARCH_PAGE_SIZE);
@@ -1144,10 +1148,10 @@ export function ProjectHub(props: ProjectHubProps) {
                   </div>
                 ) : null}
                 {kindHidesMatches ? (
-                  <div className="border-t border-border px-3 py-1.5">
+                  <div className="border-t border-border p-1">
                     <button
                       aria-controls={HUB_SEARCH_LIST_ID}
-                      className="btn btn-ghost focus-ring mo-press min-h-7 min-w-11 rounded px-2 text-[11px] font-medium text-accent-hover hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
+                      className="btn btn-ghost focus-ring mo-press min-h-7 min-w-11 rounded px-2 text-[12px] font-medium text-primary hover:bg-button-fill [@media(pointer:coarse)]:min-h-11"
                       data-hub-search-show-all
                       onClick={() => {
                         setSearchKind('all');
@@ -1208,9 +1212,9 @@ export function ProjectHub(props: ProjectHubProps) {
           </nav>
           {/* Outside the nav on purpose: the rail's arrow keys rove its sections only; this is one more Tab stop after them. */}
           {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen && !props.recoveryNotice ? (
-            <button className={clsx(GHOST, 'mx-2 mb-2 mt-auto')}
+            <button className={clsx('btn focus-ring mo-press mx-2 mb-2 mt-auto flex min-h-7 shrink-0 items-center gap-2.5 whitespace-nowrap rounded border px-3 text-left text-[12px] font-medium transition-colors duration-150 ease-pro', BUTTON_FILL.ghost)}
               onClick={props.onReviewRecovery} type="button">
-              <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+              <History aria-hidden="true" className="h-4 w-4 shrink-0" />
               {RECOVERY_RAIL_LABEL}
             </button>
           ) : null}

@@ -408,6 +408,9 @@ describe('the startup recovery notice on the Hub', () => {
     expect(fallback.closest('nav')).toBeNull();
     expect(column.querySelector('nav')).not.toBeNull();
     expect(classes).toContain('btn-ghost');
+    // Its icon and words start where the section names above do.
+    expect(classes).not.toContain('justify-center');
+    expect(classes).toEqual(expect.arrayContaining(['gap-2.5', 'px-3']));
     expect(classes).not.toContain('bg-button-fill');
     const icon = fallback.querySelector('svg');
     expect(icon).toBeTruthy();

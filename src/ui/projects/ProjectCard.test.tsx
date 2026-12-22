@@ -49,6 +49,41 @@ function renderCard(documents: LibraryDocumentRef[], ingestPhase?: 'preparing') 
 }
 
 describe('ProjectCard cover', () => {
+  it('puts the sorted value on the meta line for Date created and Stored size', () => {
+    const line = (sortedBy: 'created' | 'size' | 'name', documents: LibraryDocumentRef[] = []) => {
+      const { container, unmount } = render(
+        <CanvasActionsProvider>
+          <HostedAccessGate>
+            <ProjectCard onDuplicate={() => false} onOpen={() => undefined}
+              project={{ ...project, createdAt: Date.now() - 3 * 86_400_000, updatedAt: Date.now(), documents }} sortedBy={sortedBy} />
+          </HostedAccessGate>
+        </CanvasActionsProvider>,
+      );
+      const text = container.querySelector('[data-project-card-meta]')!.textContent;
+      unmount();
+      return text;
+    };
+    expect(line('created')).toBe('No photos yet · Created 3 days ago');
+    expect(line('size')).toMatch(/^No photos yet · \d/);
+    // A snapshot with no recorded size is unknown, never zero.
+    expect(line('size', [photo(0)])).toBe('1 photo · Size unknown');
+    expect(line('name')).toBe('No photos yet · Edited just now');
+  });
+
+  it('keeps the exact edited and created times one hover away', () => {
+    const { container } = renderCard([]);
+    expect(container.querySelector('[data-project-card-meta]')!.getAttribute('title')).toBe(PROJECT_CARD_COPY.cardDates(project.updatedAt, project.createdAt));
+    expect(PROJECT_CARD_COPY.cardDates(1, 1)).toMatch(/^Edited .*\d.*\nCreated .*\d/);
+  });
+
+  it('shows import progress under the name, never over it', () => {
+    const { container } = renderCard([], 'preparing');
+    const progress = container.querySelector('[data-project-card-ingest]')!;
+    expect(progress.className).not.toContain('absolute');
+    const name = container.querySelector('[data-project-card-name]')!;
+    expect(name.compareDocumentPosition(progress) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it.each([
     { count: 2, tiles: 2, columns: 'grid-cols-2', rows: 'grid-rows-1' },
     { count: 3, tiles: 3, columns: 'grid-cols-[2fr_1fr]', rows: 'grid-rows-2' },

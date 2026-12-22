@@ -3,13 +3,13 @@ import { projectsInView, type ProjectLifecycleView } from '@/lib/library/project
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import { useLibraryStore } from '@/state/libraryStore';
 import { useEditorStore } from '@/state/editorStore';
-import { Archive, Trash2 } from 'lucide-react';
-import { ConfirmDialog } from '@/ui/primitives';
+import { Archive, FolderKanban, Trash2, X } from 'lucide-react';
+import { ConfirmDialog, Tooltip } from '@/ui/primitives';
 import type { DialogFact } from '@/ui/primitives/dialogParts';
 import { HubEmptyState } from '@/ui/hub/HubEmptyState';
 import type { LibraryProject } from '@/lib/library/types';
 import { PROJECT_LIFECYCLE_COPY as COPY } from './projectLifecycleCopy';
-import { DANGER_GHOST, SECONDARY } from './projectButtonStyles';
+import { DANGER_GHOST, ICON_GHOST, SECONDARY } from './projectButtonStyles';
 import { pickCoverThumbnails } from './browserModel';
 import { PROJECT_COLOR_HEX } from './projectColor';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
@@ -64,6 +64,17 @@ function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; pro
     catch { setError(true); refocusIfLost(undoButton.current); }
     finally { setBusy(false); }
   };
+  // Withdraws the offer only; the project is still in Archived or Recently deleted. Focus moves on to the list.
+  const dismiss = (control: HTMLElement) => {
+    if (busy) return;
+    const ownerDocument = control.ownerDocument;
+    const held = ownerDocument.activeElement === control;
+    useLibraryStore.getState().clearLifecycleUndo();
+    if (held) requestAnimationFrame(() => {
+      if (ownerDocument.activeElement !== ownerDocument.body) return;
+      ownerDocument.querySelector<HTMLElement>('button[data-project-card][tabindex="0"], [data-project-scope] button[aria-current="page"], [data-project-create]')?.focus();
+    });
+  };
   // Leaving the hub (or opening it from the editor) withdraws the offer, like opening a project.
   useEffect(() => useEditorStore.subscribe((state, before) => {
     if (state.hubOpen !== before.hubOpen) useLibraryStore.getState().clearLifecycleUndo();
@@ -85,6 +96,10 @@ function LifecycleUndoBar({ kind, project }: { kind: 'archived' | 'deleted'; pro
     <p className="min-w-0 max-w-full truncate text-[12px] text-primary" role="status" title={project.name}>
       {kind === 'deleted' ? COPY.deletedNotice(project.name) : COPY.archivedNotice(project.name)}</p>
     <button aria-disabled={busy} className={SECONDARY} onClick={() => void undo()} ref={undoButton} type="button">{COPY.undo}</button>
+    <Tooltip content={COPY.dismissUndo} side="bottom">
+      <button aria-disabled={busy} aria-label={COPY.dismissUndo} className={`${ICON_GHOST} ml-auto`} data-project-lifecycle-dismiss
+        onClick={event => dismiss(event.currentTarget)} type="button"><X aria-hidden="true" className="h-3.5 w-3.5" /></button>
+    </Tooltip>
     {error ? <p className="text-[12px] text-primary" role="alert">{COPY.failure}</p> : null}
   </div>;
 }
@@ -106,7 +121,8 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   const [target, setTarget] = useState<LibraryProject | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
-  const shown = projectsInView(projects, view);
+  // The one just archived or deleted is the one a person comes here for.
+  const shown = projectsInView(projects, view).sort((a, b) => lifecycleTime(b, view) - lifecycleTime(a, view));
   const searchHit = useRef<HTMLLIElement>(null);
   const [restored, setRestored] = useState<{ name: string; view: 'archived' | 'deleted' } | null>(null);
   const section = useRef<HTMLElement>(null);
@@ -215,6 +231,11 @@ export function ProjectLifecycleList({ view, searchHitId }: { view: Exclude<Proj
   </section>;
 }
 
+function lifecycleTime(project: LibraryProject, view: Exclude<ProjectLifecycleView, 'active'>): number {
+  const at = view === 'deleted' ? project.deletedAt : project.archivedAt;
+  return at !== undefined && Number.isFinite(at) ? at : 0;
+}
+
 function lifecycleRowMeta(project: LibraryProject, view: Exclude<ProjectLifecycleView, 'active'>): string {
   const count = project.documents.length;
   const timestamp = view === 'deleted' ? project.deletedAt : project.archivedAt;
@@ -223,11 +244,15 @@ function lifecycleRowMeta(project: LibraryProject, view: Exclude<ProjectLifecycl
   return view === 'deleted' ? COPY.deletedMeta(count, when) : COPY.archivedMeta(count, when);
 }
 
-/** The newest photo with a stored thumbnail, as on the project's card; nothing when no photo has one. */
+/** The newest photo with a stored thumbnail, else the card's folder glyph, so every name starts at the same place. */
 function LifecycleRowThumbnail({ project }: { project: LibraryProject }) {
   const cover = pickCoverThumbnails(project.documents)[0];
   const source = useLibraryThumbnailSource(cover?.thumbnail);
-  if (!cover) return null;
+  if (!cover) {
+    return <div aria-hidden="true" className="grid h-10 w-10 shrink-0 place-items-center rounded bg-inset text-muted" data-project-row-thumbnail-empty={project.id}>
+      <FolderKanban className="h-4 w-4" />
+    </div>;
+  }
   return <div aria-hidden="true" className="h-10 w-10 shrink-0 overflow-hidden rounded bg-inset" data-project-row-thumbnail={project.id}>
     {source ? <img alt="" className="block h-full w-full object-cover" decoding="async" src={source} /> : null}
   </div>;

@@ -37,7 +37,7 @@ import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Select, Tooltip } from '@/ui/primitives';
 import { ProjectCard, PROJECT_COLOR_HEX, type CardIngestPhase, type CardIngestProgress } from '@/ui/projects/ProjectCard';
 import type { ProjectDetailCardIngest } from '@/ui/projects/ProjectDetail';
-import { PROJECT_CARD_COPY } from '@/ui/projects/projectCardCopy';
+import { PROJECT_CARD_COPY, projectColorOptionLabel } from '@/ui/projects/projectCardCopy';
 import { useProjectDuplicateWorkflow } from '@/ui/projects/useProjectDuplicateWorkflow';
 import { ProjectDuplicateDialog } from '@/ui/projects/ProjectDuplicateDialog';
 import { useProjectCreationWorkflow } from '@/ui/projects/useProjectCreationWorkflow';
@@ -1388,9 +1388,13 @@ export function ProjectsSection() {
   const projectsReady = !(hydrationStatus === 'loading' && !hydrated) && hydrationStatus !== 'error';
   const showProjectActions = projectsReady && !hasNothing && lifecycleView === 'active';
   const showLifecycleNav = projectsReady && (lifecycleView !== 'active' || allProjects.some(project => project.archivedAt !== undefined || project.deletedAt !== undefined));
+  const lifecycleCount = lifecycleView === 'active' ? 0 : projectsInView(allProjects, lifecycleView).length;
   const projectsHeaderCount = !selectedProject && showProjectActions
     ? PROJECTS_SECTION_COPY.projectCountLabel(visibleProjects.length, projects.length, remoteProjects.length)
-    : null;
+    // Archived and Recently deleted count their own rows; an empty one says so in its pane.
+    : !selectedProject && projectsReady && lifecycleView !== 'active' && lifecycleCount > 0
+      ? PROJECTS_SECTION_COPY.projectCountLabel(lifecycleCount, lifecycleCount, 0)
+      : null;
   useReportHubProjectsCount(projectsHeaderCount);
   const pageHeader = showProjectActions || showLifecycleNav ? (
     <header className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-2" data-projects-header="true">
@@ -1590,13 +1594,13 @@ export function ProjectsSection() {
           <div className="flex min-h-full flex-col">
           {!hasNothing && !landingInFlight && projects.length <= 3 ? (
             <p className="flex items-center gap-1.5 pb-3 text-[12px] text-secondary" data-hub-drop-hint="true">
-              <FolderInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-accent" />
+              <FolderInput aria-hidden="true" className="h-3.5 w-3.5 shrink-0 text-muted" />
               {PROJECTS_SECTION_COPY.dropHint}
             </p>
           ) : null}
 
-          {!hasNothing ? (
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pb-3">
+          {!hasNothing && (visibleRollupKinds.length > 0 || statusFilterActive || usedColorTags.length > 0) ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 pb-3" data-project-filter-row="true">
               {visibleRollupKinds.length > 0 || statusFilterActive ? (
                 <div
                   aria-label={PROJECTS_SECTION_COPY.statusFilterGroup}
@@ -1642,7 +1646,7 @@ export function ProjectsSection() {
                   {usedColorTags.map((tag) => {
                     const active = colorFilter.has(tag);
                     return (
-                      <Tooltip content={`Filter by ${tag}`} key={tag} side="bottom">
+                      <Tooltip content={projectColorOptionLabel(tag)} key={tag} side="bottom">
                         <button
                           aria-label={`Filter by ${tag}`}
                           aria-pressed={active}
@@ -1667,7 +1671,8 @@ export function ProjectsSection() {
                   })}
                 </div>
               ) : null}
-              {statusFilterActive || colorFilterActive ? (
+              {/* With nothing left to show, the empty message below carries the one Show All Projects. */}
+              {(statusFilterActive || colorFilterActive) && visibleProjects.length > 0 ? (
                 <button
                   className={TEXT_LINK}
                   data-project-status-reset="true"
@@ -1734,6 +1739,7 @@ export function ProjectsSection() {
                       hubStatus
                       project={project}
                       rovingActive={project.id === rovingProjectId}
+                      sortedBy={sortOrder}
                       waitingInputs={{ jobs: jobsByProject.get(project.id), looks: lookLabels?.get(project.id) }}
                     />
                   ))}
@@ -1768,29 +1774,30 @@ export function ProjectsSection() {
                   >
                     {remoteProjects.map((remote) => (
                       <div
-                        className="flex flex-col overflow-hidden rounded opacity-70"
+                        className="flex flex-col"
                         data-remote-project-card={remote.id}
                         key={remote.id}
                       >
                         <div className="relative aspect-[4/3] w-full overflow-hidden rounded-floating bg-inset">
                           {remote.status === 'readable' && remote.thumbnail ? (
-                            <img alt="" className="h-full w-full object-contain" src={remote.thumbnail} />
+                            <img alt="" className="h-full w-full object-cover" src={remote.thumbnail} />
                           ) : (
-                            <div className="grid h-full w-full place-items-center text-secondary">
+                            <div className="grid h-full w-full place-items-center text-muted">
                               <Cloud aria-hidden="true" className="h-8 w-8" />
                             </div>
                           )}
                         </div>
-                        <div className="flex min-w-0 flex-col gap-1 p-2.5">
+                        <div className="flex min-w-0 flex-col gap-1 px-1 pb-2 pt-2">
                           <div className="flex items-center gap-1.5">
                             {remote.colorTag ? (
                               <span
-                                aria-hidden="true"
+                                aria-label={`Color label ${remote.colorTag}`}
                                 className="h-2.5 w-2.5 shrink-0 rounded-full"
+                                role="img"
                                 style={{ backgroundColor: PROJECT_COLOR_HEX[remote.colorTag] }}
                               />
                             ) : null}
-                            <span className="truncate text-[13px] font-medium text-primary">{remote.name}</span>
+                            <span className="min-w-0 truncate text-[13px] font-medium text-primary" title={remote.name}>{remote.name}</span>
                           </div>
                           <div className="numeric flex items-center justify-between gap-2 text-[11px] text-secondary">
                             <span>{remote.status === 'readable'

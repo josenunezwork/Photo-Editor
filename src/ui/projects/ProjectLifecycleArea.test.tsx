@@ -92,3 +92,18 @@ it('shows nothing once the archived project is back, deleted, or gone, and only 
   expect(screen.getAllByRole('status')).toHaveLength(1);
   expect(screen.getByRole('status').textContent).toBe(COPY.deletedNotice('Gone'));
 });
+it('Dismiss closes the Undo bar without touching the project, and moves focus on', async () => {
+  const archive = vi.fn(async () => {});
+  useEditorStore.setState({ hubOpen: true });
+  const archived = { ...project, id: 'a', name: 'Spring line', deletedAt: undefined, archivedAt: 2 };
+  useLibraryStore.setState({ projects: [archived], hubProjectId: null, lastDeletedProjectId: null, lastArchivedProjectId: 'a', archiveProject: archive });
+  render(<><ProjectDeletionNotice /><button data-project-card="next" tabIndex={0}>Next</button></>);
+  const dismiss = screen.getByRole('button', { name: COPY.dismissUndo });
+  dismiss.focus();
+  fireEvent.click(dismiss);
+  expect(document.querySelector('[data-project-lifecycle-notice]')).toBeNull();
+  expect(useLibraryStore.getState().projects).toEqual([archived]);
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Next' })));
+  fireEvent.keyDown(document.body, { key: 'z', metaKey: true });
+  expect(archive).not.toHaveBeenCalled();
+});

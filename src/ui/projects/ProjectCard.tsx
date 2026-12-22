@@ -3,6 +3,7 @@ import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { Archive, ChevronRight, Copy, FolderKanban, MoreHorizontal, Palette, Pencil, Trash2, type LucideIcon } from 'lucide-react';
 
+import { formatBytes } from '@/lib/document/documentStats';
 import { formatRecentRelativeTime } from '@/lib/library/recentAssetView';
 import type { LibraryDocumentRef, LibraryProject, ProjectColorTag } from '@/lib/library/types';
 import { UNDOABLE_NOTIFICATION_DELAY_MS } from '@/lib/platform/notifications';
@@ -10,15 +11,16 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { useHubProjectStatus } from '@/ui/hub/hubProjectStatus';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { ConfirmDialog, Dialog, Tooltip } from '@/ui/primitives';
-import { DIALOG_ACTION_HEIGHT_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
+import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
 
 import { catalogueKeepAllProgress, subscribeCatalogueKeepAll } from './catalogue-flow/catalogueKeepAllState';
-import { pickCoverThumbnails, projectCardDocumentSummary } from './browserModel';
+import { pickCoverThumbnails, projectCardDocumentSummary, projectLocalStorageBytes, type ProjectSortOrder } from './browserModel';
 import { useLibraryThumbnailVisibility } from './LibraryThumbnailImage';
 import { useLibraryThumbnailSource } from './useLibraryThumbnailSource';
 import { projectIngestScanning } from './folderScanCopy';
 import { PROJECT_CARD_COPY, projectCardProgressCopy, projectCardStopLabel } from './projectCardCopy';
 import { ProjectColorSubmenu } from './ProjectColorSubmenu';
+import { SECONDARY } from './projectButtonStyles';
 import { PROJECT_RENAME_COPY } from './projectRenameCopy';
 import { PROJECT_LIFECYCLE_COPY } from './projectLifecycleCopy';
 import { PROJECT_DELETE_FACTS, projectDeleteConfirmationBody } from './projectDeleteCopy';
@@ -101,6 +103,8 @@ interface ProjectCardProps {
    * and never runs the waiting hook itself. Without it the card runs the hook as before.
    */
   hubStatus?: boolean;
+  /** The list's sort: Date created and Stored size put their own value on the meta line, so the order can be read. */
+  sortedBy?: ProjectSortOrder;
   /** An accepted parent visit owns focus after the overflow menu closes. */
   onDuplicate: (id: string, name: string, opener: HTMLButtonElement | null) => boolean;
   duplicateBusy?: boolean;
@@ -386,6 +390,7 @@ export function ProjectCard({
   onOpenIntent,
   waitingInputs,
   hubStatus = false,
+  sortedBy,
   onDuplicate,
   duplicateBusy = false,
   dropActive = false,
@@ -424,6 +429,13 @@ export function ProjectCard({
   const exportedMark = useHubProjectStatus(project)?.kind === 'exported';
   const documentCount = project.documents.length;
   const cull = projectCullWaiting(summary, documentCount);
+  // Only the size walk is worth keeping between renders; the relative times must stay fresh.
+  const storedBytes = useMemo(() => sortedBy === 'size' ? projectLocalStorageBytes(project) : null, [project, sortedBy]);
+  const meta = sortedBy === 'created'
+    ? PROJECT_CARD_COPY.cardMetaCreated(documentCount, summary.allPhotos, formatRecentRelativeTime(project.createdAt))
+    : sortedBy === 'size'
+      ? PROJECT_CARD_COPY.cardMetaSize(documentCount, summary.allPhotos, storedBytes === null ? null : formatBytes(storedBytes))
+      : PROJECT_CARD_COPY.cardMeta(documentCount, summary.allPhotos, formatRecentRelativeTime(project.updatedAt));
 
   const handleDuplicate = () => {
     if (!duplicateBusy) duplicateHandoff.current = onDuplicate(project.id, project.name, menuTrigger.current);
@@ -486,7 +498,7 @@ export function ProjectCard({
     : null;
   const shownIngestPhase = ingestPhase ?? (addingProgress ? 'adding' : ingestProgress ? 'preparing' : null);
 
-  // Stop stays focusable while stopping (aria-disabled). When the import ends its overlay leaves; if Stop
+  // Stop stays focusable while stopping (aria-disabled). When the import ends its row leaves; if Stop
   // held focus and focus fell to the page, the card itself takes it.
   const stopHeldFocus = useRef(false);
   useEffect(() => {
@@ -608,8 +620,9 @@ export function ProjectCard({
             <ProjectCardSyncBadge project={project} />
           </div>
           {/* "9 photos · Edited 2 hours ago · Exported" is wider than a 184 px card: an exported line wraps rather than clip the word it was added to say. */}
-          <p className={`numeric text-[11px] text-secondary ${hubStatus && exportedMark ? 'break-words' : 'truncate'}`} data-project-card-meta={project.id}>
-            {PROJECT_CARD_COPY.cardMeta(documentCount, summary.allPhotos, formatRecentRelativeTime(project.updatedAt))}{hubStatus && exportedMark ? PROJECT_CARD_COPY.exportedMeta : ''}
+          <p className={`numeric text-[11px] text-secondary ${hubStatus && exportedMark ? 'break-words' : 'truncate'}`} data-project-card-meta={project.id}
+            title={PROJECT_CARD_COPY.cardDates(project.updatedAt, project.createdAt)}>
+            {meta}{hubStatus && exportedMark ? PROJECT_CARD_COPY.exportedMeta : ''}
           </p>
         </div>
       </button>
@@ -620,6 +633,58 @@ export function ProjectCard({
           : <CardLookWaiting project={project} inputs={waitingInputs} cull={cull} onOpen={onOpen} tabIndex={cardTabIndex} />
         : <CardWaitingStrip projectId={project.id} status={cull} secondaryWaiting={null} onOpen={onOpen} tabIndex={cardTabIndex} />
         : null}
+
+      {/* Before the total is known, preparation is a status. Once adding starts,
+          the progressbar owns its numeric attributes while Stop stays a sibling. It takes the
+          waiting line's place under the name, so the card still says which project is being filled. */}
+      {shownIngestPhase ? (
+        <div className="flex items-center gap-2 px-1 pb-1" data-project-card-ingest={project.id}>
+          {addingProgress ? (
+            <div className="min-w-0 flex-1">
+              <div
+                aria-busy="true"
+                aria-label={progressCopy?.label}
+                aria-valuemax={addingProgress.total}
+                aria-valuemin={0}
+                aria-valuenow={addingProgress.done}
+                aria-valuetext={progressCopy?.text}
+                role="progressbar"
+              >
+                <div className="h-1 w-full overflow-hidden rounded-full bg-input">
+                  <div
+                    className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
+                    style={{ width: `${progressPercent}%` }}
+                  />
+                </div>
+              </div>
+              <p className="numeric mt-1 text-[11px] text-secondary" role={shownIngestPhase === 'stopping' ? 'status' : undefined}>
+                {shownIngestPhase === 'stopping' ? PROJECT_CARD_COPY.importStopping : `${progressCopy?.text}…`}
+              </p>
+            </div>
+          ) : (
+            <p className="min-w-0 flex-1 text-[11px] text-secondary" role="status">
+              {shownIngestPhase === 'stopping'
+                ? PROJECT_CARD_COPY.importStopping
+                : ingestProgress ? projectIngestScanning(ingestProgress.done) : PROJECT_CARD_COPY.importPreparing}
+            </p>
+          )}
+          {onStopIngest ? (
+            <button
+              aria-disabled={shownIngestPhase === 'stopping' || undefined}
+              aria-label={projectCardStopLabel(project.name, shownIngestPhase)}
+              className={SECONDARY}
+              data-ingest-stop="true"
+              onBlur={(event) => { if (event.relatedTarget) stopHeldFocus.current = false; }}
+              onClick={() => { if (shownIngestPhase !== 'stopping') onStopIngest(); }}
+              onFocus={() => { stopHeldFocus.current = true; }}
+              title={shownIngestPhase === 'preparing' ? PROJECT_CARD_COPY.stopPreparingTooltip : INGEST_STOP_TOOLTIP}
+              type="button"
+            >
+              {INGEST_STOP_LABEL}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
 
       <DropdownMenu.Root onOpenChange={(open) => {
         if (open) { menuProjectCreatedAt.current = project.createdAt; setPointerAt(null); }
@@ -731,61 +796,10 @@ export function ProjectCard({
       {dropActive ? (
         <div
           aria-hidden="true"
-          className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded border-2 border-dashed border-accent bg-accent-veil p-2"
+          className="pointer-events-none absolute inset-0 z-10 grid place-items-center rounded-floating border-2 border-dashed border-accent bg-accent-veil p-2"
           data-project-card-drop-ring
         >
           <span className="max-w-full truncate rounded bg-panel-raised px-2.5 py-1 text-[12px] font-medium text-primary shadow-lg">{PROJECT_CARD_COPY.dropToAdd(project.name)}</span>
-        </div>
-      ) : null}
-
-      {/* Before the total is known, preparation is a status. Once adding starts,
-          the progressbar owns its numeric attributes while Stop stays a sibling. */}
-      {shownIngestPhase ? (
-        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-20 flex items-end gap-2 rounded-b bg-panel-raised p-2">
-          {addingProgress ? (
-            <div className="min-w-0 flex-1">
-              <div
-                aria-busy="true"
-                aria-label={progressCopy?.label}
-                aria-valuemax={addingProgress.total}
-                aria-valuemin={0}
-                aria-valuenow={addingProgress.done}
-                aria-valuetext={progressCopy?.text}
-                role="progressbar"
-              >
-                <div className="h-1 w-full overflow-hidden rounded-full bg-input">
-                  <div
-                    className="h-full rounded-full bg-accent transition-[width] duration-150 ease-pro"
-                    style={{ width: `${progressPercent}%` }}
-                  />
-                </div>
-              </div>
-              <p className="numeric mt-1 text-[11px] text-secondary" role={shownIngestPhase === 'stopping' ? 'status' : undefined}>
-                {shownIngestPhase === 'stopping' ? PROJECT_CARD_COPY.importStopping : `${progressCopy?.text}…`}
-              </p>
-            </div>
-          ) : (
-            <p className="min-w-0 flex-1 text-[11px] text-secondary" role="status">
-              {shownIngestPhase === 'stopping'
-                ? PROJECT_CARD_COPY.importStopping
-                : ingestProgress ? projectIngestScanning(ingestProgress.done) : PROJECT_CARD_COPY.importPreparing}
-            </p>
-          )}
-          {onStopIngest ? (
-            <button
-              aria-disabled={shownIngestPhase === 'stopping' || undefined}
-              aria-label={projectCardStopLabel(project.name, shownIngestPhase)}
-              className={`btn btn-quiet focus-ring mo-press pointer-events-auto inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} shrink-0 items-center rounded border border-transparent bg-button-fill px-2.5 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover`}
-              data-ingest-stop="true"
-              onBlur={(event) => { if (event.relatedTarget) stopHeldFocus.current = false; }}
-              onClick={() => { if (shownIngestPhase !== 'stopping') onStopIngest(); }}
-              onFocus={() => { stopHeldFocus.current = true; }}
-              title={shownIngestPhase === 'preparing' ? PROJECT_CARD_COPY.stopPreparingTooltip : INGEST_STOP_TOOLTIP}
-              type="button"
-            >
-              {INGEST_STOP_LABEL}
-            </button>
-          ) : null}
         </div>
       ) : null}
     </div>
