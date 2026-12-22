@@ -1,6 +1,8 @@
 import { layerContentPosition, layerContentSize } from '@/lib/layer/layerContentGeometry';
 import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { croppedLayerRefusal, layerAlignTargetBounds } from '@/lib/layer/layerAlign';
+import { layerSetTarget } from '@/lib/layer/layerSetTransform';
+import { LayerSetTransformFields } from '@/ui/layout/LayerSetTransformFields';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
@@ -1946,6 +1948,7 @@ function LayerPositionSection({
   const setLayerPosition = useEditorStore((state) => state.setLayerPosition);
   const [handoffFormat, setHandoffFormat] = useState<LayerClipboardFormat>('css');
   const [nudgeStep, setNudgeStep] = useState<1 | 10>(1);
+  const ownDocument = useEditorStore((state) => layer.type === 'group' ? state.document : null);
   // The store refuses these for a layer inside a locked group, so the buttons say so instead of doing nothing.
   const groupLocked = useEditorStore((state) => !layer.locked && state.document !== null && layerHasLockedAncestry(state.document, layer));
   const groupReason = groupLocked ? transformGeometryCopy.groupLockedReason : null;
@@ -2010,8 +2013,13 @@ function LayerPositionSection({
     />
   );
 
+  if (layer.type === 'group') {
+    const target = layerSetTarget(ownDocument, layer.id);
+    return target ? <div className="p-3"><LayerSetTransformFields key={layer.id} target={target} /></div> : null;
+  }
+
   if (layer.type !== 'raster') {
-    return <p className="px-3 pb-3 pt-1 text-[11px] leading-4 text-secondary">{transformGeometryCopy.noTransform(layer.type)}</p>;
+    return <p className="px-3 pb-3 pt-1 text-[11px] leading-4 text-secondary">{transformGeometryCopy.noTransform}</p>;
   }
 
   return (

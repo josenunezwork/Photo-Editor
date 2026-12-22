@@ -44,6 +44,7 @@ import { ColorSwatch, Dropdown, IconButton, Tooltip } from '@/ui/primitives';
 import { ACTIVE_MARK_CLASS_NAME } from '@/ui/primitives/IconButton';
 import { GLIDE_TARGET_ATTRIBUTE, useGlidingMark } from '@/ui/primitives/useGlidingMark';
 
+import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
 import { BUTTON_ICON_SMALL } from '@/ui/primitives/buttonStyles';
 import { TOOLBAR_COPY } from './toolbarCopy';
@@ -201,17 +202,19 @@ export function Toolbar() {
   const quickMaskActive = useEditorStore((state) => state.quickMaskActive);
   const activeLayer = activeLayerOf(document);
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const transformMode = useEditorStore((state) => state.toolOptions.transformMode);
   const cloneSourceArmed = useEditorStore((state) => state.toolOptions.cloneSourceArmed);
   const hintContext = {
     transformMode,
+    transformsSet: layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
     hasDocument: document !== null,
     hasSelection: Boolean(document?.selection?.bounds),
     quickMaskActive,
-    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: cloneSourceArmed === true }),
+    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: cloneSourceArmed === true, selectedLayerIds }),
   };
   // An armed Ask Point or Brush takes the canvas's clicks from the active tool, so
   // that tool's tooltip says what Ask will do; the others still describe the tool

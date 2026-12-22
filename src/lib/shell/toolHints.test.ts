@@ -259,6 +259,8 @@ describe('idle hints fit the status line', () => {
     expect(toolHintText('picker', rasterContext, 'Win32')).toBe('Click to sample the active color target; Alt-click samples the opposite one.');
     expect(toolHintText('clone', rasterContext, 'Win32')).toBe('Alt-click or Set source first, then drag to paint pixels.');
     expect(toolHintText('transform', rasterContext, 'Win32')).toContain('Drag a corner to scale (Alt: from center)');
+    // A group scales whatever the switch says: Distort works on one layer.
+    expect(toolHintText('transform', { ...rasterContext, activeLayer: { locked: false, type: 'group' }, transformMode: 'distort', transformsSet: true }, 'Win32')).toContain('Drag a corner to scale (Alt: from center)');
     expect(toolHintText('transform', rasterContext, 'Win32')).toContain('outside it to rotate');
   });
 

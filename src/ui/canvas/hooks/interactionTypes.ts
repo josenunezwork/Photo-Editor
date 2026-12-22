@@ -1,3 +1,4 @@
+import type { LayerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { Compositor } from '@/engine/Compositor';
 import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/editorStore';
@@ -403,6 +404,8 @@ export interface TransformInteraction {
    * `rect` is the layer's own box, so releasing or pressing Enter changes nothing.
    */
   pendingPressClient?: LocalPoint;
+  /** A group or several selected layers: `startCorners` is their shared frame, and every member follows it. */
+  set?: { readonly target: LayerSetTarget; readonly memberIds: readonly string[] };
 }
 
 /*

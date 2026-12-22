@@ -6,7 +6,7 @@ import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/s
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
 import { effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
-import { measurePointTextInkV1, planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextGrowthEligibleV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
+import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
 import { TEXT_SOURCE_MEASUREMENT_REFUSAL, TEXT_SOURCE_GROWTH_REFUSAL } from '@/lib/text/textSourceCopy';
 import { create } from 'zustand';
@@ -105,10 +105,10 @@ import {
   TEXT_SELECTION_LABELS,
   clampFiniteNumber,
   normalizeTextUpdate,
-  scaleTextContentUniformly,
   textLayerRequest,
   type TextFitTarget,
 } from './textStateHelpers';
+import { planUniformTextScale } from './textUniformScale';
 import {
   committedRevisionAfterPreview,
   duplicateEffectNode,
@@ -7440,96 +7440,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         return false;
       }
       const layer = findLayerById(sourceDocument.layers, layerId);
-      if (!layer?.text || layer.locked || layer.quad || layer.hasMask || layer.clipToBelow) {
-        return false;
-      }
-      const hasClippedDependents = pointTextHasClippedDependentsV1(layer, sourceDocument.layers);
-      if (hasClippedDependents) {
-        return false;
-      }
-      if (!Number.isFinite(scale) || scale <= 0 || !Number.isFinite(nextOffset.x) || !Number.isFinite(nextOffset.y)) {
-        return false;
-      }
+      const plan = layer && planUniformTextScale(layer, sourceDocument.layers, scale, nextOffset, Boolean(source.resourceBridge));
+      if (!layer || !plan) return false;
       const sourceSize = layerSourceSize(layer);
-      if (sourceSize.w <= 0 || sourceSize.h <= 0 || layer.size.w <= 0 || layer.size.h <= 0) {
-        return false;
-      }
-      const priorScaleX = layer.size.w / sourceSize.w;
-      const priorScaleY = layer.size.h / sourceSize.h;
-      if (!Number.isFinite(priorScaleX) || !Number.isFinite(priorScaleY) || Math.abs(priorScaleX - priorScaleY) > 1e-3) {
-        return false;
-      }
-      const totalScale = scale * ((priorScaleX + priorScaleY) / 2);
-      const scaledText = scaleTextContentUniformly(layer.text, totalScale);
-      if (!scaledText) {
-        return false;
-      }
-
-      const theta = Number.isFinite(layer.rotation) ? layer.rotation : 0;
-      const ux = Math.cos(theta);
-      const uy = Math.sin(theta);
-      const vx = -uy;
-      const vy = ux;
-      const offsetFromTopLeft = (topLeft: Point, width: number, height: number): Point => ({
-        x: topLeft.x + (width * 0.5) * ux + (height * 0.5) * vx - width * 0.5,
-        y: topLeft.y + (width * 0.5) * uy + (height * 0.5) * vy - height * 0.5,
-      });
-
-      let nextW: number;
-      let nextH: number;
-      let nextText: TextContent;
-      let nextLayerOffset: Point;
-      const pointTextEligible = pointTextGrowthEligibleV1(layer, scaledText, false);
-      if (pointTextEligible) {
-        const anchorDoc = {
-          x: nextOffset.x + layer.text.x * totalScale * ux + layer.text.y * totalScale * vx,
-          y: nextOffset.y + layer.text.x * totalScale * uy + layer.text.y * totalScale * vy,
-        };
-        const ink = measurePointTextInkV1({ ...scaledText, x: 0, y: 0 });
-        if (ink && [ink.left, ink.top, ink.right, ink.bottom].every(Number.isFinite)
-          && ink.right >= ink.left && ink.bottom >= ink.top) {
-          const boxLeft = Math.min(0, Math.floor(ink.left));
-          const boxTop = Math.min(0, Math.floor(ink.top));
-          const boxRight = Math.max(1, Math.ceil(ink.right));
-          const boxBottom = Math.max(1, Math.ceil(ink.bottom));
-          nextW = boxRight - boxLeft;
-          nextH = boxBottom - boxTop;
-          nextText = { ...scaledText, x: -boxLeft, y: -boxTop };
-          const topLeft = {
-            x: anchorDoc.x + boxLeft * ux + boxTop * vx,
-            y: anchorDoc.y + boxLeft * uy + boxTop * vy,
-          };
-          nextLayerOffset = offsetFromTopLeft(topLeft, nextW, nextH);
-        } else if (source.resourceBridge) {
-          return false;
-        } else {
-          nextW = Math.max(1, Math.round(sourceSize.w * totalScale));
-          nextH = Math.max(1, Math.round(sourceSize.h * totalScale));
-          nextText = {
-            ...scaledText,
-            x: Math.max(0, Math.min(nextW - 1, Math.round(layer.text.x * totalScale))),
-            y: Math.max(0, Math.min(nextH - 1, Math.round(layer.text.y * totalScale))),
-          };
-          nextLayerOffset = offsetFromTopLeft(nextOffset, nextW, nextH);
-        }
-      } else {
-        nextW = Math.max(1, Math.round(sourceSize.w * totalScale));
-        nextH = Math.max(1, Math.round(sourceSize.h * totalScale));
-        nextText = {
-          ...scaledText,
-          x: Math.max(0, Math.min(nextW - 1, Math.round(layer.text.x * totalScale))),
-          y: Math.max(0, Math.min(nextH - 1, Math.round(layer.text.y * totalScale))),
-          ...(scaledText.boxWidth !== undefined ? { boxWidth: Math.min(nextW, Math.max(1, scaledText.boxWidth)) } : {}),
-          ...(scaledText.boxHeight !== undefined ? { boxHeight: Math.min(nextH, Math.max(1, scaledText.boxHeight)) } : {}),
-        };
-        nextLayerOffset = offsetFromTopLeft(nextOffset, nextW, nextH);
-      }
-
-      if (!Number.isSafeInteger(nextW) || !Number.isSafeInteger(nextH) || nextW < 1 || nextH < 1
-        || !Number.isSafeInteger(nextW * nextH * 8)
-        || !Number.isFinite(nextLayerOffset.x) || !Number.isFinite(nextLayerOffset.y)) {
-        return false;
-      }
+      const { w: nextW, h: nextH } = plan.sourceSize;
 
       const bridge = source.resourceBridge;
       const resizesSource = nextW !== sourceSize.w || nextH !== sourceSize.h;
@@ -7556,14 +7470,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         layerId,
         (document) => updateLayer(document, layerId, (current) => (
           current === layer
-            ? {
-                ...current,
-                quad: undefined,
-                offset: nextLayerOffset,
-                size: { w: nextW, h: nextH },
-                sourceSize: { w: nextW, h: nextH },
-                text: nextText,
-              }
+            ? { ...current, ...plan }
             : current
         )),
         { ...(undoDocument ? { undoDocument } : {}), preserveTextSourceSize: true },
