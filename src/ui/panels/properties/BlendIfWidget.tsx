@@ -282,7 +282,7 @@ function BlendIfBandTrack({
         every keystroke re-sorted all four stops on the first digit.
       */}
       {([['Black', 0], ['White', 2]] as const).map(([pairLabel, first]) => (
-        <div className="grid grid-cols-[38px_1fr_1fr] items-center gap-1 [@media(pointer:coarse)]:[&_input]:h-11" key={`${band}-${pairLabel}`}>
+        <div className="grid grid-cols-[38px_minmax(0,1fr)_minmax(0,1fr)] items-center gap-1 [@media(pointer:coarse)]:[&_input]:h-11" key={`${band}-${pairLabel}`}>
           <span className="text-[11px] text-muted">{pairLabel}</span>
           {[first, first + 1].map((index) => (
             <DraftNumberInput
@@ -382,7 +382,7 @@ export function BlendIfWidget({ layer, active = false, documentId = null, previe
 
   return (
     <div className="space-y-3 p-3" ref={sectionRef}>
-      <div className="grid grid-cols-[1fr_110px] items-center gap-2">
+      <div className="grid grid-cols-[minmax(0,1fr)_110px] items-center gap-2">
         <span className="text-[11px] text-secondary">Channel</span>
         <Select
           label="Blend If channel"

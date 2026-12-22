@@ -391,7 +391,8 @@ describe('PropertiesPanel effects card copy', () => {
     expect(position.querySelector('button')?.getAttribute('aria-expanded')).toBe('true');
     expect(source.querySelector('button')?.getAttribute('aria-expanded')).toBe('false');
     const starts = ['Brightness-Contrast', 'Levels', 'Curves'].map(name => screen.getByRole('button', { name }));
-    expect(starts[0].parentElement?.className).not.toContain('flex-wrap');
+    // Three chips are wider than the dock's 240 px minimum; they wrap rather than run off its edge.
+    expect(starts[0].parentElement?.className).toContain('flex-wrap');
     expect(starts.every(button => button.parentElement === starts[0].parentElement)).toBe(true);
     expect(useEditorStore.getState().history.undoStack).toHaveLength(before);
   });

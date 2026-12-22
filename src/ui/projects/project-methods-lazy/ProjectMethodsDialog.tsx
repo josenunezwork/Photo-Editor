@@ -42,7 +42,6 @@ import { resolveProjectWaitingReview } from '@/ui/projects/projectWaitingModel';
 import { useProjectMethodCoverage } from '@/ui/projects/useProjectMethodCoverage';
 import { consumeProjectMethodRunStart, deleteProjectMethodVersion, projectMethodRunStart, readSavedProjectMethods, stopProjectMethodRunIntake, subscribeProjectMethodRunStarts, successorProjectMethod, type SavedProjectMethod } from './projectMethodFlow';
 import { handBuiltSettingsOf, newProjectMethodVersion, withPersonSizeChoice, type HandBuiltMethodSettings } from './projectMethodHandBuilt';
-import { isBoundedLocalLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import {
   removeApprovedMarginMarkFromLook,
   removeCapabilityFromLook,
@@ -88,6 +87,7 @@ import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMe
 import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
 import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles';
 import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
+import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { savedLookRunTarget, useProjectLookApply } from '@/ui/projects/catalogue-flow/useProjectLookApply';
 import type { ProjectLookProposalHandoff } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
@@ -233,14 +233,6 @@ function MuchSmallerResultNotice({ photos, size, onSelect }: {
     <p className="text-[12px] text-secondary">{COPY.smallerThanOriginalPhotos(photos.length, origin.width, origin.height, size.width, size.height)}</p>
     <button className={BUTTON} onClick={() => onSelect(photos.map(photo => photo.id))} type="button">{COPY.selectLargerPhotos}</button>
   </div> : null;
-}
-
-/** A saved look's sample result, the same 48 px square in its row and at the top of Apply. */
-function SavedLookPreview({ src }: { readonly src: string | undefined }) {
-  return src && isBoundedLocalLibraryThumbnail(src)
-    ? <span className="grid h-12 w-12 shrink-0 place-items-center overflow-hidden rounded bg-input" data-project-method-saved-preview="true">
-      <img alt="" className="max-h-full max-w-full object-contain" src={src} /></span>
-    : <span aria-hidden="true" className="h-12 w-12 shrink-0 rounded bg-input" />;
 }
 
 /** The slim bar beside a step's own count. The count next to it is the live text, so the bar adds no second announcement. */
@@ -1722,7 +1714,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
             ].filter(Boolean).join(' · ');
             return <li className="group grid gap-2 rounded bg-panel-raised p-3" data-project-method-saved={method.methodId} key={method.methodId}>
               <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-                <SavedLookPreview src={latest.samplePreviewDataUrl} />
+                <SavedLookThumbnail parameters={latest.proof.parameters} src={latest.samplePreviewDataUrl} version={latest.version} />
                 <div className="min-w-[12rem] flex-1">
                   <p className="truncate text-[13px] font-medium text-primary" id={titleId}>{method.name}</p>
                   <p className="truncate text-[11px] tabular-nums text-secondary" data-project-method-saved-meta="true">
@@ -2117,7 +2109,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
         {runTarget ? <>
           {/* The look reads as its row in Saved Looks does, so it is plainly the one that was chosen there. */}
           <div className="flex min-w-0 items-center gap-3" data-project-method-run-look="true">
-            <SavedLookPreview src={runEntry?.samplePreviewDataUrl} />
+            <SavedLookThumbnail parameters={runTarget.proof.parameters} src={runEntry?.samplePreviewDataUrl} version={runTarget.version} />
             <div className="min-w-0">
               <p className="truncate text-[13px] font-medium text-primary" title={runTarget.version.definition.name}>{runTarget.version.definition.name}</p>
               <p className="truncate text-[11px] tabular-nums text-secondary">{[

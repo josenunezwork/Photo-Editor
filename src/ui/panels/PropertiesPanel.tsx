@@ -286,7 +286,7 @@ function InspectorDisclosure({ children, id, onOpenChange, open, summary, title 
       >
         <Chevron aria-hidden="true" className="h-3 w-3 shrink-0 text-muted" />
         <span className="shrink-0 text-[12px] font-semibold text-primary">{title}</span>
-        <span className="numeric min-w-0 flex-1 truncate text-right text-[11px] text-secondary">{summary}</span>
+        <span className="numeric min-w-0 flex-1 truncate text-right text-[11px] text-secondary" title={summary || undefined}>{summary}</span>
       </button>
       {open ? <div id={contentId}>{children}</div> : null}
     </section>
@@ -1090,9 +1090,10 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           tabIndex={-1}
           type="file"
         />
-        <div className="flex min-h-9 items-center gap-1.5 px-3 py-1" data-inspector-effects-header="true">
+        {/* At the dock's 240 px minimum the row fits on one line; anything wider drops the controls to a second line, never over the title. */}
+        <div className="flex min-h-9 flex-wrap items-center gap-x-2 py-1 pl-3 pr-2" data-inspector-effects-header="true">
           {/* The layer this acts on is the dock tab's accessible name and the Layers selection; the header names the section. */}
-          <div className="flex min-w-0 flex-1 items-baseline gap-1.5" title={activeLayer.name + ' · ' + layerKindLabel}>
+          <div className="flex min-w-0 flex-auto items-baseline gap-1.5" title={activeLayer.name + ' · ' + layerKindLabel}>
             <span className="shrink-0 text-[12px] font-semibold text-primary">{EFFECT_WORKSPACE_COPY.sectionTitle}</span>
             {effectCount === 0
               ? <span className="shrink-0 text-[11px] text-secondary">{effectSectionSummary(effectCount)}</span>
@@ -1100,11 +1101,12 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 <span aria-hidden="true">{effectSectionSummary(effectCount)}</span><span className="sr-only">{effectSectionCountLabel(effectCount)}</span>
               </span>}
           </div>
-          <div className="flex shrink-0 items-center gap-0.5">
-            <TooltipIconButton
+          <div className="ml-auto flex shrink-0 items-center gap-0.5">
+            {/* With no adjustments there is nothing to hide or solo, so Add stands alone. */}
+            {effectCount > 0 ? <><TooltipIconButton
               active={effectStackToggle.active}
               className="h-7 w-6 [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11"
-              disabled={effectCount === 0 || allEffectsUnavailable}
+              disabled={allEffectsUnavailable}
               label={effectStackToggle.ariaLabel}
               onClick={() => { if (effectBrowser.admit()) setEffectStackEnabled(activeLayer.id, effectStackToggle.nextEnabled); }}
               side="bottom"
@@ -1120,7 +1122,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 aria-label={effectSoloMeta.ariaLabel}
                 aria-pressed={effectSoloActive}
                 className={clsx(
-                  'focus-ring inline-flex h-7 items-center justify-center rounded px-1.5 text-[12px] font-medium transition-colors duration-150 ease-pro',
+                  'focus-ring inline-flex h-7 items-center justify-center rounded px-1 text-[12px] font-medium transition-colors duration-150 ease-pro',
                   effectSoloDisabled
                     ? 'cursor-not-allowed text-muted opacity-40'
                     : effectSoloActive
@@ -1139,7 +1141,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               >
                 Solo
               </button>
-            </Tooltip>
+            </Tooltip></> : null}
             <AddPopover
               contentClassName="z-50 w-[292px] rounded bg-panel-raised p-2 text-[12px] text-primary shadow-xl shadow-black/30"
               iconClassName="h-3.5 w-3.5"
@@ -1399,7 +1401,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         {activeLayer.effects.length === 0 ? (
           <div className="px-3 pb-2" data-inspector-effects-empty="true">
             <p className="text-[11px] leading-4 text-secondary">{EFFECT_WORKSPACE_COPY.emptyLead}</p>
-            <div className="mt-1 flex gap-1">
+            <div className="mt-1 flex flex-wrap gap-1" data-effect-quick-adds="true">
               {EMPTY_EFFECT_QUICK_STARTS.map((option) => (
                 <button
                   className="focus-ring inline-flex h-6 shrink-0 items-center whitespace-nowrap rounded-full bg-control-fill px-2.5 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-control-fill-hover hover:text-primary [@media(pointer:coarse)]:min-h-11"
@@ -1535,11 +1537,11 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
 
               return (
                 <span
-                  className="inline-flex h-7 items-center rounded-full bg-accent-muted px-0.5 text-[12px] text-primary"
+                  className="inline-flex h-7 max-w-full items-center rounded-full bg-accent-muted px-0.5 text-[12px] text-primary"
                   key={preset.id}
                 >
                   <LookPresetButton
-                    className="focus-ring h-full rounded-l-full pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover disabled:cursor-default disabled:text-muted"
+                    className="focus-ring h-full min-w-0 truncate rounded-l-full pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover disabled:cursor-default disabled:text-muted"
                     disabled={disabled}
                     label={presetMeta.ariaLabel}
                     onApply={() => applyLookPreset(preset)}
@@ -1559,7 +1561,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   <Tooltip content={'Delete ' + preset.label} side="bottom">
                     <button
                       aria-label={'Delete ' + preset.label}
-                      className="focus-ring grid h-full w-6 place-items-center rounded-r-full text-muted transition-colors duration-150 ease-pro hover:text-danger"
+                      className="focus-ring grid h-full w-6 shrink-0 place-items-center rounded-r-full text-muted transition-colors duration-150 ease-pro hover:text-danger"
                       onClick={() => setDeletePresetId(preset.id)}
                       type="button"
                     >
@@ -1852,7 +1854,7 @@ function LayerPositionSection({
   return (
     <div className="space-y-2 p-3">
       <LayerTransformFields key={layer.id} layer={layer} showPosition />
-      <div className="grid grid-cols-[auto_1fr] items-center gap-2">
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-2">
         <ToggleGroup
           coarse="floor"
           items={[
@@ -2102,10 +2104,10 @@ function LayoutFramesSection({ document, onChange }: { document: Document; onCha
     <div className="border-t border-border px-3 py-0.5" data-layout-frame-controls>
       <div className="flex min-h-7 items-center gap-2">
         <span className="shrink-0 text-[12px] font-semibold text-primary">Digital layout</span>
-        <span className="min-w-0 flex-1 truncate text-[11px] text-secondary">{frame ? frame.name : 'None'}</span>
+        <span className="min-w-0 flex-1 truncate text-[11px] text-secondary" title={frame?.name}>{frame ? frame.name : 'None'}</span>
         {frame ? <div className="flex shrink-0 gap-1"><button className={LAYOUT_FRAME_GHOST_CLASS} onClick={installFrame} type="button">Add</button><button className={LAYOUT_FRAME_GHOST_CLASS} onClick={() => onChange(document.layoutFrames.filter((candidate) => candidate.id !== frame.id))} type="button">Remove</button></div> : <button className={LAYOUT_FRAME_GHOST_CLASS} onClick={installFrame} type="button">Add frame</button>}
       </div>
-      {document.layoutFrames.length > 1 ? <div className="mt-1 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className={LAYOUT_FRAME_GHOST_CLASS + ' aria-pressed:bg-accent-surface aria-pressed:text-primary'} key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} type="button">{candidate.name}</button>)}</div> : null}
+      {document.layoutFrames.length > 1 ? <div className="mt-1 flex flex-wrap gap-1" aria-label="Layout frames" role="group">{document.layoutFrames.map((candidate) => <button aria-pressed={candidate.id === frame?.id} className={LAYOUT_FRAME_GHOST_CLASS + ' max-w-full truncate aria-pressed:bg-accent-surface aria-pressed:text-primary'} key={candidate.id} onClick={() => setSelectedFrameId(candidate.id)} title={candidate.name} type="button">{candidate.name}</button>)}</div> : null}
       {frame ? <div className="mt-1 space-y-0.5" key={frame.id}>
         <LayoutFrameNumber label="Columns" max={24} min={1} onCommit={(typed) => { const columns = Math.round(typed); if (columns !== frame.columns) update({ columns }); }} resetTo={LAYOUT_FRAME_DEFAULTS.columns} value={frame.columns} />
         <LayoutFrameNumber label="Gutter" max={maxLayoutGutter(frame.columns, Math.max(1, frame.width - frame.margin.left - frame.margin.right))} min={0} onCommit={(gutter) => update({ gutter })} resetTo={LAYOUT_FRAME_DEFAULTS.gutter} unit="px" value={frame.gutter} />
@@ -2475,7 +2477,7 @@ function TextEditorSection({
         </p>
       </div>
       <p aria-atomic="true" aria-live="polite" className="min-h-4 text-[11px] text-secondary" id={metricEntry.statusId} role="status">{metricEntry.snapshot.message}</p>
-      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-muted">Font</span>
         <FontBrowser disabled={locked} onChange={(fontFamily) => update({ fontFamily })} value={text.fontFamily} />
       </div>
@@ -2523,7 +2525,7 @@ function TextEditorSection({
             value={Math.round(text.boxHeight ?? textSourceSize.h)}
           />
         </div>
-        <div className="mt-2 grid grid-cols-[64px_1fr] items-center gap-2">
+        <div className="mt-2 grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
           <span className="text-[11px] text-muted">Overflow</span>
           <Select
             disabled={locked}
@@ -2600,7 +2602,7 @@ function TextEditorSection({
           Variable fonts map Weight to wght and Width to wdth.
         </div>
       </div>
-      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-muted">Align</span>
         <ToggleGroup
           coarse="floor"
@@ -2663,7 +2665,7 @@ function TextEditorSection({
         />
       </div>
       <p className="text-[11px] leading-4 text-muted">These apply to every paragraph. A negative indent hangs the first line.</p>
-      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-muted">Caps</span>
         <Select
           disabled={locked}
@@ -2678,7 +2680,7 @@ function TextEditorSection({
           value={text.caps ?? 'none'}
         />
       </div>
-      <div className="grid grid-cols-[64px_1fr] items-center gap-2">
+      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-muted">Color</span>
         <div className="flex h-7 items-center gap-2 rounded bg-control-fill px-2">
           <PickerSwatch
@@ -2800,12 +2802,12 @@ function TextEditorSection({
 
             return (
             <span
-              className="inline-flex h-6 items-center rounded bg-accent-muted text-[11px] text-secondary"
+              className="inline-flex h-6 max-w-full items-center rounded bg-accent-muted text-[11px] text-secondary"
               key={preset.id}
               data-type-preset-id={preset.id}
             >
               <TooltipButton
-                className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
+                className="focus-ring h-full min-w-0 truncate rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
                 disabled={locked}
                 label={presetMeta.ariaLabel}
                 onClick={() => runInspectorEdit(() => applyTextStylePreset(preset.id))}
@@ -2816,7 +2818,7 @@ function TextEditorSection({
               <Tooltip content={'Delete ' + preset.label} side="bottom">
                 <button
                   aria-label={'Delete ' + preset.label}
-                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-ai-error-raised"
+                  className="focus-ring grid h-full w-5 shrink-0 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-ai-error-raised"
                   onClick={() => textPreset.openDelete(preset.id)}
                   type="button"
                 >
@@ -3364,9 +3366,9 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
   return (
     <>
       <div ref={styleSectionRef} className="space-y-2 p-3">
-      <div className="flex items-center justify-between">
-        <span className="text-[11px] text-secondary">Styles on this layer</span>
-        <div className="flex items-center gap-1">
+      <div className="flex items-center justify-between gap-2">
+        <span className="min-w-0 truncate text-[11px] text-secondary" title="Styles on this layer">Styles on this layer</span>
+        <div className="flex shrink-0 items-center gap-1">
           <TooltipIconButton
             active={layerStylesToggle.active}
             className="h-6 w-6"
@@ -3545,12 +3547,12 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
 
           return (
             <span
-              className="inline-flex h-6 items-center rounded bg-accent-muted text-[11px] text-secondary"
+              className="inline-flex h-6 max-w-full items-center rounded bg-accent-muted text-[11px] text-secondary"
               key={preset.id}
               data-fx-preset-id={preset.id}
             >
               <TooltipButton
-                className="focus-ring h-full rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
+                className="focus-ring h-full min-w-0 truncate rounded-l pl-2 pr-1 text-primary transition-colors duration-150 ease-pro hover:text-accent-hover"
                 label={presetMeta.ariaLabel}
                 onClick={() => runEdit(() => applyLayerStylePreset(preset.id))}
                 tooltip={presetMeta.tooltip}
@@ -3560,7 +3562,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
               <Tooltip content={'Delete ' + preset.label} side="bottom">
                 <button
                   aria-label={'Delete ' + preset.label}
-                  className="focus-ring grid h-full w-5 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-ai-error-raised"
+                  className="focus-ring grid h-full w-5 shrink-0 place-items-center rounded-r text-muted transition-colors duration-150 ease-pro hover:text-ai-error-raised"
                   onClick={() => stylePreset.openDelete(preset.id)}
                   type="button"
                 >
@@ -3677,11 +3679,11 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                     </button>
                   </Tooltip>
                   <div className={clsx('min-w-0', !style.enabled && 'opacity-50')}>
-                    <div className="truncate text-[12px] font-medium text-primary">{styleIdentity}</div>
-                    <div className="truncate text-[11px] text-muted">{layerStyleMetaText(style)}</div>
+                    <div className="truncate text-[12px] font-medium text-primary" title={styleIdentity}>{styleIdentity}</div>
+                    <div className="truncate text-[11px] text-muted" title={layerStyleMetaText(style)}>{layerStyleMetaText(style)}</div>
                   </div>
                 </div>
-                <div className="flex items-center gap-1 [@media(pointer:coarse)]:grid [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-1">
+                <div className="flex shrink-0 items-center gap-1 [@media(pointer:coarse)]:grid [@media(pointer:coarse)]:grid-cols-3 [@media(pointer:coarse)]:gap-1">
                   <Tooltip content={moveStyleUpLabel} side="left">
                     <button
                       aria-label={moveStyleUpLabel}
@@ -3766,7 +3768,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
                   if (spec.kind === 'color') {
                     const hex = typeof value === 'string' ? value : '#000000';
                     return (
-                      <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
+                      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2" key={spec.name}>
                         <LayerStyleParamName accessibleLabel={styleIdentity + ' ' + spec.label} defaultValue={styleDefaults[spec.name]} label={spec.label} onReset={resetParam} value={value} />
                         <LayerStyleColorControl
                           accessibleLabel={styleIdentity + ' ' + spec.label}
@@ -3783,7 +3785,7 @@ function LayerStylesSection({ active, layer }: { active: boolean; layer: Layer }
 
                   if (spec.kind === 'choice') {
                     return (
-                      <div className="grid grid-cols-[64px_1fr] items-center gap-2" key={spec.name}>
+                      <div className="grid grid-cols-[64px_minmax(0,1fr)] items-center gap-2" key={spec.name}>
                         <LayerStyleParamName accessibleLabel={styleIdentity + ' ' + spec.label} defaultValue={styleDefaults[spec.name]} label={spec.label} onReset={resetParam} value={value} />
                         <Select label={styleIdentity + ' ' + spec.label} onChange={(next) => runEdit(() => setLayerStyleParam(style.id, spec.name, next))} options={spec.options ?? []} value={typeof value === 'string' ? value : ''} />
                       </div>

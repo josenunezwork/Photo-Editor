@@ -28,7 +28,7 @@ interface StopDrag {
   gesture: EffectGesture<GradientRamp> | null;
   began: boolean;
 }
-const ROW_GRID = 'grid grid-cols-[30px_1fr_1fr_28px] items-center gap-2';
+const ROW_GRID = 'grid grid-cols-[30px_minmax(0,1fr)_minmax(0,1fr)_28px] items-center gap-2';
 
 /** Stored offset and opacity are 0-1; the fields show 0-100, like the tool's own gradient editor. */
 function toPercent(value: number, digits: number): number {
