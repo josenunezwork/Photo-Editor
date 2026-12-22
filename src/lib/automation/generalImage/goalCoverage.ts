@@ -28,23 +28,24 @@ export interface GoalCoverageResult {
 
 /**
  * Edits whose wording is plain enough to check against the plan without the planner's own account: `ask` reads one
- * request word, `done` reads the plan's words and operation names. `done` is wide on purpose.
+ * request word, `done` reads the plan's words and operation names. `done` is wide on purpose; `named` is the narrower wording
+ * that shows one step is this edit.
  */
-const EDITS: readonly Readonly<{ ask: RegExp; done: RegExp }>[] = [
+const EDITS: readonly Readonly<{ ask: RegExp; done: RegExp; named?: RegExp }>[] = [
   { ask: /^(?:str[aei]{1,2}g?h?t{1,2}h?e?n(?:ed|ing)?|crooked|tilted|slanted|wonky|lopsided)$/u, done: /str[aei]{1,2}g?h?t|\blevel(?:ed|ing|led|ling)?\b|tilt|rotat|crooked|slant|perspective|vertical|upright|\bangle|align/u },
-  { ask: /^crop(?:ped|ping)?$/u, done: /crop|frame|trim|square|tight|margin|aspect|extend|expand|pad/u },
-  { ask: /^(?:sharpen(?:ed|ing)?|sharper|crisper)$/u, done: /sharp|crisp|clarity|clear|upscale|focus/u },
-  { ask: /^(?:blur|blurred|blurring)$/u, done: /blur|soft|bokeh|focus|sharp|clear/u },
+  { ask: /^crop(?:ped|ping)?$/u, done: /crop|frame|trim|square|tight|margin|aspect|extend|expand|pad/u, named: /crop|fram|trim|tight/u },
+  { ask: /^(?:sharpen(?:ed|ing)?|sharper|crisper)$/u, done: /sharp|crisp|clarity|clear|upscale|focus/u, named: /sharp|crisp|clarity/u },
+  { ask: /^(?:blur|blurred|blurring)$/u, done: /blur|soft|bokeh|focus|sharp|clear/u, named: /blur|soft|bokeh/u },
   { ask: /^(?:upscale|enlarge)$/u, done: /upscale|enlarg|resiz|resolution|bigger|larger|scale/u },
   { ask: /^(?:mirror(?:ed)?|flip(?:ped)?)$/u, done: /mirror|flip/u },
-  { ask: /^(?:vivid|vibrant|saturated|punchier)$/u, done: /vivid|vibran|satur|colou?r|punch|rich|pop|tone|contrast/u },
-  { ask: /^(?:brighten(?:ed)?|brighter)$/u, done: /bright|light|expos|level|shadow|tone|white|colou?r|vibran|satur/u },
-  { ask: /^(?:darken(?:ed)?|darker)$/u, done: /dark|expos|level|shadow|tone|bright|light|black|colou?r|stain/u },
+  { ask: /^(?:vivid|vibrant|saturated|punchier)$/u, done: /vivid|vibran|satur|colou?r|punch|rich|pop|tone|contrast/u, named: /vivid|vibran|satur|colou?r|punch/u },
+  { ask: /^(?:brighten(?:ed)?|brighter)$/u, done: /bright|light|expos|level|shadow|tone|white|colou?r|vibran|satur/u, named: /bright|light|expos/u },
+  { ask: /^(?:darken(?:ed)?|darker)$/u, done: /dark|expos|level|shadow|tone|bright|light|black|colou?r|stain/u, named: /dark|expos/u },
 ];
 
 /** Other words that name an edit: enough to start a new part after "and", and to be missed on their own. */
-const EDIT_WORDS = new Set(('add remove delete erase replace swap change recolor recolour paint cut clean fix fill resize rotate extend expand '
-  + 'center centre warm cool lighten soften smooth retouch write turn increase reduce decrease boost lower raise adjust correct match hide '
+const EDIT_WORDS: ReadonlySet<string> = new Set(('add remove delete erase replace swap change recolor recolour paint cut clean fix fill resize rotate extend expand '
+  + 'center centre warm lighten soften smooth retouch write turn increase reduce decrease boost lower raise adjust correct match hide '
   + 'cover isolate mask desaturate denoise restore repair move shrink zoom tidy tone wipe whiten polish '
   + 'bump drop insert place smoothen brush scrub undo reframe trim').split(' '));
 /** Words that describe a fault or an aim. They mark a request, but a sentence with one may also be only background. */
@@ -69,13 +70,70 @@ const GENERIC = new Set('fix change adjust correct improve'.split(' '));
 const LEADING = /^(?:and|but|then|also|plus|so|please|pls|plz|can|could|would|will|you|i|we|just|to|want|need|like|the)$/u;
 const TRAILING = /^(?:and|but|then|also|please|pls|plz|thanks|thank|thx|you|it|this|that|them|too|now)$/u;
 
-interface Word { readonly text: string; readonly start: number; readonly end: number }
+/** `named`: inside double quotes, or one of several capitalised words in lower-case text ("Sharper Image"): a name, not a request. */
+interface Word { readonly text: string; readonly start: number; readonly end: number; readonly named: boolean }
 
-const wordsOf = (text: string): Word[] => [...text.matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu)]
-  .map(match => ({ text: match[0].toLowerCase().replace(/’/gu, '\''), start: match.index, end: match.index + match[0].length }));
+function wordsOf(text: string): Word[] {
+  const quoted = [...text.matchAll(/"[^"]*"|“[^”]*”|«[^»]*»/gu)].map(match => [match.index, match.index + match[0].length] as const);
+  const found = [...text.matchAll(/[\p{L}\p{N}]+(?:['’][\p{L}]+)*/gu)];
+  const capital = found.map(match => /^\p{Lu}\p{Ll}/u.test(match[0]));
+  const titled = capital.filter(Boolean).length * 2 >= found.length;
+  const joined = (at: number) => at > 0 && at < found.length && capital[at - 1] === true && capital[at] === true
+    && text.slice(found[at - 1]!.index + found[at - 1]![0].length, found[at]!.index) === ' ';
+  return found.map((match, at) => ({
+    text: match[0].toLowerCase().replace(/’/gu, '\''), start: match.index, end: match.index + match[0].length,
+    named: quoted.some(([from, to]) => match.index > from && match.index < to) || !titled && (joined(at) || joined(at + 1)),
+  }));
+}
 
 const editOf = (word: string) => EDITS.find(edit => edit.ask.test(word));
 const namesEdit = (word: string): boolean => EDIT_WORDS.has(word) || editOf(word) !== undefined || LOOK_WORDS.has(word);
+const joinWords = (part: readonly Word[]): string => part.map(word => word.text).join(' ');
+
+const FAULT = /^(?:crooked|tilted|slanted|wonky|lopsided)$/u;
+/** Follows an edit word without being the thing it describes: "cropped square", "mirror it horizontally". */
+const MANNER = /^(?:horizontally|vertically|left|right|square|tight|tightly|tighter|close|closer|slightly|around|down|properly)$/u;
+const DEFINITE = /^(?:the|this|that|these|those|my|our|your|his|her|its|their)$/u;
+const NEGATED = /\b(?:(?:no|not|never|without|avoid|nor)|(?:never|without|avoid|not to|not be|no need (?:to|for)|rather than|instead of|(?:doesn'?t|does not|don'?t|do not|shouldn'?t|should not|must not|mustn'?t)(?! (?:forget|hesitate|mind|like|know|look)\b))\b.*)$/u;
+
+const negated = (part: readonly Word[], at: number): boolean => {
+  const before = joinWords(part.slice(0, at));
+  return !FAULT.test(part[at]!.text) && !/\bwhy (?:don'?t|do not)\b/u.test(before) && NEGATED.test(before);
+};
+
+/**
+ * Whether the edit word at `at` asks for that edit. Shop goods carry the same words ("crop top", "mirrored cabinet",
+ * "sharpening stone", "the darker door"), and so does what the person already did ("I straightened it").
+ */
+function asksEdit(part: readonly Word[], at: number): boolean {
+  const { text, named } = part[at]!;
+  if (named || editOf(text) === undefined || negated(part, at)) return false;
+  const before = part[at - 1]?.text;
+  const next = part[at + 1]?.text;
+  const thing = next !== undefined && !FILLER.has(next) && !MANNER.test(next) && !namesEdit(next);
+  if (/^mirror$/u.test(text)) return !thing && (before === undefined || /^(?:and|to|or|please|pls|then|also|just|you)$/u.test(before));
+  if (/^flip$/u.test(text) && /^(?:flops?|tops?|phones?|charts?|lids?|cases?|covers?)$/u.test(next ?? '')) return false;
+  if (/^crop$/u.test(text) && /^(?:tops?|hoodies?|jackets?|circles?|marks?)$/u.test(next ?? '')) return false;
+  if (/ing$/u.test(text)) return !thing && (before === undefined || FILLER.has(before) || namesEdit(before) || LEADING.test(before));
+  if (FAULT.test(text)) {
+    return !(thing && before !== undefined && (DEFINITE.test(before) || /^an?$/u.test(before))
+      && part.some(word => EDIT_WORDS.has(word.text) && !GENERIC.has(word.text)));
+  }
+  if (/ed$/u.test(text)) {
+    return !thing && (/\b(?:wants?|needs?|like|should|must|be|get|please|more)\b/u.test(joinWords(part.slice(0, at)))
+      || part.slice(0, at).every(word => LEADING.test(word.text)) && (next === undefined || MANNER.test(next) || /^(?:to|in|for|and)$/u.test(next)));
+  }
+  if (!thing || before === undefined) return true;
+  return !DEFINITE.test(before) && !(/^(?:vivid|vibrant)$/u.test(text) && STATEMENT.test(joinWords(part.slice(0, at))));
+}
+
+const NOUNISH = /^(?:clean|cut|paint|polish|match|cover|center|centre|warm|correct|fill|tone|write|set)$/u;
+/** Whether the text opens with an edit verb: "remove the logo", and not "clean lines matter to us". */
+function opensWithEdit(part: readonly Word[]): boolean {
+  const at = part.findIndex(word => !LEADING.test(word.text));
+  const next = part[at + 1]?.text;
+  return at >= 0 && EDIT_WORDS.has(part[at]!.text) && !(NOUNISH.test(part[at]!.text) && next !== undefined && !FILLER.has(next));
+}
 const opensPart = (word: string | undefined): boolean => word !== undefined && (namesEdit(word) || OPENERS.has(word));
 
 /** The request cut into parts: at sentence ends, at but/then/also, before "without", and where and/comma starts an edit. */
@@ -84,13 +142,22 @@ function partsOf(goal: string): Word[][] {
   const parts: Word[][] = [];
   let part: Word[] = [];
   const cut = () => { if (part.length) parts.push(part); part = []; };
+  // "do not straighten, crop or sharpen" and "without cropping and straightening" are one refusal, not a refusal and a request.
+  const sameRefusal = (index: number): boolean => {
+    const said = joinWords(part);
+    const verb = words[index]!.text === 'and' ? words[index + 1]?.text ?? '' : words[index]!.text;
+    if (/\bwithout\b/u.test(said) && /ing$/u.test(verb)) return true;
+    if (!/\b(?:don'?t|do not|never|without|no need to)\b/u.test(said)) return false;
+    const rest = /^[^.;!?\n]*/u.exec(goal.slice(words[index]!.start))![0].split(/\b(?:but|then|just|only|please)\b/u)[0]!;
+    return /^[^\s,]+(?:\s*,\s*[^\s,]+)*,?\s+(?:or|nor)\s/u.test(rest);
+  };
   words.forEach((word, index) => {
     const previous = words[index - 1];
     const gap = previous ? goal.slice(previous.end, word.start) : '';
     const next = words[index + 1]?.text;
     if (/[.;!?\n]/u.test(gap) || /^(?:but|then|also|plus|without|except)$/u.test(word.text)
-      || /\s[-–—]\s/u.test(gap) || /[,&+/:()]/u.test(gap) && opensPart(word.text)
-      || word.text === 'and' && opensPart(next) || word.text === 'so' && /^don'?t$/u.test(next ?? '')) cut();
+      || /\s[-–—]\s/u.test(gap) || /[,&+/:()]/u.test(gap) && opensPart(word.text) && !sameRefusal(index)
+      || word.text === 'and' && opensPart(next) && !sameRefusal(index) || word.text === 'so' && /^don'?t$/u.test(next ?? '')) cut();
     part.push(word);
   });
   cut();
@@ -110,8 +177,9 @@ function itemsOf(goal: string, part: readonly Word[]): Word[][] {
 
 /** A part that asks for something to stay as it is. The write masks and the critic's protect checks hold it, not a step. */
 function asksToKeep(part: readonly Word[]): boolean {
-  const text = part.map(word => word.text).join(' ').replace(/^(?:(?:and|but|then|also|plus|so|please|pls|plz|just) )+/u, '');
-  if (/^(?:without \S+ing|except|not|don'?t (?!want|like|need)|do not (?!want|like|need)|never)\b/u.test(text)) return true;
+  const text = joinWords(part).replace(/^(?:(?:and|but|then|also|plus|so|please|pls|plz|just) )+/u, '');
+  if (/^(?:without \S+ing|except|not|don'?t (?!want|like|need|forget|hesitate|mind)|do not (?!want|like|need|forget|hesitate|mind)|never)\b/u.test(text)) return true;
+  if (/^(?:(?:change|touch|alter|edit|move|do) nothing|nothing (?:else|more)|(?:make |do )?no (?:(?:other|more|further) )?(?:changes?|edits?)|(?:make sure|ensure) (?:that )?nothing)\b/u.test(text)) return true;
   if (/^(?:keep|leave)\b/u.test(text)) return !/^(?:keep|leave) (?:only|just|some|a|an|more|room|space)\b/u.test(text);
   return /^(?:preserve|protect)\b|\b(?:unchanged|untouched|as is|as it is|stay|stays|remain|remains)\b/u.test(text);
 }
@@ -128,8 +196,11 @@ const STATEMENT = /\b(?:is|are|was|were|i'm|we're|took|lost|sent|says?|said|have
  * they ask in words this file cannot read.
  */
 function asks(item: readonly Word[]): boolean {
-  if (item.some(word => namesEdit(word.text))) return true;
-  const raw = item.map(word => word.text).join(' ').replace(/^(?:(?:and|so|but|then|also|please|pls|plz|just) )+/u, '');
+  const edits = item.flatMap((word, at) => editOf(word.text) ? [asksEdit(item, at)] : []);
+  if (edits.includes(true) || opensWithEdit(item)) return true;
+  if (edits.length > 0 && !item.some(word => EDIT_WORDS.has(word.text))) return false;
+  if (item.some(word => LOOK_WORDS.has(word.text) || EDIT_WORDS.has(word.text) && !NOUNISH.test(word.text))) return true;
+  const raw = joinWords(item).replace(/^(?:(?:and|so|but|then|also|please|pls|plz|just) )+/u, '');
   const text = raw.replace(/^(?:can|could|would) (?:you|u|we|i) /u, '');
   if (/^(?:i'?d|i would|we'?d|we would) (?:like|love)\b/u.test(raw)) return true;
   if (/^(?:thanks|thank|hi|hello|hey|for (?:my|our|us|an?)|because|since)\b/u.test(text)) return false;
@@ -172,23 +243,40 @@ function coveredBy(goal: string, words: readonly Word[], quote: string): Readonl
 }
 
 /**
- * Whether a coverage entry points at something the plan really has: an intent, or its Nth declined part. `keep` (words that
- * ask for no edit) holds only when they do not open with an edit or name a plain one, so "straighten it" cannot be filed as something that stays as it is.
+ * Whether a coverage entry points at something the plan really has: an intent (by its id, or its layer's), or its Nth
+ * declined part. `keep` (words that ask for no edit) holds only when they do not open with an edit or ask for a plain one,
+ * so "straighten it" cannot be filed as something that stays as it is.
  */
 function claimHolds({ by, quote }: LayerProgramCoverageEntry, plan: GoalCoveragePlan): boolean {
   if (by === 'keep') {
-    const said = wordsOf(quote);
-    const first = said.find(word => !LEADING.test(word.text));
-    return !(first && EDIT_WORDS.has(first.text)) && !said.some(word => editOf(word.text) !== undefined);
+    return partsOf(quote).every(part => asksToKeep(part) || !opensWithEdit(part) && !part.some((_, at) => asksEdit(part, at)));
   }
   const declined = /^declined-(\d+)$/u.exec(by);
-  return declined ? Number(declined[1]) >= 1 && Number(declined[1]) <= (plan.declined?.length ?? 0) : plan.intent.some(item => item.id === by);
+  return declined ? Number(declined[1]) >= 1 && Number(declined[1]) <= (plan.declined?.length ?? 0) : plan.intent.some(item => item.id === by || item.layerId === by);
 }
+
+const SAME: readonly RegExp[] = [/^(?:remov|eras|delet|hid|take|wip|rid)/u, /^(?:backgr|backdrop|bg$)/u, /^gr[ae]y/u, /^colou?r/u, /^cent(?:er|re)/u, /^(?:reflection|glare)/u];
+/** Whether one planned step's own sentence names everything an item names: the planner did it and only forgot to list it. */
+function saidByPlan(content: readonly Word[], says: readonly string[]): boolean {
+  return says.some(say => {
+    const said = wordsOf(say).map(word => word.text);
+    return content.every(({ text }) => (editOf(text)?.named ?? editOf(text)?.done)?.test(say.toLowerCase()) || said.some(word => nearlySame(word.replace(/s$/u, ''), text.replace(/s$/u, ''))
+      || SAME.some(kind => kind.test(word) && kind.test(text))));
+  });
+}
+
+/** Too few known English words to read. Such a request is left to the planner and the critic, never flagged. */
+const unreadable = (words: readonly Word[]): boolean => !words.some(word => editOf(word.text))
+  && words.filter(({ text }) => FILLER.has(text) || namesEdit(text) || OPENERS.has(text) || SUBJECT.test(text)).length < words.length * 0.3;
 
 /** The parts of `goal` (the person's own words) that `plan` neither does nor declines. */
 export function checkGoalCoverage(goal: string, plan: GoalCoveragePlan): GoalCoverageResult {
   const words = wordsOf(goal);
-  const listed = plan.coverage !== undefined;
+  // An empty list accounts for nothing, so it says as little as no list at all.
+  const listed = (plan.coverage?.length ?? 0) > 0;
+  const state = listed ? 'accounted' : 'unknown';
+  if (unreadable(words)) return Object.freeze({ state, notAddressed: Object.freeze([]), unclear: Object.freeze([]) });
+  const says = [...plan.intent.map(item => item.say), ...(plan.declined ?? []).map(item => item.say)];
   const covered = new Set<number>();
   for (const entry of plan.coverage ?? []) {
     if (!claimHolds(entry, plan)) continue;
@@ -197,28 +285,42 @@ export function checkGoalCoverage(goal: string, plan: GoalCoveragePlan): GoalCov
   const planText = [...plan.intent.map(item => item.say),
     ...(plan.declined ?? []).map(item => `${item.say} ${item.reason}`), JSON.stringify(plan.steps)].join(' ').toLowerCase();
   const parts = partsOf(goal).map(part => ({ part, keep: asksToKeep(part) }));
-  const excluded = parts.filter(entry => entry.keep).flatMap(entry => entry.part.map(word => editOf(word.text)));
+  const excluded = parts.flatMap(({ part, keep }) => part.flatMap((word, at) => keep || negated(part, at) ? editOf(word.text) ?? [] : []));
   const notAddressed: string[] = [];
   const unclear: string[] = [];
   const report = (text: string) => { if (!notAddressed.includes(text)) notAddressed.push(text); };
   for (const { part, keep } of parts) {
     if (keep) continue;
     // A named edit the plan shows no trace of counts even inside a quote: a quote wide enough for two edits hides one.
-    const missing = part.filter(({ text }) => {
+    const missing = part.filter(({ text }, at) => {
       const edit = editOf(text);
-      return edit !== undefined && !excluded.includes(edit) && !edit.done.test(planText);
+      return edit !== undefined && !excluded.includes(edit) && asksEdit(part, at) && !edit.done.test(planText);
     });
-    for (const item of itemsOf(goal, part)) {
+    const verb = opensWithEdit(part);
+    for (const [index, item] of itemsOf(goal, part).entries()) {
       const content = item.filter(word => !FILLER.has(word.text));
       // "Can you fix this?" says nothing on its own; the request is the sentence after it.
       if (content.every(word => GENERIC.has(word.text))) continue;
       const lost = content.filter(word => missing.includes(word));
-      if (listed && !content.some(word => covered.has(word.start))) { if (asks(item)) report(phrase(goal, item)); else unclear.push(phrase(goal, item)); }
+      if (listed && !content.some(word => covered.has(word.start))) {
+        // "remove the stamp and the tape": the second thing shares the verb of the first.
+        const shares = verb && index > 0 && item[0]!.text === 'and' && DEFINITE.test(item[1]?.text ?? '') && !STATEMENT.test(joinWords(item));
+        if (!asks(item) && !shares) unclear.push(phrase(goal, item));
+        else if (lost.length > 0 || !saidByPlan(content, says)) report(phrase(goal, item));
+      }
       else if (lost.length > 0 && content.some(word => namesEdit(word.text) && !lost.includes(word))) for (const word of lost) report(phrase(goal, [word]));
       else if (lost.length > 0) report(phrase(goal, item));
     }
   }
-  return Object.freeze({ state: listed ? 'accounted' : 'unknown', notAddressed: Object.freeze(notAddressed), unclear: Object.freeze(unclear) });
+  return Object.freeze({ state, notAddressed: Object.freeze(notAddressed), unclear: Object.freeze(unclear) });
+}
+
+/** Whether a plan does a part an earlier turn left out: a plain edit by any trace of it, anything else by a step that names it. */
+export function planDoesPart(part: string, plan: GoalCoveragePlan): boolean {
+  const content = wordsOf(part).filter(word => !FILLER.has(word.text));
+  const edits = content.flatMap(word => editOf(word.text) ?? []);
+  const planText = [...plan.intent.map(item => item.say), JSON.stringify(plan.steps)].join(' ').toLowerCase();
+  return edits.length > 0 ? edits.every(edit => edit.done.test(planText)) : saidByPlan(content, plan.intent.map(item => item.say));
 }
 
 /** What is still not done after a follow-up: earlier parts the follow-up does not take up, then its own. */
@@ -229,10 +331,13 @@ export function carryNotAddressed(earlier: readonly string[], direction: string,
   return Object.freeze([...new Set([...earlier.filter(part => !takenUp(part)), ...own])]);
 }
 
-/** The request parts the critic answers for: each quote a planned intent claims, on that intent's layer. */
-export function goalPartsForReview(coverage: readonly LayerProgramCoverageEntry[] | undefined, intent: readonly LayerIntent[]): readonly Readonly<{ layerId: string; quote: string }>[] {
+/** The request parts the critic answers for: each quote of the person's words a planned intent claims, on that intent's layer. */
+export function goalPartsForReview(goal: string, coverage: readonly LayerProgramCoverageEntry[] | undefined, intent: readonly LayerIntent[]): readonly Readonly<{ layerId: string; quote: string }>[] {
+  const words = wordsOf(goal);
   return (coverage ?? []).flatMap(entry => {
-    const item = intent.find(candidate => candidate.id === entry.by);
-    return item ? [{ layerId: item.layerId, quote: entry.quote.replace(/\s+/gu, ' ').trim() }] : [];
+    const item = intent.find(candidate => candidate.id === entry.by || candidate.layerId === entry.by);
+    // Words the person never wrote would have the critic fail a correct photo.
+    const said = wordsOf(entry.quote);
+    return item && said.length > 0 && said.every(word => words.some(own => nearlySame(own.text, word.text))) ? [{ layerId: item.layerId, quote: entry.quote.replace(/\s+/gu, ' ').trim() }] : [];
   });
 }

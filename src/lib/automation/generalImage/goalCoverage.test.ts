@@ -31,6 +31,27 @@ const COVERED: readonly (readonly [goal: string, quotes: readonly string[], says
   ['please make sure the numbers on the box stay sharp, and lighten the whole photo', ['lighten the whole photo'], ['Lift exposure.']],
 ];
 
+// Edit words that ask for nothing: refusals, goods, names and work already done. The plan does all that was asked.
+const NOT_ASKED: readonly (readonly [goal: string, say: string])[] = [
+  ['No need to sharpen, just remove the dust', 'Remove the dust.'],
+  ['remove the logo but do not straighten, crop or sharpen', 'Remove the logo.'],
+  ['remove the logo without cropping, sharpening or blurring anything', 'Remove the logo.'],
+  ['I don\'t want it cropped, only remove the reflection', 'Remove the reflection.'],
+  ['it doesn\'t need sharpening, just erase the scratch', 'Erase the scratch.'],
+  ['Remove the scratch rather than blur it', 'Remove the scratch.'],
+  ['make the background behind the crop top white', 'Make the background white behind the top.'],
+  ['remove the sticker on the mirrored cabinet', 'Remove the sticker.'],
+  ['take the fingerprints off the bathroom mirror', 'Remove the fingerprints.'],
+  ['remove the price from the knife sharpening stone', 'Remove the price.'],
+  ['white background for my hair straightening brush', 'White backdrop.'],
+  ['remove the tilted sticker', 'Remove the sticker.'],
+  ['remove the label on the crisper drawer', 'Remove the label.'],
+  ['remove the words "sharpen your mind" from the mug', 'Remove the lettering.'],
+  ['Remove the Sharper Image logo from the box', 'Remove the logo.'],
+  ['we sell vibrant rugs, please remove the wrinkles', 'Smooth the wrinkles.'],
+  ['I already straightened and cropped it, now remove the date', 'Remove the date.'],
+];
+
 const planOf = (says: readonly string[], quotes?: readonly string[]) => ({
   intent: says.map((say, index) => ({ id: `i-${index}`, say, layerId: `layer-${index}` })), steps: [],
   ...(quotes ? { coverage: quotes.map((quote, index) => ({ quote, by: `i-${Math.min(index, says.length - 1)}` })) } : {}),
@@ -42,15 +63,27 @@ describe('goal coverage', () => {
       ...checkGoalCoverage(goal, planOf(says, quotes)).notAddressed.map(part => `${goal} => ${part}`),
       ...checkGoalCoverage(goal, planOf(says)).notAddressed.map(part => `[no list] ${goal} => ${part}`),
     ]);
+    alarms.push(...NOT_ASKED.flatMap(([goal, say]) => checkGoalCoverage(goal, planOf([say])).notAddressed.map(part => `${goal} => ${part}`)));
     expect(alarms).toEqual([]);
   });
 
-  it('finds every part when the planner’s list drops it', () => {
+  it('believes a plan that does a part and only forgot to list it, and a refusal the planner filed under keep', () => {
+    const says = ['Remove the sticker.', 'Make the background white.'];
+    const goal = 'remove the sticker and make the background white. Change nothing else.';
+    expect(checkGoalCoverage(goal, { ...planOf(says), coverage: [] }).notAddressed).toEqual([]);
+    const coverage = [{ quote: 'make the background white', by: 'i-1' }, { quote: 'Change nothing else', by: 'keep' }];
+    expect(checkGoalCoverage(goal, { ...planOf(says), coverage }).notAddressed).toEqual([]);
+    expect(checkGoalCoverage(goal, { ...planOf(says.slice(1)), coverage }).notAddressed).toEqual(['remove the sticker']);
+    // The second thing of one verb is still a request of its own.
+    expect(checkGoalCoverage('Remove the red stamp and the red tape', planOf(['Remove the red stamp.'], ['Remove the red stamp'])).notAddressed).toEqual(['red tape']);
+  });
+
+  it('finds every part when the plan and its list both drop it', () => {
     const silent: string[] = [];
     for (const [goal, quotes, says] of COVERED) {
-      if (quotes.length < 2) continue;
+      if (quotes.length < 2 || quotes.length !== says.length) continue;
       quotes.forEach((dropped, index) => {
-        const result = checkGoalCoverage(goal, planOf(says, quotes.filter((_, at) => at !== index)));
+        const result = checkGoalCoverage(goal, planOf(says.filter((_, at) => at !== index), quotes.filter((_, at) => at !== index)));
         if (result.notAddressed.length === 0) silent.push(`${goal} => ${dropped}`);
       });
     }
