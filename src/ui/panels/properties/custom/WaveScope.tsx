@@ -368,6 +368,11 @@ function WaveScopeReadout({ axis, gesture }: { axis: WaveScopeAxis; gesture: Ret
           className={scrubbing ? 'cursor-ew-resize select-none' : 'cursor-ew-resize'}
           value={Number(axis.value.toFixed(3))}
           onCommit={next => { setClampNotice(null); if (gesture.preview(next)) gesture.end(); else gesture.end(true); }}
+          onKeyDown={event => {
+            if (event.key !== 'Escape' || !press.current?.started || event.nativeEvent.isComposing) return;
+            event.preventDefault(); event.stopPropagation();
+            finish(true);
+          }}
           onPointerDown={event => {
             if (event.button !== 0 || press.current || event.currentTarget.dataset.draftActive) return;
             event.currentTarget.setPointerCapture?.(event.pointerId);
