@@ -436,7 +436,7 @@ import { shouldMountNotificationCenter } from './overlay/notificationCenterMount
 import { CanvasViewBar } from './overlay/CanvasViewBar';
 import { InstantEffectPill } from './overlay/InstantEffectPill';
 import type { CropPreviewCompletion } from './overlay/CropActionStrip';
-import { cropShadeFill, cropThirdsInk, drawCropFrame } from './overlay/geometryFramePainters';
+import { cropShadeFill, cropThirdsInk, drawCropFrame, drawHorizonLine } from './overlay/geometryFramePainters';
 import { SELECTION_HUD_BOTTOM_INSET_CLASS } from './overlay/canvasCornerSeats';
 import { SELECTION_HUD_JOBS_CLEARANCE_CLASS } from './overlay/canvasCornerSeats';
 import {
@@ -4400,6 +4400,8 @@ export function CanvasView() {
       context.strokeRect(x + 0.5, y + 0.5, width - 1, height - 1);
       context.fillStyle = '#ececf0';
       context.fillText(label, x + padX, y + height / 2);
+      // The other readouts place their text on the default baseline; a leaked 'middle' drops it below their pill's centre.
+      context.textBaseline = 'alphabetic';
     };
 
     const drawCropShield = (rect: RectShape, dragging: boolean) => {
@@ -5107,11 +5109,8 @@ export function CanvasView() {
           drawCropFrame(context, { x: a.x, y: a.y, w, h }, interaction.drag?.kind ?? null);
           if (interaction.horizon) {
             const start = toScreen(interaction.horizon.start), end = toScreen(interaction.horizon.current);
-            context.strokeStyle = '#ffd60a';
-            context.beginPath();
-            context.moveTo(start.x, start.y);
-            context.lineTo(end.x, end.y);
-            context.stroke();
+            drawHorizonLine(context, start, end);
+            drawHudPill(rotationAngleText(interaction.angle ?? 0), end);
           }
         }
       } else if (interaction?.type === 'transform') {

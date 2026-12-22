@@ -15,6 +15,7 @@ export interface ScreenBox {
 /** Drawn under every light or coloured outline, so it reads on a white product shot and on a dark one. */
 export const FRAME_CASING = 'rgba(14,14,16,0.6)';
 const FRAME_INK = '#ffffff';
+const HORIZON_INK = '#ffd60a';
 const GRIP_LENGTH = 18;
 /** Below this side length the middle grips would touch the corner ones, so only the corners are drawn. */
 const MIDDLE_GRIP_MIN_SIDE = 72;
@@ -86,6 +87,29 @@ export function drawCropFrame(context: CanvasRenderingContext2D, box: ScreenBox,
     context.stroke();
     context.strokeStyle = FRAME_INK;
     context.lineWidth = width;
+    context.stroke();
+  }
+  context.restore();
+}
+
+/** The line drawn along a horizon, with a dot on each end so a short one is still easy to aim. */
+export function drawHorizonLine(context: CanvasRenderingContext2D, start: LocalPoint, end: LocalPoint): void {
+  context.save();
+  context.setLineDash([]);
+  tracePath(context, [start, end]);
+  context.strokeStyle = FRAME_CASING;
+  context.lineWidth = 4;
+  context.stroke();
+  context.strokeStyle = HORIZON_INK;
+  context.lineWidth = 2;
+  context.stroke();
+  for (const point of [start, end]) {
+    context.beginPath();
+    context.arc(point.x, point.y, 4, 0, Math.PI * 2);
+    context.fillStyle = HORIZON_INK;
+    context.fill();
+    context.strokeStyle = FRAME_CASING;
+    context.lineWidth = 1;
     context.stroke();
   }
   context.restore();
