@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { PROJECT_METHOD_JOB_KIND } from '@/lib/automation/project/jobs/projectMethodTypes';
 import type { AutomationJobItem, AutomationJobRecord, AutomationJobStatus } from '@/lib/automation/project/jobs/types';
-import { keptToRedo, readLookVersionUse, type LookVersionUse } from './lookVersionUse';
+import { keptToRedo, keptToRedoAmong, readLookKeptPhotos, readLookVersionUse, type LookVersionUse } from './lookVersionUse';
 
 const V1 = '1'.repeat(64), V2 = '2'.repeat(64), V3 = '3'.repeat(64);
 
@@ -108,5 +108,27 @@ describe('keptToRedo', () => {
   it('leaves out versions that differ from the newest only by name', () => {
     expect(keptToRedo(use, V3, new Set([V2]))).toBe(5);
     expect(keptToRedo(use, V3, new Set([V1, V2]))).toBe(0);
+  });
+});
+
+describe('readLookKeptPhotos', () => {
+  it('names the version that made each photo\'s standing Keep, as readLookVersionUse counts it', async () => {
+    const runs: MadeRun[] = [
+      { id: 'new', digest: V2, createdAt: 2, items: [kept('p1'), undone('p2'), draft('p3')] },
+      { id: 'old', digest: V1, createdAt: 1, items: [kept('p1'), kept('p2'), kept('p3')] },
+    ];
+    const keptWith = await readLookKeptPhotos('project', 'look', database(runs));
+    expect(keptWith && Object.fromEntries(keptWith)).toEqual({ p1: V2, p2: V1, p3: V1 });
+    expect(await readLookKeptPhotos('project', 'look', database(runs, 1))).toBeNull();
+  });
+});
+
+describe('keptToRedoAmong', () => {
+  const keptWith = new Map([['p1', V1], ['p2', V2], ['p3', V3], ['p4', V1]]);
+  it('counts kept photos in the ids made with another version, leaving rename-only versions out', () => {
+    expect(keptToRedoAmong(keptWith, ['p1', 'p2', 'p3', 'p5'], V3)).toBe(2);
+    expect(keptToRedoAmong(keptWith, ['p1', 'p1', 'p3'], V3)).toBe(1);
+    expect(keptToRedoAmong(keptWith, ['p1', 'p2', 'p4'], V3, new Set([V1]))).toBe(1);
+    expect(keptToRedoAmong(keptWith, [], V3)).toBe(0);
   });
 });

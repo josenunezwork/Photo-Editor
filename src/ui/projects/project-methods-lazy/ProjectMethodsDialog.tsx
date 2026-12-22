@@ -62,7 +62,7 @@ import { ProjectMethodImportedBanner, ProjectMethodOtherProjectsView } from './P
 import { ProjectMethodSampleCard, type ProjectMethodSampleMaskInspector } from './ProjectMethodProof';
 import { ProjectMethodReview } from './ProjectMethodReview';
 import { LookChangeLine } from '@/ui/projects/look-versions/LookChangeLine';
-import { keptToRedo, readLookVersionUse, type LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
+import { keptToRedo, keptToRedoAmong, readLookKeptPhotos, readLookVersionUse, type LookVersionUse } from '@/ui/projects/look-versions/lookVersionUse';
 import { LOOK_VERSION_FACTS, lookVersionDeleteText } from '@/ui/projects/look-versions/lookVersionCopy';
 import type { ProjectMethodNeedCheckGroup } from './projectMethodNeedCheckModel';
 
@@ -769,6 +769,28 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
     })).then(entries => { if (active) setKeptToRedoByLook(new Map(entries)); }, () => undefined);
     return () => { active = false; };
   }, [project.id, saved, view]);
+  // Apply step: which version made each kept photo, so the line under the scope counts only photos this run redoes.
+  const [applyKept, setApplyKept] = useState<{
+    readonly digest: string; readonly keptWith: ReadonlyMap<string, string>; readonly sameButName: ReadonlySet<string>;
+  } | null>(null);
+  useEffect(() => {
+    if (view !== 'run' || !runTarget || runTarget.stale) { setApplyKept(null); return undefined; }
+    let active = true;
+    const applied = runTarget.version;
+    const others = runMethod?.versions.filter(entry => entry.version.contentDigest !== applied.contentDigest) ?? [];
+    void Promise.all([
+      readLookKeptPhotos(project.id, applied.methodId),
+      Promise.all(others.map(async ({ version: other }) => await (other.version < applied.version
+        ? isRenameEquivalentVersion(other, applied) : isRenameEquivalentVersion(applied, other)) ? other.contentDigest : null)),
+    ]).then(([keptWith, renameOnly]) => {
+      if (!active) return;
+      setApplyKept(keptWith ? { digest: applied.contentDigest, keptWith,
+        sameButName: new Set(renameOnly.filter((digest): digest is string => digest !== null)) } : null);
+    }, () => undefined);
+    return () => { active = false; };
+  }, [project.id, runMethod, runTarget, view]);
+  const applyKeptToRedo = applyKept && applyKept.digest === runTarget?.version.contentDigest
+    ? keptToRedoAmong(applyKept.keptWith, runIds, applyKept.digest, applyKept.sameButName) : 0;
   const [proofSheetMethod, setProofSheetMethod] = useState<SavedProjectMethod | null>(null);
   const [expanded, setExpanded] = useState<string | null>(null);
   const [pendingCandidate, setPendingCandidate] = useState<{
@@ -2062,6 +2084,7 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 : [scopedArrivals > 0 ? COPY.runNew(scopedArrivals) : null,
                   scopedRunIds.length > scopedArrivals ? COPY.runWaiting(scopedRunIds.length - scopedArrivals) : null].filter(Boolean).join(' · ')
             : COPY.newScopeUnavailable}</p> : null}
+          <LookChangeLine kept={applyKeptToRedo} />
           {runTarget && !runProgress ? <SmallerPhotosNotice onSelect={selectSmaller} photos={runSmaller} size={runSize} /> : null}
           {runSizeMix && !runProgress ? <p className="text-[11px] text-secondary">{runSizeMix}</p> : null}
           {runOtherSizeCount > 0 && !runProgress ? <p className="text-[11px] text-secondary">{COPY.mixedSizesOthers(runOtherSizeCount)}</p> : null}

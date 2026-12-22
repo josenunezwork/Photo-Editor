@@ -19,7 +19,7 @@ vi.mock('./projectMethodFlow', async importOriginal => ({
   deleteProjectMethodVersion: ports.remove,
 }));
 vi.mock('@/ui/projects/useProjectMethodCoverage', () => ({ useProjectMethodCoverage: ports.coverage }));
-vi.mock('@/ui/projects/look-versions/lookVersionUse', () => ({ readLookVersionUse: ports.use }));
+vi.mock('@/ui/projects/look-versions/lookVersionUse', () => ({ readLookVersionUse: ports.use, readLookKeptPhotos: async () => null }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({ submitProjectMethod: vi.fn() }) }));
 
 beforeEach(() => { vi.stubGlobal('crypto', webcrypto); });
