@@ -687,6 +687,7 @@ Keys:
 | **Z** | Zoom to 100%, or back to fit |
 | **C** | Compare side by side |
 | **L** | Keep 100% between photos |
+| **I** | Photo Info |
 | **Esc** | Close Cull |
 
 Rating and flagging from the keyboard **auto-advance** so you can keep judging without

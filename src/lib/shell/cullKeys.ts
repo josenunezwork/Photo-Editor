@@ -44,6 +44,7 @@ export type CullAction =
   | { type: 'zoom' }
   | { type: 'lock-zoom' }
   | { type: 'compare' }
+  | { type: 'info' }
   | { type: 'consume' }
   | { type: 'close' };
 
@@ -102,6 +103,8 @@ export function cullKeyAction(key: string, modifiers?: CullKeyModifiers): CullAc
       return { type: 'lock-zoom' };
     case 'c':
       return { type: 'compare' };
+    case 'i':
+      return { type: 'info' };
     case 'p':
       return { type: 'flag', flag: 'pick' };
     case 'x':
@@ -150,6 +153,7 @@ export const CULL_SHORTCUT_HINTS: ReadonlyArray<{ action: string; shortcut: stri
   { action: 'Zoom to 100%', shortcut: 'Z' },
   { action: 'Keep 100% between photos', shortcut: 'L' },
   { action: 'Compare two photos', shortcut: 'C' },
+  { action: 'Photo Info', shortcut: 'I' },
   { action: 'Show these keys', shortcut: '?' },
   { action: 'Close Cull', shortcut: 'Esc' },
 ];

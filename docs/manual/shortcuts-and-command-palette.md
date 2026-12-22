@@ -420,6 +420,7 @@ Hub. Its keys are its own; the editor keymap does not apply.
 | Zoom to 100% | Z |
 | Keep 100% between photos | L |
 | Compare two photos | C |
+| Photo Info | I |
 | Show these keys | ? |
 | Close Cull | Esc |
 
@@ -563,7 +564,7 @@ counts the rows once:
   X (reject), U (clear the flag), Cmd/Ctrl+A (select all photos shown), B (hold to see originals while
   results show), G (make the selected photos one product, in **By Product** view), Cmd/Ctrl+Z (undo last
   project change).
-- **Quick Look**: Arrow keys (previous/next), B (before/after), Space or Esc (close), ? (shortcuts).
+- **Quick Look**: Arrow keys (previous/next), B (before/after), I (Photo Info), Space or Esc (close), ? (shortcuts).
 - **Checking photos**: O (use original), L (leave out), Shift+O / Shift+L (apply to all held for
   the same reason), A (fix with Ask), Arrow keys / J / K (previous/next), U (undo), Esc (close).
 - **Review photos**: J / K (next/previous), Home / End (first/last), Enter (inspect), H (set aside, or bring back), X (fix menu), Space
