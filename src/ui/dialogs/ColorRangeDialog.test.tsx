@@ -212,12 +212,12 @@ describe('Feel: value bubbles, combine segments, overlay well', () => {
     expect(dialog.querySelector('[data-color-range-bubble="feather"]')?.textContent).toBe('4 px');
   });
 
-  it('gives each combine segment an icon and a hint without changing its name', () => {
+  it('names each combine mode in words alone, so the four fit the row, and says what the chosen one does', () => {
     const { dialog } = renderDialog();
     const group = dialog.querySelector('[aria-label="Color range combine mode"]');
     const segments = group?.querySelectorAll('button') ?? [];
     expect(segments.length).toBe(4);
-    for (const segment of Array.from(segments)) expect(segment.querySelector('svg[aria-hidden="true"]')).not.toBeNull();
+    for (const segment of Array.from(segments)) expect(segment.querySelector('svg')).toBeNull();
     expect(screen.getByRole('radio', { name: 'Add color range selection' })).toBeTruthy();
     expect(dialog.querySelector('[data-color-range-combine-hint]')?.textContent).toBe('Replaces the current selection with the match');
     expect(group?.querySelector('[data-state="on"]')?.textContent).toBe('New');
