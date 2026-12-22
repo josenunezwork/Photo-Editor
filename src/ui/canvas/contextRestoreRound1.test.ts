@@ -213,12 +213,23 @@ describe('finding 3: a capture is recorded only against the live state it starte
   it('re-checks the live state after the typing wait and again before recording', () => {
     const source = canvasSource();
     const yieldAt = source.indexOf('await yieldToAskInput(undefined, { background: true });');
-    const captureAt = source.indexOf('await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES)', yieldAt);
+    const captureAt = source.indexOf('await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES,', yieldAt);
     const recordAt = source.indexOf('resourceCheckpointRef.current = {', captureAt);
     expect(yieldAt).toBeGreaterThan(-1);
     expect(source.slice(yieldAt, captureAt)).toContain('if (captureStillCurrent()) try {');
     expect(source.slice(captureAt, recordAt)).toContain('if (captureStillCurrent()) {');
     expect(source).toContain('document: store.document,');
     expect(source).toContain('history: store.history,');
+  });
+
+  it('keeps the last checkpoint until the capture is about to rewrite its pixels, and through a refused capture', () => {
+    const source = canvasSource();
+    const start = source.indexOf('if (captureStillCurrent()) try {');
+    const capture = source.slice(start, source.indexOf('if (captureStillCurrent()) {', start));
+    // The only drop is inside the callback: before it, a refused or interrupted capture leaves a restorable checkpoint.
+    expect(capture.split('resourceCheckpointRef.current = null')).toHaveLength(2);
+    expect(capture).toContain('undefined, () => { resourceCheckpointRef.current = null; })');
+    const inner = source.slice(source.indexOf("performance.measure('gimpshop:context-checkpoint'", start), source.indexOf('return { ok: false, saved: 0,', start));
+    expect(inner.split('resourceCheckpointRef.current = null')).toHaveLength(2);
   });
 });

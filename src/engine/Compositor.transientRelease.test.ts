@@ -578,7 +578,7 @@ describe('Compositor.releaseTransientGpuMemory', () => {
     // Context-loss checkpoint capture also marks hasActiveTransientGpuOp() until settled.
     let resolveCheckpoint: ((value: { snapshot: unknown; stats: unknown }) => void) | null = null;
     const residentCheckpoint = (compositor as unknown as {
-      residentCheckpoint: { capture: () => Promise<{ snapshot: unknown; stats: unknown }> };
+      residentCheckpoint: { capture: (...args: unknown[]) => Promise<{ snapshot: unknown; stats: unknown }> };
     }).residentCheckpoint;
     residentCheckpoint.capture = () => new Promise((resolve) => {
       resolveCheckpoint = resolve;
@@ -590,6 +590,16 @@ describe('Compositor.releaseTransientGpuMemory', () => {
     resolveCheckpoint!({ snapshot: { resources: [], selection: null }, stats: { readBytes: 0, reusedBytes: 0 } });
     await pendingCheckpoint;
     expect(compositor.hasActiveTransientGpuOp()).toBe(false);
+
+    // The caller's "about to rewrite your last checkpoint" callback reaches the capture that does the rewriting.
+    const onRewritePrevious = vi.fn();
+    let received: unknown = null;
+    residentCheckpoint.capture = (...args: unknown[]) => {
+      received = args[5];
+      return Promise.resolve({ snapshot: { resources: [], selection: null }, stats: { readBytes: 0, reusedBytes: 0 } });
+    };
+    await compositor.captureResidentResourceSnapshotAsync(1024 * 1024, undefined, onRewritePrevious);
+    expect(received).toBe(onRewritePrevious);
 
     compositor.dispose();
   });

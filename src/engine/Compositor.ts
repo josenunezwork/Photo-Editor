@@ -3367,9 +3367,11 @@ export class Compositor {
    * for background autosaves. Incremental: a texture unchanged since the last
    * call is not read again, and one changed only by region edits has just that
    * region read. The result shares its pixel arrays with the next call, which
-   * rewrites them in place, so drop an earlier result before calling again.
+   * rewrites them in place: `onRewritePrevious` runs just before it does, and
+   * must drop the earlier result. Until then, and when the call throws, the
+   * earlier result is untouched and still restorable.
    */
-  async captureResidentResourceSnapshotAsync(maxBytes: number, signal?: AbortSignal): Promise<ResourceManagerSnapshot> {
+  async captureResidentResourceSnapshotAsync(maxBytes: number, signal?: AbortSignal, onRewritePrevious?: () => void): Promise<ResourceManagerSnapshot> {
     return this.trackTransientGpuOp(async () => {
       this.materializeAllLazyBackups();
       const { snapshot, stats } = await this.residentCheckpoint.capture(
@@ -3378,6 +3380,7 @@ export class Compositor {
         (id) => this.getSourceRevision(id),
         maxBytes,
         signal,
+        onRewritePrevious,
       );
       this.lastResidentCheckpointStats = stats;
       return snapshot;

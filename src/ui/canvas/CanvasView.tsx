@@ -6275,13 +6275,10 @@ export function CanvasView() {
         if (!captureStillAllowed()) return refused();
         // An edit, draft or stroke may have started while the capture waited for typing to pause.
         if (captureStillCurrent()) try {
-          // The incremental capture rewrites the pixel arrays of the checkpoint it
-          // returned last time, so that one stops being restorable the moment the
-          // next capture starts. Its signature is already stale, so nothing is lost.
-          resourceCheckpointRef.current = null;
           const captureStartedAt = performance.now();
           const snapshot = typeof compositor.captureResidentResourceSnapshotAsync === 'function'
-            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES)
+            // The last checkpoint stays restorable until this capture is about to rewrite its pixel arrays.
+            ? await compositor.captureResidentResourceSnapshotAsync(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES, undefined, () => { resourceCheckpointRef.current = null; })
             : compositor.captureResidentResourceSnapshot(CONTEXT_RESOURCE_SNAPSHOT_MAX_BYTES);
 
           if (captureStillCurrent()) {
@@ -6302,9 +6299,8 @@ export function CanvasView() {
             try { performance.measure('gimpshop:context-checkpoint', { start: captureStartedAt, end: performance.now() }); } catch { /* Timing only. */ }
           }
         } catch {
-          // Release a stale checkpoint rather than implying an oversized or changed
-          // resource map can be restored exactly.
-          resourceCheckpointRef.current = null;
+          // A refused capture wrote nothing, so the last checkpoint (if the callback did not drop it) can still
+          // bring the photo back as it was then; planContextRestore never treats a stale one as exact.
         }
       }
 
