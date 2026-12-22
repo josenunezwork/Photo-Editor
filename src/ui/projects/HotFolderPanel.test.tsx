@@ -228,7 +228,7 @@ describe('HotFolderPanel', () => {
 
   it('says what watching does above the setup form, with nothing folded away', async () => {
     await openPanel();
-    const intro = screen.getByText(COPY.intro);
+    const intro = screen.getByText('Photos in this folder, and any you put there later, are added to this project. Results you keep are saved in a folder inside it. Originals are never changed.');
     expect(Boolean(intro.compareDocumentPosition(screen.getByText(COPY.noFolder)) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
     expect(screen.getByText('Photos stay on this device. Nothing is uploaded.')).toBeTruthy();
     expect(document.querySelector('details')).toBeNull();
@@ -266,7 +266,7 @@ describe('HotFolderPanel', () => {
     await openRunningPanel(COPY.launchWatching);
     await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
     const text = screen.getByRole('dialog').textContent ?? '';
-    expect(text).toContain('3 new photos are in the project and don’t have the Look yet.');
+    expect(text).toContain('3 new photos are in the project. The Look hasn’t started on them by itself.');
     expect(text).not.toContain(UNATTENDED_COPY.folderOn('Old', 'Clean White'));
     expect((screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Old') }) as HTMLInputElement).checked).toBe(false);
   });

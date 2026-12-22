@@ -6,7 +6,8 @@ export const HOT_FOLDER_COPY = {
   launch: 'Watch Folder…',
   launchWatching: 'Watching Folder',
   title: 'Watch a folder',
-  intro: 'New photos put in this folder are added to this project. Results you keep are saved in a folder inside it. Originals are never changed.',
+  /** The first pass adds the photos already in the folder too, so this must not promise new ones only. */
+  intro: 'Photos in this folder, and any you put there later, are added to this project. Results you keep are saved in a folder inside it. Originals are never changed.',
   onDevice: 'Photos stay on this device. Nothing is uploaded.',
   chooseFolder: 'Choose Folder…',
   changeFolder: 'Change…',
