@@ -75,7 +75,7 @@ Modifiers while dragging:
 - **Alt/Option** draws from the centre instead of from the corner.
 
 **Ratio** presets are **Free**, **Square**, **4:3**, **3:2**, and **16:9**. They only apply in
-**Normal** style.
+**Drag** style.
 
 **Fixed size** style (the **Drag / Fixed size** toggle) replaces dragging with placement: set **W** and
 **H** (1–16384 px each, default 200 × 200), then click to drop a rectangle of exactly that size,
