@@ -146,7 +146,7 @@ export const CREATIVE_ASSIGNMENT_REPLY_COPY_V1 = Object.freeze({
   /** The draft now equals what the person already kept (a Keep in this session, or the kept look it opened on). */
   backToKept: 'Back to what you kept.',
   /** MAGIC1 L2 item 2: a request Ask understood in part; the rest is named, never silently dropped. */
-  skipped: (wordings: readonly string[]) => `${wordings.length === 1 ? 'One part' : 'Some parts'} weren’t applied here.`,
+  skipped: (wordings: readonly string[]) => `${wordings.length === 1 ? 'One part wasn’t' : 'Some parts weren’t'} applied here.`,
   /** A mixed request drafted its plain on-device part; the compositing part(s) need the image engine. */
   skippedNeedsEngine: (wordings: readonly string[]) => `${wordings.length === 1 ? 'One part needs' : 'Some parts need'} the image engine.`,
   /** MAGIC1 L2 item 2: the words asked for an area, which Ask never guesses from a noun. */

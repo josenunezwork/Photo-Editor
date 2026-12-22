@@ -1,20 +1,56 @@
 import type { CreativeAssignmentSourceV1 } from './assignmentTypes';
-import { splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
+import { canDraftCreativeAssignmentInRegionV1, splitLocalCreativeAssignmentSubmissionV1 } from './intentCompiler';
+import { readBareExcludedPartV1, readLookExclusionBesideLookV1, splitLookExclusionV1, type LookExclusionTargetV1, type LookExclusionV1 } from './regions/lookExclusion';
 import { readSubjectBackgroundRequest } from './regions/subjectBackgroundRequest';
 
 const PRESERVE = /^(?:(?:keep|leave|preserve|keeping|leaving|preserving) (?!only\b)|without (?:changing|affecting|touching)\b|(?:do not|don’t|don't) (?:change|affect|touch)\b|while (?:keeping|leaving|preserving)\b)/iu;
+
+export interface CreativeAssignmentCompoundStepsV1 {
+  readonly steps: readonly string[];
+  /** Words that protect a part Ask cannot mask: nothing is drafted until the person says how. */
+  readonly unboundProtection: string | null;
+  /** A part every look in the message leaves out. Absent when the message names none. */
+  readonly exclusion?: Readonly<{ wording: string; target: LookExclusionTargetV1 }>;
+}
+
+const isLook = (step: string): boolean => canDraftCreativeAssignmentInRegionV1(step);
 
 /** Keep qualifications bound to the edit they constrain; apply no edit whose protection cannot be expressed. */
 export function readCreativeAssignmentCompoundStepsV1(
   text: string,
   size?: Pick<CreativeAssignmentSourceV1, 'width' | 'height'>,
-): Readonly<{ steps: readonly string[]; unboundProtection: string | null }> {
+): CreativeAssignmentCompoundStepsV1 {
   const parts = splitLocalCreativeAssignmentSubmissionV1(text, true);
   const steps: string[] = [];
-  let unboundProtection: string | null = null;
+  const excluded: LookExclusionV1[] = [];
+  let unboundProtection = null as string | null;
+  // “Darken everything but the background” and “… not the background and the label” name a part with no verb.
+  let partMayFollow = false;
   for (const part of parts) {
-    if (!PRESERVE.test(part) || steps.length === 0) {
+    const bare = partMayFollow ? readBareExcludedPartV1(part) : null;
+    if (bare) {
+      if (excluded.length === 0) steps[steps.length - 1] = steps.at(-1)!.replace(/\beverything$/iu, 'it');
+      excluded.push(bare);
+      continue;
+    }
+    partMayFollow = false;
+    if (steps.length === 0 || !PRESERVE.test(part)) {
+      const inside = readSubjectBackgroundRequest(part, 'local', size) ? null : splitLookExclusionV1(part);
+      if (inside && isLook(inside.look)) {
+        steps.push(inside.look);
+        excluded.push(inside.exclusion);
+        partMayFollow = true;
+        continue;
+      }
+      const exclusion = steps.length > 0 ? readLookExclusionBesideLookV1(part) : null;
+      // An unknown part belongs to the step it follows: “remove the logo but not the text” is not about a look.
+      if (exclusion && (exclusion.target ? steps.some(isLook) : isLook(steps.at(-1)!))) {
+        excluded.push(exclusion);
+        partMayFollow = true;
+        continue;
+      }
       steps.push(part);
+      partMayFollow = /\beverything$/iu.test(part) && isLook(part.replace(/\beverything$/iu, 'it'));
       continue;
     }
     const previous = steps.at(-1)!;
@@ -30,9 +66,20 @@ export function readCreativeAssignmentCompoundStepsV1(
       && /^\s*(?:darken|dim) (?:the )?background\b/iu.test(previous);
     if ((recolorIndex >= 0 || safeBackground) && readSubjectBackgroundRequest(combined, 'local', size)) {
       steps[owner] = combined;
+      continue;
+    }
+    const exclusion = readLookExclusionBesideLookV1(part);
+    if (exclusion?.target && steps.some(isLook)) {
+      excluded.push(exclusion);
+      partMayFollow = true;
     } else {
       unboundProtection = part;
     }
   }
-  return { steps, unboundProtection };
+  const first = excluded[0];
+  // One mask serves one part. A part with no mask, or two different parts, waits for the person.
+  const unserved = excluded.find(item => item.target === null) ?? excluded.find(item => item.target !== first!.target);
+  unboundProtection ??= unserved?.wording ?? null;
+  return { steps, unboundProtection,
+    ...(first?.target && unboundProtection === null ? { exclusion: { wording: first.wording, target: first.target } } : {}) };
 }

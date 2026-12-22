@@ -2313,3 +2313,133 @@ it.each(['no selection', 'detached selection', 'explicit whole photo', 'includin
     expect(adopt).not.toHaveBeenCalled();
   },
 );
+
+describe('Ask looks that leave a part of the photo out', () => {
+  const W = 60, H = 40, INSIDE = 20 * W + 30;
+  /** A subject at x 20..39, y 10..29 on a busy scene (no automatic protection) or on white. */
+  async function open(backdrop: 'busy' | 'white', cutout: 'found' | 'none' = 'found') {
+    const f = fixture(W, H);
+    const data = new Uint8Array(W * H * 4).fill(255), alpha = new Uint8Array(W * H);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const inside = x >= 20 && x < 40 && y >= 10 && y < 30;
+      if (inside) alpha[y * W + x] = 255;
+      if (inside) data.set([90, 130, 60, 255], (y * W + x) * 4);
+      else if (backdrop === 'busy') data.set([(x * 37 + y * 11) % 200, (x * 13 + y * 53) % 180, (x * 71 + y * 29) % 160, 255], (y * W + x) * 4);
+    }
+    subjectCutout.compute.mockResolvedValue(cutout === 'found' ? { alpha, method: 'portrait' } : null);
+    f.environment.renderer = { captureCompositeSample: () => ({ width: W, height: H, data }), deepColorReadbackSupported: () => false } as unknown as Compositor;
+    const adopted: { target: string; alpha8: Uint8Array; region: CreativeAssignmentRegionV1 }[] = [];
+    let capability: SubjectBackgroundCapabilityV1 | undefined;
+    vi.mocked(f.adapter.adoptLocalSubjectBackground).mockImplementation(async ({ attempt, target, alpha8 }) => {
+      const n = adopted.length;
+      const region = { regionId: `part-${n}`, acceptanceId: `part-acceptance-${n}`, source: attempt.source,
+        referenceBranchId: 'part-source', referenceFrameId: 'part-frame', width: W, height: H,
+        mapping: 'identity-v1' as const, maskGeneration: 0, maskDigest: reviewedSelectionAlpha8DigestV1(W, H, alpha8)!,
+        provenance: 'local-match' as const, polarity: 'edit-inside' as const };
+      adopted.push({ target, alpha8: alpha8.slice(), region });
+      capability = issueSubjectBackgroundCapabilityV1(attempt, adopted.map(item => item.region)) ?? undefined;
+      return { code: 'accepted', region, capability: capability! };
+    });
+    f.adapter.getSubjectBackgroundCapability = () => capability;
+    await f.session.admitSource(f.document);
+    const view = () => f.session.client.getView();
+    const say = async (text: string) => {
+      const type = view().currentDraft ? 'steer' as const : 'submit' as const;
+      expect(f.session.client.dispatch({ type, text, context: view().inputContext! } as Parameters<typeof f.session.client.dispatch>[0]).code).toBe('accepted');
+      expect(view().execution).not.toBe('idle');
+      await vi.waitFor(() => expect(['idle', 'awaiting-choice']).toContain(view().execution));
+      return view();
+    };
+    /** Total change per operation kind at a pixel, through the masks the draft really uses. */
+    const reaches = (index: number) => (view().currentDraft?.graph.operations ?? []).filter(operation => {
+      const { scope } = operation;
+      return scope.kind === 'whole-photo' || (adopted.find(item => item.region.regionId === scope.regionId)?.alpha8[index] ?? 0) > 0;
+    }).map(operation => operation.kind);
+    return { f, adopted, view, say, reaches };
+  }
+
+  const LOOKS = ['darken it', 'brighten it', 'make it warmer', 'make it black and white', 'more contrast', 'make it cinematic'];
+  const LEAVES_BACKGROUND = ['but not the background', 'except the background', 'but keep the background as it is', 'without touching the background'];
+
+  it.each(LOOKS.flatMap(look => LEAVES_BACKGROUND.map(words => [`${look} ${words}`])))('keeps the background as it was for “%s”', async text => {
+    const { say, reaches, view } = await open('busy');
+    await say(text);
+    expect(view().currentDraft).not.toBeNull();
+    expect(reaches(INSIDE).length).toBeGreaterThan(0);
+    expect(reaches(0)).toEqual([]);
+  });
+
+  it.each(['darken it, but not the product', 'make it warmer, but keep the subject as it is'])('keeps the product as it was for “%s”', async text => {
+    for (const backdrop of ['busy', 'white'] as const) {
+      const { say, reaches } = await open(backdrop);
+      await say(text);
+      expect(reaches(0).length, backdrop).toBeGreaterThan(0);
+      expect(reaches(INSIDE), backdrop).toEqual([]);
+    }
+  });
+
+  it('uses the one automatic mask on a white backdrop', async () => {
+    const { say, reaches, adopted } = await open('white');
+    await say('darken it, but not the background');
+    expect(adopted.map(item => item.target)).toEqual(['subject']);
+    expect(reaches(0)).toEqual([]);
+    expect(reaches(INSIDE)).toEqual(['exposure']);
+  });
+
+  it('keeps a look on the product when another part of the message cannot be done, and names that part', async () => {
+    const { say, reaches, view } = await open('white');
+    await say('brighten it and make it amazing');
+    expect(reaches(0)).toEqual([]);
+    expect(reaches(INSIDE)).toEqual(['exposure']);
+    expect(view().reply).toMatchObject({ kind: 'draft', skipped: ['make it amazing'] });
+    const busy = await open('busy');
+    await busy.say('brighten it and make it amazing, but not the background');
+    expect(busy.reaches(0)).toEqual([]);
+    expect(busy.reaches(INSIDE)).toEqual(['exposure']);
+    expect(busy.view().reply).toMatchObject({ kind: 'draft', skipped: ['make it amazing'] });
+  });
+
+  it.each(['make it warmer', 'brighten it'])('moves only this message, and leaves an earlier “%s” where it was', async first => {
+    const { say, reaches, view, adopted } = await open('busy');
+    await say(first);
+    const earlier = view().currentDraft!.graph.operations;
+    expect(earlier.every(operation => operation.scope.kind === 'whole-photo')).toBe(true);
+    await say('darken it, but not the background');
+    const { operations } = view().currentDraft!.graph;
+    // The background keeps exactly the earlier look, on the same controls or not.
+    expect(operations.filter(operation => operation.scope.kind === 'whole-photo')).toEqual(earlier);
+    expect(reaches(0)).toEqual(earlier.map(operation => operation.kind));
+    expect(adopted.map(item => item.target)).toEqual(['subject']);
+    expect(reaches(INSIDE).length).toBeGreaterThan(earlier.length);
+  });
+
+  it.each([
+    ['busy', 'none', 'darken it, but not the background', 'not the background'],
+    ['busy', 'found', 'darken it, but not the label', 'not the label'],
+    ['white', 'found', 'make it warmer, but keep the label readable', 'keep the label readable'],
+  ] as const)('drafts nothing and asks when the part cannot be told apart (%s, %s: %s)', async (backdrop, cutout, text, asked) => {
+    const { say, view } = await open(backdrop, cutout);
+    await say(text);
+    expect(view().currentDraft).toBeNull();
+    expect(view().refusal).toBe('needs-clarification');
+    expect(view().brief!.clauses.find(clause => clause.clauseId.endsWith('-protection'))?.wording).toBe(asked);
+  });
+
+  it('leaves an open draft as it was when a later exclusion cannot be served', async () => {
+    const { say, view } = await open('busy', 'none');
+    await say('make it warmer');
+    const before = view().currentDraft!.graph;
+    await say('darken it, but not the background');
+    expect(view().currentDraft!.graph.operations).toEqual(before.operations);
+  });
+
+  it.each(['only the product', 'keep the background as it is', 'but not the background'])('moves an open look off the background on “%s”', async text => {
+    const { say, reaches, view } = await open('busy');
+    await say('darken it');
+    const kinds = view().currentDraft!.graph.operations.map(operation => operation.kind);
+    expect(reaches(0)).toEqual(kinds);
+    await say(text);
+    expect(reaches(0)).toEqual([]);
+    expect(reaches(INSIDE)).toEqual(kinds);
+  });
+});
