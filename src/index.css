@@ -727,7 +727,7 @@
 	  }
 
 	  /*
-	   * Danger variant: a blue accent ring on a saturated-red destructive fill
+	   * Danger variant: an ink ring on a saturated-red destructive fill
 	   * reads as a color clash and is low-contrast. The unlayered rule below
 	   * draws a bright white ring (legible on red) through --focus-ring-color.
 	   */
@@ -1136,7 +1136,7 @@
   }
 }
 
-/* Ask owns its focus hue; manual tools retain the personalized system accent. */
+/* Ask owns its focus hue; manual tools retain the graphite accent. */
 .ask-focus-ring:focus-visible,
 [data-creative-partner-host] .focus-ring:focus-visible {
   --focus-ring-color: var(--ask-hover);

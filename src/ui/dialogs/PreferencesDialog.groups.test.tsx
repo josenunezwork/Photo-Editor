@@ -187,7 +187,7 @@ describe('PreferencesDialog groups', () => {
     expect(body?.firstElementChild).toBe(experience);
   });
 
-  it('keeps the kit ToggleGroup theme and single-row accent presets inside the Appearance region', () => {
+  it('keeps the kit ToggleGroup theme inside the Appearance region', () => {
     const onThemeChange = vi.fn();
     renderPreferences(true, vi.fn(), vi.fn(), vi.fn(), onThemeChange);
 
@@ -202,10 +202,6 @@ describe('PreferencesDialog groups', () => {
     fireEvent.click(light);
     expect(onThemeChange).toHaveBeenCalledWith('light');
 
-    const swatches = within(appearance).getAllByRole('button', { name: /^Accent /u });
-    expect(swatches).toHaveLength(8);
-    expect(swatches[0]?.parentElement?.className).toContain('grid-cols-8');
-    expect(within(appearance).getByLabelText('Custom accent color')).toBeTruthy();
     expect(within(appearance).queryByRole('button', { name: 'Reset Workspace' })).toBeNull();
   });
 });

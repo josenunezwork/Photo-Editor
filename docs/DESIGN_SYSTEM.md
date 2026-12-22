@@ -327,7 +327,7 @@ on a bare `var()` colour; `npm run ui:contract:check` rejects it.
 `src/theme/proseAdmission.ts` records both themes' prose admission; `tokens.contrast.test.ts`
 measures it against the shipped CSS. Graphite admits all three text tokens on raised chrome and
 has no raised-prose backlog exemptions. Accent washes still require primary prose because a
-personalized hue can bring secondary or muted below AA.
+mid-grey wash can bring secondary or muted below AA.
 
 **Shadow ramp (guidance, not a mechanical sweep mandate).** Depth is expressed with three deliberate
 tiers rather than ad-hoc per-element shadows. Pick the tier by elevation; do **not** sweep the codebase
