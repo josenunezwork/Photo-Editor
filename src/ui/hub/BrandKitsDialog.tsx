@@ -1,6 +1,6 @@
 import { WaitRows } from '@/ui/primitives/Waiting';
 import { ListMotion } from '@/ui/primitives/layoutMotion';
-import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Download, Palette } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 import {
@@ -20,7 +20,7 @@ import {
 } from '@/lib/library/brandKitStore';
 import { saveTextFile } from '@/lib/export/encode';
 import { useLibraryStore } from '@/state/libraryStore';
-import { ColorSwatch, ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
+import { ConfirmDialog, Dialog, Select, Tooltip } from '@/ui/primitives';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { ConfirmDialogRefusal } from '@/ui/primitives/confirmDialogCopy';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
@@ -31,6 +31,7 @@ import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import type { OtherProjectSavedLook } from '@/ui/projects/project-methods-lazy/projectMethodShare';
 import { ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
 import { SavedLookThumbnail } from '@/ui/projects/SavedLookThumbnail';
+import { BrandKitColors } from './BrandKitColors';
 import { BRAND_KITS_COPY as COPY } from './brandKitsCopy';
 
 // Cards sit on the dialog surface with a hairline ring; fields are filled, not recessed (docs/design/dialog-language.md).
@@ -101,27 +102,17 @@ function readFileText(file: Blob): Promise<string> {
   });
 }
 
-/** Where the picker starts when the kit has no color yet. */
-const FIRST_PICK = '#808080';
-
 /** Colors as people write them: commas or spaces between, `#` optional, `#fff` for `#ffffff`. */
-function readTypedColors(text: string): { readonly colors: readonly string[]; readonly unread: string | null } {
+function readTypedColors(text: string): { readonly colors: readonly string[]; readonly unread: readonly string[] } {
   const colors: string[] = [];
-  let unread: string | null = null;
+  const unread: string[] = [];
   for (const word of text.split(/[\s,;]+/u).filter(Boolean)) {
     const short = /^#?([0-9a-f])([0-9a-f])([0-9a-f])$/iu.exec(word);
     const color = normalizeBrandKitSwatches([short ? `#${short.slice(1).map(digit => digit + digit).join('')}` : word])?.[0];
-    if (!color) unread ??= word;
+    if (!color) unread.push(word);
     else if (!colors.includes(color)) colors.push(color);
   }
   return { colors, unread };
-}
-
-function SwatchRow({ swatches }: { readonly swatches: readonly string[] }) {
-  return <span className="flex flex-wrap items-center gap-1.5">
-    {swatches.map(swatch => <span aria-label={swatch} className="h-5 w-5 rounded-full ring-1 ring-inset ring-hairline" key={swatch}
-      role="img" style={{ backgroundColor: swatch }} />)}
-  </span>;
 }
 
 /** The kit's colors as bands on one tile, so a row is recognised before its name is read. */
@@ -144,8 +135,6 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const [looksFailed, setLooksFailed] = useState(false);
   const [error, setError] = useState<DialogError | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  /** The color in the open picker, before it joins the field. */
-  const [picked, setPicked] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [deleting, setDeleting] = useState<BrandKitV1 | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -177,6 +166,8 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const errorId = useId();
   const limitId = useId();
   const noLooksId = useId();
+  const swatchesId = useId();
+  const swatchesHintId = useId();
 
   const formOpen = form !== null;
   useLayoutEffect(() => {
@@ -287,7 +278,7 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     const name = form.name.trim();
     if (!name) { refuse('name', COPY.errors.name); return; }
     const { colors: swatches, unread } = readTypedColors(form.swatches);
-    if (unread) { refuse('swatches', COPY.errors.swatches(unread)); return; }
+    if (unread.length) { refuse('swatches', COPY.errors.swatches(unread[0]!)); return; }
     if (swatches.length > BRAND_KIT_LIMITS.maxSwatches) { refuse('swatches', COPY.errors.tooManySwatches); return; }
     let lookName: string;
     let lookText: string;
@@ -383,13 +374,9 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     error?.field === field ? <p className="text-[12px] text-ai-error-raised" id={errorId} role="alert">{error.text}</p> : null;
 
   // The dialog takes the form's title, so the one heading on screen names what is being done.
-  const typedColors = readTypedColors(form?.swatches ?? '').colors;
-  const addPickedColor = (color: string) => {
-    setPicked(null);
-    if (!form || typedColors.includes(color)) return;
-    const typed = form.swatches.trim().replace(/[\s,;]+$/u, '');
-    editForm({ swatches: typed ? `${typed}, ${color}` : color });
-  };
+  const typed = readTypedColors(form?.swatches ?? '');
+  /** The tiles and the field are one list: a change to a tile rewrites the field, and keeps a word not yet a color. */
+  const setColors = (colors: readonly string[]) => editForm({ swatches: [...colors, ...typed.unread].join(', ') });
   const chosenLook = form ? looks?.find(look => lookKeyOf(look) === form.lookKey) : undefined;
   const formTitle = form ? form.editing ? COPY.formEditTitle : COPY.formNewTitle : undefined;
   const formView = form ? <form aria-label={formTitle} className="grid gap-4" data-brand-kit-form="true" id={formId}
@@ -431,20 +418,12 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
     </div>
       : looks === null ? <WaitRows local className="" name="your saved Looks" rows={2} status={COPY.looksLoading} /> : null}
     <div className="grid gap-1.5">
-      <label className="grid gap-1 text-[12px] text-secondary">
-        {COPY.swatchesLabel}
-        <input {...refusal('swatches')} className={INPUT} onChange={event => editForm({ swatches: event.currentTarget.value })} readOnly={busy}
-          placeholder="#ffffff, #f4f3ef" ref={swatchInput} value={form.swatches} />
-        <span className="text-[11px] text-muted">{COPY.swatchesHint}</span>
-      </label>
+      <label className="text-[12px] text-secondary" htmlFor={swatchesId}>{COPY.swatchesLabel}</label>
+      <BrandKitColors colors={typed.colors} disabled={busy} max={BRAND_KIT_LIMITS.maxSwatches} onChange={setColors} />
+      <input {...refusal('swatches')} aria-describedby={error?.field === 'swatches' ? `${errorId} ${swatchesHintId}` : swatchesHintId} className={INPUT} id={swatchesId}
+        onChange={event => editForm({ swatches: event.currentTarget.value })} readOnly={busy} placeholder={COPY.swatchesPlaceholder} ref={swatchInput} value={form.swatches} />
       {fieldError('swatches')}
-      {/* Outside the label: the preview's swatch names must not join the field's accessible name. */}
-      <div className="flex min-h-7 flex-wrap items-center justify-between gap-2">
-        <SwatchRow swatches={typedColors} />
-        {/* The picker reports every tick; the color joins the field once, when it closes. */}
-        <ColorSwatch disabled={busy || typedColors.length >= BRAND_KIT_LIMITS.maxSwatches} disabledReason={busy ? undefined : COPY.errors.tooManySwatches}
-          label={COPY.addColor} onChange={setPicked} onClose={addPickedColor} value={picked ?? typedColors.at(-1) ?? FIRST_PICK} />
-      </div>
+      <p className="text-[11px] leading-4 text-muted" id={swatchesHintId}>{COPY.swatchesHint}</p>
     </div>
   </form> : null;
 
@@ -452,14 +431,15 @@ export function BrandKitsDialog({ open, onOpenChange, storage, readLooks }: Bran
   const footer = <>
     {/* In the footer, so an outcome never pushes the rows down under the pointer; mounted while empty, so it is spoken when it lands. */}
     <p className="mr-auto min-w-0 truncate text-[12px] text-secondary" role="status" title={form ? undefined : message ?? undefined}>{form ? null : message}</p>
-    {form ? <>
+    {form ? <Fragment key="form">
+    {/* Keyed: without keys New Brand Kit… would become this form's submit button under the click that opened it, and submit it empty. */}
     {/* Refused, not disabled, while the save is in flight: the save has already read the form and lands either way. */}
     <button aria-disabled={busy || undefined} className={DIALOG_CANCEL_REFUSABLE_BUTTON_CLASS} onClick={() => { if (!busy) closeForm(); }} type="button">{COPY.cancel}</button>
     <button aria-describedby={noLooksToPick ? noLooksId : undefined} aria-disabled={busy || noLooksToPick || undefined} className={DIALOG_SUBMIT_BUTTON_CLASS} form={formId} ref={saveButton} type="submit"><SteadyLabel busy={busy} rest={COPY.save} working={COPY.saving} /></button>
-  </> : <>
+  </Fragment> : <Fragment key="list">
     <button className={BUTTON_SECONDARY_LARGE} {...addRefused} onClick={() => { if (writable && !atLimit && fileInput.current) { fileInput.current.value = ''; fileInput.current.click(); } }} type="button">{COPY.openFile}</button>
     <button className={`${DIALOG_SUBMIT_BUTTON_CLASS} shrink-0 whitespace-nowrap`} {...addRefused} onClick={() => startForm(null)} ref={newKitButton} type="button">{COPY.newKit}</button>
-    </>}
+    </Fragment>}
   </>;
 
   return <>

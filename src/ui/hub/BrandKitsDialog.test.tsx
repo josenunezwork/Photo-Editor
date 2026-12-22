@@ -78,7 +78,7 @@ it('creates a brand kit from a saved look with swatches, and refuses bad colors 
   expect(screen.getByRole('alert').textContent).toBe('“nothex” isn’t a hex color. Write it like #f4f3ef.');
   const colors = screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) });
   expect(colors.getAttribute('aria-invalid')).toBe('true');
-  expect(document.getElementById(colors.getAttribute('aria-describedby') ?? '')).toBe(screen.getByRole('alert'));
+  expect(document.getElementById(colors.getAttribute('aria-describedby')?.split(' ')[0] ?? '')).toBe(screen.getByRole('alert'));
   expect(document.activeElement).toBe(colors);
   expect(kitsOf(storage)).toEqual([]);
 
@@ -369,7 +369,7 @@ it('with no saved looks the Look list gives way to the instruction, Save Brand K
   expect(screen.getAllByRole('heading').map(heading => heading.textContent)).toEqual(['New Brand Kit']);
   expect(screen.getByRole('dialog', { name: 'New Brand Kit' })).toBeTruthy();
   expect(screen.getByText('Kits stay on this device.')).toBeTruthy();
-  expect(COPY.swatchesHint).toBe('Up to 8 hex colors, separated by commas');
+  expect(COPY.swatchesHint).toBe('Up to 8; drag to reorder. They show in every color picker and don’t change the look.');
 });
 
 it('with a saved look the Look list is drawn on the control fill and Save Brand Kit is not marked unavailable', async () => {
@@ -390,8 +390,8 @@ it('reads colors as people write them, keeps the good ones on show, and names th
   fireEvent.click(screen.getByRole('button', { name: `${COPY.edit} A` }));
   const field = screen.getByRole('textbox', { name: new RegExp(COPY.swatchesLabel) });
   fireEvent.change(field, { target: { value: '#FFF 112233; #ffffff, #44' } });
-  expect(screen.getByRole('img', { name: '#ffffff' })).toBeTruthy();
-  expect(screen.getByRole('img', { name: '#112233' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.changeColor('#ffffff') })).toBeTruthy();
+  expect(screen.getByRole('button', { name: COPY.changeColor('#112233') })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: COPY.save }));
   expect(screen.getByRole('alert').textContent).toBe(COPY.errors.swatches('#44'));
 
@@ -403,6 +403,33 @@ it('reads colors as people write them, keeps the good ones on show, and names th
   fireEvent.click(screen.getByRole('button', { name: COPY.save }));
   await screen.findByText(COPY.saved('A'));
   expect(kitsOf(storage).find(kit => kit.name === 'A')?.swatches).toEqual(['#ffffff', '#112233']);
+});
+
+it('opens a new kit with nothing refused yet, on a fresh button that the opening click cannot submit', async () => {
+  renderDialog(memoryStorage());
+  const opener = screen.getByRole('button', { name: COPY.newKit });
+  fireEvent.click(opener);
+  expect(opener.isConnected).toBe(false);
+  expect(screen.getByRole('button', { name: COPY.save })).toBeTruthy();
+  expect(screen.queryByRole('alert')).toBeNull();
+});
+
+it('takes a color out and moves one with the keys, writing the same field and keeping a word that is not a color yet', () => {
+  renderDialog(memoryStorage());
+  fireEvent.click(screen.getByRole('button', { name: COPY.newKit }));
+  const field = screen.getByRole('textbox', { name: COPY.swatchesLabel }) as HTMLInputElement;
+  fireEvent.change(field, { target: { value: '#111111 #222222 #333333 #44' } });
+  const tile = (hex: string) => screen.getByRole('button', { name: COPY.changeColor(hex) });
+  fireEvent.keyDown(tile('#333333'), { key: 'ArrowLeft', shiftKey: true });
+  expect(field.value).toBe('#111111, #333333, #222222, #44');
+  expect(screen.getByText(COPY.colorMoved('#333333', 2, 3))).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: COPY.removeColor('#111111') }));
+  expect(field.value).toBe('#333333, #222222, #44');
+  expect(document.activeElement).toBe(tile('#333333'));
+  fireEvent.keyDown(tile('#333333'), { key: 'Delete' });
+  fireEvent.keyDown(tile('#222222'), { key: 'Delete' });
+  expect(field.value).toBe('#44');
+  expect(document.activeElement).toBe(screen.getByRole('button', { name: COPY.addColor }));
 });
 
 it('adds the picked color to the field once, when the picker closes', async () => {
