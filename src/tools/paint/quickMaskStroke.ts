@@ -33,6 +33,8 @@ export interface QuickMaskStrokeSession {
   stroke: BrushStroke;
   smoother: StrokeSmoother;
   lastRaw: BrushSample;
+  /** Shift held during the drag: the straight line the stroke is kept on. */
+  axisLock?: { readonly origin: { x: number; y: number }; axis: 'x' | 'y' | null } | null;
   /** `lumaSrgb` of the foreground color at gesture start: white selects, black deselects. */
   gray: number;
   kind: PaintToolKind;

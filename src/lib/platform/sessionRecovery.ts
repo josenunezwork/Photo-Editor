@@ -27,6 +27,7 @@ import { isRecord } from '@/lib/guards';
 import { forgetAutosaveTab, reportAutosaveOutcome } from './autosaveStatus';
 import { isQuotaExceededError } from './errorLog';
 import { createIndexedDbEnvelope, idbRequestResult } from './indexedDb';
+import { recoveryCopyIsHeld } from './recoveryHold';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from './resourceScope';
 import {
   captureRecoverySavedSelections,
@@ -415,7 +416,7 @@ export function recoverySavepointCovers(
   savedSelections?: readonly SavedSelection[],
 ): boolean {
   const savepoint = savepointByTab.get(tabId);
-  if (!document || savepoint?.document !== document) return false;
+  if (!document || savepoint?.document !== document || recoveryCopyIsHeld(tabId)) return false;
   // The checkpoint is the only copy of named selections the save did not store.
   if (!savepoint.storesSavedSelections && (!savedSelections || savedSelections.length > 0)) return false;
   if (savepoint.savedSelections && savedSelections && savepoint.savedSelections !== savedSelections) return false;
@@ -2114,10 +2115,12 @@ export async function cleanupRecoveryCheckpoint(
   /** Checked at the delete's own decision point; false keeps the checkpoint (`superseded`). */
   admit?: () => boolean,
 ): Promise<RecoveryCheckpointCleanupAttempt> {
+  if (recoveryCopyIsHeld(tabId)) return { outcome: 'superseded', witness: previousWitness };
   if (!idbAvailable()) return { outcome: 'cleared', witness: null };
 
   try {
     return await enqueueRecoveryMutation(async () => {
+      if (recoveryCopyIsHeld(tabId)) return { outcome: 'superseded', witness: previousWitness };
       let witness = previousWitness;
       const tileDocumentId = recoveryTileDocumentId(tabId);
       const initialRecord = witness ? null : await tileStore.loadDocument<unknown>(tileDocumentId);
@@ -2176,6 +2179,7 @@ export async function cleanupRecoveryCheckpoint(
  * result (recovery must never block the editing flow); it must still be knowable.
  */
 export async function clearRecoverySession(tabId = KEY): Promise<boolean> {
+  if (recoveryCopyIsHeld(tabId)) return false;
   clearGenerationByTab.set(tabId, tabClearGeneration(tabId) + 1);
   // A clean or closed tab has nothing left to protect, so its last checkpoint
   // outcome stops describing anything the user needs to see.
