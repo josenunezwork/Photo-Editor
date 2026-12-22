@@ -337,10 +337,15 @@
     border-radius: 4px;
     background-color: var(--field-fill);
     box-shadow: inset 0 0 0 1.5px var(--control-edge);
-    color: var(--on-accent);
     cursor: pointer;
     vertical-align: middle;
     transition: background-color var(--motion-fast) var(--ease-out), box-shadow var(--motion-fast) var(--ease-out);
+  }
+
+  /* Tailwind's preflight gives a bare `input` `color: inherit` at specificity 0,0,1, which beats `:where()`: the tick
+     would take the label's text colour, near-invisible on the accent fill in both themes. */
+  input:where([type='checkbox'], [type='radio']) {
+    color: var(--on-accent);
   }
 
   :where(input[type='radio']) {

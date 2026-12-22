@@ -38,7 +38,7 @@ import type { ProductFamilyUndoPort } from '@/ui/projects/useProjectGridUndo';
 import { nearestShownPhoto, type ProductFamilyFocusPort } from '@/ui/projects/projectTileSpot';
 import { PROJECT_OPEN_SESSION_COPY } from '@/ui/projects/projectOpenSessionCopy';
 import { PROJECT_BUSY_REFUSAL, refusedProjectControlName } from '@/ui/projects/refusedProjectControlCopy';
-import { Checkbox, Tooltip } from '@/ui/primitives';
+import { CHECKBOX_ON_PHOTO_CLASS, Checkbox, Tooltip } from '@/ui/primitives';
 import { BUTTON_GHOST } from '@/ui/primitives/buttonStyles';
 import { projectPhotoProductLabel } from '@/ui/projects/projectPhotoCardMeta';
 import { customFamilyForPair, groupProductFamilies, type ProductFamiliesProjection } from './productFamilies';
@@ -808,7 +808,7 @@ export function ProjectProductFamiliesGrid({
               disabled={working}
               label=""
               onChange={event => tileHost.current.onToggleCheckPhoto(photo, (event.nativeEvent as globalThis.MouseEvent).shiftKey, tileHost.current.orderedPhotos)}
-              rowClassName="min-h-4"
+              rowClassName={CHECKBOX_ON_PHOTO_CLASS}
               tabIndex={accessoryTabIndex}
             />
           ) : null}
