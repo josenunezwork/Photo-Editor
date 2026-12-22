@@ -14,6 +14,8 @@ import type * as RoleBatch from '@/lib/automation/generalImage/projectRoleBatch'
 import type * as RoleSynthesis from '@/lib/automation/generalImage/projectMethodSynthesis';
 import type * as RecordedPrograms from '@/ui/projects/recorded-lazy/projectRunAutomationPrograms';
 import type * as RecordedRoute from '@/ui/projects/recorded-lazy/projectRunAutomationRoute';
+import type * as RecordedReplayPlan from '@/lib/automation/recorded/recordedReplayPlan';
+import type * as RecordedWholePhoto from '@/lib/automation/recorded/recordedWholePhoto';
 import type * as RecordedProjectRun from '@/lib/automation/recorded/recordedProjectRun';
 import type { RecordedProjectPhotoReaderV1, RecordedProjectRunRowV1 } from '@/lib/automation/recorded/recordedProjectRun';
 import { RECORDED_HOLD_REASON_COPY, recordedFontMissingSentenceV1, type RecordedHoldReasonKeyV1 } from '@/lib/automation/recorded/recordedAutomationCopy';
@@ -306,12 +308,14 @@ interface RoleRuntime {
   readonly recorded: typeof RecordedPrograms;
   readonly route: typeof RecordedRoute;
   readonly projectRun: typeof RecordedProjectRun;
+  readonly replayPlan: typeof RecordedReplayPlan;
+  readonly wholePhoto: typeof RecordedWholePhoto;
 }
 
 // The role runner shares the image task's code, so Project Methods fetches it when this panel opens
 // instead of carrying it in the Project Methods closure.
 async function loadRoleRuntime(): Promise<RoleRuntime> {
-  const [library, memory, batch, synthesis, recorded, route, projectRun] = await Promise.all([
+  const [library, memory, batch, synthesis, recorded, route, projectRun, replayPlan, wholePhoto] = await Promise.all([
     import('@/lib/automation/generalImage/projectRoleMethodLibrary'),
     import('@/lib/automation/generalImage/projectRoleMethodMemory'),
     import('@/lib/automation/generalImage/projectRoleBatch'),
@@ -319,8 +323,10 @@ async function loadRoleRuntime(): Promise<RoleRuntime> {
     import('@/ui/projects/recorded-lazy/projectRunAutomationPrograms'),
     import('@/ui/projects/recorded-lazy/projectRunAutomationRoute'),
     import('@/lib/automation/recorded/recordedProjectRun'),
+    import('@/lib/automation/recorded/recordedReplayPlan'),
+    import('@/lib/automation/recorded/recordedWholePhoto'),
   ]);
-  return { library, memory, batch, synthesis, recorded, route, projectRun };
+  return { library, memory, batch, synthesis, recorded, route, projectRun, replayPlan, wholePhoto };
 }
 
 /**
@@ -395,6 +401,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   thumbNotify.current ??= throttledUpdate(() => setThumbRevision(version => version + 1));
   /** The recipe rows are from Try on One Photo, so the primary offers the photos it left. */
   const [tried, setTried] = useState(false);
+  /** This run places text recorded on the product on the whole photo instead; never stored with the automation. */
+  const [wholePhoto, setWholePhoto] = useState(false);
   /** The panel's one primary for its state: run, continue, or export once every photo has a result. */
   const primaryButton = useRef<HTMLButtonElement>(null);
   const stopButton = useRef<HTMLButtonElement>(null);
@@ -436,7 +444,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     if (!automation) return null;
     let blocker: ReturnType<typeof runtime.route.projectRunAutomationBlockerV1>;
     try { blocker = runtime.route.projectRunAutomationBlockerV1(automation); } catch { blocker = 'cannot-repeat'; }
-    return { automation, blocker };
+    let textOnPart: ReadonlySet<string> = new Set();
+    try { textOnPart = new Set(runtime.wholePhoto.recordedTextOnPartStepIdsV1(runtime.replayPlan.compileRecordedForReplayV1(automation))); } catch { /* The run itself says why it can't. */ }
+    return { automation, blocker, textOnPart };
   }, [runtime, recipeAutomationId]);
   const goals = new Set([repeatGoal, ...recorded.map(entry => entry.program.description)].filter(Boolean).map(value => normalized(value!)));
   const savedMethods = stored?.methods.filter(item => !repeatGoal || goals.has(normalized(item.program.description))) ?? [];
@@ -590,6 +600,9 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     const done = new Set(recipeRows.map(row => row.photoId));
     return recipeTargets.filter(photo => !done.has(photo.id)).length;
   }, [recipeRows, recipeTargets]);
+  // Offered only where it would help: a photo whose every hold is text on a product that wasn't found.
+  const wholePhotoOffer = useMemo(() => !wholePhoto && recipe !== null && recipeHeld.some(row =>
+    row.holds.every(hold => hold.reason === 'part-missing' && recipe.textOnPart.has(hold.stepId))), [wholePhoto, recipe, recipeHeld]);
   const recipeHoldGroups = useMemo(() => recipe ? recordedHoldGroups(recipeHeld, new Set(recipe.automation.steps
     .filter(step => step.kind === 'document' && step.literal.type === 'add-text-layer').map(step => step.id))) : [], [recipe, recipeHeld]);
 
@@ -654,7 +667,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
   };
 
   if (recipe) {
-    const { automation, blocker } = recipe;
+    const { automation, blocker, textOnPart } = recipe;
     const { RECORDED_PROJECT_RUN_MAX_PHOTOS, reproduceRecordedProjectOutputV1, runRecordedProjectBatchV1 } = runtime.projectRun;
     const total = recipeTargets.length;
     const firstPhoto = recipeTargets[0]?.id;
@@ -667,7 +680,8 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     // After a stop the finished rows stay; Continue runs only the photos without one (Start Over, under More, redoes all).
     const resume = !running && recipeRows.length > 0 && recipeLeft > 0;
     const finished = !running && recipeRows.length > 0 && !resume;
-    const runRecipe = (fresh: boolean, limit?: number) => perform(async signal => {
+    const runRecipe = (fresh: boolean, limit?: number, onWholePhoto = wholePhoto) => perform(async signal => {
+      setWholePhoto(onWholePhoto);
       const targetIds = new Set(recipeTargets.map(photo => photo.id));
       if (fresh) {
         recipeThumbPool.current.revokeAll();
@@ -718,7 +732,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
             }
             next.push(row);
             progress.push();
-          }, signal);
+          }, signal, { wholePhoto: onWholePhoto });
         }
       } finally {
         source = null;
@@ -737,7 +751,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
     // Stays mounted (aria-disabled) while it exports, so keyboard focus stays on it.
     const exportButton = recipeReady.length && !running ? <button className={finished ? PRIMARY : BUTTON} type="button" aria-disabled={busy || undefined}
       key="export" ref={finished ? primaryButton : undefined}
-      onClick={() => { if (!busy) void exportReady(recipeRows, row => reproduceRecordedProjectOutputV1(automation, row, readRecorded)); }}><Download {...GLYPH} />{COPY.exportReady}</button> : null;
+      onClick={() => { if (!busy) void exportReady(recipeRows, row => reproduceRecordedProjectOutputV1(automation, row, readRecorded, { wholePhoto })); }}><Download {...GLYPH} />{COPY.exportReady}</button> : null;
     const runButton = running ? null : <button className={finished && recipeReady.length ? BUTTON : PRIMARY} type="button" key="run"
       ref={finished && recipeReady.length ? undefined : primaryButton} disabled={busy || total === 0} onClick={() => void runRecipe(!resume)}>
       <Play {...GLYPH} />{!resume ? finished ? RUN_COPY.recipeAgain : RUN_COPY.recipeRun
@@ -751,8 +765,12 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
         <details className="group text-[12px]">
           <summary className={`${SUMMARY} text-secondary`}>
             <SummaryChevron />{RUN_COPY.steps(automation.steps.length)}</summary>
-          <ol className="grid list-decimal gap-0.5 py-1 pl-9 text-secondary">{automation.steps.map(step => <li key={step.id}>{step.say}</li>)}</ol>
+          <ol className="grid list-decimal gap-0.5 py-1 pl-9 text-secondary">{automation.steps.map(step => <li key={step.id}>{wholePhoto && textOnPart.has(step.id) ? RUN_COPY.wholePhotoStep(step.say) : step.say}</li>)}</ol>
         </details>
+        {wholePhoto ? <p className="flex flex-wrap items-center gap-2 text-[12px] text-primary" data-run-whole-photo="">
+          <Type data-glyph="text" {...GLYPH} />{RUN_COPY.wholePhotoOn}
+          {running ? null : <button className={BUTTON} type="button" disabled={busy} onClick={() => void runRecipe(true, undefined, false)}>{RUN_COPY.wholePhotoOff}</button>}
+        </p> : null}
       </div>
       {running ? <RunProgress done={recipeRows.length} total={recipeRunTotal} />
         : recipeRows.length ? <RunResult summary={COPY.summary(recipeReady.length, recipeHeld.length)} />
@@ -804,6 +822,10 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
             />
           </details>;
         })}
+        {wholePhotoOffer && !running ? <div className="grid justify-items-start gap-1 text-[12px]">
+          <button className={BUTTON} type="button" disabled={busy} onClick={() => void runRecipe(true, undefined, true)}><Type {...GLYPH} />{RUN_COPY.wholePhoto}</button>
+          <p className="text-secondary">{RUN_COPY.wholePhotoHelp}</p>
+        </div> : null}
       </div> : null}
       {recipeReady.length && !trial ? <details className="group text-[12px]" open>
         <summary className={`${SUMMARY} text-primary`}><SummaryChevron /><CircleCheck data-glyph="ready" {...GLYPH} className={`${GLYPH.className} mr-1 text-success`} /><Short full={`${COPY.ready} (${recipeReady.length})`}>{SHORT.readyTitle} · {recipeReady.length}</Short></summary>
@@ -820,7 +842,7 @@ export function ProjectRoleMethods({ project, selectedIds, repeatGoal, recipeAut
             {rowThumbPair(row.photoId, recipeThumbs.current.get(row) ?? { before: null, after: null })}
             <span className="flex items-center gap-1"><span className="min-w-0 flex-1 truncate" title={title(row.photoId)}>{title(row.photoId)}</span>
             <Tooltip content={COPY.exportCopy} side="top"><button aria-label={COPY.exportCopy} className={ICON_BUTTON} type="button" disabled={busy} onClick={() => void exportCopy(row.photoId,
-              () => reproduceRecordedProjectOutputV1(automation, row, readRecorded))}><Download {...GLYPH} /></button></Tooltip></span>
+              () => reproduceRecordedProjectOutputV1(automation, row, readRecorded, { wholePhoto }))}><Download {...GLYPH} /></button></Tooltip></span>
           </li>}
         />
       </details> : null}
