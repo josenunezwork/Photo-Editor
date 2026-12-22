@@ -16,6 +16,7 @@ import {
   type DialogPreviewImage,
   type DialogTone,
 } from '@/ui/primitives/dialogParts';
+import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { readProjectGridView } from '@/ui/projects/projectGridViewState';
 import { PROJECT_SUBSET_COPY as COPY } from '@/ui/projects/projectSubsetCopy';
 import { useLibraryThumbnailSource } from '@/ui/projects/useLibraryThumbnailSource';
@@ -196,7 +197,7 @@ export function ProjectSubsetDialog({ workflow }: ProjectSubsetDialogProps) {
             {COPY.name}
           </label>
           <input
-            className="focus-ring h-8 w-full rounded bg-control-fill px-2.5 text-[13px] text-primary placeholder:text-muted transition-colors duration-150 ease-pro hover:bg-control-fill-hover read-only:opacity-70"
+            className={TEXT_FIELD_CLASS.dialog}
             id={nameId}
             maxLength={256}
             onChange={(event) => workflow.changeName(shown, event.currentTarget.value)}

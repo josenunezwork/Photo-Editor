@@ -23,6 +23,9 @@ import { clearRecentCommands, loadRecentCommands, RECENT_COMMANDS_STORAGE_KEY } 
 import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { publishHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
+import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
+import type { ProjectChange } from '@/lib/library/projectChangeUndo';
+import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectChangeOrder';
 
 const CONTEXTUAL_ACTION_BAR_PORTAL_TEST_ID = vi.hoisted(() => 'test-contextual-actions');
 
@@ -183,12 +186,24 @@ function TestConfirmDialog({
   );
 }
 
-vi.mock('@/ui/primitives', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/ui/primitives')>()),
+vi.mock('@/ui/primitives/ConfirmDialog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/ConfirmDialog')>()),
   ConfirmDialog: TestConfirmDialog,
+}));
+vi.mock('@/ui/primitives/Dialog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Dialog')>()),
   Dialog: () => null,
+}));
+vi.mock('@/ui/primitives/dialogLayout', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/dialogLayout')>()),
   DialogButtons: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+vi.mock('@/ui/primitives/Dropdown', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Dropdown')>()),
   Dropdown: TestDropdown,
+}));
+vi.mock('@/ui/primitives/Tooltip', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Tooltip')>()),
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => canvasActionsMock.current }));
@@ -307,6 +322,9 @@ vi.mock('@/ui/canvas/overlay/ContextualActionBar', () => ({
   ),
 }));
 vi.mock('@/ui/dialogs/DocumentSizeDialog', () => ({ DocumentSizeDialog: () => null }));
+vi.mock('@/ui/dialogs/info/DocumentInfoDialog', () => ({
+  DocumentInfoDialog: ({ open }: { open: boolean }) => open ? <div data-info-sheet="true" /> : null,
+}));
 vi.mock('@/ui/dialogs/ExportDialog', () => ({ ExportDialog: () => null }));
 vi.mock('@/ui/dialogs/NewLayerDialog', () => ({ NewLayerDialog: () => null }));
 vi.mock('@/ui/dialogs/NewGroupDialog', () => ({ NewGroupDialog: () => null }));
@@ -314,7 +332,11 @@ vi.mock('@/ui/dialogs/DuplicateLayerDialog', () => ({ DuplicateLayerDialog: () =
 vi.mock('@/ui/dialogs/RenameLayerDialog', () => ({ RenameLayerDialog: () => null }));
 vi.mock('@/ui/dialogs/TextLayerDialog', () => ({ TextLayerDialog: () => null }));
 vi.mock('@/ui/dialogs/SizeOnlyDialog', () => ({ SizeOnlyDialog: () => null }));
-vi.mock('@/ui/dialogs/NewGuideDialog', () => ({ NewGuideDialog: () => null }));
+vi.mock('@/ui/dialogs/NewGuideDialog', () => ({
+  NewGuideDialog: ({ onSubmit, open }: { onSubmit: (position: number) => void; open: boolean }) => (
+    open ? <button onClick={() => onSubmit(10)} type="button">Submit the guide</button> : null
+  ),
+}));
 vi.mock('@/ui/dialogs/RecentFilesDialog', () => ({
   RecentFilesDialog: ({ onClear, open }: { onClear: () => void; open: boolean }) => (
     open ? <button onClick={onClear} type="button">Clear recent files</button> : null
@@ -718,6 +740,40 @@ describe('File on the Project Hub', () => {
     } finally {
       cleanup();
       unpublish();
+    }
+  });
+});
+
+describe('Edit on a project page', () => {
+  it('names what Undo and Redo act on, runs the page’s own handlers, and goes with the page', async () => {
+    const previous = useEditorStore.getState();
+    const undo = vi.fn(), redo = vi.fn();
+    const unpublish = publishProjectUndoMenu({ projectId: 'menu-undo', createdAt: 1, busy: false, undo, redo });
+    useEditorStore.setState({ document: null, experienceMode: 'pro', hubOpen: true });
+    render(<MenuBar />);
+    const rows = () => capturedMenu('Edit').map(item => [item.label, Boolean(item.disabled)]);
+    try {
+      expect(rows()).toEqual([['Undo', true], ['Redo', true], ['-', false], ['Preferences…', false]]);
+      const change: ProjectChange = { projectId: 'menu-undo', createdAt: 1, field: 'rating', changes: [{ id: 'a', before: null, after: 3 }] };
+      await act(async () => { await recordedWrite('menu-undo', async () => null, () => change); });
+      expect(rows().slice(0, 2)).toEqual([['Undo Rating', false], ['Redo', true]]);
+      capturedMenu('Edit')[0]!.onSelect!();
+      expect(undo).toHaveBeenCalledTimes(1);
+      act(() => takeBackProjectChange(change));
+      expect(rows().slice(0, 2)).toEqual([['Undo', true], ['Redo Rating', false]]);
+      capturedMenu('Edit')[1]!.onSelect!();
+      expect(redo).toHaveBeenCalledTimes(1);
+      let unpublishBusy = () => undefined as void;
+      act(() => { unpublishBusy = publishProjectUndoMenu({ projectId: 'menu-undo', createdAt: 1, busy: true, undo, redo }); });
+      expect(rows().slice(0, 2)).toEqual([['Undo', true], ['Redo Rating', true]]);
+      expect(capturedMenu('Edit')[1]!.disabledReason).toBe(menuCommandsCopy.projectBusy);
+      act(() => unpublishBusy());
+      expect(rows()).toEqual([['Preferences…', false]]);
+    } finally {
+      cleanup();
+      unpublish();
+      clearProjectChanges('menu-undo');
+      useEditorStore.setState({ document: previous.document, experienceMode: previous.experienceMode, hubOpen: previous.hubOpen });
     }
   });
 });
@@ -1583,6 +1639,7 @@ describe('menu information architecture', () => {
       'Rotate 180°',
       '-',
       'Crop to Selection',
+      'Trim…',
       '-',
       'Flatten Image',
       '-',
@@ -1834,6 +1891,14 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
   };
   const row = (menu: string, id: string) => leaves(menu).find((item) => item.commandId === id);
   const title = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id)?.title;
+
+  it('shows guides again when New Guide adds one while they are hidden', async () => {
+    render_({ showGuides: false });
+    fireEvent.click(screen.getByRole('button', { name: 'New Guide…' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Submit the guide' }));
+    expect(useEditorStore.getState().document?.guides).toMatchObject([{ orientation: 'vertical', position: 10 }]);
+    expect(useEditorStore.getState().showGuides).toBe(true);
+  });
 
   it.each([
     ['editor.view.toggle-rulers', 'Rulers', 'showRulers', 'Hide Rulers', 'Show Rulers'],
@@ -2552,8 +2617,9 @@ describe('File and View task regrouping', () => {
       'Open Folder in Tabs…',
     ]);
     expect(fileSections[1]).toEqual(['Place as Layer…', 'Replace Contents…']);
-    expect(fileSections[2]).toEqual(['Review Recovery Copies…', 'Close Document']);
+    expect(fileSections[2]).toEqual(['Review Recovery Copies…', 'Document Info…', 'Close Document']);
     expect(fileSections[3]?.[0]).toBe(PROJECT_LINKED_COPY.saveToProjects);
+    expect(fileSections[3]?.at(-1)).toBe('Revert to Saved');
     expect(fileSections[4]).toEqual([
       'Quick Export',
       'Quick Export PNG',
@@ -2606,6 +2672,19 @@ describe('File and View task regrouping', () => {
     for (const id of ['editor.view.use-essentials-workspace', 'editor.view.use-pro-workspace']) {
       expect(registeredCommands.current.some((command) => command.id === id), id).toBe(true);
     }
+  });
+});
+
+describe('Document Info', () => {
+  it('opens from the File menu, stays out of the agent catalog, and is off without a document', async () => {
+    const row = () => capturedMenu('File').find(item => item.commandId === 'editor.file.document-info');
+    useEditorStore.setState({ document: createBlankDocument(16, 8, 'Poster'), hubOpen: false, showPanels: true, zenMode: false });
+    render(<MenuBar />);
+    expect(registeredCommands.current.some(command => command.id === 'editor.file.document-info')).toBe(false);
+    act(() => { row()!.onSelect!(); });
+    await waitFor(() => expect(document.querySelector('[data-info-sheet]')).not.toBeNull());
+    act(() => { useEditorStore.setState({ document: null }); });
+    expect(row()!.disabled).toBe(true);
   });
 });
 

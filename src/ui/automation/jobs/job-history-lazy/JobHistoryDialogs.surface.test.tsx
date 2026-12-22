@@ -3,6 +3,8 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { automationJobsDatabase } from '@/lib/automation/project/jobs/database';
+import type { AutomationJobRecord } from '@/lib/automation/project/jobs/types';
 import type { AutomationJobHistoryOwner } from '@/ui/automation/jobs/useAutomationJobHistoryReview';
 import type { InteractiveRunCheckpointReviewState } from '@/ui/automation/jobs/useInteractiveRunCheckpointReview';
 
@@ -14,7 +16,7 @@ import { TARGET_RESULTS_REVIEW_COPY } from '@/ui/automation/jobs/target-review-l
 import { DIALOG_PINNED_FOOTER_CLASS, DIALOG_RICH_TITLE_CLASS, DIALOG_WIDTH_LG } from '@/ui/primitives/dialogLayout';
 import { JOB_HISTORY_COPY } from './jobHistoryCopy';
 
-afterEach(cleanup);
+afterEach(() => { cleanup(); vi.restoreAllMocks(); });
 
 function makeOwner(): AutomationJobHistoryOwner {
   return {
@@ -104,6 +106,19 @@ describe.each(REVIEWS)('%s in the dialog family', (_name, title, openReview, clo
     await waitFor(() => expect(calls.onRestoreFocus).toHaveBeenCalledTimes(1));
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+});
+
+it('says why an attempt stopped in plain words, with the saved text under Details', async () => {
+  const job = {
+    id: 'job-1', updatedAt: 1, status: 'interrupted', steps: [], outcome: null, plan: { kind: 'project-batch-v1' },
+    attempts: [{ number: 1, status: 'interrupted', startedAt: 1, endedAt: 2, error: 'The automation job lease was lost.' }],
+  } as unknown as AutomationJobRecord;
+  vi.spyOn(automationJobsDatabase, 'load').mockResolvedValue({ job, corrupt: false });
+  const owner = { ...makeOwner(), isCurrent: () => true, read: async <T,>(run: () => Promise<T>) => run() } as unknown as AutomationJobHistoryOwner;
+  render(<JobHistoryReview liveUpdatedAt={1} onRestoreFocus={vi.fn()} owner={owner} />);
+  expect(await screen.findByText(/^This tab lost its hold on the run/u)).toBeTruthy();
+  const saved = screen.getByText('The automation job lease was lost.');
+  expect(saved.closest('details')?.open).toBe(false);
 });
 
 it('gives the two text reviews one width', async () => {

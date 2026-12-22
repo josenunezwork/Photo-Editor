@@ -49,6 +49,21 @@ export async function readUnattended(project: ProjectKeyV1, identity: Sha256Hex)
   }
 }
 
+/**
+ * The tick, telling a person's `off` (or no tick) from a record that could not be read: neither lets a run start, but
+ * only `off` may be treated as the person's own choice.
+ */
+export async function readUnattendedTick(project: ProjectKeyV1, identity: Sha256Hex): Promise<'on' | 'off' | 'unreadable'> {
+  try {
+    const { module, db } = await record();
+    if (await module.unattendedTurnedOn(db, project, identity)) return 'on';
+    const read = await db.readEventsOfType(project, 'autonomy-set');
+    return read.unreadable > 0 || read.truncated ? 'unreadable' : 'off';
+  } catch {
+    return 'unreadable';
+  }
+}
+
 /** Writes the person's tick. Call only from the person's click. False when the record refused it. */
 export async function setUnattended(project: ProjectKeyV1, identity: Sha256Hex, on: boolean): Promise<boolean> {
   try {

@@ -1,7 +1,8 @@
 import { HEAL_AUTOMATIC_MAX_DIAMETER } from '@/lib/shell/healReadout';
 import { CLONE_SOURCE_ROUTES } from '@/lib/shell/cloneSourceRoutes';
-import { SHORTCUTS, shortcutPlatform } from '@/lib/shell/keymap';
+import { SHORTCUTS, shortcutGlyphLabel, shortcutPlatform } from '@/lib/shell/keymap';
 
+import { paintStrokeCopy } from './paintStrokeCopy';
 import type { ToolOptionsGroupId } from './toolOptionsOverflow';
 
 
@@ -11,7 +12,7 @@ import type { ToolOptionsGroupId } from './toolOptionsOverflow';
  * Written as a literal because Tailwind scans source text.
  */
 export const GHOST_OPTION_BUTTON_CLASS =
-  'focus-ring h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-pressed:bg-accent-surface aria-pressed:text-primary';
+  'btn btn-ghost focus-ring mo-press h-7 shrink-0 rounded px-2 text-[12px] font-medium text-secondary aria-pressed:bg-accent-surface-strong aria-pressed:text-primary transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary';
 
 /** The Mac keyboard labels the key Option; elsewhere it reads Alt. */
 function altModifierWord(platform?: string): 'Option' | 'Alt' {
@@ -19,13 +20,12 @@ function altModifierWord(platform?: string): 'Option' | 'Alt' {
 }
 
 export const toolOptionsBarCopy = {
+  ...paintStrokeCopy,
   /** While Ask's Point or Brush has the canvas, the bar names Ask's mode instead of the tool's. */
   askModeLabel: (mode: 'point' | 'brush') => (mode === 'point' ? 'Ask · Point' : 'Ask · Brush'),
   askModeRegion: (mode: 'point' | 'brush') => (mode === 'point' ? 'Ask Point marking' : 'Ask Brush marking'),
   /** Point ends itself on a click, so its button only cancels; Brush ends and keeps what was brushed. */
   askModeEnd: (mode: 'point' | 'brush') => (mode === 'point' ? 'Cancel' : 'Done'),
-  /** Shown once when a brush stroke, bucket click or gradient drag runs at 0% opacity and paints nothing. */
-  zeroOpacityNoPaint: 'Opacity is 0%, so nothing was painted. Raise Opacity in the options bar.',
   maskPaint: 'Mask paint',
   maskHide: 'Hide',
   maskReveal: 'Reveal',
@@ -50,7 +50,7 @@ export const toolOptionsBarCopy = {
   moreRowsWithOwnLabel: new Set<ToolOptionsGroupId>([
     'paint-smoothing', 'paint-spacing', 'paint-flow', 'paint-opacity', 'paint-hardness',
     'selection-feather', 'wand-feather', 'text-tracking', 'text-line-height',
-    'gradient-reverse', 'gradient-dither',
+    'gradient-reverse', 'gradient-dither', 'move-align',
   ]),
   /** The caption and group name each movable group carries inside More. */
   moreGroupLabels: {
@@ -60,6 +60,7 @@ export const toolOptionsBarCopy = {
     'paint-smoothing': 'Smoothing',
     'paint-spacing': 'Spacing',
     'paint-symmetry': 'Symmetry',
+    'paint-retouch-layer': 'Retouch',
     'paint-blend-mode': 'Mode',
     'paint-flow': 'Flow',
     'paint-opacity': 'Opacity',
@@ -71,6 +72,7 @@ export const toolOptionsBarCopy = {
     'text-style-preset': 'Style',
     'text-alignment': 'Alignment',
     'text-emphasis': 'Bold, italic',
+    'text-weight': 'Weight',
     'text-font': 'Font',
     'text-color': 'Color',
     'selection-guide': 'Summary',
@@ -98,24 +100,32 @@ export const toolOptionsBarCopy = {
     'vector-colors': 'Colors',
     'picker-guide': 'Summary',
     'picker-sample-size': 'Sample size',
+    'move-align': 'Align to',
+    'move-distribute': 'Distribute',
   } satisfies Record<ToolOptionsGroupId, string>,
   quickMaskPaintState: 'Quick Mask · Selection mask',
-  quickMaskPausedState: 'Quick Mask · Paused · ' + SHORTCUTS.quickMask,
+  quickMaskPausedState: 'Quick Mask · Paused · ' + shortcutGlyphLabel(SHORTCUTS.quickMask),
   exitQuickMask: 'Exit Quick Mask',
   gradientReverseLabel: 'Reverse',
   gradientReverseAria: 'Reverse gradient',
-  gradientReverseTooltip: 'Swap the gradient start and end colors for the next drag',
+  gradientAddStopHere: 'Click to add a color stop',
+  gradientReverseTooltip: 'Swap the start and end colors',
   gradientDitherLabel: 'Dither',
   gradientDitherTooltip: 'Add subtle noise to reduce visible banding in smooth gradients',
+  moveAutoSelectTooltips: {
+    off: 'Drag anywhere to move the selected layer',
+    layer: 'Pick up the layer under the pointer',
+    group: 'Pick up the whole group under the pointer',
+  },
   cropAspectRatio: 'Crop aspect ratio',
   cropStartCaption: 'Start from',
   cropStartCanvas: 'Whole photo',
   cropStartCanvasAria: 'Start from whole photo',
   cropStartSelection: 'Selection',
   cropStartSelectionAria: 'Start from selection',
-  cropStartCanvasHint: 'Start a crop preview from the whole photo, or return to the existing preview',
-  cropStartSelectionHint: 'Start a crop preview from the current selection’s rectangular bounds; selection stays unchanged until Apply',
-  cropSelectionUnavailableHint: 'Make a selection to start from its rectangular bounds',
+  cropStartCanvasHint: 'Frame the whole photo, or as much as the ratio allows',
+  cropStartSelectionHint: 'Frame the box around the selection; the selection itself stays unchanged until Apply',
+  cropSelectionUnavailableHint: 'Make a selection to frame the box around it',
   cropEntryUnavailableHint: 'Return to an available canvas to start a crop preview',
 
   /**
@@ -132,23 +142,21 @@ export const toolOptionsBarCopy = {
 
   /** The arming toggle: its label is the name the refusals quote. */
   cloneSourceArm: 'Set source',
-  cloneSourceArmTooltip: 'Set the clone source with the next canvas press',
-  healSourceArmTooltip: 'Set the healing source with the next canvas press',
+  cloneSourceArmTooltip: 'The next canvas press sets the source',
+  healSourceArmTooltip: 'The next canvas press sets the source',
   cloneSourceNeeded: 'No source yet',
   healSourceNeeded: 'No source yet',
   /** The Healing hint that used to be the status line; it names the platform's own key. */
   healSourceHint: (platform?: string) => `${altModifierWord(platform)}+click to set source`,
-  cloneSourcePicking: 'Click the photo to sample',
+  cloneSourcePicking: 'Click to set the source',
   cloneSourceReady: 'Source set',
   healSourceReady: 'Source set',
   cloneSourceInvalid: 'Choose a new source',
   cloneTargetNeeded: 'Choose an unlocked pixel layer',
+  retouchLayerName: 'Retouch',
+  retouchLayerAction: 'New layer',
+  retouchLayerTooltip: 'Retouch on a new empty layer, sampling all layers, so the photo stays untouched',
   cloneMaskTarget: 'Select the layer’s pixels to clone',
-  cloneSourceSet: 'Clone source set',
-  healSourceSet: 'Heal source set',
-  cloneSourceOutside: (sampleMerged: boolean) => sampleMerged
-    ? 'Clone source is outside the document.'
-    : 'Clone source is outside the active layer.',
 
 
   gradientStopColor: (ordinal: number) => `Gradient stop ${ordinal} color`,
@@ -191,27 +199,13 @@ export const toolOptionsBarCopy = {
   ],
   /** Holds the Hardness slot while an image tip is chosen. */
   tipEdgePill: { label: 'Edge comes from the tip', tooltip: 'Image tips have their own edge; Hardness applies to the round tip only' },
-  pickerGuide: 'Color Picker: click fills the selected swatch; Alt fills the opposite swatch, using the selected source and sample area.',
+  pickerGuide: `Color Picker: click fills the selected swatch; ${altModifierWord()} fills the opposite swatch, using the selected source and sample area.`,
 
-  /** Why a Clone drag painted nothing: no source point is set yet. */
-  cloneSourceRefusal: `Set the clone source first — ${CLONE_SOURCE_ROUTES}.`,
-  /** Above the automatic diameter, healing needs a source the user checked. */
-  healCheckedSourceRefusal: `Healing brushes above ${HEAL_AUTOMATIC_MAX_DIAMETER} px need a checked source — ${CLONE_SOURCE_ROUTES}.`,
-  healBoundedSourceRefusal: `Spot Healing couldn’t find a source here. Try a smaller brush, or ${CLONE_SOURCE_ROUTES}.`,
-  healNoSourceRoom: `There’s no room for an automatic source here. Try another spot, or ${CLONE_SOURCE_ROUTES}.`,
-  healOpaqueSourceRefusal: 'Choose a source with solid pixels around the brush.',
-  healEdgeCapacity: (diameter: number) => `Up to ${diameter} px here`,
-  healEdgeTooClose: 'Move inward',
-  healEdgeRefusal: 'Healing needs more room at this edge. Move inward or use a smaller brush.',
-  healEdgeNoRoom: 'Healing needs more room at this edge. Move the brush inward.',
-  healEdgeSampledNoRoom: 'Healing needs more room. Move inward or set a source farther from the edge.',
-  healUseFittingSize: (diameter: number) => `Use ${diameter} px`,
 
   healModeLabel: 'Healing mode',
   healAutomaticLabel: 'Spot Healing',
   healSampledLabel: 'Sampled',
-  healSourceRequired: `Choose a source — ${CLONE_SOURCE_ROUTES}.`,
-  healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Healing finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to pin a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
+  healRecipeTooltip: `Drag to heal with overlapping dabs in one undoable stroke. Spot Healing finds surrounding texture automatically up to ${HEAL_AUTOMATIC_MAX_DIAMETER} px; ${CLONE_SOURCE_ROUTES} to set a source that follows the stroke. The brush copies source texture but blends its tone into the surrounding pixels for a seamless repair.`,
 
   /**
    * Inline tooltips follow one rule: a single phrase in plain words, no final period, no engine names.
@@ -232,5 +226,5 @@ export const toolOptionsBarCopy = {
   geometrySizeCaption: 'Size',
   altModifier: altModifierWord,
   directSelectGuide: (platform?: string) =>
-    `Drag an anchor or its handles on the active shape or path layer. ${altModifierWord(platform)}-drag breaks a tangent, Arrows nudge the selected anchor and Shift+Arrows nudge by 10 px. Select a shape or path layer to begin.`,
+    `Drag an anchor or its handles on the active shape or path layer. ${altModifierWord(platform)}-drag breaks a tangent, Arrows nudge the selected anchor and ${shortcutGlyphLabel('Shift+Arrows', platform)} nudge by 10 px. Select a shape or path layer to begin.`,
 } as const;

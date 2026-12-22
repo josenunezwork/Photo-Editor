@@ -9,7 +9,7 @@ export const REUSE_REVIEW_COPY = {
   sources: 'Compatible Sources',
   search: 'Find sources by layer or stack position',
   empty: 'No compatible sources match. Sources require the same effect type and supported finite stored settings.',
-  unsupported: 'The destination has unsupported or malformed stored settings. Close this review and use its existing editor.',
+  unsupported: 'That adjustment’s settings can’t be read here. Close this and use its own controls.',
   current: 'Current',
   from: 'Source',
   result: 'Result',

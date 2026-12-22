@@ -1,13 +1,14 @@
-import { memo, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { memo, useEffect, useId, useLayoutEffect, useRef, useState, type FocusEvent, type KeyboardEvent, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { MoreHorizontal } from 'lucide-react';
 import type { ProjectMethodFixKind, ProjectPhotoResolvedLookState } from '@/lib/automation/project/jobs/projectMethodFixedPhotos';
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { energyView, type EnergyTints } from '@/ui/primitives/energy';
 import { ASK_TICK_PATH } from '@/ui/primitives/askSpark';
-import { CHECKBOX_ON_PHOTO_CLASS, Checkbox, Tooltip } from '@/ui/primitives';
+import { Checkbox, Tooltip } from '@/ui/primitives';
+import { COMPARE_PILL_CLASS } from '@/ui/primitives/beforeCompare';
 import { EnergyEdge, EnergyMark } from '@/ui/primitives/energyEdge';
-import { MOTION_EASE } from '@/ui/primitives/motion';
+import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { documentFlag, documentRating } from './browserModel';
 import type { ProjectMenuMarks } from './projectMenuMarks';
 import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } from './detailModel';
@@ -17,11 +18,12 @@ import { ProjectGridThumbnail } from './ProjectGridThumbnail';
 import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
 import { NotThisOne } from './first-row/NotThisOne';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
-import { PROJECT_GRID_COPY, type ProjectGridHoldReason } from './projectGridCopy';
+import { PROJECT_GRID_COPY, projectLookStateWord, type ProjectGridHoldReason } from './projectGridCopy';
 import { ProjectHoldGlyph } from './projectHoldGlyphs';
 import { PROJECT_LINKED_COPY } from './projectLinkedCopy';
 import { projectPhotoCardMetaLine, projectPhotoCardTooltip, projectPhotoProductLabel } from './projectPhotoCardMeta';
 import { projectTileEnergyTints } from './projectTileEnergy';
+import { projectTileSpokenName } from './projectTileSpokenName';
 import { PROJECT_SOURCE_RECOVERY_COPY } from './projectSourceRecoveryCopy';
 import { useProjectPhotoHoldReason, useProjectReadyDraft } from './useProjectPhotoLookStates';
 
@@ -40,6 +42,7 @@ export interface ProjectGridTileHost {
   /** Renames the selection when the photo belongs to it, otherwise just this photo. */
   renameFromMenu: (photo: LibraryDocumentRef) => void;
   rename: (photo: LibraryDocumentRef) => void;
+  info: (photo: LibraryDocumentRef) => void;
   /** How many photos the right-click menu acts on: the selection when the photo belongs to it, otherwise 1. */
   menuTargets: (photo: LibraryDocumentRef) => number;
   /** The flag and rating the menu's actions would change, shared across them (see `sharedMenuMarks`). Optional. */
@@ -130,7 +133,9 @@ export const LOOK_STATE_GLYPH_CLASS: Record<Exclude<ProjectPhotoResolvedLookStat
 const stillRequested = () => typeof window !== 'undefined' && typeof window.matchMedia === 'function'
   && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 const GLYPH_RING = 6.25;
-const glyphStroke = { fill: 'none', stroke: 'currentColor', strokeWidth: 1.5, cx: 8, cy: 8 } as const;
+/** 1.25 px at the 12 px these are drawn at, the icon family's weight for that size. */
+const GLYPH_STROKE = 1.25 * 16 / 12;
+const glyphStroke = { fill: 'none', stroke: 'currentColor', strokeWidth: GLYPH_STROKE, cx: 8, cy: 8 } as const;
 
 /**
  * The look state as a 12px glyph on a 16-unit grid, one shape per state so it reads without its colour: a draft is a
@@ -143,8 +148,8 @@ export function ProjectLookGlyph({ state, leftOut = false }: { state: Exclude<Pr
     {state === 'ready' ? <circle {...glyphStroke} r={GLYPH_RING - 0.5} strokeDasharray="2.6 2.6" strokeLinecap="round" /> : null}
     {state === 'kept' ? <><circle {...glyphStroke} r={GLYPH_RING} /><circle cx="8" cy="8" r="2.6" fill="currentColor" /></> : null}
     {state === 'needs-check' ? <circle cx="8" cy="8" r="4.75" fill="currentColor" /> : null}
-    {state === 'fixed' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d={leftOut ? 'M5.2 8H10.8' : 'M5.2 8.2L7.2 10.2L10.8 6'} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" /></> : null}
-    {state === 'held' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d="M6.6 5.9V10.1M9.4 5.9V10.1" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" /></> : null}
+    {state === 'fixed' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d={leftOut ? 'M5.2 8H10.8' : 'M5.2 8.2L7.2 10.2L10.8 6'} fill="none" stroke="currentColor" strokeWidth={GLYPH_STROKE} strokeLinecap="round" strokeLinejoin="round" /></> : null}
+    {state === 'held' ? <><circle {...glyphStroke} r={GLYPH_RING} /><path d="M6.6 5.9V10.1M9.4 5.9V10.1" fill="none" stroke="currentColor" strokeWidth={GLYPH_STROKE} strokeLinecap="round" /></> : null}
   </svg>;
 }
 
@@ -157,8 +162,8 @@ function ProjectRunWaitingGlyph() {
 
 /** How long the finished check stays in place of the look glyph, and the one-shot ring flash on the photo. */
 const FINISH_MS = 1400;
-const FLASH_MS = 320;
-const DRAW_MS = 220;
+const FLASH_MS = MOTION_MS.arrive;
+const DRAW_MS = MOTION_MS.tick;
 
 /** A check that draws itself once (stroke-dashoffset, 220ms) inside a success ring; still under reduced motion. */
 function ProjectRunDoneGlyph() {
@@ -170,7 +175,7 @@ function ProjectRunDoneGlyph() {
   }, []);
   return <svg aria-hidden="true" focusable="false" viewBox="0 0 16 16" width="12" height="12" className="shrink-0" data-project-run-glyph="done" style={{ color: 'var(--success)' }}>
     <circle {...glyphStroke} r={GLYPH_RING} style={{ opacity: 0.35 }} />
-    <path ref={stroke} d={ASK_TICK_PATH} fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round"
+    <path ref={stroke} d={ASK_TICK_PATH} fill="none" stroke="currentColor" strokeWidth={GLYPH_STROKE} strokeLinecap="round" strokeLinejoin="round"
       pathLength={100} strokeDasharray="100" />
   </svg>;
 }
@@ -246,7 +251,7 @@ export function ProjectGridName({ name, className = '', skuOf }: { name: string;
  */
 export function ProjectGridLookState({ state, reason, finished = false, word: shownWord, fixKind }: { state: Exclude<ProjectPhotoResolvedLookState, 'none'>; reason?: ProjectGridHoldReason | null; finished?: boolean; word?: string; fixKind?: ProjectMethodFixKind }) {
   const settled = state === 'fixed' && (fixKind === 'original' || fixKind === 'left-out') ? fixKind : null;
-  const word = shownWord ?? (settled ? PROJECT_GRID_COPY.settledStates[settled] : PROJECT_GRID_COPY.lookStates[state]);
+  const word = shownWord ?? projectLookStateWord(state, fixKind);
   const held = state === 'needs-check' && reason ? reason : null;
   // The drawing enters only where it replaces the plain dot; a card that mounts with its reason already read stays still.
   const [sawDot] = useState(!held);
@@ -291,14 +296,14 @@ export function ProjectGridTileFooter({ photo, hideVersion, showProductSlot, loo
     data-project-doc-footer={photo.id}>
     <div className="min-w-0 flex-1">
       <button className="focus-ring peer block w-full rounded text-left text-[12px] font-medium leading-[15px] text-primary"
-        aria-label={productLabel ? PROJECT_GRID_COPY.photoIdentity(photo.title, productLabel) : undefined}
+        aria-label={PROJECT_GRID_COPY.renameNamed(productLabel ? PROJECT_GRID_COPY.photoIdentity(photo.title, productLabel) : photo.title)}
         data-project-doc-title={photo.id} tabIndex={tabIndex} title={identity} type="button" onDoubleClick={onRename}
         onClick={event => { if (event.detail === 0) onRename?.(); }}
         onKeyDown={event => { if (event.key === 'F2' && onRename) { event.preventDefault(); onRename(); } }}>
         <ProjectGridName name={productLabel ?? photo.title} skuOf={productLabel ? photo.id : undefined} />
       </button>
       <span aria-hidden="true"
-        className="pointer-events-none absolute inset-x-0 bottom-full z-10 hidden break-words rounded-floating bg-elevated px-2 py-1 text-[11px] text-primary [box-shadow:var(--shadow-dialog)] peer-focus-visible:block">
+        className="pointer-events-none absolute inset-x-0 bottom-full z-10 hidden break-words rounded-floating border border-hairline bg-elevated px-2 py-1 text-[11px] text-primary shadow-floating peer-focus-visible:block">
         {identity}
       </span>
       <div className="flex h-3 min-w-0 flex-nowrap items-center gap-x-1.5 overflow-hidden text-[11px] leading-3 text-muted">
@@ -384,6 +389,7 @@ function ProjectGridTileView({
   // Read from the ref when the menu opens, so the tile does not re-render for them on every metadata change.
   const [menuMarks, setMenuMarks] = useState<ProjectMenuMarks>({ flag: null, rating: null });
   const target = useRef<HTMLButtonElement>(null);
+  const reasonId = useId();
   const hold = useRef<{ timer: number | null; engaged: boolean }>({ timer: null, engaged: false });
   // A release over the tile keeps `engaged` so the click it fires is skipped; leaving or a cancel fires no click, so
   // it clears the flag there and a later keyboard activation is not swallowed.
@@ -415,6 +421,7 @@ function ProjectGridTileView({
       onFlag={value => call(actions => actions.flagFromMenu(ref, value))}
       onRate={value => call(actions => actions.rateFromMenu(ref, value))}
       onRename={() => call(actions => actions.renameFromMenu(ref))}
+      onInfo={() => call(actions => actions.info(ref))}
       onRemove={() => call(actions => actions.removeFromMenu(ref, target.current))}>
     <div
       className={
@@ -428,7 +435,9 @@ function ProjectGridTileView({
       data-project-doc-flag={flag ?? 'none'}
     >
       <div className={'relative w-full overflow-hidden rounded-lg ' + (selected ? 'bg-accent-surface ' : 'bg-panel ') + (square ? '' : 'p-1')} style={{ height: square ? undefined : thumbnailHeight, aspectRatio: square ? '1 / 1' : undefined }}>
-        <button ref={target} aria-label={PROJECT_GRID_COPY.select(ref.title)} aria-pressed={selected}
+        <button ref={target} aria-pressed={selected}
+          aria-label={projectTileSpokenName(ref, { runState, lookState, lookStateWord, fixKind, holdReason, edited: showEditedBadge })}
+          aria-describedby={triageReason !== undefined ? reasonId : undefined}
           className={'focus-ring focus-ring-overlay absolute h-full w-full ' + (square ? 'inset-0' : 'inset-0 p-1')} type="button" data-project-photo-target={ref.id}
           tabIndex={tabStop ? 0 : -1} aria-disabled={working || undefined} title={draft ? TILE_DRAFT_COPY.holdHint : undefined}
           onPointerDown={event => {
@@ -455,10 +464,9 @@ function ProjectGridTileView({
           <ProjectGridThumbnail projectId={projectId} photo={ref} square={square} preview={preview} draft={draft} wipe={sawRun.current} peek={peeking || showOriginal} />
         </button>
         {selectionMode ? <Checkbox aria-label={PROJECT_DOCUMENT_SELECTION_COPY.checkbox(ref.title)} checked={selected} label=""
-          className="absolute left-1.5 top-1.5 z-10" rowClassName={CHECKBOX_ON_PHOTO_CLASS} disabled={working} tabIndex={accessoryTabIndex}
+          className="on-photo-check absolute left-1.5 top-1.5 z-10" rowClassName="min-h-4" disabled={working} tabIndex={accessoryTabIndex}
           onChange={event => call(actions => actions.check(ref, (event.nativeEvent as globalThis.MouseEvent).shiftKey))} /> : null}
-        {draft && (peeking || showOriginal) ? <span className={'pointer-events-none absolute top-1.5 rounded-full bg-[var(--bg-floating)] px-1.5 text-[11px] font-medium leading-4 text-secondary shadow-sm '
-          + (selectionMode ? 'left-7' : 'left-1.5')} data-project-doc-draft-badge="original">
+        {draft && (peeking || showOriginal) ? <span className={COMPARE_PILL_CLASS + ' top-1.5 ' + (selectionMode ? 'left-7' : 'left-1.5')} data-project-doc-draft-badge="original">
           {TILE_DRAFT_COPY.original}</span> : null}
         {/* Only unavailable sources need a warning over the photo itself. */}
         {shouldShowSourceBadge(ref) && ref.source.kind === 'placeholder' ? (
@@ -512,20 +520,21 @@ function ProjectGridTileView({
       {/* A fixed two-line box keeps every reasoned row the same height, which the grid's row windowing relies on;
           the full reason stays in the tooltip. A compact tile is outside the windowed grid and its caption is a short
           phrase, so its box is one line and leaves no empty line above the name. */}
-      {triageReason !== undefined ? <p data-project-triage-reason={ref.id} title={triageReason}
+      {triageReason !== undefined ? <p id={reasonId} data-project-triage-reason={ref.id} title={triageReason}
         className={(compact ? 'h-6 truncate px-0.5' : 'line-clamp-2 h-10 overflow-hidden px-1.5') + ' py-1 text-[11px] leading-4 text-secondary'}>{triageReason}</p> : null}
       <ProjectGridTileFooter photo={ref} hideVersion={lookState === 'kept'} showProductSlot={showProductSlot} lookState={lookState} lookStateWord={lookStateWord} fixKind={fixKind} usualChoice={usualChoice} holdReason={holdReason} runState={runState} finished={finished} compact={compact}
         tabIndex={accessoryTabIndex} onRename={working ? undefined : () => call(actions => actions.rename(ref))}>
         <Popover.Root open={detailsOpen} onOpenChange={open => call(actions => actions.detailsChange(ref, open))}>
           <Tooltip content={PROJECT_GRID_COPY.details(ref.title)} open={detailsOpen ? false : undefined} side="top">
             <Popover.Trigger asChild><button aria-label={PROJECT_GRID_COPY.details(ref.title)} tabIndex={accessoryTabIndex} type="button"
-              className="focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-hover hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100"><MoreHorizontal aria-hidden="true" className="h-4 w-4" /></button></Popover.Trigger>
+              className="btn btn-ghost btn-hit focus-ring inline-flex h-5 w-5 shrink-0 items-center justify-center rounded text-muted opacity-0 transition-[color,background-color,opacity] duration-150 ease-pro hover:bg-button-fill hover:text-primary focus-visible:opacity-100 group-hover:opacity-100 group-focus-within:opacity-100 aria-expanded:opacity-100 [@media(hover:none)]:opacity-100"><MoreHorizontal aria-hidden="true" className="h-4 w-4" /></button></Popover.Trigger>
           </Tooltip>
           {detailsOpen ? <Popover.Portal container={pane.current}><Popover.Content
             onOpenAutoFocus={event => { if (call(actions => actions.versionsOpen(ref))) event.preventDefault(); }}
             onCloseAutoFocus={event => { if (call(actions => actions.otherDetailsOpen(ref))) event.preventDefault(); }}
             data-project-doc-details={ref.id} align="end" sideOffset={6} aria-label={PROJECT_GRID_COPY.details(ref.title)}
-            className="z-40 max-h-[65vh] w-72 overflow-y-auto rounded-floating bg-elevated p-3 [box-shadow:var(--shadow-dialog)]">
+            collisionPadding={8}
+            className="z-40 max-h-[min(65vh,var(--radix-popover-content-available-height))] w-72 overflow-y-auto rounded-floating border border-hairline bg-elevated p-3 shadow-floating">
             {details}
           </Popover.Content></Popover.Portal> : null}
         </Popover.Root>

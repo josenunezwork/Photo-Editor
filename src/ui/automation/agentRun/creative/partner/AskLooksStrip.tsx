@@ -1,4 +1,5 @@
 import { useImperativeHandle, useRef, type KeyboardEvent, type Ref } from 'react';
+import { ASK_LIFT_CLASS } from './askConversationStyle';
 import type { AskJobRow } from './askJobRows';
 import { ASK_JOB_LIST_COPY } from './askJobListCopy';
 import type { AskStarterThumbnailsView } from './askPresentationTypes';
@@ -44,17 +45,17 @@ export function AskLooksStrip({ looks, thumbnails = null, onPick, onPreview, onC
   };
   const plainUrl = thumbnails?.plainUrl ?? null;
   return <div ref={stripRef} role="group" aria-label={ASK_JOB_LIST_COPY.looksLabel} data-ask-looks-strip="true" onKeyDown={onKeyDown}
-    className="flex gap-2 overflow-x-auto overscroll-x-contain px-2 pb-1 [scrollbar-width:thin]">
+    className="flex gap-2 -mt-0.5 overflow-x-auto overscroll-x-contain px-2 pb-1 pt-0.5 [scrollbar-width:thin]">
     {looks.map((look, index) => {
       const url = (look.thumb ? thumbnails?.looks[look.thumb] : null) ?? plainUrl;
       return <button type="button" key={look.id} data-ask-look-tile={look.id} tabIndex={index === 0 ? 0 : -1}
-        className="focus-ring ask-focus-ring group grid w-[72px] shrink-0 content-start gap-1 rounded p-0 text-left"
+        className="focus-ring ask-focus-ring group mo-press grid w-[72px] shrink-0 content-start gap-1 rounded p-0 text-left"
         onFocus={event => { for (const tile of tiles()) tile.tabIndex = tile === event.currentTarget ? 0 : -1; if (look.previews) onPreview?.(look); }}
         onBlur={() => onPreview?.(null)}
         onPointerEnter={event => { if (event.pointerType !== 'touch' && look.previews) onPreview?.(look); }}
         onPointerLeave={() => onPreview?.(null)}
         onClick={() => { onPreview?.(null); onPick(look); }}>
-        <span aria-hidden="true" className={`block size-[72px] overflow-hidden rounded ${url ? 'bg-canvas' : 'bg-panel-raised'}`}>
+        <span aria-hidden="true" className={`${ASK_LIFT_CLASS} block size-[72px] overflow-hidden rounded ${url ? 'bg-canvas' : 'bg-panel-raised'}`}>
           {url ? <img src={url} alt="" decoding="async" draggable={false} className="size-full object-cover" /> : null}
         </span>
         <span className="block h-4 truncate text-[11px] leading-4 text-secondary transition-colors duration-150 group-hover:text-primary group-focus-visible:text-primary">{look.name}</span>

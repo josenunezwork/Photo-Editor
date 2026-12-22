@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { chooseSelectOption } from '@/ui/automation/agentRun/chooseSelectOption';
 import { PROJECT_BRIEF_EDITOR_COPY } from './projectBriefEditorCopy';
-import { discardProjectBriefDraft } from './projectBriefDrafts';
+import { discardProjectBriefDraft, readProjectBriefDraftStatus, retainProjectDecisionNote } from '@/ui/projects/projectBriefDrafts';
 import { PROJECT_DETAIL_COPY } from '@/ui/projects/projectDetailCopy';
 import { StrictMode } from 'react';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
@@ -82,6 +82,7 @@ function renderEditor(input: ProjectProp = project()) {
 beforeEach(() => {
   discardProjectBriefDraft('project-1');
   discardProjectBriefDraft('project-2');
+  retainProjectDecisionNote('project-1', '');
   vi.clearAllMocks();
   editorState.document = null;
   libraryState.appendProjectDecision.mockResolvedValue(undefined);
@@ -98,7 +99,7 @@ describe('AgentProjectBriefEditor', () => {
   it('renders the lazy editor body after Project Detail opens its disclosure', () => {
     renderEditor();
 
-    expect(screen.getByText('Ask follows these for every photo in this project.')).not.toBeNull();
+    expect(screen.getByText(PROJECT_BRIEF_EDITOR_COPY.intro)).not.toBeNull();
     expect(screen.getByText(CONSENT_COPY)).not.toBeNull();
     expect(screen.getByLabelText('Instructions for Ask goal')).not.toBeNull();
     expect(screen.queryByRole('button', { name: 'Brief the Agent' })).toBeNull();
@@ -112,7 +113,7 @@ describe('AgentProjectBriefEditor', () => {
     expect((screen.getByLabelText('Instructions for Ask avoid') as HTMLTextAreaElement).value).toBe('Highlight detail remains visible');
     expect((screen.getByLabelText('Instructions for Ask final checks') as HTMLTextAreaElement).value).toBe('Eyes remain crisp');
 
-    const rows = screen.getAllByRole('listitem');
+    const rows = [...document.querySelectorAll('[data-project-brief-decision]')];
     expect(rows[0]?.textContent).toContain('Cool grade removed');
     expect(rows[1]?.textContent).toContain('Warm grade at twelve');
     expect(screen.getByText(PROJECT_BRIEF_EDITOR_COPY.decisionsHelp)).not.toBeNull();
@@ -328,4 +329,99 @@ it('saves ordinary negative constraints', async () => {
 it('renders the natural-constraint helper as product copy', () => {
   renderEditor();
   expect(screen.getByText(PROJECT_BRIEF_EDITOR_COPY.constraintsHelp)).toBeTruthy();
+});
+
+const saveState = () => document.querySelector('[data-project-brief-save-state]')?.textContent ?? null;
+const field = (name: string) => screen.getByLabelText<HTMLTextAreaElement>(`Instructions for Ask ${name}`);
+
+it('says Saving until the words are stored, then Saved', async () => {
+  const save = deferred<undefined>();
+  libraryState.setProjectBrief.mockReturnValueOnce(save.promise);
+  renderEditor(project({ brief: BRIEF }));
+  expect(saveState()).toBeNull();
+  fireEvent.change(field('goal'), { target: { value: 'A new goal' } });
+  expect(saveState()).toBe(PROJECT_BRIEF_EDITOR_COPY.saving);
+  fireEvent.blur(field('goal'));
+  await act(async () => { await Promise.resolve(); });
+  expect(saveState()).toBe(PROJECT_BRIEF_EDITOR_COPY.saving);
+  await act(async () => { save.resolve(undefined); });
+  await waitFor(() => expect(saveState()).toBe(PROJECT_BRIEF_EDITOR_COPY.saved));
+  expect(readProjectBriefDraftStatus('project-1')).toBeNull();
+});
+
+it('never says Saved for words that cannot be stored', () => {
+  renderEditor(project({ brief: BRIEF }));
+  fireEvent.change(field('avoid'), { target: { value: 'https://example.com/private' } });
+  expect(saveState()).toBeNull();
+  expect(readProjectBriefDraftStatus('project-1')).toBe('blocked');
+});
+
+it('offers Save Again for a save that failed after the row was closed', async () => {
+  const save = deferred<undefined>();
+  libraryState.setProjectBrief.mockReturnValueOnce(save.promise);
+  const first = renderEditor();
+  fireEvent.change(field('goal'), { target: { value: 'Typed, then closed' } });
+  first.unmount();
+  await act(async () => { save.reject(new Error('storage unavailable')); });
+  expect(readProjectBriefDraftStatus('project-1')).toBe('failed');
+  renderEditor();
+  expect(field('goal').value).toBe('Typed, then closed');
+  expect(screen.getByText(PROJECT_BRIEF_EDITOR_COPY.saveFailed)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: PROJECT_BRIEF_EDITOR_COPY.saveAgain }));
+  await waitFor(() => expect(screen.queryByText(PROJECT_BRIEF_EDITOR_COPY.saveFailed)).toBeNull());
+  expect(libraryState.setProjectBrief).toHaveBeenLastCalledWith('project-1', expect.objectContaining({ objective: 'Typed, then closed' }));
+});
+
+it('saves a blocked draft once the project name that blocked it is fixed', async () => {
+  const named = (name: string) => <AgentProjectBriefEditor consentCopy={CONSENT_COPY} project={project({ name })} />;
+  const view = render(named('https://example.com/shoot'));
+  fireEvent.change(field('goal'), { target: { value: 'A good goal' } });
+  expect(readProjectBriefDraftStatus('project-1')).toBe('blocked');
+  view.rerender(named('Autumn'));
+  await waitFor(() => expect(libraryState.setProjectBrief).toHaveBeenCalledWith('project-1', expect.objectContaining({ objective: 'A good goal' })));
+  await waitFor(() => expect(readProjectBriefDraftStatus('project-1')).toBeNull());
+});
+
+it('shows a line added elsewhere while it is open, so the next edit keeps it, but never over unsaved words', () => {
+  const view = renderEditor(project({ brief: BRIEF }));
+  const withBrief = (brief: LibraryProjectBriefV1) => <AgentProjectBriefEditor consentCopy={CONSENT_COPY} project={project({ brief })} />;
+  view.rerender(withBrief({ ...BRIEF, keep: [...BRIEF.keep, 'Added in Ask'], updatedAt: 13 }));
+  expect(field('keep').value).toBe('Natural skin texture\nAdded in Ask');
+  fireEvent.change(field('goal'), { target: { value: 'My unsaved goal' } });
+  view.rerender(withBrief({ ...BRIEF, updatedAt: 14 }));
+  expect(field('goal').value).toBe('My unsaved goal');
+  expect(field('keep').value).toBe('Natural skin texture\nAdded in Ask');
+});
+
+it('does not call stored words unsaved when only the next edit would be refused', () => {
+  renderEditor(project({ brief: BRIEF, decisions: [{ id: 'd', at: 1, verdict: 'kept', note: 'https://example.com/private' }] }));
+  expect(screen.queryByText(/Not saved yet:/)).toBeNull();
+  expect(screen.getByText(/New changes can’t be saved yet:/)).toBeTruthy();
+});
+
+it('marks only the lines Ask enforces as protected, and counts the rest as notes', () => {
+  renderEditor(project({ brief: { ...BRIEF, objective: 'White background', keep: ['Keep the background white', 'Keep label colours unchanged'], avoid: ['Harsh shadows'], successChecks: [] } }));
+  const white = document.querySelector('[data-project-brief-protected="white"]')!;
+  expect(white.textContent).toContain('“Keep the background white”');
+  // The goal names a white background without asking to keep it, which Ask's reader does not enforce.
+  expect(white.textContent).not.toContain('“White background”');
+  expect(document.querySelector('[data-project-brief-protected="labels"]')?.textContent).toContain('“Keep label colours unchanged”');
+  expect(screen.getByText(PROJECT_BRIEF_EDITOR_COPY.noted(2))).toBeTruthy();
+  expect(screen.getByText(PROJECT_BRIEF_EDITOR_COPY.scope)).toBeTruthy();
+});
+
+it.each([['white', PROJECT_BRIEF_EDITOR_COPY.whiteExample], ['labels', PROJECT_BRIEF_EDITOR_COPY.labelsExample]])('offers a %s example that really is protected', (rule, example) => {
+  renderEditor();
+  expect(document.querySelector('[data-project-brief-unprotected]')?.textContent).toContain(example);
+  fireEvent.change(field('keep'), { target: { value: example } });
+  expect(document.querySelector(`[data-project-brief-protected="${rule}"]`)).not.toBeNull();
+  expect(document.querySelector('[data-project-brief-unprotected]')).toBeNull();
+});
+
+it('keeps a decision typed but not recorded while the row is closed', () => {
+  const first = renderEditor();
+  fireEvent.change(screen.getByLabelText('Project decision note'), { target: { value: 'Half a thought' } });
+  first.unmount();
+  renderEditor();
+  expect(screen.getByLabelText<HTMLInputElement>('Project decision note').value).toBe('Half a thought');
 });

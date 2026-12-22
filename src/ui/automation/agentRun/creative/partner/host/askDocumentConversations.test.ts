@@ -1,4 +1,4 @@
-import { askPhotoConversationKey, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
+import { ASK_PHOTO_CONVERSATIONS_KEY, askPhotoConversationKey, writeAskPhotoConversation } from '@/lib/library/askPhotoConversations';
 import { describe, expect, it, vi } from 'vitest';
 import { analysePhotoStatistics } from '@/lib/automation/agent/creativePartner/photoStatistics';
 import { creativeAssignmentAttemptFixtureV1, creativeAssignmentBriefFixtureV1, creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -187,7 +187,10 @@ it('restores only the stable project photo’s words after a fresh workspace and
   const mounted = new AskDocumentConversations();
   mounted.visit('');
   const opened = mounted.visit('new-document-id', key);
-  expect(opened.messages).toEqual([{ id: 'r', role: 'user', text: 'make it warmer', reply: 'Warmed' }]);
+  expect(opened.messages).toEqual([{ id: 'r', role: 'user', text: 'make it warmer', reply: 'Warmed', restored: true }]);
+  // The mark is this page's own: writing the thread back stores the words alone, as before.
+  writeAskPhotoConversation(key, opened.messages);
+  expect(localStorage.getItem(ASK_PHOTO_CONVERSATIONS_KEY)).not.toContain('restored');
   expect(opened.pending).toEqual([]);
   expect(opened.keptUndo.offer).toBeNull();
   expect(new AskDocumentConversations().visit('another-document-id', key).messages).toEqual(opened.messages);

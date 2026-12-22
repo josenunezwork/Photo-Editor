@@ -22,16 +22,18 @@ describe('lookRequestRoute', () => {
       settings: { ...baseLook, background: '#f2f2f2' },
       followsPhotos: false,
       changed: ['background'],
-      line: 'Light grey background. Trying it on the 3 samples.',
+      line: 'Light gray background. Trying it on the 3 samples.',
     });
   });
 
   it('understands each default look-change phrasing and reflects the sample count', () => {
-    expect(lookRequestRoute({ words: 'Light grey instead', look: { settings: baseLook } })).toMatchObject({
-      kind: 'revise',
-      settings: { background: '#f2f2f2' },
-      line: 'Light grey background. Trying it on the 3 samples.',
-    });
+    for (const words of ['Light grey instead', 'Light gray instead']) {
+      expect(lookRequestRoute({ words, look: { settings: baseLook } }), words).toMatchObject({
+        kind: 'revise',
+        settings: { background: '#f2f2f2' },
+        line: 'Light gray background. Trying it on the 3 samples.',
+      });
+    }
     expect(lookRequestRoute({ words: 'More room', look: { settings: baseLook } })).toMatchObject({
       kind: 'revise',
       settings: { margin: 0.3 },

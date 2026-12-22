@@ -6,11 +6,16 @@
 
 /**
  * "Width set to the 16,384 px maximum." `unit` is appended to the bound when
- * given.
+ * given; `shown` is the bound to print when the field counts in another unit.
  */
-export function clampNoticeText(field: string, typed: number, committed: number, unit = ''): string {
-  const bound = committed.toLocaleString('en-US') + (unit ? ' ' + unit : '');
+export function clampNoticeText(field: string, typed: number, committed: number, unit = '', shown = committed): string {
+  const bound = shown.toLocaleString('en-US') + (unit ? ' ' + unit : '');
   return field + ' set to the ' + bound + (typed > committed ? ' maximum.' : ' minimum.');
+}
+
+/** The same reason said on the field itself, whose name is read just before it. */
+export function clampRangeText(typed: number, kept: number): string {
+  return 'You typed ' + typed.toLocaleString('en-US') + '. The ' + (typed > kept ? 'maximum' : 'minimum') + ' is ' + kept.toLocaleString('en-US') + '.';
 }
 
 /** A clamp's reason with the number it left in the field, so it can be dropped once the field moves on. */

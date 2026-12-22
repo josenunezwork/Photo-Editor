@@ -1,3 +1,5 @@
+import type { MarqueeBox } from './useProjectGridMarquee';
+
 /**
  * Where on the project page a photo's tile was when a person acted on it. In By Product a photo that needs the person
  * is drawn twice, in the need-you row and in its product group, so a photo id alone does not name one tile: focus that
@@ -17,6 +19,8 @@ export interface ProductFamilyFocusPort {
   focusPhoto: (id: string, block?: ScrollLogicalPosition) => boolean;
   /** Photo ids by group, in the order shown. */
   groups: () => readonly (readonly string[])[];
+  /** Photos whose tile a selection box touches, mounted or not. */
+  photosInBox: (box: MarqueeBox) => readonly string[];
 }
 
 const REGIONS = [

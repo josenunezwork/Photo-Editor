@@ -176,8 +176,8 @@ describe('photographic curve gestures', () => {
     const before = h.curves();
     fireEvent.focus(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel));
     // The field speaks 0-255 levels; the stored point stays 0-1.
-    fireEvent.change(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel), { target: { value: '128' } });
-    expect(h.curves().value[1]!.y).toBe(128 / 255); expect(h.history()).toBe(1);
+    fireEvent.change(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel), { target: { value: '140' } });
+    expect(h.curves().value[1]!.y).toBe(140 / 255); expect(h.history()).toBe(1);
     fireEvent.keyDown(screen.getByLabelText(CURVE_EDIT_COPY.outputLabel), { key: 'Enter' });
     expect(h.history()).toBe(2);
     act(() => useEditorStore.getState().undo()); expect(h.curves()).toEqual(before);
@@ -267,6 +267,147 @@ describe('photographic curve gestures', () => {
   });
 });
 
+describe('precise point editing', () => {
+  const pointNamed = (name: RegExp) => screen.getByLabelText(name);
+  const readout = () => document.querySelector('[data-curve-readout]')?.textContent ?? null;
+
+  it('keeps the point where it was when it is taken off-centre, and moves it by the travel', () => {
+    const h = fixture(); h.add();
+    const before = h.curves().value[1]!;
+    const point = pointNamed(/Curve point 2,/);
+    fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 136, clientY: 95 });
+    // A click that shakes by a pixel moves nothing and leaves no Undo step.
+    fireEvent.pointerMove(point, { pointerId: 2, clientX: 137, clientY: 95 });
+    expect(h.curves().value[1]).toEqual(before);
+    fireEvent.pointerMove(point, { pointerId: 2, clientX: 136, clientY: 85 });
+    expect(h.curves().value[1]!.x).toBe(before.x);
+    expect(h.curves().value[1]!.y).toBeCloseTo(before.y + 10 / 178, 2);
+    expect(Number.isInteger(Math.round(h.curves().value[1]!.y * 255 * 1e6) / 1e6)).toBe(true);
+    fireEvent.pointerUp(point, { pointerId: 2, clientX: 136, clientY: 85 });
+    expect(h.history()).toBe(2);
+    act(() => useEditorStore.getState().undo());
+    expect(h.curves().value[1]).toEqual(before);
+  });
+
+  it('gives every point a 24-unit target, takes the nearest of two that overlap, and marks the selected one', () => {
+    const h = fixture(); h.add();
+    fireEvent.pointerDown(h.graph, { pointerId: 1, button: 0, clientX: 143, clientY: 78 });
+    fireEvent.pointerUp(h.graph, { pointerId: 1, clientX: 143, clientY: 78 });
+    expect(h.curves().value).toHaveLength(4);
+    for (const target of h.graph.querySelectorAll('[data-curve-point-id]')) expect(Number(target.getAttribute('r'))).toBeGreaterThanOrEqual(12);
+    // Pressed on point 3's target, but closer to point 2.
+    fireEvent.pointerDown(pointNamed(/Curve point 3,/), { pointerId: 3, button: 0, clientX: 132, clientY: 88 });
+    expect(document.activeElement).toBe(pointNamed(/Curve point 2,/));
+    fireEvent.pointerUp(h.graph, { pointerId: 3, clientX: 132, clientY: 88 });
+    const dots = [...h.graph.querySelectorAll('[data-curve-point-dot]')].map(dot => dot.getAttribute('data-curve-point-dot'));
+    expect(dots).toEqual(['idle', 'selected', 'idle', 'idle']);
+    expect(h.graph.querySelector('[data-curve-guides]')).not.toBeNull();
+  });
+
+  it('stops a dragged point at its neighbour instead of passing it', () => {
+    const h = fixture(); h.add();
+    const point = pointNamed(/Curve point 2,/);
+    const id = point.getAttribute('data-curve-point-id');
+    fireEvent.pointerDown(h.graph, { pointerId: 1, button: 0, clientX: 192, clientY: 44 });
+    fireEvent.pointerUp(h.graph, { pointerId: 1, clientX: 192, clientY: 44 });
+    fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 128, clientY: 89 });
+    fireEvent.pointerMove(point, { pointerId: 2, clientX: 240, clientY: 89 });
+    expect(h.curves().value[1]!.id).toBe(id);
+    expect(h.curves().value[1]!.x).toBeLessThan(h.curves().value[2]!.x);
+    fireEvent.pointerUp(point, { pointerId: 2, clientX: 240, clientY: 89 });
+  });
+
+  it('adds a point on the line when the click is close to it', () => {
+    const h = fixture();
+    fireEvent.click(screen.getByRole('button', { name: CURVE_EDIT_COPY.add }));
+    const point = pointNamed(/Curve point 2,/);
+    fireEvent.keyDown(point, { key: 'ArrowUp', shiftKey: true });
+    fireEvent.keyUp(point, { key: 'ArrowUp' });
+    const line = bakeCurve(h.curves().value);
+    fireEvent.pointerDown(h.graph, { pointerId: 1, button: 0, clientX: 64, clientY: (1 - line[64]!) * 178 + 4 });
+    fireEvent.pointerUp(h.graph, { pointerId: 1, clientX: 64, clientY: (1 - line[64]!) * 178 + 4 });
+    expect(Math.abs(h.curves().value[1]!.y - line[64]!)).toBeLessThanOrEqual(0.51 / 255);
+  });
+
+  it('keeps the point a double-click on empty graph just added', () => {
+    const h = fixture(); h.add();
+    const point = pointNamed(/Curve point 2,/);
+    fireEvent.pointerDown(point, { pointerId: 1, button: 0, clientX: 128, clientY: 89 });
+    fireEvent.pointerUp(point, { pointerId: 1, clientX: 128, clientY: 89 });
+    fireEvent.doubleClick(point);
+    expect(h.curves().value).toHaveLength(3); expect(h.history()).toBe(1);
+    // A later double-click on it removes it, as on any other point.
+    for (let press = 0; press < 2; press += 1) {
+      fireEvent.pointerDown(point, { pointerId: 1, button: 0, clientX: 128, clientY: 89 });
+      fireEvent.pointerUp(point, { pointerId: 1, clientX: 128, clientY: 89 });
+    }
+    fireEvent.doubleClick(point);
+    expect(h.curves().value).toHaveLength(2); expect(h.history()).toBe(2);
+  });
+
+  it('puts an end point back in its corner on double-click, in one Undo step', () => {
+    const h = fixture();
+    const low = pointNamed(/Curve point 1,/);
+    fireEvent.keyDown(low, { key: 'ArrowUp', shiftKey: true });
+    fireEvent.keyUp(low, { key: 'ArrowUp' });
+    expect(h.curves().value[0]!.y).toBeCloseTo(10 / 255); expect(h.history()).toBe(1);
+    fireEvent.doubleClick(low);
+    expect(h.curves().value.map(({ x, y }) => ({ x, y }))).toEqual([{ x: 0, y: 0 }, { x: 1, y: 1 }]);
+    expect(h.history()).toBe(2);
+    fireEvent.doubleClick(low);
+    expect(h.history()).toBe(2);
+  });
+
+  it('fades a point that letting go would remove, and brings it back when the pointer returns', () => {
+    const h = fixture(); h.add();
+    const point = pointNamed(/Curve point 2,/);
+    fireEvent.pointerDown(point, { pointerId: 2, button: 0, clientX: 128, clientY: 89 });
+    fireEvent.pointerMove(point, { pointerId: 2, clientX: 128, clientY: -30 });
+    expect(h.graph.querySelector('[data-leaving]')).not.toBeNull();
+    fireEvent.pointerMove(point, { pointerId: 2, clientX: 128, clientY: 60 });
+    expect(h.graph.querySelector('[data-leaving]')).toBeNull();
+    fireEvent.pointerUp(point, { pointerId: 2, clientX: 128, clientY: 60 });
+    expect(h.curves().value).toHaveLength(3);
+  });
+
+  it('reads input → output under the pointer, and the point count otherwise', () => {
+    const h = fixture();
+    expect(readout()).toBeNull();
+    fireEvent.pointerMove(h.graph, { clientX: 64, clientY: 20 });
+    expect(readout()).toBe('64 → 64');
+    fireEvent.pointerMove(h.graph, { clientX: 250, clientY: 4 });
+    expect(readout()).toBe('255 → 255');
+    fireEvent(h.graph, new Event('pointerleave'));
+    expect(readout()).toBeNull();
+    expect(screen.getByText('2 points').className).not.toContain('sr-only');
+  });
+
+  it('steps the Output field with the arrow keys as one edit, and fixes an end point\'s Input', () => {
+    const h = fixture(); h.add();
+    const y = h.curves().value[1]!.y;
+    const output = screen.getByLabelText<HTMLInputElement>(CURVE_EDIT_COPY.outputLabel);
+    act(() => output.focus());
+    fireEvent.keyDown(output, { key: 'ArrowUp' });
+    fireEvent.keyDown(output, { key: 'ArrowUp', shiftKey: true });
+    expect(h.curves().value[1]!.y).toBeCloseTo(y + 11 / 255, 5); expect(h.history()).toBe(1);
+    fireEvent.keyDown(output, { key: 'Enter' });
+    expect(h.history()).toBe(2);
+    fireEvent.click(pointNamed(/Curve point 1,/));
+    expect(screen.getByLabelText<HTMLInputElement>(CURVE_EDIT_COPY.inputLabel).readOnly).toBe(true);
+    expect(screen.getByLabelText<HTMLInputElement>(CURVE_EDIT_COPY.outputLabel).readOnly).toBe(false);
+  });
+
+  it('marks an edited channel in the picker and rests Reset channel at the default', async () => {
+    const h = fixture();
+    const reset = screen.getByRole('button', { name: CURVE_EDIT_COPY.resetChannel });
+    expect(reset.getAttribute('aria-disabled')).toBe('true');
+    h.add();
+    expect(reset.getAttribute('aria-disabled')).toBe('false');
+    await userEvent.setup().click(screen.getByRole('combobox', { name: CURVE_EDIT_COPY.channel }));
+    expect(screen.getAllByRole('option').map(option => option.textContent)).toEqual(['RGB · edited', 'Red', 'Green', 'Blue', 'Alpha']);
+  });
+});
+
 describe('flat curve layout (E2-2)', () => {
   it('raises only the graph, shares one row for Channel and preset, and keeps the instructions as the graph description', () => {
     const h = fixture();
@@ -285,9 +426,10 @@ describe('flat curve layout (E2-2)', () => {
     expect(description.className).toContain('sr-only');
     const help = screen.getByRole('button', { name: CURVE_EDIT_COPY.helpLabel });
     expect(help.getAttribute('aria-describedby')).toBe(description.id);
-    // The picker is a ghost toggle on the graph's corner, not a full-width slab.
+    // The picker is a ghost toggle beside the selects, clear of the graph so it never covers a corner point.
     const toggle = picker();
-    expect(toggle.parentElement).toBe(h.graph.parentElement);
+    expect(toggle.closest('[data-curve-controls-row]')).toBe(channel.closest('[data-curve-controls-row]'));
+    expect(toggle.className).not.toContain('absolute');
     expect(toggle.getAttribute('aria-pressed')).toBe('false');
     expect(toggle.className).not.toContain('w-full');
   });

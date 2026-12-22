@@ -2,6 +2,7 @@ import { useId, useRef, type ReactElement } from 'react';
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu';
 import { X } from 'lucide-react';
 import { Tooltip } from '@/ui/primitives/Tooltip';
+import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_SURFACE_CLASS } from '@/ui/primitives/menuStyles';
 import { PROJECT_CARD_COPY as COPY } from './projectCardCopy';
 import type { ProjectWaiting, ProjectWaitingDestination, ProjectWaitingReviewBatch } from './projectWaitingModel';
 import { TINTED } from './projectButtonStyles';
@@ -19,14 +20,15 @@ export function ProjectWaitingReviewMenu({ batches, children, onOpen }: {
     <DropdownMenu.Trigger asChild ref={trigger}>{children}</DropdownMenu.Trigger>
     <DropdownMenu.Portal>
       <DropdownMenu.Content align="start"
-        className="z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] max-w-[var(--radix-dropdown-menu-content-available-width)] overflow-auto rounded-floating border border-border bg-elevated p-1 text-[12px] text-secondary [box-shadow:var(--shadow-dialog)]"
+        {...MENU_PLACEMENT}
+        className={MENU_SURFACE_CLASS}
         sideOffset={4}
         onCloseAutoFocus={event => {
           if (openingReview.current) event.preventDefault();
           openingReview.current = false;
         }}>
         {batches.map(({ label, destination }) => <DropdownMenu.Item key={destination.jobId}
-          className="focus-ring flex min-h-7 cursor-default select-none items-center rounded px-2 py-1.5 outline-none transition-colors duration-150 ease-pro data-[highlighted]:bg-hover data-[highlighted]:text-primary [@media(pointer:coarse)]:min-h-11"
+          className={MENU_ROW_CLASS}
           onSelect={() => {
             if (!trigger.current) return;
             openingReview.current = true;
