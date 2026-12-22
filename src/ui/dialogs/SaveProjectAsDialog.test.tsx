@@ -419,7 +419,7 @@ describe('SaveProjectAsDialog platform words', () => {
 });
 
 describe('SaveProjectAsDialog dialogParts visual language', () => {
-  it('renders a DialogIconTile header, document subtitle, borderless field, checklist, and quiet/filled footer buttons', () => {
+  it('renders a DialogIconTile header, document subtitle, borderless field, one plain note, and quiet/filled footer buttons', () => {
     const previousDocument = useEditorStore.getState().document;
     useEditorStore.setState({ document: createBlankDocument(960, 720, 'studio-ceramic') });
     try {
@@ -442,12 +442,9 @@ describe('SaveProjectAsDialog dialogParts visual language', () => {
       expect(primaryButton.className).toContain('text-on-action');
       expect(primaryButton.className).not.toContain('bg-accent-muted');
 
-      const checklist = screen.getByRole('list', { name: 'What happens' });
-      expect(within(checklist).getByText('Editable project copy')).toBeTruthy();
-      expect(within(checklist).getByText('Save stops updating opened file')).toBeTruthy();
-
-      const details = screen.getByText('Details').closest('details')!;
-      expect(details.open).toBe(false);
+      // The consequence is one sentence in plain view, not folded behind a disclosure.
+      expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.copyNote).closest('details')).toBeNull();
+      expect(screen.queryByText('Details')).toBeNull();
     } finally {
       useEditorStore.setState({ document: previousDocument });
     }
@@ -461,8 +458,8 @@ describe('SaveProjectAsDialog dialogParts visual language', () => {
       return true;
     });
     renderDialog({ fileName: 'new.gimpshop', onOpenChange, onSubmit, replacesOpenedFile: false });
-    expect(screen.getByText('Editable project copy')).toBeTruthy();
-    expect(screen.queryByText('Save stops updating opened file')).toBeNull();
+    expect(screen.getByText(SAVE_PROJECT_AS_DIALOG_COPY.detachedCopyNote)).toBeTruthy();
+    expect(screen.queryByText(/Save stops updating/u)).toBeNull();
 
     await user.click(screen.getByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.saveAction }));
     const done = await screen.findByRole('button', { name: SAVE_PROJECT_AS_DIALOG_COPY.doneAction });

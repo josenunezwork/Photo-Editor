@@ -112,6 +112,7 @@ export function ProjectSaveDetailsDialog({ visit, onClose, savepointLabel, saved
     open={true}
     projectCopy={collectionStatus !== null}
     copyReason={collectionStatus?.state === 'detached' ? collectionStatus.reason : undefined}
+    replacesOpenedFile={visit.kind === 'opened-file' || visit.kind === 'correspondence-review'}
   />;
 
   // One filled primary; the copy action is a footer link on the left. Close is the header × (and Escape).
