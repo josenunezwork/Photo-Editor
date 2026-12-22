@@ -89,7 +89,7 @@ it('says Apply, not Use, when a draft made with an earlier look must be made aga
 
 it('says the editor was updated, not the look, for a stale look or run, while stored run errors keep their old wording', () => {
   expect(COPY.editorUpdatedLook).toBe('The editor was updated after this look was saved. Try it on samples again to keep using it.');
-  expect(COPY.editorUpdatedRun).toBe('The editor was updated after this run. Apply the look again.');
+  expect(COPY.editorUpdatedRun).toBe('GIMPshop Web was updated after this run. Apply the look again.');
   expect(COPY.keepOutcome['stale-look']).toBe(COPY.editorUpdatedLook);
   // Saved run errors hold the old sentences; they must still be recognised as stale.
   expect(COPY.staleLook).toBe('This look was made with an earlier version of the editor. Try it on samples again to keep using it.');
@@ -115,4 +115,12 @@ it('writes "look" in lower case inside a sentence, and the row and strip both sa
   expect(PROJECT_METHOD_EDIT_COPY.editLookHelp).toBe('Change this look’s settings and try them on samples. Nothing runs or saves until you do.');
   expect(COPY.runScopeLabel).toBe('Apply to');
   expect(COPY.applyNew(5)).toBe('Apply to 5 New Photos');
+});
+
+it('drops the speaker from its failures: "Couldn’t …", never "The editor couldn’t …", which would name the editing screen', () => {
+  expect(COPY.runFailed).toBe('Couldn’t apply the look. Check the photos and try again.');
+  expect(COPY.editorUpdatedRun).toBe('GIMPshop Web was updated after this run. Apply the look again.');
+  const walk = (value: unknown): string[] => typeof value === 'string' ? [value]
+    : value && typeof value === 'object' ? Object.values(value).flatMap(walk) : [];
+  for (const line of walk(COPY)) expect(line).not.toMatch(/The editor couldn’t/);
 });
