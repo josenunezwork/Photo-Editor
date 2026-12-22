@@ -518,11 +518,13 @@ export function ExportDialog({
   const previewOptionsKey = JSON.stringify(exportEncodeOptions(
     { ...previewFile, quality: previewFile.quality ?? exportQuality }, documentDpi ?? undefined));
   const previewOptions = useMemo(() => JSON.parse(previewOptionsKey) as EncodeOptions, [previewOptionsKey]);
+  // The chosen background, not the one the format forces: JPEG fills transparency with white, and switching
+  // between it and PNG is the comparison a held reference is for.
   const comparisonBinding = JSON.stringify([
-    squareSize, metadataPolicy, review?.generation ?? null, queue.activeId, activeTarget.scale, exportScope, backgroundForFormat,
+    squareSize, metadataPolicy, review?.generation ?? null, queue.activeId, activeTarget.scale, exportScope, exportBackground,
     exportMetadata.author ?? '', exportMetadata.copyright ?? '', exportMetadata.description ?? '',
   ]);
-  const comparisonEncodingKey = JSON.stringify([comparisonBinding, exportFormat, exportQuality, deepColor, previewOptionsKey]);
+  const comparisonEncodingKey = JSON.stringify([comparisonBinding, exportFormat, backgroundForFormat, exportQuality, deepColor, previewOptionsKey]);
   const byteLimitPreviewMeasured = sourceCurrent && !avifExportBlocked && !deepColor
     && displayedPreview.status === 'ready' && displayedPreview.measuredEncodingKey === comparisonEncodingKey
     && displayedPreview.scope === exportScope && displayedPreview.sourceGeneration === review?.generation;
@@ -1836,6 +1838,16 @@ export function ExportDialog({
       ) : null}
     </div>
   );
+  const previewViewControls = (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+      <ToggleGroup coarse="floor" label={EXPORT_FLOW_COPY.previewMode}
+        items={[{ value: 'fit', label: EXPORT_FLOW_COPY.fit }, { value: 'actual', label: EXPORT_FLOW_COPY.actualPixels,
+          disabled: actualPixelsUnavailable !== null, disabledReason: actualPixelsUnavailable ?? undefined }]}
+        value={previewAt100 ? 'actual' : 'fit'} onValueChange={(value) => setPreviewAt100(value === 'actual')} />
+      {/* The settled label only repeats the heading above; loading, sample and refusal labels stay in view. */}
+      <div className={previewAssetLabel === EXPORT_PREVIEW_ENCODED_LABEL ? 'sr-only' : 'text-[11px] text-muted'} data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
+    </div>
+  );
   return (
     <DialogPrimitive.Root
       onOpenChange={(nextOpen) => {
@@ -1993,23 +2005,18 @@ export function ExportDialog({
                   </span>
                 </header>
 
-                {simple ? previewImage : <ExportEncodingComparisonOwner
+                {simple ? <>
+                  {previewImage}
+                  {previewViewControls}
+                </> : <ExportEncodingComparisonOwner
                   backdropStyle={backdropStyle} binding={comparisonBinding} exporting={exporting}
                   isCurrent={comparisonIsCurrent} key={`${open && visit.active}`}
                   ownerRef={comparisonOwnerRef} publication={displayedPreview.publication}
                   publicationNotice={displayedPreview.comparisonNotice?.encodingKey === comparisonEncodingKey ? displayedPreview.comparisonNotice.text : null}
-                  restoreSettings={restoreComparisonSettings} visit={visit}
+                  restoreSettings={restoreComparisonSettings} viewControls={previewViewControls} visit={visit}
                 >{previewImage}</ExportEncodingComparisonOwner>}
 
                 <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
-                    <ToggleGroup coarse="floor" label={EXPORT_FLOW_COPY.previewMode}
-                      items={[{ value: 'fit', label: EXPORT_FLOW_COPY.fit }, { value: 'actual', label: EXPORT_FLOW_COPY.actualPixels,
-                        disabled: actualPixelsUnavailable !== null, disabledReason: actualPixelsUnavailable ?? undefined }]}
-                      value={previewAt100 ? 'actual' : 'fit'} onValueChange={(value) => setPreviewAt100(value === 'actual')} />
-                    {/* The settled label only repeats the heading above; loading, sample and refusal labels stay in view. */}
-                    <div className={previewAssetLabel === EXPORT_PREVIEW_ENCODED_LABEL ? 'sr-only' : 'text-[11px] text-muted'} data-export-preview-fallback={displayedPreview.fallbackReason ?? undefined} data-export-preview-source={avifExportBlocked ? undefined : showNativeRegion ? 'encoded' : displayedPreview.source} data-testid="export-preview-source">{previewAssetLabel}</div>
-                  </div>
                   {displayedPreview.error ? <button className="btn btn-quiet focus-ring mo-press min-h-8 rounded bg-button-fill px-3 text-[12px] font-medium text-primary hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11" onClick={retryPreview} type="button">{EXPORT_WORKSPACE_COPY.retryPreview}</button> : null}
                   {simple ? null : <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className={DIALOG_SECTION_LABEL_CLASS}>Show preview on</span>

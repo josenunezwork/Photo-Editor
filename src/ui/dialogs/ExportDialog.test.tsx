@@ -3085,9 +3085,9 @@ describe('Export Image on a photo larger than 2048 px', () => {
     else Reflect.deleteProperty(Blob.prototype, 'arrayBuffer');
   });
 
-  function openOnPhoto(size: QuickExportPreset['size']) {
+  function openOnPhoto(size: QuickExportPreset['size'], background: QuickExportPreset['background'] = 'white') {
     saveLastExportPreset({ id: 'last-used', name: EXPORT_FLOW_COPY.lastUsed, format: 'jpeg', quality: 0.82,
-      background: 'white', metadataPolicy: 'strip-location', size, maxBytes: 900_000 });
+      background, metadataPolicy: 'strip-location', size, maxBytes: 900_000 });
     const actions = createCanvasActions();
     actions.readExportPreviewPixels = vi.fn(async (request: ExportPreviewPixelsRequest): Promise<PixelBuffer | null> => request.rects
       ? { width: 1536, height: 1536, data: new Uint8Array(4) } : request.rect
@@ -3114,6 +3114,19 @@ describe('Export Image on a photo larger than 2048 px', () => {
     expect(vi.mocked(actions.readExportPreviewPixels!).mock.calls.some(([request]) => request.rects)).toBe(false);
     const hold = await holdButton(user);
     await waitFor(() => expect(hold.getAttribute('aria-disabled')).toBe('false'));
+  });
+
+  it('keeps a held JPEG when the format changes to PNG, though JPEG fills transparency with white', async () => {
+    const user = userEvent.setup({ delay: null });
+    openOnPhoto({ kind: 'long-edge', pixels: 2048 }, 'transparent');
+    const hold = await holdButton(user);
+    expect(document.activeElement).toBe(hold);
+    await waitFor(() => expect(hold.getAttribute('aria-disabled')).toBe('false'));
+    await user.click(hold);
+    await user.click(formatCard('png'));
+    expect(chosenFormat()).toBe('png');
+    expect(screen.getByRole('button', { name: EXPORT_ENCODING_COMPARISON_COPY.replace })).toBeTruthy();
+    expect(screen.queryByText(EXPORT_ENCODING_COMPARISON_COPY.retired)).toBeNull();
   });
 
   it('checks the limit against an estimate, labelled as one, and says why Compare Formats is off at full size', async () => {
