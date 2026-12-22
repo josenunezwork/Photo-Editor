@@ -210,7 +210,7 @@ page returns every control below to its default. (Custom brush *tips* are the ex
 | Bucket Fill by | Composite | Composite, R, G, B, A, H, S, V |
 | Bucket scope / connectivity | Contig, 4-way | — |
 | Bucket sample source | Layer | Layer / Merged |
-| Bucket edge | Smooth (antialiased) | Smooth / Hard |
+| Bucket edge | Smooth (antialiased) | Smooth edge, pressed or not |
 | Opac (fill opacity, Bucket and Gradient) | 100% | 0–100 |
 | Gradient shape | Linear | Linear / Radial / Conical / Reflected |
 | Gradient color | FG to BG | FG to BG / FG to transparent / Custom ramp |
@@ -376,8 +376,8 @@ Tool hint: *"Click to fill a similar region; threshold and sampling live in the 
   vertically*, or *Also fill diagonally touching matching pixels*.
 - **Merged / Layer** — *Compare against the visible merged composite when finding pixels to fill*, or
   *Compare against pixels from the active layer only when filling*.
-- **Smooth / Hard** — *Antialias the fill edge for smoother boundaries*, or *Keep the fill edge hard
-  without antialias smoothing*. Antialiasing produces partial coverage in a narrow band immediately
+- **Smooth edge** — a pressed button: *Antialias the fill edge for smoother boundaries*; release it to keep
+  the fill edge hard. Antialiasing produces partial coverage in a narrow band immediately
   past the threshold; it has no effect when the threshold is 0.
 - **Opac** — *Fill opacity controls transparency for bucket fills and gradients.*
 

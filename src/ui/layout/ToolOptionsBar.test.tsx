@@ -196,10 +196,10 @@ const branchExpectations = {
   },
   magneticLasso: {
     present: () => screen.getByLabelText('Magnetic lasso edge source'),
-    absent: () => screen.queryByLabelText('Magic wand threshold preview'),
+    absent: () => screen.queryByRole('button', { name: 'Preview' }),
   },
   wand: {
-    present: () => screen.getByLabelText('Magic wand threshold preview'),
+    present: () => screen.getByRole('button', { name: 'Preview' }),
     absent: () => screen.queryByLabelText('Magnetic lasso edge source'),
   },
   crop: {
@@ -259,7 +259,7 @@ const branchExpectations = {
     absent: () => screen.queryByRole('button', { name: brushTipTriggerName() }),
   },
   pen: {
-    present: () => screen.getByLabelText('Vector fill'),
+    present: () => screen.getByRole('button', { name: 'Fill' }),
     absent: () => screen.queryByLabelText('Shape kind'),
   },
   // Direct Selection used to have no branch at all and fell through to the
@@ -267,7 +267,7 @@ const branchExpectations = {
   // It now ships the single guide pill its own milestone spec listed.
   directSelect: {
     present: () => screen.getByText(/^Edit anchors/),
-    absent: () => screen.queryByLabelText('Vector fill'),
+    absent: () => screen.queryByRole('button', { name: 'Fill' }),
   },
   shape: {
     present: () => screen.getByLabelText('Shape kind'),
@@ -298,7 +298,7 @@ const branchFamilyMarkers = {
   picker: () => screen.queryByLabelText('Color picker target'),
   selection: () => screen.queryByLabelText('Selection mode'),
   text: () => screen.queryByRole('combobox', { name: 'Type style preset' }),
-  vector: () => screen.queryByLabelText('Vector fill'),
+  vector: () => screen.queryByRole('button', { name: 'Fill' }),
   viewport: () => screen.queryByRole('spinbutton', { name: 'Canvas zoom percentage' }),
 };
 
@@ -1031,7 +1031,7 @@ describe('selection and fill controls', () => {
 
     await clickEnabled(user, 'Select only contiguous matching pixels');
     await clickEnabled(user, 'Use 8-way diagonal connectivity');
-    await clickEnabled(user, 'Hide magic wand threshold preview');
+    await clickEnabled(user, 'Preview');
     expect(useEditorStore.getState().toolOptions).toMatchObject({
       wandContiguous: true,
       wandDiagonal: true,
@@ -1046,7 +1046,7 @@ describe('selection and fill controls', () => {
 
     setOptions({ wandThreshold: 42, wandPreview: true });
     expect(threshold.value).toBe('42');
-    expect(screen.getByRole('radio', { name: 'Show magic wand threshold preview' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Preview' }).getAttribute('aria-pressed')).toBe('true');
   });
 
   it('keeps bucket and gradient opacity shared while routing their branch-specific toggles independently', async () => {
@@ -1329,11 +1329,14 @@ describe('paint controls', () => {
     expect(screen.queryByRole('radio', { name: 'Use normal gradient direction' })).toBeNull();
   });
 
-  // One option, one name: the wand preview reads Preview / No preview and calls its number a threshold.
-  it('names the wand preview switch Preview and No preview, and the Magnetic Lasso number Contrast', () => {
+  // One option, one name: the wand preview is one pressed Preview button and its number is a threshold.
+  it('draws the wand preview as one pressed Preview button, and the Magnetic Lasso number as Contrast', () => {
     renderReadyBar('wand');
-    expect(screen.getByRole('radio', { name: 'Show magic wand threshold preview' }).textContent).toBe('Preview');
-    expect(screen.getByRole('radio', { name: 'Hide magic wand threshold preview' }).textContent).toBe('No preview');
+    const preview = screen.getByRole('button', { name: 'Preview' });
+    expect(preview.textContent).toBe('Preview');
+    expect(preview.getAttribute('aria-pressed')).toBe('true');
+    expect(screen.queryByText('No preview')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Smooth edge' }).getAttribute('aria-pressed')).toBe('true');
     expect(document.body.innerHTML).not.toMatch(/tolerance/iu);
     cleanup();
 
@@ -2026,8 +2029,8 @@ describe('preset and specialist controls', () => {
     fireEvent.keyDown(sides, { key: 'End' });
     expect(useEditorStore.getState().toolOptions.shapeSides).toBe(12);
 
-    await clickEnabled(user, 'Stroke new vector layers with the background color');
-    await clickEnabled(user, 'Leave new vector layers unfilled');
+    await clickEnabled(user, 'Stroke');
+    await clickEnabled(user, 'Fill');
     expect(useEditorStore.getState().toolOptions).toMatchObject({
       vectorFillEnabled: false,
       vectorStrokeEnabled: true,

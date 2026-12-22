@@ -15,7 +15,7 @@ import {
   BRUSH_SIZE_MAX,
   BRUSH_SIZE_MIN,
   bucketConnectivityToggleItems,
-  bucketEdgeToggleItems,
+  bucketEdgeSwitchMeta,
   bucketSampleSourceToggleItems,
   bucketScopeToggleItems,
   cloneAlignmentToggleItems,
@@ -51,15 +51,16 @@ import {
   textToolGuideText,
   toolSliderMeta,
   wandConnectivityToggleItems,
-  wandEdgeToggleItems,
+  wandEdgeSwitchMeta,
+  wandPreviewSwitchMeta,
   wandSampleSourceToggleItems,
   wandScopeToggleItems,
   shapeKindToggleItems,
   shapeKindUsesSides,
   shapeToolGuideText,
   penToolGuideText,
-  vectorFillToggleItems,
-  vectorStrokeToggleItems,
+  vectorFillSwitchMeta,
+  vectorStrokeSwitchMeta,
   vectorStyleGuideText,
   vectorToolGuideText,
 } from './toolStatus';
@@ -418,21 +419,15 @@ describe('wand toggle metadata', () => {
     ]);
   });
 
-  it('explains smooth and hard wand edge modes', () => {
-    expect(wandEdgeToggleItems()).toEqual([
-      {
-        ariaLabel: 'Smooth magic wand selection edge',
-        label: 'Smooth',
-        tooltip: 'Antialias the wand edge for smoother selection boundaries',
-        value: 'on',
-      },
-      {
-        ariaLabel: 'Use hard magic wand selection edge',
-        label: 'Hard',
-        tooltip: 'Keep the wand edge hard without antialias smoothing',
-        value: 'off',
-      },
-    ]);
+  it('draws the wand edge and preview as one on-state button each', () => {
+    expect(wandEdgeSwitchMeta()).toEqual({
+      label: 'Smooth edge',
+      tooltip: 'Antialias the wand edge for smoother selection boundaries',
+    });
+    expect(wandPreviewSwitchMeta()).toEqual({
+      label: 'Preview',
+      tooltip: 'Show a provisional selection while the pointer is over the canvas',
+    });
   });
 });
 
@@ -488,21 +483,11 @@ describe('bucket toggle metadata', () => {
     ]);
   });
 
-  it('explains smooth and hard bucket fill edge modes', () => {
-    expect(bucketEdgeToggleItems()).toEqual([
-      {
-        ariaLabel: 'Smooth bucket fill edge',
-        label: 'Smooth',
-        tooltip: 'Antialias the fill edge for smoother boundaries',
-        value: 'on',
-      },
-      {
-        ariaLabel: 'Use hard bucket fill edge',
-        label: 'Hard',
-        tooltip: 'Keep the fill edge hard without antialias smoothing',
-        value: 'off',
-      },
-    ]);
+  it('draws the bucket fill edge as one on-state button', () => {
+    expect(bucketEdgeSwitchMeta()).toEqual({
+      label: 'Smooth edge',
+      tooltip: 'Antialias the fill edge for smoother boundaries',
+    });
   });
 });
 
@@ -1258,7 +1243,11 @@ describe('vector tool option toggles', () => {
   });
 
   it('gives every vector toggle a label, aria label, and tooltip', () => {
-    for (const item of [...shapeKindToggleItems(), ...vectorFillToggleItems(), ...vectorStrokeToggleItems()]) {
+    for (const meta of [vectorFillSwitchMeta(), vectorStrokeSwitchMeta()]) {
+      expect(meta.label.length).toBeGreaterThan(0);
+      expect(meta.tooltip.length).toBeGreaterThan(0);
+    }
+    for (const item of shapeKindToggleItems()) {
       expect(item.label.length, item.value).toBeGreaterThan(0);
       expect(item.ariaLabel.length, item.value).toBeGreaterThan(0);
       expect(item.tooltip.length, item.value).toBeGreaterThan(0);
@@ -1266,8 +1255,9 @@ describe('vector tool option toggles', () => {
   });
 
   it('names the fill and stroke swatch sources rather than the values', () => {
-    expect(vectorFillToggleItems()[0]?.tooltip).toContain('foreground');
-    expect(vectorStrokeToggleItems()[0]?.tooltip).toContain('background');
+    expect(vectorFillSwitchMeta().tooltip).toContain('foreground');
+    expect(vectorStrokeSwitchMeta().tooltip).toContain('background');
+    expect([vectorFillSwitchMeta().label, vectorStrokeSwitchMeta().label]).toEqual(['Fill', 'Stroke']);
   });
 });
 

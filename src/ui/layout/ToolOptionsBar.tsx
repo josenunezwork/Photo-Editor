@@ -31,7 +31,7 @@ import { toolHasFamily } from '@/model/toolRegistry';
 import { ShapeSelectionHost } from './ShapeSelectionHost';
 import {
   bucketConnectivityToggleItems,
-  bucketEdgeToggleItems,
+  bucketEdgeSwitchMeta,
   bucketSampleSourceToggleItems,
   bucketScopeToggleItems,
   BRUSH_SIZE_MAX,
@@ -63,11 +63,13 @@ import {
   textAlignToggleItems,
   textStyleToggleMeta,
   toolSliderMeta,
-  vectorFillToggleItems,
-  vectorStrokeToggleItems,
+  type ToolSwitchOptionMeta,
+  vectorFillSwitchMeta,
+  vectorStrokeSwitchMeta,
   vectorToolGuideText,
   wandConnectivityToggleItems,
-  wandEdgeToggleItems,
+  wandEdgeSwitchMeta,
+  wandPreviewSwitchMeta,
   wandSampleSourceToggleItems,
   wandScopeToggleItems,
 } from '@/lib/shell/toolStatus';
@@ -557,11 +559,10 @@ export function ToolOptionsBar() {
                 onValueChange={(value) => updateToolOptions({ wandSampleMerged: value === 'on' })}
                 value={options.wandSampleMerged ? 'on' : 'off'}
               />)}
-              {group('wand-edge', <ToggleGroup
-                items={wandEdgeToggleItems()}
-                label="Magic wand edge antialiasing"
-                onValueChange={(value) => updateToolOptions({ wandAntialias: value === 'on' })}
-                value={options.wandAntialias ? 'on' : 'off'}
+              {group('wand-edge', <OptionSwitchButton
+                meta={wandEdgeSwitchMeta()}
+                onToggle={() => updateToolOptions({ wandAntialias: !options.wandAntialias })}
+                pressed={options.wandAntialias}
               />)}
               {group('wand-feather', <CompactNumber
                 {...compactToolNumberMeta('wand-feather')}
@@ -570,24 +571,10 @@ export function ToolOptionsBar() {
                 onValue={(wandFeather) => updateToolOptions({ wandFeather })}
                 value={options.wandFeather}
               />)}
-              {group('wand-preview', <ToggleGroup
-                items={[
-                  {
-                    ariaLabel: 'Show magic wand threshold preview',
-                    label: 'Preview',
-                    tooltip: 'Show a provisional selection while the pointer is over the canvas',
-                    value: 'on',
-                  },
-                  {
-                    ariaLabel: 'Hide magic wand threshold preview',
-                    label: 'No preview',
-                    tooltip: 'Hide the provisional selection until the wand is clicked',
-                    value: 'off',
-                  },
-                ]}
-                label="Magic wand threshold preview"
-                onValueChange={(value) => updateToolOptions({ wandPreview: value === 'on' })}
-                value={options.wandPreview ? 'on' : 'off'}
+              {group('wand-preview', <OptionSwitchButton
+                meta={wandPreviewSwitchMeta()}
+                onToggle={() => updateToolOptions({ wandPreview: !options.wandPreview })}
+                pressed={options.wandPreview}
               />)}
             </>
           ) : null}
@@ -896,11 +883,10 @@ export function ToolOptionsBar() {
             onValueChange={(value) => updateToolOptions({ bucketSampleMerged: value === 'on' })}
             value={options.bucketSampleMerged ? 'on' : 'off'}
           />)}
-          {group('bucket-edge', <ToggleGroup
-            items={bucketEdgeToggleItems()}
-            label="Bucket fill edge antialiasing"
-            onValueChange={(value) => updateToolOptions({ bucketAntialias: value === 'on' })}
-            value={options.bucketAntialias ? 'on' : 'off'}
+          {group('bucket-edge', <OptionSwitchButton
+            meta={bucketEdgeSwitchMeta()}
+            onToggle={() => updateToolOptions({ bucketAntialias: !options.bucketAntialias })}
+            pressed={options.bucketAntialias}
           />)}
         </>
       ) : null}
@@ -1180,17 +1166,15 @@ export function ToolOptionsBar() {
               value={options.shapeCornerRadius}
             />
           ) : null}
-          <ToggleGroup
-            items={vectorFillToggleItems()}
-            label="Vector fill"
-            onValueChange={(value) => updateToolOptions({ vectorFillEnabled: value === 'fill' })}
-            value={options.vectorFillEnabled ? 'fill' : 'none'}
+          <OptionSwitchButton
+            meta={vectorFillSwitchMeta()}
+            onToggle={() => updateToolOptions({ vectorFillEnabled: !options.vectorFillEnabled })}
+            pressed={options.vectorFillEnabled}
           />
-          <ToggleGroup
-            items={vectorStrokeToggleItems()}
-            label="Vector stroke"
-            onValueChange={(value) => updateToolOptions({ vectorStrokeEnabled: value === 'stroke' })}
-            value={options.vectorStrokeEnabled ? 'stroke' : 'none'}
+          <OptionSwitchButton
+            meta={vectorStrokeSwitchMeta()}
+            onToggle={() => updateToolOptions({ vectorStrokeEnabled: !options.vectorStrokeEnabled })}
+            pressed={options.vectorStrokeEnabled}
           />
           {options.vectorStrokeEnabled ? (
             <SliderField
@@ -2137,6 +2121,15 @@ function BrushTipPicker({
  * assistive technology and put the sentence beside it as content, which no role
  * prohibits. The visible text is unchanged.
  */
+/** An on/off option as one pressed button, drawn like Reverse and Dither. */
+function OptionSwitchButton({ meta, onToggle, pressed }: { meta: ToolSwitchOptionMeta; onToggle: () => void; pressed: boolean }) {
+  return (
+    <Tooltip content={meta.tooltip} side="bottom">
+      <button aria-label={meta.label} aria-pressed={pressed} className={GHOST_OPTION_BUTTON_CLASS} onClick={onToggle} type="button">{meta.label}</button>
+    </Tooltip>
+  );
+}
+
 function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: string } }) {
   return (
     <Tooltip content={behavior.tooltip} side="bottom">

@@ -137,6 +137,12 @@ export interface GeometryControlMeta {
   tooltip: string;
 }
 
+/** One on/off option drawn as a single pressed button; the tooltip is the on-state sentence. */
+export interface ToolSwitchOptionMeta {
+  label: string;
+  tooltip: string;
+}
+
 export interface ToolToggleOptionMeta {
   ariaLabel: string;
   label: string;
@@ -531,21 +537,12 @@ export function magneticSampleSourceToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-export function wandEdgeToggleItems(): ToolToggleOptionMeta[] {
-  return [
-    {
-      ariaLabel: 'Smooth magic wand selection edge',
-      label: 'Smooth',
-      tooltip: 'Antialias the wand edge for smoother selection boundaries',
-      value: 'on',
-    },
-    {
-      ariaLabel: 'Use hard magic wand selection edge',
-      label: 'Hard',
-      tooltip: 'Keep the wand edge hard without antialias smoothing',
-      value: 'off',
-    },
-  ];
+export function wandEdgeSwitchMeta(): ToolSwitchOptionMeta {
+  return { label: 'Smooth edge', tooltip: 'Antialias the wand edge for smoother selection boundaries' };
+}
+
+export function wandPreviewSwitchMeta(): ToolSwitchOptionMeta {
+  return { label: 'Preview', tooltip: 'Show a provisional selection while the pointer is over the canvas' };
 }
 
 export function bucketScopeToggleItems(): ToolToggleOptionMeta[] {
@@ -599,21 +596,8 @@ export function bucketSampleSourceToggleItems(): ToolToggleOptionMeta[] {
   ];
 }
 
-export function bucketEdgeToggleItems(): ToolToggleOptionMeta[] {
-  return [
-    {
-      ariaLabel: 'Smooth bucket fill edge',
-      label: 'Smooth',
-      tooltip: 'Antialias the fill edge for smoother boundaries',
-      value: 'on',
-    },
-    {
-      ariaLabel: 'Use hard bucket fill edge',
-      label: 'Hard',
-      tooltip: 'Keep the fill edge hard without antialias smoothing',
-      value: 'off',
-    },
-  ];
+export function bucketEdgeSwitchMeta(): ToolSwitchOptionMeta {
+  return { label: 'Smooth edge', tooltip: 'Antialias the fill edge for smoother boundaries' };
 }
 
 export function gradientBlendSpaceToggleItems(): ToolToggleOptionMeta[] {
@@ -1255,18 +1239,12 @@ export function shapeKindUsesSides(kind: VectorToolOptions['shapeKind']): boolea
   return kind === 'polygon' || kind === 'star';
 }
 
-export function vectorFillToggleItems(): ToolToggleOptionMeta[] {
-  return [
-    { value: 'fill', label: 'Fill', ariaLabel: 'Fill new vector layers with the foreground color', tooltip: 'Fill the new shape or path with the current foreground color' },
-    { value: 'none', label: 'No fill', ariaLabel: 'Leave new vector layers unfilled', tooltip: 'Leave the interior transparent' },
-  ];
+export function vectorFillSwitchMeta(): ToolSwitchOptionMeta {
+  return { label: 'Fill', tooltip: 'Fill the new shape or path with the current foreground color' };
 }
 
-export function vectorStrokeToggleItems(): ToolToggleOptionMeta[] {
-  return [
-    { value: 'stroke', label: 'Stroke', ariaLabel: 'Stroke new vector layers with the background color', tooltip: 'Stroke the outline with the current background color' },
-    { value: 'none', label: 'No stroke', ariaLabel: 'Leave new vector layers unstroked', tooltip: 'Draw no outline' },
-  ];
+export function vectorStrokeSwitchMeta(): ToolSwitchOptionMeta {
+  return { label: 'Stroke', tooltip: 'Stroke the outline with the current background color' };
 }
 
 /**

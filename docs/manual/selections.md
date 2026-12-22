@@ -61,7 +61,7 @@ After reviewing a **Subject** selection, **Remove Background…** is available a
 
 All four selection tools share the **Selection mode** toggle and, except for the wand, share the
 **Fea** (feather) field. Marquee, Lasso, and Magnetic Lasso always antialias their outline; only the
-wand and Color Range expose a Smooth/Hard choice.
+wand (**Smooth edge**) and Color Range (Smooth / Hard) expose an edge choice.
 
 ### Marquee — rectangles and ellipses (M)
 
@@ -146,9 +146,9 @@ Tool options:
 | **Contig / All** | — | Contig | Limit to pixels connected to the click point, or match everywhere in the sampled source |
 | **4-way / 8-way** | — | 4-way | Connectivity, shown only in **Contig** mode; 8-way also treats diagonal neighbours as connected |
 | **Merged / Layer** | — | Layer | Compare against the visible merged composite, or against the active layer only |
-| **Smooth / Hard** | — | Smooth | Antialias the matched edge, or keep it hard |
+| **Smooth edge** (pressed or not) | — | Pressed | Antialias the matched edge; release it to keep the edge hard |
 | **Feather** | 0–256 | 0 | Feather radius applied after matching |
-| **Preview / No preview** | — | Preview | Show a provisional outline under the pointer |
+| **Preview** (pressed or not) | — | Pressed | Show a provisional outline under the pointer |
 
 `Composite` compares the largest of the red, green, and blue differences (a Chebyshev distance).
 `H`, `S`, and `V` compare hue, saturation, or value; hue treats a grey pixel and a coloured pixel as
@@ -197,7 +197,7 @@ Two different softenings are in play.
 
 **Antialiasing** is edge coverage from geometry. Marquee and lasso shapes are sampled at four
 sub-positions per pixel, so a diagonal or curved edge lands on partial coverage automatically. There
-is no toggle for this. The wand and Color Range instead expose **Smooth / Hard**, because their edge
+is no toggle for this. The wand and Color Range instead expose a smooth-or-hard edge choice (the wand's **Smooth edge** button), because their edge
 comes from a colour comparison rather than from geometry.
 
 **Feather** is a Gaussian blur of the mask. The **Feather** field (0–256 px, default 0) applies it at the
@@ -317,7 +317,7 @@ visible layers."
 | **Combine** | New, Add, Subtract, Intersect | the current selection mode |
 | **Threshold** | 0–255 (slider and field) | the wand's **Threshold** |
 | **Feather** | 0–256 px (slider and field) | the tool options **Feather** |
-| **Edge** | Smooth / Hard | the wand's **Smooth / Hard** |
+| **Edge** | Smooth / Hard | the wand's **Smooth edge** |
 
 Opening the dialog copies those current tool settings as starting values; changing them in the
 dialog does not write back to the tool options.

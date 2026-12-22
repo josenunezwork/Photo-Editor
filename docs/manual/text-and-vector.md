@@ -477,7 +477,7 @@ layer keeps its id, its type, and everything else about it.
 2. Choose **Rect**, **Ellipse**, **Line**, **Polygon**, or **Star** in the options bar.
    Polygon adds a **Sides** slider and Star a **Points** slider, both 3–12, default 5. Rect
    adds a **Radius** slider, 0–500 px, default 0.
-3. Choose **Fill** / **No fill** and **Stroke** / **No stroke**, and a **Width** (1–128) when
+3. Press **Fill** and **Stroke** on or off, and a **Width** (1–128) when
    stroke is on.
 4. Drag on the canvas.
 
