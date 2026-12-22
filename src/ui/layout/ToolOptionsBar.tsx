@@ -1201,8 +1201,11 @@ export function ToolOptionsBar() {
               />
               <OptionSwitchButton
                 meta={vectorStrokeSwitchMeta()}
-                onToggle={() => updateToolOptions({ vectorStrokeEnabled: !options.vectorStrokeEnabled })}
-                pressed={options.vectorStrokeEnabled}
+                // The Pen always draws one of the two, so turning off its only paint swaps to Fill.
+                onToggle={() => updateToolOptions(activeTool === 'pen' && vectorPaint.stroke && !vectorPaint.fill
+                  ? { vectorFillEnabled: true, vectorStrokeEnabled: false }
+                  : { vectorStrokeEnabled: !options.vectorStrokeEnabled })}
+                pressed={vectorPaint.stroke}
               />
             </>
           )}

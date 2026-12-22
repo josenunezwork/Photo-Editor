@@ -2299,6 +2299,18 @@ describe('preset and specialist controls', () => {
     expect(screen.queryByRole('slider', { name: 'Vector stroke width' })).toBeNull();
   });
 
+  it('shows Stroke pressed when the Pen will add it, and swaps to Fill when that is turned off', async () => {
+    const user = userEvent.setup();
+    renderReadyBar('pen');
+    setOptions({ vectorFillEnabled: false, vectorStrokeEnabled: false });
+    expect(screen.getByRole('button', { name: 'Stroke' }).getAttribute('aria-pressed')).toBe('true');
+
+    await clickEnabled(user, 'Stroke');
+    expect(useEditorStore.getState().toolOptions).toMatchObject({ vectorFillEnabled: true, vectorStrokeEnabled: false });
+    expect(screen.getByRole('button', { name: 'Fill' }).getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByRole('button', { name: 'Stroke' }).getAttribute('aria-pressed')).toBe('false');
+  });
+
   it('offers a line only its width: Fill and Stroke cannot change it', () => {
     renderReadyBar('shape');
     setOptions({ shapeKind: 'line', vectorFillEnabled: true, vectorStrokeEnabled: false });

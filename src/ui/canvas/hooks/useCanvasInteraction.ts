@@ -5770,9 +5770,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const style = vectorStyleFromToolOptions();
 
-    // A fill only shows on a closed path, so an open path needs a stroke, and a
-    // closed path needs at least one of the two. Force a visible stroke rather
-    // than committing a layer that paints nothing.
+    // The options row's Fill and Stroke decide, open path or closed. Only a path that would
+    // paint nothing gets a stroke instead: neither is on, or Fill alone meets a straight line.
     const rendersSomething = style.stroke.enabled || (penPathFillShows(path) && style.fill.enabled);
     const stroke = rendersSomething
       ? style.stroke
@@ -5780,7 +5779,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     useEditorStore.getState().addPathLayer(path, { fill: style.fill, stroke });
     setInteraction(null);
-  }, [setInteraction, vectorStyleFromToolOptions]);
+    if (!rendersSomething && style.fill.enabled) {
+      showToast('A straight line has nothing to fill, so it got a stroke.', 'info');
+    }
+  }, [setInteraction, showToast, vectorStyleFromToolOptions]);
 
   // Abandons an unfinished path on a tool or document switch, exactly as the
   // magnetic-lasso effect above abandons an unfinished boundary.

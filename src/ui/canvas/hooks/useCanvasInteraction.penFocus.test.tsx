@@ -4,6 +4,7 @@ import { useRef } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { TOOL_LABELS } from '@/lib/shell/keymap';
+import { newVectorPaint } from '@/lib/shell/toolStatus';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
@@ -206,6 +207,40 @@ describe('keyboard ownership of Pen pointer gestures', () => {
       anchors: anchors.map(([x, y]) => ({ x, y })),
     }]);
     expect(after.history.undoStack).toHaveLength(before.history.undoStack.length + 1);
+  });
+
+  it.each([
+    [true, false], [false, true], [true, true], [false, false],
+  ])('draws what the options row says with Fill %s and Stroke %s', (vectorFillEnabled, vectorStrokeEnabled) => {
+    const initial = useEditorStore.getState().toolOptions;
+    useEditorStore.getState().updateToolOptions({ vectorFillEnabled, vectorStrokeEnabled });
+    try {
+      const row = newVectorPaint('pen', useEditorStore.getState().toolOptions);
+      const { canvas } = selectPen();
+      const drawn = () => activeLayerOf(useEditorStore.getState().document)?.vector?.shapes[0];
+
+      anchors.forEach((point) => press(canvas, point));
+      key('Enter');
+      expect(drawn()?.path.subpaths[0]?.closed).toBe(false);
+      expect(drawn()?.fill.enabled).toBe(row.fill);
+      expect(drawn()?.stroke.enabled).toBe(row.stroke);
+
+      anchors.forEach((point) => press(canvas, point));
+      press(canvas, anchors[0]);
+      expect(drawn()?.path.subpaths[0]?.closed).toBe(true);
+      expect(drawn()?.fill.enabled).toBe(row.fill);
+      expect(drawn()?.stroke.enabled).toBe(row.stroke);
+    } finally {
+      useEditorStore.getState().updateToolOptions(initial);
+    }
+  });
+
+  it('strokes a straight line drawn with Fill alone, which would otherwise paint nothing', () => {
+    const { canvas } = selectPen();
+    press(canvas, anchors[0]);
+    press(canvas, anchors[1]);
+    key('Enter');
+    expect(activeLayerOf(useEditorStore.getState().document)?.vector?.shapes[0]?.stroke.enabled).toBe(true);
   });
 
   it.each(['first anchor', 'closing anchor'] as const)('drops the %s press when focus switches documents', (anchor) => {
