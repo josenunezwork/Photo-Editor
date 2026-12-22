@@ -26,6 +26,8 @@ import { assertDocumentFitsTextureLimit, assertLayerAssetFitsTextureLimit } from
 import { loadPhotoshop } from '@/lib/project/photoshopLoader';
 import type { Document as EditorDocument } from '@/model/Document';
 import { layerSourceSize, type Layer } from '@/model/Layer';
+import type { SavedSelection } from '@/model/SavedSelection';
+import { createSelectionFromMask, type Selection } from '@/model/Selection';
 
 export type ContextReopenSource =
   | { readonly kind: 'image'; readonly file: File; readonly allowTextureLimitResize?: boolean }
@@ -77,7 +79,17 @@ export type PreparedContextReopen =
   | { readonly kind: 'image'; readonly bitmap: TexImageSource; readonly width: number; readonly height: number; readonly close: () => void }
   | { readonly kind: 'sample'; readonly model: import('@/lib/image/sample').SampleDocumentModel; readonly sample: typeof import('@/lib/image/sample') }
   | { readonly kind: 'blank'; readonly width: number; readonly height: number; readonly fill: readonly [number, number, number, number] }
-  | { readonly kind: 'layers'; readonly layers: readonly PreparedReopenLayer[]; readonly close: () => void };
+  | PreparedReopenLayers;
+
+export interface PreparedReopenLayers {
+  readonly kind: 'layers';
+  readonly layers: readonly PreparedReopenLayer[];
+  /** The parsed file, for Revert to Saved. A context restore keeps the tab's own document and never reads it. */
+  readonly document: EditorDocument;
+  /** What only a `.gimpshop` stores beside its layers; decoded on request, because a context restore needs none of it. */
+  readonly readSelections?: () => Promise<{ readonly selection: Selection | null; readonly saved: readonly SavedSelection[] }>;
+  readonly close: () => void;
+}
 
 /**
  * One layer of a re-decoded layered file, in the file's own layer order.
@@ -108,7 +120,7 @@ function closeReopenLayers(layers: readonly PreparedReopenLayer[]): void {
  * open paths do, so an oversized file refuses (and closes its bitmaps) instead
  * of uploading.
  */
-function preparedLayers(document: EditorDocument, layers: PreparedReopenLayer[], maxTextureSize: number): PreparedContextReopen {
+function preparedLayers(document: EditorDocument, layers: PreparedReopenLayer[], maxTextureSize: number): PreparedReopenLayers {
   try {
     assertDocumentFitsTextureLimit(document, maxTextureSize);
     for (const { model, pixels, mask } of layers) {
@@ -120,7 +132,7 @@ function preparedLayers(document: EditorDocument, layers: PreparedReopenLayer[],
     closeReopenLayers(layers);
     throw error;
   }
-  return { kind: 'layers', layers, close: () => closeReopenLayers(layers) };
+  return { kind: 'layers', layers, document, close: () => closeReopenLayers(layers) };
 }
 
 /** A `.gimpshop` project, decoded the way `openProject` decodes it. */
@@ -152,7 +164,16 @@ async function prepareProject(file: File, maxTextureSize: number): Promise<Prepa
     closeReopenLayers(layers);
     throw error;
   }
-  return preparedLayers(project.document, layers, maxTextureSize);
+  return {
+    ...preparedLayers(project.document, layers, maxTextureSize),
+    readSelections: async () => {
+      const stored = project.manifest.document.selection;
+      const selection = stored
+        ? createSelectionFromMask(stored.width, stored.height, imageDataToMask(await decodeBlobToImageData(projectAssetBlob(project, stored.asset))), stored.feather)
+        : null;
+      return { selection, saved: project.savedSelections };
+    },
+  };
 }
 
 /** An OpenRaster file, decoded the way `openOpenRaster` decodes it. */

@@ -367,6 +367,8 @@ export interface CanvasActions extends AutomationCanvasActions {
   saveProject: (fileName?: string, onRefusal?: (reason: string) => void, onOutcome?: ProjectSaveOutcomeObserver) => Promise<boolean>;
   canSaveCurrentDocumentInHub?: () => boolean;
   saveCurrentDocument?: () => Promise<boolean>;
+  /** File ▸ Revert to Saved. Human-only: it never enters the automation action interface. */
+  revertToSaved?: () => Promise<void>;
   leaveEditorForProjectHub?: (options?: import('@/lib/shell/projectHub').OpenProjectHubOptions) => Promise<void>;
   /** Read-only observations for this document visit; neither establishes disk arrival. */
   readProjectSaveDestination: () => Readonly<ProjectSaveDestination>;

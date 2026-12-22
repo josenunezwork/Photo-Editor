@@ -150,7 +150,7 @@ describe('layered file re-open', () => {
     const { models, layers } = layeredDecode(closed);
     const document = remapped(models);
     const { gpu, calls } = fakeGpu();
-    installPreparedReopen({ kind: 'layers', layers, close: () => {} }, document, gpu);
+    installPreparedReopen({ kind: 'layers', layers, document: remapped(layers.map((layer) => layer.model)), close: () => {} }, document, gpu);
     const [base, masked, empty] = document.layers.map((layer) => layer.id);
     expect(calls).toEqual([
       `source:${base}`, `upload:${base}`,
@@ -164,7 +164,7 @@ describe('layered file re-open', () => {
     const closed: string[] = [];
     const { models, layers } = layeredDecode(closed);
     const { gpu, calls } = fakeGpu();
-    const prepared: PreparedContextReopen = { kind: 'layers', layers, close: () => {} };
+    const prepared: PreparedContextReopen = { kind: 'layers', layers, document: remapped(layers.map((layer) => layer.model)), close: () => {} };
     expect(() => installPreparedReopen(prepared, remapped(models.slice(0, 3)), gpu)).toThrow();
     expect(() => installPreparedReopen(prepared, remapped([models[0]!, { ...models[1]!, hasMask: false }, models[2]!, models[3]!]), gpu)).toThrow();
     expect(() => installPreparedReopen(prepared, remapped([models[0]!, models[1]!, models[2]!, createRasterLayer({ name: 'Swap', width: 4, height: 3 })]), gpu)).toThrow();
@@ -185,7 +185,7 @@ describe('layered file re-open', () => {
     ];
     for (const layers of cases) {
       const { gpu, calls } = fakeGpu();
-      expect(() => installPreparedReopen({ kind: 'layers', layers, close: () => {} }, remapped(layers.map((layer) => layer.model)), gpu)).toThrow();
+      expect(() => installPreparedReopen({ kind: 'layers', layers, document: remapped(layers.map((layer) => layer.model)), close: () => {} }, remapped(layers.map((layer) => layer.model)), gpu)).toThrow();
       expect(calls).toEqual([]);
     }
   });
@@ -193,7 +193,7 @@ describe('layered file re-open', () => {
   it('closes every decoded bitmap on release', () => {
     const closed: string[] = [];
     const { layers } = layeredDecode(closed);
-    const prepared: PreparedContextReopen = { kind: 'layers', layers, close: () => layers.forEach((layer) => { if (layer.pixels?.kind === 'bitmap') layer.pixels.bitmap.close(); }) };
+    const prepared: PreparedContextReopen = { kind: 'layers', layers, document: remapped(layers.map((layer) => layer.model)), close: () => layers.forEach((layer) => { if (layer.pixels?.kind === 'bitmap') layer.pixels.bitmap.close(); }) };
     releasePreparedContextReopen(prepared);
     expect(closed).toEqual(['base']);
   });

@@ -140,7 +140,7 @@ import { activeLayerOf, createId, createRasterLayer, findLayerById, layerSourceS
 import { createSelectionFromMask, type Selection } from '@/model/Selection';
 import type { SavedSelection } from '@/model/SavedSelection';
 import type { EmptyCanvasSampleTourItem } from '@/lib/shell/emptyCanvas';
-import { ensureSnapshotMaskLayerResource } from '@/ui/canvas/snapshot/snapshotLayerHydration';
+import { uploadSnapshotLayers } from '@/ui/canvas/snapshot/snapshotLayerHydration';
 import { folderScanDepthNotice, folderScanLimitNotice, folderScanUnreadableSubfoldersNotice, folderScanWasTruncated } from '@/ui/projects/folderScanCopy';
 import { HUB_FOLDER_MATCH_COPY } from '@/ui/hub/hubFolderMatchCopy';
 import { dropFolderScanOptions, hubDropRoutesToProject, requestDropProject } from '@/ui/hub/hubDropProject';
@@ -154,6 +154,7 @@ import {
 import { PLACE_IMAGE_UNAVAILABLE_MESSAGE } from './openImportCopy';
 import { DOCUMENT_IO_ERROR_COPY as IO_COPY } from './documentIoErrorCopy';
 import { recordContextReopenSource, type ContextReopenSource } from './contextRestoreSource';
+import { recordSavedRevertFile } from './savedRevertSource';
 import { clearRecoveryCheckpointAfterCompletedAction } from '@/ui/canvas/recoveryCheckpointCleanup';
 import {
   recoveryCleanupFailureMessage,
@@ -648,6 +649,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       // handle only after this replacement succeeds.
       documentFileHandlesRef.current.delete(activeDocumentTabIdRef.current);
       documentFileHandleDocumentsRef.current.delete(activeDocumentTabIdRef.current);
+      // Before publication, so the menu's first read of this document already knows its file. A tab that opens
+      // unsaved (a recovery copy) was read from a file the person never saved.
+      const opened = options?.reopenSource;
+      recordSavedRevertFile(nextDocument.id, opened && 'file' in opened && !options?.dirty ? opened : null);
       setDocument(nextDocument, options);
       dirtyRef.current = true;
       // Kept in memory only, until a checkpoint covers the document (CanvasView prunes there).
@@ -3276,6 +3281,10 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
         }
         saveStage = 'create-writable';
         await writeFileHandle(writableHandle, archive);
+        // The file the tab was opened from no longer holds those bytes: Revert goes back to these, or to nothing.
+        let written: File | null = null;
+        try { written = await writableHandle.getFile(); } catch { /* The save itself landed; only Revert loses its source. */ }
+        recordSavedRevertFile(currentDocument.id, written && { kind: 'project', file: written });
         deliveredFileName = fileName;
         delivery = 'on-disk';
       } else {
@@ -4435,43 +4444,10 @@ export function useDocumentIO(ports: DocumentIOPorts): DocumentIOActions {
 
       try {
         assertDocumentFitsTextureLimit(header.document, compositor.caps.maxTextureSize);
-        // Resource loading is intentionally serial. A large layered document
-        // keeps only one tile-assembled RGBA buffer live while it is uploaded.
-        for (const layer of runtimeDocument.layers) {
-          const sourceLayerId = runtimeProject.sourceLayerIdByRuntimeId.get(layer.id);
-          const sourceSize = layerSourceSize(layer);
-          if (layer.type === 'raster') {
-            const sourceResourceId = sourceLayerId ? header.layerSourceResourceIds.get(sourceLayerId) : undefined;
-            if (!sourceResourceId) {
-              throw new Error(`Library snapshot is corrupt: raster layer “${layer.name}” has no source resource.`);
-            }
-            const source = await loadProjectDocumentSnapshotResource(tileDocumentId, sourceResourceId);
-            if (!source) {
-              throw new Error(`Library snapshot is corrupt: source pixels for “${layer.name}” are unavailable.`);
-            }
-            assertSnapshotResourcePixels(source, sourceSize.w, sourceSize.h, `source for “${layer.name}”`);
-            compositor.uploadPixelsToLayer(layer.id, source.width, source.height, source.data);
-            createdResourceIds.add(layer.id);
-          } else if (ensureSnapshotMaskLayerResource(compositor.resources, layer)) {
-            // Masks belong to every layer kind, but groups and adjustments have
-            // no raster source upload to allocate their ResourceManager entry.
-            // Allocate the backing source texture before upload, exactly as
-            // tiled crash recovery does for a mask-only layer.
-            createdResourceIds.add(layer.id);
-          }
-
-          if (!layer.hasMask) continue;
-          const maskResourceId = sourceLayerId ? header.layerMaskResourceIds.get(sourceLayerId) : undefined;
-          if (!maskResourceId) {
-            throw new Error(`Library snapshot is corrupt: layer mask for “${layer.name}” is unavailable.`);
-          }
-          const mask = await loadProjectDocumentSnapshotResource(tileDocumentId, maskResourceId);
-          if (!mask) {
-            throw new Error(`Library snapshot is corrupt: layer mask for “${layer.name}” is unavailable.`);
-          }
-          assertSnapshotResourcePixels(mask, sourceSize.w, sourceSize.h, `mask for “${layer.name}”`);
-          compositor.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, snapshotRgbaToMask(mask.data, mask.width, mask.height));
-        }
+        await uploadSnapshotLayers(compositor, header, { ...runtimeProject, document: runtimeDocument },
+          (resourceId) => loadProjectDocumentSnapshotResource(tileDocumentId, resourceId),
+          { assertSize: assertSnapshotResourcePixels, toMask: snapshotRgbaToMask },
+          (layerId) => { createdResourceIds.add(layerId); });
 
         if (runtimeDocument.selection) {
           if (

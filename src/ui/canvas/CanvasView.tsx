@@ -121,6 +121,7 @@ import {
 import { contextReopenAvailable, reopenContextFromSources, restoreContextFromCheckpoint, type ContextReopenOutcome, type ContextReopenRequest } from './contextRestoreApply';
 import { noteContextLost, noteContextPagesMoved, settleContextRestore, type ContextRestoreRefs } from './contextRestoreSettle';
 import { contextReopenSourceFor, forgetContextReopenSources, installPreparedReopen, prepareContextReopen, pruneContextReopenSources, releasePreparedContextReopen, type PreparedContextReopen } from './hooks/contextRestoreSource';
+import { pruneSavedRevertFiles, REVERT_COPY } from './hooks/savedRevertSource';
 import { contextAutosaveStillAllowed, contextCheckpointCaptureStillCurrent, contextCheckpointDeferMs, contextCheckpointDelayMs, contextRestoreStoreBusy, viewportChangeIsUserActivity, type ContextCheckpointCaptureBasis, type ContextViewportSample } from './contextRestorePlan';
 import { APPEARANCE_RESOLVED_EVENT, canvasBackdropRgb } from '@/lib/platform/appearance';
 import {
@@ -6317,6 +6318,7 @@ export function CanvasView() {
             const coveredDocumentIds = tabsBeforeCapture.flatMap((tab) => tab.session?.document ? [tab.session.document.id] : []);
             forgetContextReopenSources(coveredDocumentIds);
             pruneContextReopenSources(new Set(coveredDocumentIds));
+            pruneSavedRevertFiles(new Set(coveredDocumentIds));
             // Read by the context-loss proof to judge the cost of the early first checkpoint.
             try { performance.measure('gimpshop:context-checkpoint', { start: captureStartedAt, end: performance.now() }); } catch { /* Timing only. */ }
           }
@@ -10683,6 +10685,13 @@ export function CanvasView() {
   saveLinkedProjectRef.current = (doc, link) => saveLinkedProjectDocument(doc, link, projectSavePorts, projectSaveReady);
   const requestDocumentSave = useCallback(() => saveCurrentDocument(projectSavePorts, projectSaveReady), [projectSavePorts, projectSaveReady]);
   saveCurrentDocumentRef.current = requestDocumentSave;
+  const revertDocumentToSaved = useCallback(async () => {
+    try {
+      const { revertToSaved } = await import('./hooks/revertToSaved');
+      await revertToSaved({ compositorRef, deferHeavyWork, editorReady: projectSaveReady,
+        editIsActive: () => sourceDocumentEditIsActive() || tabOperationBusyRef.current, showToast });
+    } catch { showToast(REVERT_COPY.failed, 'error'); }
+  }, [compositorRef, deferHeavyWork, projectSaveReady, showToast, sourceDocumentEditIsActive, tabOperationBusyRef]);
   const handleWindowDrop = useCallback((event: DragEvent) => {
     const files = Array.from(event.dataTransfer?.files ?? []);
     const handles = Array.from(event.dataTransfer?.items ?? [])
@@ -10961,6 +10970,7 @@ export function CanvasView() {
       saveProject: projectSaveFeedback.save,
       canSaveCurrentDocumentInHub,
       saveCurrentDocument: requestDocumentSave,
+      revertToSaved: revertDocumentToSaved,
       leaveEditorForProjectHub,
       readProjectSaveDestination,
       readProjectSaveAttempt: projectSaveFeedback.readAttempt,
