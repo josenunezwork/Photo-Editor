@@ -1,0 +1,6 @@
+{
+  "lane": "camera-raw",
+  "files": ["scripts/catalogue/rawSource.ts", "src/lib/image/foreignImageFormat.ts", "src/lib/image/rawImageDecode.ts"],
+  "kind": "identity-change",
+  "reason": "A saved Look applied to a camera RAW original gives different pixels: DNG now has its own reader, clipped highlights, baseline exposure, a tone curve and Ratio-Corrected Demosaicing, and NEF and ARW are read where they were skipped. Output from PNG, JPEG, WebP and HEIC originals does not change."
+}

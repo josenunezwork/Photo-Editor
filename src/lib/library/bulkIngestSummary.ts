@@ -132,6 +132,7 @@ export function ingestSummaryToast(summary: IngestSummary, projectName?: string,
 export const INGEST_SKIP_REASONS = {
   rawConvert: 'camera RAW — convert to JPEG, PNG or TIFF to import',
   unsupportedFileType: 'file type not supported (try JPEG, PNG, WebP, HEIC, TIFF or PSD)',
+  rawOffline: 'camera RAW photos need an internet connection the first time',
   heicOffline: 'HEIC photos need an internet connection the first time',
   photoshopOffline: 'Photoshop files need an internet connection the first time',
   unsupportedTiff: 'unsupported TIFF layout — save as standard TIFF, PNG or JPEG',
@@ -169,6 +170,11 @@ export function classifyError(error: unknown): string {
     const name = typeof candidate.name === 'string' ? candidate.name : '';
     const message = typeof candidate.message === 'string' ? candidate.message : '';
 
+    if (name === 'RawDecoderUnavailableError') return INGEST_SKIP_REASONS.rawOffline;
+    if (name === 'RawImageDecodeError') {
+      if (candidate.code === 'unsupported') return INGEST_SKIP_REASONS.rawConvert;
+      if (candidate.code === 'too-large') return INGEST_SKIP_REASONS.exceedsUnpackedLimit;
+    }
     if (name === 'HeicDecoderUnavailableError') {
       return INGEST_SKIP_REASONS.heicOffline;
     }

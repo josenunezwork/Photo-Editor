@@ -1,7 +1,7 @@
 /** Native picker descriptors and file-route messages share one supported-format contract. */
 import { countNoun } from '@/lib/shell/copyFormat';
 import { operationNotificationPolicy, type NotificationPolicy } from '@/lib/platform/notifications';
-import { FOREIGN_IMAGE_EXTENSIONS, hasRawImageExtension } from '@/lib/image/foreignImageFormat';
+import { FOREIGN_IMAGE_EXTENSIONS, hasRawImageExtension, hasUndecodedRawExtension, RAW_DECODED_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
   { description: 'Images', accept: { 'image/*': [...RASTER_IMAGE_EXTENSIONS, ...FOREIGN_IMAGE_EXTENSIONS] as `.${string}`[] } },
@@ -12,9 +12,9 @@ export const OPEN_FILE_ACCEPT_TYPES: FilePickerAcceptType[] = [
 ];
 
 /** HTML accepts a comma-separated string, unlike File System Access descriptors. */
-export const OPEN_FILE_INPUT_ACCEPT = '.gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,image/*';
+export const OPEN_FILE_INPUT_ACCEPT = `.gimpshoproj,.gimpshop,.ora,.psd,.psb,application/x-gimpshop-project,application/x-gimpshop,image/openraster,image/vnd.adobe.photoshop,image/png,image/jpeg,image/webp,.avif,.heic,.heif,.hif,.tif,.tiff,image/avif,image/heic,image/heif,image/tiff,${RAW_DECODED_EXTENSIONS.join(',')},image/*`;
 
-const OPENABLE_KINDS = 'Open a JPEG, PNG, WebP, HEIC or TIFF photo, or a GIMPshop, Photoshop or OpenRaster file.';
+const OPENABLE_KINDS = 'Open a JPEG, PNG, WebP, HEIC, TIFF or camera RAW (DNG, NEF or ARW) photo, or a GIMPshop, Photoshop or OpenRaster file.';
 
 export const UNSUPPORTED_OPEN_FILE_MESSAGE = `This file type can’t be opened. The file is unchanged. ${OPENABLE_KINDS}`;
 
@@ -55,34 +55,41 @@ export function recentAccessFallbackMessage(name: string): string {
 }
 
 /** A decode failure the decoder explains plainly, where the generic "check it opens elsewhere" advice is wrong. */
-export type OpenDecodeReason = 'tiff-layout' | 'raw' | 'heic-download';
+export type OpenDecodeReason = 'tiff-layout' | 'raw' | 'too-large' | 'raw-download' | 'heic-download';
 
 /**
  * Matched by `name`, `code` and message, never `instanceof`: importing a decoder here would pull it into
- * the boot chunk, and an error relayed from the decode worker keeps only those fields. Causes are walked
- * because the HEIC/RAW route rewraps the RAW decoder's error.
+ * the boot chunk, and an error relayed from the decode worker keeps only those fields. A RAW the decoder
+ * reads but finds damaged has no reason here: the generic advice is right for it.
  */
 export function openDecodeReason(error: unknown, fileName?: string): OpenDecodeReason | null {
   for (let at = error, depth = 0; at instanceof Error && depth < 4; at = at.cause, depth++) {
     if (at.name === 'TiffDecodeError' && (at as { code?: unknown }).code === 'unsupported') {
       return fileName !== undefined && hasRawImageExtension(fileName) ? 'raw' : 'tiff-layout';
     }
-    if (at.message.startsWith('Camera RAW (')) return 'raw';
+    if (at.name === 'RawDecoderUnavailableError') return 'raw-download';
+    if (at.name === 'RawImageDecodeError') {
+      const code = (at as { code?: unknown }).code;
+      return code === 'too-large' ? 'too-large' : code === 'unsupported' ? 'raw' : null;
+    }
     if (at.name === 'HeicDecoderUnavailableError') return 'heic-download';
   }
-  return fileName !== undefined && hasRawImageExtension(fileName) ? 'raw' : null;
+  return fileName !== undefined && hasUndecodedRawExtension(fileName) ? 'raw' : null;
 }
 
 /** One sentence on what happened, then one action. */
 export function openDecodeFailureMessage(reason: OpenDecodeReason, fileName?: string): string {
   const subject = fileName ? `“${fileName}”` : 'This file';
-  if (reason === 'heic-download') return `${subject} was not opened because HEIC photos need a one-time download. The file is unchanged. Check your internet connection, then open it again.`;
+  if (reason === 'heic-download' || reason === 'raw-download') {
+    return `${subject} was not opened because ${reason === 'raw-download' ? 'camera RAW' : 'HEIC'} photos need a one-time download. The file is unchanged. Check your internet connection, then open it again.`;
+  }
+  if (reason === 'too-large') return `${subject} is larger than the editor can open. The file is unchanged. Export a smaller copy, then open that.`;
   return reason === 'tiff-layout'
     ? `${subject} uses a TIFF layout the editor can’t read. The file is unchanged. Save it as a standard TIFF, PNG or JPEG, then open that copy.`
     : `${subject} is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.`;
 }
 
-export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw' | 'heic-download' | 'xcf' | 'layered';
+export type OpenFailureReason = 'unsupported' | 'damaged' | 'too-large' | 'stalled' | 'raw' | 'raw-download' | 'heic-download' | 'xcf' | 'layered';
 
 export interface OpenBatchFailure {
   readonly name: string;
@@ -95,15 +102,16 @@ const OPEN_FAILURE_REASON: Record<OpenFailureReason, string> = {
   'too-large': 'too large for this device',
   stalled: 'stopped responding, try again',
   raw: 'camera RAW: convert to JPEG, PNG or TIFF',
+  'raw-download': 'camera RAW needs an internet connection the first time',
   'heic-download': 'HEIC needs an internet connection the first time',
   layered: 'has its own layers: open it in a tab',
   xcf: 'GIMP file: export it as .ora, .psd or PNG',
 };
 
-/** A camera RAW or GIMP file refused by type or failed in decode is still a picture: say what to do with it. */
+/** A camera RAW or GIMP file the editor does not read is still a picture: say what to do with it. */
 function batchReason({ name, reason }: OpenBatchFailure): OpenFailureReason {
   if (reason !== 'unsupported' && reason !== 'damaged') return reason;
-  if (hasRawImageExtension(name)) return 'raw';
+  if (reason === 'damaged' ? hasUndecodedRawExtension(name) : hasRawImageExtension(name)) return 'raw';
   return isGimpXcfFile({ name, type: '' }) ? 'xcf' : reason;
 }
 

@@ -2366,6 +2366,7 @@ export const SHARED_LAZY_WASM_SPECS: readonly SharedLazyWasmSpec[] = [
   { sourcePath: 'native/png-wasm/png_encoder.wasm', outputRoot: 'assets' },
   { sourcePath: 'native/colour-wasm/icc_transform.wasm', outputRoot: HEIC_DECODER_ROOT },
   { sourcePath: 'node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm', outputRoot: HEIC_DECODER_ROOT },
+  { sourcePath: 'native/raw-wasm/raw_decoder.wasm', outputRoot: HEIC_DECODER_ROOT },
 ];
 
 export interface SharedLazyWasmBuildState {

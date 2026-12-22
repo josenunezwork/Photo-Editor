@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { DOCUMENT_IO_ERROR_COPY } from './documentIoErrorCopy';
-import { nothingOpenableMessage, openTabLimitMessage, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, unsupportedOpenFileMessage } from './openImportCopy';
+import { nothingOpenableMessage, OPEN_FILE_ACCEPT_TYPES, OPEN_FILE_INPUT_ACCEPT, openTabLimitMessage, PLACE_IMAGE_UNAVAILABLE_MESSAGE, UNSUPPORTED_OPEN_FILE_MESSAGE, openBatchFailureMessage, openDecodeFailureMessage, openDecodeReason, unsupportedOpenFileMessage } from './openImportCopy';
 
 describe('notices for a pick or drop as a whole', () => {
   it('keeps one file its own reason and counts several', () => {
@@ -22,7 +22,7 @@ describe('open failure copy', () => {
     expect(unsupportedOpenFileMessage({ name: 'edit.xcf', type: '' })).toBe(message);
     expect(unsupportedOpenFileMessage({ name: 'edit', type: 'image/x-xcf' })).toContain('OpenRaster (.ora)');
     expect(unsupportedOpenFileMessage({ name: 'logo.svg', type: 'image/svg+xml' })).toBe(UNSUPPORTED_OPEN_FILE_MESSAGE);
-    expect(unsupportedOpenFileMessage({ name: 'shot.nef', type: '' })).toBe(openDecodeFailureMessage('raw', 'shot.nef'));
+    expect(unsupportedOpenFileMessage({ name: 'shot.cr2', type: '' })).toBe(openDecodeFailureMessage('raw', 'shot.cr2'));
     expect(openBatchFailureMessage([{ name: 'edit.XCF', reason: 'unsupported' }, { name: 'logo.svg', reason: 'unsupported' }])).toBe(
       '2 files were not opened: edit.XCF (GIMP file: export it as .ora, .psd or PNG), logo.svg (file type not supported). Your open work is unchanged.',
     );
@@ -30,30 +30,33 @@ describe('open failure copy', () => {
   });
 
   it('names JPEG, PNG or TIFF for a camera RAW in a batch', () => {
-    expect(openBatchFailureMessage([{ name: 'a.nef', reason: 'raw' }])).toBe(
-      '1 file was not opened: a.nef (camera RAW: convert to JPEG, PNG or TIFF). Your open work is unchanged.',
+    expect(openBatchFailureMessage([{ name: 'a.cr2', reason: 'raw' }])).toBe(
+      '1 file was not opened: a.cr2 (camera RAW: convert to JPEG, PNG or TIFF). Your open work is unchanged.',
     );
   });
 
-  it('treats a RAW (including DNG) refused by type or failed in decode as a RAW, not as "not a photo"', () => {
+  it('names an unread RAW kind as RAW, and a damaged DNG, NEF or ARW as damaged', () => {
     const message = openBatchFailureMessage([
       { name: 'b.CR3', reason: 'unsupported' },
       { name: 'c.arw', reason: 'damaged' },
       { name: 'notes.txt', reason: 'unsupported' },
     ]);
-    expect(message).toBe('3 files were not opened: b.CR3 (camera RAW: convert to JPEG, PNG or TIFF), c.arw (camera RAW: convert to JPEG, PNG or TIFF), notes.txt (file type not supported). Your open work is unchanged.');
-    expect(message).not.toContain('not a photo');
-
-    const dngMessage = openBatchFailureMessage([{ name: 'shot.dng', reason: 'unsupported' }]);
-    expect(dngMessage).toBe('1 file was not opened: shot.dng (camera RAW: convert to JPEG, PNG or TIFF). Your open work is unchanged.');
-    expect(dngMessage).not.toContain('convert to DNG');
+    expect(message).toBe('3 files were not opened: b.CR3 (camera RAW: convert to JPEG, PNG or TIFF), c.arw (empty or damaged), notes.txt (file type not supported). Your open work is unchanged.');
+    // A DNG variant the decoder does not read is still a RAW to convert.
+    expect(openBatchFailureMessage([{ name: 'shot.dng', reason: 'raw' }]))
+      .toBe('1 file was not opened: shot.dng (camera RAW: convert to JPEG, PNG or TIFF). Your open work is unchanged.');
   });
 
-  it('does not list unshipped DNG among the types that open', () => {
+  it('names the camera RAW kinds that open, in the notice and in both pickers', () => {
     expect(UNSUPPORTED_OPEN_FILE_MESSAGE).toBe(
-      'This file type can’t be opened. The file is unchanged. Open a JPEG, PNG, WebP, HEIC or TIFF photo, or a GIMPshop, Photoshop or OpenRaster file.',
+      'This file type can’t be opened. The file is unchanged. Open a JPEG, PNG, WebP, HEIC, TIFF or camera RAW (DNG, NEF or ARW) photo, or a GIMPshop, Photoshop or OpenRaster file.',
     );
-    expect(UNSUPPORTED_OPEN_FILE_MESSAGE).not.toContain('DNG');
+    const images = Object.values(OPEN_FILE_ACCEPT_TYPES[0]!.accept!).flat();
+    for (const extension of ['.dng', '.nef', '.arw']) {
+      expect(images).toContain(extension);
+      expect(OPEN_FILE_INPUT_ACCEPT.split(',')).toContain(extension);
+    }
+    for (const extension of ['.cr2', '.cr3', '.raf']) expect(images).not.toContain(extension);
   });
 
   it('says the file is unchanged as sentence two in the unsupported, place, HEIC and place-file refusals', () => {
@@ -67,11 +70,14 @@ describe('open failure copy', () => {
     const tiff = (code: string) => Object.assign(new Error('x'), { name: 'TiffDecodeError', code });
     expect(openDecodeReason(tiff('unsupported'), 'a.tif')).toBe('tiff-layout');
     expect(openDecodeReason(tiff('unsupported'), 'shot.dng')).toBe('raw');
-    expect(openDecodeReason(tiff('unsupported'), 'shot.NEF')).toBe('raw');
+    expect(openDecodeReason(tiff('unsupported'), 'shot.CR2')).toBe('raw');
     expect(openDecodeReason(tiff('corrupt'), 'a.tif')).toBeNull();
-    expect(openDecodeReason(new Error('wrapped', { cause: new Error('Camera RAW (CR2) is not supported yet; convert it to DNG first.') }), 'x.tif')).toBe('raw');
-    expect(openDecodeReason(new Error('decode failed'), 'shot.NEF')).toBe('raw');
-    expect(openDecodeReason(new Error('decode failed'), 'shot.dng')).toBe('raw');
+    const raw = (code: string) => Object.assign(new Error('x'), { name: 'RawImageDecodeError', code });
+    expect(openDecodeReason(new Error('wrapped', { cause: raw('unsupported') }), 'x.tif')).toBe('raw');
+    expect(openDecodeReason(raw('too-large'), 'shot.dng')).toBe('too-large');
+    expect(openDecodeReason(raw('damaged'), 'shot.dng')).toBeNull();
+    expect(openDecodeReason(Object.assign(new Error('x'), { name: 'RawDecoderUnavailableError' }), 'shot.dng')).toBe('raw-download');
+    expect(openDecodeReason(new Error('decode failed'), 'shot.CR2')).toBe('raw');
     expect(openDecodeReason(new Error('decode failed'))).toBeNull();
     expect(openDecodeReason('not an error', 'a.png')).toBeNull();
   });
@@ -87,6 +93,17 @@ describe('open failure copy', () => {
       '“shot.dng” is a camera RAW file the editor can’t read yet. The file is unchanged. Convert it to JPEG, PNG or TIFF, then open it.',
     );
     expect(openDecodeFailureMessage('raw')).toMatch(/^This file is a camera RAW/);
+  });
+
+  it('asks for a connection when the camera RAW decoder did not download, and for a smaller copy of one too large', () => {
+    expect(openDecodeFailureMessage('raw-download', 'shot.dng')).toBe(
+      '“shot.dng” was not opened because camera RAW photos need a one-time download. The file is unchanged. Check your internet connection, then open it again.',
+    );
+    expect(openBatchFailureMessage([{ name: 'shot.dng', reason: 'raw-download' }]))
+      .toContain('shot.dng (camera RAW needs an internet connection the first time)');
+    expect(openDecodeFailureMessage('too-large', 'shot.dng')).toBe(
+      '“shot.dng” is larger than the editor can open. The file is unchanged. Export a smaller copy, then open that.',
+    );
   });
 
   it('asks for a connection when the HEIC decoder did not download', () => {
