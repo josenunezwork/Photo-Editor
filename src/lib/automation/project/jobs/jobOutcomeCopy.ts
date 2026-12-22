@@ -4,7 +4,7 @@ import type { AutomationJobBatchSummary, AutomationJobRecord } from './types';
 export const JOB_OUTCOME_COPY = Object.freeze({
   done: 'Done',
   legacyDone: 'Done: photo counts unavailable',
-  reviewSkipped: 'Review skipped photos',
+  reviewSkipped: 'Review Skipped Photos',
   reviewMethodResults: 'Review Results',
 });
 

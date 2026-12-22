@@ -48,3 +48,7 @@ it('keeps the saved report summary wording while Activity says "need you"', () =
   expect(automationJobPhotoCountsLabel(counts, 'prepared')).toBe('Done: 14 results prepared, 4 skipped, 2 need a check');
   expect(automationJobPhotoCountsLabel({ ...counts, needsCheck: 1 }, 'prepared')).toBe('Done: 14 results prepared, 5 skipped, 1 needs a check');
 });
+
+it('writes Review Skipped Photos in title case like the other buttons', () => {
+  expect(JOB_OUTCOME_COPY.reviewSkipped).toBe('Review Skipped Photos');
+});

@@ -11,7 +11,7 @@ export const ACTIVITY_COPY = {
   emptyUnavailable: 'Earlier work couldn’t be read on this device.',
   history: 'What Ask has done for your photos. Undo and History stay in the editor.',
   attention: STATUS.needsYou, current: 'Working Now', parked: 'Set Aside', completed: 'Done',
-  openReview: 'Open Review', stopAssignment: 'Stop', stop: 'Stop Remaining Work',
+  openReview: 'Review Results', stopAssignment: 'Stop', stop: 'Stop Remaining Work',
   liveReviewUnavailable: 'This series isn’t open any more. Activity stays open.',
   liveStopUnavailable: 'Nothing is left to stop in this series.',
   live: 'In this session', metadata: 'From earlier', preparation: 'From earlier', needsDecision: STATUS.waitingForChoice, unavailable: 'Original photo unavailable', unknown: STATUS.mayNotHaveFinished,

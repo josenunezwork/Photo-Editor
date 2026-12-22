@@ -365,10 +365,10 @@ it('renders finished Look runs as compact rows with non-zero counts and one prim
   expect(within(olderRow).getByText('4 done · 1 needs you')).toBeTruthy();
   expect(within(deletedRow).getByText('2 done · 2 need you')).toBeTruthy();
 
-  expect(within(deletedRow).queryByRole('button', { name: ACTIVITY_COPY.review })).toBeNull();
-  const cleanReview = within(cleanRow).getByRole('button', { name: ACTIVITY_COPY.review });
-  const mainReview = within(mainRow).getByRole('button', { name: ACTIVITY_COPY.review });
-  const olderReview = within(olderRow).getByRole('button', { name: ACTIVITY_COPY.review });
+  expect(within(deletedRow).queryByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults })).toBeNull();
+  const cleanReview = within(cleanRow).getByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults });
+  const mainReview = within(mainRow).getByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults });
+  const olderReview = within(olderRow).getByRole('button', { name: JOB_OUTCOME_COPY.reviewMethodResults });
 
   expect(cleanReview.className).toContain('bg-button-fill');
   expect(cleanReview.className).not.toContain('bg-action');

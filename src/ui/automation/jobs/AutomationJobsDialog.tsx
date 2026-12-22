@@ -1431,7 +1431,7 @@ function JobRow({
               onClick={() => onOpenProject(project.id, job.id)}
               type="button"
             >
-              {isRunningLook ? JOB_OUTCOME_COPY.reviewMethodResults : ACTIVITY_COPY.review}
+              {JOB_OUTCOME_COPY.reviewMethodResults}
             </button>
           ) : null}
           {isRunningLook && interactiveRun.showGenericRunnerControls ? (
