@@ -383,7 +383,9 @@ export function createGeneralImageFollowupController(create: (turn?: GeneralImag
           sourceKey: capture.sourceKey,
           nativeSourceSize: capture.scaledPhoto
             ? { width: capture.scaledPhoto.documentWidth, height: capture.scaledPhoto.documentHeight }
-            : { width: capture.asset.width, height: capture.asset.height },
+            // A marked area is captured as its crop. Naming the crop's size as the photo's makes Keep build a crop-sized
+            // layer for a photo-sized picture, which the canvas refuses; the approved region holds the photo's size.
+            : capture.areaEdit ? undefined : { width: capture.asset.width, height: capture.asset.height },
           ...(priorWholePhoto ? {} : {
             ...(capture.canonicalRegionKey !== undefined ? { canonicalRegionKey: capture.canonicalRegionKey } : original.canonicalRegionKey !== undefined ? { canonicalRegionKey: original.canonicalRegionKey } : {}),
             ...(capture.canonicalRegion !== undefined ? { canonicalRegion: capture.canonicalRegion } : original.canonicalRegion !== undefined ? { canonicalRegion: original.canonicalRegion } : {}),

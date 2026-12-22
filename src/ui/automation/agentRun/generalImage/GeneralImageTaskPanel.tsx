@@ -31,7 +31,7 @@ import { GENERAL_IMAGE_COLLECTION_INDIVIDUAL_COPY as INDIVIDUAL_COPY, collection
 import { GENERAL_IMAGE_COLLECTION_LEARNING_COPY as LEARNING_COPY } from './generalImageCollectionLearningCopy';
 import type { GeneralImageMethodVersion, GeneralImageSelectedMethodEvidence, GeneralImageSelectedMethodLearning } from '@/lib/automation/generalImage/methodTypes';
 import type { ChangeEvent, ReactNode } from 'react';
-import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImageRemovalSeed, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
+import { GENERAL_IMAGE_LIMITS, type GeneralImageAsset, type GeneralImageAssetRole, type GeneralImageCandidate, type GeneralImageCapture, type GeneralImagePace, type GeneralImagePublication, type GeneralImageRemovalSeed, type GeneralImageTaskController, type GeneralImageTaskInput, type GeneralImageTaskView, type GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { LOCAL_FRAME_COPY } from '@/lib/automation/generalImage/localFrameCopy';
 import { PIXEL_LOCK_COPY } from '@/lib/automation/generalImage/pixelLockCopy';
 import { resolveGeneralImageAreaOrigin, type GeneralImageAreaOrigin } from '@/lib/automation/generalImage/editScope';
@@ -67,6 +67,7 @@ import { SPEND_LEDGER_LOCKED_MESSAGE } from '@/lib/automation/generalImage/spend
 import { engineFailFastGuard, engineProviderOutcome, isEngineProviderError } from './engineFailFastGuard';
 import { currentGeneralImageProviderState } from '@/lib/automation/generalImage/providerState';
 import { generalImageFailureCause, generalImagePresentedPhase, generalImageRetryHelps, generalImageStartOverLoses, isCurrentGeneralImageReview, requiresGeneralImageFreshTask } from './generalImageRecoveryContext';
+import { failureCardSaysKeepProblem, generalImageKeepProblem, GENERAL_IMAGE_KEEP_PROBLEM_COPY as KEEP_PROBLEM_COPY } from './generalImageKeepProblem';
 import { GeneralImageActionBar, canKeepGeneralImageSelection, firstDraftWithDirection } from './GeneralImageActionBar';
 import { GeneralImageActivityTimeline } from './GeneralImageActivityTimeline';
 import { GeneralImageAssignmentLedger, generalImageReviewGlyphLabel } from './GeneralImageAssignmentLedger';
@@ -457,6 +458,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const [liveAnnouncement, setLiveAnnouncement] = useState('');
   const [assignmentAllowanceInput, setAssignmentAllowanceInput] = useState<string | null>(null);
   const [state, setState] = useState<PanelState>({ controller: null, worker: null, view: null, error: null });
+  const [keepProblem, setKeepProblem] = useState<Readonly<{ taskId: string | null; candidateId: string | null; text: string }> | null>(null);
   const imageService = state.worker?.imageService ?? null;
   const startedImageChoice = state.view?.taskId ? startedWith.current?.allowImageServices : undefined;
   const allowImageServices = imageService !== null && !localFrameCapture && !autoStartLocalUpscale
@@ -939,6 +941,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     setDirection(previous => previous.trim() ? previous : queuedDirection.text);
   }, [phase, queuedDirection]);
 
+  /** Says why a Keep did not land, for the result it was pressed on; null clears it. */
+  function reportKeepProblem(text: string | null, candidateId: string | null = presentedSelected?.id ?? null) {
+    setKeepProblem(text === null ? null : { taskId: state.controller?.getSnapshot().taskId ?? null, candidateId, text });
+  }
   function setError(error: string | null) { setState(previous => ({ ...previous, error })); }
   function revokeCapture() {
     const request = captureRequest.current;
@@ -1340,7 +1346,13 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   }
   async function keepCandidate(review?: 'human', finishWith?: GeneralImageFinishTool) {
     const targetCandidate = presentedSelected;
-    if (!state.controller || state.controller !== currentController.current || !state.view || !targetCandidate || resultSwapPending) return;
+    // A second press while Keep runs: the first press reports how it ended.
+    const pressed = state.controller?.getSnapshot();
+    if (pressed?.phase === 'publishing' && pressed.transitionPending) return;
+    reportKeepProblem(null);
+    if (!state.controller || state.controller !== currentController.current || !state.view || !targetCandidate || resultSwapPending) {
+      reportKeepProblem(KEEP_PROBLEM_COPY.moved); return;
+    }
     // If a paid upgrade arrived while hovering Keep on the local draft, re-select the displayed local draft before keeping.
     if (deferredLocalCandidate && targetCandidate.id === deferredLocalCandidate.id) {
       state.controller.selectCandidate(targetCandidate.id);
@@ -1351,17 +1363,23 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
     const liveSelected = selectedCandidate(live);
     if (live.taskId !== state.view.taskId || live.intentRevision !== state.view.intentRevision || live.transitionPending
       || liveSelected?.id !== targetCandidate.id || liveSelected.pixels !== targetCandidate.pixels
-      || !canKeepGeneralImageSelection({ view: live, selected: liveSelected })) return;
+      || !canKeepGeneralImageSelection({ view: live, selected: liveSelected })) { reportKeepProblem(KEEP_PROBLEM_COPY.moved, liveSelected?.id ?? null); return; }
     const beforeDocumentId = useEditorStore.getState().document?.id;
     if (finishWith && (!beforeDocumentId || revisionHandoff || activeCollectionHandoff
-      || !canFinishPartial(live, liveSelected))) return;
+      || !canFinishPartial(live, liveSelected))) { reportKeepProblem(KEEP_PROBLEM_COPY.invalid); return; }
+    const controller = state.controller;
+    // A Keep that throws may have landed, so it is reported as unconfirmed.
+    const settle = (keeping: Promise<GeneralImagePublication>) => keeping.catch(() => ({ status: 'uncertain' as const })).then(publication => {
+      if (mounted.current && currentController.current === controller) reportKeepProblem(generalImageKeepProblem(publication), targetCandidate.id);
+      return publication;
+    });
     if (revisionHandoff) {
-      await revisionHandoff.session.keep(state.controller, review);
+      await settle(revisionHandoff.session.keep(controller, review));
       if (mounted.current) setHasRevisionReplacement(revisionHandoff.session.canAddReplacement());
     } else {
       const historyBefore = keptUndo.before();
       const keptFromPhoto = resultOnPhoto;
-      const publication = await state.controller.keep(review);
+      const publication = await settle(controller.keep(review));
       // MAGIC1 E4: Undo is offered only for the one command this Keep added, while it is the newest in History.
       if (mounted.current && publication?.status === 'published') {
         const admitted = keptUndo.admit(historyBefore, publication.layerId);
@@ -1507,7 +1525,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
           && canKeepGeneralImageSelection({ selected, view: current })) {
           setDirection('');
           void keepCandidate('human');
-        }
+        } else reportKeepProblem(KEEP_PROBLEM_COPY.moved);
         return;
       }
       const follow = creativeAssignmentFollowUpV1(text);
@@ -2750,6 +2768,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 className="mo-reveal text-[13px] font-medium leading-5 text-primary"
               >{view.humanCandidates ? `${view.humanCandidateBatch ? CANDIDATE_COPY.ready(view.humanCandidateBatch.ready, view.humanCandidateBatch.requested, view.humanCandidateBatch.sent) + ' · ' : ''}${CANDIDATE_COPY.choose}` : selectedHeadline}</p> : null}
               {attention && !headlineShown ? failureCard('sentence') : null}
+              {keepProblem && view.phase !== 'published' && keepProblem.taskId === view.taskId && keepProblem.candidateId === (presentedSelected?.id ?? null)
+                && !failureCardSaysKeepProblem(view) ? <p data-general-image-keep-problem="true" role="alert" className="text-[12px] leading-4 text-primary">{keepProblem.text}</p> : null}
               {(view.phase === 'ready' || view.phase === 'partial') && presentedSelected && selectedScopeSentence ? <p data-general-image-area-preserved={selectedScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={selectedScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{selectedScopeSentence.text}</p> : null}
               {/* ENGINEPANEL: what is left of a partial result is one line here, not only inside collapsed Details. */}
               {partialProgressLine ? <p data-general-image-partial-progress="true" title={partialProgressLine} className="truncate text-[12px] leading-4 text-secondary">{partialProgressLine}</p> : null}
