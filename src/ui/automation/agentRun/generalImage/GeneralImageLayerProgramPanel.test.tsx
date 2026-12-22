@@ -344,6 +344,17 @@ describe('GeneralImageLayerProgramPanel review states for a shown draft', () => 
     expect(status().textContent).toContain(FAILURE_COPY.notChecked);
   });
 
+  it('a draft measured short of the request reads Partly done with the reason, never Done', () => {
+    const missed = 'The margins are wider than you asked.';
+    const { container } = render(
+      <GeneralImageLayerProgramPanel program={oneStep} verdict={null} checking={false} hasDraft missed={missed} />,
+    );
+    expect(container.querySelector('[data-general-image-verdict-badge]')?.textContent).toBe('Partly done');
+    expect(status().getAttribute('data-general-image-intent-status')).toBe('missed');
+    expect(status().textContent).toContain(missed);
+    expect(container.textContent).not.toContain('Done · not checked');
+  });
+
   it('no draft, no verdict, and no review running: drops the activity badge instead of claiming Checking or Done', () => {
     const { container } = render(
       <GeneralImageLayerProgramPanel program={oneStep} verdict={null} checking={false} hasDraft={false} />,
