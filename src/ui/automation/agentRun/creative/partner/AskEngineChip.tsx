@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { MOTION_EASE, MOTION_MS, useSvgLoopsPauseWhenHidden } from '@/ui/primitives/motion';
 import { generalImageConnection } from '@/ui/automation/agentRun/generalImage/generalImageConnection';
 import { engineConnectionState, engineImageServiceOff } from '@/ui/automation/agentRun/generalImage/generalImageConnectionCopy';
+import { usePaidImageGenerationPreference } from '@/lib/shell/paidImageGenerationPreference';
 import { usePrefersReducedMotion } from '@/ui/hooks/usePrefersReducedMotion';
 import { AskTip } from './AskTip';
 import { askEngineChipKind, type AskEngineChipKind } from './askEngineChipKind';
@@ -50,8 +51,12 @@ export function AskEngineChip({ onOpenEngineOptions, onOpenDoor }: AskEngineChip
   if (folded !== 'hidden') { shown.current = folded; shownStandIn.current = state === 'replay'; }
   else if (state !== 'checking') shown.current = null;
   const kind = shown.current;
-  const imagesOn = (connection.worker?.imageService ?? null) !== null;
-  const images = state === 'connected' || state === 'working' ? (engineImageServiceOff(connection) ? 'off' : imagesOn ? 'on' : null) : null;
+  // As in the door: an engine with an image service still reads "off" once the person turned paid images off.
+  // A task started before that keeps its own paid choice, so this chip must stay undrawn while the task panel is open
+  // (AskExperience `taskWorkspaceActive`); a set's engine run re-checks the preference before every paid call.
+  const paidImagesTurnedOff = usePaidImageGenerationPreference(preference => preference.choice) === false;
+  const imagesOn = !paidImagesTurnedOff && (connection.worker?.imageService ?? null) !== null;
+  const images = state === 'connected' || state === 'working' ? (paidImagesTurnedOff || engineImageServiceOff(connection) ? 'off' : imagesOn ? 'on' : null) : null;
   const buttonRef = useRef<HTMLButtonElement | null>(null);
   const narrow = useNarrowHeader(buttonRef, kind !== null);
   if (kind === null) return null;

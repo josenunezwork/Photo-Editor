@@ -89,6 +89,16 @@ it('opens the engine’s door from the header chip, not the menu', async () => {
   expect(screen.queryByText('npm run engine')).toBeNull();
 });
 
+it('draws no engine chip while an engine task is open: that task keeps its own paid choice, which the chip cannot know', () => {
+  const seenOff = vi.spyOn(generalImageConnection, 'get').mockReturnValue({ phase: 'absent', worker: null, seen: true });
+  onTestFinished(() => { seenOff.mockRestore(); });
+  const input = props();
+  const view = render(<AskExperience {...input} />);
+  expect(document.querySelector('[data-ask-engine-chip-button]')).not.toBeNull();
+  view.rerender(<AskExperience {...input} taskWorkspaceActive />);
+  expect(document.querySelector('[data-ask-engine-chip-button]')).toBeNull();
+});
+
 it('without the engine’s door, Engine… opens the engine’s status as its own popover, never inside the menu', () => {
   useEditorStore.setState({ experienceMode: 'essentials' });
   render(<AskExperience {...props({ onOpenEngineDoor: undefined })} />);

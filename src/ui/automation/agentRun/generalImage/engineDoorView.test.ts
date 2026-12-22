@@ -13,8 +13,8 @@ const SURFACES: readonly EngineDoorSurface[] = ['desktop', 'browser'];
 const PATH = /[\\/~]/;
 
 describe('engineDoorView', () => {
-  it('covers all thirteen engine states', () => {
-    expect(new Set(ENGINE_DOOR_STATES).size).toBe(13);
+  it('covers all fourteen engine states', () => {
+    expect(new Set(ENGINE_DOOR_STATES).size).toBe(14);
   });
 
   for (const surface of SURFACES) {
@@ -36,7 +36,7 @@ describe('engineDoorView', () => {
     }
   }
 
-  it('off on the desktop app says the engine is off and offers Turn On Image Engine', () => {
+  it('off on the desktop app of someone who has used the engine offers Turn On Image Engine', () => {
     const view = engineDoorView({ ...base, state: 'absent', surface: 'desktop', desktop: { state: 'stopped', pending: false, stopping: false, pairingFailed: false, stopFailed: false } });
     expect(view.sentence).toBe(COPY.sentence.offDesktop);
     expect(view.action).toMatchObject({ kind: 'start-engine', label: COPY.action.start, busy: false });
@@ -119,7 +119,57 @@ describe('engineDoorView', () => {
 });
 
 it('titles a never-connected engine with what to do, not "Engine off"', () => {
-  const view = engineDoorView({ ...base, state: 'absent', surface: 'browser' });
+  const view = engineDoorView({ ...base, state: 'absent', surface: 'browser', firstTime: true });
   expect(view.headline).toBe('Turn on the image engine');
   expect(view.headline).not.toMatch(/\boff\b/u);
+});
+
+describe('the first meeting, and coming back', () => {
+  const ABOUT = 'The image engine runs on this computer and uses an online AI service for bigger edits, such as removing an object. Sending an edit sends your words there. It can send your photo too, and you choose that before you send. Turning it on is free; an edit can cost money, and you set the spending limit.';
+  const stopped = { state: 'stopped', pending: false, stopping: false, pairingFailed: false, stopFailed: false } as const;
+
+  it('says what the engine is and what it costs before the first connection, once per door', () => {
+    expect(COPY.about).toBe(ABOUT);
+    for (const state of ['absent', 'proof-required', 'found'] as const) {
+      expect(engineDoorView({ ...base, state, surface: 'browser', firstTime: true }).about, state).toBe(ABOUT);
+      expect(engineDoorView({ ...base, state, surface: 'browser' }).about, state).toBeNull();
+    }
+    const desktop = engineDoorView({ ...base, state: 'absent', surface: 'desktop', desktop: stopped, firstTime: true });
+    expect([desktop.about, desktop.sentence]).toEqual([null, ABOUT]);
+    // A start that failed says so instead.
+    expect(engineDoorView({ ...base, state: 'absent', surface: 'desktop', desktop: { ...stopped, state: 'failed' }, firstTime: true }).sentence).toBe('The image engine couldn’t start.');
+  });
+
+  it('never promises that a browser connects by itself: starting it and opening its link are both said', () => {
+    expect(engineDoorView({ ...base, state: 'absent', surface: 'browser', firstTime: true }).sentence).toBe('Run the start command in Terminal, then open the link it shows.');
+    const waitingForLink = engineDoorView({ ...base, state: 'proof-required', surface: 'browser', firstTime: true });
+    expect(waitingForLink.headline).toBe('Image Engine found');
+    expect(waitingForLink.sentence).toBe('The image engine is running. Open the link it shows in Terminal to connect, or restart it for a new link.');
+    expect(waitingForLink.action).toMatchObject({ kind: 'copy-command', label: 'Copy Restart Command' });
+  });
+
+  it('reads as off, not as a first invitation, to someone who has used the engine', () => {
+    for (const surface of SURFACES) expect(engineDoorView({ ...base, state: 'absent', surface }).headline).toBe('Image Engine off');
+  });
+
+  it('a connection lost because the engine went away says so, that the photo is unchanged, and how to start it again', () => {
+    const browser = engineDoorView({ ...base, state: 'absent', surface: 'browser', needsReconnect: true });
+    expect(browser.headline).toBe('Image Engine connection lost');
+    expect(browser.sentence).toBe('The connection to the image engine was lost. Your photo is unchanged. Start it again, then open the link it shows in Terminal.');
+    expect(browser.action.label).toBe('Copy Start Command');
+    const desktop = engineDoorView({ ...base, state: 'absent', surface: 'desktop', desktop: stopped, needsReconnect: true });
+    expect(desktop.headline).toBe('Image Engine connection lost');
+    expect(desktop.sentence).toBe('The connection to the image engine was lost. Your photo is unchanged. Turn it on to carry on.');
+    expect(desktop.action.kind).toBe('start-engine');
+    const restarted = engineDoorView({ ...base, state: 'proof-required', surface: 'browser', needsReconnect: true });
+    expect(restarted.headline).toBe('Image Engine connection lost');
+    expect(restarted.sentence).toContain('Your photo is unchanged.');
+  });
+
+  it('an engine of another version is restarted, never reported as off or offered a link', () => {
+    const browser = engineDoorView({ ...base, state: 'wrong-version', surface: 'browser', needsReconnect: true });
+    expect(browser.sentence).toBe('The image engine is a different version from this page. Restart it to match, then open the link it shows in Terminal.');
+    expect(browser.action.label).toBe('Copy Restart Command');
+    expect(engineDoorView({ ...base, state: 'wrong-version', surface: 'desktop', desktop: { ...stopped, state: 'running' } }).action.kind).toBe('restart-engine');
+  });
 });

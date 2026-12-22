@@ -48,6 +48,7 @@ const STATES: readonly (readonly [EngineConnectionState, EngineConnection, boole
   ['absent', { phase: 'absent', worker: null }, false, [COPY.copy, COPY.showSetup]],
   ['origin-refused', { phase: 'origin-refused', worker: null }, false, [COPY.copyRestart, COPY.checkAgain]],
   ['proof-required', { phase: 'proof-required', worker: null }, false, [COPY.copyRestart]],
+  ['wrong-version', { phase: 'wrong-version', worker: null }, false, [COPY.copyRestart]],
   ['found', { phase: 'found', worker: null }, false, [COPY.connect, COPY.copyDoctor]],
   ['model-missing', { phase: 'connected', worker: { ...candidateFixtureStatus, providerReady: false } }, true, [COPY.copyDoctor, COPY.showSetup]],
   ['provider-limited', { phase: 'connected', worker: { ...candidateFixtureStatus, providerReady: false, providerState: { kind: 'signed-out', since: 1 } } }, false, [COPY.copyRestart, COPY.showSetup]],

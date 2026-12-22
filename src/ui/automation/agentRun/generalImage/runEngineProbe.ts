@@ -1,11 +1,12 @@
 import { parseGeneralImagePairing } from '@/lib/automation/generalImage/discovery';
 import { createGeneralImageStatusRequest } from '@/lib/automation/generalImage/statusRequest';
 import { readGeneralImageWorkerStatus } from '@/lib/automation/generalImage/statusDiscovery';
+import { GeneralImageWorkerUpdateRequiredError } from '@/lib/automation/generalImage/errors';
 import type { GeneralImageWorkerStatus } from '@/lib/automation/generalImage/types';
 import { runEngineHandshakeProbe } from './runEngineHandshakeProbe';
 
 export type EngineProbeInput = Readonly<{ kind: 'discover' }> | Readonly<{ kind: 'connect'; challenge: string }> | Readonly<{ kind: 'status'; address: string }>;
-export type EngineProbeResult = Readonly<{ kind: 'status'; worker: GeneralImageWorkerStatus }> | Readonly<{ kind: 'response'; ok: boolean; status: number; value: unknown }> | Readonly<{ kind: 'timeout' }> | null;
+export type EngineProbeResult = Readonly<{ kind: 'status'; worker: GeneralImageWorkerStatus }> | Readonly<{ kind: 'response'; ok: boolean; status: number; value: unknown }> | Readonly<{ kind: 'timeout' }> | Readonly<{ kind: 'wrong-version' }> | null;
 
 /** The probe has only connection authority; it never sends a photo or a model request. */
 export async function runEngineProbe(input: EngineProbeInput): Promise<EngineProbeResult> {
@@ -20,6 +21,7 @@ export async function runEngineProbe(input: EngineProbeInput): Promise<EnginePro
     if (signal.aborted || (error instanceof DOMException && (error.name === 'TimeoutError' || error.name === 'AbortError'))) {
       return { kind: 'timeout' };
     }
+    if (error instanceof GeneralImageWorkerUpdateRequiredError) return { kind: 'wrong-version' };
     return null;
   }
 }
