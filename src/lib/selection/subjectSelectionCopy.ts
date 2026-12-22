@@ -12,8 +12,10 @@ export const SUBJECT_SELECTION_COPY = {
   progress: 'Selecting subject',
   cancelled: 'Subject selection cancelled.',
   busy: 'Finish the current edit before selecting a subject.',
-  subjectHint: 'Select the subject on this device. Shift adds, Alt subtracts, Shift+Alt intersects.',
-  backgroundHint: 'Select the background on this device. Shift adds, Alt subtracts, Shift+Alt intersects.',
+  subjectHint: 'Select the subject on this device.',
+  backgroundHint: 'Select the background on this device.',
+  /** Follows either hint while there is a selection to combine with. `alt` is the key as this keyboard prints it. */
+  combineHint: (alt: string) => ' Shift adds, ' + alt + ' subtracts, both together intersect.',
   partsTitle: 'Separate parts found',
   partsHint: 'Choose which parts of the subject to use.',
   allParts: 'All Parts',

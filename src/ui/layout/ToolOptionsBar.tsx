@@ -1,4 +1,5 @@
 import { combineModeWithSelection, resolveModifierCombineMode } from '@/lib/selection/selectionInteraction';
+import { altKeyLabel } from '@/lib/shell/cloneSourceRoutes';
 import { useHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
@@ -584,7 +585,7 @@ export function ToolOptionsBar() {
           <div className="flex items-center gap-2">
             <span className="text-[11px] text-secondary">{SUBJECT_SELECTION_COPY.selectCaption}</span>
             {(['subject', 'background'] as const).map(target => (
-              <Tooltip key={target} content={target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint} side="bottom">
+              <Tooltip key={target} content={(target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint) + (document?.selection?.bounds ? SUBJECT_SELECTION_COPY.combineHint(altKeyLabel()) : '')} side="bottom">
                 <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; void actions?.openLocalSegmentationSelection(target, combineModeWithSelection(resolveModifierCombineMode(event, options.selectionMode), Boolean(document.selection?.bounds))); }} type="button">
                   {target === 'subject' ? SUBJECT_SELECTION_COPY.subjectShort : SUBJECT_SELECTION_COPY.backgroundShort}
                 </button>
