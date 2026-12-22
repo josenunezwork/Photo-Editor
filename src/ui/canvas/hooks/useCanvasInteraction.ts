@@ -80,7 +80,7 @@ import { toolsInFamily } from '@/model/toolRegistry';
 import { GRADIENT_TARGET_REQUIRED_TOAST, QUICK_MASK_LAYER_EDIT_REFUSAL, QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import { viewportForPinch } from '@/lib/shell/touchGesture';
-import { snapZoomStep } from '@/lib/shell/viewportZoom';
+import { nextZoomPercent, snapZoomStep, type ZoomStepDirection } from '@/lib/shell/viewportZoom';
 import { fitToWindowViewport, hasMeasuredCanvas } from '@/state/slices/viewportSlice';
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, resizeRectFromHandle } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
@@ -6827,6 +6827,12 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     showZoomReadout(useEditorStore.getState().viewport.zoom);
   };
 
+  /** One Zoom tool click: the same stops as the zoom keys, about the clicked point. */
+  const zoomStepAt = (direction: ZoomStepDirection, at: LocalPoint) => {
+    zoomAtPoint(at.x, at.y, nextZoomPercent(useEditorStore.getState().viewport.zoom, direction) / 100);
+    showZoomReadout(useEditorStore.getState().viewport.zoom);
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
     lassoTracePressRef.current = null;
     // The press lands on the view on screen, so wheel movement not yet drawn is dropped.
@@ -7437,7 +7443,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (activeTool === 'zoom') {
       // Live zoom, not this render's: rapid clicks step from the latest view,
       // and the readout names the zoom reached after the limits.
-      zoomByAt(event.altKey ? 1 / 1.25 : 1.25, point);
+      zoomStepAt(event.altKey ? 'out' : 'in', point);
       event.preventDefault();
       return;
     }
@@ -8303,7 +8309,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       // in as a click always has. A frame Escape already retired stays retired.
       if (event.type === 'pointerup' && isZoomClick(zoomPress, released) && zoomRegionGesture?.cancel(event.pointerId)) {
         zoomRegionGesture.end(event, screenToDocument(released), false);
-        zoomByAt(1.25, zoomPress);
+        zoomStepAt('in', zoomPress);
         event.preventDefault();
         return;
       }

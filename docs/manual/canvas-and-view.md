@@ -57,17 +57,20 @@ or history thumbnail.
 | --- | --- |
 | Mouse wheel over the canvas | Zooms continuously around the pointer. The document point under the cursor stays under the cursor. |
 | Two-finger pinch (touch) | Zooms around the midpoint between the two fingers, panning with them. |
-| **Cmd/Ctrl + +** | One zoom-in step (×1.2), keeping the document point at the center of the canvas in place |
-| **Cmd/Ctrl + -** | One zoom-out step (÷1.2), same anchoring |
+| **Cmd/Ctrl + +** | One zoom-in step, keeping the document point at the center of the canvas in place |
+| **Cmd/Ctrl + -** | One zoom-out step, same anchoring |
 | **View ▸ Zoom In** / **View ▸ Zoom Out** | The same steps from the menu |
 | The zoom fields in Tool Options and the canvas zoom bar | Type a percentage, then press **Enter** or leave the field; the current canvas center stays in place |
-| Zoom tool (**Z**), click | Zoom in ×1.25 around the click point |
-| Zoom tool (**Z**), Alt-click | Zoom out (÷1.25) around the click point |
-| Zoom tool (**Z**), **Shift**-drag | Frames the drawn area where it intersects the document, leaving the selection intact |
+| Zoom tool (**Z**), click | One zoom-in step around the click point |
+| Zoom tool (**Z**), Alt-click | One zoom-out step around the click point |
+| Zoom tool (**Z**), drag | Frames the drawn area where it intersects the document, leaving the selection intact |
 | Navigator zoom slider (Pro) | Log-scaled slider across the whole zoom range, keeping the canvas center in place |
 | Navigator **–** / **+** / **100%** buttons (Pro) | Step out, step in, and jump to actual size |
 
-With Zoom active, hold **Shift** and drag with a mouse or pen to frame an area with a small margin.
+Every step stops on the same even marks: 25, 33, 50, 67, 100, 150, 200, 300, 400% and so on, so a step in
+and a step out cancel, and 100% is always one of the stops.
+
+With Zoom active, drag with a mouse or pen to frame an area with a small margin.
 Release to change the view or press **Escape** to cancel. Empty or wholly off-document areas keep
 the current view. Alt still takes precedence for zooming out. Changing tools, tabs or the camera,
 losing pointer capture, or beginning a pinch retires the rectangle.

@@ -767,7 +767,7 @@ describe('NavigatorPanel direct manipulation', () => {
     render(<NavigatorPanel />);
 
     await user.click(screen.getByRole('button', { name: 'Zoom in' }));
-    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(1.2, 5);
+    expect(useEditorStore.getState().viewport.zoom).toBe(1.5);
     await user.click(screen.getByRole('button', { name: 'Zoom out' }));
     await user.click(screen.getByRole('button', { name: 'Zoom out' }));
     expect(useEditorStore.getState().viewport.zoom).toBeLessThan(1);
@@ -807,9 +807,9 @@ describe('NavigatorPanel direct manipulation', () => {
     const field = screen.getByRole('textbox', { name: 'Zoom percentage' }) as HTMLInputElement;
     await user.click(field);
     await user.keyboard('{ArrowUp}');
-    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(1.2, 5);
+    expect(useEditorStore.getState().viewport.zoom).toBe(1.5);
     await user.keyboard('9{Escape}');
-    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(1.2, 5);
+    expect(useEditorStore.getState().viewport.zoom).toBe(1.5);
   });
 
   it('draws the view rectangle in the on-photo blue ink with a soft shadow', () => {

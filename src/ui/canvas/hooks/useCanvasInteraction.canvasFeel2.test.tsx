@@ -261,7 +261,7 @@ describe('Zoom tool', () => {
     expect(useEditorStore.getState().viewport.zoom).toBe(0.5);
     pointer(canvas, 'pointerup', { x: 100, y: 100 });
     const next = useEditorStore.getState().viewport;
-    expect(next.zoom).toBeCloseTo(0.625, 9);
+    expect(next.zoom).toBe(0.67);
     // The document point under the pointer stays under it.
     expect((150 - next.panX) / next.zoom).toBeCloseTo(100, 6);
     expect(showZoomReadout).toHaveBeenCalledOnce();
@@ -270,9 +270,9 @@ describe('Zoom tool', () => {
   it('an Alt-click zooms out at once', () => {
     const { canvas } = openCanvas('zoom');
     pointer(canvas, 'pointerdown', { x: 100, y: 100 }, { altKey: true });
-    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.4, 9);
+    expect(useEditorStore.getState().viewport.zoom).toBe(0.33);
     pointer(canvas, 'pointerup', { x: 100, y: 100 }, { altKey: true });
-    expect(useEditorStore.getState().viewport.zoom).toBeCloseTo(0.4, 9);
+    expect(useEditorStore.getState().viewport.zoom).toBe(0.33);
   });
 
   it('an Alt-click on the workspace outside the photo zooms out there too', () => {
@@ -280,7 +280,7 @@ describe('Zoom tool', () => {
     // x = -100 is left of the photo, on the empty workspace.
     pointer(canvas, 'pointerdown', { x: -100, y: 100 }, { altKey: true });
     const next = useEditorStore.getState().viewport;
-    expect(next.zoom).toBeCloseTo(0.4, 9);
+    expect(next.zoom).toBe(0.33);
     expect((50 - next.panX) / next.zoom).toBeCloseTo(-100, 6);
     expect(showZoomReadout).toHaveBeenCalledWith(next.zoom);
   });
@@ -304,7 +304,7 @@ describe('Zoom tool', () => {
 
     const next = useEditorStore.getState().viewport;
     expect(canvas.dataset.zoomFrame).toBe('no');
-    // A 100×75 area fills most of an 800×600 canvas: far past one 1.25× click.
+    // A 100×75 area fills most of an 800×600 canvas: far past one click.
     expect(next.zoom).toBeGreaterThan(3);
     const centre = { x: (400 - next.panX) / next.zoom, y: (300 - next.panY) / next.zoom };
     expect(centre.x).toBeCloseTo(150, 0);
