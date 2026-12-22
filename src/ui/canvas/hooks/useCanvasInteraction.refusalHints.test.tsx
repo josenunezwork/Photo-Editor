@@ -24,7 +24,6 @@ import type { Compositor } from '@/engine/Compositor';
 import { type LayerResourceBridge, useEditorStore } from '@/state/editorStore';
 import { HIDDEN_DRAWABLE_EDIT_NOTICE } from '@/ui/canvas/pixelOps/drawableEditCopy';
 import {
-  liveContentPaintRefusalCopy,
   useCanvasInteraction,
   useCanvasInteractionState,
   type CanvasInteractionPorts,
