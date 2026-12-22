@@ -13,10 +13,14 @@ const PRODUCT_OPEN_RIM_LIMIT = 0.05;
 const OPEN_RIM_INSIDE = 4, OPEN_RIM_OUTSIDE = 5;
 /** There is no edge when the two sides are within this many levels of each other... */
 const OPEN_RIM_TONE = 3;
+/** ...or the three pixels at the rim make less than this share of the change between them, as a ramp's do... */
+const OPEN_RIM_EDGE_SHARE = 0.5;
 /** ...and the outside is still more than this many levels off the backdrop. */
 const OPEN_RIM_OFF_BACKDROP = 1.5;
-/** Nor is there when, between these depths inside the mask, the face comes this many levels nearer to the backdrop. */
-const OPEN_RIM_GLARE_FROM = 6, OPEN_RIM_GLARE_TO = 2, OPEN_RIM_GLARE = 4;
+/** Nor is there when, between these depths inside the mask, the face comes this many levels nearer to the backdrop... */
+const OPEN_RIM_FADE_FROM = 14, OPEN_RIM_FADE_TO = 2, OPEN_RIM_FADE = 3;
+/** ...and ends within this many levels of it. */
+const OPEN_RIM_FADE_END = 8;
 
 /**
  * Whether a look said with a crop or turn may keep to this mask. A mask that leaves out part of the product would draw
@@ -275,11 +279,12 @@ function shareOpenRim(mask: Uint8Array, light: Float32Array, w: number, h: numbe
     const inside = at(-OPEN_RIM_INSIDE), outside = at(OPEN_RIM_OUTSIDE);
     if (inside < 0 || outside < 0 || mask[outside]! >= 128) continue;
     const off = (p: number) => Math.abs(light[p]! - level);
-    if (Math.abs(light[inside]! - light[outside]!) <= OPEN_RIM_TONE && off(outside) > OPEN_RIM_OFF_BACKDROP) { open++; continue; }
+    const change = Math.abs(light[inside]! - light[outside]!), just = at(-1), past = at(2);
+    if (off(outside) > OPEN_RIM_OFF_BACKDROP && (change <= OPEN_RIM_TONE || Math.abs(light[just]! - light[past]!) < change * OPEN_RIM_EDGE_SHARE)) { open++; continue; }
     // A face may also near the backdrop's own white over several pixels before the mask ends, as a soft shadow the mask
     // holds does: nothing here tells the two apart, so both count.
-    const deep = at(-OPEN_RIM_GLARE_FROM), near = at(-OPEN_RIM_GLARE_TO);
-    if (deep >= 0 && mask[deep]! >= 128 && off(deep) - off(near) > OPEN_RIM_GLARE) open++;
+    const deep = at(-OPEN_RIM_FADE_FROM), near = at(-OPEN_RIM_FADE_TO);
+    if (deep >= 0 && mask[deep]! >= 128 && off(near) <= OPEN_RIM_FADE_END && off(deep) - off(near) > OPEN_RIM_FADE) open++;
   }
   return rim ? open / rim : 0;
 }

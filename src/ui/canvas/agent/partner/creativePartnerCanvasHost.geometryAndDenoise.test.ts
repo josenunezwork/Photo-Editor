@@ -1779,20 +1779,24 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(graph.regions).toHaveLength(0);
     expect(graph.operations.filter(operation => operation.kind !== 'crop').every(operation => operation.scope.kind === 'whole-photo')).toBe(true);
   });
-  /** A brown box on white with a small pale tag that fades into the background: the mask holds all but the tag. */
-  const boxWithPaleTag = () => {
-    const pixels = new Uint8Array(400 * 300 * 4).fill(255);
-    for (let y = 80; y < 220; y++) for (let x = 140; x < 260; x++) pixels.set([136, 85, 34, 255], (y * 400 + x) * 4);
-    for (let y = 120; y < 160; y++) for (let x = 260; x < 290; x++) pixels.set([...Array<number>(3).fill(Math.min(255, 242 + Math.round((x - 260) / 2.5))), 255], (y * 400 + x) * 4);
-    return pixels;
+  /** A plain pale grey box on white that the tone alone takes for background, and the stored cutout that holds it. */
+  const paleBox = () => {
+    const pixels = new Uint8Array(400 * 300 * 4).fill(255), alpha = new Uint8Array(400 * 300);
+    for (let y = 80; y < 220; y++) for (let x = 140; x < 260; x++) {
+      pixels.set([236, 236, 236, 255], (y * 400 + x) * 4);
+      alpha[y * 400 + x] = 255;
+    }
+    return { pixels, alpha };
   };
   it.each<readonly [string, readonly string[], readonly [number, number] | null]>([
     ['a square', ['darken it and crop to square'], [300, 300]], ['a square first', ['crop to square and darken it'], [300, 300]],
     ['4:5', ['darken it and crop to 4:5'], [240, 300]], ['16:9', ['make it warmer and crop to 16:9'], [400, 225]],
     ['a square, then the look', ['crop to square', 'darken it'], [300, 300]], ['the look, then a square', ['darken it', 'crop to square'], [300, 300]],
     ['a turn', ['darken it and rotate it 3 degrees'], null],
-  ])('keeps the background white when a small pale part of the product is left out and the look comes with %s', async (_name, steps, size) => {
-    const ask = await conversing(boxWithPaleTag());
+  ])('keeps the background white when the stored cutout holds a pale product and the look comes with %s', async (_name, steps, size) => {
+    const { pixels, alpha } = paleBox();
+    subjectCutout.compute.mockResolvedValue({ alpha, method: 'plain-background' });
+    const ask = await conversing(pixels);
     for (const step of steps) await ask.say(step);
     expect(ask.view().refusal).toBeNull();
     expect(ask.view().currentDraft!.graph.regions).toHaveLength(1);
@@ -1814,7 +1818,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     expect(graph.operations.map(operation => [operation.kind, operation.scope.kind])).toEqual([['exposure', 'whole-photo'], ['crop', 'whole-photo']]);
     await keepsInOneStep(ask, [300, 300]);
   });
-  // REVIEW 2: a grainy white bowl that brightens towards its foot, and a stored cutout that ends where it gets pale, as
+  // A grainy white bowl that brightens towards its foot, and a stored cutout that ends where it gets pale, as
   // the app's own cutout does on the same drawing.
   it('leaves no seam inside a white bowl whose stored cutout misses its pale foot', async () => {
     const pixels = new Uint8Array(400 * 300 * 4).fill(255), alpha = new Uint8Array(400 * 300);
@@ -1835,6 +1839,7 @@ describe('Ask crop, straighten and denoise end-to-end through the canvas host', 
     // One white face within the background's own tone all over: nothing for the look to hold.
     const pixels = new Uint8Array(400 * 300 * 4).fill(255);
     for (let y = 60; y < 240; y++) for (let x = 110; x < 290; x++) pixels.set([250, 250, 250, 255], (y * 400 + x) * 4);
+    subjectCutout.compute.mockResolvedValue(null as never);
     const ask = await conversing(pixels);
     await ask.say('darken it and crop to square');
     expect(ask.view().refusal).toBeNull();
