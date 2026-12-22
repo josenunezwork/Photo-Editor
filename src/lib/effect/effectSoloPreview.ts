@@ -1,4 +1,4 @@
-import { getOpDefinition, hasOp } from '@/engine/ops/registry';
+import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import type { Document } from '@/model/Document';
@@ -105,7 +105,7 @@ export function effectSoloControlMeta(
     };
   }
 
-  const label = getOpDefinition(node.type).label;
+  const label = opDisplayLabel(node.type);
   const bypassedEnabledCount = layer.effects.filter((effect) => effect.id !== node.id && effect.enabled).length;
 
   if (active) {
@@ -161,7 +161,7 @@ export function createEffectSoloPreview(
     ...target,
     baseRevision: document.revision,
     bypassedEnabledCount: candidate.bypassedEnabledCount,
-    nodeLabel: getOpDefinition(candidate.node.type).label,
+    nodeLabel: opDisplayLabel(candidate.node.type),
     renderRevision,
     targetWasEnabled: candidate.node.enabled,
     totalNodeCount: candidate.layer.effects.length,

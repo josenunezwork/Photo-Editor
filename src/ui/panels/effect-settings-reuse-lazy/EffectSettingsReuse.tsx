@@ -2,7 +2,7 @@ import { useId, useLayoutEffect, useRef, useState } from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { ArrowRight, Copy, Search, X } from 'lucide-react';
 
-import { getOpDefinition } from '@/engine/ops/registry';
+import { getOpDefinition, opDisplayLabel } from '@/engine/ops/registry';
 import { effectParamDisplayLabel } from '@/lib/effect/effectParamLabels';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
@@ -64,7 +64,7 @@ export function EffectSettingsReuse({ owner, available, message, onClose, onPres
   const [draft, setDraft] = useState<ReviewDraft>(() => {
     const node = owner.node.deref();
     const original = node ? captureReuseValues(node) : null;
-    return { original, destination: COPY.source(getOpDefinition(owner.type).label, boundedReuseName(owner.layer.deref()?.name ?? ''),
+    return { original, destination: COPY.source(opDisplayLabel(owner.type), boundedReuseName(owner.layer.deref()?.name ?? ''),
       (owner.layer.deref()?.effects.findIndex((entry) => entry.id === owner.sourceId) ?? -1) + 1,
       (owner.document.deref()?.layers.findIndex((layer) => layer.id === owner.layerId) ?? -1) + 1),
       sources: reuseSourcePage(owner, '', 0, original !== null), source: null, values: null, fields: [], query: '', page: 0 };

@@ -10,7 +10,7 @@ import { vectorLayerKindLabel } from '@/lib/vector/vectorLayer';
 import { countNoun, dimensionText } from '@/lib/shell/copyFormat';
 import { joinCopyList } from './layerCopyList';
 import { LAYER_STYLE_LABELS } from './layerStyleMeta';
-import { getOpDefinition, hasOp } from '@/engine/ops/registry';
+import { hasOp, opDisplayLabel } from '@/engine/ops/registry';
 import { altKeyName, currentPlatformLabel, shortcutPlatform } from '@/lib/shell/shortcutLabels';
 
 const colorLabelNames: Record<LayerColorLabel, string> = {
@@ -278,10 +278,10 @@ function adjustmentRowName(layer: Pick<LayerMeta, 'effects'>): string | null {
   const enabled = nodes.filter((node) => node.enabled);
 
   if (enabled.length === 0) {
-    return getOpDefinition(nodes[0]!.type).label + ' off';
+    return opDisplayLabel(nodes[0]!.type) + ' off';
   }
 
-  const label = getOpDefinition(enabled[0]!.type).label;
+  const label = opDisplayLabel(enabled[0]!.type);
   return enabled.length === 1 ? label : label + ' + ' + (enabled.length - 1).toString();
 }
 
