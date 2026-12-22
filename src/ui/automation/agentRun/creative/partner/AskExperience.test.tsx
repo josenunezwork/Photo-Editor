@@ -349,6 +349,20 @@ describe('Ask controlled continuity and admission', () => {
     expect(screen.getByText('Project context')).toBeTruthy();
   });
 
+  it('shows Activity beside an open task only when the host says so, keeping the task mounted behind it', () => {
+    const input = props({ activeBody: 'activity', taskWorkspaceActive: true, activityBesideTask: true,
+      slots: { activity: <p>Paused request card</p>, context: <p>Context body</p>, workspaceSwitch: <section aria-label="General Image workspace">Task workspace</section> } });
+    const rendered = render(<AskExperience {...input} />);
+    expect(screen.getByText('Paused request card')).toBeTruthy();
+    expect(document.querySelector<HTMLElement>('[data-ask-conversation-scroll="true"]')?.hidden).toBe(true);
+    expect(screen.getByRole('region', { name: 'General Image workspace', hidden: true })).toBeTruthy();
+    expect(screen.queryByText('Context body')).toBeNull();
+    rendered.rerender(<AskExperience {...input} activeBody="context" />);
+    expect(screen.queryByText('Context body')).toBeNull();
+    expect(screen.queryByText('Paused request card')).toBeNull();
+    expect(document.querySelector<HTMLElement>('[data-ask-conversation-scroll="true"]')?.hidden).toBe(false);
+  });
+
   it('retains words through cancelled subject selection and does not submit on photo arrival', () => {
     const onOpenPhoto = vi.fn();
     const input = props({ view: noSource(), draft: { text: 'less glare', context: null }, onOpenPhoto });

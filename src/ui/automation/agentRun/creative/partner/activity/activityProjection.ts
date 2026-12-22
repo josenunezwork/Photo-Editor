@@ -8,10 +8,11 @@ import type { SeriesReviewControllerView } from '@/ui/automation/agentRun/creati
 import { ASK_REFUSAL_COPY } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import type { CreativeAssignmentViewV1 } from '@/lib/automation/agent/creativePartner/assignmentView';
 import type { AutomationJobItem, AutomationJobRecord } from '@/lib/automation/project/jobs/types';
+import type { GeneralImagePausedTurn } from '@/ui/automation/agentRun/generalImage/generalImageThreadSeat';
 import { ACTIVITY_COPY as COPY, activityOutcomeCopy, activityProgressCopy } from './activityCopy';
 
 export type ActivitySection = 'attention' | 'current' | 'parked' | 'completed';
-export type ActivityReviewTarget = Readonly<{ kind: 'assignment' | 'job' | 'series'; id: string }>;
+export type ActivityReviewTarget = Readonly<{ kind: 'assignment' | 'job' | 'series' | 'engine'; id: string }>;
 /** Display metadata supplied by the owning route; contains no execution capability. */
 export interface ActivityIdentity {
   readonly title: string;
@@ -30,6 +31,8 @@ export interface ActivityCardView extends ActivityIdentity {
   readonly partial: boolean;
   readonly snapshotsAvailable: boolean;
   readonly canStop: boolean;
+  /** The spend sentence the run's own result shows, copied as is and never recomputed; absent when it shows none. */
+  readonly spend?: string | null;
 }
 
 export function projectAssignmentActivity(view: CreativeAssignmentViewV1, identity: ActivityIdentity): ActivityCardView {
@@ -52,6 +55,18 @@ export function projectAssignmentActivity(view: CreativeAssignmentViewV1, identi
       : view.execution === 'awaiting-choice' && view.decision !== null ? COPY.needsDecision
       : view.execution === 'paused' ? COPY.paused : COPY.stopped,
     progress: null, detail: busy && view.publication === 'committed' ? COPY.kept : null, partial, snapshotsAvailable: view.sourceStatus !== 'unavailable', canStop: view.actions.stop.enabled,
+  };
+}
+
+/**
+ * A paused engine request in Ask's thread: Needs You, with the panel's own paused sentence as its status and the
+ * spend its result shows. Its one action opens the request where it waits; it has no Stop of its own here.
+ */
+export function projectPausedEngineActivity(turn: GeneralImagePausedTurn, updatedAt: number): ActivityCardView {
+  return {
+    title: turn.goal, project: null, direction: null, updatedAt, key: 'engine:paused', review: { kind: 'engine', id: 'paused' },
+    section: 'attention', origin: 'live', status: turn.status, progress: null, detail: null, partial: false,
+    snapshotsAvailable: true, canStop: false, spend: turn.spend,
   };
 }
 
