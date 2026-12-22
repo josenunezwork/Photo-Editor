@@ -154,7 +154,7 @@ export function RecordedTryOnPhotos({ automation, decode = decodeRecordedTryPhot
           aria-controls={helpId}
           aria-expanded={helpOpen}
           aria-label={RECORDED_REPLAY_DRAFT_COPY.help}
-          className={'focus-ring grid h-5 w-5 shrink-0 place-items-center rounded-full hover:text-primary ' + (helpOpen ? 'text-primary' : 'text-muted')}
+          className={'btn btn-hit btn-ghost focus-ring mo-press grid h-5 w-5 shrink-0 place-items-center rounded-full transition-colors duration-150 ease-pro hover:bg-button-fill hover:text-primary ' + (helpOpen ? 'text-primary' : 'text-muted')}
           onClick={() => setHelpOpen((open) => !open)}
           title={RECORDED_REPLAY_DRAFT_COPY.help}
           type="button"

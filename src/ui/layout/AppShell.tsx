@@ -1,5 +1,8 @@
+import { WaitBlock, WaitLine } from '@/ui/primitives/Waiting';
+import { WAITING_COPY } from '@/ui/primitives/waitingCopy';
 import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
+import { useAfterFirstScreen } from './useAfterFirstScreen';
 import { useAskStageFit } from './useAskStageFit';
 import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
 import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
@@ -38,12 +41,10 @@ import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
 import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
 import { EditorNotice, EditorNoticeContentContext, EditorNoticeSeatContext } from './EditorNoticeSeat';
 import { isNarrowPanelOwnedFocus } from './narrowPanelFocus';
-import {
-  ConfirmDialog,
-  Dialog,
-  IconButton,
-  Tooltip,
-} from '@/ui/primitives';
+import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
+import { Dialog } from '@/ui/primitives/Dialog';
+import { IconButton } from '@/ui/primitives/IconButton';
+import { Tooltip } from '@/ui/primitives/Tooltip';
 import {
   PANEL_DOCK_DEFAULT_WIDTH,
   PANEL_DOCK_KEYBOARD_LARGE_STEP,
@@ -109,7 +110,6 @@ import {
   APP_SHELL_HISTORY_COPY,
   HISTORY_ANNOUNCEMENT_REPEAT_MARK,
 } from '@/ui/layout/appShellHistoryCopy';
-import { BusyMark } from '@/ui/primitives/BusyMark';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Lazy Runtime and Chrome Boundaries — Automation, editor chrome, Agent Run, and Studio stay behind deliberate load seams.
@@ -135,15 +135,15 @@ const AutomationWorkspaceHost = retryableSurface(async () => ({
 // neither renders UI. Importing them statically pinned the whole
 // `src/lib/automation` graph (recipes, jobs database, agent + responses
 // protocols, AI-treatment planner) into the entry chunk for every cold boot,
-// including boots that never touch automation. They mount unconditionally and
-// immediately, so `window.gimpshopAutomation` still appears and queued jobs
-// still resume without user interaction — the deferral is a chunk boundary, not
-// a behaviour change. Browser automation clients wait for the global before using it.
+// including boots that never touch automation. They mount on every visit, right
+// after the first screen is drawn (`useAfterFirstScreen`), so
+// `window.gimpshopAutomation` still appears and queued jobs still resume
+// without user interaction, and evaluating them never holds up the Hub. Browser automation clients wait for the global before using it.
 const AutomationRoot = retryableSurface(async () => ({
   default: (await import('@/automationRuntime/AutomationRoot')).AutomationRoot,
 // A defect here still reaches the application boundary: this root owns document isolation, and an editor left
 // isolated with nothing to end the isolation offers no way out but the reload that screen gives.
-}), 'Automation', 'corner', { catches: 'loads' });
+}), 'Automation', 'corner', false, { catches: 'loads' });
 
 // All five lazy seats share the EditorChrome barrel. Hub actions that open the
 // editor start that import on hover, focus or press while preparing the
@@ -170,19 +170,19 @@ const importEditorChrome = () => {
 const editingTools = new SurfaceGroup('Editing Tools');
 const ToolOptionsBar = retryableSurface(async () => ({
   default: (await importEditorChrome()).ToolOptionsBar,
-}), 'Tool Options', 'seat-below', { group: editingTools });
+}), 'Tool Options', 'seat-below', false, { group: editingTools });
 const Toolbar = retryableSurface(async () => ({
   default: (await importEditorChrome()).Toolbar,
-}), 'Toolbar', 'seat-below', { group: editingTools });
+}), 'Toolbar', 'seat-below', false, { group: editingTools });
 const DocumentTabStrip = retryableSurface(async () => ({
   default: (await importEditorChrome()).DocumentTabStrip,
-}), 'Document Tabs', 'seat-below', { group: editingTools });
+}), 'Document Tabs', 'seat-below', false, { group: editingTools });
 const StatusBar = retryableSurface(async () => ({
   default: (await importEditorChrome()).StatusBar,
-}), 'Status Bar', 'seat-above', { group: editingTools });
+}), 'Status Bar', 'seat-above', false, { group: editingTools });
 const PanelDock = retryableSurface(async () => ({
   default: (await importEditorChrome()).PanelDock,
-}), 'Panels', 'inline', { group: editingTools });
+}), 'Panels', 'inline', false, { group: editingTools });
 const warmEditorChromeSurfaces = (): void => {
   void Promise.all([
     ToolOptionsBar.preload(),
@@ -261,7 +261,7 @@ const AgentWorkspaceShell = __AGENT_RUNS__
   : null;
 const CreativeStudioRoot = retryableSurface(async () => ({
   default: (await import('@/ui/creativeStudio/CreativeStudioRoot')).CreativeStudioRoot,
-}), 'Creative Studio');
+}), 'Creative Studio', 'dialog', false);
 
 // ── 2. Recovery and Isolation Primitives ──────────────────────────────────────
 
@@ -328,6 +328,13 @@ function focusAskComposer(event: { preventDefault: () => void }): void {
   composer.focus();
 }
 
+/** The grid's one tab stop is a windowed tile with no id, so its skip link looks for it. A filter that hides every photo leaves the page itself. */
+function focusProjectPhoto(event: { preventDefault: () => void }): void {
+  event.preventDefault();
+  const hub = document.querySelector<HTMLElement>('#project-hub');
+  (hub?.querySelector<HTMLElement>('[data-project-photo-target][tabindex="0"]') ?? hub?.querySelector<HTMLElement>('[data-project-detail]') ?? hub)?.focus();
+}
+
 const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-50 flex gap-2';
 
 /*
@@ -337,7 +344,7 @@ const SKIP_LINK_ROW_CLASS = 'pointer-events-none absolute left-3 top-2 z-50 flex
  * on nothing.
  */
 const SKIP_LINK_CLASS =
-  'focus-ring pointer-events-auto -translate-y-16 rounded border border-border bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-xl shadow-black/30 transition-transform duration-150 ease-pro focus:translate-y-0';
+  'focus-ring pointer-events-auto -translate-y-16 rounded border border-border bg-panel px-3 py-1.5 text-[12px] font-medium text-primary shadow-floating transition-transform duration-150 ease-pro focus:translate-y-0';
 
 /**
  * Isolate every sibling branch around the active Agent sheet without ever
@@ -454,12 +461,13 @@ export function AgentWorkspaceLoadingSurface({
           </IconButton>
         </Tooltip>
       </header>
-      <div
-        className="flex min-h-0 flex-1 items-center justify-center gap-2 p-6 text-[12px] text-secondary"
-        role="status"
-      >
-        <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
-        {`Loading ${loadingName}…`}
+      {/* A conversation: words above, the box to type in along the bottom. */}
+      <div className="flex min-h-0 flex-1 flex-col p-3">
+        <div aria-hidden="true" className="wait-quiet flex min-h-0 flex-1 flex-col gap-3">
+          <WaitBlock className="h-4 w-3/4" /><WaitBlock className="h-4 w-1/2" index={1} />
+          <WaitBlock className="mt-auto h-24 shrink-0 !rounded-lg" index={2} />
+        </div>
+        <WaitLine className="mt-2" long={WAITING_COPY.longLoad(loadingName)} status={WAITING_COPY.loading(loadingName)} />
       </div>
     </div>
   );
@@ -477,7 +485,7 @@ export function CreativeStudioLoadingSurface({ onClose }: { onClose: () => void 
   return (
     <div
       aria-busy="true"
-      className="fixed inset-0 z-50 flex flex-col bg-app"
+      className="wait-quiet fixed inset-0 z-50 flex flex-col bg-app"
       data-creative-studio-loading="true"
       onKeyDown={(event) => {
         if (event.key === 'Escape') {
@@ -500,12 +508,12 @@ export function CreativeStudioLoadingSurface({ onClose }: { onClose: () => void 
           </IconButton>
         </Tooltip>
       </header>
-      <div
-        className="flex min-h-0 flex-1 items-center justify-center gap-2 p-6 text-[12px] text-secondary"
-        role="status"
-      >
-        <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
-        Loading Creative Studio…
+      <div className="flex min-h-0 flex-1 flex-col">
+        <div aria-hidden="true" className="flex min-h-0 flex-1">
+          <div className="hidden w-52 shrink-0 space-y-2 bg-panel p-3 sm:block"><WaitBlock className="h-8" /><WaitBlock className="h-8" index={1} /><WaitBlock className="h-8" index={2} /></div>
+          <div className="min-w-0 flex-1 p-6"><WaitBlock className="h-5 w-56" /><WaitBlock className="mt-4 h-64" index={1} /></div>
+        </div>
+        <WaitLine className="p-3" long={`${WAITING_COPY.longLoad('Creative Studio')} ${WAITING_COPY.escCancels}`} status={WAITING_COPY.loading('Creative Studio')} />
       </div>
     </div>
   );
@@ -897,6 +905,7 @@ export function AppShell() {
     return true;
   }, [retireAutomationShow]);
 
+  const automationRootReady = useAfterFirstScreen(hubOpen);
   useEffect(() => registerEditorEntryWarmup(warmEditorChromeSurfaces), []);
   const idleEditorWarmupSettledRef = useRef(false);
   useEffect(() => {
@@ -1252,6 +1261,7 @@ export function AppShell() {
    * button, the restore button, or the agent column that replaces it.
    */
   const toolRailMounted = !creativeStudioOpen && !zenMode && !hubOpen;
+  const projectPhotosShown = useLibraryStore(state => state.hubProjectId !== null && (state.projects.find(project => project.id === state.hubProjectId)?.documents.length ?? 0) > 0);
   // Ask's box is the one place a keyboard user types a request; without this link it sat ~48 Tab presses from the top.
   const askSkipLinkMounted = agentWorkspaceActive && ((agentWorkspaceOpen && agentWorkspaceSurface === 'ask') || askSeatForSendingRun);
   const panelDockMounted =
@@ -1272,9 +1282,11 @@ export function AppShell() {
     <LazyBoundary>
       <CanvasActionsProvider>
         <EditorCommandRegistryProvider>
-          <Suspense fallback={null}>
-            <AutomationRoot />
-          </Suspense>
+          {automationRootReady ? (
+            <Suspense fallback={null}>
+              <AutomationRoot />
+            </Suspense>
+          ) : null}
           <EditorNoticeSeatContext.Provider value={noticeSeat}>
             <div
               aria-hidden={creativeStudioOpen || undefined}
@@ -1311,6 +1323,11 @@ export function AppShell() {
                 <a className={SKIP_LINK_CLASS} href={hubOpen ? '#project-hub' : '#canvas-workspace'}>
                   {hubOpen ? 'Skip to Projects' : 'Skip to canvas'}
                 </a>
+                {hubOpen && projectPhotosShown ? (
+                  <a className={SKIP_LINK_CLASS} href="#project-hub" onClick={focusProjectPhoto}>
+                    Skip to photos
+                  </a>
+                ) : null}
                 {askSkipLinkMounted ? (
                   <a className={SKIP_LINK_CLASS} href="#ask-composer" onClick={focusAskComposer}>
                     Skip to Ask
@@ -1340,7 +1357,7 @@ export function AppShell() {
               )}
               <div className="editor-notice-seat" data-editor-notice-seat="true" ref={setNoticeSeat}>{outsideNotice}</div>
               <main
-                className="relative grid min-h-0 min-w-0 w-full overflow-hidden graphite-canvas-frame border-y border-strong"
+                className="relative grid min-h-0 min-w-0 w-full overflow-hidden"
                 data-agent-workspace={
                   agentWorkspaceActive ? agentWorkspacePresentation : 'closed'
                 }
@@ -1397,7 +1414,7 @@ export function AppShell() {
                 {agentWorkspaceModalActive ? (
                   <div
                     aria-hidden="true"
-                    className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px]"
+                    className="fixed inset-0 z-40 bg-scrim backdrop-blur-[2px]"
                     data-agent-workspace-modal-layer="backdrop"
                   />
                 ) : null}
@@ -1751,7 +1768,7 @@ function AutomationIsolationGuard({ active }: { active: boolean }) {
       data-agent-workspace-modal-layer="automation-isolation"
       role="status"
     >
-      <div className="rounded border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-xl shadow-black/30">
+      <div className="rounded-floating border border-accent bg-panel-raised px-3 py-2 text-[12px] text-primary shadow-floating">
         {isolatedImageWorkMessage}
       </div>
     </div>
@@ -1893,7 +1910,7 @@ function serviceWorkerReloadWarningBody(
     parts.push('An Ask run is still in progress. Reloading now will stop it and discard unkept results.');
   }
   if (activeBatchJob) {
-    parts.push('A batch job is still running. Reloading now will pause it.');
+    parts.push('A batch run is still in progress. Reloading now will pause it.');
   }
   return parts.join(' ');
 }
@@ -2364,7 +2381,7 @@ function NarrowPanelDockSheet({
       <div
         aria-hidden={!open}
         className={
-          'fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] ' +
+          'fixed inset-0 z-40 bg-scrim backdrop-blur-[2px] ' +
           (open ? 'animate-fade-in' : 'pointer-events-none invisible')
         }
         data-narrow-panel-sheet-overlay={open ? 'open' : 'closed'}
@@ -2375,7 +2392,7 @@ function NarrowPanelDockSheet({
         aria-labelledby="narrow-panel-dock-title"
         aria-modal={open ? 'true' : undefined}
         className={
-          'fixed inset-y-0 right-0 z-50 flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-2xl shadow-black/45 outline-none ' +
+          'fixed inset-y-0 right-0 z-50 flex w-[min(340px,calc(100vw-var(--toolbar-w)))] flex-col border-l border-strong bg-panel shadow-dialog outline-none ' +
           (open ? 'animate-slide-up-fade' : 'pointer-events-none invisible')
         }
         data-narrow-panel-sheet={open ? 'open' : 'closed'}

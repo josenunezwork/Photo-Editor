@@ -1,3 +1,4 @@
+import { useWaitStage } from '@/ui/primitives/Waiting';
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 
 import { EnergyEdge } from '@/ui/primitives/energyEdge';
@@ -13,8 +14,6 @@ import { HUB_OPENING_PHOTO_COPY } from './hubOpeningPhotoCopy';
 
 /** Reading a file is not Ask's work, so the light does not count toward the Ask button (`ask={false}`). */
 const OPENING_ENERGY = energyView('reading');
-/** A photo still decoding after this long (a large JPEG) shows its line alone, so the open never looks stalled. */
-const SLOW_DECODE_MS = 200;
 
 function useWindowSize(): readonly [number, number] {
   const read = () => [window.innerWidth, window.innerHeight] as const;
@@ -44,25 +43,21 @@ function containedRect(box: HubOpeningPhotoBox, width: number, height: number): 
  * its first painted frame.
  *
  * The layer stays transparent (the Hub visible) until the photo has decoded, then fades in: going opaque first
- * showed one blank frame. A decode slower than `SLOW_DECODE_MS` shows the status line alone instead.
+ * showed one blank frame. A decode slower than `WAIT_QUIET_MS` shows the status line alone instead.
  */
 export function HubOpeningPhoto({ photo }: Readonly<{ photo: HubOpeningPhotoState }>) {
   const [windowWidth, windowHeight] = useWindowSize();
   const [natural, setNatural] = useState<readonly [number, number] | null>(null);
-  const [slow, setSlow] = useState(false);
+  // A photo still decoding when the quiet stage ends (a large JPEG) shows its line alone, so the open never looks stalled.
+  const stage = useWaitStage();
   const rootRef = useRef<HTMLDivElement>(null);
   const edges = getEditorCanvasEdges();
   const box = hubOpeningPhotoBox(windowWidth, windowHeight, edges);
   const fitted = natural ? containedRect(box, natural[0], natural[1]) : null;
-  const shown = fitted !== null || slow;
+  const shown = fitted !== null || stage !== 'quiet';
   const rect: CSSProperties = fitted ?? { left: box.left, top: box.top, width: box.width, height: box.height, visibility: 'hidden' };
   // Under the photo; centred in the box while a slow decode shows the line alone.
   const lineTop = fitted ? fitted.top + fitted.height + 14 : box.top + box.height / 2 - 8;
-
-  useEffect(() => {
-    const timer = window.setTimeout(() => { setSlow(true); }, SLOW_DECODE_MS);
-    return () => { window.clearTimeout(timer); };
-  }, []);
 
   // The Hub's own controls keep keyboard focus otherwise: Enter on the button that opened the picker started a
   // second open over this one. Only siblings this layer made inert are restored. Going inert blurs the control that
@@ -121,7 +116,7 @@ export function HubOpeningPhoto({ photo }: Readonly<{ photo: HubOpeningPhotoStat
         role="status"
         style={{ left: box.left, width: box.width, top: lineTop }}
       >
-        {HUB_OPENING_PHOTO_COPY.opening(photo.name)}
+        {stage === 'long' ? HUB_OPENING_PHOTO_COPY.stillOpening(photo.name) : HUB_OPENING_PHOTO_COPY.opening(photo.name)}
       </p>
     </div>
   );

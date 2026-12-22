@@ -3,7 +3,7 @@ import { createSubjectBackgroundPreparation, type SubjectBackgroundPreparationPo
 import { askPreparationWorkerAvailable, askPreparationWorkerClient } from './askPreparationWorkerClient';
 import type { SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import type { CreativePartnerRegionReviewV1, CreativePartnerSubjectBackgroundControls } from './creativePartnerCanvasTypes';
-import { SUBJECT_BACKGROUND_REFUSAL_COPY } from './creativePartnerSubjectBackgroundCopy';
+import { SUBJECT_BACKGROUND_REFUSAL_COPY, type AskRefusalCause } from './creativePartnerSubjectBackgroundCopy';
 import { MODEL_START_COPY } from '@/lib/segmentation/modelStartCopy';
 
 export interface CreativePartnerSubjectBackgroundPorts extends SubjectBackgroundPreparationPorts {
@@ -40,8 +40,18 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
     if (cache.needsConnection()) { failure = MODEL_START_COPY.message; return; }
     failure = status === 'no-subject' || status === 'too-large' || status === 'unavailable'
       ? SUBJECT_BACKGROUND_REFUSAL_COPY[status]
-      : sourceTier === 'S4' ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered
-        : status === 'translucent' ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent : SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported;
+      : status === 'translucent' ? SUBJECT_BACKGROUND_REFUSAL_COPY.translucent
+        : sourceTier === 'S4' ? SUBJECT_BACKGROUND_REFUSAL_COPY.layered : SUBJECT_BACKGROUND_REFUSAL_COPY.unsupported;
+  };
+  /** Why the last product matte is missing. A mark on the photo does not help there, so its sentences never ask for one. */
+  const missingProductCause = (): AskRefusalCause | null => {
+    switch (cache.getStatus()) {
+      case 'no-subject': return 'no-product';
+      case 'too-large': return 'product-too-large';
+      case 'translucent': return 'nothing-visible';
+      case 'unavailable': return cache.needsConnection() ? 'needs-connection' : 'detection-failed';
+      default: return null;
+    }
   };
   async function resolve(target: SubjectBackgroundTarget, signal: AbortSignal) {
     failure = null;
@@ -197,6 +207,7 @@ export function createCreativePartnerSubjectBackground(ports: CreativePartnerSub
       return working && !cache.subjectNeedsPick() ? working : null;
     },
     getStatus: () => cache.getStatus(),
+    missingProductCause,
     getRefusalReason: () => cache.getRefusalReason(),
     hasFace: () => cache.hasFace(),
     isSubjectLowConfidence: () => cache.isSubjectLowConfidence(),

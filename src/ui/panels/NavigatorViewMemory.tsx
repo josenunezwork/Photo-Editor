@@ -1,6 +1,6 @@
 import { useId, useLayoutEffect, useRef } from 'react';
 
-import { Trash2 } from 'lucide-react';
+import { Trash2 } from '@/ui/icons/startupIcons';
 
 import { Tooltip } from '@/ui/primitives';
 

@@ -33,11 +33,22 @@ vi.mock('@/ui/primitives', async (importOriginal) => {
   };
 });
 import { useHistoryRecipeWorkflow } from './useHistoryRecipeWorkflow';
+import { clearRecordedStepsSource, recordedStepsSource } from '@/ui/automation/projectMission/recordedStepsSource';
+import { useLibraryStore } from '@/state/libraryStore';
+
+const link = vi.hoisted(() => ({ projectId: null as string | null }));
+vi.mock('@/ui/projects/projectDocumentLinkage', () => ({
+  getProjectDocumentLink: () => (link.projectId ? { projectId: link.projectId, refId: 'photo-1' } : undefined),
+}));
+vi.mock('@/lib/shell/projectHub', () => ({ openProjectHub: (options: { onApplied?: () => void }) => options.onApplied?.() }));
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
   localStorage.clear();
+  link.projectId = null;
+  clearRecordedStepsSource();
+  useLibraryStore.setState({ projects: [], projectAutomationProjectId: null });
 });
 
 function RecorderHarness() {
@@ -190,26 +201,26 @@ describe('HistoryRecipeRecorderDialog', () => {
     expect(COPY.refused).toBe('Couldn’t save. Nothing was changed. Try again.');
   });
 
-  it('uses the shared Dialog shell with icon tile, subtitle, header close button, ellipsis-free dialog title, and initial focus on Recipe Name', () => {
+  it('uses the shared Dialog shell with icon tile, subtitle, header close button, ellipsis-free dialog title, and initial focus on Name', () => {
     installHistory();
     openRecorder();
     const dialog = screen.getByRole('dialog');
     expect(dialog.querySelector('[data-dialog-icon-tile="tool"]')).not.toBeNull();
-    expect(COPY.title).toBe('Save These Steps as a Recipe');
-    expect(HISTORY_RECIPE_WORKFLOW_COPY.title).toBe('Save These Steps as a Recipe…');
-    expect(screen.getByRole('heading', { name: 'Save These Steps as a Recipe' })).toBeTruthy();
+    expect(COPY.title).toBe('Save These Steps');
+    expect(HISTORY_RECIPE_WORKFLOW_COPY.title).toBe('Save These Steps…');
+    expect(screen.getByRole('heading', { name: 'Save These Steps' })).toBeTruthy();
     expect(dialog.textContent).toContain('From “Recipe source” · 2 steps selected');
 
     const nameInput = screen.getByLabelText<HTMLInputElement>(COPY.nameLabel);
     expect(globalThis.document.activeElement).toBe(nameInput);
 
-    const headerClose = screen.getByRole('button', { name: 'Close Save These Steps as a Recipe dialog' });
+    const headerClose = screen.getByRole('button', { name: 'Close Save These Steps dialog' });
     expect(globalThis.document.activeElement).not.toBe(headerClose);
     fireEvent.click(headerClose);
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
-  it('tucks internal Recipe ID under collapsed Recipe details and preserves pre-existing stored recipes unchanged', () => {
+  it('tucks the internal ID under collapsed Details and keeps steps saved earlier unchanged', () => {
     const legacyRecipe = {
       id: 'legacy-stored-recipe-v1',
       name: 'Existing Catalog Look',
@@ -255,11 +266,34 @@ describe('HistoryRecipeRecorderDialog', () => {
     expect(items).toHaveLength(7);
     expect(within(items[5]!).getByText(historyRecorderRangeRow(5, 'Paint 6'))).toBeTruthy();
     expect(within(items[6]!).getByText(historyRecorderRangeRow(6, 'Paint 7'))).toBeTruthy();
-    expect(within(list).getAllByText('This command did not retain an exact reusable recipe step.')).toHaveLength(7);
+    expect(within(list).getAllByText('This step can’t be repeated on other photos.')).toHaveLength(7);
     expect(screen.queryByRole('region', { name: /Commands Blocking/i })).toBeNull();
     expect(screen.queryByText(/more blocking/i)).toBeNull();
 
     const dialog = screen.getByRole('dialog');
     expect(dialog.innerHTML).not.toContain('text-[10px]');
+  });
+
+  it('after saving from a project photo, one primary action opens Apply Recorded Steps on that project', async () => {
+    link.projectId = 'p1';
+    useLibraryStore.setState({ projects: [{ id: 'p1', name: 'Shop', createdAt: 1 } as never] });
+    installHistory();
+    openRecorder();
+    chooseRange(1, 1);
+    expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    fireEvent.click(await screen.findByRole('button', { name: COPY.apply }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    await vi.waitFor(() => expect(useLibraryStore.getState().projectAutomationProjectId).toBe('p1'));
+    expect(recordedStepsSource('p1')).toBe('photo-1');
+  });
+
+  it('after saving from any other photo, says where the steps are', () => {
+    installHistory();
+    openRecorder();
+    chooseRange(1, 1);
+    fireEvent.click(screen.getByRole('button', { name: COPY.save }));
+    expect(screen.getByText(COPY.where)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: COPY.apply })).toBeNull();
   });
 });

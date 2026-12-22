@@ -142,7 +142,7 @@ async function encodePreviewPng(sample: Readonly<{ width: number; height: number
   const context = typeof OffscreenCanvas === 'undefined' ? null : new OffscreenCanvas(sample.width, sample.height).getContext('2d');
   if (context) {
     context.putImageData(new ImageData(new Uint8ClampedArray(sample.data.buffer as ArrayBuffer, sample.data.byteOffset, sample.data.byteLength), sample.width, sample.height), 0, 0);
-    const { blobToDataUrl } = await import('../snapshot/snapshotEncode');
+    const { blobToDataUrl } = await import('@/ui/canvas/snapshot/snapshotEncode');
     return blobToDataUrl(await context.canvas.convertToBlob({ type: 'image/png' }));
   }
   const { encodeRgba8Png } = await import('@/lib/export/pngWriter');

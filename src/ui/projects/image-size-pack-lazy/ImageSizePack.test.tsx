@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ImageSizePack } from './ImageSizePack';
@@ -38,7 +38,8 @@ async function ready() {
   fireEvent.load(await screen.findByRole('img'));
   expect((screen.getByLabelText(COPY.selectOutput('s01-source.png')) as HTMLInputElement).disabled).toBe(false);
   fireEvent.click(screen.getByRole('radio', { name: COPY.native })); fireEvent.load(screen.getByRole('img'));
-  fireEvent.click(screen.getByLabelText(COPY.selectOutput('s01-source.png')));
+  // Every copy the person asked for is selected once it is made; nothing is saved until a save button is pressed.
+  expect((screen.getByLabelText(COPY.selectOutput('s01-source.png')) as HTMLInputElement).checked).toBe(true);
 }
 it.each([true, false])('gives settled delivery primary styling with directory support %s', async directorySupported => {
   if (directorySupported) window.showDirectoryPicker = vi.fn();
@@ -111,6 +112,12 @@ it('selects settled ready outputs without inspection and preserves selection acr
   expect(screen.queryByRole('img')).toBeNull();
   // The list's bulk action shares the 32 px, 13 px dialog size with the footer's buttons.
   expect(screen.getByRole('button', { name: COPY.allReady(1) }).className).toBe(BUTTON_SECONDARY_LARGE);
+  expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(true);
+  expect(screen.getByText(COPY.selected(1, 1))).toBeTruthy();
+  for (const name of [COPY.allReady(1), COPY.zip]) expect(screen.getByRole('button', { name }).getAttribute('aria-disabled')).toBe(name === COPY.zip ? null : 'true');
+  expect(createZipWorker).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: COPY.clearSelection }));
+  expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(false);
   fireEvent.click(screen.getByRole('button', { name: COPY.allReady(1) }));
   expect((screen.getByLabelText(COPY.selectOutput('one.png')) as HTMLInputElement).checked).toBe(true);
   fireEvent.click(screen.getByRole('button', { name: COPY.inspect('one.png') }));
@@ -182,6 +189,10 @@ it('binds ZIP completion to its intent and ignores valid replies for another int
   expect(receipt.textContent).toContain(COPY.zipFact);
   expect(receipt.textContent).toContain(COPY.downloaded);
   expect(receipt.textContent).not.toContain(COPY.saved);
+  // Spoken: the outcome, and never the file list, which changes with every file.
+  const spoken = within(receipt as HTMLElement).getByRole('status').textContent;
+  expect(spoken).toContain(COPY.zipRequested(1));
+  expect(spoken).not.toContain(COPY.downloaded);
 });
 it.each([null, {}, { id: 'current', zip: 'bad' }, { generation: 'wrong-phase', done: true }])('refuses malformed ZIP replies without download: %j', async data => {
   mount(); start(); await ready();
@@ -279,6 +290,13 @@ it('keeps Prepare focusable and says why while the colour confirmation is off', 
   expect(prepare().hasAttribute('aria-disabled')).toBe(false);
   fireEvent.click(prepare());
   expect(worker.postMessage).toHaveBeenCalledOnce();
+});
+it('names each size’s fields as a group, and its buttons as one', () => {
+  mount();
+  fireEvent.click(screen.getByRole('button', { name: COPY.add }));
+  expect(within(screen.getByRole('group', { name: 'Size 2' })).getByRole('button', { name: COPY.removeSize(1) })).toBeTruthy();
+  expect(within(screen.getByRole('group', { name: COPY.delivery })).getByRole('button', { name: /^Prepare/u })).toBeTruthy();
+  expect(screen.queryByRole('contentinfo')).toBeNull();
 });
 it('holds both delivery buttons with their reason until an output is selected', async () => {
   window.showDirectoryPicker = vi.fn();

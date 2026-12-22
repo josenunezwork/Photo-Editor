@@ -3,9 +3,7 @@ import { sourceToDocumentPoint } from '@/lib/layer/layerTransform';
 import type { Layer } from '@/model/Layer';
 import { wholeLayerPixelOpReadbackMatches } from './wholeLayerPixelOpTransaction';
 import {
-  type SpatialContentAwareFillLease,
-  type SpatialContentAwareFillRequest,
-  type SpatialContentAwareFillRequestSnapshot,
+  type SpatialContentAwareFillRequest, type SpatialContentAwareFillRequestSnapshot,
 } from './spatialContentAwareFill';
 
 /**
@@ -13,7 +11,6 @@ import {
  * Content-Aware Fill.  It differs only in its deterministic local treatment.
  */
 export type SpatialOpaqueCoverRequest = SpatialContentAwareFillRequest;
-export type SpatialOpaqueCoverLease = SpatialContentAwareFillLease;
 export type SpatialOpaqueCoverRequestSnapshot = SpatialContentAwareFillRequestSnapshot;
 
 export type SpatialOpaqueCoverResult =

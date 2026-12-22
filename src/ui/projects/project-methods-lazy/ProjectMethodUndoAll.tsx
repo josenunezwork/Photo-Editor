@@ -4,6 +4,7 @@ import { MoreHorizontal, Undo2 } from 'lucide-react';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { CONFIRM_ACTION_BUTTON_CLASS, CONFIRM_CANCEL_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { Dialog } from '@/ui/primitives/Dialog';
+import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_SURFACE_CLASS } from '@/ui/primitives/menuStyles';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON } from './projectMethodsStyles';
 
@@ -18,7 +19,7 @@ export interface ProjectMethodReviewMenuItem {
   readonly onSelect: () => void;
 }
 
-const ITEM = 'focus-ring flex min-h-8 cursor-default select-none items-center rounded px-2 py-1.5 text-primary outline-none transition-colors duration-150 ease-pro data-[disabled]:opacity-50 data-[highlighted]:bg-hover';
+const ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
 
 /** Secondary actions menu; absent whenever no items apply. */
 export function ProjectMethodReviewMenu({
@@ -50,7 +51,7 @@ export function ProjectMethodReviewMenu({
       </button>
     </DropdownMenu.Trigger>
     <DropdownMenu.Portal>
-      <DropdownMenu.Content align="end" className="z-50 min-w-[220px] rounded-floating border border-border bg-elevated p-1 text-[12px] [box-shadow:var(--shadow-dialog)]"
+      <DropdownMenu.Content align="end" {...MENU_PLACEMENT} className={'min-w-[220px] ' + MENU_SURFACE_CLASS}
         onCloseAutoFocus={event => { if (opensDialog.current) { opensDialog.current = false; event.preventDefault(); } }} side={side} sideOffset={4}>
         {items.map(item => <DropdownMenu.Item className={ITEM} disabled={item.disabled} key={item.key} title={item.title}
           onSelect={() => { opensDialog.current = item.opensDialog !== false; item.onSelect(); }} {...{ [item.dataAttribute]: 'true' }}>{item.label}</DropdownMenu.Item>)}

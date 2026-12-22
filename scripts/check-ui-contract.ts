@@ -1013,7 +1013,7 @@ export const COLOR_FAMILY_KEYWORDS: Readonly<Record<string, RegExp>> = {
   caret: NO_KEYWORDS,
   accent: /^auto$/,
   decoration: /^(?:solid|double|dotted|dashed|wavy|auto|from-font|slice|clone)$/,
-  shadow: /^(?:sm|md|lg|xl|inner|none)$/,
+  shadow: /^(?:sm|md|lg|xl|inner|none|raised|floating|dialog|thumb)$/,
   fill: /^none$/,
   stroke: /^none$/,
 };

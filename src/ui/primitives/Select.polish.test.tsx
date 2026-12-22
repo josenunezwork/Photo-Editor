@@ -46,7 +46,7 @@ describe('Select polish', () => {
     const hints = document.querySelectorAll('[data-select-shortcut]');
     expect(hints).toHaveLength(2);
     expect(hints[0].getAttribute('aria-hidden')).toBe('true');
-    expect(hints[0].className).toContain('text-muted');
+    expect(hints[0].className).toContain('text-secondary');
     // The accessible name of an option stays its label, not label plus chord.
     expect(screen.getByRole('option', { name: 'Multiply' })).toBeTruthy();
   });

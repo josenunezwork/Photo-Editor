@@ -1159,7 +1159,7 @@ describe('subject and background limitations', () => {
     expect(status).toBeTruthy();
     expect(status!.classList.contains('sr-only')).toBe(false);
     expect(document.querySelector('[data-ask-reply="true"]')).toBeNull();
-    expect(screen.getByRole('button', { name: 'Lasso' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Lasso' })).toBeNull();
     expect(onOpenEngine).not.toHaveBeenCalled(); expect(onInput).not.toHaveBeenCalled(); expect(run).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button', { name: ASK_COPY.openInEngine }));
     expect(onOpenEngine).toHaveBeenCalledExactlyOnceWith('blur the background');
@@ -1168,13 +1168,20 @@ describe('subject and background limitations', () => {
   it('says to flatten the photo, with the button for it, when centring cannot use its layers', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' }), run = vi.fn();
     const commands = [{ id: 'tool:lasso', title: 'Lasso', group: 'Tools', enabled: true, run: vi.fn() },
-      { id: 'image:flatten', title: 'Flatten Image', group: 'Image', enabled: true, run }];
+      { id: 'editor.image.flatten-image', title: 'Flatten Image', group: 'Image', enabled: true, run }];
     render(<AskExperience {...props({ view, subjectBackgroundFailure: PRODUCT_DRAFT_COPY.layered,
-      messages: [{ id: 'request', role: 'user', text: 'centre the product' }], editorCommands: commands, getEditorCommands: () => commands })} />);
+      messages: [{ id: 'request', role: 'user', text: 'center the product' }], editorCommands: commands, getEditorCommands: () => commands })} />);
     expect(screen.getAllByRole('status').some(element => element.textContent === PRODUCT_DRAFT_COPY.layered)).toBe(true);
     expect(screen.queryByRole('button', { name: 'Lasso' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Flatten Image' }));
     expect(run).toHaveBeenCalledOnce();
+  });
+  it.each([PRODUCT_DRAFT_COPY.besideDraft, PRODUCT_DRAFT_COPY.besideProduct])('offers no selection tool for "%s"', reason => {
+    const lasso = [{ id: 'tool:lasso', title: 'Lasso', group: 'Tools', enabled: true, run: vi.fn() }];
+    render(<AskExperience {...props({ view: creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' }), subjectBackgroundFailure: reason,
+      messages: [{ id: 'request', role: 'user', text: 'center the product' }], editorCommands: lasso, getEditorCommands: () => lasso })} />);
+    expect(screen.getAllByText(reason).length).toBeGreaterThan(0);
+    expect(screen.queryByRole('button', { name: 'Lasso' })).toBeNull();
   });
   it('does not offer the engine when disconnected or retain the limitation after success', () => {
     const view = creativeAssignmentViewFixtureV1({ brief: null, refusal: 'unsupported' });
@@ -1627,7 +1634,7 @@ it('never shows an engine prompt beside a live draft unless the unserved request
           reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood },
         },
         messages: [
-          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48%.', replyDrafted: true },
           { id: 'm2', role: 'user', text: 'not that much', replyDrafted: false },
         ],
         onConnectEngine,
@@ -1647,7 +1654,7 @@ it('never shows an engine prompt beside a live draft unless the unserved request
           reply: null,
         },
         messages: [
-          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48%.', replyDrafted: true },
           { id: 'm2', role: 'user', text: 'clean it up for my shop', replyDrafted: false },
         ],
         onOpenEngine,
@@ -1667,7 +1674,7 @@ it('never shows an engine prompt beside a live draft unless the unserved request
           reply: { kind: 'hint', reason: 'not-understood', text: CREATIVE_ASSIGNMENT_REPLY_COPY_V1.notUnderstood },
         },
         messages: [
-          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48 %.', replyDrafted: true },
+          { id: 'm1', role: 'user', text: 'make it warmer', reply: 'Warmer, +48%.', replyDrafted: true },
           { id: 'm2', role: 'user', text: 'add a red balloon', replyDrafted: false },
         ],
         onConnectEngine,
@@ -1847,6 +1854,23 @@ describe('set starting points', () => {
     mounted.rerender(<AskExperience {...props({ view, messages: [{ id: 'm', role: 'user', text: 'warmer' }] })} canAdmitProjectSet />);
     await waitFor(() => expect(mounted.container.querySelector('[data-ask-set-start]')?.getAttribute('data-ask-set-start')).toBe('pinned'));
     expect(mounted.container.querySelector('[data-ask-set-start="true"]')).toBeNull();
+  });
+
+  it('puts the set’s starter chips just above the box, once, and none after a request', async () => {
+    const view = noSource();
+    const mounted = render(<AskExperience {...props({ view })} canAdmitProjectSet />);
+    const chips = () => mounted.container.querySelectorAll('[data-ask-set-starters]');
+    await waitFor(() => expect(chips()).toHaveLength(1));
+    const scroller = mounted.container.querySelector('[data-ask-conversation-scroll]')!;
+    expect(scroller.compareDocumentPosition(chips()[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(chips()[0]!.compareDocumentPosition(screen.getByRole('textbox')) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    // Typed words are a request of their own, so the chips stand down until the box is empty again.
+    mounted.rerender(<AskExperience {...props({ view, draft: { text: 'warmer', context: null } })} canAdmitProjectSet />);
+    expect(chips()).toHaveLength(0);
+    mounted.rerender(<AskExperience {...props({ view })} canAdmitProjectSet />);
+    await waitFor(() => expect(chips()).toHaveLength(1));
+    mounted.rerender(<AskExperience {...props({ view, messages: [{ id: 'm', role: 'user', text: 'warmer' }] })} canAdmitProjectSet />);
+    expect(chips()).toHaveLength(0);
   });
 
   it.each(ASK_SET_STARTERS.slice(1).map(starter => [starter.label, starter.text]))('reads “%s” as direct on-device set adjustments', (_label, text) => {

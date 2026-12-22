@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useRef } from 'react';
 import type { ReactElement } from 'react';
-import { ASK_CORNER_SPARK, ASK_RING_RADIUS, askGlyphStrokeWidth, askSparkPath, type AskGlyphSize } from './askSpark';
+import { ASK_AGAIN_ARC_PATH, ASK_CORNER_SPARK, ASK_FRAME_OPEN_PATH, ASK_RING_RADIUS, askGlyphStrokeWidth, askSparkPath, type AskGlyphSize } from './askSpark';
 import { MOTION_EASE, MOTION_MS, playLoop } from './motion';
 import { usePrefersReducedMotion } from './compareSplit';
 
@@ -69,7 +69,7 @@ const dashed = (mark: Mark, dash: number, period: number, offset: number): Mark 
 
 const C = spark(ASK_CORNER_SPARK);
 const FRAME = (kind: Kind = 'line') => rect(2.25, 2.25, 11.5, 2.75, kind);
-const FRAME_OPEN = path('M8 2.25H5A2.75 2.75 0 0 0 2.25 5V11A2.75 2.75 0 0 0 5 13.75H11A2.75 2.75 0 0 0 13.75 11V8');
+const FRAME_OPEN = path(ASK_FRAME_OPEN_PATH);
 const BRACKET_TOP_LEFT = path('M2.25 6V5A2.75 2.75 0 0 1 5 2.25H6');
 const BRACKET_BOTTOM_LEFT = path('M2.25 10V11A2.75 2.75 0 0 0 5 13.75H6');
 const BRACKET_BOTTOM_RIGHT = path('M13.75 10V11A2.75 2.75 0 0 1 11 13.75H10');
@@ -94,7 +94,7 @@ const GLYPHS: Readonly<Record<AskGlyphName, readonly Mark[]>> = {
   cleanUp: [circle(6.25, 9.75, 1, 'dot'), circle(4.25, 11.75, 0.8, 'dot'), circle(2.75, 13.25, 0.6, 'dot'), spark(askSparkPath(10.5, 5.5, 4))],
   reframe: [BRACKET_TOP_LEFT, BRACKET_BOTTOM_LEFT, BRACKET_BOTTOM_RIGHT, rect(5.25, 6.75, 4, 1.25, 'tint'), C],
   tone: [circle(8, 8, ASK_RING_RADIUS), path('M8 2.25A5.75 5.75 0 0 1 8 13.75Z', 'tint')],
-  retry: [path('M7.25 4.25A4.75 4.75 0 1 0 11.98 9.41'), C],
+  retry: [path(ASK_AGAIN_ARC_PATH), C],
   area: [AREA],
   whole: [FRAME('tint')],
   reference: [SHEET_BACK, SHEET_FRONT()],
