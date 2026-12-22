@@ -184,6 +184,7 @@ import { layoutFrameColumns } from '@/model/LayoutFrame';
 import { penDraftToVectorPath } from '@/lib/shell/penDraft';
 import { flattenVectorPath } from '@/lib/vector/vector';
 import { shapePathFromRect } from '@/model/VectorContent';
+import { useOpeningDocumentLabel } from './hooks/useOpeningDocumentLabel';
 import { useWindowFileDrop } from './hooks/useWindowFileDrop';
 import { shouldPublishCanvasSizeDuringRecovery } from './transientDocumentLifecycle';
 import { isSupportedImageFile } from '@/lib/image/imageFileSupport';
@@ -2149,7 +2150,9 @@ export function CanvasView() {
   const [notificationHistory, setNotificationHistory] = useState<EditorNotification[]>([]);
   const [workBusyLabel, setBusyLabel] = useState<string | null>(null);
   const { outline: { selectionBoundary, drawMarchingAnts, advanceSelectionBoundary }, loading: selectionOutlineLoading, failed: selectionOutlineFailed, retry: retrySelectionOutline } = useSelectionOutline(Boolean(document?.selection?.bounds || wandPreviewSelection?.bounds || displayedOverlayPreview?.bounds));
-  const busyLabel = workBusyLabel ?? (selectionOutlineLoading ? selectionOutlineBusyLabel : null);
+  const openingLabel = useOpeningDocumentLabel();
+  // The Hub shows its own opening photo.
+  const busyLabel = workBusyLabel ?? (hubOpen ? null : openingLabel) ?? (selectionOutlineLoading ? selectionOutlineBusyLabel : null);
   const [lookPresetPreviewState, setLookPresetPreviewState] = useState<LookPresetPreviewSummary | null>(null);
   const [transientDocumentPreviewState, setTransientDocumentPreviewState] = useState<{
     leaseToken: string;
