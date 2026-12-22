@@ -527,7 +527,8 @@ describe('ToolOptionsBar overflow into More', () => {
       width = 1000;
       act(() => ResizeObserverMock.notify());
       expect(barGroups()).toEqual(['text-font', 'text-color', 'text-emphasis', 'text-alignment', 'text-line-height', 'text-style-preset']);
-      expect(screen.getByRole('textbox')).not.toBeNull();
+      // Text size never leaves; the placeholder default is the first thing to go.
+      expect(screen.queryByRole('textbox', { name: textPlacementCopy.newTextDefaults })).toBeNull();
       expect(screen.getByRole('spinbutton', { name: 'Text font size' })).not.toBeNull();
     } finally {
       rect.mockRestore();

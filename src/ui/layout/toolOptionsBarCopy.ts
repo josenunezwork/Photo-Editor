@@ -64,6 +64,7 @@ export const toolOptionsBarCopy = {
     'paint-opacity': 'Opacity',
     'paint-hardness': 'Hardness',
     'text-guide': 'Summary',
+    'text-placeholder': 'Placeholder text',
     'text-tracking': 'Tracking',
     'text-line-height': 'Line height',
     'text-style-preset': 'Style',

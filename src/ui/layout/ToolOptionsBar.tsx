@@ -1843,15 +1843,16 @@ function textToolControls({
           </div>
         </div>,
       )}
-      <label className="flex w-[140px] items-center gap-2 text-[11px] text-secondary">
-        <span className="shrink-0 text-secondary">{textPlacementCopy.newTextDefaults}</span>
+      {group('text-placeholder', <div className="flex items-center gap-2">
+        <span aria-hidden="true" className="shrink-0 text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{textPlacementCopy.newTextDefaults}</span>
         <input
-          className="focus-ring h-7 min-w-0 flex-1 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
+          aria-label={textPlacementCopy.newTextDefaults}
+          className="focus-ring h-7 w-[122px] min-w-0 rounded bg-control-fill px-2 text-[12px] text-primary transition-colors duration-150 ease-pro hover:bg-control-fill-hover"
           onChange={(event) => onContentChange(event.currentTarget.value)}
           spellCheck={false}
           value={content}
         />
-      </label>
+      </div>)}
     </div>
   );
 }
