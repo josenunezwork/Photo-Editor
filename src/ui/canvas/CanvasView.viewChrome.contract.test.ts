@@ -330,10 +330,9 @@ describe('canvas guide hit strip', () => {
     expect(frames).toBeGreaterThan(start);
     const region = CANVAS_VIEW.slice(start, frames);
 
-    expect(region).toContain('const stroke = guideStrokeStyle(active);');
+    expect(region).toContain('const stroke = guideStrokeStyle(active, canvasInk);');
     expect(region).toContain('context.lineWidth = stroke.lineWidth;');
     expect(region).toContain('context.strokeStyle = stroke.strokeStyle;');
-    expect(region).not.toContain("active ? '#7aa8ff' : '#3b82f6'");
 
     // The layout frames that follow set their own dash and colour but never a
     // width, so a focused guide must hand the shared stroke back before them.

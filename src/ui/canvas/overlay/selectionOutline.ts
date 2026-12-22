@@ -1,4 +1,5 @@
 import type { Selection, SelectionBounds } from '@/model/Selection';
+import { DEFAULT_CANVAS_INK, inkAlpha, inkCasing, type CanvasInk } from './canvasInk';
 import {
   advanceSelectionBlockSummaryBuilder,
   getOrCreateSelectionBlockSummaryBuilder,
@@ -1766,6 +1767,7 @@ export function drawMarchingAnts(
   boundary: SelectionBoundary,
   phase: number,
   appearance: 'committed' | 'preview' = 'committed',
+  ink: CanvasInk = DEFAULT_CANVAS_INK,
 ): void {
   if (boundary.kind === 'animated-raster') {
     paintAnimatedRasterPhase(boundary.state, phase);
@@ -1795,8 +1797,8 @@ export function drawMarchingAnts(
   };
 
   if (appearance === 'preview') {
-    drawSegments('rgba(14,14,16,0.35)', 0, [3, 5]);
-    drawSegments('rgba(122,168,255,0.68)', 4, [3, 5]);
+    drawSegments(inkCasing(ink, 0.35), 0, [3, 5]);
+    drawSegments(inkAlpha(ink.ink, 0.68), 4, [3, 5]);
   } else {
     drawSegments('rgba(0,0,0,0.9)', 0, [4, 4]);
     drawSegments('rgba(255,255,255,0.95)', 4, [4, 4]);

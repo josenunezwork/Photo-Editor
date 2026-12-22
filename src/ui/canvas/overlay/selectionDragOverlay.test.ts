@@ -122,7 +122,7 @@ describe('selectionDragOverlay', () => {
       points: [{ x: 20, y: 30 }, { x: 140, y: 110 }, { x: 90, y: 150 }],
       toScreen: (p) => p,
       canvasSize: { width: 800, height: 600 },
-      cursorScreen: { x: 90, y: 150 },
+      cursorScreen: { x: 90, y: 150 }, ink: DEFAULT_CANVAS_INK,
     });
     expect(freehand.calls.find(([name]) => name === 'fillText')?.[1]).toBe('120 × 120 px');
 
@@ -132,7 +132,7 @@ describe('selectionDragOverlay', () => {
       points: [{ x: 20, y: 30 }, { x: 140, y: 110 }, { x: 90, y: 150 }],
       toScreen: (p) => p,
       canvasSize: { width: 800, height: 600 },
-      cursorScreen: { x: 90, y: 150 },
+      cursorScreen: { x: 90, y: 150 }, ink: DEFAULT_CANVAS_INK,
     });
     expect(ringAssist.calls.find(([name]) => name === 'fillText')).toBeUndefined();
   });
@@ -149,21 +149,21 @@ describe('selectionDragOverlay', () => {
       return fills[0];
     };
     const polygon = (preview: { x: number; y: number }) => firstFill((context) => drawLassoDragOverlay(context, {
-      mode: 'polygon', points, preview, toScreen, canvasSize: { width: 800, height: 600 }, cursorScreen: null,
+      mode: 'polygon', points, preview, toScreen, canvasSize: { width: 800, height: 600 }, cursorScreen: null, ink: DEFAULT_CANVAS_INK,
     }));
     const magnetic = (cursor: { x: number; y: number }) => firstFill((context) => drawMagneticLassoDragOverlay(context, {
       type: 'magneticLasso', anchors: points, cursor, segments: [], livePath: [], livePathFallback: false,
-    }, { toScreen, canvasSize: { width: 800, height: 600 }, cursorScreen: null }));
+    }, { toScreen, canvasSize: { width: 800, height: 600 }, cursorScreen: null, ink: DEFAULT_CANVAS_INK }));
 
     // 24 document px = 6 screen px: on target. 40 document px = 10 screen px: off.
-    expect(polygon({ x: 64, y: 40 })).toBe('#3b82f6');
+    expect(polygon({ x: 64, y: 40 })).toBe(DEFAULT_CANVAS_INK.ink);
     expect(polygon({ x: 80, y: 40 })).toBe('#1f1f22');
-    expect(magnetic({ x: 64, y: 40 })).toBe('#3b82f6');
+    expect(magnetic({ x: 64, y: 40 })).toBe(DEFAULT_CANVAS_INK.ink);
     expect(magnetic({ x: 80, y: 40 })).toBe('#1f1f22');
     // Two polygon points cannot close.
     expect(firstFill((context) => drawLassoDragOverlay(context, {
       mode: 'polygon', points: points.slice(0, 2), preview: { x: 41, y: 40 }, toScreen,
-      canvasSize: { width: 800, height: 600 }, cursorScreen: null,
+      canvasSize: { width: 800, height: 600 }, cursorScreen: null, ink: DEFAULT_CANVAS_INK,
     }))).toBe('#1f1f22');
   });
 });

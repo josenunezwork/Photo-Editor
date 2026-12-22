@@ -4556,7 +4556,7 @@ export function CanvasView() {
           (guide.orientation === 'vertical' ? viewport.panX : viewport.panY) + guide.position * viewport.zoom,
         ) + 0.5;
 
-        const stroke = guideStrokeStyle(active);
+        const stroke = guideStrokeStyle(active, canvasInk);
         context.lineWidth = stroke.lineWidth;
         context.strokeStyle = stroke.strokeStyle;
         context.beginPath();
@@ -4987,11 +4987,11 @@ export function CanvasView() {
       }
 
       if (wandPreviewBoundary) {
-        drawMarchingAnts(context, wandPreviewBoundary, liveSignature.antsPreviewStep, 'preview');
+        drawMarchingAnts(context, wandPreviewBoundary, liveSignature.antsPreviewStep, 'preview', canvasInk);
       }
 
       if (overlayPreviewBoundary) {
-        drawMarchingAnts(context, overlayPreviewBoundary, liveSignature.antsPreviewStep, 'preview');
+        drawMarchingAnts(context, overlayPreviewBoundary, liveSignature.antsPreviewStep, 'preview', canvasInk);
       }
 
       if (interaction?.type === 'marquee') {
@@ -5017,12 +5017,14 @@ export function CanvasView() {
           toScreen,
           canvasSize,
           cursorScreen: brushCursorRef.current,
+          ink: canvasInk,
         });
       } else if (interaction?.type === 'magneticLasso') {
         drawMagneticLassoDragOverlay(context, interaction, {
           toScreen,
           canvasSize,
           cursorScreen: brushCursorRef.current,
+          ink: canvasInk,
         });
       } else if (interaction?.type === 'shape') {
         // Preview the primitive the tool will actually commit, not a generic
@@ -5068,7 +5070,7 @@ export function CanvasView() {
           context.setLineDash([]);
         }
 
-        drawPenAnchors(context, toScreen, interaction.anchors, interaction.cursor);
+        drawPenAnchors(context, toScreen, interaction.anchors, interaction.cursor, canvasInk);
       } else if (interaction?.type === 'gradient') {
         const start = toScreen(interaction.start);
         const end = toScreen(interaction.current);
@@ -5158,7 +5160,7 @@ export function CanvasView() {
           context.lineWidth = 1;
           context.strokeStyle = inkAlpha(canvasInk.ink, 0.65);
           strokeDocumentPolylines(context, toScreen, vectorPolylinesInDocumentSpace(vectorLayer, content));
-          drawVectorEditAnchors(context, toScreen, vectorAnchorsInDocumentSpace(vectorLayer, content), selected);
+          drawVectorEditAnchors(context, toScreen, vectorAnchorsInDocumentSpace(vectorLayer, content), selected, canvasInk);
         }
       }
 
