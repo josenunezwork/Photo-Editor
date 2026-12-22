@@ -134,6 +134,14 @@ it('counts the drafts its words can still change, not the photos already kept', 
   } finally { publishAskSetGrid(null); }
 });
 
+it('names the photo that Try One First drafts, in the order the request takes them', () => {
+  const hint = () => screen.getByRole('button', { name: 'Try One First' }).title;
+  line({ request: read('make it warmer') });
+  expect(hint()).toBe('Drafts Birch Bench 1 only. Then you can do the other 4.');
+  act(() => { rememberProjectPhotoSelection(project.id, ['p5', 'p3']); });
+  expect(hint()).toBe('Drafts Cedar Shelf 1 only. Then you can do the other 1.');
+});
+
 it('hands keyboard focus to the box as the pressed button leaves', () => {
   const { view, props } = line({ request: read('make it warmer') });
   const box = document.createElement('textarea');

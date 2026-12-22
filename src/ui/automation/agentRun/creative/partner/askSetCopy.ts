@@ -74,7 +74,7 @@ export const ASK_SET_SCOPE_COPY = {
   group: (label: string, count: number) => `${label} (${count})`,
   fromWords: 'Your words name these photos. Change the words to choose others.',
   tryOne: 'Try One First',
-  tryOneHint: (total: number) => `Drafts the first photo only. Then you can do the other ${total - 1}.`,
+  tryOneHint: (name: string, total: number) => `Drafts ${name} only. Then you can do the other ${total - 1}.`,
   sampleDrafting: (total: number) => `Trying 1 of ${total}…`,
   sampleShown: (total: number, name: string) => `Tried on 1 of ${total}: ${name}`,
   sampleKeepFirst: 'Keep this photo first. Its hand-picked product is lost otherwise.',
