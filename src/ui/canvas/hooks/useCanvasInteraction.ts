@@ -8864,6 +8864,14 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         return;
       }
 
+      // With no drag to abandon, Escape lets go of the selected anchor.
+      if (event.key === 'Escape' && activeTool === 'directSelect' && !interaction
+        && !event.isComposing && event.keyCode !== 229 && useEditorStore.getState().vectorSelection) {
+        useEditorStore.getState().setVectorSelection(null);
+        event.preventDefault();
+        return;
+      }
+
       if (event.key === 'Escape' && (interaction?.type === 'shape' || interaction?.type === 'text-placement')) {
         const placementContainer = containerRef.current;
         if (placementContainer?.hasPointerCapture(interaction.pointerId)) placementContainer.releasePointerCapture(interaction.pointerId);

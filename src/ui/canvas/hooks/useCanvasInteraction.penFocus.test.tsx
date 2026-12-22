@@ -142,6 +142,22 @@ describe('keyboard ownership of Pen pointer gestures', () => {
     },
   );
 
+  it('lets go of the selected anchor on Escape in Direct Selection, with no edit', () => {
+    const { canvas } = selectPen();
+    anchors.forEach((point) => press(canvas, point));
+    key('Enter');
+    act(() => useEditorStore.getState().setActiveTool('directSelect'));
+    const before = useEditorStore.getState();
+    act(() => before.setVectorSelection({ shapeIndex: 0, subpathIndex: 0, anchorIndex: 1 }));
+    expect(useEditorStore.getState().vectorSelection).not.toBeNull();
+
+    key('Escape');
+
+    expect(useEditorStore.getState().vectorSelection).toBeNull();
+    expect(useEditorStore.getState().document).toBe(before.document);
+    expect(useEditorStore.getState().history).toBe(before.history);
+  });
+
   it('leaves Enter with the rail if the person focuses it again', () => {
     const { canvas, penTool } = selectPen();
     const before = useEditorStore.getState();

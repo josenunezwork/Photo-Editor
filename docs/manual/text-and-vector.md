@@ -574,7 +574,8 @@ anchors become live:
 - **Arrow keys nudge** the selected anchor 1 px in document space, **Shift+Arrows** 10 px, even
   on scaled or rotated layers. A run
   of presses coalesces into a single *Nudge anchor* History entry.
-- **Esc** during a drag abandons it with **no** History entry.
+- **Esc** during a drag abandons it with **no** History entry; otherwise it clears the selected
+  anchor.
 
 **Tool Options** states the precondition and the live selection, so a refusal is never silent.
 With no shape or path layer active the guide pill reads `Edit anchors · Select a shape or path
