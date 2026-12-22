@@ -5172,11 +5172,12 @@ export function CanvasView() {
       if ((activeTool === 'clone' || activeTool === 'heal') && sourcePoint && document) {
         const source = toScreen(sourcePoint);
         const markerSize = 7;
-        const panelWidth = 142;
+        const panelWidth = 164;
         const panelHeight = 34;
         const panelX = clampNumber(source.x + 12, 6, Math.max(6, canvasSize.width - panelWidth - 6));
         const panelY = clampNumber(source.y - panelHeight - 12, 6, Math.max(6, canvasSize.height - panelHeight - 6));
-        const modeText = (toolOptions.cloneAligned ? 'Aligned' : 'Fixed') + ' · ' + (toolOptions.cloneSampleMerged ? 'Merged' : 'Layer');
+        // The options bar's own words; Healing has no alignment to state.
+        const modeText = (activeTool === 'heal' ? '' : (toolOptions.cloneAligned ? 'Aligned' : 'Same spot') + ' · ') + (toolOptions.cloneSampleMerged ? 'All layers' : 'This layer');
         const coordText = 'x ' + Math.floor(sourcePoint.x).toString() + ', y ' + Math.floor(sourcePoint.y).toString();
 
         context.setLineDash([]);
