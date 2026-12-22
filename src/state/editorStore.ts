@@ -5,6 +5,7 @@ import { prepareMaskSelection } from '@/lib/selection/maskSelectionWorker';
 import { attachSelectionBlockSummary, getSelectionBlockSummary } from '@/model/selectionBlockSummary';
 import { assertFullResolutionReady, forgetFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { createDocumentCleanHistory } from './documentCleanHistory';
+import { createGroupFoldHistory } from './groupFoldHistory';
 import { effectOpacityHistoryLabel, effectParameterHistoryLabel } from '@/lib/effect/effectHistoryCopy';
 import { planNewPointTextLayerV1, planPointTextLayerV1, planPointTextPlacementV1, pointTextHasClippedDependentsV1, pointTextPlacementEligibleV1, type PointTextPlacementOperation } from '@/lib/text/pointTextSourcePlan';
 import { MAX_RAW_TEXTURE_SNAPSHOT_BYTES } from '@/engine/gl/rawTextureLimits';
@@ -1655,6 +1656,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
   const savedSelectionHistory = createSavedSelectionHistory();
   let pendingLayerSelection: AbortController | null = null;
   const cleanHistory = createDocumentCleanHistory();
+  const groupFolds = createGroupFoldHistory();
   const createDocumentHistory = (clean: boolean): HistoryState => {
     const history = createHistoryState();
     cleanHistory.initialize(history, clean);
@@ -3199,6 +3201,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         set((state) => {
           const plan = planPushCommand(state.history, contextualCommand);
           cleanHistory.push(state.history, plan.history, contextualCommand);
+          groupFolds.record(state.history, contextualCommand);
           planRef.value = plan;
           if (plan.trimSignal) {
             buildHistoryTrimSignalHandler(warningRef)(plan.trimSignal);
@@ -3356,6 +3359,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           history: (() => {
             const plan = planPushCommand(state.history, contextual.command);
             cleanHistory.push(state.history, plan.history, contextual.command);
+            groupFolds.record(state.history, contextual.command);
             if (savedSelectionMetadata?.kind === 'revert') cleanHistory.landOnSaved(plan.history, contextual.command);
             planRef.value = plan;
             if (plan.trimSignal) {
@@ -3875,6 +3879,50 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
     if (nativeReplayWitness) completedDocumentCommandWitnesses.set(command, nativeReplayWitness);
     if (options?.coalesceKey) gestureUndoDocuments.set(command, undoDocument);
     executeCommand(command, options);
+  };
+
+  /** Publishes a document that differs only in which groups are folded: no History, no revision, not unsaved. */
+  const publishFoldedDocument = (before: Document, document: Document): void => {
+    set((state) => {
+      if (state.document !== before) return state;
+      recordIsolationDocument(state, undefined, document);
+      linkDocumentHistoryCheckpoint(before, document);
+      linkPublishedDocumentPair(before, document);
+      return { document };
+    });
+  };
+
+  const setGroupsCollapsed = (collapsedAfter: (group: Layer) => boolean): void => {
+    assertHistoryTransactionIdle();
+    flushPendingRasterCommit();
+    retireActiveMaskPropertiesDraftToBefore();
+    assertDocumentMutationAllowed();
+    const { document } = get();
+    if (!document) return;
+    const parentIds = new Set(document.layers.map((layer) => layer.parentId));
+    let changed = false;
+    const layers = document.layers.map((layer) => {
+      if (layer.type !== 'group' || !parentIds.has(layer.id)) return layer;
+      const collapsed = collapsedAfter(layer);
+      if (collapsed === layer.collapsed) return layer;
+      changed = true;
+      return { ...layer, collapsed };
+    });
+    if (!changed) return;
+    const folded = { ...document, layers };
+    groupFolds.fold(document, folded);
+    publishFoldedDocument(document, folded);
+  };
+
+  const keepFoldsAfterReplay = (command: Command, history: HistoryState): void => {
+    const state = get();
+    if (!state.document || state.history !== history || activeDocumentIsolation
+      || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine) return;
+    const document = groupFolds.keep(command, state.document);
+    if (document === state.document) return;
+    const verified = verifiedUndoPublications.get(history);
+    if (verified?.preimage === state.document) verifiedUndoPublications.set(history, { ...verified, preimage: document });
+    publishFoldedDocument(state.document, document);
   };
 
   const textLayerCreations = new WeakMap<Command, { before: Document; after: Document; epoch: number }>();
@@ -5316,7 +5364,10 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           throw new Error('The document-transition rollback session cannot be disposed.');
         }
       }
-      if (session.document) forgetFullResolutionUpgrade(session.document.id);
+      if (session.document) {
+        forgetFullResolutionUpgrade(session.document.id);
+        groupFolds.forget(session.document.id);
+      }
       const errors: unknown[] = [];
       try {
         clearHistoryState(session.history);
@@ -6047,6 +6098,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         documentReplacementEpochBefore,
         replay?.token,
       );
+      keepFoldsAfterReplay(result.command, result.history);
     },
     undoExpectedCommand: (expectedCommand, options) => runExpectedCommandUndo(expectedCommand, true, options?.refusePendingEdits === true),
     redo: (request) => {
@@ -6219,6 +6271,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
           try { warmHistoryNearCursor(get().history); } catch { /* A prefetch must never replace the replay's own outcome. */ }
         }
       }
+      keepFoldsAfterReplay(result.command, result.history);
     },
     jumpToHistory: (entryIndex, whenLoaded) => {
       assertHistoryTransactionIdle();
@@ -8334,6 +8387,7 @@ export const useEditorStore = create<EditorState>((rawSet, get, api) => {
         retireActiveMaskPropertiesDraftToBefore();
       },
       runDocumentCommand,
+      setGroupsCollapsed,
       commitLayerPropertyChange: (label, before, after, property) => runOperatorDocumentCommand(
         label,
         before,

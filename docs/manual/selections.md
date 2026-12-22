@@ -104,7 +104,8 @@ The **Freehand / Polygon / Circle** toggle chooses the mode.
 - **Freehand**: drag to trace an outline. Releasing closes it. Fewer than three points commits nothing.
 - **Polygon**: click to place each corner. **Enter** closes the shape once it has three corners; a double-click on
   the canvas also closes it once at least three points exist. Hold **Shift** to snap the next edge to 45°.
-  **Backspace** removes the last corner; **Esc** abandons the in-progress polygon.
+  **Backspace** or **Undo** (**Cmd+Z** / **Ctrl+Z**) removes the last corner and **Redo** puts it back, without touching
+  the document's History; **Esc** abandons the in-progress polygon.
 - **Circle**: draw a ring around an object; its edge is matched on this device and you review it before
   it becomes a selection.
 

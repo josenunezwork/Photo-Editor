@@ -312,6 +312,7 @@ import { ALT_EYEDROPPER_TOOLS, toolCursorClass } from './toolCursor';
 import { DEFAULT_CANVAS_INK, readCanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import { useBrushAdjustGesture } from './useBrushAdjustGesture';
 import { useStrokeCatchUp, type SmoothedStroke } from './useStrokeCatchUp';
+import { steppedDraft, useCanvasDraftSteps, type SteppedDraft } from './useCanvasDraftSteps';
 import { hidePointerReadout, placeBesidePointer } from './pointerReadout';
 import { moveDistanceText } from '@/ui/canvas/canvasHudText';
 import { alignMoveDrag } from './moveAlignment';
@@ -5695,10 +5696,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // Switching tools or documents abandons an unfinished boundary rather than
   // leaving stale anchors floating over unrelated pixels.
   useEffect(() => {
-    if (activeTool === 'magneticLasso' && document) {
-      return;
-    }
-
     releaseMagneticSession();
     setInteraction((current) => (current?.type === 'magneticLasso' ? null : current));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
@@ -5721,6 +5718,35 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     interactionRef.current = null;
     setInteraction(null);
   }, [interactionRef, setInteraction]);
+
+  const settleDraftStep = useCallback((draft: SteppedDraft, shiftKey: boolean) => {
+    let next: CanvasInteraction = draft;
+    if (draft.type === 'lasso') {
+      const pointer = polygonPointerRef.current;
+      if (pointer) next = { ...draft, preview: polygonCorner(draft.points, pointer, shiftKey) };
+    }
+    if (draft.type === 'magneticLasso') {
+      magneticSchedulerRef.current?.clear();
+      if (magneticSessionRef.current) magneticSessionRef.current.solveToken += 1;
+    }
+    interactionRef.current = next;
+    setInteraction(next);
+    // The click ref follows the new array, so a double-click on the new last point still finishes the trace.
+    const priorClick = lassoTraceClickRef.current;
+    if (priorClick && draft.type !== 'pen') {
+      lassoTraceClickRef.current = { ...priorClick, vertices: draft.type === 'lasso' ? draft.points : draft.anchors };
+    }
+    if (draft.type === 'magneticLasso' && draft.cursor) requestMagneticPath(draft.anchors[draft.anchors.length - 1]!, draft.cursor);
+  }, [interactionRef, polygonCorner, requestMagneticPath, setInteraction]);
+
+  const endDraftSteps = useCallback((draft: SteppedDraft) => {
+    if (draft.type !== 'pen') finishLassoTrace();
+    if (draft.type === 'magneticLasso') releaseMagneticSession();
+    interactionRef.current = null;
+    setInteraction(null);
+  }, [finishLassoTrace, interactionRef, releaseMagneticSession, setInteraction]);
+
+  const stepCanvasDraft = useCanvasDraftSteps({ interaction, interactionRef, settle: settleDraftStep, end: endDraftSteps });
 
   // A tool, Lasso mode or photo change drops an unfinished polygon draft, so
   // Enter can never close it onto another photo.
@@ -5952,10 +5978,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   // Abandons an unfinished path on a tool or document switch, exactly as the
   // magnetic-lasso effect above abandons an unfinished boundary.
   useEffect(() => {
-    if (activeTool === 'pen' && document) {
-      return;
-    }
-
     setInteraction((current) => (current?.type === 'pen' ? null : current));
   // eslint-disable-next-line react-hooks/exhaustive-deps -- Only a document identity change should abandon the draft; adding the full document would clear it after every content revision.
   }, [activeTool, document?.id, setInteraction]);
@@ -9401,64 +9423,17 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           event.preventDefault();
           return;
         }
-
-        if (event.key === 'Backspace' || event.key === 'Delete') {
-          if (liveInteraction.anchors.length <= 1) {
-            finishLassoTrace();
-            releaseMagneticSession();
-          } else {
-            magneticSchedulerRef.current?.clear();
-            if (magneticSessionRef.current) {
-              magneticSessionRef.current.solveToken += 1;
-            }
-            const nextAnchors = liveInteraction.anchors.slice(0, -1);
-            const nextSegments = liveInteraction.segments.slice(0, -1);
-            const priorClick = lassoTraceClickRef.current;
-            const next = {
-              ...liveInteraction,
-              anchors: nextAnchors,
-              livePath: [],
-              livePathFallback: false,
-              segments: nextSegments,
-            };
-            interactionRef.current = next;
-            setInteraction(next);
-            if (priorClick) {
-              lassoTraceClickRef.current = { ...priorClick, vertices: nextAnchors };
-            }
-            if (liveInteraction.cursor) {
-              requestMagneticPath(nextAnchors[nextAnchors.length - 1]!, liveInteraction.cursor);
-            }
-          }
-
-          event.preventDefault();
-          return;
-        }
       }
 
-      // The polygon draft pops its last point the same way, and abandons at
-      // the last one. The click ref follows the new array so a double-click
-      // on the new last point still finishes the trace.
-      if ((event.key === 'Backspace' || event.key === 'Delete')
-        && liveInteraction?.type === 'lasso' && liveInteraction.mode === 'polygon') {
-        const points = liveInteraction.points.slice(0, -1);
-        const priorClick = lassoTraceClickRef.current;
-        if (points.length === 0) {
-          finishLassoTrace();
-        } else {
-          const pointer = polygonPointerRef.current;
-          const preview = pointer ? polygonCorner(points, pointer, event.shiftKey) : liveInteraction.preview;
-          const next = { ...liveInteraction, points, preview };
-          interactionRef.current = next;
-          setInteraction(next);
-          if (priorClick) lassoTraceClickRef.current = { ...priorClick, vertices: points };
-        }
+      // Backspace takes back the last Pen anchor or lasso point, exactly as Undo does while the draft is
+      // open, and ends the draft at the last one.
+      if ((event.key === 'Backspace' || event.key === 'Delete') && steppedDraft(liveInteraction)) {
+        stepCanvasDraft('undo', event.shiftKey);
         event.preventDefault();
         return;
       }
 
-      // Pen keys mirror the magnetic lasso: Escape abandons, Enter commits what is
-      // there, Backspace pops the last anchor (and abandons at the last one).
+      // Pen keys mirror the magnetic lasso: Escape abandons, Enter commits what is there.
       if (interaction?.type === 'pen') {
         if (event.key === 'Escape') {
           setInteraction(null);
@@ -9468,17 +9443,6 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
         if (event.key === 'Enter') {
           commitPenPath(interaction);
-          event.preventDefault();
-          return;
-        }
-
-        if (event.key === 'Backspace' || event.key === 'Delete') {
-          if (interaction.anchors.length <= 1) {
-            setInteraction(null);
-          } else {
-            setInteraction({ ...interaction, anchors: interaction.anchors.slice(0, -1), drag: undefined });
-          }
-
           event.preventDefault();
           return;
         }
@@ -9855,7 +9819,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, polygonCorner, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, stepCanvasDraft, straightPaintGesture, zoomRegionGesture]);
 
   const applyWheelStep = (step: WheelStep) => {
     if (step.kind === 'zoom') {

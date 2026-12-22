@@ -23,6 +23,7 @@ import { clearRecentCommands, loadRecentCommands, RECENT_COMMANDS_STORAGE_KEY } 
 import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { publishHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectChangeOrder';
@@ -422,6 +423,30 @@ describe('history commands', () => {
     }
     return undefined;
   }
+
+  it('names and steps an unfinished canvas draft in Undo and Redo, then goes back to the document', () => {
+    const { undo: nativeUndo, redo: nativeRedo } = useEditorStore.getState();
+    const undo = vi.fn(), redo = vi.fn(), step = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft'), experienceMode: 'pro', hubOpen: false, undo, redo });
+    const row = (id: string) => findRow(capturedMenu('Edit'), (item) => item.commandId === id);
+    const rows = () => ['editor.edit.undo', 'editor.edit.redo'].map((id) => [row(id)?.label, row(id)?.disabled]);
+    try {
+      render(<MenuBar />);
+      const documentRows = rows();
+      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canRedo: false, step } }));
+      expect(rows()).toEqual([['Undo Pen anchor', false], ['Redo', true]]);
+      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canRedo: true, step } }));
+      expect(rows()).toEqual([['Undo Pen anchor', false], ['Redo Pen anchor', false]]);
+      act(() => { row('editor.edit.undo')?.onSelect?.(); row('editor.edit.redo')?.onSelect?.(); });
+      expect(step.mock.calls).toEqual([['undo'], ['redo']]);
+      expect([undo, redo].map((call) => call.mock.calls.length)).toEqual([0, 0]);
+      act(() => useCanvasDraftHistoryStore.setState({ draft: null }));
+      expect(rows()).toEqual(documentRows);
+    } finally {
+      useCanvasDraftHistoryStore.setState({ draft: null });
+      useEditorStore.setState({ undo: nativeUndo, redo: nativeRedo });
+    }
+  });
 
   it('sends Undo, Redo, Step Backward and Step Forward as presses, so ones made while a step loads wait their turn', () => {
     const { undo: nativeUndo, redo: nativeRedo } = useEditorStore.getState();
