@@ -375,6 +375,10 @@ Tool hint: *"Click to fill similar pixels with the foreground color."*
   past the threshold; it has no effect when the threshold is 0.
 - **Opacity** — *How opaque the fill is.*
 
+**The outline under the pointer.** As the pointer moves over the photo, an outline shows the area a click
+would fill with the current options. There is none while painting a mask from its own pixels, or at 0% opacity.
+Clicking a spot the layer does not reach says so instead of doing nothing.
+
 **Interaction with selections.** The matched region is multiplied by the current selection, so a
 bucket click can never paint outside the selection.
 

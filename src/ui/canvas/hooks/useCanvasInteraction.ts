@@ -4677,6 +4677,23 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     [],
   );
 
+  // Bucket and Magic Wand outline the area a click would take, each from its own options.
+  const bucketHover = activeTool === 'bucket';
+  const hoverPreviewOn = bucketHover ? toolOptions.fillOpacity > 0 : activeTool === 'wand' && toolOptions.wandPreview;
+  const hoverSampleMerged = bucketHover ? toolOptions.bucketSampleMerged : toolOptions.wandSampleMerged;
+  const hoverFeather = bucketHover ? 0 : toolOptions.wandFeather;
+  const hoverAntialias = bucketHover ? toolOptions.bucketAntialias : toolOptions.wandAntialias;
+  const hoverContiguous = bucketHover ? toolOptions.bucketContiguous : toolOptions.wandContiguous;
+  const hoverCriterion = bucketHover ? toolOptions.bucketCriterion : toolOptions.wandCriterion;
+  const hoverDiagonal = bucketHover ? toolOptions.bucketDiagonal : toolOptions.wandDiagonal;
+  const hoverThreshold = bucketHover ? toolOptions.bucketThreshold : toolOptions.wandThreshold;
+  /** The layer whose pixels a click matches; null for a fill matched on mask pixels, which has no outline. */
+  const hoverSampleLayer = useCallback((currentDocument: EditorDocument | null): Layer | null => {
+    if (!bucketHover) return pickerSampleLayer(currentDocument);
+    const target = latestDrawableTargetRef.current();
+    return target?.kind === 'layer' ? target.layer : null;
+  }, [bucketHover]);
+
   const computeWandPreviewAt = useCallback(
     async (
       docPoint: LocalPoint,
@@ -4684,24 +4701,26 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const { computeReducedWandPreview } = await loadWandSelectionMath();
       const compositor = compositorRef.current;
       const currentDocument = useEditorStore.getState().document;
-      const layer = toolOptions.wandSampleMerged ? null : pickerSampleLayer(currentDocument);
+      const layer = hoverSampleMerged ? null : hoverSampleLayer(currentDocument);
 
-      if (!compositor || !currentDocument || (!toolOptions.wandSampleMerged && !layer)) {
+      if (!compositor || !currentDocument || (!hoverSampleMerged && !layer)) {
         return null;
       }
 
       const sample = wandSamplePoint(
-        toolOptions.wandSampleMerged,
+        hoverSampleMerged,
         docPoint,
         layer ? documentToSourcePoint(layer, docPoint) : docPoint,
       );
       const wandOptions: WandSelectOptions = {
-        antialias: toolOptions.wandAntialias,
-        contiguous: toolOptions.wandContiguous,
-        criterion: toolOptions.wandCriterion,
-        diagonal: toolOptions.wandDiagonal,
-        threshold: toolOptions.wandThreshold,
+        antialias: hoverAntialias,
+        contiguous: hoverContiguous,
+        criterion: hoverCriterion,
+        diagonal: hoverDiagonal,
+        threshold: hoverThreshold,
       };
+      // A fill never paints outside the selection, so its outline stops there too.
+      const clip = bucketHover ? currentDocument.selection : null;
       const sourceCache = getSelectionSourceCache();
       const docPixels = currentDocument.width * currentDocument.height;
 
@@ -4718,9 +4737,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           currentDocument,
           layer,
           wandOptions,
-          toolOptions.wandFeather,
+          hoverFeather,
         );
-        return selection ? { exact: true, selection, sourceKey: source.sourceKey } : null;
+        if (!selection) return null;
+        const shown = clip
+          ? combineSelectionsOwned(clip, selection, 'intersect', currentDocument.width, currentDocument.height)
+          : selection;
+        return { exact: true, selection: shown, sourceKey: source.sourceKey };
       }
 
       const layerSpec = sample.source === 'document' || !layer
@@ -4749,8 +4772,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             sample.y,
             wandOptions,
             layerSpec,
-            toolOptions.wandFeather,
+            hoverFeather,
             1024,
+            clip,
           );
           return preview ? { exact: false, selection: preview, sourceKey: warmed.sourceKey } : null;
         });
@@ -4762,22 +4786,25 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         sample.y,
         wandOptions,
         layerSpec,
-        toolOptions.wandFeather,
+        hoverFeather,
         1024,
+        clip,
       );
       return preview ? { exact: false, selection: preview, sourceKey: cachedSource.sourceKey } : null;
     },
     [
+      bucketHover,
       compositorRef,
       computeExactWandSelectionFromSource,
       getSelectionSourceCache,
-      toolOptions.wandAntialias,
-      toolOptions.wandContiguous,
-      toolOptions.wandCriterion,
-      toolOptions.wandDiagonal,
-      toolOptions.wandFeather,
-      toolOptions.wandSampleMerged,
-      toolOptions.wandThreshold,
+      hoverAntialias,
+      hoverContiguous,
+      hoverCriterion,
+      hoverDiagonal,
+      hoverFeather,
+      hoverSampleMerged,
+      hoverSampleLayer,
+      hoverThreshold,
     ],
   );
   const computeWandPreviewAtRef = useRef(computeWandPreviewAt);
@@ -4837,28 +4864,29 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     hideWandPreview();
   }, [hideWandPreview]);
   const wandPreviewKey = useMemo(() => [
+    bucketHover,
     document?.id ?? 'no-document',
     document?.revision ?? -1,
     document?.activeLayerId ?? 'no-layer',
-    toolOptions.wandAntialias,
-    toolOptions.wandContiguous,
-    toolOptions.wandCriterion,
-    toolOptions.wandDiagonal,
-    toolOptions.wandFeather,
-    toolOptions.wandSampleMerged,
-    toolOptions.wandThreshold,
-  ].join(':'), [document?.activeLayerId, document?.id, document?.revision, toolOptions.wandAntialias, toolOptions.wandContiguous, toolOptions.wandCriterion, toolOptions.wandDiagonal, toolOptions.wandFeather, toolOptions.wandSampleMerged, toolOptions.wandThreshold]);
+    hoverAntialias,
+    hoverContiguous,
+    hoverCriterion,
+    hoverDiagonal,
+    hoverFeather,
+    hoverSampleMerged,
+    hoverThreshold,
+  ].join(':'), [bucketHover, document?.activeLayerId, document?.id, document?.revision, hoverAntialias, hoverContiguous, hoverCriterion, hoverDiagonal, hoverFeather, hoverSampleMerged, hoverThreshold]);
 
   const requestWandPreview = useCallback((point: LocalPoint) => {
     const currentDocument = useEditorStore.getState().document;
-    const layer = toolOptions.wandSampleMerged ? null : pickerSampleLayer(currentDocument);
-    if (!currentDocument || (!toolOptions.wandSampleMerged && !layer)) {
+    const layer = hoverSampleMerged ? null : hoverSampleLayer(currentDocument);
+    if (!currentDocument || (!hoverSampleMerged && !layer)) {
       clearWandPreview();
       return;
     }
 
     const sample = wandSamplePoint(
-      toolOptions.wandSampleMerged,
+      hoverSampleMerged,
       point,
       layer ? documentToSourcePoint(layer, point) : point,
     );
@@ -4887,7 +4915,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       return;
     }
     wandPreviewSchedulerRef.current?.request(request);
-  }, [clearWandPreview, setWandPreviewSelection, toolOptions.wandSampleMerged, wandPreviewKey]);
+  }, [clearWandPreview, hoverSampleLayer, hoverSampleMerged, setWandPreviewSelection, wandPreviewKey]);
   requestWandPreviewRef.current = requestWandPreview;
 
   useEffect(() => {
@@ -4939,7 +4967,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   }, [activeTool, document, hideWandPreview, requestWandPreview, toolOptions.wandPreview]);
 
   useEffect(() => {
-    if (activeTool !== 'wand' || !toolOptions.wandPreview || !document) {
+    if (!hoverPreviewOn || !document) {
       clearWandPreview();
       return;
     }
@@ -4948,7 +4976,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (point) {
       requestWandPreview(point);
     }
-  }, [activeTool, clearWandPreview, document, requestWandPreview, toolOptions.wandPreview]);
+  }, [clearWandPreview, document, hoverPreviewOn, requestWandPreview]);
 
   const runWandSelect = useCallback(
     function select(docPoint: LocalPoint, modeOverride?: SelectionCombineMode) {
@@ -6948,7 +6976,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     if (shouldPan) {
       straightPaintGesture?.leave();
       zoomRegionGesture?.cancel();
-      if (activeTool === 'wand') {
+      if (activeTool === 'wand' || activeTool === 'bucket') {
         clearWandPreview();
       }
       panRef.current = {
@@ -7213,6 +7241,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     }
 
     if (activeTool === 'bucket') {
+      // The outline belongs to the pixels before the fill; the next move draws a new one.
+      clearWandPreview();
       runBucketFill(docPoint);
       event.preventDefault();
       return;
@@ -7819,9 +7849,10 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       : false;
     setVectorEditHover((current) => (current === overVectorAnchor ? current : overVectorAnchor));
 
-    if (activeTool === 'wand' && toolOptions.wandPreview && event.pointerType !== 'touch') {
+    if (hoverPreviewOn && event.pointerType !== 'touch') {
       if (
         document &&
+        !(bucketHover && (event.buttons !== 0 || bucketTargetIsBlocked(useEditorStore.getState(), latestDrawableTargetRef.current()))) &&
         docPoint.x >= 0 &&
         docPoint.y >= 0 &&
         docPoint.x < document.width &&

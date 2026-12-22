@@ -102,6 +102,8 @@ export function computeReducedWandPreview(
   layerToDocument: WandSelectLayerToDocumentSpec | null,
   featherRadius: number,
   maxEdge = 768,
+  /** A document-sized selection the previewed edit cannot reach past. */
+  clip: Selection | null = null,
 ): Selection | null {
   const srcWidth = sourcePixels.width;
   const srcHeight = sourcePixels.height;
@@ -192,6 +194,8 @@ export function computeReducedWandPreview(
     }
   }
 
+  if (clip) reducedSelection = clipReducedSelection(reducedSelection, clip);
+
   return createReducedPreviewSelection(
     documentWidth,
     documentHeight,
@@ -203,4 +207,27 @@ export function computeReducedWandPreview(
     },
     featherRadius,
   );
+}
+
+function clipReducedSelection(selection: Selection, clip: Selection): Selection {
+  const { height, width } = selection;
+  const data = new Float32Array(width * height);
+  let left = width;
+  let top = height;
+  let right = -1;
+  let bottom = -1;
+  for (let y = 0; y < height; y += 1) {
+    const clipRow = Math.min(clip.height - 1, Math.floor((y + 0.5) * clip.height / height)) * clip.width;
+    for (let x = 0; x < width; x += 1) {
+      const kept = clip.data[clipRow + Math.min(clip.width - 1, Math.floor((x + 0.5) * clip.width / width))]!;
+      const value = selection.data[y * width + x]! * kept;
+      if (value === 0) continue;
+      data[y * width + x] = value;
+      left = Math.min(left, x);
+      right = Math.max(right, x);
+      top = Math.min(top, y);
+      bottom = y;
+    }
+  }
+  return { ...selection, data, bounds: right < 0 ? null : { x: left, y: top, w: right - left + 1, h: bottom - top + 1 } };
 }
