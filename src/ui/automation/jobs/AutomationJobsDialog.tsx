@@ -1235,7 +1235,7 @@ function JobRow({
       // A running Look keeps Stop out of the row's line; it ends More, apart from the rest, with the same confirm.
       stop: isRunningLook && interactiveRun.showGenericRunnerControls && cancelCopy ? (
         <button
-          className="btn btn-quiet focus-ring mo-press ml-auto inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+          className="btn btn-quiet [&>[data-reserve]]:justify-items-start focus-ring mo-press ml-auto inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
           disabled={
             rowPending !== null || copyPending !== null ||
             job.control.kind === 'cancel'
@@ -1308,7 +1308,8 @@ function JobRow({
       </div>
 
       {batchStats ? <div className="mt-3"><DialogStatRow label="Photo counts" stats={batchStats} /></div> : null}
-      {outcomeSummary && !isLook && !finishedSteps ? (
+      {/* Without counts of its own the sentence only repeats the stat row above it. */}
+      {outcomeSummary && !isLook && !finishedSteps && (outcomeSummary.hasMetrics || !batchStats) ? (
         <p
           className={
             'mt-3 text-[12px] leading-4 ' +
@@ -1392,7 +1393,7 @@ function JobRow({
         ) : null}
         {interactiveRun.showGenericRunnerControls && cancelCopy ? (
           <button
-            className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+            className="btn btn-quiet [&>[data-reserve]]:justify-items-start focus-ring mo-press inline-flex min-h-7 items-center gap-1 rounded px-3 text-[12px] bg-button-fill font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
             disabled={
               rowPending !== null || copyPending !== null ||
               job.control.kind === 'cancel'
@@ -3443,7 +3444,7 @@ export function AutomationJobsDialog({
                   </section>
                 ) : null}
                 <section
-                  className="mt-4 space-y-5"
+                  className="mt-4 space-y-5 first:mt-0 empty:hidden"
                   aria-label={ACTIVITY_COPY.title}
                 >
                   {sections
@@ -3478,7 +3479,7 @@ export function AutomationJobsDialog({
                     </Fragment>)}
                 </section>
                 <section
-                  className="mt-4 space-y-5"
+                  className="mt-4 space-y-5 [:empty:first-child+&]:mt-0"
                   aria-label="Automation history"
                 >
                   {sections
