@@ -1,5 +1,5 @@
-import { zipSync, type Zippable } from 'fflate';
-import { describe, expect, it } from 'vitest';
+import { deflateSync, zipSync, type Zippable } from 'fflate';
+import { describe, expect, it, vi } from 'vitest';
 
 import { openOversizedArchive } from './oversizedArchive';
 
@@ -75,6 +75,29 @@ describe('openOversizedArchive', () => {
   it('refuses a central directory longer than 16 MB before reading it', async () => {
     const names = Object.fromEntries(Array.from({ length: 300 }, (_, index) => [index.toString().padStart(60_000, 'n'), new Uint8Array(0)]));
     await expect(open(zipSync(names, { level: 0 }))).rejects.toThrow('damaged');
+  });
+
+  it('refuses an entry packed into far more bytes than it unpacks to, before reading it', async () => {
+    const padded = forge(zipSync({ 'a.txt': [pattern(40_000), { level: 0 }] }), 'a.txt', (view, at, local) => {
+      view.setUint16(at + (local ? 8 : 10), 8, true);
+      view.setUint32(at + (local ? 22 : 24), 30_000, true);
+    });
+    await expect(open(padded)).rejects.toThrow('damaged');
+  });
+
+  it('stops soon after a deflate stream ends, however much follows it', async () => {
+    // Declares 4 MB, ends at once, and is followed by 4 MB more.
+    const size = 4 * 1024 * 1024;
+    const body = new Uint8Array(size);
+    body.set(deflateSync(text('hi')));
+    let bytes: Uint8Array = zipSync({ 'a.bin': [body, { level: 0 }] });
+    bytes = forge(bytes, 'a.bin', (view, at, local) => { view.setUint16(at + (local ? 8 : 10), 8, true); });
+    const slice = vi.spyOn(Blob.prototype, 'slice');
+    try {
+      const archive = await open(bytes);
+      await expect(archive.blob('a.bin', 'image/png')).rejects.toThrow('damaged');
+      expect(slice.mock.calls.length).toBeLessThan(20);
+    } finally { slice.mockRestore(); }
   });
 
   it('refuses two entries with one name', async () => {

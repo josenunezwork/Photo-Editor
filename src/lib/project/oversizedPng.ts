@@ -2,6 +2,7 @@ import { Unzlib } from 'fflate';
 
 import { linearToSrgbChannel, srgbToLinearChannel } from '@/lib/color/color';
 import { crc32 } from '@/lib/platform/archiveLimits';
+import { MAX_IDLE_DEFLATE_BYTES } from './oversizedArchive';
 
 /**
  * A PNG decoder that never holds the picture: rows are unfiltered as they arrive and averaged into a smaller one. It
@@ -12,7 +13,9 @@ import { crc32 } from '@/lib/platform/archiveLimits';
 const SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
 /** Chunks that change what the stored samples mean. */
 const COLOR_CHUNKS = new Set(['iCCP', 'gAMA', 'cHRM', 'cICP', 'eXIf', 'acTL']);
-const INFLATE_SLICE_BYTES = 64 * 1024;
+/** Deflate expands at most about 1,032:1, so one slice is at most about 16 MB of rows, a fraction of a second's work. */
+const INFLATE_SLICE_BYTES = 16 * 1024;
+const YIELD_AFTER_MS = 50;
 const SRGB8_TO_LINEAR = Float64Array.from({ length: 256 }, (_, code) => srgbToLinearChannel(code / 255));
 let linearToSrgb8 = null as Uint8Array | null;
 
@@ -84,7 +87,16 @@ export async function decodeReducedPng(
   const reducer = new RowReducer(width, height, factor, kind);
   const rows = new RgbaRows(width, height, (row) => { reducer.add(row); });
   const parser = new PngStream(expected, (data, last) => { rows.inflate(data, last); });
-  for await (const chunk of chunks) parser.push(chunk);
+  let busySince = performance.now();
+  for await (const chunk of chunks) {
+    for (let at = 0; at < chunk.byteLength; at += INFLATE_SLICE_BYTES) {
+      parser.push(chunk.subarray(at, at + INFLATE_SLICE_BYTES));
+      // A plain picture packs so well that one chunk can hold a gigabyte of rows; the page must stay alive meanwhile.
+      if (performance.now() - busySince < YIELD_AFTER_MS) continue;
+      await new Promise((resolve) => { setTimeout(resolve, 0); });
+      busySince = performance.now();
+    }
+  }
   parser.finish();
   rows.finish();
   return reducer.finish();
@@ -111,7 +123,7 @@ class PngStream {
     while (at < bytes.byteLength) {
       if (this.stage === 'done') throw damagedPng();
       if (this.stage === 'data' && this.type !== 'IHDR') {
-        const part = bytes.subarray(at, at + Math.min(this.left, INFLATE_SLICE_BYTES));
+        const part = bytes.subarray(at, at + this.left);
         this.crc = crc32(part, this.crc);
         if (this.type === 'IDAT') this.onData(part, false);
         at += part.byteLength;
@@ -188,7 +200,14 @@ class RgbaRows {
   private a = 1;
   private b = 0;
   private readonly tail = new Uint8Array(4);
-  private readonly stream = new Unzlib((part) => { this.write(part); });
+  /** Image data waiting for a full slice: fflate copies its 32 KB window on every push, however small. */
+  private readonly slice = new Uint8Array(INFLATE_SLICE_BYTES);
+  private held = 0;
+  private idle = 0;
+  private readonly stream = new Unzlib((part) => {
+    if (part.byteLength > 0) this.idle = 0;
+    this.write(part);
+  });
 
   constructor(width: number, private readonly height: number, private readonly onRow: (row: Uint8Array) => void) {
     this.rowBytes = width * 4;
@@ -201,11 +220,25 @@ class RgbaRows {
       this.tail.copyWithin(0, 1);
       this.tail[3] = byte;
     }
+    for (let at = 0; at < data.byteLength;) {
+      const part = data.subarray(at, at + this.slice.byteLength - this.held);
+      this.slice.set(part, this.held);
+      this.held += part.byteLength;
+      at += part.byteLength;
+      if (this.held === this.slice.byteLength) this.flush(false);
+    }
+    if (last) this.flush(true);
+  }
+
+  private flush(last: boolean): void {
+    this.idle += this.held;
     try {
-      this.stream.push(data, last);
+      this.stream.push(this.slice.slice(0, this.held), last);
     } catch {
       throw damagedPng();
     }
+    this.held = 0;
+    if (this.idle > MAX_IDLE_DEFLATE_BYTES) throw damagedPng();
   }
 
   /** fflate checks neither that the stream ended nor its Adler-32, so both are checked here. */

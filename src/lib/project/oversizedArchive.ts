@@ -26,6 +26,11 @@ const MAX_DIRECTORY_BYTES = 16 * 1024 * 1024;
 const STORED_READ_BYTES = 1024 * 1024;
 /** Deflate expands at most about 1,032:1, so one read of this size inflates to at most about 64 MB. */
 const DEFLATED_READ_BYTES = 64 * 1024;
+/**
+ * A deflate stream that takes in this much and gives nothing out has ended, or never will. fflate keeps and recopies all
+ * such input, so gigabytes of it would freeze the page.
+ */
+export const MAX_IDLE_DEFLATE_BYTES = 256 * 1024;
 /** Inflated parts this large are folded into a Blob, which the browser keeps outside the JavaScript heap. */
 const FOLD_BYTES = 32 * 1024 * 1024;
 
@@ -54,6 +59,8 @@ export async function openOversizedArchive(file: Blob, label: string): Promise<O
   let growth = 0;
   for (const entry of zip.entries.values()) {
     if (entry.method === ZIP_METHOD_STORE && entry.size !== entry.compressedSize) throw damaged();
+    // Deflate adds at most an eighth to what it cannot shrink. Checked here because `read` holds the packed bytes whole.
+    if (entry.compressedSize > entry.size + entry.size / 8 + 1024) throw damaged();
     const added = Math.max(0, entry.size - entry.compressedSize);
     growth += added;
     if (added > MAX_ARCHIVE_ENTRY_EXPANDED_BYTES) {
@@ -133,6 +140,7 @@ async function* inflated(packed: Blob, declaredSize: number, damaged: () => Erro
     if (chunk.byteLength > 0) out.push(chunk);
   });
   let fed = 0;
+  let idle = 0;
   for await (const slice of slices(packed, DEFLATED_READ_BYTES)) {
     fed += slice.byteLength;
     try {
@@ -142,6 +150,8 @@ async function* inflated(packed: Blob, declaredSize: number, damaged: () => Erro
     }
     const ready = out;
     out = [];
+    idle = ready.length > 0 ? 0 : idle + slice.byteLength;
+    if (idle > MAX_IDLE_DEFLATE_BYTES) throw damaged();
     yield* ready;
   }
 }

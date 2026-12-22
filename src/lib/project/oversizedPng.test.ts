@@ -1,3 +1,4 @@
+import { zlibSync } from 'fflate';
 import { describe, expect, it } from 'vitest';
 
 import { srgbToLinearChannel, linearToSrgbChannel } from '@/lib/color/color';
@@ -84,6 +85,93 @@ describe('decodeReducedPng', () => {
     }
     await expect(decode(png, { width: 16, height: 15 }, 2)).rejects.toThrow('damaged');
     await expect(decode(png, { width: 8, height: 32 }, 2)).rejects.toThrow('damaged');
+  });
+});
+
+/** Rebuilds a PNG around `parts` of image data, one IDAT chunk each. */
+function withImageData(png: Uint8Array, parts: readonly Uint8Array[], after: readonly (readonly [string, Uint8Array])[] = []): Uint8Array {
+  const chunk = (type: string, data: Uint8Array): Uint8Array => {
+    const bytes = new Uint8Array(data.byteLength + 12);
+    const view = new DataView(bytes.buffer);
+    view.setUint32(0, data.byteLength);
+    bytes.set([...type].map((char) => char.charCodeAt(0)), 4);
+    bytes.set(data, 8);
+    view.setUint32(data.byteLength + 8, crc32(bytes.subarray(4, data.byteLength + 8)));
+    return bytes;
+  };
+  const all = [png.subarray(0, 33), ...parts.map((part) => chunk('IDAT', part)), ...after.map(([type, data]) => chunk(type, data)), chunk('IEND', new Uint8Array(0))];
+  const out = new Uint8Array(all.reduce((sum, part) => sum + part.byteLength, 0));
+  let at = 0;
+  for (const part of all) { out.set(part, at); at += part.byteLength; }
+  return out;
+}
+
+describe('decodeReducedPng on crafted pictures', () => {
+  const picture = noise(8, 8);
+  const png = encodeRgba8Png(picture);
+  const rows = (filter = 0, count = 8) => {
+    const raw = new Uint8Array(count * 33);
+    for (let y = 0; y < count; y += 1) {
+      raw[y * 33] = filter;
+      raw.set(picture.data.subarray((y % 8) * 32, (y % 8) * 32 + 32), y * 33 + 1);
+    }
+    return raw;
+  };
+
+  it('reads image data split into single bytes and empty chunks, and skips a large unknown chunk', async () => {
+    const data = zlibSync(rows());
+    const parts = [new Uint8Array(0), ...Array.from(data, (byte) => Uint8Array.of(byte)), new Uint8Array(0)];
+    const bytes = withImageData(png, parts, [['juNk', new Uint8Array(300_000)]]);
+    expect(await decode(bytes, picture, 1, 'coverage')).toEqual(picture);
+  });
+
+  it('refuses wrong filters, wrong row counts, cut streams, and chunks out of order', async () => {
+    const data = zlibSync(rows());
+    const damaged = [
+      withImageData(png, [zlibSync(rows(5))]),
+      withImageData(png, [zlibSync(rows(0, 7))]),
+      withImageData(png, [zlibSync(rows(0, 9))]),
+      withImageData(png, [zlibSync(rows().subarray(0, -1))]),
+      withImageData(png, [data.subarray(0, -9)]),
+      withImageData(png, []),
+      withImageData(png, [data], [['tEXt', new Uint8Array(1)], ['IDAT', new Uint8Array(1)]]),
+      withImageData(png, [data], [['ABCD', new Uint8Array(1)]]),
+      withImageData(png, [data], [['IHDR', png.slice(16, 29)]]),
+      new Uint8Array([...png.subarray(0, 8), ...png.subarray(33)]),
+    ];
+    for (const bytes of damaged) await expect(decode(bytes, picture, 2)).rejects.toThrow('damaged');
+  });
+
+  it('stops at rows beyond the picture without unpacking the rest', async () => {
+    const bomb = withImageData(png, [zlibSync(new Uint8Array(64 * 1024 * 1024))]);
+    let read = 0;
+    async function* counted() {
+      for await (const piece of inPieces(bomb, 1000)) { read += piece.byteLength; yield piece; }
+    }
+    await expect(decodeReducedPng(counted(), picture, 2, 'color')).rejects.toThrow('damaged');
+    expect(read).toBeLessThan(bomb.byteLength / 2);
+  });
+
+  it('stops soon after the image data ends, however much follows it', async () => {
+    const tail = withImageData(png, [zlibSync(rows()), new Uint8Array(4 * 1024 * 1024)]);
+    let read = 0;
+    async function* counted() {
+      for await (const piece of inPieces(tail, 10_000)) { read += piece.byteLength; yield piece; }
+    }
+    await expect(decodeReducedPng(counted(), picture, 2, 'color')).rejects.toThrow('damaged');
+    expect(read).toBeLessThan(512 * 1024);
+  });
+
+  it('lets the page run while one chunk unpacks to many rows', async () => {
+    const size = { width: 4096, height: 4096 };
+    const plain = encodeRgba8Png({ ...size, data: new Uint8Array(4096 * 4096 * 4) });
+    let ticks = 0;
+    const timer = setInterval(() => { ticks += 1; }, 1);
+    try {
+      const result = await decode(plain, size, 8, 'color', plain.byteLength);
+      expect([result.width, result.height]).toEqual([512, 512]);
+    } finally { clearInterval(timer); }
+    expect(ticks).toBeGreaterThan(0);
   });
 });
 
