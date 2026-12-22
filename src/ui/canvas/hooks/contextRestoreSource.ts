@@ -102,8 +102,8 @@ export interface PreparedReopenLayers {
 export interface PreparedReopenLayer {
   readonly model: Layer;
   readonly pixels:
-    /** `readDeep` gives the file's 16-bit values for the same pixels, decoded at upload; null when it holds none. */
-    | { readonly kind: 'bitmap'; readonly bitmap: ImageBitmap; readonly readDeep?: () => DeepDecodedPixels | null }
+    /** `readDeep` gives the file's 16-bit values for the same pixels, decoded and checked after the bitmap is uploaded; null when it holds none to use. */
+    | { readonly kind: 'bitmap'; readonly bitmap: ImageBitmap; readonly readDeep?: (readEightBit: () => { readonly data: Uint8Array } | null) => DeepDecodedPixels | null }
     | { readonly kind: 'rgba'; readonly width: number; readonly height: number; readonly data: Uint8Array }
     | { readonly kind: 'clear' }
     | null;
@@ -155,7 +155,7 @@ async function prepareProject(file: File, maxTextureSize: number): Promise<Prepa
       const bitmap = asset
         ? await createImageBitmap(projectAssetBlob(project, asset), { colorSpaceConversion: 'none', imageOrientation: 'from-image', premultiplyAlpha: 'none' })
         : null;
-      const entry: PreparedReopenLayer = { model, pixels: bitmap ? { kind: 'bitmap', bitmap, readDeep: () => readProjectLayerDepth(project, manifestLayer) } : { kind: 'clear' }, mask: null };
+      const entry: PreparedReopenLayer = { model, pixels: bitmap ? { kind: 'bitmap', bitmap, readDeep: (readEightBit) => readProjectLayerDepth(project, manifestLayer, readEightBit) } : { kind: 'clear' }, mask: null };
       layers.push(entry);
       const maskAsset = model.hasMask ? manifestLayer?.maskAsset : undefined;
       if (maskAsset) {
@@ -273,6 +273,7 @@ export interface ContextReopenGpu {
   clearLayer(layerId: string, color: readonly [number, number, number, number]): void;
   uploadPixelsToLayer(layerId: string, width: number, height: number, pixels: Uint8Array): void;
   uploadDeepPixelsToLayer(layerId: string, pixels: DeepDecodedPixels): void;
+  readLayerPixelsSrgb(layer: Layer): { readonly data: Uint8Array } | null;
 }
 
 function sameSourceSize(live: Layer, width: number, height: number): boolean {
@@ -370,10 +371,11 @@ function installLayers(layers: readonly PreparedReopenLayer[], document: EditorD
       gpu.uploadPixelsToLayer(layer.id, pixels.width, pixels.height, pixels.data);
     } else if (pixels) {
       gpu.resources.createLayerSourceTexture(layer);
-      const deep = pixels.kind === 'bitmap' ? pixels.readDeep?.() : null;
-      if (deep) gpu.uploadDeepPixelsToLayer(layer.id, deep);
-      else if (pixels.kind === 'bitmap') gpu.uploadImageToLayer(layer.id, pixels.bitmap);
-      else gpu.clearLayer(layer.id, [0, 0, 0, 0]);
+      if (pixels.kind === 'bitmap') {
+        gpu.uploadImageToLayer(layer.id, pixels.bitmap);
+        const deep = pixels.readDeep?.(() => gpu.readLayerPixelsSrgb(layer));
+        if (deep) gpu.uploadDeepPixelsToLayer(layer.id, deep);
+      } else gpu.clearLayer(layer.id, [0, 0, 0, 0]);
     }
     if (mask) gpu.resources.uploadMaskDataTopDown(layer.id, mask.width, mask.height, mask.data);
   });

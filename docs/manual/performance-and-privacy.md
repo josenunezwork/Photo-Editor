@@ -635,8 +635,7 @@ keeps the red frame and leads with **Reload**. On restore you may see
 "The display is back. Checking whether the editor can resume with all your edits…". If it cannot:
 
 > The photo display returned, but the editor could not resume this session. Your saved files are
-> unchanged. Reload to check for a recovery copy. Restored tabs use 8-bit pixels and start with no Undo
-> history.
+> unchanged. Reload to check for a recovery copy. Restored tabs start with no Undo history.
 
 **A blank or broken editor after a deploy.** A chunk failed to download. The error boundary
 distinguishes this from an application crash and offers **Reload**; the diagnostic log records

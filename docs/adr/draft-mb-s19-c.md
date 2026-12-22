@@ -28,7 +28,11 @@ rounded too, and nobody was told that.
   keeps them through the reference itself.
 - **Depth gives way to the photo.** A file over the reader's limits (512 MB) drops its largest deep layers, not the save. A recovery
   copy that does not fit, or cannot be read, falls back to its 8-bit pixels.
-- **Said once.** On opening, the notice names what works in 8 bits. A save, duplicate or restore that had to use 8 bits says so.
+  At most one file's worth of 16-bit values is held while saving, and a layer too large for an entry is not read.
+- **The 8-bit pixels are the reference.** A layer whose 16-bit values are not finite, or do not show the same picture as
+  its 8-bit PNG to within a rounding step, opens from the PNG with a notice. Malformed framing refuses the file.
+- **Said once.** On opening, the notice names what works in 8 bits. A save, duplicate or restore that had to use 8 bits says so,
+  and so does a photo's first save to a project.
 
 ## Consequences
 

@@ -847,8 +847,8 @@ export function imageImportNotes(bytes: Uint8Array, name: string): string[] {
 
 /**
  * Whether a full-size open can keep this file's own 16-bit whole-number values: a PNG that declares no colour
- * transform, or a TIFF. Floating-point (HDR) TIFFs still open in 8 bits. A layer too large for a project file to
- * hold in 16 bits opens in 8, so Save never has less than what was opened.
+ * transform, or a TIFF. Floating-point (HDR) TIFFs still open in 8 bits, and so does a layer no project file could hold
+ * in 16 bits. One just under that size may still not fit beside its 8-bit pixels; Save then says it kept 8.
  */
 async function sourceKeepsDepth(bytes: Uint8Array, target: FittedTarget): Promise<boolean> {
   if (target.resized || DEEP_BYTES_PER_PIXEL * target.width * target.height > MAX_DEEP_LAYER_BYTES) return false;

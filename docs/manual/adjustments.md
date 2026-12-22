@@ -914,8 +914,8 @@ requires WebGL2; there is no CPU fallback for the effect pipeline.
 **"The photo display was interrupted. Your saved files are unchanged. Waiting for the browser to
 restore the display…"** The GPU dropped the context. The app then reports *"The display is back.
 Checking whether the editor can resume with all your edits…"* If exact recovery is not possible you
-get a longer message ending *"Reload to check for a recovery copy. Restored tabs use 8-bit pixels and
-start with no Undo history."* Your node graph is
+get a longer message ending *"Reload to check for a recovery copy. Restored tabs start with no Undo
+history."* Your node graph is
 document state and survives; the pixel precision and undo stack may not. An initialization failure
 keeps the red frame and leads with **Reload**; the context-lost and context-restored messages are
 waits, shown with a spinner and no danger frame.

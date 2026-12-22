@@ -94,9 +94,9 @@ describe('a 16-bit document keeps its pixel values', () => {
           for (const layer of parsed.document.layers) {
             const stored = parsed.manifest.layers.find((entry) => entry.id === layer.id);
             other.resources.createLayerSourceTexture(layer);
-            const deep = depth.readProjectLayerDepth(parsed, stored);
+            other.uploadImageToLayer(layer.id, await createImageBitmap(project.projectAssetBlob(parsed, stored!.rasterAsset!), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
+            const deep = depth.readProjectLayerDepth(parsed, stored, () => other.readLayerPixelsSrgb(layer), () => { throw new Error('The saved 16-bit values do not match the saved 8-bit pixels.'); });
             if (deep) other.uploadDeepPixelsToLayer(layer.id, deep);
-            else other.uploadImageToLayer(layer.id, await createImageBitmap(project.projectAssetBlob(parsed, stored!.rasterAsset!), { colorSpaceConversion: 'none', premultiplyAlpha: 'none' }));
           }
           return {
             version: parsed.manifest.version, bitDepth: parsed.document.bitDepth,

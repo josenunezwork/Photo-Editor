@@ -1026,6 +1026,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
       }
 
       const createdResourceIds = new Set<string>();
+      let unusableDepthLayers = 0;
 
       try {
         if (!tabTransitionRef.current) {
@@ -1037,11 +1038,11 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           compositor.resources.createLayerSourceTexture(loadedLayer.layer);
 
           // Decoded one layer at a time, here, so a many-layer file never holds every layer's 16-bit copy at once.
-          const deep = readProjectLayerDepth(project, layerAssets.get(runtimeProject.sourceLayerIdByRuntimeId.get(loadedLayer.layer.id) ?? ''));
-          if (deep) {
-            compositor.uploadDeepPixelsToLayer(loadedLayer.layer.id, deep);
-          } else if (loadedLayer.bitmap) {
+          if (loadedLayer.bitmap) {
             compositor.uploadImageToLayer(loadedLayer.layer.id, loadedLayer.bitmap);
+            const deep = readProjectLayerDepth(project, layerAssets.get(runtimeProject.sourceLayerIdByRuntimeId.get(loadedLayer.layer.id) ?? ''),
+              () => compositor.readLayerPixelsSrgb(loadedLayer.layer), () => { unusableDepthLayers += 1; });
+            if (deep) compositor.uploadDeepPixelsToLayer(loadedLayer.layer.id, deep);
           } else {
             compositor.clearLayer(loadedLayer.layer.id, [0, 0, 0, 0]);
           }
@@ -1078,6 +1079,7 @@ export function useDocumentLifecycle(ports: DocumentLifecyclePorts) {
           }
           if (runtimeOptions.announce !== false) noteOpened('Opened ' + file.name);
           if (project.document.bitDepth === 16 && !compositor.caps.colorBufferFloat) showToast(DOCUMENT_DEPTH_COPY.deviceEditsIn8Bit, 'info');
+          else if (unusableDepthLayers > 0) showToast(DOCUMENT_DEPTH_COPY.depthUnusable(unusableDepthLayers), 'info');
         });
       } catch (error) {
         for (const resourceId of createdResourceIds) {

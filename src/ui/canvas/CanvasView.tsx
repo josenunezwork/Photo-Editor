@@ -3495,6 +3495,7 @@ export function CanvasView() {
         clearLayer: (layerId, color) => compositor.clearLayer(layerId, color),
         uploadPixelsToLayer: (layerId, width, height, pixels) => compositor.uploadPixelsToLayer(layerId, width, height, pixels),
         uploadDeepPixelsToLayer: (layerId, pixels) => compositor.uploadDeepPixelsToLayer(layerId, pixels),
+        readLayerPixelsSrgb: (layer) => compositor.readLayerPixelsSrgb(layer),
       }),
       release: releasePreparedContextReopen,
       publishActiveSession: (session) => useEditorStore.getState().restoreDocumentSession(session),
@@ -6482,7 +6483,7 @@ export function CanvasView() {
           { install: setLoadedDocument, link: linkRestoredDocument });
         compositor.invalidate();
         if (restoredIn8Bit) {
-          showToast(DOCUMENT_DEPTH_COPY.recoveredIn8Bit, 'info', undefined, undefined, { ...operationNotificationPolicy(null, 'info'), subject: { kind: 'application', key: 'restored-depth' } });
+          showToast(compositor.caps.colorBufferFloat ? DOCUMENT_DEPTH_COPY.recoveredIn8Bit : DOCUMENT_DEPTH_COPY.recoveredOn8BitDevice, 'info', undefined, undefined, { ...operationNotificationPolicy(null, 'info'), subject: { kind: 'application', key: 'restored-depth' } });
         }
         // Not tied to a document: a notice for the one open before the restore is dropped as soon as this one opens.
         reportLostMasks(settled, 'restored', (message, tone) => {
