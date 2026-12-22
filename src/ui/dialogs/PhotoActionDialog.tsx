@@ -74,6 +74,12 @@ function sliderStep(spec: Extract<EditorCommandParamSpec, { kind: 'number' }>): 
   return 1;
 }
 
+/** Most tracks are even; one whose default sits in its lowest fifth gives that end the room, so small values can be picked. */
+function hasEasedTrack(spec: Extract<EditorCommandParamSpec, { kind: 'number' }>, defaultValue: unknown): boolean {
+  const span = spec.max - spec.min;
+  return typeof defaultValue === 'number' && span / sliderStep(spec) > 20 && (defaultValue - spec.min) / span < 0.2;
+}
+
 /** The shared seed control's descriptor: a seed is a figure with a dice and a lock, not a place on a track. */
 function seedSpec(method: string, table: WholeLayerFilterParamTable, spec: EditorCommandParamSpec): ParamSpec | null {
   const fallback = table.defaults[spec.name];
@@ -202,6 +208,8 @@ function ParamControl({
           </div>
         </div>
         <Slider
+          eased={hasEasedTrack(spec, defaultValue)}
+          fineDrag
           label={label}
           max={spec.max}
           min={spec.min}

@@ -269,6 +269,21 @@ describe('PhotoActionDialog', () => {
     expect(screen.getByRole('button', { name: 'Roll a new seed' })).toBeTruthy();
   });
 
+  it('gives small values room on a wide track, and leaves the value and the keys alone', () => {
+    const colors = () => screen.getByRole('slider', { name: 'Colors' });
+    const trackShare = () => Number.parseFloat(screen.getByRole('dialog').querySelector<HTMLElement>('[data-slider-range]')!.style.right);
+    const onValuesChange = renderDialog('quantizeColors', { colors: 16 });
+    // 16 of 2-256 is 5.5% of an even track; here it sits near a quarter.
+    expect(trackShare()).toBeLessThan(80);
+    expect(colors().getAttribute('aria-valuenow')).toBe('16');
+    expect(colors().getAttribute('aria-valuemax')).toBe('256');
+    fireEvent.keyDown(colors(), { key: 'ArrowRight' });
+    expect(onValuesChange).toHaveBeenLastCalledWith({ colors: 17 });
+    cleanup();
+    renderDialog('medianDenoise', { radius: 2 });
+    expect(trackShare()).toBe(0);
+  });
+
   it('puts the deciding setting first and passes after the rest', () => {
     const names = () => screen.getAllByRole('slider').map((slider) => slider.getAttribute('aria-label'));
     renderDialog('denoiseImage', WHOLE_LAYER_FILTER_PARAMS.denoiseImage.defaults);

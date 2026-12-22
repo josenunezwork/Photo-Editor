@@ -31,6 +31,9 @@ const STEP_KEYS = new Set(['ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowUp', 'E
 const REACH_PX = 48;
 
 const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+/** The sweep's curve: even, or square when the default sits in the lowest fifth, so the low end of a wide range is steerable. */
+const sweepPower = (min: number, max: number, defaultValue: number | undefined) =>
+  (defaultValue !== undefined && max > min && (defaultValue - min) / (max - min) < 0.2 ? 2 : 1);
 const tidy = (value: number) => { const next = Number(value.toFixed(6)); return next === 0 ? 0 : next; };
 
 /**
@@ -132,7 +135,10 @@ export function RadiusGlyph({ createGesture, label, value, min, max, step, defau
     }
     event.preventDefault();
     // Shift snaps to tenths of the range, Alt slows the sweep tenfold.
-    const raw = current.startValue + (delta / REACH_PX) * range * (event.altKey && !event.shiftKey ? 0.1 : 1);
+    const power = sweepPower(min, max, defaultValue);
+    const startReach = range > 0 ? clamp((current.startValue - min) / range, 0, 1) ** (1 / power) : 0;
+    const reach = clamp(startReach + (delta / REACH_PX) * (event.altKey && !event.shiftKey ? 0.1 : 1), 0, 1);
+    const raw = min + range * reach ** power;
     const next = quantise(raw, event.shiftKey ? Math.max(step, range / 10) : step);
     if (!current.handle.preview(next)) { current.retire?.(); drag.current = null; setDragging(false); return; }
     onChange?.(next);
