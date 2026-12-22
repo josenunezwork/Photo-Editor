@@ -29,7 +29,7 @@ function AspectBox({ width, height }: { width: number; height: number }) {
       {valid ? <div className="rounded-[3px] border-[1.5px] border-accent bg-accent-surface" style={{ width: Math.max(4, Math.round(width * scale)), height: Math.max(4, Math.round(height * scale)) }} />
         : <div className="h-8 w-8 rounded-[3px] border-[1.5px] border-dashed border-hairline" />}
     </div>
-    <span className="text-center text-[10px] leading-3 tabular-nums text-muted">{valid ? `${width}×${height}` : '–'}</span>
+    <span className="text-center text-[11px] leading-3 tabular-nums text-muted">{valid ? `${width}×${height}` : '–'}</span>
   </div>;
 }
 const initialTargets: TargetDraft[] = [{ name: 'Square', width: '600', height: '600' }];
