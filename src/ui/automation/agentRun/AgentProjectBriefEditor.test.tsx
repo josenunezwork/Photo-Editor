@@ -115,7 +115,7 @@ describe('AgentProjectBriefEditor', () => {
     const rows = screen.getAllByRole('listitem');
     expect(rows[0]?.textContent).toContain('Cool grade removed');
     expect(rows[1]?.textContent).toContain('Warm grade at twelve');
-    expect(screen.getByText(/nothing here re-ranks a proposal/i)).not.toBeNull();
+    expect(screen.getByText(PROJECT_BRIEF_EDITOR_COPY.decisionsHelp)).not.toBeNull();
   });
 
   it('counts a field only near its limit', () => {
@@ -264,6 +264,20 @@ describe('AgentProjectBriefEditor', () => {
     });
     expect((screen.getByLabelText('Project decision note') as HTMLInputElement).value).toBe('');
     expect(screen.getByText('Decision recorded on this device.')).not.toBeNull();
+  });
+
+  it('records a decision on Enter, and nothing when the field is empty', async () => {
+    renderEditor();
+    const note = screen.getByLabelText('Project decision note');
+    fireEvent.keyDown(note, { key: 'Enter' });
+    expect(libraryState.appendProjectDecision).not.toHaveBeenCalled();
+    fireEvent.change(note, { target: { value: PROJECT_BRIEF_EDITOR_COPY.decisionExample } });
+    fireEvent.keyDown(note, { key: 'Enter' });
+    // Recording it also proves the example in the empty field is a decision the editor accepts.
+    await waitFor(() => expect(libraryState.appendProjectDecision).toHaveBeenCalledWith('project-1', {
+      verdict: 'kept', note: PROJECT_BRIEF_EDITOR_COPY.decisionExample,
+    }));
+    expect(await screen.findByText('Decision recorded on this device.')).not.toBeNull();
   });
 
   it('prevents newer brief and decision input from racing slow destructive completions', async () => {

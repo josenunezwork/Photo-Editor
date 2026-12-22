@@ -537,7 +537,7 @@ export function AgentProjectBriefEditor({
           <div>
             <h4 className="text-[11px] font-semibold text-primary">Saved Decisions</h4>
             <p className="mt-0.5 text-[11px] leading-4 text-muted">
-              Newest kept notes can join the goal; nothing here re-ranks a proposal.
+              {PROJECT_BRIEF_EDITOR_COPY.decisionsHelp}
             </p>
           </div>
           <LimitCount count={decisions.length} limit={MAX_LIBRARY_PROJECT_DECISIONS} />
@@ -568,11 +568,7 @@ export function AgentProjectBriefEditor({
               </li>
             ))}
           </ol>
-        ) : (
-          <p className="mt-2 rounded border border-border bg-panel px-2.5 py-2 text-[11px] text-muted">
-            No decisions recorded yet.
-          </p>
-        )}
+        ) : null}
 
         <div className="mt-3 grid gap-2 sm:grid-cols-[8rem_minmax(0,1fr)_auto] sm:items-end">
           <label className="text-[11px] text-secondary">
@@ -602,7 +598,12 @@ export function AgentProjectBriefEditor({
               onChange={(event) => {
                 if (!closeRequest.current) setDecisionNote(event.currentTarget.value);
               }}
-              placeholder="Warm grade at twelve"
+              onKeyDown={(event) => {
+                if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+                event.preventDefault();
+                void recordDecision();
+              }}
+              placeholder={PROJECT_BRIEF_EDITOR_COPY.decisionExample}
               value={decisionNote}
             />
           </label>
