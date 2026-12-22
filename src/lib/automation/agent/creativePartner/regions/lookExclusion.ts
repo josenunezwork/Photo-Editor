@@ -2,8 +2,14 @@ import { stripConversationalEdgesV1 } from '@/lib/command/requestNormalizer';
 import { repairAskSpellingV1 } from '@/lib/automation/agent/creativePartner/spellingRepair';
 import { SUBJECT_NOUN_RE } from './subjectNouns';
 
-/** Where a look goes when the words leave one part of the photo out of it. */
-export type LookExclusionTargetV1 = 'subject' | 'background' | 'non-sky';
+/** Where a look goes when the words leave one part of the photo out of it, or name the one part it is for. */
+export type LookExclusionTargetV1 = 'subject' | 'background' | 'non-sky' | 'left' | 'right' | 'top' | 'bottom';
+
+/** The follow-up wording that builds each target's mask. */
+export const LOOK_EXCLUSION_SCOPE_WORDS: Readonly<Record<LookExclusionTargetV1, string>> = Object.freeze({
+  subject: 'only the subject', background: 'only the background', 'non-sky': 'not the sky',
+  left: 'only the left side', right: 'only the right side', top: 'only the top', bottom: 'only the bottom',
+});
 
 export interface LookExclusionV1 {
   /** The person's own words for what to leave alone. */
@@ -66,4 +72,36 @@ export function readBareExcludedPartV1(clause: string): LookExclusionV1 | null {
   const text = stripConversationalEdgesV1(clause);
   if (!new RegExp(`^${ARTICLE} \\p{L}[\\p{L}'-]*(?: \\p{L}[\\p{L}'-]*)?$`, 'u').test(text)) return null;
   return { wording: clause.trim(), target: partTarget(text) };
+}
+
+const SIDE_WORDS = '(?:left|right|top|upper|bottom|lower)';
+const SIDE_NOUN = '(?:side|half|part)';
+const PLACE_ARTICLE = '(?:the |my |our )?';
+/** “… (only) on the left side”, “… just the product”, “… to the background only”: the place closes the look. */
+const PLACE_AFTER = new RegExp(`^(?<look>.+?),? (?<wording>(?:but )?(?:(?:only|just) (?:(?:on|in|to|for) )?|(?:on|in|to|for) (?:only |just )?)${PLACE_ARTICLE}(?<thing>[\\p{L}'-]+(?: [\\p{L}'-]+)?)(?: only)?)$`, 'u');
+/** “Brighten the left side a bit”, “make the background warmer”: the place is the look's object. */
+const PLACE_OBJECT = new RegExp(`^(?<verb>[\\p{L}]+(?: up| down)?) (?<wording>(?:the |my |our )(?<thing>${SIDE_WORDS} ${SIDE_NOUN}|[\\p{L}'-]+))(?<rest>(?: [\\p{L}'-]+){0,4})$`, 'u');
+
+function placeTarget(thing: string): LookExclusionTargetV1 | null {
+  const side = new RegExp(`^(${SIDE_WORDS})(?: ${SIDE_NOUN})?$`, 'u').exec(thing)?.[1];
+  if (side) return side === 'upper' ? 'top' : side === 'lower' ? 'bottom' : side as 'left' | 'right' | 'top' | 'bottom';
+  // The part a look is for is the one the opposite exclusion would leave it on.
+  const left = partTarget(thing);
+  return left === 'subject' ? 'background' : left === 'background' ? 'subject' : null;
+}
+
+/**
+ * Splits one clause that says where its look goes: “more contrast only on the product” is “more contrast” on the
+ * subject. A part without a mask (“the label”) is not a place Ask knows, so the clause stays whole. The caller checks
+ * that what is left is a look.
+ */
+export function splitLookPlacementV1(clause: string): Readonly<{ look: string; exclusion: LookExclusionV1 }> | null {
+  const text = stripConversationalEdgesV1(repairAskSpellingV1(clause).text, { keepLeadingJust: true });
+  const after = PLACE_AFTER.exec(text)?.groups;
+  const afterTarget = after ? placeTarget(after.thing!) : null;
+  if (after && afterTarget) return { look: after.look!, exclusion: { wording: clause.trim(), target: afterTarget } };
+  const object = PLACE_OBJECT.exec(text)?.groups;
+  const objectTarget = object ? placeTarget(object.thing!) : null;
+  if (!object || !objectTarget || /^ of\b/u.test(object.rest!)) return null;
+  return { look: `${object.verb!} it${object.rest!}`, exclusion: { wording: clause.trim(), target: objectTarget } };
 }

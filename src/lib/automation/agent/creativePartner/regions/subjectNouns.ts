@@ -4,7 +4,7 @@
  * so "darken the locker" never greys a white studio backdrop. A standalone module: the subject reader and the
  * intent compiler import each other, and a constant shared across that cycle could be read before it is set.
  */
-export const SUBJECT_PRODUCT_NOUN_SOURCE = 'products?|items?|shoes?|sneakers?|boots?|bottles?|watch(?:es)?|bags?|handbags?|backpacks?|lockers?|mailbox(?:es)?|cabinets?';
+export const SUBJECT_PRODUCT_NOUN_SOURCE = 'products?|items?|shoes?|sneakers?|boots?|bottles?|watch(?:es)?|bags?|handbags?|backpacks?|lockers?|mailbox(?:es)?|cabinets?|mugs?|cups?|jars?|vases?|candles?|lamps?|box(?:es)?|tubes?|teapots?|kettles?';
 export const SUBJECT_PERSON_NOUN_SOURCE = 'subject|person|people|portrait';
 export const SUBJECT_SCENE_NOUN_SOURCE = 'dish|plate|food|meal|dog|puppy|cat|kitten|pet|animal';
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readCreativeAssignmentCompoundStepsV1 } from '@/lib/automation/agent/creativePartner/compoundSteps';
 import { readDraftScopeFollowUpV1 } from './draftScopeFollowUp';
-import { readLookExclusionV1 } from './lookExclusion';
+import { LOOK_EXCLUSION_SCOPE_WORDS, readLookExclusionV1 } from './lookExclusion';
 
 const LOOKS = ['darken it', 'brighten it', 'make it warmer', 'make it black and white', 'sharpen it', 'make it cinematic'];
 
@@ -44,9 +44,28 @@ describe('looks that leave a part out', () => {
   });
 
   it.each([
+    ['more contrast only on the product', 'more contrast', 'subject'], ['more contrast, only on the product', 'more contrast', 'subject'],
+    ['add more contrast to the product', 'add more contrast', 'subject'], ['sharpen the mug', 'sharpen it', 'subject'],
+    ['warmer on the background', 'warmer', 'background'], ['make the background warmer', 'make it warmer', 'background'],
+    ['brighter on the left side', 'brighter', 'left'], ['brighten the left side a bit', 'brighten it a bit', 'left'],
+    ['darker on the upper half', 'darker', 'top'], ['make the bottom darker', 'make it darker', 'bottom'],
+  ])('reads where “%s” goes', (words, look, target) => {
+    expect(readCreativeAssignmentCompoundStepsV1(words)).toMatchObject({ steps: [look], unboundProtection: null, exclusion: { target } });
+  });
+
+  it.each(['more contrast on the label', 'brighten the left mug', 'crop to the mug', 'crop the top', 'remove the logo on the left side',
+    'make the top brighter and the bottom darker', 'warmer to the touch', 'brighten the top of the box', 'brighter in the morning'])('leaves “%s” whole', words => {
+    expect(readCreativeAssignmentCompoundStepsV1(words).exclusion).toBeUndefined();
+  });
+
+  it.each([
     ['keep the background as it is', 'subject'], ['but not the background', 'subject'], ['only the product', 'subject'], ['just the bottle', 'subject'],
     ['leave the product as it is', 'background'], ['not the label', null], ['only the label', null], ['keep the background', null], ['not too much', null],
   ])('reads the second message “%s” the same way', (words, target) => {
     expect(readDraftScopeFollowUpV1(words, 'local')).toBe(target);
+  });
+
+  it.each(['subject', 'background', 'non-sky', 'left', 'right', 'top', 'bottom'] as const)('has follow-up words the scope reader takes for %s', target => {
+    expect(readDraftScopeFollowUpV1(LOOK_EXCLUSION_SCOPE_WORDS[target], 'local')).toBe(target);
   });
 });

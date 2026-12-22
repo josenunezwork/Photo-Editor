@@ -14,6 +14,7 @@ import {
   buildHalfPlaneMaskAlpha8V1, buildSkyMaskAlpha8V1, hasUnkeptDraftOperationsV1,
   readDraftScopeFollowUpV1, relocateDraftOperationsToScopeV1, type DraftScopeRegionTargetV1,
 } from '@/lib/automation/agent/creativePartner/regions/draftScopeFollowUp';
+import { LOOK_EXCLUSION_SCOPE_WORDS } from '@/lib/automation/agent/creativePartner/regions/lookExclusion';
 import { findSolidSubjectBackdropV1, readBackgroundReplacementRequestV1 } from '@/lib/automation/agent/creativePartner/regions/backgroundReplacement';
 import { readSubjectBackgroundRequest, interpretSubjectBackgroundRequestV1, type SubjectBackgroundTarget } from '@/lib/automation/agent/creativePartner/regions/subjectBackgroundRequest';
 import { correctedBackgroundWordingV1, readSubjectCorrectionV1 } from '@/lib/automation/agent/creativePartner/regions/subjectCorrection';
@@ -129,8 +130,6 @@ const WHITE_BACKDROP_MIN_CHANNEL = 245;
 const FRAME_OPERATION_KINDS: ReadonlySet<CreativeAssignmentOperationValueV1['kind']> = new Set([
   'crop', 'straighten', 'frame-subject', 'floor-shadow', 'mark-removal', 'layer-from-area',
 ]);
-/** The follow-up wording that builds each exclusion's mask. */
-const LOOK_EXCLUSION_SCOPE_WORDS = { subject: 'only the subject', background: 'only the background', 'non-sky': 'not the sky' } as const;
 /** Past every clause number one message can use, so a moved look never takes another clause's identity. */
 const LOOK_EXCLUSION_CLAUSE_OFFSET = CREATIVE_ASSIGNMENT_SUBMISSION_CLAUSE_BUDGET_V1 ** 2;
 
@@ -804,7 +803,7 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     const allowed = (regionId: string): boolean => {
       if (target === 'subject' && regionId === lightBackgroundRegion?.regionId) return true;
       const named = [...subjectBackgroundRegions].find(([, region]) => region.regionId === regionId)?.[0];
-      return target === 'background' ? named === 'background' : target === 'non-sky' ? named === 'non-sky' : named === 'subject' || named === 'face';
+      return target === 'subject' ? named === 'subject' || named === 'face' : named === target;
     };
     // A look that went on from an earlier area may cover the part this message leaves out.
     if (changed.some(change => change.scope.kind === 'region' && !allowed(change.scope.regionId))) return unserved();
@@ -816,11 +815,16 @@ export function createCreativePartnerCanvasSessionV1(ports: CreativePartnerCanva
     // A look taken back to nothing leaves the graph; its zero is still this message's change.
     const cleared = earlier.filter(operation => !looks.graph.operations.some(item => sameSlot(item, operation)))
       .map(operation => ({ ...operation, ...CREATIVE_ASSIGNMENT_NEUTRAL_VALUES_V1[operation.kind] }) as Operation);
-    const baseline = { ...looks.graph, operations: [...earlier, ...looks.graph.operations.filter(operation => !moves(operation))] };
+    // A graph out of the drawing order does not parse, and the move would be refused as unsupported.
+    const place = ({ scope }: Operation) => scope.kind === 'whole-photo' ? -1 : looks.graph.regions.findIndex(region => region.regionId === scope.regionId);
+    const inOrder = (operations: readonly Operation[]): readonly Operation[] => looks.graph.operationOrder === 'request' ? operations
+      : [...operations].sort((a, b) => place(a) - place(b)
+        || CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1.indexOf(a.kind) - CREATIVE_ASSIGNMENT_OPERATION_ORDER_V1.indexOf(b.kind));
+    const baseline = { ...looks.graph, operations: inOrder([...earlier, ...looks.graph.operations.filter(operation => !moves(operation))]) };
     const movedClause = (clause: CreativeAssignmentClauseV1) => clause.operation !== null && moves({ kind: clause.operation.kind, scope: clause.scope });
     const clauses = [...request.brief.clauses.filter(movedClause), ...looks.brief.clauses.filter(clause => !movedClause(clause))];
     const scoped = await stages.interpretPhotoStep({ ...request, brief: { ...looks.brief, clauses },
-      graph: { ...looks.graph, operations: [...looks.graph.operations, ...cleared] }, text: LOOK_EXCLUSION_SCOPE_WORDS[target] },
+      graph: { ...looks.graph, operations: inOrder([...looks.graph.operations, ...cleared]) }, text: LOOK_EXCLUSION_SCOPE_WORDS[target] },
     signal, briefWhite, undefined, { baseline, wording: request.text });
     if (signal.aborted) return refused('cancelled');
     if (scoped.code === 'refused') {
