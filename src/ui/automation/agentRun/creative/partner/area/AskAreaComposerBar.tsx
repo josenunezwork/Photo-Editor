@@ -18,6 +18,7 @@ import {
   useActiveAskArea,
   useAskAreaSurfaceFocused,
 } from './askAreaState';
+import { useAskAreaFinderQuestion } from './askAreaFinderQuestion';
 import { useAskAreaSelectorDownload } from './askAreaSelectorDownload';
 import { ASK_AREA_TOOL_CHORDS, askKeyTitle } from '@/lib/shell/askKeys';
 import { shortcutGlyphLabel } from '@/lib/shell/keymap';
@@ -27,12 +28,14 @@ import { askAreaPickWarningFor, askAreaWarningMark, getAskAreaPickWarning, prepa
 // The mark's own menu on the photo (Remove object · More) draws once something is marked; it loads as
 // agent-ask-surfaces, fetched when this bar first mounts, so it is there before the first click on the photo.
 const AskAreaPhotoTag = retryableSurface(async () => ({ default: (await import('./AskAreaPhotoTag')).AskAreaPhotoTag }), 'Mark menu', 'inline');
+// The download question is met once per device, so the line and the project screens' button styles load with it.
+const AskAreaFinderAsk = retryableSurface(async () => ({ default: (await import('./AskAreaFinderAsk')).AskAreaFinderAsk }), 'Object finder', 'inline');
 /** Fetches the mark menu ahead of the first mark; Ask's box calls it as it mounts. */
 export function preloadAskMarkMenu(): Promise<void> { return AskAreaPhotoTag.preload(); }
 
 /**
  * Hovering or focusing Brush starts the photo's quick-pick matte so a stroke finds it warm;
- * the one-time object-finder download starts only on click, never on hover.
+ * the object finder's download starts only after the person presses Download (AskAreaFinderAsk.tsx).
  */
 const warmQuickPick = () => { prepareAskAreaQuickPick(); };
 
@@ -60,8 +63,10 @@ function toggleButtonClass(active: boolean): string {
 export function AskAreaComposerTools({ disabled = false }: { readonly disabled?: boolean }) {
   const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(openDocument);
+  // A click waiting on the download question holds nothing back: brushing by hand is one way past it.
+  const asking = useAskAreaFinderQuestion() === 'ask';
   if (!openDocument) return null;
-  const unavailableReason = area.finding ? ASK_AREA_COPY.toolsWaitForFinder : disabled ? ASK_AREA_COPY.toolsWaitForTyping : null;
+  const unavailableReason = area.finding && !asking ? ASK_AREA_COPY.toolsWaitForFinder : disabled ? ASK_AREA_COPY.toolsWaitForTyping : null;
 
   return (
     <div
@@ -146,21 +151,20 @@ export function AskAreaComposerBar({
   const openDocument = useDocumentExceptEffectPreview();
   const area = useActiveAskArea(openDocument);
   const draftShowing = useCanvasDraftPresent();
-  const rawDownload = useAskAreaSelectorDownload();
+  const download = useAskAreaSelectorDownload();
+  const finderQuestion = useAskAreaFinderQuestion();
   const surfaceFocused = useAskAreaSurfaceFocused();
   // The chip, the tag on the photo and the outline light together while either name is hovered or focused.
   const areaLinked = useAskAreaLinked() !== null;
   const pickWarningState = useSyncExternalStore(subscribeAskAreaPickWarning, getAskAreaPickWarning, getAskAreaPickWarning);
   if (!openDocument) return null;
 
-  // A download started by hovering a tool stays quiet; it shows (short status and Cancel) once a tool is armed or a mark waits on it.
-  const download = rawDownload && (area.toolMode !== 'idle' || area.finding) ? rawDownload : null;
   const percent = download ? Math.floor((100 * download.loaded) / Math.max(1, download.total)) : 0;
   // Live hints (a download, a pending find or drag, keyboard marking) say what is happening now; the standing Point
   // and Brush hints are instructions that a warning about the mark may cover.
   const liveHint = download
     ? ASK_AREA_COPY.selectorDownload(percent)
-    : area.finding
+    : area.finding && finderQuestion !== 'ask'
     ? ASK_AREA_COPY.findingObject
     : area.pendingRequest !== null && area.toolMode !== 'idle'
       ? ASK_AREA_COPY.pendingDragHint(area.pendingRequest.prompt)
@@ -190,7 +194,7 @@ export function AskAreaComposerBar({
   const shownHint = pickLine ?? liveHint ?? warningLine ?? standingHint ?? (sizeNotice ? ASK_AREA_COPY.clearedBySize : null);
 
   // With nothing to show the bar still mounts the mark menu: it owns the photo's right-click, which marks.
-  if (!includeTools && !area.hasArea && shownHint === null) {
+  if (!includeTools && !area.hasArea && shownHint === null && finderQuestion === 'none') {
     return <Suspense fallback={null}><AskAreaPhotoTag disabled={disabled} /></Suspense>;
   }
 
@@ -216,6 +220,11 @@ export function AskAreaComposerBar({
           ) : null}
           {includeTools ? <AskAreaComposerTools disabled={disabled} /> : null}
         </div>
+      ) : null}
+      {finderQuestion !== 'none' ? (
+        <Suspense fallback={null}>
+          <AskAreaFinderAsk photoKey={`${openDocument.id}:${openDocument.revision}`} onAnswered={focusAskRequestBox} />
+        </Suspense>
       ) : null}
       {shownHint ? (
         // "Finding object…" is said, not drawn: the photo already shows the find at the click, and a line appearing

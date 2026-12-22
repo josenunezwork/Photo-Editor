@@ -323,3 +323,4 @@ intentional historical or scheduling outcome, not a lost file. Do not reuse its 
 | 0314 | [A broken part of the editor fails in its own place, not as the whole app](0314-a-broken-part-of-the-editor-fails-in-its-own-place-not-as.md) |
 | 0315 | [Draft ADR — The engine offers its helpers on whatever sandbox image is installed](0315-draft-adr-the-engine-offers-its-helpers-on-whatever-sandbox.md) |
 | 0316 | [The look model downloads only on the person's yes, and its worker holds that rule](0316-the-look-model-downloads-only-on-the-person-s-yes.md) |
+| 0317 | [Ask's object finder asks before it downloads its model](0317-ask-s-object-finder-asks-before-it-downloads-its-model.md) |

@@ -434,14 +434,14 @@ parts are fetched the first time you use them and then kept:
 
 | Fetched once, on first use | What needs it |
 | --- | --- |
-| The segmentation runtime (`litert-wasm/`) and its models | **Select Subject** and the other subject cutouts, and Ask's **Point** marks |
+| The segmentation runtime (`litert-wasm/`) and its models | **Select Subject** and the other subject cutouts, and Ask's **Point** and **Brush** marks (after you press **Download**) |
 | The upscaling model | Enlarging a photo on this device |
 | The performance panel | The **Performance HUD** |
 
 Practical consequence: open the app online once and let the background download finish. After that,
 editing, autosave, recovery, saving and export work offline. Use Select Subject, Point and enlarging
-once while online if you plan to rely on them offline. Offline, before its model is stored, Point
-shows *Finding what you clicked (first time only)*, and **Select Subject** and the other subject cutouts wait on
+once while online if you plan to rely on them offline. Point also asks before it downloads its model; until that
+model is stored, it marks with a less exact outline. Offline, **Select Subject** and the other subject cutouts wait on
 *Selecting subject* until you cancel them. Opening a HEIC photo offline before the background
 download has finished says it needs an internet connection the first time.
 
@@ -487,11 +487,19 @@ surfaces render an explicit error boundary with a **Reload** button rather than 
 ### Default standalone build: nothing
 
 The standalone editor has no upload path. Its Content Security Policy allows same-origin connections and two
-pinned model downloads: IS-Net for cutouts (about 176 MB) and the SAM 2.1 model behind Ask's **Point** marks
-(about 97 MB). IS-Net is fetched only after you press **Download**, or on an earlier yes you have not taken back;
-the other is fetched on first use. Each request carries no photo or project data, and the file is verified and
-cached on the device. See [ADR 0157](../adr/0157-on-device-object-segmentation.md) and
-[ADR 0316](../adr/0316-the-look-model-downloads-only-on-the-person-s-yes.md).
+pinned model downloads: IS-Net for cutouts (about 176 MB) and the SAM 2.1 model behind Ask's **Point** and
+**Brush** marks (about 97 MB). Each is fetched only after you press **Download** for that model, or on an earlier yes
+to it you have not taken back; a yes to one is not a yes to the other. Each request carries no photo or project data,
+and the file is verified and cached on the device. See [ADR 0157](../adr/0157-on-device-object-segmentation.md),
+[ADR 0316](../adr/0316-the-look-model-downloads-only-on-the-person-s-yes.md) and
+[ADR 0317](../adr/0317-ask-s-object-finder-asks-before-it-downloads-its-model.md).
+
+The model behind Point and Brush is downloaded only after you press **Download**. The first mark that needs it asks:
+*To outline the object you mark, Ask needs a one-time 97 MB download. It runs on this device.* **Not Now** leaves you
+marking without it: outlines are less exact, and brushing over the part still works. Your yes is remembered on this
+device; **Not Now** or **Cancel** takes it back. The request is a plain file download from `huggingface.co`, which
+passes it on to `us.aws.cdn.hf.co`. It sends no cookies and no page address, but like any download those hosts see your
+network address, your browser's name and the site the app runs on.
 
 The policy sets `default-src` and `form-action` to `'self'`, and `frame-ancestors` and `object-src` to `'none'`.
 `Permissions-Policy` disables camera, geolocation, microphone, payment, and USB.
