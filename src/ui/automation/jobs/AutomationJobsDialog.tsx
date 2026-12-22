@@ -1091,11 +1091,11 @@ function JobRow({
   // A started batch shows its counts as numbers (docs/design/dialog-language.md, "Stat row"); the sentence stays below.
   const statCounts = automationJobStatCounts(job, openChecks);
   const batchStats = statCounts ? [
-    { label: 'Done', value: String(statCounts.processed) },
-    { label: 'Skipped', value: String(statCounts.skipped) },
-    ...(statCounts.resolved ? [{ label: 'Resolved', value: String(statCounts.resolved) }] : []),
-    ...(statCounts.needsCheck > 0 ? [{ label: 'Need you', value: String(statCounts.needsCheck) }] : []),
-    ...(isLook ? [] : [{ label: 'Exported', value: String(statCounts.exported) }]),
+    { label: 'Done', value: statCounts.processed.toLocaleString('en-US') },
+    { label: 'Skipped', value: statCounts.skipped.toLocaleString('en-US') },
+    ...(statCounts.resolved ? [{ label: 'Resolved', value: statCounts.resolved.toLocaleString('en-US') }] : []),
+    ...(statCounts.needsCheck > 0 ? [{ label: 'Need you', value: statCounts.needsCheck.toLocaleString('en-US') }] : []),
+    ...(isLook ? [] : [{ label: 'Exported', value: statCounts.exported.toLocaleString('en-US') }]),
   ] : null;
   // Notices are rows with a glyph by meaning, not tinted paragraphs; every sentence stays whole.
   const noticeRows: (DialogFact | null)[] = [
@@ -1112,7 +1112,7 @@ function JobRow({
   // A look still waiting for its first photo has nothing to review: its button opens the project instead.
   const opensLookReview = isLook && !(job.status === 'queued' && displayedProgress.completed === 0);
   const progressLabel = isRunningLook
-    ? `${displayedProgress.completed} of ${displayedProgress.total}`
+    ? `${displayedProgress.completed.toLocaleString('en-US')} of ${displayedProgress.total.toLocaleString('en-US')}`
     : isLook
       ? `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'photo')}`
       : batchProgress
@@ -1292,7 +1292,7 @@ function JobRow({
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-secondary">
           {finishedSteps ? null : isLook ? <span className="numeric">{progressLabel}</span> : <>
             <span>{batchProgress ? 'Photo progress' : currentStep?.label ?? 'Step progress'}</span>
-            <span className="shrink-0 numeric">{displayedProgress.completed} of {displayedProgress.total} done</span>
+            <span className="shrink-0 numeric">{displayedProgress.completed.toLocaleString('en-US')} of {displayedProgress.total.toLocaleString('en-US')} done</span>
           </>}
           <span className={job.status === 'running' || job.status === 'queued' ? 'sr-only'
             : `shrink-0 rounded border px-2 py-1 text-[11px] font-medium ${automationJobHasSkippedPhotos(job)

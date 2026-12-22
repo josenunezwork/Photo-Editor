@@ -4,6 +4,9 @@ import { countNoun } from '@/lib/shell/copyFormat';
 import { PROJECT_RUN_STATUS_COPY } from '@/ui/projects/projectRunStatusCopy';
 import { PROJECT_BATCH_EXPORT_COPY } from '@/ui/projects/projectBatchExportCopy';
 
+/** Counts are grouped as everywhere else: `1,240`. */
+const grouped = (count: number) => count.toLocaleString('en-US');
+
 export const ACTIVITY_COPY = {
   title: 'Activity',
   open: 'Open activity',
@@ -13,7 +16,7 @@ export const ACTIVITY_COPY = {
   /** Finished project exports, after Queued, each with the Recents receipt line verbatim. A running one is under Running. */
   exportsHeading: 'Exports',
   exportsWindow: 'Last 24 hours',
-  exporting: (done: number, total: number) => `Exporting ${done} of ${total}`,
+  exporting: (done: number, total: number) => `Exporting ${grouped(done)} of ${grouped(total)}`,
   stopExport: PROJECT_BATCH_EXPORT_COPY.running,
   stoppingExport: PROJECT_BATCH_EXPORT_COPY.stopping,
   applyingLook: (look: string, project: string) => `Applying ${look} to ${project}`,
@@ -50,7 +53,7 @@ export const ACTIVITY_COPY = {
   progress: (status: AutomationJobRecord['status'], lookName: string | null,
     counts?: Pick<NonNullable<AutomationJobRecord['batchSummary']>, 'completed' | 'total'>) => {
     // Status and counts lead so a long Look name can only truncate itself.
-    const at = counts ? ` ${counts.completed} of ${counts.total}` : '';
+    const at = counts ? ` ${grouped(counts.completed)} of ${grouped(counts.total)}` : '';
     if (status === 'running') return counts ? `Applying${at}${lookName ? ` · ${lookName}` : ''}` : lookName ? `Applying ${lookName}` : 'Applying recorded steps';
     if (status === 'queued') return lookName ? `${lookName} is waiting` : 'Recorded steps waiting';
     const paused = status === 'paused' && lookName !== null;
@@ -60,8 +63,8 @@ export const ACTIVITY_COPY = {
         : status === 'interrupted' ? 'Interrupted'
           : 'Stopped';
     if (!counts) return lookName ? (paused ? head : `${lookName} ${head.toLowerCase()}`) : `Recorded steps ${head.toLowerCase()}`;
-    if (!lookName) return `Recorded steps ${head.toLowerCase()} · ${counts.completed} of ${counts.total}`;
-    return `${head} · ${counts.completed} of ${counts.total} · ${lookName}`;
+    if (!lookName) return `Recorded steps ${head.toLowerCase()} · ${grouped(counts.completed)} of ${grouped(counts.total)}`;
+    return `${head} · ${grouped(counts.completed)} of ${grouped(counts.total)} · ${lookName}`;
   },
 };
 
@@ -169,10 +172,10 @@ export function activityLookRunSummary(
 ): string {
   const parts: string[] = [];
   if (counts) {
-    if (counts.processed > 0) parts.push(`${counts.processed} done`);
-    if (counts.skipped > 0) parts.push(`${counts.skipped} skipped`);
-    if (counts.resolved) parts.push(`${counts.resolved} resolved`);
-    if (counts.needsCheck > 0) parts.push(`${counts.needsCheck} ${counts.needsCheck === 1 ? 'needs' : 'need'} you`);
+    if (counts.processed > 0) parts.push(`${grouped(counts.processed)} done`);
+    if (counts.skipped > 0) parts.push(`${grouped(counts.skipped)} skipped`);
+    if (counts.resolved) parts.push(`${grouped(counts.resolved)} resolved`);
+    if (counts.needsCheck > 0) parts.push(`${grouped(counts.needsCheck)} ${counts.needsCheck === 1 ? 'needs' : 'need'} you`);
   }
   if (status === 'succeeded') {
     if (parts.length > 0) return parts.join(' · ');
@@ -185,6 +188,6 @@ export function activityLookRunSummary(
       : status === 'interrupted'
         ? 'Interrupted'
         : PROJECT_RUN_STATUS_COPY.paused;
-  if (notReached > 0) parts.push(`${notReached} not reached`);
+  if (notReached > 0) parts.push(`${grouped(notReached)} not reached`);
   return parts.length > 0 ? `${head} · ${parts.join(' · ')}` : head;
 }

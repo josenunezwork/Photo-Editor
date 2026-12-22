@@ -107,3 +107,11 @@ it('titles the results review in photos while the CSV keeps its column headings'
     .toEqual(['Ordinal', 'Target Name', 'Status', 'Download Requests', 'Reason', 'Evidence']);
   expect(screen.description).toContain('download requests do not confirm that files saved');
 });
+
+it('groups thousands in Activity counts', async () => {
+  const { ACTIVITY_COPY, activityLookRunSummary } = await import('./automationJobsCopy');
+  expect(activityLookRunSummary('cancelled', { processed: 1238, skipped: 2, needsCheck: 1000 }, 2400))
+    .toBe('Stopped · 1,238 done · 2 skipped · 1,000 need you · 2,400 not reached');
+  expect(ACTIVITY_COPY.exporting(1230, 12400)).toBe('Exporting 1,230 of 12,400');
+  expect(ACTIVITY_COPY.progress('running', 'White', { completed: 230, total: 1240 })).toBe('Applying 230 of 1,240 · White');
+});
