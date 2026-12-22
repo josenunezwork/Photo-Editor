@@ -4,7 +4,7 @@ import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1, creativeAssignmentViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
 import { AskExperience, type AskExperienceProps } from './AskExperience';
 import { ASK_SET_REVIEW_COPY as SET_COPY } from './askSetReviewCopy';
-import { ASK_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY } from './askCopy';
+import { ASK_ANNOUNCEMENT_COPY, ASK_COPY, ASK_REFUSAL_COPY, ASK_THREAD_COPY } from './askCopy';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
 import { clearAskMarkedArea, resetAskAreaState, setAskMarkedArea } from './area/askAreaState';
@@ -428,4 +428,7 @@ it('stops announcing a draft description once that draft is discarded', async ()
     presentation: 'live-document' as const, viewRevision: view.viewRevision + 1 };
   mounted.rerender(<AskExperience {...input(discarded)} messages={[{ ...asked, discarded: true }]} />);
   expect(screen.getByRole('status').textContent).not.toBe(description);
+  // The view keeps its last announcement; with the draft gone, "ready to review" would send the person looking for it.
+  mounted.rerender(<AskExperience {...input({ ...discarded, announcement: { id: 'ready', code: 'draft-ready' } })} messages={[{ ...asked, discarded: true }]} />);
+  expect(screen.queryByText(ASK_ANNOUNCEMENT_COPY['draft-ready'])).toBeNull();
 });

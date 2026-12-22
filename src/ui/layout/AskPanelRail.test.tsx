@@ -10,6 +10,7 @@ afterEach(() => { cleanup(); document.body.replaceChildren(); act(() => { publis
 describe('AskPanelRail Ask launch', () => {
   it('seats a live Ask spark ahead of the panels, and only there', () => {
     render(<AskPanelRail />);
+    expect(screen.getByRole('complementary', { name: 'Panels' })).toBeTruthy();
     const button = screen.getByRole('button', { name: 'Back to Ask' });
     expect(button.getAttribute('data-ask-panel-rail-ask')).toBe('true');
     expect(button.querySelectorAll('svg[data-ask-mark-live="true"]').length).toBe(1);

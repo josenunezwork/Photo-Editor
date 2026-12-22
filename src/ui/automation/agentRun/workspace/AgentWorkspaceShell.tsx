@@ -145,7 +145,11 @@ function useAgentWorkspaceOpeningFocus(
     document.addEventListener('wheel', stop, true);
     window.addEventListener('blur', stop);
     frame = window.requestAnimationFrame(claimFocus);
-    return stop;
+    return () => {
+      // Ask was still loading, so nobody has answered this open yet: the next run is the same request, not a new photo.
+      if (pending) previousTriggerRef.current = { enabled: false, focusRequest: -1 };
+      stop();
+    };
   }, [bodyRef, documentId, enabled, focusRequest, focusSelector, rootRef]);
 }
 
@@ -402,8 +406,8 @@ export function AgentWorkspaceShell({
   }, [modalActive, modalFrameRef, requestClose]);
 
   const column = (
+    // No role or name here: Ask's own frame inside is the "Ask" region, and two nested ones read "Ask, Ask".
     <div
-      aria-label={CREATIVE_PARTNER_HOST_COPY.title}
       className={
         peekActive || manualPresentation
           ? 'hidden'
@@ -414,7 +418,6 @@ export function AgentWorkspaceShell({
       data-agent-workspace-column={presentation}
       ref={columnRef}
       data-automation-workspace-host="true"
-      role="region"
     >
       <div className="min-h-0 min-w-0 flex-1 overflow-hidden" data-agent-workspace-body="true" ref={bodyRef}>
         <CreativePartnerWorkspaceHost active={active} onClose={onClose}

@@ -151,7 +151,7 @@ describe('without a full-size raster', () => {
     render(<ProjectMethodInspector {...props} readDraft={async () => fixture.draft.candidate} />);
     await screen.findByRole('img', { name: COPY.after });
     expect(screen.getByText(COPY.draftOnly, { selector: '[data-inspector-meta]' })).toBeTruthy();
-    expect(screen.getByRole('button', { name: `${COPY.actual}. Unavailable: ${COPY.draftOnly}` }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('radio', { name: `${COPY.actual}. Unavailable: ${COPY.draftOnly}` }).getAttribute('aria-disabled')).toBe('true');
   });
   it('says so, rather than opening an empty sheet, when the draft is gone too', async () => {
     const { props } = display(none());
