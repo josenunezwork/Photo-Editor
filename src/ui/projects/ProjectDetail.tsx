@@ -254,7 +254,7 @@ import { ProjectOptionsMenu, type ProjectOptionsAction } from './ProjectOptionsM
 import { useProjectTitleRow } from './useProjectTitleRow';
 import { hotFolderAvailable, scheduleRunAvailable } from './desktopRunsAvailable';
 import { HOT_FOLDER_COPY } from './hotFolderCopy';
-import type { ProjectMenuOpener } from './projectMenuOpener';
+import { openFromProjectMenu, type ProjectMenuOpener } from './projectMenuOpener';
 import { SCHEDULE_RUN_COPY } from './scheduleRunCopy';
 import { useProjectSubsetWorkflow } from './useProjectSubsetWorkflow';
 import { useProjectCollectionAppendWorkflow } from './useProjectCollectionAppendWorkflow';
@@ -3453,11 +3453,11 @@ export function ProjectDetail({ project, cardIngest, focusAfterCreation, importR
     // These two start unattended work; their header buttons show only while on.
     ...(hotFolderAvailable() ? [{
       key: 'watch-folder', label: HOT_FOLDER_COPY.launch, dataAttribute: 'data-project-watch-folder', runsAfterClose: true,
-      onSelect: () => hotFolderOpenRef.current?.(),
+      onSelect: () => openFromProjectMenu(hotFolderOpenRef),
     }] : []),
     ...(scheduleRunAvailable() ? [{
       key: 'schedule-run', label: SCHEDULE_RUN_COPY.launch, dataAttribute: 'data-project-schedule-run', runsAfterClose: true,
-      onSelect: () => scheduleOpenRef.current?.(),
+      onSelect: () => openFromProjectMenu(scheduleOpenRef),
     }] : []),
     {
       key: 'brand-kits', label: PROJECT_DETAIL_COPY.brandKits, dataAttribute: 'data-project-brand-kits',

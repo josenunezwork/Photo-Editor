@@ -623,6 +623,10 @@
       "reason": "Reads temporary catalog-card output directories created inside each test."
     },
     {
+      "test": "scripts/catalogue/batchContinue.test.ts",
+      "reason": "Reads only the temporary output folders it makes."
+    },
+    {
       "test": "scripts/catalogue/batchJournal.process.test.ts",
       "reason": "Reads temporary batch-journal directories created inside each test."
     },

@@ -18,7 +18,7 @@ import { SEGMENTATION_REVISION } from '../marketplaceBatch/segmentation';
 import { crop } from '../studioAssets/images';
 import { prepareConcurrency, type Options, type RoleCatalogueOptions } from './args';
 import { BatchStoppedError, firstLine, superviseBatch, WorkerLosses, WorkerLostError } from './batchSupervisor';
-import { emptyTally, tallyFailed, tallyFinished, tallyText } from './batchTally';
+import { emptyTally, tallyAlreadyDone, tallyFailed, tallyFinished, tallyText } from './batchTally';
 import { startSupervisedCatalogueEditorSession, type CatalogueEditorSession } from './editorSession';
 import { canonical, cpuSeparationImplementation, decodedToneCaptureIdentity, hash, listingRenderDigest, parseListings, planImages, selectImages, shouldResume, type CatalogueRenderIdentity, type Listing, type PlannedImage } from './identity';
 import { heroSpecWarnings, mergeHeroSpec, readHeroSpec, type HeroSpecReport } from './heroSpec';
@@ -1451,7 +1451,7 @@ export async function runCatalogue(
       return { item, row, sourceSha256, reused, unchanged: false };
     };
     const publish = async ({ item, row, sourceSha256, reused, unchanged }: Completion): Promise<void> => {
-      if (reused) { skipped++; tally.alreadyDone++; }
+      if (reused) { skipped++; tallyAlreadyDone(tally, row.status === 'held'); }
       if (unchanged) return;
       if (!durableSnapshots.has(row.listingSnapshotSha256)) {
         await batchJson(root, 'listing-' + row.listingSnapshotSha256 + '.json', item.listing);

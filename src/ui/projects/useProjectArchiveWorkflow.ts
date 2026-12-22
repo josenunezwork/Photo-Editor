@@ -158,7 +158,7 @@ export function useProjectArchiveWorkflow(projectId: string, createdAt: number, 
           if ('error' in read) throw read.error;
           return null;
         },
-      }, { details: extras.details, onProgress: report });
+      }, { fullBackup: extras.details, onProgress: report });
       if (!current()) return;
       const receipt = captureProjectArchiveReceipt(built.manifest, built.archive.size, { ...extras, fieldsLeftOut: projectRecordFieldsLeftOut(project) });
       attempt.bytes = built.archive;

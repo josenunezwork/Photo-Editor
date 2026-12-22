@@ -1450,11 +1450,10 @@ export const MANUAL_CHUNK_SOURCE_PINS = [
   // Revert to Saved runs only when asked, through one `import()` whose failure says the document was not reverted.
   { chunk: 'menu-rare-revert', match: 'exact', path: 'src/ui/canvas/hooks/revertToSaved.ts' },
   // Watch Folder and Schedule exist only in the desktop app, whose files are always on disk: an installed web copy
-  // would precache them for nothing.
+  // would precache them for nothing. Their `projectMenuOpener` stays with the installed project page, which imports it.
   ...([
     'src/ui/projects/HotFolderPanel.tsx',
     'src/ui/projects/ScheduleRunDialog.tsx',
-    'src/ui/projects/projectMenuOpener.ts',
     'src/lib/automation/project/schedule/runSchedule.ts',
     'src/lib/platform/scheduledRunNotice.ts',
   ] as const).map((path): ManualChunkSourcePin => ({ chunk: 'menu-rare-desktop-runs', match: 'exact', path })),

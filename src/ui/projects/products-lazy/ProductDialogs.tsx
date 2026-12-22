@@ -16,6 +16,8 @@ import { SECONDARY } from '@/ui/projects/projectButtonStyles';
 import type { MissingProduct } from './missingShots';
 import { missingShotsCsv, printMissingShots } from './missingShots';
 
+const FIELD = TEXT_FIELD_CLASS.dialog;
+
 const SHOTS = {
   title: 'Shot List', body: 'The photos every product in this project should have.', add: 'Add Shot', save: 'Save', cancel: 'Cancel', placeholder: 'Shot name',
   remove: (label: string) => `Remove ${label || 'this shot'}`, up: (label: string) => `Move ${label} up`, down: (label: string) => `Move ${label} down`,
@@ -43,7 +45,7 @@ export function ShotListDialog({ shots, documents, onClose, onSave }: {
       <p>{SHOTS.body}</p>
       <ol className="space-y-1.5">{entries.map((entry, index) => <li className="flex items-center gap-1.5" key={entry.key}>
         <span className="numeric w-4 shrink-0 text-right text-[11px] text-muted">{index + 1}</span>
-        <input aria-label={`${SHOTS.placeholder} ${(index + 1).toString()}`} autoFocus={entry.id === null && index === entries.length - 1} className={TEXT_FIELD_CLASS.dialog} maxLength={PRODUCT_LIMITS.shotLabel} placeholder={SHOTS.placeholder} value={entry.label}
+        <input aria-label={`${SHOTS.placeholder} ${(index + 1).toString()}`} autoFocus={entry.id === null && index === entries.length - 1} className={FIELD} maxLength={PRODUCT_LIMITS.shotLabel} placeholder={SHOTS.placeholder} value={entry.label}
           onChange={event => { const label = event.currentTarget.value; setEntries(list => list.map(row => (row.key === entry.key ? { ...row, label } : row))); }} />
         <span className="numeric w-20 shrink-0 text-right text-[11px] text-muted">{entry.id && used.has(entry.id) ? SHOTS.used(used.get(entry.id)!) : ''}</span>
         <button aria-label={SHOTS.up(entry.label)} className={BUTTON_ICON} disabled={index === 0} onClick={() => move(index, -1)} type="button"><ArrowUp aria-hidden="true" className="h-3.5 w-3.5" /></button>
@@ -84,7 +86,7 @@ export function ProductRenameDialog({ rows, documents, shots, guesses, onUseGues
     <button className={DIALOG_SUBMIT_BUTTON_CLASS} disabled={blocked} onClick={() => onSave(plan)} type="button">{RENAME.save(plan.changes.length)}</button></>}>
     <div className="space-y-3 text-[12px] text-secondary">
       <label className="block text-primary">{RENAME.pattern}
-        <input autoFocus className={`${TEXT_FIELD_CLASS.dialog} mt-1`} maxLength={200} onChange={event => setPattern(event.currentTarget.value)} value={pattern} /></label>
+        <input autoFocus className={`${FIELD} mt-1`} maxLength={200} onChange={event => setPattern(event.currentTarget.value)} value={pattern} /></label>
       <div className="flex flex-wrap items-center gap-1.5">{RENAME.add}{NAME_PARTS.map(part =>
         <button className={BUTTON_CHIP} key={part} onClick={() => setPattern(text => `${text}${text === '' || /[\s_-]$/u.test(text) ? '' : '_'}{${part}}`)} type="button">{RENAME.parts[part]}</button>)}</div>
       <p>{RENAME.scope(rows.reduce((sum, row) => sum + row.photos.length, 0), rows.filter(row => row.photos.length > 0).length)}</p>
