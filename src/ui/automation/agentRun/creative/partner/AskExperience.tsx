@@ -150,7 +150,7 @@ export function AskExperience(props: AskExperienceProps) {
   useEffect(() => { void preloadAskOpenSurfaces(); }, []);
   const { view, selectedArea, draft, onDraftChange, onInput, onKeep, presentation, activeBody, onBodyChange, onShowEditorPanels,
     onRequestPeek, onClose, onOpenPhoto, onCreateDocument, onTrySample, photoPreviewUrl, onSendToEngine, onOpenEngine, onOpenEngineDoor, onConnectEngine, onCheckEngine, onReply, onReconcileSource, onMarkArea, sourceLabel, slots, composerRef,
-    progressive = null, canAdmitCurrentPhoto = false, checkingPhoto = false, acknowledged = null, canAdmitProjectSet = false, projectSetLabel = null, setReviewOpen = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
+    progressive = null, canAdmitCurrentPhoto = false, checkingPhoto = false, findingProduct = false, acknowledged = null, canAdmitProjectSet = false, projectSetLabel = null, setReviewOpen = false, messages = [], onUseRequestAsDraft, requestDraftDisabledReason = null,
     onComposerCompositionChange, draftFocusHandoff, draftReplacement, taskWorkspaceActive = false, activityBesideTask = false, onEngineFollowUp, photo, keptUndo = null } = props;
   const id = useId();
   const experienceMode = useEditorStore(state => state.experienceMode);
@@ -1379,7 +1379,7 @@ export function AskExperience(props: AskExperienceProps) {
   // sentence the composer's reason carries, so the column printed "Open or create a document to
   // preview an edit" twice (G18). The composer points at whichever site already says it;
   // `currentFailure` keeps priority because the live region is the runtime's own statement.
-  const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? ASK_COPY.readyToAdmit)) : showProgressive ? ASK_COPY.checkingDraft : checkingPhoto && !view.source ? ASK_COPY.checkingPhoto : ownPhotoChange ? ASK_COPY.checkingPhoto : askStageCopy(view);
+  const stageLine = setReviewOpen ? (props.setReviewStatus ?? projectSetLabel ?? ASK_COPY.readyNext) : unboundAdmission ? (canAdmitCurrentPhoto ? ASK_COPY.readyToAdmit : (projectSetLabel ?? ASK_COPY.readyToAdmit)) : showProgressive ? ASK_COPY.checkingDraft : checkingPhoto && !view.source ? ASK_COPY.checkingPhoto : ownPhotoChange ? ASK_COPY.checkingPhoto : findingProduct && view.execution === 'interpreting' ? ASK_COPY.findingProduct : askStageCopy(view);
   const quietStage = setReviewOpen || nativeSpotRequest || stageLine === ASK_COPY.checkingPhoto || stageLine === ASK_COPY.fullSizeDraft || stageLine === ASK_COPY.draftPreview
     || (draftOnPhoto && stageLine === ASK_COPY.checkingDraft) || stageLine === ASK_COPY.readyNext || stageLine === ASK_COPY.readyToAdmit
     // A partial draft on the photo: its card and the bar say what is wanted; "Your choice is needed below" over it said nothing more.

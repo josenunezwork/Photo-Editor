@@ -232,6 +232,8 @@ export interface AskExperienceProps {
   readonly canAdmitCurrentPhoto?: boolean;
   /** The open photo is being checked for a request already sent: it is a photo, not "no photo yet". */
   readonly checkingPhoto?: boolean;
+  /** A request on a light backdrop is still waiting for the product's cutout. */
+  readonly findingProduct?: boolean;
   /**
    * A first request the host has taken and not yet recorded in `messages`: its words (under the id the recorded
    * message will take, so they do not remount) and the working line under them. Stop returns the words to the box.

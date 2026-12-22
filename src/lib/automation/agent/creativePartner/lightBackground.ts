@@ -445,6 +445,13 @@ const PRODUCT_GAP_DIVISOR = 150;
 const EDGE_CONCENTRATION = 0.2;
 /** A face may meet the backdrop with no edge between them along at most this share of its rim. */
 const FACE_OPEN_RIM = 0.03;
+/** A part of the product left unchanged beside a face, at least this many outline gaps across inside, is a surface the
+ * face would stop in the middle of. */
+const FACE_SURFACE_GAPS = 8;
+/** White a stored cutout takes beside the product is within this many levels of the backdrop on every channel. */
+const CUTOUT_HALO_TONE = 6;
+/** ...and no deeper inside the cutout's outline than this many sample pixels (or two outline gaps, when more). */
+const CUTOUT_HALO_DEPTH = 8;
 /** A patch enclosed by a face, in the backdrop's tone, joins the face up to this share of it; larger is a hole. */
 const FACE_HIGHLIGHT_SHARE = 0.1;
 /**
@@ -465,6 +472,66 @@ function percentile(histogram: Uint32Array, total: number, share: number): numbe
     if (seen >= target) return value;
   }
   return histogram.length - 1;
+}
+
+/** The widest break in a product's outline that still holds it together, in sample pixels. */
+function outlineGap(w: number, h: number): number {
+  return Math.max(2, Math.min(12, Math.round(Math.min(w, h) / PRODUCT_GAP_DIVISOR)));
+}
+
+/**
+ * The flood by tone with what a stored subject cutout adds, less the white it takes beside the product: pixels in the
+ * backdrop's own tone that the flood leaves out, lie near the cutout's outline (within CUTOUT_HALO_DEPTH, or two
+ * outline gaps when that is more) and reach the backdrop outside the cutout through such pixels alone. A cutout reaches
+ * a pixel or two past the product, and sometimes over a strip of white beside it, and a look there stains the white
+ * around the product. A white face walled in by the product is still added, and so is a highlight running into it.
+ */
+function withCutoutLessHalo(sample: LightBackgroundSample, reference: LightBackgroundReference, byTone: LightBackgroundMask, cached: LightBackgroundMask, gap: number): LightBackgroundMask {
+  const { width: w, height: h } = byTone, n = w * h, data = sample.data;
+  if (cached.width === 0 || cached.height === 0 || cached.alpha.length !== cached.width * cached.height) return byTone;
+  const cut = new Uint8Array(n), white = new Uint8Array(n);
+  const cw = cached.width, ch = cached.height;
+  const [refR, refG, refB] = reference.rgb;
+  for (let y = 0, p = 0; y < h; y++) {
+    const row = Math.min(ch - 1, Math.floor((y + 0.5) * ch / h)) * cw;
+    for (let x = 0; x < w; x++, p++) {
+      cut[p] = cached.alpha[row + Math.min(cw - 1, Math.floor((x + 0.5) * cw / w))]!;
+      const i = p * 4;
+      white[p] = byTone.alpha[p]! < 128 && Math.abs(data[i]! - refR) <= CUTOUT_HALO_TONE && Math.abs(data[i + 1]! - refG) <= CUTOUT_HALO_TONE
+        && Math.abs(data[i + 2]! - refB) <= CUTOUT_HALO_TONE ? 1 : 0;
+    }
+  }
+  // Outside the cutout: what its gaps reach from the photo's edge, not a pinhole through it.
+  const outside = new Uint8Array(n), queue = new Int32Array(n);
+  let head = 0, tail = 0;
+  const reach = (q: number) => { if (!outside[q] && cut[q]! < 128) { outside[q] = 1; queue[tail++] = q; } };
+  for (let x = 0; x < w; x++) { reach(x); reach((h - 1) * w + x); }
+  for (let y = 1; y < h - 1; y++) { reach(y * w); reach(y * w + w - 1); }
+  while (head < tail) {
+    const p = queue[head++]!, x = p % w;
+    if (x > 0) reach(p - 1);
+    if (x + 1 < w) reach(p + 1);
+    if (p >= w) reach(p - w);
+    if (p + w < n) reach(p + w);
+  }
+  // From the white outside, through white alone, no deeper into the cutout than the limit.
+  const limit = Math.max(CUTOUT_HALO_DEPTH, 2 * gap), inside = new Uint8Array(n);
+  for (let p = 0; p < n; p++) inside[p] = outside[p] ? 0 : 1;
+  const depth = chessboardDistance(inside, w, h, limit + 1);
+  const halo = new Uint8Array(n);
+  head = 0; tail = 0;
+  for (let p = 0; p < n; p++) if (white[p] && outside[p]) { halo[p] = 1; queue[tail++] = p; }
+  while (head < tail) {
+    const p = queue[head++]!, x = p % w;
+    const visit = (q: number) => { if (white[q] && !halo[q] && depth[q]! <= limit) { halo[q] = 1; queue[tail++] = q; } };
+    if (x > 0) visit(p - 1);
+    if (x + 1 < w) visit(p + 1);
+    if (p >= w) visit(p - w);
+    if (p + w < n) visit(p + w);
+  }
+  const alpha = byTone.alpha.slice();
+  for (let p = 0; p < n; p++) if (!halo[p] && cut[p]! > alpha[p]!) alpha[p] = cut[p]!;
+  return { width: w, height: h, alpha };
 }
 
 /** Chessboard distance to the nearest pixel outside `inside`, capped at `cap`; the photo's edge does not count. */
@@ -618,7 +685,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
   const { width: w, height: h, data } = sample;
   const n = w * h;
   const byTone = lightBackgroundSubjectMask(sample, reference, null);
-  const flood = cached ? lightBackgroundSubjectMask(sample, reference, cached) : byTone;
+  const flood = cached ? withCutoutLessHalo(sample, reference, byTone, cached, outlineGap(w, h)) : byTone;
   const asFlood: LightBackgroundProductDecisionV1 = { mask: flood, added: false, whole: false };
   if (w < 24 || h < 24 || data.length !== n * 4) return asFlood;
   const refR = reference.rgb[0], refG = reference.rgb[1], refB = reference.rgb[2];
@@ -770,7 +837,7 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
       }
     }
   }
-  const gap = Math.max(2, Math.min(12, Math.round(Math.min(w, h) / PRODUCT_GAP_DIVISOR)));
+  const gap = outlineGap(w, h);
   const room = chessboardDistance(free, w, h, 3 * gap);
 
   // The backdrop's core: wide enough to pass no outline gap, reached from border pixels in the backdrop's tone.
@@ -936,6 +1003,38 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
   const added = new Uint8Array(n);
   const seen = new Uint8Array(n);
   const enclosed = new Uint8Array(n);
+  /**
+   * Whether a patch beside a trusted face continues it: near where they meet, the patch's tone is the face's to within
+   * the patch's own spread, as grain or flutes running on past where the face stops. A different surface, such as a
+   * side panel in shade, differs by more than its own spread.
+   */
+  const isTrustedFace = (p: number) => face[p] === 1 && trusted[label[p]!] === true;
+  const sameSurface = (members: Int32Array, count: number, depth: Uint8Array): boolean => {
+    let x0 = w, x1 = -1, y0 = h, y1 = -1;
+    for (let k = 0; k < count; k++) {
+      const p = members[k]!;
+      if (!((p % w > 0 && isTrustedFace(p - 1)) || (p % w + 1 < w && isTrustedFace(p + 1)) || (p >= w && isTrustedFace(p - w)) || (p + w < n && isTrustedFace(p + w)))) continue;
+      const x = p % w, y = (p - x) / w;
+      if (x < x0) x0 = x;
+      if (x > x1) x1 = x;
+      if (y < y0) y0 = y;
+      if (y > y1) y1 = y;
+    }
+    if (x1 < 0) return false;
+    const reach = 2 * gap;
+    x0 = Math.max(0, x0 - reach); x1 = Math.min(w - 1, x1 + reach); y0 = Math.max(0, y0 - reach); y1 = Math.min(h - 1, y1 + reach);
+    // The patch is read where it is two pixels deep or more, not along a thin rim it may also have around the face.
+    let patchSum = 0, patchSquares = 0, patchCount = 0, faceSum = 0, faceCount = 0;
+    for (let k = 0; k < count; k++) {
+      const p = members[k]!, x = p % w, y = (p - x) / w;
+      if (x < x0 || x > x1 || y < y0 || y > y1 || depth[p]! < 2) continue;
+      patchSum += tone[p]!; patchSquares += tone[p]! * tone[p]!; patchCount++;
+    }
+    for (let y = y0; y <= y1; y++) for (let x = x0, p = y * w + x0; x <= x1; x++, p++) if (isTrustedFace(p)) { faceSum += tone[p]!; faceCount++; }
+    if (!patchCount || !faceCount) return false;
+    const mean = patchSum / patchCount, spread = Math.sqrt(Math.max(0, patchSquares / patchCount - mean * mean));
+    return Math.abs(faceSum / faceCount - mean) <= Math.max(1, spread);
+  };
   for (;;) {
     if (!trusted.some(Boolean)) return { mask: flood, added: false, whole: looksWhole(flood.alpha) };
     added.fill(0);
@@ -976,7 +1075,14 @@ function decideProductMask(sample: LightBackgroundSample, reference: LightBackgr
         for (let k = 0; k < count; k++) added[members[k]!] = 255;
         continue;
       }
-      if (soft >= 4 * gap) { blobUnsure[blob[members[0]!]!] = true; doubted = true; }
+      // What is left beside the face, met with no edge, or wide enough to be a surface of its own and of the face's own
+      // tone where they meet, means the face ends in the middle of a surface: the product keeps the flood's mask. A
+      // surface the flood already holds, by a stored cutout, leaves no such end.
+      let held = 0;
+      for (let k = 0; k < count; k++) if (flood.alpha[members[k]!]! >= 128) held++;
+      if (soft >= 4 * gap || (deepest > gap && inner >= (FACE_SURFACE_GAPS * gap) ** 2 && held * 2 < count && sameSurface(members, count, enclosedDepth))) {
+        blobUnsure[blob[members[0]!]!] = true; doubted = true;
+      }
     }
     if (!doubted) break;
     for (let id = 0; id < trusted.length; id++) if (trusted[id] && blobUnsure[faceBlob[id]!]) trusted[id] = false;

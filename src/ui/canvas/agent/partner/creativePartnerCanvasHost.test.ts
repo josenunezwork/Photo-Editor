@@ -1747,7 +1747,8 @@ it('keeps light studio backgrounds outside every local look, steers once, and ex
   expect(original.operations.map(op => op.kind)).toContain('temperature');
   expect(f.session.protection.getView().unavailable).toBe('no-area');
   expect(f.adapter.adoptLocalSubjectBackground).toHaveBeenCalledOnce();
-  expect(subjectCutout.compute).not.toHaveBeenCalled();
+  // On a light backdrop the product cutout is worked out once, and the look waits for it.
+  expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
   expect(useEditorStore.getState().document).toBe(before.document);
   expect(useEditorStore.getState().history).toBe(before.history);
   f.session.client.dispatch({ type: 'steer', text: 'a bit more', context: f.session.client.getView().inputContext! });
@@ -1863,7 +1864,8 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     expect(adopted).toHaveLength(1);
     expect(adopted[0]!.alpha8[0]).toBe(0);
     expect(adopted[0]!.alpha8[20 * 60 + 30]).toBe(255);
-    expect(subjectCutout.compute).not.toHaveBeenCalled();
+    // On a light backdrop the product cutout is worked out once, and the look waits for it.
+    expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
     expect(f.adapter.keep).not.toHaveBeenCalled();
   });
 
@@ -1878,7 +1880,8 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     expect(inRegion(more, 'area-0')).toBe(true);
     expect(more.operations).not.toEqual(less.operations);
     expect(adopted).toHaveLength(1);
-    expect(subjectCutout.compute).not.toHaveBeenCalled();
+    // On a light backdrop the product cutout is worked out once, and the look waits for it.
+    expect(subjectCutout.compute).toHaveBeenCalledTimes(1);
     expect(f.adapter.keep).not.toHaveBeenCalled();
   });
 
@@ -1894,10 +1897,11 @@ describe('Ask follow-ups on an automatically protected light background', () => 
     expect(warmer.operations.every(op => op.scope.kind === 'whole-photo')).toBe(true);
     expect(whole.adopted).toHaveLength(1);
 
-    const background = await protectedDraft();
+    // The photo's cutout is worked out when the first look waits for it, so it is ready before that look.
     const alpha = new Uint8Array(60 * 40);
     for (let y = 10; y < 30; y++) for (let x = 20; x < 40; x++) alpha[y * 60 + x] = 255;
     subjectCutout.compute.mockResolvedValue({ alpha, method: 'portrait' });
+    const background = await protectedDraft();
     const behind = await background.follow('only the background');
     expect(background.adopted.map(item => item.target)).toEqual(['subject', 'background']);
     // The background the person named is the cutout's, unnarrowed by the protection it replaces.
