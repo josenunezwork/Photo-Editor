@@ -2745,19 +2745,17 @@ export function AutomationPanel() {
             <Upload aria-hidden="true" className="h-3.5 w-3.5 shrink-0" />
             <span className="truncate">Choose</span>
           </button>
-          <Tooltip content="Clear source image" side="top">
-            <button
-              aria-label="Clear OpenAI source image"
-              className="btn btn-quiet focus-ring mo-press inline-flex h-8 min-w-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
-              data-automation-openai-source-file-clear="ready"
-              aria-disabled={running}
-              disabled={!aiSourceImageFile}
-              onClick={() => { if (!runningRef.current) setAiSourceImageFile(null); }}
-              type="button"
-            >
-              <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
-            </button>
-          </Tooltip>
+          <button
+            aria-label="Clear OpenAI source image"
+            className="btn btn-quiet focus-ring mo-press inline-flex h-8 min-w-0 items-center justify-center rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover"
+            data-automation-openai-source-file-clear="ready"
+            aria-disabled={running}
+            disabled={!aiSourceImageFile}
+            onClick={() => { if (!runningRef.current) setAiSourceImageFile(null); }}
+            type="button"
+          >
+            <Trash2 aria-hidden="true" className="h-3.5 w-3.5" />
+          </button>
         </div>
         <div className="mt-1.5 rounded bg-inset p-2 text-[11px] leading-4 text-secondary" data-automation-external-llm-handoff="ready">
           <div className="font-medium text-primary">External LLM Handoff</div>
