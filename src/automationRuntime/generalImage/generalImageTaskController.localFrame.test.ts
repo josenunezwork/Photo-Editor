@@ -259,6 +259,20 @@ describe('local photo framing', () => {
     controller.dispose();
   });
 
+  it('names the shadow when room for it keeps the product from the margins asked for', async () => {
+    const width = 220, height = 200, rgba = new Uint8Array(width * height * 4);
+    for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+      const inside = (dx: number, dy: number) => x >= 67 + dx && x < 137 + dx && y >= 54 + dy && y < 144 + dy;
+      rgba.set(inside(0, 0) ? [70, 32, 155, 255] : inside(-60, 8) ? [72, 52, 39, 255] : [240, 239, 238, 255], (y * width + x) * 4);
+    }
+    const { controller, start, retained } = fixture();
+    await start('Center the product. Resize to 260 × 260 with 10 px margins. Replace the background with pure white.',
+      { id: 'source', role: 'source' as const, name: 'Photo', ...encodeGeneralImagePixels(width, height, rgba)! });
+    expect(retained[0]!.localRaster?.castShadow).toBeDefined();
+    expect(controller.getSnapshot().candidates[0]!.verificationNotes).toEqual([LOCAL_FRAME_COPY.marginsMissed.shadow]);
+    controller.dispose();
+  });
+
   it('uses worker admission without asking the model for a typed frame when sharing is allowed', async () => {
     const { controller, worker, start, publish } = fixture();
     await start(framing, photo(), false, true);

@@ -16,8 +16,13 @@ import type { GeneralImageUpscaler } from '@/lib/automation/generalImage/upscale
 type Geometry = NonNullable<LayerProgram['reframe']>;
 type ProgramWithGeometry<T extends Geometry> = LayerProgram & Readonly<{ reframe: T }>;
 
+/** As `localFrameRunner` caps it: a product is drawn at most this many times its own pixels. */
+const LOCAL_FRAME_ENLARGEMENT_LIMIT = 4;
+
 export type LocalGeometryPlan =
-  | Readonly<{ kind: 'frame'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'frame' | 'perspective' }>>; draft: LocalPhotoFrameDraft }>
+  | Readonly<{ kind: 'frame'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'frame' | 'perspective' }>>; draft: LocalPhotoFrameDraft;
+      /** What kept the product smaller than the margins asked for need; absent when they are met or none were asked for. */
+      marginsMissed?: 'enlargement' | 'shadow' }>
   | Readonly<{ kind: 'perspective-refused'; summary: string }>
   | Readonly<{ kind: 'upscale'; program: ProgramWithGeometry<Extract<Geometry, { kind: 'upscale' }>>; sharpnessRequested: boolean }>;
 
@@ -192,7 +197,6 @@ export async function planLocalGeometry(
     const { executeLocalPhotoFrame, readLocalPhotoFrameFacts } = await import('@/lib/automation/generalImage/localFrameRunner');
     if (signal.aborted) return null;
     let measured: readonly string[] = [];
-    let marginsMissed: LocalPhotoFrameDraft['marginsMissed'] = null;
     let opaquePixels = 0;
     const rendered = await executeLocalGeometry(program, source, bytes, async (image, reframe) => {
       if (reframe.kind !== 'frame') throw new Error('Expected a framing program.');
@@ -211,7 +215,6 @@ export async function planLocalGeometry(
       }, image, native, facts, { literalPixelMargins: true });
       if (!frame) throw new Error('The local frame could not be measured.');
       measured = frame.measured;
-      marginsMissed = frame.marginsMissed;
       for (let offset = 3; offset < frame.rgba.length; offset += 4) if (frame.rgba[offset] === 255) opaquePixels++;
       return { frame: frame.frame, raster: { ...frame.frame.transform.output, data: frame.rgba } };
     }, signal);
@@ -219,7 +222,12 @@ export async function planLocalGeometry(
     const explicitMargin = request.margin !== null || request.marginPixels !== null;
     if (request.background === null && explicitMargin && !measured.includes('subject-fill')
       && input.sharePreviews && input.maxModelCostMicros > 0) return null;
-    return { kind: 'frame', program, draft: { pixels: rendered.pixels, frame: rendered.frame, measured, marginsMissed, opaquePixels } };
+    // The frame stops short of an asked margin for two reasons: the runner's enlargement limit, or room for a cast shadow.
+    const { scale, output } = rendered.frame.transform;
+    const enlarged = scale / Math.min(native.width / source.width * output.width / size.width, native.height / source.height * output.height / size.height);
+    const missed = request.frame && explicitMargin && !measured.includes('subject-fill');
+    return { kind: 'frame', program, draft: { pixels: rendered.pixels, frame: rendered.frame, measured, opaquePixels },
+      ...(missed ? { marginsMissed: enlarged > LOCAL_FRAME_ENLARGEMENT_LIMIT - 1e-3 ? 'enlargement' as const : 'shadow' as const } : {}) };
   } catch {
     return null;
   }

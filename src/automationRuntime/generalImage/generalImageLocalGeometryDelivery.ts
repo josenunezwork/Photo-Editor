@@ -49,8 +49,8 @@ interface LocalGeometryDeliveryPorts<RequestToken> {
 }
 
 export function createGeneralImageLocalGeometryDelivery<RequestToken>(ports: LocalGeometryDeliveryPorts<RequestToken>) {
-  const stageMeasuredFrame = ({ program, draft }: Extract<LocalGeometryPlan, { kind: 'frame' }>, current: () => boolean) => {
-    const { pixels, frame, measured, marginsMissed, opaquePixels } = draft;
+  const stageMeasuredFrame = ({ program, draft, marginsMissed }: Extract<LocalGeometryPlan, { kind: 'frame' }>, current: () => boolean) => {
+    const { pixels, frame, measured, opaquePixels } = draft;
     const size = frame.requestedSize ?? pixels;
     const perspective = program.reframe.kind === 'perspective';
     const resize = frame.resizeSource !== undefined;
