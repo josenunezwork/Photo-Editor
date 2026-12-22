@@ -8620,7 +8620,7 @@ export function CanvasView() {
       // `reject` is what the teardown effect calls, so unmount terminates the worker.
       const busyEntry = {
         firstFrame: null as number | null,
-        label,
+        label: entry.label,
         reject: () => {
           readbackAbort.abort();
           workerHost.cancel('The filter was cancelled because the editor view closed.');
@@ -8631,18 +8631,19 @@ export function CanvasView() {
         timer: null as number | null,
       };
       deferHeavyWorkRef.current.add(busyEntry);
-      setBusyLabel(label);
+      // The filter's name alone: its settings belong to the History row, not to a wait or to Cancel's name.
+      setBusyLabel(entry.label);
       setCancellableBusyWork({
         cancel: () => {
           readbackAbort.abort();
           workerHost.cancel('The filter was cancelled.');
         },
-        label,
+        label: entry.label,
         owner: busyEntry,
       });
 
       try {
-        await deferHeavyWork(label, async () => {
+        await deferHeavyWork(entry.label, async () => {
           // This is deliberately the first work after the two-frame yield. Do
           // not move a GPU readback, CPU process, or resource allocation above
           // this exact identity/revision fence.
