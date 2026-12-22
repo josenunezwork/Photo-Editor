@@ -88,6 +88,7 @@ import { PROJECT_METHOD_PROOF_SHEET_COPY as PROOF_SHEET_COPY } from './projectMe
 import { ProjectMethodReviewMenu, type ProjectMethodReviewMenuItem } from './ProjectMethodUndoAll';
 import { BUTTON, GHOST, PRIMARY, SECTION, TINTED } from './projectMethodsStyles';
 import { DANGER_GHOST } from '@/ui/projects/projectButtonStyles';
+import { ObjectModelAsk } from '@/ui/projects/away/ObjectModelAskLine';
 import { PROJECT_METHOD_RUNNING_COPY as RUNNING_COPY } from './projectMethodRunningCopy';
 import { savedLookRunTarget, useProjectLookApply } from '@/ui/projects/catalogue-flow/useProjectLookApply';
 import type { ProjectLookProposalHandoff } from '@/ui/projects/catalogue-flow/useProjectLookAuthoring';
@@ -533,7 +534,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
   const [engineReceipt, setEngineReceipt] = useState(() => ({ projectId: project.id, run: __AGENTIC_PROVIDERS__ ? readLastProjectMethodRun(project.id) : null }));
   const lastEngineRun = engineReceipt.projectId === project.id ? engineReceipt.run : null;
   const setLastEngineRun = useCallback((run: LastProjectMethodRun | null) => setEngineReceipt({ projectId: project.id, run }), [project.id]);
-  const { runTarget, setRunTarget, applyLook } = useProjectLookApply({ project, live, setMessage });
+  const { runTarget, setRunTarget, applyLook, asksForModel, dismissModelAsk } = useProjectLookApply({ project, live, setMessage });
+  const modelQuestion = useRef<HTMLDivElement | null>(null);
+  const applyButton = useRef<HTMLButtonElement | null>(null);
+  // Focus goes to the question, never to its Download: a second press of the key that pressed Apply must not say yes.
+  useEffect(() => { if (asksForModel) modelQuestion.current?.focus(); }, [asksForModel]);
   const [runScope, setRunScope] = useState<RunScope>(selectedRunIds.length ? 'selection' : 'project');
   const pendingAutoNewScope = useRef(false);
   const newPhotoIdsFor = useCallback((methodId: string): readonly string[] | undefined => {
@@ -1516,8 +1521,8 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
 
   const runFooter = view === 'run' && runTarget && !runProgress && !runTarget.stale ? <div className="flex w-full flex-wrap items-center justify-between gap-3">
     <p className="min-w-0 flex-1 text-[11px] text-secondary">{leavesAfterApply ? COPY.runHelpOnPage : COPY.runHelp}</p>
-    {leavesAfterApply ? <button className={`${BUTTON} w-fit`} disabled={runIds.length === 0} onClick={() => void run(true)} type="button">{RUNNING_COPY.watchHere}</button> : null}
-    <button className={`${PRIMARY} w-fit`} disabled={runIds.length === 0} onClick={() => void run()} type="button">{COPY.run}</button>
+    {leavesAfterApply ? <button className={`${BUTTON} w-fit`} disabled={runIds.length === 0 || asksForModel} onClick={() => void run(true)} type="button">{RUNNING_COPY.watchHere}</button> : null}
+    <button className={`${PRIMARY} w-fit`} disabled={runIds.length === 0 || asksForModel} onClick={() => void run()} ref={applyButton} type="button">{COPY.run}</button>
   </div> : undefined;
 
   if (view === 'role') return <Dialog open icon={UserCog} title={ROLE_COPY.heading} description={ROLE_COPY.description}
@@ -2155,6 +2160,11 @@ export function ProjectMethodsDialog({ project, selectedIds, actions, reviewJobI
                 onValueChange={next => { pendingAutoNewScope.current = false; setRunScope(next as RunScope); }}
                 options={runScopeOptions.map(({ scope, label }) => ({ value: scope, label }))} />
             </div> : null}
+          {/* In the step, away from Apply: a double click there must not land on Download. */}
+          {asksForModel ? <div className="focus-ring rounded" data-project-method-model-question="true" ref={modelQuestion} tabIndex={-1}>
+            <ObjectModelAsk onReady={dismissModelAsk}
+              onNotNow={() => { dismissModelAsk(); window.setTimeout(() => applyButton.current?.focus()); }} />
+          </div> : null}
           {scopedRunIds ? <p className="text-[12px] text-primary">{scopedRunIds.length
             ? runTarget?.retryPhotoId
               ? COPY.runAgainPhoto(documentById.get(runTarget.retryPhotoId)?.title ?? runTarget.retryPhotoId)

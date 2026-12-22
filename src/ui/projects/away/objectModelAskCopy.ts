@@ -12,6 +12,8 @@ export const OBJECT_MODEL_ASK_COPY = {
   waiting: (count: number, megabytes: number) =>
     `${countNoun(count, 'new photo')} ${count === 1 ? 'is' : 'are'} waiting. The look needs a one-time ${megabytes} MB download first.`,
   download: 'Download',
+  notNow: 'Not Now',
+  cancel: 'Cancel',
   failed: 'The download didn’t finish. Make sure you’re online, then try again.',
   offline: 'You’re offline. Connect to the internet, then try again.',
   tryAgain: 'Try Again',

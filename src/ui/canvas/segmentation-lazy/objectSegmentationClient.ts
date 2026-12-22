@@ -14,10 +14,19 @@ const failures = new Map<number, (error: Error) => void>();
 const externalConnections = new Set<number>();
 const pageInFlight = new Set<number>();
 const activeEarlyFetches = new Set<symbol>();
+/** An early fetch was stopped or failed and the worker has not settled it: one asked for now would join it and end with it. */
+let earlyFetchStopping = false;
+/** Posts the early fetches asked for meanwhile, once it has. */
+const afterEarlyStop = new Map<symbol, () => void>();
 let downloadInFlight = false;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let lifecycleAttached = false;
 let pagePort: ObjectSegmentationPort | null = null;
+
+function resetEarlyStop(): void {
+  earlyFetchStopping = false;
+  afterEarlyStop.clear();
+}
 
 function isDocumentHidden(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden';
@@ -62,6 +71,7 @@ function retireIdleWorker(): void {
   pagePort = null;
   downloadInFlight = false;
   activeEarlyFetches.clear();
+  resetEarlyStop();
   pageInFlight.clear();
   externalConnections.clear();
   failures.clear();
@@ -99,6 +109,7 @@ function ensureWorker(): Worker {
     worker = null;
     downloadInFlight = false;
     activeEarlyFetches.clear();
+    resetEarlyStop();
     pageInFlight.clear();
     externalConnections.clear();
     started.terminate();
@@ -116,6 +127,7 @@ function ensureWorker(): Worker {
       downloadInFlight = data.progress !== null;
       if (downloadInFlight) clearIdleTimer();
       else {
+        if (data.outcome === 'failed' && activeEarlyFetches.size > 0) earlyFetchStopping = true;
         activeEarlyFetches.clear();
         scheduleIdleRetirementIfReady();
       }
@@ -123,6 +135,10 @@ function ensureWorker(): Worker {
     }
     if (typeof data === 'object' && data !== null && (data as { kind?: unknown }).kind === 'warm-settled') {
       activeEarlyFetches.clear();
+      earlyFetchStopping = false;
+      const next = [...afterEarlyStop.values()];
+      afterEarlyStop.clear();
+      for (const post of next) post();
       scheduleIdleRetirementIfReady();
     }
   };
@@ -261,13 +277,19 @@ export function fetchPageObjectModelEarly(): () => void {
   const started = worker;
   const token = Symbol('early-fetch');
   if (started) {
-    activeEarlyFetches.add(token);
-    clearIdleTimer();
-    started.postMessage({ kind: 'warm', download: true } satisfies ObjectSegmentationWarm);
+    const post = () => {
+      activeEarlyFetches.add(token);
+      clearIdleTimer();
+      started.postMessage({ kind: 'warm', download: true } satisfies ObjectSegmentationWarm);
+    };
+    if (earlyFetchStopping) afterEarlyStop.set(token, post);
+    else post();
   }
   return () => {
-    activeEarlyFetches.delete(token);
+    if (afterEarlyStop.delete(token)) return;
+    const running = activeEarlyFetches.delete(token);
     if (worker === started) {
+      if (running) earlyFetchStopping = true;
       started?.postMessage({ kind: 'warm-stop' } satisfies ObjectSegmentationWarm);
       scheduleIdleRetirementIfReady();
     }

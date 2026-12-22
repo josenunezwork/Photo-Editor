@@ -48,6 +48,7 @@ const mocks = vi.hoisted(() => ({
   walks: [] as { stops: readonly { documentRefId: string }[]; startAt: string | null }[],
   watched: null as null | { grantId: string; name: string; output: string; state: 'watching' | 'paused'; waiting: number; asking: number; willSave: ReadonlySet<string> },
   model: 'on-device' as string,
+  rechecks: 0,
   awayStamp: null as null | { since: number; back: number },
   modelFailures: 0,
   modelReadyProps: [] as (boolean | undefined)[],
@@ -55,7 +56,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock('./away/watchRuntime', async (original) => ({
   ...(await original<typeof import('./away/watchRuntime')>()),
   useWatchedFolder: () => mocks.watched,
-  recheckWatchedFolder: () => undefined,
+  recheckWatchedFolder: () => { mocks.rechecks += 1; },
 }));
 vi.mock('./away/unattended', async (original) => ({
   ...(await original<typeof import('./away/unattended')>()),
@@ -340,6 +341,20 @@ describe('ProjectDetail: the model question beside the suggested look', () => {
     act(() => useLibraryStore.setState({ projects: [{ ...project, updatedAt: project.updatedAt + 1 }] }));
     await waitFor(() => expect(strip()).toBeTruthy());
     expect(strip()).not.toBe(before);
+  });
+
+  it('keeps the download on the band while watched photos wait for it, then looks at the folder again once it is here', async () => {
+    mocks.watched = { ...watching([]), waiting: 2 };
+    mocks.waiting = { label: '2 new photos', destination: { kind: 'new-photos', methodId: 'look-1', photoIds: ids(2), signature: 's', arrivals: true } };
+    mocks.model = 'downloading';
+    project = projectOf(ids(6));
+    await mount(project);
+    await waitFor(() => expect(document.querySelector('[data-object-model-ask="downloading"]')).toBeTruthy());
+    const before = mocks.rechecks;
+    mocks.model = 'on-device';
+    act(() => useLibraryStore.setState({ projects: [{ ...project, updatedAt: project.updatedAt + 1 }] }));
+    await waitFor(() => expect(mocks.rechecks).toBe(before + 1));
+    expect(document.querySelector('[data-object-model-ask]')).toBeNull();
   });
 
   it('says nothing once the model is on the device', async () => {
