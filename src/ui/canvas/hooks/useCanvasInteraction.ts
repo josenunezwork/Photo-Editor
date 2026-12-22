@@ -2595,7 +2595,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     setCursor,
     viewport,
   }), [brushCursorRef, containerRef, document, lastCursorRef, setCursor, viewport]);
-  const { getLocalPoint, screenToDocument, updateCursor } = useCanvasPointerCoordinates(canvasPointerCoordinatePorts);
+  const { getLocalPoint, remeasure, screenToDocument, updateCursor } = useCanvasPointerCoordinates(canvasPointerCoordinatePorts);
 
   const getDrawableTarget = useDrawableTarget(useMemo(() => ({
     activeEditTarget,
@@ -6841,6 +6841,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
   };
 
   const onPointerDown = (event: PointerEvent<HTMLElement>) => {
+    remeasure();
     lassoTracePressRef.current = null;
     // The press lands on the view on screen, so wheel movement not yet drawn is dropped.
     wheelQueueRef.current = [];
@@ -7918,6 +7919,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       || quickMaskStrokeRef.current?.pointerId === event.pointerId
       || convolveRef.current?.pointerId === event.pointerId
       || smudgeRef.current?.pointerId === event.pointerId
+      || healStrokeRef.current?.pointerId === event.pointerId
     ) {
       populateCoalescedDocSamples(event, getLocalPoint, screenToDocument);
     }
@@ -7934,7 +7936,11 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
 
     const healing = healStrokeRef.current;
     if (healing?.pointerId === event.pointerId) {
-      if (!healing.retirePending) healing.spacing.extend(docPoint, (point) => healing.dabs.append(point));
+      if (!healing.retirePending) {
+        for (const item of coalescedDocSamples.get(event) ?? [{ docPoint }]) {
+          healing.spacing.extend(item.docPoint, (point) => healing.dabs.append(point));
+        }
+      }
       event.preventDefault();
       return;
     }
