@@ -61,6 +61,7 @@ import {
   projectPageContinueTabs,
 } from './hubModel';
 import { GHOST, ICON_GHOST, SECONDARY } from '@/ui/projects/projectButtonStyles';
+import { BUTTON_FILL } from '@/ui/primitives/buttonStyles';
 import { hasLiveGroupEngineRun, reopenAskForHubGroupRun, useGroupEngineSending } from '@/ui/projects/group-engine/groupEngineBoard';
 import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 
@@ -1208,9 +1209,9 @@ export function ProjectHub(props: ProjectHubProps) {
           </nav>
           {/* Outside the nav on purpose: the rail's arrow keys rove its sections only; this is one more Tab stop after them. */}
           {props.onReviewRecovery && recoverable && !props.recoveryReviewOpen && !props.recoveryNotice ? (
-            <button className={clsx(GHOST, 'mx-2 mb-2 mt-auto')}
+            <button className={clsx('btn focus-ring mo-press mx-2 mb-2 mt-auto flex min-h-7 shrink-0 items-center gap-2.5 whitespace-nowrap rounded border px-3 text-left text-[12px] font-medium transition-colors duration-150 ease-pro', BUTTON_FILL.ghost)}
               onClick={props.onReviewRecovery} type="button">
-              <History aria-hidden="true" className="h-3.5 w-3.5 shrink-0" strokeWidth={2} />
+              <History aria-hidden="true" className="h-4 w-4 shrink-0" />
               {RECOVERY_RAIL_LABEL}
             </button>
           ) : null}
