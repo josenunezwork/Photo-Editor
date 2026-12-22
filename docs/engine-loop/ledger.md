@@ -536,7 +536,7 @@ The archived blind label sample would exclude 11 check types at the observed 15%
 
 The 99 completed photo receipts recorded zero terminal model or transport refusals. The four separate catalogue queue errors were local attachment failures. The method projection supplied filenames such as `sample-1.png`, which the Codex process runner rejected before spawning the authoring turn. Each failed job retained an authoring claim without a method. [Method projection](../../scripts/generalImageWorker/methodAuthoring.ts) · [Codex filename check](../../scripts/generalImageWorker/codexCliProcess.ts)
 
-Evaluator commit `34f640ccc` supplies sequential names such as `image-01.png`. An offline CLI regression reproduces the original failure and verifies the three attachments through method execution. The first live E15 probe after the fix received a proposal that failed local capability validation. A separate instrumented subscription probe admitted a method, wrote all ten DEV outputs, and made zero paid image requests. [Evaluator transport](../../scripts/engine-eval/catalogue.ts) · [Regression test](../../scripts/engine-eval/catalogue.test.ts)
+Evaluator commit `34f640ccc` supplies sequential names such as `image-01.png`. An offline CLI regression reproduces the original failure and verifies the three attachments through method execution. The first live E15 probe after the fix received a proposal that failed local capability validation. A separate instrumented subscription probe admitted a method, wrote all ten DEV outputs, and made zero paid image requests. [Evaluator transport](../../scripts/engine-eval/catalogue.ts) · Regression test
 
 ### Main at `ecc445d01` on 2026-11-21
 

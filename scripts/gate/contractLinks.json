@@ -1,6 +1,13 @@
 {
   "links": [
     {
+      "test": "scripts/boundaryClaims.contract.test.ts",
+      "reason": "Walks src/ and GitHub workflows to enforce UI-neutral automation, parity-decision and Cloudflare boundaries.",
+      "include": ["^src/.*\\.tsx?$", "^\\.github/workflows/.*\\.ya?ml$"],
+      "exclude": ["\\.(?:test|spec)\\.tsx?$"],
+      "scopes": ["fast", "gate"]
+    },
+    {
       "test": "src/ui/automation/jobs/storedRunReason.contract.test.ts",
       "reason": "Reads the files that write a run's failure, pause and skip reasons so a new one cannot ship without plain words.",
       "include": ["^src/lib/automation/(?:project/jobs|recipe)/[^/]+\\.ts$", "^src/lib/automation/project/projectBatchActionPolicy\\.ts$", "^src/automationRuntime/agentProjectLookRolloutController\\.ts$", "^src/ui/projects/retainProjectBatchResult\\.ts$"],
@@ -107,23 +114,9 @@
       "scopes": ["gate"]
     },
     {
-      "test": "scripts/check-bundle-budget.jobHistoryPins.test.ts",
-      "reason": "Scans job-history-lazy modules so their value imports stay out of the Jobs dialog chunk.",
-      "include": ["^src/ui/automation/jobs/job-history-lazy/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
       "test": "scripts/check-bundle-budget.recordedPins.test.ts",
       "reason": "Scans src/lib/automation/recorded modules so every production module is pinned to a lazy chunk.",
-      "include": ["^src/lib/automation/recorded/.*\\.tsx?$"],
-      "exclude": ["\\.test\\.tsx?$"],
-      "scopes": ["fast", "gate"]
-    },
-    {
-      "test": "scripts/check-bundle-budget.targetReviewPins.test.ts",
-      "reason": "Scans target-review-lazy modules so their value imports stay out of the Jobs dialog chunk.",
-      "include": ["^src/ui/automation/jobs/target-review-lazy/.*\\.tsx?$"],
+      "include": ["^src/lib/automation/recorded/.*\\.tsx?$", "^src/ui/automation/jobs/(?:job-history|target-review)-lazy/.*\\.tsx?$"],
       "exclude": ["\\.test\\.tsx?$"],
       "scopes": ["fast", "gate"]
     },
@@ -331,12 +324,6 @@
       "scopes": ["gate"]
     },
     {
-      "test": "scripts/engine-eval/runtimeGate.cassetteBank.test.ts",
-      "reason": "Verifies scripts/engine-eval/fixtures/paidCarrierCassettes contains only its synthetic manifest.",
-      "include": ["^scripts/engine-eval/fixtures/paidCarrierCassettes/"],
-      "scopes": ["gate"]
-    },
-    {
       "test": "src/lib/automation/benchmark/benchmarkScoreboard.test.ts",
       "reason": "Pins the committed files and schema under docs/benchmarks/agent-task-success/.",
       "include": ["^docs/benchmarks/agent-task-success/"],
@@ -344,10 +331,6 @@
     }
   ],
   "nonScanners": [
-    {
-      "test": "scripts/catalogue/cataloguePackage.test.ts",
-      "reason": "Reads temporary catalogue package output directories created inside each test."
-    },
     {
       "test": "scripts/ai-treatment-run.test.ts",
       "reason": "Reads temporary CLI output directories created inside each test."
@@ -365,7 +348,7 @@
       "reason": "Reads temporary camera-intake output directories created inside each test."
     },
     {
-      "test": "scripts/campaignEditions/changes/integration.test.ts",
+      "test": "scripts/campaignEditions/changes/pdf.test.ts",
       "reason": "Reads temporary campaign-edition directories created inside each test."
     },
     {
@@ -393,19 +376,15 @@
       "reason": "Reads temporary batch-journal directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/catalogue.process.survey.test.ts",
+      "test": "scripts/catalogue/catalogue.process.test.ts",
       "reason": "Reads temporary survey output directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/consistency.process.artifacts.test.ts",
-      "reason": "Reads temporary consistency CLI output directories created inside each test."
-    },
-    {
-      "test": "scripts/catalogue/consistency.process.sidecar.test.ts",
+      "test": "scripts/catalogue/consistency.process.test.ts",
       "reason": "Reads temporary consistency sidecar output directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/decodedSourceCache.test.ts",
+      "test": "scripts/catalogue/catalogueFolderInput.test.ts",
       "reason": "Reads temporary cache directories created inside each test."
     },
     {
@@ -433,10 +412,6 @@
       "reason": "Reads temporary tone role-method fixture directories created inside each test."
     },
     {
-      "test": "scripts/catalogue/release.recursive.test.ts",
-      "reason": "Reads temporary recursive release output directories created inside each test."
-    },
-    {
       "test": "scripts/catalogue/release.test.ts",
       "reason": "Reads temporary release output directories created inside each test."
     },
@@ -447,10 +422,6 @@
     {
       "test": "scripts/catalogue/run.test.ts",
       "reason": "Reads temporary catalogue checkpoint directories created inside each test."
-    },
-    {
-      "test": "scripts/engine-eval/paidCarrierCassette.test.ts",
-      "reason": "Reads temporary paid-carrier cassette directories created inside each test."
     },
     {
       "test": "scripts/engine-eval/resume.test.ts",
@@ -477,10 +448,6 @@
       "reason": "Reads temporary live-task output directories created inside each test."
     },
     {
-      "test": "scripts/generalImageWorker/paidResponseArchive.test.ts",
-      "reason": "Reads temporary paid-response archive directories created inside each test."
-    },
-    {
       "test": "scripts/generalImageWorker/service.stopSettlement.process.test.ts",
       "reason": "Reads temporary worker settlement directories created inside each test."
     },
@@ -489,7 +456,7 @@
       "reason": "Reads temporary graphics-intake output directories created inside each test."
     },
     {
-      "test": "scripts/graphicsPack/files.test.ts",
+      "test": "scripts/graphicsPack/images.test.ts",
       "reason": "Reads temporary graphics-pack fixture directories created inside each test."
     },
     {
@@ -497,7 +464,7 @@
       "reason": "Reads temporary graphics-pack pipeline directories created inside each test."
     },
     {
-      "test": "scripts/marketplaceBatch/localObjectModel.test.ts",
+      "test": "scripts/marketplaceBatch/units.test.ts",
       "reason": "Reads temporary marketplace-batch model directories created inside each test."
     },
     {
@@ -507,10 +474,6 @@
     {
       "test": "scripts/studioAssets/main.test.ts",
       "reason": "Reads temporary studio-assets output directories created inside each test."
-    },
-    {
-      "test": "scripts/studioAssets/visibility.test.ts",
-      "reason": "Reads temporary studio-assets visibility directories created inside each test."
     },
     {
       "test": "scripts/studioProof/pipeline.test.ts",
