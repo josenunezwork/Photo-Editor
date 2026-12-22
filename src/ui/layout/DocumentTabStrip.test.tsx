@@ -505,7 +505,7 @@ describe('DocumentTabStrip', () => {
   });
 
   it.each([['an arrow key', true], ['a mouse click', false]] as const)('after a switch by %s drops focus to the page, returns it: %s', async (_how, byKey) => {
-    const completion = deferred<void>();
+    const completion = deferred();
     renderStrip(makeActions({ switchDocumentTab: vi.fn(() => completion.promise) }));
     const first = await screen.findByRole('tab', { name: 'First draft' });
     first.focus();
