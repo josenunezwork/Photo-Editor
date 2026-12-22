@@ -18,6 +18,8 @@ interface Result {
   readonly after: number[];
   /** The same resample through the old one-sample program, for the byte-identity pin. */
   readonly reference: number[];
+  /** The layer's own texels before the resample, bottom row first. */
+  readonly original: number[];
   readonly taps: number;
   readonly areas: number;
   readonly framebuffersLeft: number;
@@ -107,6 +109,7 @@ describe('Compositor.resampleDrawableToLayer on WebGL2', () => {
         });
         internals.resampleDraftTexture(source, reference.texture, { x: input.rect.x, y: input.rect.y, width: input.rect.w, height: input.rect.h });
         const before = readRaw(reference.texture);
+        const original = readRaw(source);
         destroy.call(reference);
         live.clear();
         let threw = false;
@@ -125,7 +128,7 @@ describe('Compositor.resampleDrawableToLayer on WebGL2', () => {
         if (tapProto && tapDraw) tapProto.draw = tapDraw;
         if (areaProto && areaDraw) areaProto.draw = areaDraw;
         renderer.dispose();
-        return { after, reference: before, taps: counts.taps, areas: counts.areas, framebuffersLeft: live.size, threw };
+        return { after, reference: before, original, taps: counts.taps, areas: counts.areas, framebuffersLeft: live.size, threw };
       }, run);
     } finally {
       await page.close();
@@ -152,6 +155,10 @@ describe('Compositor.resampleDrawableToLayer on WebGL2', () => {
     expect(half.after).toEqual(half.reference);
     const whole = await resample({ kind: 'layer', pattern: 'noise', width: 96, height: 40, rect: { x: 10, y: 3, w: 70, h: 30 }, nextWidth: 70, nextHeight: 30 });
     expect(whole.after).toEqual(whole.reference);
+    // A whole-pixel crop is a move, not a resample: every texel is the original one, on software GL as well.
+    // Rows count from the bottom: 40 rows less the 3 above and 30 inside the crop leaves 7 below it.
+    const cropped = Array.from({ length: 30 }, (_, row) => whole.original.slice(((row + 7) * 96 + 10) * 4, ((row + 7) * 96 + 80) * 4)).flat();
+    expect(whole.after).toEqual(cropped);
   }, 120_000);
 
   it('keeps the average of fine mask lines when Replace Contents shrinks a mask', async () => {
