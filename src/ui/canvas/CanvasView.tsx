@@ -494,6 +494,8 @@ import {
   guidePositionAnnouncement,
   guideStrokeStyle,
   guidesWithDraft,
+  RULER_LEFT_WIDTH,
+  RULER_TOP_HEIGHT,
   RulerOverlay,
   strokeDocumentPolylines,
   vectorAnchorsInDocumentSpace,
@@ -11226,7 +11228,8 @@ export function CanvasView() {
       + ' · 1 of ' + countNoun(effectSoloPreviewState.totalNodeCount, 'effect')
     : '';
   const comparisonGeometry = comparisonActive
-    ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit)
+    ? effectComparisonVisibleGeometry(document, viewport, canvasSize, compareEffectsPeek ? 1 : compareEffectsSplit,
+        showRulers ? { left: RULER_LEFT_WIDTH, top: RULER_TOP_HEIGHT } : undefined)
     : null;
   useCanvasFitInsets(containerRef);
 

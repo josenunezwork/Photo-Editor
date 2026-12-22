@@ -301,6 +301,30 @@ describe('effect comparison split controls', () => {
 });
 
 describe('effectComparisonVisibleGeometry', () => {
+  it('keeps the labels and divider clear of the rulers without moving the split', () => {
+    const document = { width: 400, height: 300 };
+    const viewport = { panX: -100, panY: -80, zoom: 2 };
+    const canvas = { width: 500, height: 400, dpr: 2 };
+    const rulers = { left: 28, top: 24 };
+
+    const plain = effectComparisonVisibleGeometry(document, viewport, canvas, 0.5)!;
+    const inset = effectComparisonVisibleGeometry(document, viewport, canvas, 0.5, rulers)!;
+    expect(plain.visibleDocumentRect).toMatchObject({ left: 0, top: 0 });
+    expect(inset.visibleDocumentRect).toMatchObject({ left: 28, top: 24, right: 500, bottom: 400 });
+    expect(inset.beforeRect.left).toBe(28);
+    expect(inset.divider).toMatchObject({ top: 24, x: plain.divider.x, pixelX: plain.divider.pixelX, visible: true });
+
+    // The split sits under the left ruler: it is off screen, and its handle waits at the ruler's edge.
+    const hidden = effectComparisonVisibleGeometry(document, viewport, canvas, 0.14, rulers)!;
+    expect(hidden.divider.x).toBeCloseTo(12);
+    expect(hidden.divider.visible).toBe(false);
+    expect(hidden.beforeRect.right).toBe(28);
+
+    // A photo that starts past the rulers is not inset, and one wholly behind them has nothing to label.
+    expect(effectComparisonVisibleGeometry(document, { panX: 60, panY: 50, zoom: 1 }, canvas, 0.5, rulers)!.visibleDocumentRect).toMatchObject({ left: 60, top: 50 });
+    expect(effectComparisonVisibleGeometry(document, { panX: -780, panY: 50, zoom: 2 }, canvas, 0.5, rulers)).toBeNull();
+  });
+
   it('uses document-space split geometry and clips the two visible regions to the canvas', () => {
     const geometry = effectComparisonVisibleGeometry(
       { width: 100, height: 80 },
