@@ -289,6 +289,7 @@ export function createLibraryMaintenance(port: MaintenancePort) {
       return null;
     }
     void import('./projectPhotoPrepStore').then(({ deleteProjectPrep }) => deleteProjectPrep(project.id, project.createdAt)).catch(() => undefined);
+    void import('./projectConsistencyStore').then(({ deleteProjectConsistency }) => deleteProjectConsistency(project)).catch(() => undefined);
     // The project's record goes with it (never at the soft delete, which can be restored). It retries once, then queues.
     try {
       const { removeProjectRecordOrQueue } = await import('@/lib/automation/project/record/deleteProjectRecord');
