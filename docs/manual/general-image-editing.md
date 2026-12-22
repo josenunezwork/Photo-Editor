@@ -29,7 +29,9 @@ leaves this computer. Choose one of:
   image service that is on still receives the photo.
 
 When Looks from the open project go along, the planner gets their names and descriptions with either
-button, and the card says so.
+button. If an edit you kept before is close to this request, its steps and settings can go too, without your
+earlier words or photo. The card says so in both cases. If a press would send something the card had not
+named, such as a Look saved after the card opened, nothing is sent; the card names it and waits for you to press again.
 
 The card names the image service that may receive the whole photo or crops of it when paid image
 editing is enabled. This applies to either Send button. A short written instruction goes with the

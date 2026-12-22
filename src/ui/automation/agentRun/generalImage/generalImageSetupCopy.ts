@@ -70,7 +70,7 @@ export const GENERAL_IMAGE_SETUP_COPY = Object.freeze({
   imageServices: 'Allow optional image services',
   imageServicesMeaning: 'An enabled service may receive the approved source, an accepted working result or the result selected for repair, with the original request’s mask and prompt. When supported, the whole captured original may also accompany a working result or a result needing revision as a read-only reference to that same service. The original mask still limits final edits. All image requests count against this request’s image-service limit; references can add image-service input usage. The limit is an upper estimate, not an invoice. An empty reply from the service may retry once within your image-service limit.',
   imageServiceConsent: 'Let the image service edit this photo',
-  imageServiceConsentMeaning: (service: string) => `The image service (${service}) may receive your whole photo or crops of it, sometimes with an outline of where to edit, and a written instruction based on your words. To remove something, the instruction can name it and up to three things near it.`,
+  imageServiceConsentMeaning: (service: string) => `The image service (${service}) may receive your whole photo or crops of it, sometimes with an outline of where to edit, and an instruction based on your words. For a removal, it can name the object and up to three things near it.`,
   imageServiceUnavailable: 'The image service is unavailable. The engine can still use local editing tools.',
   maximumCost: 'Image-service reservation limit',
   raiseLimitTo: (minimum: string) => `Raise Limit to ${minimum}`,

@@ -12,7 +12,7 @@ const plusExtra = (extra: readonly GeneralImageExtraKind[]) => {
 const joinWords = (words: readonly string[]) => words.length < 2 ? words.join('') : `${words.slice(0, -1).join(', ')} and ${words.at(-1)}`;
 const NONE: readonly GeneralImageExtraKind[] = [];
 const serviceInstruction = (references: number) =>
-  `sometimes with an outline of where to edit${plusReferences(references)}, and a written instruction based on your words. To remove something, the instruction can name it and up to three things near it.`;
+  `sometimes with an outline of where to edit${plusReferences(references)}, and an instruction based on your words. For a removal, it can name the object and up to three things near it.`;
 
 /**
  * Copy for the Ask-to-Engine Send card and the follow-up offer when the model asked a question without seeing

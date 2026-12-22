@@ -218,7 +218,7 @@ export const ASK_SET_REVIEW_COPY = {
   engineRecipient: (recipients: string) => `Goes to: ${recipients}.`,
   enginePreviewSharing: 'The model may get your words, photo sizes, the names, places and colours of things in each photo, and previews and close-ups of it.',
   engineNoPreviewSharing: 'The model may get your words, photo sizes and the names, places and colours of things in each photo. Photo previews will not be sent to it.',
-  engineImageSharing: 'The image service may receive the photos or crops of them, sometimes with an outline of where to edit, and a written instruction based on your words. To remove something, the instruction can name it and up to three things near it.',
+  engineImageSharing: 'The image service may receive the photos or crops of them, sometimes with an outline of where to edit, and an instruction based on your words. For a removal, it can name the object and up to three things near it.',
   engineLimit: (amount: string) => `Spending limit: ${amount}.`,
   engineSpend: (reserved: string, spent: string, remaining: string) => `Reserved ${reserved} · Spent ${spent} · Remaining ${remaining}`,
   /** The same line while the engine is the replay stand-in, so its scripted money is never read as a real charge. */

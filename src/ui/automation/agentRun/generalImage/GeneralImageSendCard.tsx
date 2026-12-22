@@ -291,6 +291,8 @@ export interface GeneralImageSendCardProps {
   readonly sending: boolean;
   /** Why the request cannot start yet, other than the photo the send button captures; null when it can. */
   readonly blockedReason: string | null;
+  /** Said beside the Send buttons after a press that sent nothing, because the card had not named everything. */
+  readonly stopNotice?: string | null;
   readonly onSend: (sharePreviews: boolean) => void;
   readonly onMoreOptions: () => void;
 }
@@ -303,7 +305,7 @@ export interface GeneralImageSendCardProps {
  * full form is one step away under More options. One calm surface: header, the image-service switch with its money
  * line and limit, then the optional marking and references, separated by hairlines rather than nested boxes.
  */
-export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, extraData, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, onSend, onMoreOptions }: GeneralImageSendCardProps) {
+export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photoUrl, maxModelCostMicros, allowImageServices = false, onAllowImageServicesChange, maxImageCostMicros = 0, onMaxImageCostMicrosChange, requiredImageHoldMicros, regionalCropScope, extraData, rememberedAllowance = false, remainingImageAllowanceMicros, paidHoldSummary = null, regionData = null, regionSummary = null, regionOverlayUrl = null, areaOverlayUrl = null, hasMarkedArea = false, areaToolMode = 'idle', areaFinding = false, onAdjustArea, onClearArea, references = [], onAddReferenceFile, projectPhotos = [], projectPhotosLoading = false, onOpenProjectPhotos, onAddProjectReference, onToggleReferenceImageService, onRemoveReference, canAddMoreReferences = true, canRememberReferencesForProject = false, rememberReferencesForProject = false, onRememberReferencesForProjectChange, sending, blockedReason, stopNotice = null, onSend, onMoreOptions }: GeneralImageSendCardProps) {
   const id = useId();
   const [editingLimit, setEditingLimit] = useState(false);
   const [limitDraft, setLimitDraft] = useState('');
@@ -379,6 +381,19 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
         : null;
   const footerRef = useRef<HTMLElement>(null);
   const cardRef = useRef<HTMLElement>(null);
+  /** Native scrolling can leave a row inside the scrollport but under the sticky recipient and Send controls. */
+  function keepAboveFooter(target: Element | null | undefined) {
+    const footer = footerRef.current, body = footer?.closest<HTMLElement>('[data-general-image-body]');
+    if (!target || !footer || !body) return;
+    const scrollport = generalImageScrollport(body);
+    const visibleBottom = Math.min(footer.getBoundingClientRect().top, scrollport.getBoundingClientRect().bottom);
+    const overlap = target.getBoundingClientRect().bottom + 4 - visibleBottom;
+    if (overlap > 0) scrollport.scrollTop += overlap;
+  }
+  // The footer grows with what it has to say; in a short window that must not hide the price.
+  useLayoutEffect(() => {
+    keepAboveFooter(cardRef.current?.querySelector('[data-general-image-paid-hold="send-card"]'));
+  }, [recipients.plannerSentence, recipients.imageServiceSentence, stopNotice]);
   // Sending greys the pressed button and then takes the card away, and the browser would drop keyboard focus to the page:
   // the card holds it while it sends, and the turn it stood in after that.
   const send = (sharePreview: boolean) => {
@@ -588,16 +603,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
   // (`-bottom-3` offsets the panel body's `p-3` bottom padding so scrolled content never peeks underneath). Focus
   // moves to the section itself when the card opens, so it draws no ring; its 12 px border encloses the footer too.
   return <section ref={cardRef} tabIndex={-1} aria-label={COPY.region} data-general-image-send-card="true" className="grid min-w-0 grid-cols-1 rounded-panel bg-panel-raised outline-none animate-pop-in focus:outline-none">
-    <div data-general-image-send-body="true" className="grid min-w-0 grid-cols-1 divide-y divide-border px-3" onFocusCapture={event => {
-      const body = event.currentTarget.closest<HTMLElement>('[data-general-image-body]');
-      const footer = footerRef.current;
-      if (!body || !footer) return;
-      const scrollport = generalImageScrollport(body);
-      // Native focus scrolling can leave a row inside the scrollport but under the sticky recipient and Send controls.
-      const visibleBottom = Math.min(footer.getBoundingClientRect().top, scrollport.getBoundingClientRect().bottom);
-      const overlap = event.target.getBoundingClientRect().bottom + 4 - visibleBottom;
-      if (overlap > 0) scrollport.scrollTop += overlap;
-    }}>
+    <div data-general-image-send-body="true" className="grid min-w-0 grid-cols-1 divide-y divide-border px-3" onFocusCapture={event => keepAboveFooter(event.target)}>
       {deviceCannot ? <p data-general-image-send-device-cannot="true" className="py-2 text-[11px] leading-4 text-secondary">{COPY.deviceCannot}</p> : null}
       <div className="flex min-w-0 items-center gap-2.5 py-3">
         <div
@@ -740,6 +746,7 @@ export function GeneralImageSendCard({ goal, deviceCannot = false, worker, photo
           : COPY.allowanceTooLow(generalImageMoney(maxImageCostMicros), generalImageMoney(effectiveRequiredHoldMicros))}</p>
         {onMaxImageCostMicrosChange ? <button type="button" data-general-image-raise-allowance="true" className={`${QUIET_CONTROL_CLASS} w-fit`} disabled={sending} onClick={() => onMaxImageCostMicrosChange(effectiveRequiredHoldMicros)}>{COPY.raiseLimitTo(generalImageMoney(effectiveRequiredHoldMicros))}</button> : null}
       </div> : null}
+      {stopNotice ? <p role="status" data-general-image-send-stopped="true" className="break-words text-[12px] leading-4 text-primary">{stopNotice}</p> : null}
       {/* Marked so the thread's Latest pill never sits between Send with Photo and the words-only choice. */}
       <div data-ask-pill-avoid="true" className="grid gap-1">
         <button type="button" data-general-image-send-primary={flatSend ? 'waiting' : 'ready'} className={flatSend ? FLAT_WAITING_CLASS : `${ASK_PRIMARY_CLASS} w-full`} disabled={disabled} onClick={() => send(true)}>

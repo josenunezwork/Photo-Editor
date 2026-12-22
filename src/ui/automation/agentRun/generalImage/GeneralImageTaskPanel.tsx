@@ -2101,6 +2101,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   }, [engineAreaOverlayActive]);
   const localUpscaleGoal = createLocalUpscaleController && editorDocument && generalImageUpscaleRequestForSource(goal, editorDocument) !== null;
   const sendCardShown = settingUp && cardActive && !localUpscaleGoal;
+  /** The card says why nothing was sent beside its Send buttons; the form says it above itself. */
+  const cardStopNotice = sendCardShown && stoppedExtraHere.length > 0 ? expressNotice : null;
   const looksReader = useRef(state.worker);
   looksReader.current = state.worker;
   useEffect(() => {
@@ -2626,7 +2628,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
       <div className={inThread ? 'min-w-0 px-1 py-2' : 'min-h-0 flex-1 overflow-y-auto p-3'} data-general-image-body="true">
         <div className="grid min-w-0 grid-cols-1 gap-3 pb-2">
           {expressActive && !view?.taskId ? <p role="status" data-general-image-express="true" className="sr-only">{pairing || !state.controller ? COPY.expressConnecting : loadingAsset || !sourceCapture ? COPY.expressCapturing : COPY.expressStarting}</p> : null}
-          {settingUp && expressNotice ? <p role="status" className="text-[12px] leading-5 text-primary">{expressNotice}</p> : null}
+          {settingUp && expressNotice && !cardStopNotice ? <p role="status" className="text-[12px] leading-5 text-primary">{expressNotice}</p> : null}
           {settingUp && defaultImageServices && state.worker && !imageService && !state.worker.imageProviderRefusal && !expressNotice && !sourceSeed && !localFrameCapture && !localUpscaleGoal
             ? <p role="status" className="text-[12px] leading-5 text-secondary">{SETUP_COPY.imageServiceUnavailable}</p> : null}
           {settingUp && sourceSeed ? <p role="status" className="text-[12px] text-secondary">{revisionHandoff ? REVISION_COPY.ready : individualSource ? INDIVIDUAL_COPY.ready : LEARNING_COPY.ready}</p> : null}
@@ -2671,6 +2673,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
             canRememberReferencesForProject={projectId !== null}
             rememberReferencesForProject={rememberReferencesForProject}
             onRememberReferencesForProjectChange={changeRememberReferencesForProject}
+            stopNotice={cardStopNotice}
             sending={launching || starting || loadingAsset} blockedReason={cardNonImageAllowanceBlockedReason} onSend={launch} onMoreOptions={() => setCardActive(false)} /> : null}
           {settingUp && !cardActive && state.worker?.imageProviderRefusal ? <p role="status" className="text-[12px] leading-5 text-primary">
             {PROVIDER_REFUSAL_COPY.declined(state.worker.imageProviderRefusal)} {PROVIDER_REFUSAL_COPY.next(state.worker.imageService?.provider)}
