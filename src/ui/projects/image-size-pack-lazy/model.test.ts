@@ -35,6 +35,10 @@ it('binds selection to settled generation and exact result set and hashes', () =
   const state: PackState = { generation: 'a', running: false, outcomes: [{ id: '0:0', sourceIndex: 0, targetIndex: 0, sourceName: 'a', target: { name: 'a', width: 1, height: 1 }, state: 'ready', hash: 'h', filename: 'a.png', bytes: new Uint8Array([1]) }, { id: '1:0', sourceIndex: 1, targetIndex: 0, sourceName: 'bad', target: { name: 'a', width: 1, height: 1 }, state: 'held' }] };
   const selected = { binding: resultBinding(state)!, keys: [outputKey(state.outcomes[0]!)] };
   expect(selectedOutputs(state, selected)).toHaveLength(1);
+  // Untouched, every ready copy is selected; cleared, none is; still running, none is.
+  expect(selectedOutputs(state, null)).toHaveLength(1);
+  expect(selectedOutputs(state, { ...selected, keys: [] })).toHaveLength(0);
+  expect(selectedOutputs({ ...state, running: true }, null)).toHaveLength(0);
   expect(readyRows({ ...state, running: true })).toHaveLength(0);
   expect(selectedOutputs({ ...state, generation: 'b' }, selected)).toHaveLength(0);
   expect(selectedOutputs({ ...state, outcomes: state.outcomes.map(row => ({ ...row, hash: 'changed' })) }, selected)).toHaveLength(0);

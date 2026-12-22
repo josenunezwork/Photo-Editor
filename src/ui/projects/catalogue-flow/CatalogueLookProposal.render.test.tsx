@@ -255,7 +255,7 @@ it('shows the look once in the Adjust row: the chips, with no swatch, second per
   expect(document.querySelector('[data-catalogue-look-proposal-summary]')!.textContent).toContain(COPY.shadowAdded);
 });
 
-it('rests the preview on After with a Before tab, and keeps it out of the strip (the pairs are there)', () => {
+it('rests the preview on After and says After, and keeps it out of the strip (the pairs are there)', () => {
   renderPanel();
   expect(document.querySelector('[data-catalogue-look-preview]')).toBeNull();
   cleanup();
@@ -263,7 +263,7 @@ it('rests the preview on After with a Before tab, and keeps it out of the strip 
   const preview = screen.getByRole('slider', { name: 'Preview of the look, before and after' });
   expect(preview.getAttribute('aria-valuenow')).toBe('0');
   expect(document.querySelector<HTMLElement>('[data-catalogue-look-preview-before]')!.style.clipPath).toBe('inset(0 100% 0 0)');
-  expect(document.querySelector<HTMLElement>('[data-catalogue-look-preview-tab]')!.textContent).toBe('Before');
+  expect(document.querySelector<HTMLElement>('[data-catalogue-look-preview-tab]')!.textContent).toBe('After');
 });
 
 it('wipes Before across the preview with the pointer, and rests again on leave', () => {
@@ -291,6 +291,8 @@ it('scrubs the preview from the keyboard: focus opens it halfway, arrows move it
   expect(before.style.clipPath).toBe('inset(0 40% 0 0)');
   fireEvent.keyDown(preview, { key: 'End' });
   expect(preview.getAttribute('aria-valuenow')).toBe('100');
+  const tab = document.querySelector<HTMLElement>('[data-catalogue-look-preview-tab]')!;
+  expect([tab.textContent, tab.style.opacity]).toEqual(['Before', '1']);
   fireEvent.keyDown(preview, { key: 'Home' });
   expect(preview.getAttribute('aria-valuenow')).toBe('0');
   fireEvent.keyDown(preview, { key: 'ArrowRight' });
@@ -427,4 +429,23 @@ it('holds Undo Change, Fill More, Smaller Size and Keep Logos with the reason th
   }
   pressAll();
   expect(calls()).toEqual([1, 1, 1, 1]);
+});
+
+it('asks for the model with its own Download when a press was refused for want of it, unless the page already asks', async () => {
+  localStorage.clear();
+  vi.stubGlobal('caches', { match: async () => undefined });
+  setup();
+  const dismissModelAsk = vi.fn();
+  Object.assign(mocks.proposal, { asksForModel: true, dismissModelAsk });
+  const { unmount } = renderPanel({ modelReady: true });
+  expect(await screen.findByRole('button', { name: 'Download' })).toBeTruthy();
+  expect(document.body.textContent).toContain('this look needs a one-time 176 MB download. It runs on this device.');
+  expect(document.querySelector('[data-catalogue-look-proposal-use]')).toBeNull();
+  fireEvent.click(document.querySelector('[data-object-model-ask-control="not-now"]')!);
+  expect(dismissModelAsk).toHaveBeenCalledTimes(1);
+  unmount();
+  renderPanel({ modelReady: false });
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)); });
+  expect(screen.queryByRole('button', { name: 'Download' })).toBeNull();
+  vi.unstubAllGlobals();
 });

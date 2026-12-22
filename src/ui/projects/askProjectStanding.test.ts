@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { catalogueStage, type CatalogueStageInputs } from './catalogue-flow/catalogueStage';
-import { askProjectStanding, askProjectStandingKey, publishAskProjectStandingLook, publishAskProjectStandingPage, resetAskProjectStanding }
+import { askProjectStanding, askProjectStandingKey, publishAskProjectStandingLook, publishAskProjectStandingNeedYou, publishAskProjectStandingPage, resetAskProjectStanding }
   from './askProjectStanding';
 
 const band: CatalogueStageInputs = { photoCount: 6, importing: null, importResult: null, exportRun: null, waiting: null, secondaryWaiting: null,
@@ -43,4 +43,14 @@ it('keeps one snapshot while nothing Ask reads has changed, and a new one when t
   publishAskProjectStandingPage('shop', { key: askProjectStandingKey(ready, catalogueStage(ready)), band: ready, actions: {} });
   expect(askProjectStanding('shop')).not.toBe(withLook);
   expect(askProjectStanding('shop')?.band).toBe(ready);
+});
+
+it('names the photos that need the person only while there are some, with a stable snapshot', () => {
+  publishAskProjectStandingNeedYou('shop', ['a', 'b']);
+  const first = askProjectStanding('shop');
+  expect(first?.needYou).toEqual(['a', 'b']);
+  publishAskProjectStandingNeedYou('shop', ['a', 'b']);
+  expect(askProjectStanding('shop')).toBe(first);
+  publishAskProjectStandingNeedYou('shop', []);
+  expect(askProjectStanding('shop')).toBeNull();
 });

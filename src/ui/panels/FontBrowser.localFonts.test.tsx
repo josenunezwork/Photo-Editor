@@ -30,7 +30,7 @@ function deferred() {
 function openAndPressLoad() {
   render(<TooltipProvider><FontBrowser onChange={vi.fn()} value="Inter, system-ui, sans-serif" /></TooltipProvider>);
   fireEvent.click(screen.getByRole('button', { name: /Font: Sans \(Inter\)/ }));
-  const load = screen.getByRole('button', { name: 'Load local fonts' });
+  const load = screen.getByRole('button', { name: 'Load Installed Fonts' });
   load.focus();
   fireEvent.click(load);
   return load;
@@ -52,7 +52,7 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
     discoverLocalFonts.mockReturnValue(pending.promise);
     const load = openAndPressLoad();
 
-    const loading = screen.getByRole('button', { name: 'Loading local fonts…' });
+    const loading = screen.getByRole('button', { name: 'Loading installed fonts…' });
     expect(loading).toBe(load);
     expect(loading.isConnected).toBe(true);
     expect(loading.getAttribute('aria-disabled')).toBe('true');
@@ -119,7 +119,10 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
 
     expect(screen.queryByRole('button', { name: /local fonts|Retry/ })).toBeNull();
     expect(globalThis.document.activeElement).toBe(screen.getByRole('searchbox', { name: 'Search font families' }));
-    expect(screen.getByText(/^2 installed font families ready$/)).toBeTruthy();
+    const ready = screen.getByText(/^2 installed font families ready$/);
+    expect(ready.getAttribute('aria-live')).toBe('polite');
+    // Announced, but no longer a row between the search and the fonts it brought in.
+    expect(ready.parentElement?.className).toBe('sr-only');
   });
 
   it('captions built-in rows plainly and says so when no installed fonts were shared', async () => {
@@ -128,7 +131,7 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
     openAndPressLoad();
 
     await act(async () => {
-      pending.resolve({ status: 'loaded', faces: [], message: 'Loaded 0 local font families.' });
+      pending.resolve({ status: 'loaded', faces: [], message: 'Loaded 0 installed font families.' });
       await pending.promise;
     });
 
@@ -152,12 +155,12 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
     expect(globalThis.document.activeElement).toBe(option);
   });
 
-  it('never queries local fonts on mount or popover open before clicking Load local fonts', () => {
+  it('never queries local fonts on mount or popover open before clicking Load Installed Fonts', () => {
     render(<TooltipProvider><FontBrowser onChange={vi.fn()} value="Inter, system-ui, sans-serif" /></TooltipProvider>);
     expect(discoverLocalFonts).not.toHaveBeenCalled();
 
     fireEvent.click(screen.getByRole('button', { name: /Font: Sans \(Inter\)/ }));
-    expect(screen.getByRole('button', { name: 'Load local fonts' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Load Installed Fonts' })).toBeTruthy();
     expect(discoverLocalFonts).not.toHaveBeenCalled();
   });
 
@@ -170,7 +173,7 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
       </TooltipProvider>,
     );
     fireEvent.click(screen.getByRole('button', { name: /Font: Sans \(Inter\)/ }));
-    fireEvent.click(screen.getByRole('button', { name: 'Load local fonts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load Installed Fonts' }));
 
     await act(async () => {
       pending.resolve({
@@ -178,7 +181,7 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
         faces: [
           { family: 'Zeta Local', fullName: 'Zeta Local Regular', postscriptName: 'ZetaLocal-Regular', style: 'Regular' },
         ],
-        message: 'Loaded 1 local font family.',
+        message: 'Loaded 1 installed font family.',
       });
       await pending.promise;
     });
@@ -193,7 +196,7 @@ describe('FontBrowser local font loading keeps keyboard focus', () => {
     fireEvent.click(screen.getByRole('button', { name: /Font: Sans \(Inter\)/ }));
 
     expect(screen.getByRole('option', { name: /Use Zeta Local/ })).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Load local fonts' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Load Installed Fonts' })).toBeNull();
     expect(discoverLocalFonts).toHaveBeenCalledTimes(1);
   });
 });
@@ -209,7 +212,7 @@ describe('FontBrowser names a missing document font and the fallback in use', ()
   async function loadWith(faces: LocalFontDiscoveryResult['faces']) {
     const pending = deferred();
     discoverLocalFonts.mockReturnValue(pending.promise);
-    fireEvent.click(screen.getByRole('button', { name: 'Load local fonts' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Load Installed Fonts' }));
     await act(async () => {
       pending.resolve({ status: 'loaded', faces, message: 'Loaded.' } as LocalFontDiscoveryResult);
       await pending.promise;

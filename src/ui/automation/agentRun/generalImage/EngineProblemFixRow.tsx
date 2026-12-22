@@ -1,3 +1,4 @@
+import { AccountsDialogWait } from '@/ui/dialogs/accounts/AccountsDialogWait';
 import { Suspense, lazy, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 import { Check, Copy } from 'lucide-react';
@@ -6,8 +7,10 @@ import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { ASK_CONTROL_CLASS, ASK_PRIMARY_CLASS } from '@/ui/automation/agentRun/creative/partner/askCopy';
 import { AskGlyph } from '@/ui/primitives/askGlyphs';
 import { BusyMark } from '@/ui/primitives/BusyMark';
+import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { usePrefersReducedMotion } from '@/ui/primitives/compareSplit';
+import { ASK_RING_RADIUS } from '@/ui/primitives/askSpark';
 import { MOTION_EASE, MOTION_MS } from '@/ui/primitives/motion';
 import { engineProblemOnDesktop } from './engineProblemCopy';
 import { engineProblemFix, type EngineProblemFixAction } from './engineProblemFix';
@@ -67,7 +70,7 @@ function OpenAccounts({ className }: Readonly<{ className: string }>) {
   const [open, setOpen] = useState(false);
   return <>
     <button type="button" data-engine-problem-fix-action="open-accounts" className={`${className} w-fit`} onClick={() => setOpen(true)}>{COPY.openAccounts}</button>
-    {open ? <Suspense fallback={null}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
+    {open ? <Suspense fallback={<AccountsDialogWait onClose={() => setOpen(false)} />}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
       if (next) return;
       setOpen(false);
       // What changed in Accounts reaches the engine's next status read; read it now so the sentence can clear.
@@ -164,7 +167,7 @@ function CheckAgain({ className, arrived, label }: Readonly<{ className: string;
   return <button ref={button} type="button" data-engine-problem-fix-action="check-again" data-engine-problem-checking={busy ? 'true' : undefined}
     aria-busy={busy || undefined} className={`${className} w-fit gap-1.5`} onClick={() => void check()}>
     <span ref={glyph} aria-hidden="true" className="inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center">{busy ? <BusyMark size={14} /> : <AskGlyph name="retry" size={14} />}</span>
-    {busy ? COPY.checking : label}
+    <SteadyLabel busy={busy} rest={label} working={COPY.checking} />
   </button>;
 }
 
@@ -187,7 +190,7 @@ function ClockGlyph() {
   useDrawOnMount(root);
   return <svg ref={root} aria-hidden="true" focusable="false" data-engine-wait-glyph="true" viewBox="0 0 16 16" width="14" height="14" className="shrink-0"
     fill="none" stroke="currentColor" strokeWidth={STROKE_14} strokeLinecap="round" strokeLinejoin="round">
-    <circle data-draw="" cx="8" cy="8" r="5.75" pathLength={1} strokeDasharray="1" />
+    <circle data-draw="" cx="8" cy="8" r={ASK_RING_RADIUS} pathLength={1} strokeDasharray="1" />
     <path data-draw="" d="M8 4.75V8L10.25 9.5" pathLength={1} strokeDasharray="1" />
   </svg>;
 }
@@ -280,7 +283,7 @@ export function EngineFailureCard({ failure, mark, reassurance = ENGINE_FAILURE_
         <div className="pt-1">{details}</div>
       </details> : null}
     </div>
-    {accountsOpen ? <Suspense fallback={null}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
+    {accountsOpen ? <Suspense fallback={<AccountsDialogWait onClose={() => setAccountsOpen(false)} />}><DesktopAccountsDialog host={getPlatformHost()} open onOpenChange={next => {
       if (next) return;
       setAccountsOpen(false);
       void desktopEngineStart.refreshSetup().then(() => generalImageConnection.discover());

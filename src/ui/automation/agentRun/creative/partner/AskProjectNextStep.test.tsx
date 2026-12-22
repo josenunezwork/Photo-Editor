@@ -15,7 +15,7 @@ import { useEditorStore } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { takeProjectMethodReview } from '@/ui/projects/projectMethodsRequest';
 import {
-  AskProjectNextStep, askConversationNote, askProjectNeedYouCount, readAskProjectNextStep, useAskProjectStillHeld, type AskProjectNextStepSources,
+  AskConversationNotSaved, AskProjectNextStep, askConversationNote, askProjectNeedYouCount, readAskProjectNextStep, useAskProjectStillHeld, type AskProjectNextStepSources,
 } from './AskProjectNextStep';
 import { ASK_QUIET_ACTION_CLASS } from './askConversationStyle';
 import { useCallback, useMemo, useState, type ReactNode } from 'react';
@@ -329,6 +329,16 @@ describe('AskProjectNextStep', () => {
     await act(async () => { await Promise.resolve(); });
     expect(errors).not.toHaveBeenCalled();
     errors.mockRestore();
+  });
+});
+
+describe('AskConversationNotSaved', () => {
+  it('waits while the kept row says its own line, and is said otherwise', () => {
+    const said = 'This conversation is not saved on this device.';
+    const { rerender } = render(<AskKeptSeatContext.Provider value={{ seated: true, report: () => undefined }}><AskConversationNotSaved /></AskKeptSeatContext.Provider>);
+    expect(screen.queryByText(said)).toBeNull();
+    rerender(<AskKeptSeatContext.Provider value={{ seated: false, report: () => undefined }}><AskConversationNotSaved /></AskKeptSeatContext.Provider>);
+    expect(screen.getByText(said)).toBeTruthy();
   });
 });
 

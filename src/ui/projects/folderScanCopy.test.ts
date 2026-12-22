@@ -52,7 +52,7 @@ describe('folderScanUnreadableSubfoldersNotice', () => {
 describe('folderScanLimitNotice', () => {
   it('does not claim an ingest completed before the scanned files are added', () => {
     expect(folderScanLimitNotice('ingest', PROJECT_FOLDER_SCAN_MAX_FILES)).toBe(
-      'The folder scan reached the limit of 5000 photos.',
+      'The folder scan reached the limit of 5,000 photos.',
     );
     expect(folderScanLimitNotice('tabs')).toBe('Read the first 200 images in that folder.');
   });
@@ -77,7 +77,7 @@ describe('folderScanLimitNotice', () => {
 
 describe('the folder tooltips state the bound', () => {
   it('replaces the "every image" promise with the cap', () => {
-    expect(addFolderTooltip()).toBe('Add up to 5000 photos from a folder');
+    expect(addFolderTooltip()).toBe('Add up to 5,000 photos from a folder');
     expect(importFolderTooltip()).toBe('Open up to 200 supported images from a folder as tabs');
   });
 

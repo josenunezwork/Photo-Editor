@@ -379,6 +379,6 @@ describe('projectMethodProofSheet', () => {
     }
     expect(isProofSheetAbort(abortedError)).toBe(true);
     expect(readMethodCandidate).toHaveBeenCalledTimes(6);
-    expect(COPY.cancelled).toContain('Cancelled');
+    expect(COPY.cancelled).toContain('Canceled');
   });
 });

@@ -976,7 +976,7 @@ it.each(['single scope', 'size choice', 'all photos'] as const)('uses the chosen
     if (scope === 'all photos') fireEvent.click(all);
     expect(on(all)).toBe(scope === 'all photos');
   }
-  fireEvent.click(screen.getByRole('button', { name: COPY.run }));
+  fireEvent.click(screen.getByRole('button', { name: /^Apply Look( to|$)/ }));
   await waitFor(() => expect(mocks.submit).toHaveBeenCalledExactlyOnceWith(submission));
   expect(mocks.runSubmission.mock.calls[0]![3]).toEqual(documents.slice(0, scope === 'all photos' ? 42 : 40).map(doc => doc.id));
 });

@@ -20,7 +20,7 @@ export const METHOD_STEP_COPY = Object.freeze({
   'measure-source': 'Measure this photo',
   'subject-evidence': 'Find the product',
   'cutout-subject': 'Separate the product from its background',
-  'frame-subject': 'Fit and centre the product',
+  'frame-subject': 'Fit and center the product',
   'background-fill': 'Set the background',
   shadow: 'Set the contact shadow',
   'reference-tone': 'Match the chosen tone reference',
@@ -30,7 +30,7 @@ export const METHOD_CHECK_COPY = Object.freeze({
   'subject-fill': 'Product size in the frame',
   'background-evenness': 'Background evenness',
   'background-residual': 'Background remnants',
-  'tone-clipping': 'Clipped colours',
+  'tone-clipping': 'Clipped colors',
   'source-preservation': 'Source preservation',
   'output-size': 'Output dimensions',
 });

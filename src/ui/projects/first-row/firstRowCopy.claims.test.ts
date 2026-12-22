@@ -33,6 +33,7 @@ const ENTRIES = Object.entries(FIRST_ROW_COPY).map(([key, value]) => ({ key, for
 describe('first row copy', () => {
   it('says exactly these words', () => {
     expect(FIRST_ROW_COPY.heading(156)).toEqual({ count: '156 ready', rest: ' · look at the first row' });
+    expect(FIRST_ROW_COPY.picked(13)).toBe(' · 13 picked to look through');
     expect(FIRST_ROW_COPY.theOther(146)).toBe('the other 146');
     expect(FIRST_ROW_COPY.lookThrough(13)).toBe('Look Through the 13');
     expect(FIRST_ROW_COPY.region).toBe('First row');
@@ -48,7 +49,7 @@ describe('first row copy', () => {
   });
 
   it('sweeps the real table, every entry of it', () => {
-    expect(ENTRIES.map(entry => entry.key).sort()).toEqual(['captions', 'heading', 'lookThrough', 'region', 'theOther']);
+    expect(ENTRIES.map(entry => entry.key).sort()).toEqual(['captions', 'heading', 'lookThrough', 'picked', 'region', 'theOther']);
     for (const entry of ENTRIES) expect(entry.forms.length, entry.key).toBeGreaterThan(0);
     expect(new Set(ENTRIES.flatMap(entry => entry.forms)).size).toBeGreaterThan(30);
   });

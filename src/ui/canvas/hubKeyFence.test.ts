@@ -37,7 +37,7 @@ const CANVAS_KEY_LISTENERS: Record<string, string> = {
   'hooks/useWindowFileDrop.ts#key': 'Escape hides the file-drop hint',
   'hooks/useSelectionRefinementWorkflow.ts#abandonFocus': 'drops a pending focus move; changes nothing',
   'hooks/useCanvasInteraction.ts#onSelectionModifierKey': 'reshapes a marquee drag in progress; no drag can run behind the inert canvas',
-  'overlay/NotificationCenter.tsx#onKeyDown': 'Escape closes the notification panel only while focus is inside it',
+  'overlay/NotificationCenter.tsx#onKeyDown': 'F8 and Escape move between the canvas, a toast and the notification panel, which the Hub hides',
   'overlay/InstantEffectPill.tsx#onKeyDown': 'Escape dismisses the applied-effect pill without preventing default',
 };
 

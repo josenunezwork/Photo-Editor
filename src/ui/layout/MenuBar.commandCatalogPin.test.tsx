@@ -45,12 +45,24 @@ function TestDropdown({ items, trigger }: { items: TestDropdownItem[]; trigger: 
 
 const registrations: Array<readonly EditorCommandSource[]> = [];
 
-vi.mock('@/ui/primitives', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/ui/primitives')>()),
+vi.mock('@/ui/primitives/ConfirmDialog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/ConfirmDialog')>()),
   ConfirmDialog: () => null,
+}));
+vi.mock('@/ui/primitives/Dialog', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Dialog')>()),
   Dialog: () => null,
+}));
+vi.mock('@/ui/primitives/dialogLayout', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/dialogLayout')>()),
   DialogButtons: ({ children }: { children: React.ReactNode }) => <>{children}</>,
+}));
+vi.mock('@/ui/primitives/Dropdown', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Dropdown')>()),
   Dropdown: TestDropdown,
+}));
+vi.mock('@/ui/primitives/Tooltip', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/ui/primitives/Tooltip')>()),
   Tooltip: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({ useCanvasActions: () => null }));

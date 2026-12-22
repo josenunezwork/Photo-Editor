@@ -193,7 +193,7 @@ function queryNoun(query: PartQuery): string {
     case 'sam-points': return query.label ?? 'clicked area';
     case 'scattered-defects': return 'small specks';
     case 'attached-shadow': return 'attached shadow';
-    case 'color-region': return 'matching colour';
+    case 'color-region': return 'matching color';
   }
 }
 

@@ -1,9 +1,9 @@
 import { useMemo, type MutableRefObject } from 'react';
 import type { Compositor } from '@/engine/Compositor';
-import { CLIPBOARD_SELECTION_COPY, type ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
-import { exportDeliveryReason, type ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
+import { CLIPBOARD_COPY_IMAGE_COPY, CLIPBOARD_SELECTION_COPY, type ClipboardCopyScope, type ClipboardImageScale } from '@/lib/clipboard/clipboardImage';
+import { EXPORT_DELIVERY_COPY } from '@/lib/export/exportDeliveryCopy';
+import type { ExportDeliveryOutcome } from '@/lib/export/exportDeliveryOutcome';
 import { useEditorStore } from '@/state/editorStore';
-import { ExportSourceChangedError } from '@/lib/export/exportSource';
 import type { RecentFileKind } from '@/lib/recent/recent';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { ExportRequest, InteractiveExportRequest, PreparedReviewedExport, ReviewedExportDownloadResult, ReviewedExportPreparationRequest, ToastAction, ToastTone } from '@/ui/canvas/CanvasActionsContext';
@@ -49,6 +49,8 @@ export interface ExportPreviewPixelsRequest {
   scope: import('@/ui/canvas/CanvasActionsContext').ExportScope;
   rects?: readonly { x: number; y: number; w: number; h: number }[];
   rect?: { x: number; y: number; w: number; h: number };
+  /** With `rect`: the photo before its adjustment layers, for a color that will sit beneath them. */
+  hideAdjustmentLayers?: boolean;
 }
 
 export interface CompositeExportActions {
@@ -61,7 +63,7 @@ export interface CompositeExportActions {
   readonly downloadPreparedExport: (handle: string, beforeDownload?: () => Promise<void>) => Promise<ReviewedExportDownloadResult>;
   readonly discardPreparedExport: (handle: string) => void;
   readonly quickExportPng: () => Promise<void>;
-  readonly copyCompositeToClipboard: (requestedScale?: ClipboardImageScale, scope?: 'document' | 'selection') => Promise<void>;
+  readonly copyCompositeToClipboard: (requestedScale?: ClipboardImageScale, scope?: ClipboardCopyScope) => Promise<void>;
 }
 
 /** Export work loads on an export or clipboard action; capability checks and release stay synchronous. */
@@ -75,7 +77,9 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
     const load = () => {
       pending ??= import('./compositeExportActions').then(module => module.createCompositeExportActions(captured)).catch((error: unknown) => {
         pending = null;
-        showToast(exportDeliveryReason(error), 'error');
+        // Only the module load can fail here, so no refusal the export code authored can reach this toast; reading
+        // `exportDeliveryReason` for it put the encoder pool in start-up.
+        showToast(EXPORT_DELIVERY_COPY.failed, 'error');
         throw error;
       });
       return pending;
@@ -96,7 +100,7 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
         const capturedRequest = captureRequest(request);
         return (await load()).runCompositeExport(capturedRequest);
       },
-      readExportPreviewPixels: async ({ document, revision, signal, scope, rect, rects }) => {
+      readExportPreviewPixels: async ({ document, revision, signal, scope, rect, rects, hideAdjustmentLayers }) => {
         const isCurrent = () => !signal.aborted && useEditorStore.getState().document === document && document.revision === revision;
         const compositor = compositorRef.current;
         if (!compositor || !isCurrent()) return null;
@@ -116,7 +120,9 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
             || rect.x < 0 || rect.y < 0 || rect.w < 1 || rect.h < 1
             || rect.x + rect.w > document.width || rect.y + rect.h > document.height) return null;
           const { readPixelOnlyDocumentOutput } = await import('@/lib/pixelOutput');
-          const pixels = await readPixelOnlyDocumentOutput('export', document, target => compositor.readCompositeRegionPixelsSrgbAsync(target, rect, signal));
+          const source = hideAdjustmentLayers && document.layers.some(layer => layer.type === 'adjustment' && layer.visible)
+            ? { ...document, layers: document.layers.map(layer => layer.type === 'adjustment' ? { ...layer, visible: false } : layer) } : document;
+          const pixels = await readPixelOnlyDocumentOutput('export', source, target => compositor.readCompositeRegionPixelsSrgbAsync(target, rect, signal));
           return isCurrent() ? pixels : null;
         }
         const { scopedExportPixelsAsync } = await import('@/ui/canvas/snapshot/exportRegions');
@@ -133,17 +139,14 @@ export function useCompositeExport(ports: CompositeExportPorts): CompositeExport
       quickExportPng: async () => {
         try { await exportComposite({ format: 'png', quality: 1 }); } catch { /* The export action reports failure. */ }
       },
-      copyCompositeToClipboard: async (scale, scope = 'document') => {
+      copyCompositeToClipboard: async (scale, scope) => {
         const { document, documentReplacementEpoch } = useEditorStore.getState();
         const actions = await load().catch(() => null);
         if (!actions) return;
         const current = useEditorStore.getState();
         if (current.document !== document || current.documentReplacementEpoch !== documentReplacementEpoch) {
-          if (scope === 'selection') {
-            showToast(CLIPBOARD_SELECTION_COPY.changed, 'info');
-            return;
-          }
-          throw new ExportSourceChangedError();
+          showToast(scope === 'selection' ? CLIPBOARD_SELECTION_COPY.changed : CLIPBOARD_COPY_IMAGE_COPY.changed, 'info');
+          return;
         }
         return actions.copyCompositeToClipboard(scale, scope);
       },

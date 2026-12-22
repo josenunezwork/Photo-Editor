@@ -2,6 +2,7 @@ import workerUrl from './objectSegmentation.worker?worker&url';
 import { createLiteRtWorker } from './createLiteRtWorker';
 import { isModelStartFailure } from '@/lib/segmentation/modelStart';
 import { isObjectModelDownloadMessage, reportObjectModelDownload } from '@/lib/segmentation/objectModelDownload';
+import { noteObjectModelRefusal, OBJECT_MODEL_NOT_ALLOWED, objectModelAllowed, subscribeObjectModelChoice, type ObjectModelChoiceMessage } from '@/lib/segmentation/objectModelChoice';
 import { ObjectSegmentationPort, type ObjectSegmentationConnection, type ObjectSegmentationControl, type ObjectSegmentationReply } from '@/lib/segmentation/objectSegmentationPort';
 import type { ObjectSegmentationWarm } from './objectSegmentationRuntime';
 
@@ -14,10 +15,30 @@ const failures = new Map<number, (error: Error) => void>();
 const externalConnections = new Set<number>();
 const pageInFlight = new Set<number>();
 const activeEarlyFetches = new Set<symbol>();
+/** An early fetch was stopped or failed and the worker has not settled it: one asked for now would join it and end with it. */
+let earlyFetchStopping = false;
+/** Posts the early fetches asked for meanwhile, once it has. */
+const afterEarlyStop = new Map<symbol, () => void>();
 let downloadInFlight = false;
 let idleTimer: ReturnType<typeof setTimeout> | null = null;
 let lifecycleAttached = false;
 let pagePort: ObjectSegmentationPort | null = null;
+/** The person's answer the running worker last heard; a new worker starts at no. */
+let workerAllowed = false;
+let stopHearingChoice = null as (() => void) | null;
+
+/** The worker downloads the model only while it holds the person's yes, whoever asks it. */
+function tellWorkerChoice(): void {
+  const allowed = objectModelAllowed();
+  if (!worker || allowed === workerAllowed) return;
+  workerAllowed = allowed;
+  worker.postMessage({ kind: 'download-choice', allowed } satisfies ObjectModelChoiceMessage);
+}
+
+function resetEarlyStop(): void {
+  earlyFetchStopping = false;
+  afterEarlyStop.clear();
+}
 
 function isDocumentHidden(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden';
@@ -41,6 +62,8 @@ function canRetire(): boolean {
 function detachLifecycleListeners(): void {
   if (!lifecycleAttached) return;
   lifecycleAttached = false;
+  stopHearingChoice?.();
+  stopHearingChoice = null;
   if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibilityChange);
   if (typeof window !== 'undefined') window.removeEventListener('pagehide', onPageHide);
 }
@@ -48,6 +71,7 @@ function detachLifecycleListeners(): void {
 function attachLifecycleListeners(): void {
   if (lifecycleAttached) return;
   lifecycleAttached = true;
+  stopHearingChoice = subscribeObjectModelChoice(tellWorkerChoice);
   if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibilityChange);
   if (typeof window !== 'undefined') window.addEventListener('pagehide', onPageHide);
 }
@@ -62,6 +86,7 @@ function retireIdleWorker(): void {
   pagePort = null;
   downloadInFlight = false;
   activeEarlyFetches.clear();
+  resetEarlyStop();
   pageInFlight.clear();
   externalConnections.clear();
   failures.clear();
@@ -99,6 +124,7 @@ function ensureWorker(): Worker {
     worker = null;
     downloadInFlight = false;
     activeEarlyFetches.clear();
+    resetEarlyStop();
     pageInFlight.clear();
     externalConnections.clear();
     started.terminate();
@@ -112,10 +138,13 @@ function ensureWorker(): Worker {
   started.onmessage = ({ data }: MessageEvent<unknown>) => {
     if (worker !== started) return;
     if (isObjectModelDownloadMessage(data)) {
-      reportObjectModelDownload(data.progress, data.outcome);
+      // With a new fetch waiting, this is the end of the one it replaces: told as an outcome it would read as the new one's.
+      const replaced = data.outcome === 'failed' && earlyFetchStopping && afterEarlyStop.size > 0;
+      reportObjectModelDownload(data.progress, replaced ? undefined : data.outcome);
       downloadInFlight = data.progress !== null;
       if (downloadInFlight) clearIdleTimer();
       else {
+        if (data.outcome === 'failed' && activeEarlyFetches.size > 0) earlyFetchStopping = true;
         activeEarlyFetches.clear();
         scheduleIdleRetirementIfReady();
       }
@@ -123,11 +152,17 @@ function ensureWorker(): Worker {
     }
     if (typeof data === 'object' && data !== null && (data as { kind?: unknown }).kind === 'warm-settled') {
       activeEarlyFetches.clear();
+      earlyFetchStopping = false;
+      const next = [...afterEarlyStop.values()];
+      afterEarlyStop.clear();
+      for (const post of next) post();
       scheduleIdleRetirementIfReady();
     }
   };
   worker = started;
+  workerAllowed = false;
   attachLifecycleListeners();
+  tellWorkerChoice();
   return started;
 }
 
@@ -180,6 +215,7 @@ function createTrackedPagePort(rawPort: MessagePort, started: Worker, onClose: (
       pageInFlight.delete(event.data.id);
       scheduleIdleRetirementIfReady();
     }
+    if (event.data && 'error' in event.data && event.data.error === OBJECT_MODEL_NOT_ALLOWED) noteObjectModelRefusal();
     messageHandler?.(event);
   };
   rawPort.onmessageerror = (event: MessageEvent) => {
@@ -252,22 +288,30 @@ export function warmPageObjectSegmentation(): void {
 }
 
 /**
- * Starts the object model's load in the page's worker now, downloading it if this browser does not hold it: the load
- * the first request would otherwise start (same file, checks, cache and progress line). For a screen that is about to
- * make that request on its own. The returned stop cancels the download only while no request has joined it.
+ * Starts the object model's load in the page's worker now, downloading it if this browser does not hold it and the
+ * person has said yes (the worker refuses otherwise): the load the first request would otherwise start (same file,
+ * checks, cache and progress line). For a screen that is about to make that request on its own. The returned stop
+ * cancels the download unless a request waits for it; once the person has taken the yes back it cancels it in either
+ * case, and a waiting request goes on without the model.
  */
 export function fetchPageObjectModelEarly(): () => void {
   pageObjectSegmentation();
   const started = worker;
   const token = Symbol('early-fetch');
   if (started) {
-    activeEarlyFetches.add(token);
-    clearIdleTimer();
-    started.postMessage({ kind: 'warm', download: true } satisfies ObjectSegmentationWarm);
+    const post = () => {
+      activeEarlyFetches.add(token);
+      clearIdleTimer();
+      started.postMessage({ kind: 'warm', download: true } satisfies ObjectSegmentationWarm);
+    };
+    if (earlyFetchStopping) afterEarlyStop.set(token, post);
+    else post();
   }
   return () => {
-    activeEarlyFetches.delete(token);
+    if (afterEarlyStop.delete(token)) return;
+    const running = activeEarlyFetches.delete(token);
     if (worker === started) {
+      if (running) earlyFetchStopping = true;
       started?.postMessage({ kind: 'warm-stop' } satisfies ObjectSegmentationWarm);
       scheduleIdleRetirementIfReady();
     }

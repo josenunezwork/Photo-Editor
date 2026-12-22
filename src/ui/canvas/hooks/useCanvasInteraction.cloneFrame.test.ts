@@ -202,6 +202,7 @@ function createCloneBackend(original: Uint8Array, options: { regionSeam?: boolea
   });
 
   const compositor = {
+    readLayerRegionPixelsSrgb: vi.fn(() => ({ width: 1, height: 1, data: new Uint8Array([0, 0, 0, 255]) })),
     readLayerPixelsSrgb: vi.fn(() => ({ width: WIDTH, height: HEIGHT, data: drawables.get(LAYER_ID)!.slice() })),
     readCompositePixelsSrgb: vi.fn(() => ({ width: WIDTH, height: HEIGHT, data: drawables.get(LAYER_ID)!.slice() })),
     createRasterStrokeSource,

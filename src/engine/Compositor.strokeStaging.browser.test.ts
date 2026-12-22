@@ -90,10 +90,12 @@ async function qualifyStrokeStaging(page: Page) {
       // (3) Release, then reallocate. `clear()` nulls the field, so the next
       // paint takes the allocate branch and must upload before its first sample.
       const beforeClear = renderer.creativeNativeAllocationStats();
+      const pooledBeforeClear = renderer.pool.allocationStats().estimatedTextureBytes;
       const retainedHandle = stagingHandle();
       const retainedHandleAlive = retainedHandle !== null && gl.isTexture(retainedHandle);
       renderer.clear({ width, height, dpr: 1 });
       const afterClear = renderer.creativeNativeAllocationStats();
+      const pooledReleasedBytes = pooledBeforeClear - renderer.pool.allocationStats().estimatedTextureBytes;
       const retainedHandleDeleted = retainedHandle !== null && !gl.isTexture(retainedHandle);
       renderer.restoreLayerTexture('staging-backup', layer.id);
       paint();
@@ -112,7 +114,8 @@ async function qualifyStrokeStaging(page: Page) {
         // The staging buffer has to reach the headline figure, not sit beside it.
         firstPaintCountedInMain: afterFirstPaint.estimatedMainTextureBytes >= afterFirstPaint.stagingBytes
           && afterFirstPaint.stagingBytes > 0,
-        clearReleasedBytes: beforeClear.estimatedMainTextureBytes - afterClear.estimatedMainTextureBytes,
+        // `clear()` also empties the pool, which holds the rollback target the restores above borrowed.
+        clearReleasedBytes: beforeClear.estimatedMainTextureBytes - afterClear.estimatedMainTextureBytes - pooledReleasedBytes,
         afterClearStagingBytes: afterClear.stagingBytes,
         reallocatedStagingBytes: afterRelease.stagingBytes,
         disposedStagingBytes: disposed.stagingBytes,

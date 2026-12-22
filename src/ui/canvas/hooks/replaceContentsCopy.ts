@@ -1,8 +1,10 @@
 export const REPLACE_CONTENTS_COPY = {
-  ownerChanged: 'The document or layer changed while replacing contents. Try again.',
+  /** The picker's notice for any failure below that a person can do nothing specific about. */
+  failed: (fileName: string) => `“${fileName}” could not replace this layer’s contents. Check the layer, then try again.`,
+  ownerChanged: 'The photo or layer changed while its contents were being replaced. Check the layer, then try again.',
   sourceUnavailable: 'The layer source is unavailable.',
   sourceNotRetained: 'The layer source and mask could not be retained.',
-  tooLarge: 'The replacement image is too large to preserve its editable history.',
+  tooLarge: 'That image is too large to replace this layer and keep Undo. Choose a smaller one.',
   imageStageUnavailable: 'Replacement image stage is unavailable.',
   imageStageFailed: 'Replacement image could not be staged.',
   imageCaptureFailed: 'Replacement image stage could not be captured.',

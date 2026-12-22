@@ -89,6 +89,12 @@ export const DEFAULT_ROW_CLASS = 'min-h-8 [@media(pointer:coarse)]:min-h-11';
 /** Hover tint on the row; the padding is cancelled by the negative margin so the box does not move. */
 export const ROW_HOVER_CLASS = '-mx-1.5 rounded-[6px] px-1.5 transition-colors duration-[var(--motion-fast)] hover:bg-[var(--control-fill-hover)]';
 
+/**
+ * The row of a bare checkbox laid over a photo: an unticked box brings its own ground, because the control edge alone
+ * disappears on a white product photo in dark (and on a black one in light).
+ */
+export const CHECKBOX_ON_PHOTO_CLASS = 'min-h-4 [&>input:not(:checked)]:bg-[var(--bg-floating)]';
+
 export interface CheckboxProps extends ChoiceControlProps {
   /**
    * The mixed state ("some of the selection"). A DOM property, not an attribute, so it is set on the element after

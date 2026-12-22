@@ -16,6 +16,7 @@ vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useOptionalCanvasActions: () => canvasActionsMock.current,
 }));
 
+import { BEFORE_HOLD_MS } from '@/ui/primitives/beforeCompare';
 import { createDocument } from '@/model/Document';
 import { createRasterLayer } from '@/model/Layer';
 import type { Selection } from '@/model/Selection';
@@ -316,7 +317,7 @@ describe('PhotoActionPreviewHost', () => {
         dispose() { /* unused */ },
       } as unknown as WholeLayerFilterWorkerHost;
 
-      render(
+      const rendered = render(
         <PhotoActionPreviewHost
           createWorkerHost={() => Promise.resolve(host)}
           label="Painterly"
@@ -326,7 +327,7 @@ describe('PhotoActionPreviewHost', () => {
       );
 
       // Compare control stays hidden until the first filtered frame arrives.
-      expect(screen.queryByRole('button', { name: 'Hold for original' })).toBeNull();
+      expect(screen.queryByRole('button', { name: 'Before' })).toBeNull();
 
       // Resolve initial draft worker frame (pixel value 7).
       await act(async () => { await Promise.resolve(); });
@@ -335,15 +336,16 @@ describe('PhotoActionPreviewHost', () => {
         await Promise.resolve();
       });
 
-      const compare = screen.getByRole('button', { name: 'Hold for original' });
-      expect(compare.getAttribute('data-photo-action-preview-compare')).toBe('filtered');
+      const compare = screen.getByRole('button', { name: 'Before' });
+      expect(compare.getAttribute('data-photo-action-preview-compare')).toBe('after');
       expect(painted[painted.length - 1]?.first).toBe(7);
 
       // Press and hold Original -> paints unfiltered 640px sample (pixel value 120).
       fireEvent.pointerDown(compare, { button: 0, pointerId: 1 });
-      expect(compare.getAttribute('data-photo-action-preview-compare')).toBe('original');
+      expect(compare.getAttribute('data-photo-action-preview-compare')).toBe('before');
       expect(compare.getAttribute('aria-pressed')).toBe('true');
       expect(painted[painted.length - 1]).toEqual({ width: 640, height: 426, first: 120 });
+      expect(document.querySelector('[data-before-pill]')!.textContent).toBe('Before');
 
       // While still holding Original, the debounced refined worker frame completes (pixel value 42).
       // It must NOT overwrite the held Original view yet.
@@ -357,18 +359,29 @@ describe('PhotoActionPreviewHost', () => {
       });
       expect(painted[painted.length - 1]?.first).toBe(120);
 
-      // Releasing Original immediately paints the newly arrived refined frame (42).
+      vi.advanceTimersByTime(BEFORE_HOLD_MS);
+      // Releasing a hold immediately paints the newly arrived refined frame (42).
       fireEvent.pointerUp(compare, { button: 0, pointerId: 1 });
-      expect(compare.getAttribute('data-photo-action-preview-compare')).toBe('filtered');
+      expect(compare.getAttribute('data-photo-action-preview-compare')).toBe('after');
       expect(compare.getAttribute('aria-pressed')).toBe('false');
       expect(painted[painted.length - 1]).toEqual({ width: 640, height: 426, first: 42 });
 
       // Keyboard Space hold also toggles original and restores filtered on keyup.
       fireEvent.keyDown(compare, { key: ' ' });
-      expect(compare.getAttribute('data-photo-action-preview-compare')).toBe('original');
+      expect(compare.getAttribute('data-photo-action-preview-compare')).toBe('before');
       expect(painted[painted.length - 1]?.first).toBe(120);
+      vi.advanceTimersByTime(BEFORE_HOLD_MS);
       fireEvent.keyUp(compare, { key: ' ' });
-      expect(compare.getAttribute('data-photo-action-preview-compare')).toBe('filtered');
+      expect(compare.getAttribute('data-photo-action-preview-compare')).toBe('after');
+      expect(painted[painted.length - 1]?.first).toBe(42);
+      expect(document.querySelector('[data-before-pill]')).toBeNull();
+
+      // A click stays, and a changed setting goes back to its effect.
+      fireEvent.pointerDown(compare, { button: 0, pointerId: 1 });
+      fireEvent.pointerUp(compare, { button: 0, pointerId: 1 });
+      expect(compare.getAttribute('aria-pressed')).toBe('true');
+      rendered.rerender(<PhotoActionPreviewHost createWorkerHost={() => Promise.resolve(host)} label="Painterly" method="oilPaintImage" values={{ radius: 7 }} />);
+      expect(compare.getAttribute('aria-pressed')).toBe('false');
       expect(painted[painted.length - 1]?.first).toBe(42);
     });
   });

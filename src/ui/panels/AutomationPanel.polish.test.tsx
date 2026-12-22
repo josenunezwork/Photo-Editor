@@ -75,8 +75,14 @@ describe('AutomationPanel polish', () => {
   it('labels the developer integration sub-sections', () => {
     const root = document.querySelector('[data-automation-developer-integrations]')!;
     const labels = [...root.querySelectorAll('[data-automation-integrations-section]')].map((node) => node.textContent);
-    expect(labels).toEqual(['Recipe files', 'Plan jobs', 'Test and bridge', 'Agent commands', 'Prompts and docs']);
+    expect(labels).toEqual(['Recipe files', 'Plan runs', 'Test and bridge', 'Agent commands', 'Prompts and docs']);
     expect(screen.getByLabelText('Automation agent command')).toBeTruthy();
+  });
+
+  it('says runs, never jobs, outside the job sheet file format', () => {
+    const text = (document.querySelector('[data-automation-developer-integrations]')!.textContent ?? '').replace(/job sheet/gu, '');
+    expect(text).toContain('Load First Run Into Agent Command');
+    expect(text).not.toMatch(/jobs?(?![a-z])/iu);
   });
 
   it('gives the four recipe file buttons visible labels that start their accessible names', () => {

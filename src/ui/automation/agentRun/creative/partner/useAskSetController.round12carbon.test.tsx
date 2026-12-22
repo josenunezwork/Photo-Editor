@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 // Round 12: agy Carbon review-2 of 5e93beabc360 (Appendix A, run red: 8 failed there, 6 still failed on the round-12
 // tree before its Carbon fixes). Each test name states the defect it reproduced; each assertion states the behaviour.
-import { act, cleanup, renderHook, waitFor } from '@testing-library/react';
+import { act, cleanup, renderHook } from '@testing-library/react';
+import { waitForHook as waitFor } from '@/test/waitForHook';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { createBlankDocument } from '@/model/Document';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';

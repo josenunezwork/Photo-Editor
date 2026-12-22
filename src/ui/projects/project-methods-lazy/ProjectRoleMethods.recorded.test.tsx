@@ -157,11 +157,11 @@ describe('beforeunload protection during Recorded Automation runs', () => {
       readSource={() => Promise.reject(new Error('unused'))} onOpenInEditor={() => undefined} />);
 
     fireEvent.click(await screen.findByRole('button', { name: RUN_COPY.recipeRun }));
-    await screen.findByRole('button', { name: RUN_COPY.recipeCancel });
+    await screen.findByRole('button', { name: RUN_COPY.recipeStop });
     expect(dispatchUnload()).toBe(true);
 
     // Cancelling disarms beforeunload.
-    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeCancel }));
+    fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeStop }));
     await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 20)); });
     await screen.findByText(RUN_COPY.recipeStopped(0, 2));
     expect(dispatchUnload()).toBe(false);
@@ -169,7 +169,7 @@ describe('beforeunload protection during Recorded Automation runs', () => {
     // Running to completion arms then disarms beforeunload.
     crafted.gate = new Promise<void>(resolve => { release = resolve; });
     fireEvent.click(screen.getByRole('button', { name: RUN_COPY.recipeRun }));
-    await screen.findByRole('button', { name: RUN_COPY.recipeCancel });
+    await screen.findByRole('button', { name: RUN_COPY.recipeStop });
     expect(dispatchUnload()).toBe(true);
 
     await act(async () => { release(); await new Promise(resolve => setTimeout(resolve, 20)); });

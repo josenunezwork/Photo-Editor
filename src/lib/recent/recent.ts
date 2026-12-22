@@ -55,6 +55,8 @@ export interface RecentFilesOverviewMeta {
 
 const RECENT_FILES_KEY = 'gimpshop.recentFiles.v1';
 const MAX_RECENT_FILES = 12;
+/** Entries this session lists but the browser refused to store. */
+const unstoredIds = new Set<string>();
 
 export function loadRecentFiles(): RecentFileEntry[] {
   try {
@@ -103,11 +105,38 @@ export function rememberRecentFile(entry: Omit<RecentFileEntry, 'id' | 'timestam
   // failures must not turn that irreversible side effect into a thrown error.
   try {
     window.localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(next));
+    unstoredIds.delete(nextEntry.id);
   } catch {
+    unstoredIds.add(nextEntry.id);
     // Keep the freshly computed list for the current session even when the
     // browser refuses persistent storage.
   }
   return next;
+}
+
+/** Tells a listed entry that was never stored from one another tab has since removed. */
+export function isUnstoredRecentFile(id: string): boolean {
+  return unstoredIds.has(id);
+}
+
+/**
+ * Drops one entry from the list as it is stored now, never from a caller's older copy: another tab may have
+ * written since. An entry whose time is no longer `timestamp` was opened again, so it stays. Returns the
+ * stored list, or null when the browser would not read or write it.
+ */
+export function forgetRecentFile(id: string, timestamp: number | undefined): RecentFileEntry[] | null {
+  try {
+    // loadRecentFiles reads refused storage as an empty list, which here would report a removal that never happened.
+    window.localStorage.getItem(RECENT_FILES_KEY);
+    const stored = loadRecentFiles();
+    const next = stored.filter((entry) => entry.id !== id || entry.timestamp !== timestamp);
+    if (next.length !== stored.length) {
+      window.localStorage.setItem(RECENT_FILES_KEY, JSON.stringify(next));
+    }
+    return next;
+  } catch {
+    return null;
+  }
 }
 
 /** Returns whether the persisted MRU is known to have been erased. */

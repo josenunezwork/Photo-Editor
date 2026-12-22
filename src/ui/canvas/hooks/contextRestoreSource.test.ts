@@ -150,7 +150,7 @@ describe('layered file re-open', () => {
     const { models, layers } = layeredDecode(closed);
     const document = remapped(models);
     const { gpu, calls } = fakeGpu();
-    installPreparedReopen({ kind: 'layers', layers, close: () => {} }, document, gpu);
+    installPreparedReopen({ kind: 'layers', layers, document: remapped(layers.map((layer) => layer.model)), close: () => {} }, document, gpu);
     const [base, masked, empty] = document.layers.map((layer) => layer.id);
     expect(calls).toEqual([
       `source:${base}`, `upload:${base}`,
@@ -164,7 +164,7 @@ describe('layered file re-open', () => {
     const closed: string[] = [];
     const { models, layers } = layeredDecode(closed);
     const { gpu, calls } = fakeGpu();
-    const prepared: PreparedContextReopen = { kind: 'layers', layers, close: () => {} };
+    const prepared: PreparedContextReopen = { kind: 'layers', layers, document: remapped(layers.map((layer) => layer.model)), close: () => {} };
     expect(() => installPreparedReopen(prepared, remapped(models.slice(0, 3)), gpu)).toThrow();
     expect(() => installPreparedReopen(prepared, remapped([models[0]!, { ...models[1]!, hasMask: false }, models[2]!, models[3]!]), gpu)).toThrow();
     expect(() => installPreparedReopen(prepared, remapped([models[0]!, models[1]!, models[2]!, createRasterLayer({ name: 'Swap', width: 4, height: 3 })]), gpu)).toThrow();
@@ -185,7 +185,7 @@ describe('layered file re-open', () => {
     ];
     for (const layers of cases) {
       const { gpu, calls } = fakeGpu();
-      expect(() => installPreparedReopen({ kind: 'layers', layers, close: () => {} }, remapped(layers.map((layer) => layer.model)), gpu)).toThrow();
+      expect(() => installPreparedReopen({ kind: 'layers', layers, document: remapped(layers.map((layer) => layer.model)), close: () => {} }, remapped(layers.map((layer) => layer.model)), gpu)).toThrow();
       expect(calls).toEqual([]);
     }
   });
@@ -193,7 +193,7 @@ describe('layered file re-open', () => {
   it('closes every decoded bitmap on release', () => {
     const closed: string[] = [];
     const { layers } = layeredDecode(closed);
-    const prepared: PreparedContextReopen = { kind: 'layers', layers, close: () => layers.forEach((layer) => { if (layer.pixels?.kind === 'bitmap') layer.pixels.bitmap.close(); }) };
+    const prepared: PreparedContextReopen = { kind: 'layers', layers, document: remapped(layers.map((layer) => layer.model)), close: () => layers.forEach((layer) => { if (layer.pixels?.kind === 'bitmap') layer.pixels.bitmap.close(); }) };
     releasePreparedContextReopen(prepared);
     expect(closed).toEqual(['base']);
   });
@@ -225,6 +225,24 @@ describe('layered file re-open', () => {
     expect(rasterIds.length).toBeGreaterThanOrEqual(2);
     expect(calls.filter((call) => call.startsWith('pixels:'))).toEqual(rasterIds.map((id) => `pixels:${id}:${layerSize(document, id)}`));
     releasePreparedContextReopen(prepared);
+  });
+  it('restores the mask of a masked PSD group onto its own texture', async () => {
+    const data = new Uint8ClampedArray(4 * 3 * 4).fill(255);
+    const image = { colorSpace: 'srgb', data, width: 4, height: 3 } as ImageData;
+    const bytes = writePsdUint8Array({ width: 4, height: 3, imageData: image, children: [
+      { name: 'Group', mask: { defaultColor: 0, left: 0, top: 0, imageData: image }, children: [{ name: 'One', left: 0, top: 0, imageData: image }] },
+    ] }, { noBackground: true });
+    const file = new File([bytes.slice().buffer as ArrayBuffer], 'masked-group.psd');
+    const prepared = await prepareContextReopen({ kind: 'photoshop', file, layeredTiff: false }, { maxTextureSize: 4096 });
+    if (prepared.kind !== 'layers') throw new Error('expected layers');
+    const document = remapped(prepared.layers.map((layer) => layer.model));
+    const group = document.layers.find((layer) => layer.type === 'group')!;
+    const { gpu, calls } = fakeGpu();
+    installPreparedReopen(prepared, document, gpu);
+
+    const forGroup = calls.filter((call) => call.includes(group.id));
+    expect(forGroup[0]).toContain('source:');
+    expect(forGroup.at(-1)).toContain('mask:');
   });
   it('refuses a PSD whose layers exceed the restored renderer texture limit', async () => {
     const data = new Uint8ClampedArray(4 * 3 * 4).fill(255);

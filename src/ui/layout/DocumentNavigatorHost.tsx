@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { useCanvasActionsView } from '@/ui/canvas/CanvasActionsContext';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useEditorStore } from '@/state/editorStore';
-import { useSavedProjectTabIds } from '@/ui/projects/projectCollectionSaveState';
+import { useDocumentTabUnsaved } from '@/ui/projects/projectCollectionSaveState';
 
 import { DocumentNavigator } from './DocumentNavigator';
 import type { DocumentNavigatorVisit } from './useDocumentNavigatorLauncher';
@@ -15,14 +15,15 @@ export function DocumentNavigatorHost({ visit, onClose }: {
   onClose: (visit: DocumentNavigatorVisit) => void;
 }) {
   const actions = useCanvasActionsView();
-  const savedProjectTabIds = useSavedProjectTabIds();
+  const tabUnsaved = useDocumentTabUnsaved();
   const documentTabs = actions?.documentTabs;
-  // Same rule as the tab strip: a tab saved into a project collection is not "unsaved".
   const tabs = useMemo(() => {
     if (!documentTabs) return EMPTY_DOCUMENT_TABS;
-    if (savedProjectTabIds.size === 0) return documentTabs;
-    return documentTabs.map((tab) => tab.dirty && savedProjectTabIds.has(tab.id) ? { ...tab, dirty: false } : tab);
-  }, [documentTabs, savedProjectTabIds]);
+    return documentTabs.map((tab) => {
+      const dirty = tabUnsaved(tab);
+      return dirty === tab.dirty ? tab : { ...tab, dirty };
+    });
+  }, [documentTabs, tabUnsaved]);
   if (!visit.active) return null;
 
   return (
