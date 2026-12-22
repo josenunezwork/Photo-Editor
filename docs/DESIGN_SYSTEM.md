@@ -446,6 +446,27 @@ surfaces (1.95 to 3.14, hence the increased-contrast edge), and the dark increas
 fill on a raised panel (2.83; against the panel itself it is 3.85). Secondary text on the quiet fill fails on hover
 (4.11 dark raised), so a filled button always carries primary text.
 
+## Form controls
+
+One family, drawn by the primitives in `src/ui/primitives` and the control baseline in `src/index.css`. A call site adds
+layout only (width, margin, a minimum height for a text area), never a fill, an edge or a disabled look.
+
+- **Sizes.** 28 px with 12 px text in panels, option bars and Ask; 32 px with 13 px text in dialogs. 8 px radius. A coarse
+  pointer raises both to 44 px. Check marks are 16 px, a switch 30 × 18, a color chip 22; the row around them is the target.
+- **Fields** (`TextField`, `TEXT_FIELD_CLASS`, `FIELD_CLASS`, `TEXT_AREA_CLASS`, `NumberInput`, `SearchInput`) are
+  `--field-fill` with no edge. Hover lifts the fill, focus draws the shared ring, a refused value a 1 px `--danger` edge,
+  disabled goes flat with quiet words. A placeholder is `--text-muted`, never the browser's grey.
+- **Numbers** are tabular and right-aligned, with the unit muted inside the field. Drag the label to scrub, Shift ×10,
+  Alt fine; type arithmetic where the field allows it. More than one value reads "Mixed" in the placeholder's tone.
+- **Slider.** A 4 px track, an ink fill, a 16 px thumb inside a 24 px target. Hover takes the thumb to 18 px with a thin
+  halo, a press widens the halo. A ± control fills from its zero, whose tick stays on the track. The value sits on the
+  label row; a bubble repeats it over the thumb only during a drag. Double-click the thumb or the name to reset.
+- **Row.** Name left, figure right on one baseline, track below. The figure ends where the track ends (`flush`).
+- **Marks.** Checked, mixed (a dash) and chosen are `--on-accent` on `--accent`.
+- **Nothing moves when a value changes.** A figure grows into its own side of the row, a select is as wide as its
+  widest option (up to 16 characters), the drag bubble floats.
+- `src/ui/primitives/formControls.contract.test.ts` holds this: no hand-written field recipe outside the primitives.
+
 ## Copy conventions (product voice — binding for all user-facing strings)
 One product voice across menus, dialogs, tooltips, toasts, and empty states:
 
