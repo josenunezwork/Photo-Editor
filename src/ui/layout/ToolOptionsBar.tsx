@@ -3,7 +3,7 @@ import { altKeyLabel } from '@/lib/shell/cloneSourceRoutes';
 import { useHeldCombineMode } from '@/lib/selection/heldCombineMode';
 import { SUBJECT_SELECTION_COPY } from '@/lib/selection/subjectSelectionCopy';
 import { paintForegroundColor, paintBackgroundColor } from '@/state/slices/workspaceSlice';
-import { createContext, Fragment, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
+import { createContext, Fragment, Suspense, useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ChangeEvent, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from 'react';
 
 import * as Popover from '@radix-ui/react-popover';
 import { AlignCenter, AlignJustify, AlignLeft, AlignRight, ArrowLeftRight, Bold, ChevronDown, Copy, Italic, Plus, RotateCcw, Upload } from 'lucide-react';
@@ -11,9 +11,9 @@ import { Trash2 } from '@/ui/icons/startupIcons';
 import { BrushGlyph, PointGlyph } from '@/ui/primitives/askAreaGlyphs';
 import { clsx } from 'clsx';
 
-import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, HEAL_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
+import { HEAL_AUTOMATIC_MAX_DIAMETER, HEAL_HARDNESS_MAX, HEAL_MAX_DIAMETER, healEffectiveDiameter, healEffectiveHardness } from '@/lib/shell/healReadout';
 import { clonePaintLayerIsEligible, cloneSourceBufferPoint, cloneSourcePoint } from '@/lib/shell/cloneSource';
-import { CropSessionOptions } from './CropSessionOptions';
+import { CropOverlaySelect, CropSessionOptions } from './CropSessionOptions';
 import { CROP_PRESETS, MARQUEE_RATIO_PRESETS } from '@/tools/cropPresets';
 import { useCropSession } from '@/tools/cropSession';
 import { cropActionStripCopy } from '@/ui/canvas/overlay/cropActionStripCopy';
@@ -26,16 +26,23 @@ import type { BlendMode } from '@/model/types';
 import type { Document } from '@/model/Document';
 import type { SelectionCombineMode } from '@/model/Selection';
 import { activeLayerOf, findLayerById, type TextContent } from '@/model/Layer';
-import { DEFAULT_GRADIENT_STOPS, GRADIENT_PRESETS, instantiateGradientPreset, normalizeGradientStops, sampleGradientStops } from '@/tools/paint/gradient';
+import { DEFAULT_GRADIENT_STOPS, normalizeGradientStops, sampleGradientStops } from '@/tools/paint/gradient';
+import { GRADIENT_PRESETS, instantiateGradientPreset } from '@/tools/paint/gradientPresets';
 import type { GradientBlendSpace, GradientColorMode, GradientShape, GradientStop, LiquifyMode, SelectCriterion } from '@/model/ToolValueTypes';
 import { clipboardErrorMessage, copyHexColorToClipboard } from '@/lib/clipboard/clipboardText';
-import { decodeBrushTipPngFile, decodeStoredBrushTip, MAX_CUSTOM_BRUSH_TIPS } from '@/lib/shell/brushTipLibrary';
+import { MAX_CUSTOM_BRUSH_TIPS } from '@/lib/shell/brushTipLibrary';
+import { decodeBrushTipPngFile, decodeStoredBrushTip } from '@/lib/shell/brushTipImages';
 import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActionErrorCopy';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
-import { TEXT_STYLE_PRESETS, textStylePatchMatchesToolOptions, textStylePatchToToolOptions, type TextStylePreset } from '@/lib/text/textStylePresets';
-import { QUICK_MASK_PAINT_HINT, QUICK_MASK_REFUSAL_HINT, QUICK_MASK_REFUSED_TOOL_IDS, maskHintState, toolTooltipMeta } from '@/lib/shell/toolHints';
+import { TEXT_STYLE_PRESETS, type TextStylePreset } from '@/lib/text/textStylePresets';
+import { textStylePatchMatchesToolOptions, textStylePatchToToolOptions } from '@/lib/text/textStylePicker';
+import { QUICK_MASK_REFUSAL_HINT } from '@/lib/shell/toolHints';
+import { QUICK_MASK_REFUSED_TOOL_IDS, QUICK_MASK_PAINT_HINT, maskHintState, toolTooltipMeta } from '@/lib/shell/toolHintText';
 import { finishAskAreaMarking, useAskAreaHint } from './askAreaHint';
+import { layerSetTarget } from '@/lib/layer/layerSetTransform';
 import { toolPressRefusal } from '@/ui/canvas/hooks/toolPressBlock';
+import { MaskTintSwatches } from '@/ui/canvas/overlay/MaskTintSwatches';
+import { QUICK_SELECT_SIZE_MAX, QUICK_SELECT_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
 import { toolHasFamily } from '@/model/toolRegistry';
 import { ShapeSelectionHost } from './ShapeSelectionHost';
 import {
@@ -79,6 +86,8 @@ import {
   wandEdgeSwitchMeta,
   wandPreviewSwitchMeta,
   wandSampleSourceToggleItems,
+  quickSelectModeToggleItems,
+  quickSelectSampleSourceToggleItems,
   wandScopeToggleItems,
 } from '@/lib/shell/toolStatus';
 import { pickerLastPickMeta } from '@/lib/shell/pickerLastPickMeta';
@@ -100,6 +109,8 @@ import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { escapeBelongsToActiveDraft } from '@/ui/primitives/draftInput';
 
 import { toolIcons } from './Toolbar';
+import { BrushStrokePreview } from './BrushStrokePreview';
+import { retryableSurface } from './LazySurfaceBoundary';
 import { GHOST_OPTION_BUTTON_CLASS, toolOptionsBarCopy } from './toolOptionsBarCopy';
 import { movableOptionGroups, nextOverflow, type ToolOptionsGroupId } from './toolOptionsOverflow';
 import { ToolGeometryControls } from './ToolGeometryControls';
@@ -124,6 +135,7 @@ import { BUTTON_ICON_TOGGLE } from '@/ui/primitives/buttonStyles';
 
 // ── 1. Option Vocabularies ────────────────────────────────────────────────────
 
+const GradientStopHandles = retryableSurface(async () => ({ default: (await import('./GradientStopHandles')).GradientStopHandles }), 'Gradient Stops', 'inline');
 
 /** Tool popovers are popovers, not modals: the elevated surface without a DialogIconTile header. */
 const POPOVER_SURFACE_CLASS = 'z-dialog rounded-floating border border-hairline bg-elevated p-3 text-primary shadow-floating data-[state=closed]:animate-pop-out data-[state=open]:animate-pop-in';
@@ -185,18 +197,21 @@ export function ToolOptionsBar() {
   const vectorSelection = useEditorStore((state) => state.vectorSelection);
   const heldCombineMode = useHeldCombineMode();
   const activeLayer = activeLayerOf(document);
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
   const hasDocument = document !== null;
   const editingMask = Boolean(activeLayer && activeEditTarget?.layerId === activeLayer.id && activeEditTarget.kind === 'mask' && activeLayer.hasMask);
   const cloneCanPaint = activeTool === 'clone' && clonePaintLayerIsEligible(activeLayer, editingMask);
   // A lock stops edits, not reading: the pick works on a locked layer.
   const pickerLayerSampleAvailability = activeLayer?.type === 'raster' ? 'available' : 'missing';
-  const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand';
+  const isSelectionTool = activeTool === 'marquee' || activeTool === 'lasso' || activeTool === 'magneticLasso' || activeTool === 'wand' || activeTool === 'quickSelect';
   const isPaintTool = activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser' || activeTool === 'clone' || activeTool === 'heal' || activeTool === 'dodgeBurn' || activeTool === 'sponge' || activeTool === 'blurSharpen' || activeTool === 'smudge';
   const quickMaskReroutesTool = quickMaskActive && toolHasFamily(activeTool, 'basic-paint');
   const quickMaskPausesTool = quickMaskActive && QUICK_MASK_REFUSED_TOOL_IDS.has(activeTool);
   const showsPaintBlendMode = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil');
   const showsSymmetry = !quickMaskReroutesTool && (activeTool === 'brush' || activeTool === 'pencil' || activeTool === 'eraser');
-  const geometryGuideText = geometryToolGuideText(activeTool, activeLayer);
+  // The shared frame's fields say what a group or multi-selection needs said.
+  const transformsSet = activeTool === 'transform' && layerSetTarget(document, activeLayer?.id, selectedLayerIds) !== null;
+  const geometryGuideText = transformsSet ? null : geometryToolGuideText(activeTool, activeLayer);
   const vectorPaint = newVectorPaint(activeTool === 'pen' ? 'pen' : 'shape', options);
   const drawsLine = activeTool === 'shape' && options.shapeKind === 'line';
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
@@ -207,6 +222,7 @@ export function ToolOptionsBar() {
   const activeToolMeta = toolTooltipMeta(activeTool, {
     ...askAreaHint,
     transformMode: options.transformMode,
+    transformsSet,
     lassoMode: options.lassoMode,
     marqueeStyle: options.marqueeStyle,
     selectionMode: options.selectionMode,
@@ -218,7 +234,7 @@ export function ToolOptionsBar() {
     hasDocument,
     hasSelection: Boolean(document?.selection?.bounds),
     quickMaskActive,
-    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(options.cloneSourceArmed) }),
+    pressRefusal: toolPressRefusal({ document, activeEditTarget, quickMaskActive, cloneSourceArmed: Boolean(options.cloneSourceArmed), selectedLayerIds }),
   });
 
   // A tool switch starts its row at the left edge: a person's own scroll (touch
@@ -456,12 +472,41 @@ export function ToolOptionsBar() {
 
       {isSelectionTool ? (
         <>
-          <ToggleGroup
-            items={selectionModeToggleItems()}
-            label="Selection mode"
-            onValueChange={(value) => updateToolOptions({ selectionMode: value as SelectionCombineMode })}
-            value={heldCombineMode ?? options.selectionMode}
-          />
+          {activeTool === 'quickSelect' ? (
+            <>
+              <ToggleGroup
+                items={quickSelectModeToggleItems()}
+                label="Selection mode"
+                onValueChange={(value) => updateToolOptions({ quickSelectMode: value === 'subtract' ? 'subtract' : 'add' })}
+                value={heldCombineMode ?? options.quickSelectMode}
+              />
+              <SliderField
+                ariaLabel="Quick selection brush size"
+                eased
+                unit="px"
+                defaultValue={60}
+                label="Size"
+                max={QUICK_SELECT_SIZE_MAX}
+                min={QUICK_SELECT_SIZE_MIN}
+                onChange={(quickSelectSize) => updateToolOptions({ quickSelectSize })}
+                tooltip={toolOptionsBarCopy.quickSelectSizeTooltip}
+                value={options.quickSelectSize}
+              />
+              {group('quick-select-sample-source', <ToggleGroup
+                items={quickSelectSampleSourceToggleItems()}
+                label="Quick selection edge source"
+                onValueChange={(value) => updateToolOptions({ quickSelectSampleMerged: value === 'on' })}
+                value={options.quickSelectSampleMerged ? 'on' : 'off'}
+              />)}
+            </>
+          ) : (
+            <ToggleGroup
+              items={selectionModeToggleItems()}
+              label="Selection mode"
+              onValueChange={(value) => updateToolOptions({ selectionMode: value as SelectionCombineMode })}
+              value={heldCombineMode ?? options.selectionMode}
+            />
+          )}
           {activeTool === 'marquee' ? (
             <ToggleGroup
               items={marqueeShapeToggleItems()}
@@ -603,7 +648,7 @@ export function ToolOptionsBar() {
             <span className="text-[11px] text-secondary [[data-options-more-content]_&]:hidden">{SUBJECT_SELECTION_COPY.selectCaption}</span>
             {(['subject', 'background'] as const).map(target => (
               <Tooltip key={target} content={(target === 'subject' ? SUBJECT_SELECTION_COPY.subjectHint : SUBJECT_SELECTION_COPY.backgroundHint) + (document?.selection?.bounds ? SUBJECT_SELECTION_COPY.combineHint(altKeyLabel()) : '')} side="bottom">
-                <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; setMoreOpenFor(null); void actions?.openLocalSegmentationSelection(target, combineModeWithSelection(resolveModifierCombineMode(event, options.selectionMode), Boolean(document.selection?.bounds))); }} type="button">
+                <button className={GHOST_OPTION_BUTTON_CLASS} aria-label={SUBJECT_SELECTION_COPY[target]} aria-disabled={!document || !actions?.openLocalSegmentationSelection} onClick={event => { if (!document) return; setMoreOpenFor(null); void actions?.openLocalSegmentationSelection(target, combineModeWithSelection(resolveModifierCombineMode(event, activeTool === 'quickSelect' ? options.quickSelectMode : options.selectionMode), Boolean(document.selection?.bounds))); }} type="button">
                   {target === 'subject' ? SUBJECT_SELECTION_COPY.subjectShort : SUBJECT_SELECTION_COPY.backgroundShort}
                 </button>
               </Tooltip>
@@ -798,13 +843,14 @@ export function ToolOptionsBar() {
             ArrowDown on it halved the brush.
           */}
           <SliderField {...toolSliderMeta('brush-size')} eased unit="px" value={activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize} min={BRUSH_SIZE_MIN} max={activeTool === 'heal' ? options.healAutomatic === true ? HEAL_AUTOMATIC_MAX_DIAMETER : HEAL_MAX_DIAMETER : BRUSH_SIZE_MAX} onChange={(brushSize) => updateToolOptions({ brushSize })} />
-          {/* The fixed-edge pills hold the hardness slot, so they leave with it. */}
+          {/* The fixed-edge pills hold the hardness slot, so they leave with it. Spot Healing keeps its edge between
+              80 and 95%, too narrow a range to see or to be worth a slider. */}
           {activeTool === 'pencil' && paintFixedBehavior ? group('paint-hardness',
             <FixedBehaviorPill behavior={paintFixedBehavior} />,
           ) : (activeTool === 'brush' && options.brushTipId) || (activeTool === 'eraser' && options.eraserTipId) ? group('paint-hardness',
             <FixedBehaviorPill behavior={toolOptionsBarCopy.tipEdgePill} />,
-          ) : group('paint-hardness',
-            <SliderField {...toolSliderMeta('brush-hardness')} unit="%" value={activeTool === 'heal' ? healEffectiveHardness(options.healHardness, options.healAutomatic === true) : options.brushHardness} {...(activeTool === 'heal' ? { max: HEAL_HARDNESS_MAX, min: options.healAutomatic === true ? HEAL_HARDNESS_MIN_AUTOMATIC : 0 } : {})} onChange={(hardness) => updateToolOptions(activeTool === 'heal' ? { healHardness: hardness } : { brushHardness: hardness })} />,
+          ) : activeTool === 'heal' && options.healAutomatic !== false ? null : group('paint-hardness',
+            <SliderField {...toolSliderMeta('brush-hardness')} unit="%" value={activeTool === 'heal' ? healEffectiveHardness(options.healHardness) : options.brushHardness} {...(activeTool === 'heal' ? { max: HEAL_HARDNESS_MAX, min: 0 } : {})} onChange={(hardness) => updateToolOptions(activeTool === 'heal' ? { healHardness: hardness } : { brushHardness: hardness })} />,
           )}
           {activeTool !== 'smudge' ? group('paint-opacity', <SliderField {...toolSliderMeta('brush-opacity')} unit="%" value={options.brushOpacity} onChange={(brushOpacity) => updateToolOptions({ brushOpacity })} />) : null}
           {activeTool !== 'smudge' && activeTool !== 'heal' ? group('paint-flow', <SliderField {...toolSliderMeta('brush-flow')} unit="%" value={options.brushFlow} onChange={(brushFlow) => updateToolOptions({ brushFlow })} />) : null}
@@ -1203,6 +1249,8 @@ export function ToolOptionsBar() {
               </button>
             </Tooltip>
           </div>
+          <Separator orientation="vertical" />
+          <CropOverlaySelect />
         </>
       ) : null}
 
@@ -1592,8 +1640,8 @@ function GradientRampEditor({
   const normalized = normalizeGradientStops(stops);
   const stopButtonRefs = useRef(new Map<string, HTMLButtonElement>());
   const [focusStopId, setFocusStopId] = useState<string | null>(null);
-  // Why a typed stop opacity became 0 or 100, under that stop's row until its next commit.
-  const [opacityNotice, setOpacityNotice] = useState(null as { id: string; text: string } | null);
+  // Why a typed stop position or opacity became 0 or 100, under that stop's row until its next commit.
+  const [stopNotice, setStopNotice] = useState(null as { id: string; text: string } | null);
 
   useEffect(() => {
     if (!focusStopId) {
@@ -1606,6 +1654,12 @@ function GradientRampEditor({
   const cssGradient = gradientPreviewStops(normalized);
   const updateStop = (id: string, patch: Partial<GradientStop>) => {
     onChange(normalizeGradientStops(normalized.map((stop) => stop.id === id ? { ...stop, ...patch } : stop)));
+  };
+  const removeStop = (id: string) => {
+    if (normalized.length <= 2) return;
+    const index = normalized.findIndex((stop) => stop.id === id);
+    setFocusStopId((normalized[index + 1] ?? normalized[index - 1])?.id ?? null);
+    onChange(normalized.filter((stop) => stop.id !== id));
   };
   const addStopAt = (offset: number) => {
     onChange(normalizeGradientStops([
@@ -1669,21 +1723,24 @@ function GradientRampEditor({
               <RotateCcw aria-hidden="true" className="h-3.5 w-3.5" />
             </TooltipIconButton>
           </div>
-          <Tooltip content={toolOptionsBarCopy.gradientAddStopHere} side="bottom">
+          <Tooltip content={toolOptionsBarCopy.gradientAddStopHere} side="top">
             <button
               aria-label={toolOptionsBarCopy.gradientAddStopHere}
-              className="focus-ring mb-2 block w-full cursor-copy rounded"
+              className="focus-ring block w-full cursor-copy rounded"
               onClick={(event) => {
                 const bounds = event.currentTarget.getBoundingClientRect();
                 // A key press has no pointer position; it takes the widest gap, as Add stop does.
                 if (event.detail === 0 || bounds.width <= 0) addStop();
-                else addStopAt(Math.round(Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)) * 1000) / 1000);
+                else addStopAt(Math.round(Math.min(1, Math.max(0, (event.clientX - bounds.left) / bounds.width)) * 100) / 100);
               }}
               type="button"
             >
               <GradientStrip className="h-8 rounded" stops={cssGradient} />
             </button>
           </Tooltip>
+          <div className="mb-2">
+            <Suspense fallback={<div className="h-6" />}><GradientStopHandles onMove={(id, offset) => updateStop(id, { offset })} onRemove={removeStop} stops={normalized} /></Suspense>
+          </div>
           <div className="mb-3 flex flex-wrap gap-1">
             {GRADIENT_PRESETS.map((preset) => {
               const presetStops = instantiateGradientPreset(preset);
@@ -1702,23 +1759,34 @@ function GradientRampEditor({
               );
             })}
           </div>
+          <div aria-hidden="true" className="mb-1 grid grid-cols-[22px_1fr_1fr_28px] gap-2 pr-1 text-[11px] text-muted">
+            <span className="col-start-2">Position</span>
+            <span>Opacity</span>
+          </div>
           <div className="max-h-56 space-y-1.5 overflow-y-auto pb-1 pr-1">
             {normalized.map((stop, index) => (
               <Fragment key={stop.id}>
-              <div className="grid grid-cols-[22px_1fr_66px_28px] items-center gap-2">
+              <div className="grid grid-cols-[22px_1fr_1fr_28px] items-center gap-2">
                 <ColorSwatch
                   hideLabel
                   label={toolOptionsBarCopy.gradientStopColor(index + 1)}
                   onChange={(color) => updateStop(stop.id, { color })}
                   value={stop.color}
                 />
-                <Slider
-                  label={toolOptionsBarCopy.gradientStopPosition(index + 1)}
-                  max={100}
-                  min={0}
-                  onChange={(value) => updateStop(stop.id, { offset: value / 100 })}
-                  value={Math.round(stop.offset * 100)}
-                />
+                <div className="flex min-w-0 items-center gap-0.5 text-[11px] text-muted">
+                  <DraftNumberInput
+                    aria-label={toolOptionsBarCopy.gradientStopPosition(index + 1)}
+                    className="!h-6 !px-1 !text-[11px]"
+                    label=""
+                    math
+                    max={100}
+                    min={0}
+                    onClamp={(typed, committed) => setStopNotice({ id: stop.id, text: clampNoticeText(toolOptionsBarCopy.gradientStopPosition(index + 1), typed, committed, '%') })}
+                    onCommit={(position) => { setStopNotice(null); updateStop(stop.id, { offset: position / 100 }); }}
+                    value={roundForDisplay(stop.offset * 100, 1)}
+                  />
+                  <span aria-hidden="true">%</span>
+                </div>
                 <div className="flex min-w-0 items-center gap-0.5 text-[11px] text-muted" data-gradient-stop-opacity="">
                   <DraftNumberInput
                     aria-label={toolOptionsBarCopy.gradientStopOpacity(index + 1)}
@@ -1727,8 +1795,8 @@ function GradientRampEditor({
                     math
                     max={100}
                     min={0}
-                    onClamp={(typed, committed) => setOpacityNotice({ id: stop.id, text: clampNoticeText(toolOptionsBarCopy.gradientStopOpacity(index + 1), typed, committed, '%') })}
-                    onCommit={(opacity) => { setOpacityNotice(null); updateStop(stop.id, { opacity: opacity / 100 }); }}
+                    onClamp={(typed, committed) => setStopNotice({ id: stop.id, text: clampNoticeText(toolOptionsBarCopy.gradientStopOpacity(index + 1), typed, committed, '%') })}
+                    onCommit={(opacity) => { setStopNotice(null); updateStop(stop.id, { opacity: opacity / 100 }); }}
                     value={roundForDisplay(stop.opacity * 100, 1)}
                   />
                   <span aria-hidden="true">%</span>
@@ -1739,12 +1807,7 @@ function GradientRampEditor({
                   aria-disabled={normalized.length <= 2 ? 'true' : undefined}
                   aria-label={toolOptionsBarCopy.deleteGradientStop(index + 1)}
                   className="btn btn-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:text-danger transition-colors duration-150 ease-pro hover:bg-button-fill"
-                  onClick={() => {
-                    if (normalized.length <= 2) return;
-                    const nextStop = normalized[index + 1] ?? normalized[index - 1];
-                    setFocusStopId(nextStop?.id ?? null);
-                    onChange(normalized.filter((candidate) => candidate.id !== stop.id));
-                  }}
+                  onClick={() => removeStop(stop.id)}
                   ref={(node) => {
                     if (node) {
                       stopButtonRefs.current.set(stop.id, node);
@@ -1758,7 +1821,7 @@ function GradientRampEditor({
                 </button>
                 </Tooltip>
               </div>
-              <ClampNotice text={opacityNotice?.id === stop.id ? opacityNotice.text : null} />
+              <ClampNotice text={stopNotice?.id === stop.id ? stopNotice.text : null} />
               </Fragment>
             ))}
           </div>
@@ -2168,6 +2231,7 @@ function BrushTipPicker({
   const fileInput = useRef<HTMLInputElement>(null);
   const tipSelectionIntentRef = useRef(0);
   const [pendingDeleteId, setPendingDeleteId] = useState<string | null>(null);
+  const [listOpen, setListOpen] = useState(false);
   const starters = getStarterBrushTips();
   const activeId = activeTool === 'eraser' ? options.eraserTipId : options.brushTipId;
   const angle = activeTool === 'eraser' ? options.eraserTipAngle : options.brushTipAngle;
@@ -2272,9 +2336,16 @@ function BrushTipPicker({
     actions?.showToast('Deleted the custom brush tip.', 'success');
   };
 
+  // A pick closes the list: it hangs over the photo, and the next press there should paint.
+  const pickTip = (id: string | null) => {
+    setListOpen(false);
+    void selectTip(id);
+  };
+  const strokeLook = { hardness: options.brushHardness, spacing: options.brushSpacing, angle, followsStroke: followsDirection };
+
   return (
     <>
-      <Popover.Root>
+      <Popover.Root onOpenChange={setListOpen} open={listOpen}>
         <Popover.Trigger asChild>
           <button aria-label={toolOptionsBarCopy.brushTipTrigger(activeName)} ref={tipTriggerRef} className="btn btn-quiet focus-ring mo-press flex h-7 w-[124px] items-center gap-2 rounded bg-button-fill pl-1 pr-2 text-[11px] font-medium text-primary hover:bg-button-fill-hover" type="button">
             <span className="grid h-5 w-5 shrink-0 place-items-center overflow-hidden rounded-sm bg-canvas">
@@ -2299,20 +2370,24 @@ function BrushTipPicker({
               {customTips.length > 0 ? <span className="numeric text-[11px] text-muted">{customTips.length} of {MAX_CUSTOM_BRUSH_TIPS} imported</span> : null}
             </div>
             <div className="max-h-72 space-y-1 overflow-y-auto pb-1" onKeyDown={moveTipFocus} ref={tipListRef}>
-              <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => void selectTip(null)} ref={roundTipRef} type="button">
-                <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><RoundTipThumbnail hardness={options.brushHardness} size="h-6 w-6" /></span> Round
+              <button aria-pressed={activeId === null} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === null ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} onClick={() => pickTip(null)} ref={roundTipRef} type="button">
+                <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><RoundTipThumbnail hardness={options.brushHardness} size="h-6 w-6" /></span>
+                <span className="flex-1">Round</span>
+                <BrushStrokePreview {...strokeLook} angle={0} followsStroke={false} />
               </button>
               {starters.map((tip) => (
-                <button aria-pressed={activeId === tip.id} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === tip.id ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} key={tip.id} onClick={() => void selectTip(tip.id)} type="button">
+                <button aria-pressed={activeId === tip.id} className={clsx('focus-ring flex w-full items-center gap-2 rounded px-2 py-1.5 text-left text-[12px] transition-colors duration-150 ease-pro hover:bg-hover', activeId === tip.id ? POPOVER_ACTIVE_ROW_CLASS : 'text-secondary')} key={tip.id} onClick={() => pickTip(tip.id)} type="button">
                   <span className="grid h-8 w-8 place-items-center rounded bg-canvas"><BrushTipThumbnail tip={tip} /></span>
-                  {tip.name}
+                  <span className="min-w-0 flex-1 truncate">{tip.name}</span>
+                  <BrushStrokePreview {...strokeLook} tip={tip} />
                 </button>
               ))}
               {customTips.map((stored) => (
                 <div className={clsx('flex items-center rounded pr-1 transition-colors duration-150 ease-pro hover:bg-hover', activeId === stored.id && POPOVER_ACTIVE_ROW_CLASS)} key={stored.id}>
-                  <button aria-pressed={activeId === stored.id} className={clsx('focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-[12px]', activeId === stored.id ? 'text-primary' : 'text-secondary')} onClick={() => void selectTip(stored.id)} type="button">
+                  <button aria-pressed={activeId === stored.id} className={clsx('focus-ring flex min-w-0 flex-1 items-center gap-2 rounded px-2 py-1.5 text-left text-[12px]', activeId === stored.id ? 'text-primary' : 'text-secondary')} onClick={() => pickTip(stored.id)} type="button">
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded bg-canvas"><BrushTipThumbnail dataUrl={stored.dataUrl} tip={decodedTips[stored.id]} /></span>
-                    <span className="truncate">{stored.name}</span>
+                    <span className="min-w-0 flex-1 truncate">{stored.name}</span>
+                    {decodedTips[stored.id] ? <BrushStrokePreview {...strokeLook} tip={decodedTips[stored.id]} /> : null}
                   </button>
                   <Tooltip content={'Delete brush tip “' + stored.name + '”'} side="top">
                     <button aria-label={'Delete brush tip “' + stored.name + '”'} className="btn btn-ghost btn-danger-ghost focus-ring mo-press grid h-7 w-7 shrink-0 place-items-center rounded text-muted hover:text-danger transition-colors duration-150 ease-pro hover:bg-danger-surface" onClick={() => { tipSelectionIntentRef.current += 1; setPendingDeleteId(stored.id); }} type="button"><Trash2 aria-hidden="true" className="h-3.5 w-3.5" /></button>
@@ -2367,7 +2442,7 @@ function OptionSwitchButton({ meta, onToggle, pressed }: { meta: ToolSwitchOptio
 function FixedBehaviorPill({ behavior }: { behavior: { label: string; tooltip: string } }) {
   return (
     <Tooltip content={behavior.tooltip} side="bottom">
-      <div className="rounded bg-control-fill px-2 py-1 text-[11px] text-secondary">
+      <div className="flex h-7 items-center rounded bg-control-fill px-2 text-[11px] text-secondary">
         <span aria-hidden="true">{behavior.label}</span>
         <span className="sr-only">{behavior.tooltip}</span>
       </div>
@@ -2396,7 +2471,7 @@ function PickerLastPickPill({
         <div className="relative flex h-7 min-w-0 items-center gap-2 overflow-hidden rounded bg-control-fill px-2 text-[11px] text-secondary">
           <span aria-hidden="true" className="h-3 w-3 shrink-0 rounded-sm border border-border" style={{ backgroundColor: meta.color }} />
           <span aria-hidden="true" className="shrink-0 font-medium text-primary">{meta.label}</span>
-          <span aria-hidden="true" className="min-w-0 truncate text-muted">{meta.detail}</span>
+          <span aria-hidden="true" className="shrink-0 text-muted">{meta.target}</span>
           <span className="sr-only">{meta.ariaLabel}</span>
         </div>
       </Tooltip>
@@ -2580,7 +2655,7 @@ function CloneSourceStatus({
 function ToolGuidePill({ content, text }: { content: string; text: string }) {
   return (
     <Tooltip content={content} side="bottom">
-      <div className="max-w-[360px] truncate rounded bg-control-fill px-2 py-1 text-[11px] text-secondary">
+      <div className="h-7 max-w-[360px] truncate rounded bg-control-fill px-2 text-[11px] leading-7 text-secondary">
         {text}
       </div>
     </Tooltip>
@@ -2649,6 +2724,7 @@ function QuickMaskStatePill({ paused }: { paused: boolean }) {
       >
         {toolOptionsBarCopy.exitQuickMask}
       </button>
+      <MaskTintSwatches />
     </div>
   );
 }
@@ -2683,7 +2759,7 @@ function VectorColorPill({
 
   return (
     <Tooltip content={'New vector layers take ' + detail + ' at creation. Change them later in the Adjust panel.'} side="bottom">
-      <div className="flex items-center gap-2 rounded bg-control-fill px-2 py-1 text-[11px] text-secondary">
+      <div className="flex h-7 items-center gap-2 rounded bg-control-fill px-2 text-[11px] text-secondary">
         {fillEnabled ? (
           <span
             aria-hidden="true"
@@ -2773,7 +2849,7 @@ function SliderField({
 }
 
 /**
- * Why a typed number became a different one: "Spacing set to the 200 % maximum."
+ * Why a typed number became a different one: "Spacing set to the 200% maximum."
  * The shared leaf primitive's sentence, so the bar never loads a dialog chunk for it.
  */
 function compactClampNotice(field: string, typed: number, committed: number, unit?: string): string {

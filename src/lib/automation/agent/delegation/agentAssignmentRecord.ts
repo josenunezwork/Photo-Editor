@@ -44,12 +44,6 @@ import {
 export const AGENT_ASSIGNMENT_VERSION = 'agent-assignment-v1' as const;
 
 export const MAX_AGENT_ASSIGNMENT_TITLE_CHARS = 120;
-/**
- * Written out literally because the composer cap lives in the eager boot-path
- * mailbox (`agentWorkspaceGoalDraft.ts`, which may not be imported from the
- * on-demand agent graph and vice versa). `agentAssignmentRecord.test.ts` pins
- * this constant equal to `AGENT_WORKSPACE_GOAL_DRAFT_CHAR_CAP`.
- */
 export const MAX_AGENT_ASSIGNMENT_BRIEF_CHARS = 2_000;
 export const MAX_AGENT_ASSIGNMENT_CLAUSES = 8;
 export const MAX_AGENT_ASSIGNMENT_CLAUSE_CHARS = 200;

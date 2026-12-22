@@ -1,5 +1,6 @@
 import { GeneralImageModelTurnError } from '@/lib/automation/generalImage/errors';
 import { encodePasteZone, PASTE_ZONE, PASTE_ZONE_TOO_COMPLEX, type GeneralImagePasteZone } from '@/lib/automation/generalImage/pasteZone';
+import { orderLayerProgramDrafts, requestsRemovalRepair, restoreLayerProgramDraft } from './generalImageProgramDrafts';
 import { GENERAL_IMAGE_PAID_JOURNAL_COPY as PAID_JOURNAL } from './generalImagePaidJournalCopy';
 import { paidMarkSourceScope, paidRemovalZone, type PaidRemovalZone } from '@/lib/automation/generalImage/paidMarkFootprint';
 import { isRemovalRequest } from '@/lib/automation/generalImage/removalRequest';
@@ -10,7 +11,7 @@ import {
   coverReviewChangesWithRemainder, GENERAL_IMAGE_REVIEW_DIFFERENCE_GAIN, GENERAL_IMAGE_VERIFICATION_MAX_PREVIEWS, GENERAL_IMAGE_VERIFICATION_OVERVIEW_EDGE,
   type ReviewCropPair, type UncoveredChange,
 } from '@/lib/automation/generalImage/criticCoverageKernel';
-import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramDeclinedLine, layerProgramPartialDraftNote, layerProgramSummaryWithDeclined } from '@/lib/automation/generalImage/layerProgramCopy';
+import { GENERAL_IMAGE_LAYER_PROGRAM_COPY as LAYER_PROGRAM_COPY, layerProgramDeclinedLine, layerProgramNotAddressedLine, layerProgramPartialDraftNote, layerProgramSummaryWithLeftOut } from '@/lib/automation/generalImage/layerProgramCopy';
 import {
   type PartQueryResolver,
 } from '@/lib/automation/generalImage/layerProgramGrounding';
@@ -45,7 +46,6 @@ import {
   buildCandidateRankPromptPayload,
   CANDIDATE_CONTACT_SHEET_ID,
   CANDIDATE_CONTACT_SHEET_MAX_EDGE,
-  compareLayerProgramVerdicts,
   programLayerKindMap,
   mergeDeltaReviewVerdict,
   repairReviewCrops,
@@ -82,7 +82,9 @@ import { decodeGeneralImageBytes } from '@/lib/automation/generalImage/pixels';
 import { decodeSceneSamMasks } from '@/lib/automation/generalImage/sceneSamProtocol';
 import {
   GENERAL_IMAGE_LAYER_PROGRAM_LIMITS,
+  type GeneralImageLayerProgramContext,
   type GeneralImageLayerProgramPlanReply,
+  generalImageLayerProgramReplyAllowed,
   isPersonSuppliedGeneralImageReference,
   LAYER_PROGRAM_TONE_ADJUST_OPS,
   type LayerProgramReviewContext,
@@ -122,6 +124,7 @@ import {
   type GeneralImageActivityEvent,
   type GeneralImageMeasurement,
   type GeneralImageModelRequest,
+  type GeneralImageProposal,
   type GeneralImageRequirement,
   type GeneralImagePixels,
   type GeneralImagePreview,
@@ -179,6 +182,8 @@ import { maskAsset, sourceAsset } from './generalImageTaskAdmission';
 import { createGeneralImageProgramWorkerSources, resolveProgramUpscaler } from './generalImageProgramWorkerSources';
 import type { createGeneralImageClickScope } from './generalImageClickScope';
 import { projectRememberedLayerProgram } from './generalImageRememberedProgram';
+import { plannerGoalPersonWords } from './plannerGenerativeAdmission';
+import { carryNotAddressed, checkGoalCoverage, goalPartsForReview, planDoesPart } from '@/lib/automation/generalImage/goalCoverage';
 import { createPaidPatchCache, type PaidPatchCache } from './paidPatchCache';
 import {
   isVerificationDossierLine,
@@ -260,49 +265,15 @@ export interface GeneralImageProgramSession {
   recolorGoals?: ReadonlyMap<string, string>;
   localFrame?: GeneralImageFrameHandoff;
   pendingForcedRepairDoubt?: import('@/lib/automation/generalImage/layerProgramTypes').Doubt | null;
-  drafts?: WeakMap<GeneralImagePixels, { program: LayerProgram; verdict: Verdict | null; reviewed?: true; superseded?: true; groundedLayerIds: ReadonlySet<string>; recolorGoals?: ReadonlyMap<string, string>; assetPlacements?: AssetPlacementMap }>;
+  drafts?: WeakMap<GeneralImagePixels, { program: LayerProgram; verdict: Verdict | null; reviewed?: true; superseded?: true; groundedLayerIds: ReadonlySet<string>; recolorGoals?: ReadonlyMap<string, string>; assetPlacements?: AssetPlacementMap; goalCoverage?: GeneralImageTaskView['goalCoverage'] }>;
   steerProgram?: (edit: ProgramSteerEdit) => Promise<boolean>;
   /** Abandons the one steer render in flight, if any, and puts back the program it replaced. */
   abortSteer?: () => void;
 }
 
-/** Review is advisory to Keep, but a finished review outranks a pending one when retaining a draft. */
-export function orderLayerProgramDrafts(
-  session: GeneralImageProgramSession, candidates: readonly GeneralImageCandidate[], revision: number,
-): GeneralImageCandidate[] {
-  const reviewedVerdict = (candidate: GeneralImageCandidate) => {
-    const draft = session.drafts?.get(candidate.pixels);
-    return candidate.reviewRevision === revision && draft?.reviewed ? draft.verdict : null;
-  };
-  return candidates.filter(candidate => !candidate.localVariant && !session.drafts?.get(candidate.pixels)?.superseded).sort((a, b) => {
-    const first = reviewedVerdict(a), second = reviewedVerdict(b);
-    if (first && second) {
-      const preferred = session.bestReviewedDraft?.revision === revision ? session.bestReviewedDraft.candidateId : undefined;
-      return Number(b.id === preferred) - Number(a.id === preferred) || compareLayerProgramVerdicts(first, second);
-    }
-    if (first || second) return first ? -1 : 1;
-    return candidates.indexOf(b) - candidates.indexOf(a);
-  });
-}
-
-export function restoreLayerProgramDraft(session: GeneralImageProgramSession, candidate: GeneralImageCandidate): Partial<GeneralImageTaskView> {
-  const draft = session.drafts?.get(candidate.pixels);
-  if (!draft) return {};
-  const program = Object.freeze({ ...draft.program, steerEpoch: session.steerEpoch, attempts: session.program?.attempts ?? draft.program.attempts });
-  session.program = program;
-  session.groundedDraftLayerIds = draft.groundedLayerIds;
-  session.recolorGoals = draft.recolorGoals;
-  return {
-    layerProgram: program,
-    layerProgramVerdict: draft.verdict,
-    requirements: Object.freeze(program.intent.map(item => {
-      const met = candidate.metRequirementIds.includes(item.id);
-      return Object.freeze({ id: item.id, text: item.say, status: met ? 'met' as const : 'open' as const, step: null, basis: met ? 'model' as const : null });
-    })),
-    incumbentCandidateId: candidate.id,
-    groundingQuestion: null,
-  };
-}
+/** One line per part of the request a plan declined or never mentioned. Any line keeps the photo from ending ready. */
+const leftOutLines = (coverage: GeneralImageTaskView['goalCoverage']): readonly string[] =>
+  coverage ? [...coverage.declined, ...coverage.notAddressed.map(layerProgramNotAddressedLine)] : [];
 
 export interface GeneralImageFrameHandoff {
   readonly program: LayerProgram;
@@ -311,6 +282,8 @@ export interface GeneralImageFrameHandoff {
 }
 
 const REGIONAL_PAID_HEADROOM_MS = 90_000 + 250_000;
+/** Task time a second plan needs before it: the plan itself, then a render and one review. */
+const COVERAGE_REPAIR_HEADROOM_MS = 180_000;
 /** Model-turn failures that are a reply the editor could not use; reported as one, not as the provider being down. */
 const MALFORMED_REPLY_REASONS: ReadonlySet<GeneralImageModelTurnError['reason']> = new Set(['invalid-proposal', 'invalid-json', 'output-incomplete']);
 const WORKER_SOURCE_OUTCOME_LIMIT = 32;
@@ -874,17 +847,6 @@ function generativeLayerIds(program: LayerProgram): Set<string> {
 /** A post-Keep follow-up goal (generalImageFollowupGoal) carries the person's latest words on its `Follow-up:` line. */
 function personInstruction(goal: string): string {
   return /^Previous request: [^\n]*\nFollow-up: ([^\n]*)\n/u.exec(goal)?.[1] ?? goal;
-}
-
-/**
- * Follow-up wording that asks to repair the existing removal rather than edit something new. It never admits a
- * full-frame source: the flow sends at most one regional call on the existing removal layer's registered matte.
- */
-export function requestsRemovalRepair(text: string): boolean {
-  // The whole instruction must be the repair: no second clause, no other edit verb, no new object.
-  const request = text.trim().replace(/[.!]+$/u, '').replace(/^please\s+/iu, '');
-  return /^(?:preserve|restore|keep|match|rebuild|reconstruct)\s+(?:the\s+)?(?:surrounding|underlying)\s+(?:surface\s+)?(?:texture|grain|surface)$/iu.test(request)
-    || /^(?:clean\s+up|fix|tidy\s+up)\s+(?:the\s+)?(?:removal|removed\s+area|leftovers?|residue|remnants?|traces?)(?:\s+(?:left\s+)?(?:behind|from\s+the\s+removal))?$/iu.test(request);
 }
 
 /**
@@ -1856,6 +1818,10 @@ export function createGeneralImageProgramTask<RequestToken>(
     // The staged draft each reviewed raster belongs to, by object identity: the flow reviews `execution.raster` of the
     // execution it just staged, so a critic turn can name the draft it checks. A raster never staged has no entry.
     const stagedDraftIds = new WeakMap<object, string>();
+    // This run's plan account of the request, for the critic. A follow-up run has none: its diff may have dropped a part.
+    let planCoverage = undefined as GeneralImageLayerProgramPlanReply['coverage'];
+    let requestAccounted = false;
+    const leftOut = () => leftOutLines(ports.view().goalCoverage);
     const proposeReview = (review: LayerProgramReviewContext, reviewPreviews: readonly GeneralImagePreview[], reviewedCandidateId?: string) => {
       const confirmsGrounding = Boolean(review.groundingQuestions?.length);
       const reviewRequirements = ports.view().requirements
@@ -2038,6 +2004,7 @@ export function createGeneralImageProgramTask<RequestToken>(
           layerKinds,
           hasReference: Boolean(reference),
           packedCropPairs: paired,
+          goalParts: goalPartsForReview([ports.view().goal, ...ports.userDirections()].join('\n'), planCoverage, intent),
         },
       );
       if (caughtAdmissionError) throw caughtAdmissionError;
@@ -2339,7 +2306,7 @@ export function createGeneralImageProgramTask<RequestToken>(
       }
       const retainedRecolorGoals = recolorGoals.size ? recolorGoals : undefined;
       drafts.set(pixels, { program: prog, verdict, groundedLayerIds: new Set(execution.traces.map(trace => trace.layerId)),
-        recolorGoals: retainedRecolorGoals, ...(assetPlacements ? { assetPlacements } : {}) });
+        recolorGoals: retainedRecolorGoals, ...(assetPlacements ? { assetPlacements } : {}), goalCoverage: ports.view().goalCoverage });
       const previous = ports.view().candidates;
       if (localVariant) {
         const winner = previous.find(entry => entry.id === localVariant.winnerId);
@@ -2598,7 +2565,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         if (!steerLive()) return false;
         if (strengthBase) strengthBaseByPixels.set(candidate.pixels, strengthBase);
         checkedProgram = steered;
-        if (verdict.state !== 'clean' || verdict.doubts.length > 0) {
+        if (verdict.state !== 'clean' || verdict.doubts.length > 0 || leftOut().length > 0) {
           ports.memoryDrafts.delete(candidate.pixels);
         }
         if (ports.deliveryGate) {
@@ -2642,10 +2609,10 @@ export function createGeneralImageProgramTask<RequestToken>(
         const metIds = isClean ? steered.intent.map(item => item.id) : [];
         const reviewed = ports.updateCandidate(candidate, isClean ? 'accepted' : 'revise', headline, metIds);
         ports.set({
-          phase: isClean ? 'ready' : 'partial',
+          phase: isClean && leftOut().length === 0 ? 'ready' : 'partial',
           terminalReason: isClean ? 'accepted' : 'budget-minor',
-          summary: headline,
-          unmet: Object.freeze(verdict.doubts.map(d => d.note)),
+          summary: layerProgramSummaryWithLeftOut(headline, leftOut()),
+          unmet: Object.freeze([...verdict.doubts.map(d => d.note), ...leftOut()]),
           layerProgram: steered,
           layerProgramVerdict: verdict,
           steerEpoch: steerEpochAtStart,
@@ -2665,6 +2632,99 @@ export function createGeneralImageProgramTask<RequestToken>(
         // Every exit that staged no draft leaves the program as it was, unless something newer replaced it.
         if (!staged && steerIsCurrent() && activeSession.program === steered) restorePrevious();
       }
+    };
+
+    /** The person's words this task's plan answers for. A kept photo already holds the goal and the directions before its Keep. */
+    const requestWords = (): string => {
+      const kept = captured.earlierRequest?.keptDirections;
+      return kept === undefined ? [plannerGoalPersonWords(ports.view().goal), ...ports.userDirections()].join('\n')
+        : ports.userDirections().slice(kept).join('\n');
+    };
+    const carryLeftOut = (direction: string, own: readonly string[], state: 'accounted' | 'unknown') => {
+      const earlier = ports.view().goalCoverage;
+      if (!earlier && own.length === 0) return;
+      ports.set({ goalCoverage: Object.freeze({
+        state: earlier?.state ?? state,
+        declined: carryNotAddressed(earlier?.declined ?? [], direction, []),
+        notAddressed: carryNotAddressed(earlier?.notAddressed ?? [], direction, own),
+        unclear: earlier?.unclear ?? [],
+      }) });
+    };
+    /** A run whose program came without a planner turn: a steer the device reads itself, or a remembered edit replayed. */
+    const accountWithoutPlan = (program: LayerProgram): void => {
+      if (requestAccounted) return;
+      requestAccounted = true;
+      if (steerDirection) carryLeftOut(steerDirection, [], 'unknown');
+      else if (activeSession.openProgram && activeSession.openProgramEntryId) {
+        // Recipes saved before this check may have skipped a part of their own request.
+        const { notAddressed } = checkGoalCoverage(requestWords(), { intent: program.intent, steps: [program.pre, program.reframe, program.post] });
+        if (notAddressed.length > 0) carryLeftOut('', notAddressed, 'unknown');
+      }
+    };
+
+    /**
+     * Holds a plan or follow-up reply to the person's request and records what it leaves out (`goalCoverage` on the view).
+     * A plan that leaves something out goes back once, on the existing repair allowance and only when a critic call still
+     * fits after it; the second plan is used only if it leaves out less. With no room, or no better plan, the parts are
+     * reported instead. Failure of the second call never costs the person the first plan.
+     */
+    const accountForRequest = async (
+      context: GeneralImageLayerProgramContext, request: GeneralImageModelRequest, first: GeneralImageProposal | null,
+    ): Promise<GeneralImageProposal | null> => {
+      if (!current() || context.mode !== 'plan' && context.mode !== 'diff') return first;
+      requestAccounted = true;
+      const base = context.mode === 'diff' ? context.currentProgram : context.startingProgram;
+      const check = (words: string, reply: GeneralImageProposal) => reply.kind === 'layer-program-plan'
+        ? checkGoalCoverage(words, { ...reply, steps: [reply.pre, reply.reframe, reply.post] })
+        : reply.kind === 'layer-program-diff'
+          ? checkGoalCoverage(words, { intent: [...(base?.intent ?? []), ...reply.intent],
+              steps: [base?.pre, base?.reframe, base?.post, reply.upsertPre, reply.reframe, reply.upsertPost] })
+          : null;
+      if (context.mode === 'diff') {
+        const direction = context.steer?.direction ?? '';
+        const own = first && check(direction, first);
+        if (own) carryLeftOut(direction, own.notAddressed, own.state);
+        return first;
+      }
+      const words = requestWords();
+      let reply = first;
+      let result = first && check(words, first);
+      // A plan this turn refuses anyway ends the task on its own reason; a second paid plan would not be about coverage.
+      if (first?.kind === 'layer-program-plan' && result && result.notAddressed.length > 0
+        && generalImageLayerProgramReplyAllowed(first, context, request.imageServicesAllowed)) {
+        const budget = ports.modelTurns.budgetFields(true);
+        const roomForCritic = budget.modelCallCapacity ? budget.modelCallCapacity.remainingCriticCallsAfterPlanner >= 1 : budget.remainingModelCalls >= 2;
+        if (budget.remainingModelCalls >= 1 && roomForCritic && ports.remainingTaskMs() >= COVERAGE_REPAIR_HEADROOM_MS) {
+          ports.journal('experiment', LAYER_PROGRAM_COPY.coverageRepairJournal(result.notAddressed), undefined, undefined, 'observation');
+          const { startingProgram: _program, startingProgramInfo: _info, ...fresh } = context;
+          const { modelCallCapacity: _capacity, ...unbudgeted } = request;
+          const second = await ports.modelTurns.propose(runEpoch, {
+            ...unbudgeted, ...budget, layerProgram: fresh,
+            routing: { route: 'repair', reason: 'candidate-revision' },
+            feedback: LAYER_PROGRAM_COPY.coverageRepairNote(result.notAddressed),
+          }).catch(() => null);
+          if (!current()) return first;
+          const again = second?.kind === 'layer-program-plan' && generalImageLayerProgramReplyAllowed(second, fresh, request.imageServicesAllowed)
+            ? check(words, second) : null;
+          if (again && again.notAddressed.length < result.notAddressed.length) {
+            reply = second;
+            result = again;
+          }
+        }
+      }
+      const plan = reply?.kind === 'layer-program-plan' ? reply : null;
+      planCoverage = plan?.coverage;
+      const earlier = captured.earlierRequest;
+      const stillLeft = !earlier ? []
+        : plan ? earlier.notAddressed.filter(part => !planDoesPart(part, { intent: plan.intent, steps: [plan.pre, plan.reframe, plan.post] }))
+          : earlier.notAddressed;
+      ports.set({ goalCoverage: result ? Object.freeze({
+        state: result.state,
+        declined: Object.freeze([...new Set([...(earlier?.declined ?? []), ...(plan?.declined ?? []).map(layerProgramDeclinedLine)])]),
+        notAddressed: Object.freeze([...new Set([...stillLeft, ...result.notAddressed])]),
+        unclear: result.unclear,
+      }) : undefined });
+      return reply;
     };
 
     const deliverRetainedDraft = async (
@@ -2693,9 +2753,8 @@ export function createGeneralImageProgramTask<RequestToken>(
           terminalReason: reason,
           modelRefusalCause: cause ?? null,
           summary: reason === 'invalid-receipt' ? MODEL_COPY.invalidReceipt
-            : note ? note.text
-            : layerProgramPartialDraftNote(retained.layerProgramVerdict?.doubts ?? []),
-          unmet: Object.freeze([...(retained.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note), ...note?.unmet ?? []]),
+            : layerProgramSummaryWithLeftOut(note ? note.text : layerProgramPartialDraftNote(retained.layerProgramVerdict?.doubts ?? []), leftOutLines(retained.goalCoverage)),
+          unmet: Object.freeze([...(retained.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note), ...note?.unmet ?? [], ...leftOutLines(retained.goalCoverage)]),
           delivery: reason === 'invalid-receipt' ? null : ports.deliveryOf(reviewed, 'best-effort', 'repair-failed', { gate, rank: [] }),
           selectedCandidateId: candidate.id,
           question: null,
@@ -2735,7 +2794,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         modelRefusalCause: null,
         error: null,
         summary: message,
-        unmet: Object.freeze([...(restored.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note), ...failedTry]),
+        unmet: Object.freeze([...(restored.layerProgramVerdict?.doubts ?? []).map(doubt => doubt.note), ...failedTry, ...leftOutLines(restored.goalCoverage)]),
         requirements: ports.candidateRequirements(candidate.metRequirementIds, candidate.id),
         delivery: prior?.taskId === taskId && prior.delivery.candidateId === candidate.id ? prior.delivery
           : ports.deliveryOf(candidate, 'accepted', null, { gate: ports.settledGate(candidate), rank: [] }),
@@ -2748,10 +2807,6 @@ export function createGeneralImageProgramTask<RequestToken>(
     };
 
     let repairStarted = forcedRepairDoubt !== null;
-    // Parts the plan turn declined while doing the rest; only a plan-mode plan reply sets it, so repairs never drop it.
-    let planDeclined = undefined as GeneralImageLayerProgramPlanReply['declined'];
-    // A declined part is an unmet intent: one unmet entry per part, its plain name and the plan's reason.
-    const declinedUnmet = (): readonly string[] => (planDeclined ?? []).map(layerProgramDeclinedLine);
     let flowOutcome;
     try {
       if (current() && ports.view().paidRescueTrace) ports.set({ paidRescueTrace: undefined });
@@ -3008,9 +3063,7 @@ export function createGeneralImageProgramTask<RequestToken>(
               .map(({ id, text, status: reqStatus }) => ({ id, text, status: reqStatus })),
             step: ports.view().step,
           };
-          const proposal = await ports.modelTurns.propose(runEpoch, lpRequest);
-          if (lpContext.mode === 'plan') planDeclined = proposal?.kind === 'layer-program-plan' ? proposal.declined : undefined;
-          return proposal;
+          return accountForRequest(lpContext, lpRequest, await ports.modelTurns.propose(runEpoch, lpRequest));
         },
         onPartialPreview: frame => {
           if (!current() || activeSession.steerEpoch !== frame.steerEpoch) return;
@@ -3032,6 +3085,7 @@ export function createGeneralImageProgramTask<RequestToken>(
         onRepairStarted: () => { repairStarted = true; },
         onProgram: prog => {
           if (current()) {
+            accountWithoutPlan(prog);
             activeSession.program = prog;
             const reqs: GeneralImageRequirement[] = prog.intent.map(item =>
               Object.freeze({
@@ -3084,7 +3138,9 @@ export function createGeneralImageProgramTask<RequestToken>(
             if (!verdict.reviewIncomplete) draftMetadata.reviewed = true;
           }
           if (candidate && candidate === latestCandidate) {
-            if (verdict.state === 'clean' && verdict.doubts.length === 0 && !verdict.reviewIncomplete && !verdict.productConcerns?.length) {
+            if (verdict.state === 'clean' && verdict.doubts.length === 0 && !verdict.reviewIncomplete && !verdict.productConcerns?.length
+              // A remembered program replays without a plan turn, so one that skips part of its request is never learned.
+              && leftOut().length === 0) {
               const draft = ports.memoryDrafts.get(latestCandidate.pixels);
               if (draft) {
                 ports.memoryDrafts.set(latestCandidate.pixels, { ...draft, verdictState: 'clean' });
@@ -3252,8 +3308,8 @@ export function createGeneralImageProgramTask<RequestToken>(
         ports.set({
           phase: 'partial',
           terminalReason: 'planner-complete',
-          summary: layerProgramSummaryWithDeclined(partialDraftNote, planDeclined),
-          unmet: Object.freeze([...unmet, ...declinedUnmet()]),
+          summary: layerProgramSummaryWithLeftOut(partialDraftNote, leftOut()),
+          unmet: Object.freeze([...unmet, ...leftOut()]),
           layerProgram: flowOutcome.program,
           layerProgramVerdict: flowOutcome.verdict,
           delivery: ports.deliveryOf(reviewed, 'best-effort', 'cannot-meet', { gate: ports.settledGate(reviewed), rank: [] }),
@@ -3309,14 +3365,14 @@ export function createGeneralImageProgramTask<RequestToken>(
           ? LAYER_PROGRAM_COPY.verdictLook : flowOutcome.verdict.doubts[0]?.note || LAYER_PROGRAM_COPY.verdictLook);
     const metIds = isClean ? flowOutcome.program.intent.map(i => i.id) : [];
     const reviewed = ports.updateCandidate(finalCandidate, isClean ? 'accepted' : 'revise', headline, metIds);
-    // The kept edit for the parts done stays accepted and keepable; a declined part only flags the photo as partly done.
-    const declined = declinedUnmet();
-    const finalPhase: GeneralImageTaskPhase = isClean && declined.length === 0 ? 'ready' : 'partial';
+    // The kept edit for the parts done stays accepted and keepable; a part left out only flags the photo as partly done.
+    const notDone = leftOut();
+    const finalPhase: GeneralImageTaskPhase = isClean && notDone.length === 0 ? 'ready' : 'partial';
     ports.set({
       phase: finalPhase,
       terminalReason: isClean ? 'accepted' : 'budget-minor',
-      summary: layerProgramSummaryWithDeclined(headline, planDeclined),
-      unmet: Object.freeze([...flowOutcome.verdict.doubts.map(d => d.note), ...declined]),
+      summary: layerProgramSummaryWithLeftOut(headline, leftOut()),
+      unmet: Object.freeze([...flowOutcome.verdict.doubts.map(d => d.note), ...notDone]),
       layerProgram: flowOutcome.program,
       layerProgramVerdict: flowOutcome.verdict,
       requirements: ports.candidateRequirements(metIds, reviewed.id),

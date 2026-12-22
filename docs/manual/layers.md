@@ -28,8 +28,7 @@ layers, the badge is not drawn; the tooltip and the tab's accessible name keep t
 
 To reach the panel from the keyboard or the menus:
 
-- **Window ▸ Panels ▸ Layers** in Essentials, where it is disabled with "Layers is already open in the
-  Focus Dock" when Layers is the active tab. In Pro the same entry reads **Window ▸ Panels ▸ Layers** (a checkable toggle).
+- **Window ▸ Panels ▸ Layers** in Essentials, where a tick marks the panel that is showing. In Pro the same entry reads **Window ▸ Panels ▸ Layers** (a checkable toggle).
   (The "… in Pro" / "… in Pro Workspace" wording belongs to the Pro-only panels — Automation, Scopes,
   Navigator, Channels, and Project — never to Layers.)
 - **Window ▸ Go to Panel ▸ Go to Layers Panel** selects Layers and moves keyboard focus to its Pro header or
@@ -69,8 +68,8 @@ rendering; clearing it restores the previous affine transform.
 Each row is a five-cell grid:
 
 1. **Eye** — visibility toggle. Its tooltip reads `Hide <name> (Option-click: show only this layer)`.
-   Press an eye and drag up or down the column to show or hide every row you pass, in one History
-   step; **Escape** before you let go leaves them as they were.
+   Press an eye and drag up or down the column to show or hide every row you pass; **Escape**
+   before you let go leaves them as they were.
    A group that is hidden, or held at 0% opacity, stops every layer inside it reaching the canvas
    whatever those layers' own eyes say. Such a row is marked **Group off**, its eye is dimmed, and
    the tooltip names the group that is keeping it off screen.
@@ -268,7 +267,12 @@ shows a dashed overlay reading **Drop image to place as layer, project to open**
   nested row the line starts at that row's name.
 - A ring around a **group** row — the layer drops *inside* that group. This is the middle half of
   the row's height.
+- Rest on a closed group for a moment and it opens, so you can drop between its layers. It closes
+  again when the drag ends, unless you dropped inside it.
 - In the space under the last row — the layer drops at the bottom of the stack.
+
+**Hold Alt/Option** as you drop to leave the layer where it is and put a copy at the line instead; the
+line then carries a plus. The copy, or copies of the whole selection, is one History step.
 
 A drag can also end on three footer buttons, which light up under it and do what a click does:
 **Duplicate**, the folder (**Group**), and the trash, which asks before it deletes.
@@ -333,7 +337,8 @@ unavailable for a nongroup target, with the explanation “Select a group layer 
 
 **Layer ▸ Groups ▸ Collapse All Groups** and **Expand All Groups** (also under **Groups** in any
 layer row's context menu) fold or reveal every group
-without touching visibility or compositing. They are disabled with an explicit reason when there
+without touching visibility or compositing. Folding is a view of the list: it adds no History step, Undo and
+Redo leave it as you set it, and it is saved with the project the next time you save. They are disabled with an explicit reason when there
 are no groups ("Add a group first") or when nothing would change ("All groups are already
 collapsed").
 
@@ -435,9 +440,9 @@ The opacity control sits at the top right of the panel: a slider plus a scrubbab
 showing a percentage. Drag either; the canvas previews continuously and the change commits as one
 **Change layer opacity** history step when you release. The numeric field behaves like every other
 scrubby readout in the app: drag left/right, hold **Shift** for ×10 steps or **Alt** for ×0.1 steps,
-and double-click to reset to the default. It takes no keyboard focus of its own — the slider beside
-it owns the keyboard and the accessible name, so the two do not read as one value announced twice.
-Use the arrow keys on that slider.
+and double-click to reset to the default. Click it to type a number (sums such as `*2` work too):
+**Enter** keeps it as one History step and **Esc** drops it. The figure is not a Tab stop; from the
+keyboard, use the arrow keys on the slider beside it, or press a digit there to type.
 
 The preview belongs to the layer selection and editing context where the gesture began. Escape
 cancels an owned preview. **Finish Opacity** and **Cancel Opacity** let you settle an outstanding
@@ -571,13 +576,14 @@ The mask thumbnail in the row is the edit target switch:
   tooltip "Editing disabled layer mask for <name> · enable the mask to see it".
 
 **Alt/Option-click** the mask thumbnail to inspect it alone in grayscale; repeat to return.
-With the mask targeted, `\` toggles a red rubylith overlay over the hidden coverage. With
+With the mask targeted, `\` toggles a color overlay over the hidden coverage: red, or the color you pick
+in the notice above the photo. With
 pixels targeted the same key retains the before-effects hold-to-peek behavior. Both mask views
 are inspection only and write no History.
 
 The **Mask Properties** button, under the layer list, names the current paint target explicitly and opens controls beside the dock, keeping the layer rows reachable. **Invert Mask**,
 **Mask feather (px)** and **Mask density (%)** stay live and leave painted coverage intact.
-**View** switches the canvas between the photo, the mask alone and the red overlay.
+**View** switches the canvas between the photo, the mask alone and the color overlay.
 Commit a numeric field with Enter or by leaving it; Escape cancels an uncommitted number.
 Each committed property change has one Undo step. Density 0% reveals everything and 100%
 uses the full mask.
@@ -802,7 +808,7 @@ single color channel, see the Channels panel in
 
 **Merge Down** (**Cmd/Ctrl+E**, **Layer ▸ Merge Down**, or **Merge Down** in a row's context menu)
 rasterizes the visible composite of the active layer and the same-level layer below it into a new
-layer named `<lower layer name> merged`. It asks first, and the confirmation states exactly what is
+layer named `<lower layer name> merged` (a lower layer already named that way keeps its name). It asks first, and the confirmation states exactly what is
 being baked, for example: "Merge "Type" down into "Sky"? The current visible composite of the two
 layers will be rasterized into "Sky merged". This bakes 1 mask and 2 live effects into pixels. This
 can be undone from History."
@@ -812,6 +818,19 @@ Merge Down refuses, with a named reason, when:
 - the active layer is a group — "Group layers cannot merge down directly";
 - there is nothing at the same level beneath it — "No same-level layer below";
 - the layer beneath is a group — "Layer below is a group".
+
+**Merge Layers** (**Layer ▸ Merge Layers**, or **Merge 3 Selected Layers** in a row's context menu) turns
+the selected layers into one, at the top one's place. With one group selected it reads **Merge Group**.
+**Cmd/Ctrl+E** does this whenever several layers or a group are selected. A single base with layers
+clipped to it, or a group, keeps its blend mode, opacity and Blend If on the merged layer. Hidden
+layers in the set are left out, and the message says so; it also says when the photo looks different,
+which happens when a blend mode or adjustment had been reaching layers that were not merged.
+
+**Merge Visible** (**Layer ▸ Merge Visible**, or the context menu) turns everything showing into one layer
+without changing how the photo looks, and keeps hidden layers where they are. Photoshop's
+**Shift+Cmd/Ctrl+E** is **Export Image** here, so Merge Visible has no key.
+
+Neither asks first. Each is one History step. Both refuse a locked layer by name.
 
 **Stamp Visible** (**Layer ▸ Arrange ▸ Stamp Visible** (Pro menu; Search Commands in Essentials), or **Stamp Visible** in the context menu) creates a new
 raster layer from the current visible composite while leaving every source layer, live effect, mask,
@@ -861,7 +880,7 @@ existing photographic code; if it cannot load, nothing changes.
   things like "Select an unlocked pixel layer to paint."
 - Both visibility and lock are set-aware: with several rows selected the row controls are named
   *Hide 3 selected layers* / *Lock 3 selected layers*, the context menu reads **Hide 3 Selected
-  Layers** / **Lock 3 Selected Layers**, and the change is one history step.
+  Layers** / **Lock 3 Selected Layers**. Locking the set is one history step.
 - **Color labels** are set from **Layer ▸ Labels** or the **Labels** submenu of the row context
   menu (each with its color, and a ✓ on the current one; with several rows selected the submenu reads
   **Label 3 Selected Layers**). The eight values are
@@ -869,8 +888,10 @@ existing photographic code; if it cannot load, nothing changes.
   every selected layer, the same way Lock and Visibility do. If you right-click a layer that is not
   part of the current selection, only that layer is labeled.
 
-Layer visibility is document state, not a view setting: showing or hiding a layer lands on the undo
-stack and changes what exports.
+Showing or hiding a layer or a group adds no History step, whichever way you do it: Undo and Redo leave
+each eye as you set it, and the steps you can redo stay. Click the eye again to put a layer back. It is
+still part of the document: it is saved, marks the photo as changed, and changes what merges and exports.
+Undoing **Revert to Saved** brings the layers back shown or hidden as they were before it.
 
 ## Searching and filtering the stack
 
@@ -986,7 +1007,7 @@ The **Specialist Tools ▸ Copy as Code** submenu also copies the active layer's
 Right-clicking a row opens the largest single surface for layer work. Opening it also makes that row
 the action target. Its top level is:
 
-Rename · Duplicate · Copy Pixels · Merge Down · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
+Rename · Duplicate · Copy Pixels · Merge Down (or Merge Layers / Merge Group) · Merge Visible · Stamp Visible · Delete — then Lock/Unlock · Hide/Show ·
 Show only this layer · Show all layers — then **Create Clipping Mask** (or the **Adjustment Scope** submenu on an
 adjustment layer), then the submenus **Transform**,
 **Align & Snap**, **Selection**, **Text** (text layers only), **Vector** (vector layers only),
@@ -998,12 +1019,12 @@ printed beside them in a small chip.
 
 ## Undo, history, and the provenance inspector
 
-Every layer action described here is a single, named history command, and Undo/Redo restore the
-document, the active layer, and the layer selection together. Named commands you will see in History
-include *Reorder layer*, *Show layer*, *Lock layer*, *Change layer opacity*, *Change blend mode*,
+Every layer action described here, except folding a group and showing or hiding a layer, is a
+single, named history command, and Undo/Redo restore the document, the active layer, and the layer selection together. Named commands you will see in History
+include *Reorder layer*, *Lock layer*, *Change layer opacity*, *Change blend mode*,
 *Add white mask*, *Add mask from selection*, *Disable layer mask* / *Enable layer mask*,
 *Feather layer mask*, *Unlink layer mask* / *Link layer mask*, *Apply layer mask*,
-*Delete layer mask*, *Group layer*, *Collapse group* / *Expand group*, and *Ungroup layer*. Layer
+*Delete layer mask*, *Group layer*, and *Ungroup layer*. Layer
 style rows name the style: *Add Drop Shadow*, *Hide Drop Shadow*, *Delete Drop Shadow*.
 
 Two related tools help when a stack does not look the way you expect:
@@ -1099,7 +1120,7 @@ original layers, masks, and effects are not independently editable in it.
 | Clip a layer to the one below it, or release it | **Option/Alt-click** the line between their rows |
 | Expand or collapse every group | **Option/Alt-click** a group's chevron |
 | Show or hide several layers | Drag along their eye icons |
-| Merge Down | **Cmd/Ctrl+E** |
+| Merge Down, or Merge Layers / Merge Group when several layers or a group are selected | **Cmd/Ctrl+E** |
 | Set layer opacity (applies to the current selection; or active paint tool opacity when a paint/fill tool is active) | **1**–**9** (10%–90%), **0** (100%) |
 | Rename, with the layer's name button focused | **F2** |
 | Keep the name and rename the next / previous row | **Tab** / **Shift+Tab** |
@@ -1113,6 +1134,7 @@ original layers, masks, and effects are not independently editable in it.
 | Mask or layer alpha to selection (without switching layer) | **Cmd/Ctrl-click** a mask or pixel thumbnail |
 | Add / subtract / intersect mask or alpha selection | **Cmd/Ctrl+Shift / Cmd/Ctrl+Alt / Cmd/Ctrl+Shift+Alt-click** |
 | Copy mask to another layer | **Alt/Option-drag** its mask thumbnail |
+| Duplicate a layer where you drop it | **Alt/Option-drag** its row |
 | Search Commands | **Cmd/Ctrl+K** |
 
 Useful command-palette searches: `new layer`, `group layer`, `ungroup`, `passthrough group`,

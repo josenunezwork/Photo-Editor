@@ -23,6 +23,7 @@ import { normalizeLayoutFrames } from '@/model/LayoutFrame';
 import { formatBytes } from '@/lib/document/documentStats';
 import { encodePixelsToBlob, type PixelBuffer } from '@/lib/export/encode';
 import { downsamplePixelBuffer } from '@/lib/image/downsamplePixelBuffer';
+import { PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE } from './libraryRecordGuards';
 import { MAX_EDITABLE_SNAPSHOT_TRANSIENT_BYTES } from './projectSnapshotLimits';
 import {
   PROJECT_SNAPSHOT_COMPOSITE_RESOURCE_ID,
@@ -306,7 +307,8 @@ function isSnapshotFidelity(value: unknown): value is SnapshotFidelity {
 }
 
 /** Restores fields added after snapshot v1 before any document reaches a caller. */
-function migrateStoredProjectSnapshotDocument(document: StoredProjectSnapshotDocument): Document {
+function migrateStoredProjectSnapshotDocument({ bitDepth: _bitDepth, ...document }: StoredProjectSnapshotDocument): Document {
+  // A project version stores its pixels in 8 bits, so what comes back is an 8-bit document.
   return {
     ...document,
     annotations: document.annotations ?? [],
@@ -343,7 +345,7 @@ function normalizedFlattenedDocument(document: Document): Document {
 
 export function projectSnapshotBudgetError(estimatedBytes: number, aggregateBytes: number): string | null {
   if (!Number.isSafeInteger(estimatedBytes) || estimatedBytes < 0 || estimatedBytes > MAX_PROJECT_SNAPSHOT_RECORD_BYTES) {
-    return 'Project document snapshot exceeds the per-record storage budget.';
+    return PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE;
   }
 
   if (aggregateBytes + estimatedBytes > MAX_PROJECT_SNAPSHOT_AGGREGATE_BYTES) {
@@ -577,7 +579,7 @@ export async function assessProjectSnapshotCapacity(
   }
   const reclaimable = await inspectReclaimableLibraryBytes();
   const blockedMessage = requested.recordLimitExceeded
-    ? 'This photo is too large to save as a version on this device. Use Save Project As to keep it as a file.'
+    ? PROJECT_SNAPSHOT_RECORD_BYTES_MESSAGE
     : formatSnapshotSpaceExhaustedMessage(
       requested.estimatedBytes,
       availableBytes,

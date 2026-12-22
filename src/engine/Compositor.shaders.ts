@@ -268,6 +268,7 @@ uniform int uAccumulatorPremul;
 uniform vec3 uBackdropSrgb;
 uniform sampler2D uInspectMask;
 uniform int uMaskView;
+uniform vec3 uMaskTint;
 uniform mat3 uDocumentToMask;
 uniform vec2 uMaskSize;
 // Channel view (IMP51). 0 = ordinary composite, 1 = one colour channel as grey, 2 = a colour subset
@@ -283,6 +284,12 @@ out vec4 outColor;
 
 ${colorManagementGLSL}
 ${utilityGLSL}
+
+// The canvas averages half-float texels; a picture laid over it is read from 8-bit sRGB at full precision. In a smooth
+// ramp the average of two neighbouring levels lies halfway between them, so that rounding decides the level shown.
+vec4 asCanvasStores(vec4 texel) {
+  return vec4(unpackHalf2x16(packHalf2x16(texel.rg)), unpackHalf2x16(packHalf2x16(texel.ba)));
+}
 
 // Zoomed out, a screen pixel shows the average of everything beneath it; otherwise the texture's own filter applies.
 vec4 documentColor(vec2 uv) {
@@ -309,6 +316,7 @@ vec4 documentColor(vec2 uv) {
       if (uAccumulatorPremul == 1) {
         sum += texel * weight;
       } else {
+        if (uKeepAlpha != 0) texel = asCanvasStores(texel);
         texel = clamp(texel, 0.0, 1.0);
         sum += vec4(texel.rgb * texel.a, texel.a) * weight;
       }
@@ -343,7 +351,7 @@ void main() {
     if (uMaskView == 1) { outColor = vec4(vec3(coverage), 1.0); return; }
     vec3 checkerLinear = srgb_to_linear(checker(screenPx * uDevicePixelRatio, 8.0 * uDevicePixelRatio));
     vec3 display = linear_to_srgb(mix(checkerLinear, clamp(linearColor.rgb, 0.0, 1.0), clamp(linearColor.a, 0.0, 1.0)));
-    outColor = vec4(mix(display, vec3(1.0, 0.0, 0.12), (1.0 - coverage) * 0.5), 1.0);
+    outColor = vec4(mix(display, uMaskTint, (1.0 - coverage) * 0.5), 1.0);
     return;
   }
 
@@ -369,14 +377,14 @@ void main() {
   }
 
   if (uMaskView == 3) {
-    // Quick Mask: pure red at (1 - coverage) * 0.5 over the display colour, kept distinct from
-    // uMaskView == 2 (layer-mask ruby). Selection rows live in top-down document order (y = 0 is
-    // the top row), and floor(imagePx) matches quickMaskOverlay.ts pixel alignment.
+    // Quick Mask: the tint at (1 - coverage) * 0.5 over the display colour, as uMaskView == 2
+    // does for a layer mask. Selection rows live in top-down document order (y = 0 is the top row),
+    // and floor(imagePx) matches quickMaskOverlay.ts pixel alignment.
     ivec2 docPx = ivec2(floor(imagePx));
     ivec2 selSize = ivec2(uMaskSize);
     bool insideSel = docPx.x >= 0 && docPx.y >= 0 && docPx.x < selSize.x && docPx.y < selSize.y;
     float coverage = insideSel ? clamp(texelFetch(uInspectMask, docPx, 0).r, 0.0, 1.0) : 0.0;
-    outColor = vec4(mix(display, vec3(1.0, 0.0, 0.0), (1.0 - coverage) * 0.5), 1.0);
+    outColor = vec4(mix(display, uMaskTint, (1.0 - coverage) * 0.5), 1.0);
     return;
   }
 

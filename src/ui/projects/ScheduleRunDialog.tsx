@@ -8,6 +8,7 @@ import {
   ensureRunScheduler,
   parseLocalDateTime,
   readRunSchedule,
+  unreadableScheduledRuns,
   RUN_SCHEDULE_STORAGE_KEY,
   subscribeRunSchedule,
   type RunScheduler,
@@ -18,6 +19,7 @@ import {
 } from '@/lib/automation/project/schedule/runSchedule';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import type { LibraryProject } from '@/lib/library/types';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
 import { createScheduledRunNotifier, scheduledRunNoticeEnvironment } from '@/lib/platform/scheduledRunNotice';
 import { useLibraryStore } from '@/state/libraryStore';
@@ -30,19 +32,14 @@ import {
   DIALOG_SUBMIT_BUTTON_CLASS,
   DIALOG_SUBTITLE_CLASS,
 } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogChoiceCards,
-  DialogDetails,
-  DialogEmptyState,
-  DialogIconTile,
-  type DialogChoice,
-} from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogDetails, DialogEmptyState, DialogIconTile } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { GHOST } from './projectButtonStyles';
-import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
+import type { ProjectMenuOpener } from './projectMenuOpener';
+import { useProjectMenuOpener } from './useProjectMenuOpener';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
-import { bindUnattendedRun, readUnattendedTick, scheduleIdentity, unattendedStart } from './away/unattended';
+import { scheduleIdentity, readUnattendedTick, bindUnattendedRun, unattendedStart } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
 import { clockTimeText, exactTimeText } from '@/lib/shell/timeFormat';
@@ -112,18 +109,17 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
   const identity = await scheduleIdentity(projectKey(due));
   const tick = () => readUnattendedTick(projectKey(due), identity);
   const wasOn = await tick() === 'on';
-  const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
+  const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }] = await Promise.all([
     import('@/ui/projects/project-methods-lazy/projectMethodFlow'),
     import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
     import('@/lib/library/projectPhotoPrepStore'),
-    import('@/lib/platform/fsAccess'),
   ]);
   const project = currentProject(entry.projectId);
   const saved = await readSavedProjectMethods(entry.projectId);
   const latest = saved?.methods.find(method => method.methodId === entry.methodId)?.versions.at(-1);
   if (!project || project.createdAt !== due.createdAt || project.deletedAt !== undefined) return 'project-deleted';
   if (!saved) return 'project-unreadable';
-  if (!latest) return 'look-missing';
+  if (!latest) return saved.unreadableMethodIds?.includes(entry.methodId) ? 'project-unreadable' : 'look-missing';
   if (latest.stale) return 'look-outdated';
   const newIds = await photosWithoutLook(project, entry.methodId, latest.version.contentDigest);
   if (!newIds) return 'project-unreadable';
@@ -171,7 +167,7 @@ export async function startScheduledRun(entry: ScheduledRun): Promise<ScheduledR
     if (still?.createdAt !== due.createdAt || still.deletedAt !== undefined) { cause = 'project-deleted'; throw new Error('The project is gone.'); }
     // The look, too, may have been deleted meanwhile.
     const looks = await readSavedProjectMethods(entry.projectId);
-    if (!looks) { cause = 'project-unreadable'; throw new Error('The looks could not be read.'); }
+    if (!looks || looks.unreadableMethodIds?.includes(entry.methodId)) { cause = 'project-unreadable'; throw new Error('The looks could not be read.'); }
     if (!looks.methods.some(method => method.methodId === entry.methodId)) { cause = 'look-missing'; throw new Error('The look is gone.'); }
     const result = await submit(submission);
     if (result.status === 'conflict') throw new Error('conflict');
@@ -234,6 +230,8 @@ const useSchedule = (projectId: string): readonly ScheduledRun[] => {
   return raw === '' ? EMPTY : readRunSchedule({ getItem: () => raw, setItem: () => undefined }).filter(entry => entry.projectId === projectId);
 };
 const EMPTY: readonly ScheduledRun[] = [];
+const useUnreadableRuns = (projectId: string): number => unreadableScheduledRuns(
+  useSyncExternalStore(subscribeRunSchedule, () => storage()?.getItem(RUN_SCHEDULE_STORAGE_KEY) ?? '', () => ''), projectId);
 
 /** Computes a strictly-future wall-clock instant for the quick schedule choices. */
 export function computeSchedulePreset(preset: Exclude<SchedulePreset, 'custom'>, now: number): {
@@ -294,6 +292,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
   latestSubmit = coordinator.submitProjectMethod;
   const login = getPlatformHost().login;
   const entries = useSchedule(project.id);
+  const unreadableRuns = useUnreadableRuns(project.id);
   const [open, setOpen] = useState(false);
   const menuOpener = useProjectMenuOpener(opener, setOpen);
   const [looks, setLooks] = useState<readonly { value: string; label: string }[] | null>(null);
@@ -344,7 +343,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
         if (cancelled) return;
         if (!list) { setReadError(true); setLooks([]); return; }
         const options = list.methods.filter(method => method.versions.length > 0).map(method => ({ value: method.methodId, label: method.name }));
-        setReadError(false);
+        setReadError(!options.length && Boolean(list.unreadableMethodIds));
         setMessage(null);
         setLooks(options);
         setMethodId(current => (options.some(option => option.value === current) ? current : options[0]?.value ?? ''));
@@ -478,7 +477,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
             </span>
           </div>
           {refusal ? <p className="mt-0.5 text-[11px] leading-4 text-secondary">{refusal}</p> : null}
-          {entry.id === modelAskEntry ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk /></Suspense> : null}
+          {entry.id === modelAskEntry ? <Suspense fallback={<div className="min-h-7" />}><ObjectModelAsk quiet /></Suspense> : null}
         </div>
         {entry.state === 'waiting' ? (
           <button
@@ -511,6 +510,9 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
     </section>
   ) : null;
 
+  const unreadableNotice = unreadableRuns > 0
+    ? <p className="text-[12px] leading-5 text-primary" role="status">{COPY.unreadableRuns(unreadableRuns)}</p> : null;
+
   // Open on its own only when the latest run did not go, so the reason is not hidden behind a click.
   const earlierSection = earlier[0] ? (
     <DialogDetails defaultOpen={earlier[0].state !== 'started'} summary={COPY.earlierRuns(earlier.length)}>
@@ -532,13 +534,14 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
           aria-describedby={subtitleId}
           aria-labelledby={titleId}
           onCloseAutoFocus={event => menuOpener.onCloseAutoFocus(event, headerShown)}
-          className="z-dialog flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none origin-[var(--radix-popover-content-transform-origin)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="z-dialog flex max-h-[min(680px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none origin-[var(--radix-popover-content-transform-origin)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             focusInitialTarget();
           }}
           ref={popoverContentRef}
           sideOffset={6}
+          collisionPadding={8}
           tabIndex={-1}
         >
           <div className={DIALOG_HEADER_RICH_CLASS}>
@@ -569,6 +572,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
             ) : !canSchedule ? (
               <>
                 {scheduledSection}
+                {unreadableNotice}
                 {readError ? (
                   <div role="alert">
                     <DialogEmptyState icon={TriangleAlert} message={COPY.looksUnavailable} />
@@ -581,6 +585,7 @@ function ScheduleRunDialogBody({ project, opener }: { readonly project: LibraryP
             ) : (
               <>
                 {scheduledSection}
+                {unreadableNotice}
                 <div className="space-y-1.5">
                   <span className={DIALOG_SECTION_LABEL_CLASS}>{COPY.look}</span>
                   <Select

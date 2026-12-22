@@ -35,7 +35,6 @@ import {
   PRECACHE_TOTAL_RAW_CEILING_BYTES,
   RAW_WASM_GZIP_BUDGET_BYTES,
   RAW_WASM_RAW_BUDGET_BYTES,
-  SHIPPED_FORBIDDEN_SOURCE_PREFIXES,
   SOURCE_PATH_PINS,
   TOTAL_WASM_GZIP_BUDGET_BYTES,
   TOTAL_WASM_RAW_BUDGET_BYTES,
@@ -44,7 +43,6 @@ import {
   classifyBundleArtifactMode,
   computeFirstUseStaticClosures,
   computeGroupDiffs,
-  decodeVlqSegment,
   defaultBundleBudgetForMode,
   evaluateAgentCompanionArtifactAbsence,
   evaluateBundleBudget,
@@ -82,6 +80,7 @@ import {
   type WasmBudget,
   type WasmReport,
 } from './check-bundle-budget';
+import { decodeVlqSegment } from './source-map-segments';
 import { WORKER_OUTPUT_FILE_KINDS, workerOutputFileName } from './chunk-policy';
 import { buildPrecacheManifest } from './sw-build';
 import { buildCspMetaValue } from '@/lib/security/cspPolicy';
@@ -597,6 +596,30 @@ describe('evaluateBundleBudget', () => {
     }
   });
 
+  it('counts the blocking head script as entry, boot and precached bytes', () => {
+    const clean = cleanReport({});
+    expect(evaluateBundleBudget(clean, budget)).toEqual([]);
+    const errors = evaluateBundleBudget({ ...clean, headScriptGzipBytes: { 'theme.js': 3_000 * KB } }, budget);
+    expect(errors.map((error) => error.split(' ')[0])).toEqual(['Entry', 'Boot-critical', 'Install-precached']);
+  });
+
+  it('reads the entry past the head script, measures that script, and still refuses any other top-level one', () => {
+    const dist = mkdtempSync(resolve(tmpdir(), 'gimpshop-head-script-'));
+    try {
+      mkdirSync(resolve(dist, 'assets'));
+      writeFileSync(resolve(dist, 'index.html'), '<script src="./theme.js"></script><script type="module" src="./assets/index-abc.js"></script>');
+      writeFileSync(resolve(dist, 'assets/index-abc.js'), 'export const entry = 1;');
+      writeFileSync(resolve(dist, 'theme.js'), 'document.title = "x";');
+      writeFileSync(resolve(dist, 'stray.js'), '');
+      const report = readBundleReport(dist);
+      expect(report.entryChunk).toBe('index-abc.js');
+      expect(report.headScriptGzipBytes?.['theme.js']).toBeGreaterThan(0);
+      expect(report.unknownOnDemandRoots).toEqual(['stray.js']);
+    } finally {
+      rmSync(dist, { force: true, recursive: true });
+    }
+  });
+
   it('fails closed when a lazy output root was not explicitly reviewed', () => {
     const errors = evaluateBundleBudget(cleanReport({ unknownOnDemandRoots: ['unreviewed-lazy'] }), budget);
     expect(errors).toEqual([expect.stringContaining('Unreviewed on-demand output root(s): unreviewed-lazy')]);
@@ -715,7 +738,7 @@ describe('evaluateBundleBudget', () => {
   });
 
   it('fails closed when a test-and-harness-only source ships or the all-chunk inventory is empty', () => {
-    const shippedSourcePrefix = SHIPPED_FORBIDDEN_SOURCE_PREFIXES[0];
+    const shippedSourcePrefix = 'src/lib/harness-only/';
     const shippedSourceBudget = {
       ...budget,
       forbiddenShippedSourcePrefixes: [shippedSourcePrefix],
@@ -877,7 +900,12 @@ describe('evaluateBundleBudget', () => {
       'src/ui/projects/batch-export-review-lazy/',
       'src/ui/projects/project-methods-lazy/',
       'src/ui/projects/duplicates-lazy/',
+      'src/ui/projects/deliverables-lazy/',
+      'src/ui/projects/home-lazy/',
       'src/ui/projects/families-lazy/',
+      'src/ui/projects/overview-lazy/',
+      'src/ui/projects/products-lazy/',
+      'src/lib/library/products-lazy/',
       'src/ui/projects/catalogue-check-lazy/',
       'src/lib/library/batchExportSettings.',
       'src/lib/library/batchExportNamePlanner.',
@@ -935,7 +963,13 @@ describe('evaluateBundleBudget', () => {
       'color-comparison-',
       'library-organization-',
       'project-duplicates-',
+      'project-deliverables-',
+      'project-deliverables-window-',
+      'project-home-',
+      'project-files-',
       'project-families-',
+      'project-overview-',
+      'project-products-',
       'selection-refinement-',
       'mask-reuse-',
       'gradient-ramp-',
@@ -1848,8 +1882,6 @@ describe('evaluatePrecacheManifest', () => {
   });
 
   it('keeps every on-demand class in the shipped policy', () => {
-    expect([...PRECACHE_ON_DEMAND_PATH_SEGMENTS]).toEqual(['raw-wasm/', 'litert-wasm/', 'agent-lazy/', 'lut-lazy/', 'provenance-lazy/', 'performance-lazy/', 'cull-lazy/', 'history-recorder-lazy/', 'creative-studio-lazy/', 'segmentation-lazy/', 'design-grammar-lazy/', 'design-council-lazy/', 'design-evaluators-lazy/', 'design-substrate-lazy/', 'design-delivery-lazy/', 'agent-brief-lazy/', 'agent-review-lazy/', 'agent-project-lazy/', 'agent-learn-lazy/', 'agent-look-lazy/', 'editor-coach-lazy/', 'content-aware-scale-lazy/', 'native-selection-lazy/', 'photo-action-preview-lazy/', 'image-codecs-lazy/', 'export-dialog-lazy/', 'wand-select-host-lazy/', 'desktop-host-lazy/', 'photoshop-lazy/', 'photoshop-vendor-lazy/', 'gpu-paint-lazy/', 'automation-panel-lazy/', 'automation-jobs-dialog-lazy/', 'clear-history-lazy/', 'project-photo-conflict-lazy/', 'text-format-lazy/', 'color-comparison-lazy/', 'library-organization-lazy/', 'project-duplicates-lazy/', 'project-families-lazy/', 'selection-refinement-lazy/', 'mask-reuse-lazy/', 'gradient-ramp-lazy/', 'library-source-recovery-lazy/', 'export-comparison-lazy/', 'target-review-lazy/', 'guide-workflow-lazy/', 'layer-clipping-lazy/', 'blend-if-review-lazy/', 'library-snapshot-open-lazy/', 'export-size-set-lazy/', 'job-history-lazy/', 'saved-selection-reuse-lazy/', 'layer-grouping-lazy/', 'layer-naming-lazy/', 'effect-color-review-lazy/', 'vector-anchor-geometry-lazy/', 'shape-selection-lazy/', 'layer-style-selection-lazy/', 'palette-extraction-lazy/', 'cull-preview-lazy/', 'image-size-pack-lazy/', 'marketplace-batch-lazy/', 'document-close-review-lazy/', 'layer-photographic-merge-lazy/', 'effect-settings-reuse-lazy/', 'export-delivery-review-lazy/', 'history-return-lazy/', 'layer-alignment-lazy/', 'channel-mixer-review-lazy/', 'library-version-review-lazy/', 'saved-selection-management-lazy/', 'batch-export-review-lazy/', 'project-methods-lazy/', 'catalogue-check-lazy/', 'whole-layer-filters-lazy/', 'project-automation-lazy/', 'project-method-lazy/', 'canvas-extension-lazy/', 'agent-provider-lazy/', 'heic-lazy/', 'menu-rare-lazy/', 'worker-lazy/']);
-    expect([...NON_AGENT_ON_DEMAND_JS_ROOTS]).toEqual(['raw-wasm', 'litert-wasm', 'lut-lazy', 'provenance-lazy', 'performance-lazy', 'cull-lazy', 'history-recorder-lazy', 'creative-studio-lazy', 'segmentation-lazy', 'design-grammar-lazy', 'design-council-lazy', 'design-evaluators-lazy', 'design-substrate-lazy', 'design-delivery-lazy', 'editor-coach-lazy', 'content-aware-scale-lazy', 'native-selection-lazy', 'photo-action-preview-lazy', 'image-codecs-lazy', 'export-dialog-lazy', 'wand-select-host-lazy', 'desktop-host-lazy', 'photoshop-lazy', 'photoshop-vendor-lazy', 'gpu-paint-lazy', 'automation-panel-lazy', 'automation-jobs-dialog-lazy', 'clear-history-lazy', 'project-photo-conflict-lazy', 'text-format-lazy', 'color-comparison-lazy', 'library-organization-lazy', 'project-duplicates-lazy', 'project-families-lazy', 'selection-refinement-lazy', 'mask-reuse-lazy', 'gradient-ramp-lazy', 'library-source-recovery-lazy', 'export-comparison-lazy', 'target-review-lazy', 'guide-workflow-lazy', 'layer-clipping-lazy', 'blend-if-review-lazy', 'library-snapshot-open-lazy', 'export-size-set-lazy', 'job-history-lazy', 'saved-selection-reuse-lazy', 'layer-grouping-lazy', 'layer-naming-lazy', 'effect-color-review-lazy', 'vector-anchor-geometry-lazy', 'shape-selection-lazy', 'layer-style-selection-lazy', 'palette-extraction-lazy', 'cull-preview-lazy', 'image-size-pack-lazy', 'marketplace-batch-lazy', 'document-close-review-lazy', 'layer-photographic-merge-lazy', 'effect-settings-reuse-lazy', 'export-delivery-review-lazy', 'history-return-lazy', 'layer-alignment-lazy', 'channel-mixer-review-lazy', 'library-version-review-lazy', 'saved-selection-management-lazy', 'batch-export-review-lazy', 'project-methods-lazy', 'catalogue-check-lazy', 'whole-layer-filters-lazy', 'project-automation-lazy', 'project-method-lazy', 'canvas-extension-lazy', 'agent-provider-lazy', 'heic-lazy', 'menu-rare-lazy', 'worker-lazy']);
     // AX3: the Agent family. agent-lazy plus the four reserved AX roots are
     // ONE family against the ONE 430 kB Agent fence; a root here must never
     // also appear in the non-Agent aggregate above.

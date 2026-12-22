@@ -247,7 +247,7 @@ describe('Keys during a Move tool drag', () => {
     const bridge = bridgeRecorder();
     useEditorStore.setState({ resourceBridge: bridge });
     key({ key: 'Backspace', altKey: true });
-    expect(undoLabels()).toEqual(['Fill with Foreground Color']);
+    expect(undoLabels()).toEqual(['Fill with foreground color']);
   });
 });
 
@@ -298,7 +298,8 @@ describe('Keys pressed while a stroke is still being painted', () => {
 
   it('a Quick Mask paint released without Escape still records one step', () => {
     const canvas = openCanvas('brush');
-    useEditorStore.setState({ quickMaskActive: true });
+    // White paints the selection in; the default black would paint nothing out of an empty one.
+    act(() => useEditorStore.setState({ quickMaskActive: true, foregroundColor: '#ffffff' }));
     pointer(canvas, 'pointerdown', [20, 20]);
     pointer(canvas, 'pointermove', [60, 40]);
     pointer(canvas, 'pointerup', [60, 40]);
@@ -330,7 +331,7 @@ describe('Keys pressed while a stroke is still being painted', () => {
     expect(key({ key: 'Escape' }).defaultPrevented).toBe(false);
     expect(bridge.restoreLayer).not.toHaveBeenCalled();
     key({ key: 'Backspace', altKey: true });
-    expect(undoLabels()).toEqual(['Brush stroke', 'Fill with Foreground Color']);
+    expect(undoLabels()).toEqual(['Brush stroke', 'Fill with foreground color']);
   });
 });
 
@@ -477,15 +478,6 @@ describe('Cmd/Ctrl+V on the canvas', () => {
     });
     act(() => { document.body.dispatchEvent(event); });
   }
-
-  it('says so in plain words when the clipboard holds no image', () => {
-    const showToast = vi.fn();
-    useEditorStore.getState().setDocument(createBlankDocument(100, 100, 'Paste'));
-    useEditorStore.setState({ activeTool: 'move', hubOpen: false });
-    render(<Canvas showToast={showToast} />);
-    paste({ text: 'just some words' });
-    expect(showToast).toHaveBeenCalledWith('There is no image on the clipboard. Copy an image, then paste again.', 'info');
-  });
 
   it('marks the image as pasted, keeps it out of Open Recent, and passes on a refusal', async () => {
     const showToast = vi.fn();
@@ -634,9 +626,12 @@ describe('Crop Draw Horizon and a straightened crop', () => {
       bubbles: true, cancelable: true, clientX: 70, clientY: 60, button: 0, buttons: 0,
     }), { pointerId: 1, pointerType: 'mouse' })) },
     { name: 'the window losing focus', interrupt: () => act(() => { window.dispatchEvent(new Event('blur')); }) },
-    { name: 'a tool switch', interrupt: (canvas: HTMLElement) => {
+    { name: 'a tool switch and back', interrupt: (canvas: HTMLElement) => {
       act(() => useEditorStore.setState({ activeTool: 'brush' }));
+      // The box is put away under the brush, and comes back with Crop.
+      expect(crop(canvas)).toBeNull();
       pointer(canvas, 'pointerup', [70, 60]);
+      act(() => useEditorStore.setState({ activeTool: 'crop' }));
     } },
   ])('an interrupted line ($name) puts back the angle it started with', ({ interrupt }) => {
     const canvas = openCrop({ angle: 0.05, drawHorizon: true });

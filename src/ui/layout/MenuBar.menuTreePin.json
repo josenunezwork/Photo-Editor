@@ -66,6 +66,21 @@
             "humanOnly": true
           },
           {
+            "label": "Duplicate Document",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.duplicate-document",
+            "sideEffect": "external",
+            "humanOnly": true
+          },
+          {
+            "label": "Brand Kits…",
+            "commandId": "editor.file.brand-kits",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
             "label": "Close Document",
             "disabled": true,
             "disabledReason": "Open or create a document first",
@@ -695,33 +710,45 @@
             "label": "-"
           },
           {
-            "label": "Flip Horizontal",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Flip Vertical",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Rotate 90° Right",
+            "label": "Flip Image Horizontal",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "menuOnly": true
           },
           {
-            "label": "Rotate 90° Left",
+            "label": "Flip Image Vertical",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "menuOnly": true
           },
           {
-            "label": "Rotate 180°",
+            "label": "Rotate Image 90° Right",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image 90° Left",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image 180°",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.rotate-180",
-            "sideEffect": "reversible-edit"
+            "sideEffect": "reversible-edit",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image by Angle…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-by-angle",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true,
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -738,6 +765,14 @@
             "disabledReason": "Open or create a document first",
             "sideEffect": "reversible-edit",
             "opensDialog": true
+          },
+          {
+            "label": "Reveal All",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.reveal-all",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -906,6 +941,18 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.dither-floyd-steinberg"
+          },
+          {
+            "label": "Flip Horizontal",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.flip-horizontal"
+          },
+          {
+            "label": "Flip Vertical",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.flip-vertical"
           },
           {
             "label": "Rotate 90° CW",
@@ -1203,6 +1250,22 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "Merge Layers",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.merge-layers",
+            "sideEffect": "destructive",
+            "humanOnly": true
+          },
+          {
+            "label": "Merge Visible",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.merge-visible",
+            "sideEffect": "destructive",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -1527,12 +1590,14 @@
               {
                 "label": "Collapse All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Expand All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Set Group Pass-through",
@@ -2539,6 +2604,15 @@
             "label": "-"
           },
           {
+            "label": "Two Up",
+            "shortcut": "Shift+Y",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Open another document to see two at once",
+            "commandId": "editor.view.toggle-two-up",
+            "humanOnly": true
+          },
+          {
             "label": "Zen Mode",
             "shortcut": "F",
             "checked": false,
@@ -2633,23 +2707,22 @@
             "children": [
               {
                 "label": "Layers",
-                "disabled": true,
-                "disabledReason": "Layers is already open in the Focus Dock",
+                "checked": true,
                 "commandId": "editor.window.toggle-layers-panel"
               },
               {
                 "label": "Adjust",
-                "disabled": false,
+                "checked": false,
                 "commandId": "editor.window.toggle-properties-panel"
               },
               {
                 "label": "History",
-                "disabled": false,
+                "checked": false,
                 "commandId": "editor.window.toggle-history-panel"
               },
               {
                 "label": "Color",
-                "disabled": false,
+                "checked": false,
                 "commandId": "editor.window.toggle-color-panel"
               },
               {
@@ -2735,12 +2808,12 @@
           {
             "label": "Collapse All Panels",
             "disabled": true,
-            "disabledReason": "Essentials focuses one panel"
+            "disabledReason": "Essentials shows one panel"
           },
           {
             "label": "Expand All Panels",
             "disabled": true,
-            "disabledReason": "Essentials focuses one panel"
+            "disabledReason": "Essentials shows one panel"
           },
           {
             "label": "-"
@@ -2875,6 +2948,21 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.file.document-info",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Duplicate Document",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.file.duplicate-document",
+            "sideEffect": "external",
+            "humanOnly": true
+          },
+          {
+            "label": "Brand Kits…",
+            "commandId": "editor.file.brand-kits",
             "sideEffect": "view",
             "opensDialog": true,
             "humanOnly": true
@@ -3600,33 +3688,45 @@
             "label": "-"
           },
           {
-            "label": "Flip Horizontal",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Flip Vertical",
-            "disabled": true,
-            "disabledReason": "Open or create a document first"
-          },
-          {
-            "label": "Rotate 90° Right",
+            "label": "Flip Image Horizontal",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "menuOnly": true
           },
           {
-            "label": "Rotate 90° Left",
+            "label": "Flip Image Vertical",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "menuOnly": true
           },
           {
-            "label": "Rotate 180°",
+            "label": "Rotate Image 90° Right",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image 90° Left",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image 180°",
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.rotate-180",
-            "sideEffect": "reversible-edit"
+            "sideEffect": "reversible-edit",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image by Angle…",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.rotate-by-angle",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true,
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -3643,6 +3743,14 @@
             "disabledReason": "Open or create a document first",
             "sideEffect": "reversible-edit",
             "opensDialog": true
+          },
+          {
+            "label": "Reveal All",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.reveal-all",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -3823,6 +3931,18 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.image.dither-floyd-steinberg"
+          },
+          {
+            "label": "Flip Horizontal",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.flip-horizontal"
+          },
+          {
+            "label": "Flip Vertical",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.image.flip-vertical"
           },
           {
             "label": "Rotate 90° CW",
@@ -4116,6 +4236,22 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "Merge Layers",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.merge-layers",
+            "sideEffect": "destructive",
+            "humanOnly": true
+          },
+          {
+            "label": "Merge Visible",
+            "disabled": true,
+            "disabledReason": "Open or create a document first",
+            "commandId": "editor.layer.merge-visible",
+            "sideEffect": "destructive",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -4631,12 +4767,14 @@
               {
                 "label": "Collapse All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Expand All Groups",
                 "disabled": true,
-                "disabledReason": "Open or create a document first"
+                "disabledReason": "Open or create a document first",
+                "sideEffect": "view"
               },
               {
                 "label": "Set Group Pass-through",
@@ -5475,6 +5613,15 @@
             "label": "-"
           },
           {
+            "label": "Two Up",
+            "shortcut": "Shift+Y",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Open another document to see two at once",
+            "commandId": "editor.view.toggle-two-up",
+            "humanOnly": true
+          },
+          {
             "label": "Zen Mode",
             "shortcut": "F",
             "checked": false,
@@ -5815,6 +5962,20 @@
             "label": "Document Info…",
             "disabled": false,
             "commandId": "editor.file.document-info",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Duplicate Document",
+            "disabled": false,
+            "commandId": "editor.file.duplicate-document",
+            "sideEffect": "external",
+            "humanOnly": true
+          },
+          {
+            "label": "Brand Kits…",
+            "commandId": "editor.file.brand-kits",
             "sideEffect": "view",
             "opensDialog": true,
             "humanOnly": true
@@ -6515,28 +6676,39 @@
             "label": "-"
           },
           {
-            "label": "Flip Horizontal",
-            "disabled": false
-          },
-          {
-            "label": "Flip Vertical",
-            "disabled": false
-          },
-          {
-            "label": "Rotate 90° Right",
+            "label": "Flip Image Horizontal",
             "disabled": false,
             "menuOnly": true
           },
           {
-            "label": "Rotate 90° Left",
+            "label": "Flip Image Vertical",
             "disabled": false,
             "menuOnly": true
           },
           {
-            "label": "Rotate 180°",
+            "label": "Rotate Image 90° Right",
+            "disabled": false,
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image 90° Left",
+            "disabled": false,
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image 180°",
             "disabled": false,
             "commandId": "editor.image.rotate-180",
-            "sideEffect": "reversible-edit"
+            "sideEffect": "reversible-edit",
+            "menuOnly": true
+          },
+          {
+            "label": "Rotate Image by Angle…",
+            "disabled": false,
+            "commandId": "editor.image.rotate-by-angle",
+            "sideEffect": "reversible-edit",
+            "opensDialog": true,
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -6552,6 +6724,13 @@
             "disabled": false,
             "sideEffect": "reversible-edit",
             "opensDialog": true
+          },
+          {
+            "label": "Reveal All",
+            "disabled": false,
+            "commandId": "editor.image.reveal-all",
+            "sideEffect": "reversible-edit",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -6731,6 +6910,14 @@
             "disabled": true,
             "disabledReason": "Select a raster layer first",
             "commandId": "editor.image.dither-floyd-steinberg"
+          },
+          {
+            "label": "Flip Horizontal",
+            "commandId": "editor.image.flip-horizontal"
+          },
+          {
+            "label": "Flip Vertical",
+            "commandId": "editor.image.flip-vertical"
           },
           {
             "label": "Rotate 90° CW",
@@ -7012,6 +7199,22 @@
             "disabled": true,
             "disabledReason": "Select a layer first",
             "sideEffect": "destructive"
+          },
+          {
+            "label": "Merge Layers",
+            "disabled": true,
+            "disabledReason": "Select a layer first",
+            "commandId": "editor.layer.merge-layers",
+            "sideEffect": "destructive",
+            "humanOnly": true
+          },
+          {
+            "label": "Merge Visible",
+            "disabled": true,
+            "disabledReason": "Show at least two layers first",
+            "commandId": "editor.layer.merge-visible",
+            "sideEffect": "destructive",
+            "humanOnly": true
           },
           {
             "label": "-"
@@ -7526,12 +7729,14 @@
               {
                 "label": "Collapse All Groups",
                 "disabled": true,
-                "disabledReason": "Add a group first"
+                "disabledReason": "Add a group first",
+                "sideEffect": "view"
               },
               {
                 "label": "Expand All Groups",
                 "disabled": true,
-                "disabledReason": "Add a group first"
+                "disabledReason": "Add a group first",
+                "sideEffect": "view"
               },
               {
                 "label": "Set Group Pass-through",
@@ -7843,7 +8048,8 @@
           {
             "label": "None",
             "shortcut": "Ctrl+D",
-            "disabled": false
+            "disabled": true,
+            "disabledReason": "Nothing is selected"
           },
           {
             "label": "Reselect",
@@ -7959,7 +8165,7 @@
           {
             "label": "Smooth…",
             "disabled": true,
-            "disabledReason": "Not available right now",
+            "disabledReason": "Make a selection first (M)",
             "opensDialog": true
           },
           {
@@ -7993,24 +8199,24 @@
           },
           {
             "label": "Load Selection…",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
+            "disabled": true,
+            "disabledReason": "Save a selection first",
             "commandId": "editor.select.load-selection",
             "sideEffect": "reversible-edit",
             "opensDialog": true
           },
           {
             "label": "Manage Saved Selections…",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
+            "disabled": true,
+            "disabledReason": "Save a selection first",
             "commandId": "editor.select.manage-saved-selections",
             "sideEffect": "view",
             "opensDialog": true
           },
           {
             "label": "Delete Saved Selection…",
-            "disabled": false,
-            "disabledReason": "Open or create a document first",
+            "disabled": true,
+            "disabledReason": "Save a selection first",
             "commandId": "editor.select.delete-saved-selection",
             "sideEffect": "destructive",
             "opensDialog": true
@@ -8350,6 +8556,15 @@
             "label": "-"
           },
           {
+            "label": "Two Up",
+            "shortcut": "Shift+Y",
+            "checked": false,
+            "disabled": true,
+            "disabledReason": "Open another document to see two at once",
+            "commandId": "editor.view.toggle-two-up",
+            "humanOnly": true
+          },
+          {
             "label": "Zen Mode",
             "shortcut": "F",
             "checked": false,
@@ -8662,6 +8877,13 @@
             "disabled": true,
             "disabledReason": "No unsaved work from an earlier session is waiting",
             "commandId": "editor.file.review-recovery-checkpoints",
+            "sideEffect": "view",
+            "opensDialog": true,
+            "humanOnly": true
+          },
+          {
+            "label": "Brand Kits…",
+            "commandId": "editor.file.brand-kits",
             "sideEffect": "view",
             "opensDialog": true,
             "humanOnly": true

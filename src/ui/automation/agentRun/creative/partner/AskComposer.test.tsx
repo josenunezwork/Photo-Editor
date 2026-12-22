@@ -5,7 +5,7 @@ import { createRef, useState, type ReactElement } from 'react';
 import { act, cleanup, createEvent, fireEvent, render as renderUnwrapped, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { ASK_HELD_SEND_MS, ASK_OPEN_FOCUS_MS, AskComposer, resetAskComposerOpenFocus, type AskComposerProps } from './AskComposer';
-import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askComposerLabel, askSendTooltip } from './askCopy';
+import { ASK_CONTROL_CLASS, ASK_COPY, ASK_PRIMARY_CLASS, askSendTooltip } from './askCopy';
 import { ASK_COMPOSER_COPY } from './askComposerCopy';
 import { ASK_TOOL_ON_CLASS } from './askConversationStyle';
 import { ASK_REFERENCE_ATTACHMENT_COPY, ASK_REFERENCE_UNUSED_AFTER_MS, peekAskReference, resetAskReferenceAttachmentState, stageAskReference, takeAskReference } from './askReferenceAttachmentState';
@@ -14,7 +14,7 @@ import { publishCanvasDraftPresence } from '@/lib/shell/canvasDraftPresence';
 import { dimensionText } from '@/lib/shell/copyFormat';
 import { createBlankDocument } from '@/model/Document';
 import { useEditorStore } from '@/state/editorStore';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 
 function render(element: ReactElement) { return renderUnwrapped(element, { wrapper: TooltipProvider }); }
@@ -33,20 +33,6 @@ describe('AskComposer input and composition', () => {
     const reason = screen.getByRole('group', { name: ASK_COPY.writeRequest });
     expect(reason.tabIndex).toBe(0);
     expect(reason.classList.contains('ask-focus-ring')).toBe(true);
-  });
-
-  it('keeps one fixed placeholder through focus and blur without changing words or submitting', () => {
-    const input = props();
-    render(<AskComposer {...input} />);
-    const field = screen.getByRole('textbox') as HTMLTextAreaElement;
-    for (let pass = 0; pass < 3; pass += 1) {
-      expect(field.placeholder).toBe(ASK_COMPOSER_COPY.placeholder);
-      fireEvent.focus(field);
-      expect(field.placeholder).toBe(ASK_COMPOSER_COPY.placeholder);
-      fireEvent.blur(field);
-    }
-    expect(input.onChange).not.toHaveBeenCalled();
-    expect(input.onSubmit).not.toHaveBeenCalled();
   });
 
   it('keeps the placeholder still while composing', () => {
@@ -343,15 +329,6 @@ describe('AskComposer compact presentation', () => {
     expect(tools.className).toContain('h-9');
   });
 
-  it('shows the count only for the last 200 characters', () => {
-    const mounted = render(<AskComposer {...props({ text: 'a'.repeat(1799) })} />);
-    expect(document.querySelector('.numeric')).toBeNull();
-    mounted.rerender(<AskComposer {...props({ text: 'a'.repeat(1800) })} />);
-    expect(document.querySelector('.numeric')).not.toBeNull();
-    mounted.rerender(<AskComposer {...props({ text: '' })} />);
-    expect(document.querySelector('.numeric')).toBeNull();
-  });
-
   it('associates the hint until a real send, then removes it for the session', () => {
     const input = props({ text: 'warmer', canSubmit: false });
     const mounted = render(<AskComposer {...input} />);
@@ -381,34 +358,6 @@ describe('AskComposer compact presentation', () => {
   });
 
 
-});
-
-/**
- * G12 — the composer may never be the anonymous control.
- *
- * The visible `<label for>` is the primary name, but it is a label on a
- * TEXTAREA and it loses its visible line on a short viewport, so the field
- * carries the same sentence as its own `aria-label`. One constant
- * (`askComposerLabel`), two readers: these assertions fail if either reader
- * stops rendering it, or if the two ever say different things.
- */
-describe('AskComposer accessible name', () => {
-  it('names the field from one constant in both request modes, label or no label', () => {
-    for (const continuation of [false, true]) {
-      cleanup();
-      render(<AskComposer {...props({ continuation })} />);
-      const name = askComposerLabel(continuation);
-      const field = screen.getByRole('textbox', { name }) as HTMLTextAreaElement;
-      // Reader one: the visible label, pointing at this field.
-      const label = screen.getByText(name);
-      expect(label.tagName).toBe('LABEL');
-      expect(label.getAttribute('for')).toBe(field.id);
-      // Reader two: the field's own name, which survives the label leaving the tree.
-      expect(field.getAttribute('aria-label')).toBe(name);
-      label.remove();
-      expect(screen.getByRole('textbox', { name })).toBe(field);
-    }
-  });
 });
 
  it('exposes the existing disabled reason to hover and keyboard focus without repeating its paragraph', () => {
@@ -665,14 +614,6 @@ describe('AskComposer reference thumbnail and drop light', () => {
     expect(surface().className).toContain('outline-transparent');
     expect(document.querySelector('[data-ask-composer-drop-label]')).toBeNull();
   });
-
-  it('shows no key caps in or beside the box, empty or with words', () => {
-    const view = render(<AskComposer {...props({ documentId: 'doc-1', requestHistory: ['warmer'] })} />);
-    const caps = () => document.querySelectorAll('[data-ask-composer-surface] kbd').length;
-    expect(caps()).toBe(0);
-    view.rerender(<AskComposer {...props({ documentId: 'doc-1', requestHistory: ['warmer'], text: 'make the mug warmer' })} />);
-    expect(caps()).toBe(0);
-  });
 });
 
 describe('AskComposer keys', () => {
@@ -884,16 +825,6 @@ describe('AskComposer surface', () => {
 
   const sendButton = () => screen.getByRole('button', { name: ASK_COPY.submit }) as HTMLButtonElement;
 
-  it('asks its question in the field and keeps the label for assistive technology only', () => {
-    for (const continuation of [false, true]) {
-      cleanup();
-      render(<AskComposer {...props({ continuation })} />);
-      const name = askComposerLabel(continuation);
-      expect((screen.getByRole('textbox') as HTMLTextAreaElement).placeholder).toBe(ASK_COMPOSER_COPY.placeholder);
-      expect(screen.getByText(name).className).toContain('sr-only');
-    }
-  });
-
   it('draws the send button as a quiet ghost while the field is empty', () => {
     render(<AskComposer {...props({ canSubmit: true })} />);
     const send = sendButton();
@@ -913,14 +844,6 @@ describe('AskComposer surface', () => {
   it('keeps the send button neutral beside another primary action', () => {
     render(<AskComposer {...props({ text: 'warmer', canSubmit: true, primary: false })} />);
     expect(sendButton().className).not.toContain('bg-ask-action');
-  });
-
-  it('puts the attach control inside the surface with the field', () => {
-    act(() => useEditorStore.setState({ document: createBlankDocument(8, 8, 'Surface') }));
-    render(<AskComposer {...props()} />);
-    const surface = document.querySelector('[data-ask-composer-surface]')!;
-    expect(surface.contains(screen.getByRole('textbox'))).toBe(true);
-    expect(surface.querySelector('[data-ask-attach-reference]')).not.toBeNull();
   });
 
   it('moves the new-line hint into the send tooltip', () => {

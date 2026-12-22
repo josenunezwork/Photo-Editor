@@ -1,11 +1,11 @@
+import { runImageCollectionTransaction, imageCollectionEditionPixelWindow } from '@/lib/library/imageCollectionAccess';
 import { verifyStoredCollectionQualityPage } from './collectionQualityStorage';
 /** Local collection transactions serialize lifecycle, shared pixels and conservative worker accounting. */
 import { isRecord } from '@/lib/guards';
 import { readExactDataRecord } from '@/lib/automation/core/exactData';
-import { runImageCollectionTransaction } from '@/lib/library/libraryDb';
 import type { ImageCollectionTransaction } from '@/lib/library/imageCollectionTransactions';
 import { collectionForgetKey, collectionSpoolKey, IMAGE_COLLECTION_ERASE_ID, IMAGE_COLLECTION_METADATA_LIMIT_BYTES,
-  imageCollectionIdFromKey, imageCollectionProjectIdFromKey, imageCollectionUsage, imageCollectionEditionPixelWindow, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
+  imageCollectionIdFromKey, imageCollectionProjectIdFromKey, imageCollectionUsage, type ImageCollectionRows } from '@/lib/library/imageCollectionSchema';
 import { SHARED_IMAGE_QUOTA_BYTES, SHARED_IMAGE_QUOTA_ID, sharedImageQuotaUsage, sharedImageActiveItems } from '@/lib/library/sharedImageQuota';
 import { PROCESS_RESOURCE_NAMES, scopedResourceName } from '@/lib/platform/resourceScope';
 import { listProjectMethods, type GeneralImageMethodFence } from '@/lib/automation/generalImage/methodLibrary';
@@ -209,9 +209,15 @@ async function read(projectId: string, collectionId: string): Promise<GeneralIma
   const header = await runImageCollectionTransaction(projectId, 'readonly', view => readStoredCollectionHeader(view.rows, projectId, collectionId));
   if (!header) return null; return immutable(collectionSnapshot(await internals.load(header.fence)));
 }
-async function list(projectId: string): Promise<readonly GeneralImageCollectionSnapshot[]> {
+async function list(projectId: string, onUnreadable?: (collectionId: string) => void): Promise<readonly GeneralImageCollectionSnapshot[]> {
   const ids = await runImageCollectionTransaction(projectId, 'readonly', view => view.rows.headers.flatMap(row => isRecord(row) && imageCollectionProjectIdFromKey(row.id) === projectId && imageCollectionIdFromKey(row.id) ? [imageCollectionIdFromKey(row.id)!] : []));
-  const result: GeneralImageCollectionSnapshot[] = []; for (const id of ids) { const snapshot = await read(projectId, id); if (snapshot) result.push(snapshot); } return Object.freeze(result);
+  const result: GeneralImageCollectionSnapshot[] = []; const failures: { id: string; error: unknown }[] = [];
+  for (const id of ids) {
+    try { const snapshot = await read(projectId, id); if (snapshot) result.push(snapshot); } catch (error) { failures.push({ id, error }); }
+  }
+  if (failures.length && !result.length && !onUnreadable) throw failures[0]!.error;
+  for (const { id } of failures) onUnreadable?.(id);
+  return Object.freeze(result);
 }
 const readers = createCollectionReadPorts(internals);
 const delivery = createCollectionDeliveryPersistence(internals, readers);

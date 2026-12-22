@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDock';
+import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDockView';
 import { useEditorStore } from '@/state/editorStore';
 import { CanvasActionsProvider } from '@/ui/canvas/CanvasActionsContext';
 import { TooltipProvider } from '@/ui/primitives';
@@ -57,10 +57,11 @@ describe('PropertiesPanel effect edit safety', () => {
     slider.focus();
     expect(history()).toHaveLength(0);
     fireEvent.keyDown(slider, { key: 'ArrowRight' });
+    fireEvent.keyUp(slider, { key: 'ArrowRight' });
     const changed = fixture.effect(fixture.vibranceId).params.vibrance;
     expect(changed).not.toBe(original);
     expect(history()).toHaveLength(1);
-    expect(history()[0]?.label).toBe('Vibrance: Vibrance');
+    expect(history()[0]?.label).toBe('Change Vibrance');
     expect(fixture.effect(fixture.brightnessId).params.brightness).toBe(0);
     act(() => useEditorStore.getState().undo());
     expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(original);
@@ -91,23 +92,21 @@ describe('PropertiesPanel effect edit safety', () => {
 
   it('discards an uncommitted numeric value on Escape without changing the document or history', () => {
     const fixture = setup();
-    fireEvent.keyDown(screen.getByRole('slider', { name: 'Vibrance' }), { key: 'Enter' });
     const input = screen.getByLabelText('Vibrance value') as HTMLInputElement;
     input.focus();
-    fireEvent.change(input, { target: { value: '0.8' } });
+    fireEvent.change(input, { target: { value: '80' } });
     expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(0);
     fireEvent.keyDown(input, { key: 'Escape' });
     fireEvent.blur(input);
-    expect(screen.queryByLabelText('Vibrance value')).toBeNull();
+    expect(input.value).toBe('0');
     expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(0);
     expect(history()).toHaveLength(0);
   });
   it('commits a typed effect value on Enter as one reversible change', () => {
     const fixture = setup();
-    fireEvent.keyDown(screen.getByRole('slider', { name: 'Vibrance' }), { key: 'Enter' });
     const input = screen.getByLabelText('Vibrance value') as HTMLInputElement;
     input.focus();
-    fireEvent.change(input, { target: { value: '0.35' } });
+    fireEvent.change(input, { target: { value: '35' } });
     expect(fixture.effect(fixture.vibranceId).params.vibrance).toBe(0);
     expect(history()).toHaveLength(0);
     fireEvent.keyDown(input, { key: 'Enter' });

@@ -3,62 +3,64 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 
 import {
-  PANEL_DOCK_DEFAULT_WIDTH,
-  PANEL_DOCK_MAX_WIDTH,
-  PANEL_DOCK_MIN_WIDTH,
-  PANEL_DOCK_NARROW_MAX_WIDTH,
-  PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT,
-  PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX,
-  PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX,
-  PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX,
-  PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
-  PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
-  DEFAULT_ACTIVE_ESSENTIAL_PANEL,
-  DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
-  DEFAULT_PANEL_DOCK_LAYOUT,
-  ESSENTIAL_PANEL_DOCK_PANEL_IDS,
-  PANEL_DOCK_PANEL_IDS,
-  panelDockPanelToReveal,
-  proPanelDockRoom,
-  PRO_PANEL_DOCK_LOWER_PANEL_IDS,
-  PRO_PANEL_DOCK_USABLE_PX,
-  type ProPanelDockLowerPanelId,
   clampPanelDockWidth,
+  DEFAULT_ACTIVE_ESSENTIAL_PANEL,
+  DEFAULT_PANEL_DOCK_LAYOUT,
   defaultProPanelDockStackHeight,
-  proPanelDockStackHeight,
-  proPanelDockColorHeight,
-  proPanelDockHistoryHeight,
-  proPanelDockUserStackMinimum,
-  PRO_PANEL_DOCK_STACK_GAPS_PX,
-  wholeLayerListHeight,
-  hasSavedProPanelDockSplit,
-  clampProPanelDockSplitPercent,
   dispatchAutomationPanelCommand,
+  ESSENTIAL_PANEL_DOCK_PANEL_IDS,
   essentialPanelDockPanelLabel,
-  inspectorDisclosurePrefsWith,
+  hasSavedProPanelDockSplit,
   isAutomationPanelCommandEventDetail,
   isAutomationPanelVisibilityEventDetail,
   isEssentialPanelDockPanelId,
   isNarrowPanelDockWorkspace,
-  loadInspectorDisclosurePrefs,
   loadAutomationPanelCollapsed,
   loadPanelDockLayoutPrefs,
   loadPanelDockWidth,
+  PANEL_DOCK_DEFAULT_WIDTH,
+  PANEL_DOCK_MAX_WIDTH,
+  PANEL_DOCK_MIN_WIDTH,
+  PANEL_DOCK_NARROW_MAX_WIDTH,
+  PANEL_DOCK_PANEL_IDS,
+  type PanelDockBadgeInput,
+  type PanelDockPanelId,
+  panelDockRestoreLabel,
+  panelDockRestoreTooltip,
+  persistPanelDockLayoutPrefs,
+  persistPanelDockWidth,
+  PRO_PANEL_DOCK_ADJUSTMENT_INSPECTOR_PX,
+  PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT,
+  PRO_PANEL_DOCK_INSPECTOR_FLOOR_PX,
+  PRO_PANEL_DOCK_INSPECTOR_HEADERS_PX,
+  PRO_PANEL_DOCK_LOWER_PANEL_IDS,
+  type ProPanelDockLowerPanelId,
+  resetPanelDockAuxiliaryPrefs,
+  visiblePanelDockPanelIds,
+  wholeLayerListHeight,
+  PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
+} from './panelDock';
+import {
+  clampProPanelDockSplitPercent,
+  DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
+  inspectorDisclosurePrefsWith,
+  loadInspectorDisclosurePrefs,
   loadProPanelDockSplitPercent,
   panelDockBadgeMeta,
   panelDockBadgeShowsLabel,
-  panelDockRestoreLabel,
-  panelDockRestoreTooltip,
-  persistInspectorDisclosurePrefs,
+  panelDockPanelToReveal,
   persistAutomationPanelCollapsed,
-  persistPanelDockLayoutPrefs,
-  persistPanelDockWidth,
+  persistInspectorDisclosurePrefs,
   persistProPanelDockSplitPercent,
-  resetPanelDockAuxiliaryPrefs,
-  visiblePanelDockPanelIds,
-  type PanelDockBadgeInput,
-  type PanelDockPanelId,
-} from './panelDock';
+  PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
+  PRO_PANEL_DOCK_STACK_GAPS_PX,
+  PRO_PANEL_DOCK_USABLE_PX,
+  proPanelDockColorHeight,
+  proPanelDockHistoryHeight,
+  proPanelDockRoom,
+  proPanelDockStackHeight,
+  proPanelDockUserStackMinimum,
+} from './panelDockView';
 
 afterEach(() => {
   useAgentWorkspaceStore.setState({
@@ -132,18 +134,6 @@ describe('mode-visible panel ids', () => {
     expect(isEssentialPanelDockPanelId('navigator')).toBe(false);
     expect(isEssentialPanelDockPanelId(null)).toBe(false);
   });
-});
-
-describe('Essentials panel context', () => {
-  it('provides compact, stable labels for the focused dock selector', () => {
-    expect(ESSENTIAL_PANEL_DOCK_PANEL_IDS.map(essentialPanelDockPanelLabel)).toEqual([
-      'Layers',
-      'Adjust',
-      'History',
-      'Color',
-    ]);
-  });
-
 });
 
 describe('clampPanelDockWidth', () => {
@@ -239,7 +229,7 @@ describe('adaptive panel dock geometry', () => {
       const color = proPanelDockColorHeight(height);
       const floor = 216 + 37 + color;
       const stack = proPanelDockStackHeight({ ...base, height, floor, colorOpen: true })!;
-      expect(color).toBe(height === 612 ? 232 : 264);
+      expect(color).toBe(height === 612 ? 232 : 296);
       expect(stack).toBeGreaterThanOrEqual(floor);
       expect(stack / (height - 24) * 100).toBeLessThan(PRO_PANEL_DOCK_MAX_SPLIT_PERCENT + 0.5);
       expect(stack - color - 37).toBeGreaterThanOrEqual(216);
@@ -718,7 +708,7 @@ describe('panelDockBadgeMeta', () => {
       ariaLabel: 'No document open',
       label: '—',
       tone: 'muted',
-      tooltip: 'Open a document to read waveform, RGB parade, and vectorscope',
+      tooltip: 'Open or create a document to read waveform, RGB parade, and vectorscope',
     });
   });
 

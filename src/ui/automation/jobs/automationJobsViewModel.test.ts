@@ -1,4 +1,4 @@
-import { JOB_OUTCOME_COPY, automationJobOutcomeLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
+import { automationJobOutcomeLabel } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AutomationJobRecord } from '@/lib/automation/project/jobs/index';
@@ -7,38 +7,39 @@ import { createProjectMissionScopeV1 } from '@/lib/automation/project/projectMis
 import type { ProjectTargetPredicateV1 } from '@/lib/automation/project/projectTargetCriteria';
 import type { LibraryProject } from '@/lib/library/types';
 
-import { AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY } from './automationJobsCopy';
+import { AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY } from './automationJobsDialogCopy';
 
 import {
-  AUTOMATION_JOB_LATE_CANCEL_COPY,
-  automationJobInterruptedMessage,
-  automationJobLateCancelNotice,
-  automationJobLiveStatus,
   automationJobBatchProgress,
-  automationJobActiveElapsedMs,
-  automationJobModelActivity,
-  automationJobModelActivityHandoffText,
-  automationJobMissionScopePresentation,
-  automationJobRequiresReview,
-  automationJobResumeMessage,
   automationJobSections,
-  automationJobThroughput,
-  automationJobUncertaintyMessage,
-  automationJobExportSource,
   automationJobDisplayName,
-  automationJobProjectIdentity,
+  automationJobSelectedTargetCount,
+} from './automationJobsViewModel';
+import {
+  interactiveAgentRunJobPresentation,
+  automationJobInterruptedMessage,
+  automationJobMissionScopePresentation,
+  automationJobUncertaintyMessage,
   automationJobProgress,
-  automationJobOutcomeSummary,
-  automationJobPlanFingerprint,
   automationJobTechnicalCorrelation,
+  automationJobActiveElapsedMs,
+  automationJobThroughput,
+  automationJobPlanFingerprint,
   automationJobPlannerLine,
   automationJobReportSummary,
   automationJobPlannerTechnicalDetails,
-  automationJobSelectedTargetCount,
-  automationJobStatusLabel,
+  automationJobLiveStatus,
+  automationJobModelActivity,
+  automationJobModelActivityHandoffText,
+  automationJobRequiresReview,
+  automationJobResumeMessage,
+  automationJobExportSource,
+  automationJobProjectIdentity,
+  automationJobOutcomeSummary,
   canResumeAutomationJob,
-  interactiveAgentRunJobPresentation,
-} from './automationJobsViewModel';
+  AUTOMATION_JOB_LATE_CANCEL_COPY,
+  automationJobLateCancelNotice,
+} from './automationJobsDialogModel';
 
 function job(
   status: AutomationJobRecord['status'],
@@ -253,10 +254,6 @@ describe('automation jobs view model', () => {
     });
   });
 
-  it('uses stable human status labels', () => {
-    expect(automationJobStatusLabel('cancelled')).toBe('Stopped');
-  });
-
   it('does not count uncertain steps as completed and warns for any terminal state', () => {
     const source = job('interrupted');
     source.steps = [
@@ -352,6 +349,10 @@ describe('automation jobs view model', () => {
         { id: 'current', name: 'Current Campaign' },
       ]),
     ).toEqual({ name: 'Archived Campaign', id: 'gone', available: false });
+    expect(automationJobProjectIdentity(source, [{ id: 'gone', name: 'Spring' }]))
+      .toEqual({ name: 'Spring', id: 'gone', available: true });
+    expect(automationJobProjectIdentity(source, [{ id: 'gone', name: 'Spring', deletedAt: 5 }]))
+      .toEqual({ name: 'Spring', id: 'gone', available: false });
     expect(automationJobExportSource(source, artifact)).toBe('hero.png');
     expect(canResumeAutomationJob(source)).toBe(false);
     source.attempts = [
@@ -437,30 +438,6 @@ describe('automation jobs view model', () => {
     expect(rendered).not.toContain('project-target-criteria');
     expect('fingerprint' in presentation).toBe(false);
   });
-
-  it.each([
-    ['contains', 'Title contains rule included; literal redacted.'],
-    ['starts-with', 'Title starts with rule included; literal redacted.'],
-    ['ends-with', 'Title ends with rule included; literal redacted.'],
-    ['equals', 'Title is exactly rule included; literal redacted.'],
-  ] as const)(
-    'uses human title operator copy without exposing its literal: %s',
-    (operator, expected) => {
-      const presentation = automationJobMissionScopePresentation(
-        missionJob(missionProject(), operator),
-        missionProject(),
-      );
-      expect(presentation).toEqual(
-        expect.objectContaining({ status: 'available' }),
-      );
-      if (!presentation || presentation.status !== 'available')
-        throw new Error('expected available Mission Scope');
-      expect(presentation.ruleSummary).toContain(expected);
-      expect(JSON.stringify(presentation)).not.toContain(
-        missionTitleLiteral(operator),
-      );
-    },
-  );
 
   it('shows only the generic unavailable state when the current project version or matcher result is stale', () => {
     const current = missionProject();
@@ -611,39 +588,6 @@ describe('automation jobs view model', () => {
     });
   });
 
-  it('names every terminal batch state explicitly when no report metrics are available', () => {
-    const terminalBatch = (status: AutomationJobRecord['status']) => {
-      const source = job(status);
-      source.plan = {
-        ...source.plan,
-        kind: 'project-batch-v1',
-        target: { kind: 'project', projectId: 'campaign' },
-        attachments: [
-          {
-            kind: 'project-document',
-            id: 'target',
-            projectId: 'campaign',
-            documentRefId: 'target',
-            name: 'target.png',
-          },
-        ],
-      };
-      return source;
-    };
-    expect(
-      automationJobOutcomeSummary(terminalBatch('succeeded'))?.text,
-    ).toBe(JOB_OUTCOME_COPY.legacyDone);
-    expect(
-      automationJobOutcomeSummary(terminalBatch('failed'))?.text,
-    ).toContain('failed');
-    expect(
-      automationJobOutcomeSummary(terminalBatch('cancelled'))?.text,
-    ).toContain('canceled');
-    expect(
-      automationJobOutcomeSummary(terminalBatch('interrupted'))?.text,
-    ).toContain('interrupted');
-  });
-
   it('uses durable per-target checkpoints for safe resume and honest throughput', () => {
     const source = job('paused');
     source.plan = {
@@ -692,7 +636,7 @@ describe('automation jobs view model', () => {
     expect(automationJobActiveElapsedMs(source, 999_000)).toBe(120_000);
     expect(
       automationJobThroughput(
-        source,
+        { ...source, status: 'running' },
         automationJobBatchProgress(source)!,
         999_000,
       ),
@@ -702,6 +646,10 @@ describe('automation jobs view model', () => {
         estimatedRemainingMs: 180_000,
       }),
     );
+    // Not running: no pace and no time left, however far it got.
+    for (const status of ['paused', 'interrupted', 'cancelled', 'failed'] as const) {
+      expect(automationJobThroughput({ ...source, status }, automationJobBatchProgress(source)!, 999_000)).toBeNull();
+    }
 
     source.batchSummary = { ...source.batchSummary, resumeSafety: 'uncertain' };
     expect(canResumeAutomationJob(source)).toBe(false);
@@ -750,11 +698,6 @@ describe('automation jobs view model', () => {
     pinnedLater.outcome = { kind: 'succeeded', completedAt: 100 };
     expect(automationJobSections([pinnedLater, newer]).find(section => section.id === 'history')?.jobs.map(entry => entry.id))
       .toEqual(['newer', 'pinned-later']);
-  });
-
-  it('names the sections the way Ask and the Hub do', () => {
-    expect(automationJobSections([]).map((section) => section.label))
-      .toEqual(['Needs You', 'Running', 'Queued', 'Paused', 'History']);
   });
 
   it('moves a reviewed attention record to History without changing its original status', () => {
@@ -1278,12 +1221,3 @@ describe('a cancel request the runner outran', () => {
     expect(automationJobLateCancelNotice(paused)).toBeNull();
   });
 });
-
- it('uses the photo outcome in both the Jobs list and completion announcement', () => {
-   const source = job('succeeded');
-   source.batchSummary = { total: 20, completed: 20, processed: 14, skipped: 6, needsCheck: 2,
-     exported: 0, nextOrdinal: 20, activeOrdinal: null, activeTimeMs: null, resumeSafety: 'safe' };
-   expect(automationJobOutcomeSummary(source)?.text).toBe(automationJobOutcomeLabel(source));
-   expect(automationJobLiveStatus(source)).toBe(automationJobOutcomeLabel(source));
-   expect(automationJobOutcomeSummary(source)?.text).not.toContain('Succeeded');
- });

@@ -107,6 +107,22 @@ downloads before making another copy. An uncertain request says the download may
 its reason visible and asks you to review the editor. Starting another copy requires a new Save As
 visit. Before submission, **Cancel** closes without saving.
 
+### 16-bit photos
+
+A 16-bit PNG that carries no color profile, and a 16-bit TIFF, open with their 16 bits per channel, and a `.gimpshop` file
+keeps them: **Save Project**, **Save Project As…**, **Duplicate** and recovery copies hold every layer's own values beside
+the 8-bit pixels. The file is about five times larger than the 8-bit one. An 8-bit photo is saved as before.
+
+- Merging layers, Ask, some filters and saving to a project work in 8 bits. The editor says so when the photo opens, and
+  again at a photo's first save to a project.
+- A 16-bit PNG with a color profile, a floating-point (HDR) TIFF, a photo over about 67 megapixels, a photo opened
+  smaller to fit the device, and an image placed as a layer still come in at 8 bits. The editor says so then.
+- When the file would pass the 512 MB a project file may be, the largest layers are saved in 8 bits and a notice says how
+  many. The open photo still has 16 bits, so export a **16-bit TIFF** to keep them.
+- If a layer's 16-bit values are damaged, or do not match the 8-bit pixels beside them, that layer opens in 8 bits and a
+  notice says so.
+- An editor from before 17 December 2026 cannot open a file that holds 16-bit layers and says so.
+
 ### How do I go back to the last saved version?
 
 Choose **File ▸ Revert to Saved**, or type `revert` in **Search Commands**. A photo opened from a project goes back to the
@@ -760,9 +776,9 @@ editor’s compositing, with a warning about Photoshop’s different defaults. E
 inner-glow and bevel instances are omitted with a warning; disabled styles are also omitted.
 Review the actual warning list for the prepared file.
 
-PSD export is memory-bounded before it starts. A document that would need more than a 1 GB estimated
-browser working set is refused up front with a message that names the estimate, the limit, and the
-remedy: *"Reduce the canvas dimensions, layer count, or masks before exporting."* A finished file
+PSD export is memory-bounded before it starts. A document estimated to need more than 1 GB of
+memory is refused up front with a message that names the estimate, the limit, and the
+remedy: *"Use a smaller canvas or fewer layers, then try again."* A finished file
 above 512 MB is likewise refused rather than handed over.
 
 ## Flattened snapshots
@@ -823,8 +839,10 @@ These live in the **Project Hub** (`Cmd+Shift+P`), inside a project's detail vie
   downloads before retrying. Selection does not change the scope of Export Project.
 - **Back Up Project…** — writes a portable `.gimpshoproj`: one ZIP holding a manifest plus, per
   document, either a full-fidelity `.gimpshop` archive (for snapshot documents) or the original file
-  bytes verbatim (for linked files). It carries project metadata and your culling decisions (ratings
-  and flags). It deliberately excludes per-document version history, on-device analytics, and
+  bytes verbatim (for linked files). It carries project metadata, your culling decisions (ratings
+  and flags), product groups and details, the Instructions for Ask, saved decisions and the settings of saved looks; a
+  dialog lists all of it first. See
+  [Portable project archives](project-hub.md#portable-project-archives-gimpshoproj). It deliberately excludes per-document version history, on-device analytics, and
   placeholder documents whose bytes live on another device. Limits: 5,000 documents,
   512 MiB per expanded entry, 64 GiB in all.
 - When some documents could not be included, the export stops for review rather than downloading
@@ -920,8 +938,8 @@ the current state.
 
 **"The layered file could not be prepared. No download was requested. Review the document and try
 again."** — The OpenRaster or Photoshop writer refused. Specific causes it can report include a merged readback
-that did not arrive, merged dimensions that do not match the canvas, a PSD working-set estimate above
-the 1 GB limit, and a PSD output above the 512 MB limit.
+that did not arrive and merged dimensions that do not match the canvas. A PSD that needs more than 1 GB of memory, or
+that would be larger than 512 MB, says so instead.
 
 **“The canvas is not ready for export. Check the canvas before trying again.”** — A layered interchange
 export was refused before it started because the canvas renderer was unavailable. Check the current

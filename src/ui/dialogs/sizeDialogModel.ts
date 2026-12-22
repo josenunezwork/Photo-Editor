@@ -1,27 +1,38 @@
-import { formatBytes, formatDpi } from '@/lib/document/documentStats';
+import { formatBytes, formatDpi, formatMegapixels } from '@/lib/document/documentStats';
+import { MIN_IMAGE_DPI } from '@/lib/export/resolution';
 import { evaluateNumberExpression } from '@/lib/shell/numberMath';
 import { arrowText, dimensionText, numberText } from '@/lib/shell/copyFormat';
+import type { FrameSize } from '@/lib/document/canvasFrame';
 import type { CanvasAnchor } from '@/model/EditorValueTypes';
 
-/** The pure half of Image Size, Canvas Size and Content-Aware Scale: units, typed entries and the edge sentence. */
+/** The pure half of Image Size, Canvas Size and Content-Aware Scale: units, typed entries and what the new size comes to. */
 
-export type SizeUnit = 'px' | '%' | 'in';
+export type SizeUnit = 'px' | '%' | 'in' | 'cm';
 
-export const SIZE_UNIT_NAMES: Record<SizeUnit, string> = { '%': 'percent', in: 'inches', px: 'pixels' };
+const CM_PER_INCH = 2.54;
 
-export const SIZE_UNIT_ITEMS = [
+/** Whether a unit measures paper, so its figures hang on the resolution as well as on the pixels. */
+export function isPrintUnit(unit: SizeUnit): unit is 'in' | 'cm' {
+  return unit === 'in' || unit === 'cm';
+}
+
+export const SIZE_UNIT_NAMES: Record<SizeUnit, string> = { '%': 'percent', cm: 'centimeters', in: 'inches', px: 'pixels' };
+
+export const SIZE_UNIT_ITEMS: ReadonlyArray<{ ariaLabel: string; label: string; value: SizeUnit }> = [
   { ariaLabel: 'Pixels', label: 'px', value: 'px' },
   { ariaLabel: 'Percent', label: '%', value: '%' },
   { ariaLabel: 'Inches', label: 'in', value: 'in' },
+  { ariaLabel: 'Centimeters', label: 'cm', value: 'cm' },
 ];
 
-/** The document a unit is read against: percent of its size, inches at its resolution. */
+/** The document a unit is read against: percent of its size, inches and centimeters at its resolution. */
 export interface SizeSource { dpi: number; height: number; width: number }
 
 /** Pixels in one `unit` along a side that is `sourcePx` long today. */
 export function pixelsPerUnit(unit: SizeUnit, sourcePx: number, dpi: number): number {
   if (unit === '%') return Math.max(1, sourcePx) / 100;
   if (unit === 'in') return Math.max(1, dpi);
+  if (unit === 'cm') return Math.max(1, dpi) / CM_PER_INCH;
   return 1;
 }
 
@@ -39,7 +50,7 @@ export function displayInUnit(px: number, unit: SizeUnit, perUnit: number): numb
 export function readSizeEntry(text: string, current: number, unit: SizeUnit, perUnit: (unit: SizeUnit) => number): number | null {
   // "1,200" as people write it; any other comma is left for the parser to refuse.
   const plain = text.replace(/(\d),(?=\d{3}(?:\D|$))/gu, '$1');
-  const suffix = /(px|%|in)\s*$/iu.exec(plain);
+  const suffix = /(px|%|in|cm)\s*$/iu.exec(plain);
   if (!suffix) return evaluateNumberExpression(plain, current);
   const typedUnit = suffix[1]!.toLowerCase() as SizeUnit;
   const ratio = perUnit(typedUnit) / perUnit(unit);
@@ -47,81 +58,85 @@ export function readSizeEntry(text: string, current: number, unit: SizeUnit, per
   return value === null ? null : Number((value * ratio).toFixed(6));
 }
 
-export interface SizeSummaryFact {
-  label: string;
-  tone: 'muted' | 'warn';
-  value?: string;
-}
+export interface SizeSummaryFact { label: string; value: string }
 
 /** Bytes of the flat 8-bit picture: what the size costs before a file format compresses it. */
 function uncompressedText(width: number, height: number): string {
   return formatBytes(width * height * 4);
 }
 
-export function sizeResultFacts(source: SizeSource, width: number, height: number): SizeSummaryFact[] {
-  const before = uncompressedText(source.width, source.height);
-  const after = uncompressedText(width, height);
-  const dpi = Math.max(1, source.dpi);
+/** "22.22 × 14.82 in at 72 ppi": how large `size` prints at `dpi`, in centimeters when the dialog counts in them. */
+export function printSizeText(size: FrameSize, dpi: number, unit: SizeUnit): string {
+  const paper = unit === 'cm' ? 'cm' : 'in';
+  const perUnit = pixelsPerUnit(paper, 1, dpi);
+  return `${dimensionText(numberText(size.width / perUnit), numberText(size.height / perUnit), '')} ${paper} at ${formatDpi(dpi)} ppi`;
+}
+
+/** What the new size comes to. `dpi` is the resolution it will have, the photo's own unless the dialog changes it. */
+export function sizeResultFacts(source: SizeSource, size: FrameSize, unit: SizeUnit = 'px', dpi = source.dpi): SizeSummaryFact[] {
+  const change = (before: string, after: string) => (before === after ? after : arrowText(before, after));
   return [
-    { label: 'Uncompressed', tone: 'muted', value: before === after ? after : arrowText(before, after) },
-    {
-      label: 'Print size',
-      tone: 'muted',
-      value: `${dimensionText(numberText(width / dpi), numberText(height / dpi), '')} in at ${formatDpi(source.dpi)} px/in`,
-    },
+    { label: 'Megapixels', value: change(formatMegapixels(source.width * source.height), formatMegapixels(size.width * size.height)) },
+    { label: 'Uncompressed', value: change(uncompressedText(source.width, source.height), uncompressedText(size.width, size.height)) },
+    { label: 'Print size', value: printSizeText(size, dpi, unit) },
   ];
 }
 
-export const ANCHOR_FACTORS: Record<CanvasAnchor, { x: number; y: number }> = {
-  'top-left': { x: 0, y: 0 },
-  top: { x: 0.5, y: 0 },
-  'top-right': { x: 1, y: 0 },
-  left: { x: 0, y: 0.5 },
-  center: { x: 0.5, y: 0.5 },
-  right: { x: 1, y: 0.5 },
-  'bottom-left': { x: 0, y: 1 },
-  bottom: { x: 0.5, y: 1 },
-  'bottom-right': { x: 1, y: 1 },
-};
+/** Photoshop's own ceiling, far above any printer or scanner. */
+export const MAX_SIZE_DPI = 9999;
 
-function sidesText(sides: ReadonlyArray<{ name: string; px: number }>): string {
-  const byAmount = new Map<number, string[]>();
-  for (const side of sides) {
-    byAmount.set(side.px, [...(byAmount.get(side.px) ?? []), side.name]);
-  }
-  return [...byAmount].map(([px, names]) => numberText(px) + ' px ' + (
-    names.length === 4 ? 'on every side'
-      : names.length > 1 ? names.slice(0, -1).join(', ') + ' and ' + names[names.length - 1]!
-        : names[0]!
-  )).join(', ');
+export interface PrintedSize { dpi: number; size: FrameSize }
+
+/** Four decimals outlive every resolution a file format stores, and keep 1600 px over 7 in from trailing sixteen digits. */
+function tidyDpi(dpi: number): number {
+  return Math.round(dpi * 10_000) / 10_000;
 }
 
 /**
- * What a Canvas Size change does to each edge: "Adds 160 px left and right", "Cuts 100 px bottom". Rounds the shift the
- * way `planDocumentGeometry` does, so an odd pixel is named on the side it lands on. Empty when nothing changes.
+ * A new resolution. While pixels may change and the fields count in inches or centimeters, the paper size stays and
+ * the pixels follow; otherwise the pixels stay and the paper size follows. `held` is true when the longer side
+ * stopped at `maxPx`, which stops the resolution too.
  */
-export function canvasEdgeLines(
-  source: { height: number; width: number },
-  target: { height: number; width: number },
-  anchor: CanvasAnchor,
-): string[] {
-  const factor = ANCHOR_FACTORS[anchor];
-  const across = target.width - source.width;
-  const down = target.height - source.height;
-  const left = Math.round(across * factor.x);
-  const top = Math.round(down * factor.y);
-  const sides = [
-    { name: 'left', px: left },
-    { name: 'right', px: across - left },
-    { name: 'top', px: top },
-    { name: 'bottom', px: down - top },
-  ];
-  const added = sides.filter((side) => side.px > 0);
-  const cut = sides.filter((side) => side.px < 0).map((side) => ({ ...side, px: -side.px }));
-  return [
-    ...(added.length > 0 ? ['Adds ' + sidesText(added)] : []),
-    ...(cut.length > 0 ? ['Cuts ' + sidesText(cut)] : []),
-  ];
+export function withResolution(printed: PrintedSize, dpi: number, keepsPaper: boolean, maxPx: number): PrintedSize & { held: boolean } {
+  if (!keepsPaper) return { dpi, held: false, size: printed.size };
+  const { height, width } = printed.size;
+  const most = maxPx / Math.max(width, height);
+  const held = dpi / printed.dpi > most;
+  const next = held ? tidyDpi(Math.floor(printed.dpi * most * 100) / 100) : dpi;
+  const side = (px: number) => Math.min(maxPx, Math.max(1, Math.round((px * next) / printed.dpi)));
+  return { dpi: next, held, size: { height: side(height), width: side(width) } };
+}
+
+/** The resolution that prints `px` pixels over `inches`, with the pixels left alone. */
+export function resolutionForPrint(px: number, inches: number): number {
+  return Math.min(MAX_SIZE_DPI, Math.max(MIN_IMAGE_DPI, tidyDpi(px / inches)));
+}
+
+/** How the new size compares: "50%", or "50% × 75%" when the sides scale apart. */
+export function scaleText(source: FrameSize, target: FrameSize): string {
+  const percent = (to: number, from: number): string => {
+    const value = (to / Math.max(1, from)) * 100;
+    // Below 1% a whole number would read "0%", as if nothing were left.
+    return (value >= 1 ? Math.round(value) : Math.max(0.1, Math.round(value * 10) / 10)).toString() + '%';
+  };
+  const across = percent(target.width, source.width);
+  const down = percent(target.height, source.height);
+  return across === down ? across : dimensionText(across, down, '');
+}
+
+/**
+ * A size with one side set to `px`. A `ratio` (width over height) carries the other side along; when that one would
+ * pass `maxPx` it stops there and pulls the set side back, and `held` is true so the dialog can say why.
+ */
+export function sizeWithSide(size: FrameSize, axis: keyof FrameSize, px: number, ratio: number | null, maxPx: number): { held: boolean; size: FrameSize } {
+  const side = Math.min(maxPx, Math.max(1, Math.round(px)));
+  if (ratio === null) return { held: false, size: { ...size, [axis]: side } };
+  const across = axis === 'width' ? 1 / ratio : ratio;
+  const other = Math.round(side * across);
+  const held = other > maxPx;
+  const sides = held ? { other: maxPx, side: Math.round(maxPx / across) } : { other, side };
+  const kept = { other: Math.max(1, sides.other), side: Math.max(1, sides.side) };
+  return { held, size: axis === 'width' ? { height: kept.other, width: kept.side } : { height: kept.side, width: kept.other } };
 }
 
 const ANCHOR_ROWS: readonly CanvasAnchor[] = [
@@ -141,9 +156,19 @@ export function anchorAfterKey(anchor: CanvasAnchor, key: string): CanvasAnchor 
   return ANCHOR_ROWS[Math.min(2, Math.max(0, row)) * 3 + Math.min(2, Math.max(0, column))]!;
 }
 
-/** What Image Size does to the pixels. There is one method each way, so the dialog says it rather than asking. */
-export function resampleSentence(source: { height: number; width: number }, target: { height: number; width: number }): string | null {
-  if (target.width > source.width || target.height > source.height) return 'Enlarging can’t add detail, so the photo may look softer.';
-  if (target.width < source.width || target.height < source.height) return 'Every pixel is averaged in, so fine lines and small text stay clean.';
-  return null;
+/** How Image Size makes the new pixels: `smooth` is the engine's own resize, `hard` copies the nearest pixel. */
+export type ResampleMethod = 'hard' | 'smooth';
+
+export const RESAMPLE_ITEMS = [
+  { label: 'Smooth', tooltip: 'Best for photos', value: 'smooth' },
+  { label: 'Hard edges', tooltip: 'Nearest pixel, for pixel art and screenshots', value: 'hard' },
+];
+
+/** What Image Size does to the pixels, in one line. */
+export function resampleSentence(source: FrameSize, target: FrameSize, method: ResampleMethod = 'smooth'): string | null {
+  const grows = target.width > source.width || target.height > source.height;
+  if (!grows && target.width === source.width && target.height === source.height) return null;
+  if (method === 'hard') return 'Every pixel keeps an exact color from the photo, so edges stay hard.';
+  return grows ? 'Enlarging can’t add detail, so the photo may look softer.'
+    : 'Every pixel is averaged in, so fine lines and small text stay clean.';
 }

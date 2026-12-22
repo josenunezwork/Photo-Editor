@@ -15,6 +15,7 @@ import { decodeSource, decodeSourceSrgb } from '../marketplaceBatch/decode';
 import { batchDigest } from './batchJournal';
 import { PersistentPhotoWorker } from './batchSupervisor';
 import * as consistency from './consistency';
+import { skipWithoutPillowColour } from './pillow.testFixture';
 import * as toneMatch from './toneMatch';
 import { dryRunFixCatalogue, dryRunReportCatalogue, fixCatalogue, reportCatalogue, worker } from './consistencyIO';
 
@@ -231,7 +232,8 @@ it('refuses CMYK without an ICC profile', async () => {
   expect(chromium.launch).not.toHaveBeenCalled();
 });
 
-it('rejects a truncated profiled CMYK scan without falling back to Chromium', async () => {
+it('rejects a truncated profiled CMYK scan without falling back to Chromium', async context => {
+  skipWithoutPillowColour(context);
   const bytes = syntheticCmykJpeg();
   await expect(decodeSourceSrgb(bytes.subarray(0, bytes.length - 20))).resolves.toEqual({
     ok: false, reason: 'decode-failed: CMYK JPEG or ICC conversion failed',

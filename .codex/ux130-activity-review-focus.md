@@ -68,7 +68,7 @@ document/history, provider, storage or schema change. Rollback is source only.
 ## Deferred acceptance
 
 ```sh
-npm test -- src/ui/automation/agentRun/creative/partner/activity/ActivityPanel.test.tsx src/ui/automation/agentRun/creative/partner/AskExperience.test.tsx
+npm test -- ActivityPanel.test.tsx src/ui/automation/agentRun/creative/partner/AskExperience.test.tsx
 npm run verify:quick
 npm run gate
 ```

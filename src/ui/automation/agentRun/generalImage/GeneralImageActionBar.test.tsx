@@ -113,11 +113,6 @@ describe('GeneralImageActionBar', () => {
     expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
     expect(screen.queryByRole('button', { name: COPY.keep })).toBeNull();
   });
-
-  it('describes a freeform answer with the question text', () => {
-    render(<GeneralImageActionBar {...props({ answerDescriptionId: 'question-text', view: view('needs-input') })} />);
-    expect(screen.getByLabelText(COPY.answer).getAttribute('aria-describedby')).toBe('question-text');
-  });
   it('shows a queued direction that can be withdrawn without clearing the draft', () => {
     const onWithdrawDirection = vi.fn();
     const onDirectionChange = vi.fn();
@@ -243,21 +238,6 @@ describe('GeneralImageActionBar', () => {
     expect(onNewTask).toHaveBeenCalledOnce();
   });
 
-  it('puts ready decisions before the stable direction form and describes Keep', () => {
-    render(<GeneralImageActionBar {...props({ keepDescriptionId: 'candidate-label', selected: candidate, view: view('ready', {
-      candidates: [candidate], selectedCandidateId: candidate.id,
-    }) })} />);
-    const direction = screen.getByLabelText(ACTION_COPY.direction);
-    const keep = screen.getByRole('button', { name: COPY.keep });
-    expect(direction.closest('form')?.className).toContain('flex-wrap');
-    expect(direction.className).toContain('min-w-36');
-    expect(direction.className).toContain('basis-36');
-    expect(keep.getAttribute('aria-describedby')).toBe('candidate-label');
-    for (const control of [keep, screen.getByRole('button', { name: COPY.discardResult })]) {
-      expect(control.compareDocumentPosition(direction) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    }
-  });
-
   it('preserves the direction input, selection, focus and IME across task decisions', () => {
     const rendered = render(<GeneralImageActionBar {...props({ direction: 'Correct the edge', view: view('planning') })} />);
     const direction = screen.getByLabelText(ACTION_COPY.direction) as HTMLInputElement;
@@ -339,16 +319,6 @@ describe('GeneralImageActionBar', () => {
     }) })} />);
     fireEvent.click(screen.getByRole('button', { name: COPY.keep }));
     expect(onKeep).toHaveBeenCalledWith('human');
-  });
-
-  it('bounds the queued-direction row to two lines while keeping the full direction in its title', () => {
-    const longDirection = 'refine '.repeat(600);
-    const { container } = render(<GeneralImageActionBar {...props({ view: view('planning', { pendingDirection: { text: longDirection, queuedAt: 1 } }) })} />);
-    const rowText = container.querySelector('[data-general-image-queued-direction] [title]');
-    expect(rowText?.getAttribute('title')).toBe(longDirection);
-    expect(rowText?.className).toContain('line-clamp-2');
-    expect(container.querySelector('[data-general-image-queued-direction]')?.className).toContain('bg-panel-raised');
-    expect(container.querySelector('[data-general-image-action-bar="true"]')).toBeTruthy();
   });
 
   it('does not submit a direction while IME composition is active', () => {

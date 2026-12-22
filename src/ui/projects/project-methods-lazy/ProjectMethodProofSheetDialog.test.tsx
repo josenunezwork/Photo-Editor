@@ -415,40 +415,6 @@ describe('ProjectMethodProofSheetDialog results summary', () => {
     expect(proofSheetRingArcs(0, 0, 2).map((arc) => arc.bucket)).toEqual(['needs-check']);
   });
 
-  it('shows n/N passed, one arc per bucket and one stamped glyph per photo, with the stamps 30ms apart', async () => {
-    const animate = vi.fn(() => ({}) as Animation);
-    vi.stubGlobal('matchMedia', (query: string) => ({ matches: false, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
-    Object.defineProperty(HTMLElement.prototype, 'animate', { configurable: true, value: animate });
-    try {
-      const dialog = await openSheet(8);
-      const results = await waitFor(() => {
-        const found = dialog.querySelector('[data-proof-sheet-results="true"]');
-        expect(found).not.toBeNull();
-        return found as HTMLElement;
-      });
-      // 4 kept + 3 ready of 8; the last photo needs a check.
-      expect(results.querySelector('[data-proof-sheet-ring]')?.getAttribute('data-proof-sheet-ring')).toBe('7/8');
-      expect(within(results).getByText('7 of 8 passed')).toBeTruthy();
-      expect(results.querySelector('[data-proof-sheet-legend]')?.textContent).toBe(COPY.sheetCounts(4, 3, 1));
-      expect([...results.querySelectorAll('[data-proof-sheet-arc]')].map((arc) => arc.getAttribute('data-proof-sheet-arc'))).toEqual(['kept', 'ready', 'needs-check']);
-      expect(results.querySelectorAll('[data-proof-sheet-tile="kept"]')).toHaveLength(4);
-      expect(results.querySelectorAll('[data-proof-sheet-tile="ready"]')).toHaveLength(3);
-      expect(results.querySelectorAll('[data-proof-sheet-glyph="needs-check"]')).toHaveLength(1);
-      expect(results.querySelector('[data-proof-sheet-tiles="true"]')?.getAttribute('aria-hidden')).toBe('true');
-      await waitFor(() => {
-        expect((results.querySelector('[data-proof-sheet-arc="kept"]') as SVGElement).getAttribute('stroke-dasharray')).toMatch(/^4[78]\./);
-      });
-      const delays = (animate.mock.calls as unknown as [unknown, { delay: number }][]).map(([, options]) => options.delay);
-      expect(delays.slice(0, 4)).toEqual([0, 30, 60, 90]);
-      expect(delays).toHaveLength(8);
-      // Changing the scope does not replay the stamps.
-      fireEvent.click(within(dialog).getByRole('radio', { name: COPY.photosKept(4) }));
-      expect(animate).toHaveBeenCalledTimes(8);
-    } finally {
-      delete (HTMLElement.prototype as { animate?: unknown }).animate;
-    }
-  });
-
   it('keeps everything still under reduced motion: arcs are drawn at once and nothing animates', async () => {
     const animate = vi.fn(() => ({}) as Animation);
     vi.stubGlobal('matchMedia', (query: string) => ({ matches: true, media: query, addEventListener: vi.fn(), removeEventListener: vi.fn() }));

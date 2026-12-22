@@ -1,3 +1,4 @@
+import type { LayerSetTarget } from '@/lib/layer/layerSetTransform';
 import type { Compositor } from '@/engine/Compositor';
 import type { Command } from '@/state/history';
 import type { LayerResourceBridge } from '@/state/editorStore';
@@ -13,7 +14,8 @@ import type { TextSplice } from '@/lib/text/textSplice';
 import type { Document as EditorDocument } from '@/model/Document';
 import type { GuideSnapTarget } from '@/lib/shell/guideSnap';
 import type { GuideOrientation } from '@/model/Guide';
-import type { SnapLine } from '@/lib/layer/layerSnapLines';
+import type { ContentBox } from '@/lib/layer/layerContentBounds';
+import type { SnapGap, SnapLine } from '@/lib/layer/layerSnapLines';
 import type { PointShape, RectShape, Selection, SelectionBounds } from '@/model/Selection';
 import type { VectorContent } from '@/model/VectorContent';
 import type { VectorAnchorRef, VectorHandleKind } from '@/lib/vector/vectorPathEdit';
@@ -274,6 +276,8 @@ export interface MoveSession {
   offsets: Record<string, LocalPoint>;
   /** What the drag can line up with, read once at its first move. */
   snapLines?: readonly SnapLine[];
+  /** The boxes it can be spaced evenly with, read at the same time. */
+  snapBoxes?: readonly ContentBox[];
   /** The moved layers' outlines where the press found them. */
   outlines?: readonly (readonly LocalPoint[])[];
   /** Absent until the pointer has really travelled. Replaced, never mutated: the overlay repaints on its identity. */
@@ -285,6 +289,7 @@ export interface MoveMarks {
   readonly delta: LocalPoint;
   readonly outlines: readonly (readonly LocalPoint[])[];
   readonly lines: readonly SnapLine[];
+  readonly gaps: readonly SnapGap[];
   readonly text: string;
   readonly pointer: LocalPoint;
 }
@@ -367,7 +372,7 @@ export interface RectDragSession {
   priorRect?: RectShape;
 }
 
-interface RectInteraction {
+export interface RectInteraction {
   type: 'marquee' | 'crop';
   angle?: number;
   constrain?: boolean;
@@ -389,28 +394,31 @@ interface RectInteraction {
 
 export interface TransformInteraction {
   type: 'transform';
-  mode: 'scale' | 'rotate' | 'corner' | 'edge' | 'quad-move';
+  mode: 'rotate' | 'corner' | 'edge' | 'quad-move';
+  /** The corner or side goes where the pointer goes, instead of scaling the layer. */
   distort?: boolean;
   lockAspect?: boolean;
   layerId: string;
   before: EditorDocument;
   start: LocalPoint;
   current: LocalPoint;
-  rect: RectShape;
   startRotation: number;
   rotation: number;
-  /** Quad drags only: the corners this drag started from (ADR 0012). */
-  startCorners?: TransformCorners;
-  /** Quad drags only: the live corners, previewed and then committed. */
-  corners?: TransformCorners;
+  /** The artwork's corners, or a set's shared frame, when the press landed (ADR 0012). */
+  startCorners: TransformCorners;
+  /** The live corners, previewed and then committed. */
+  corners: TransformCorners;
   /** Which corner or edge the drag grabbed. */
-  handleIndex?: number;
+  handleIndex: number;
   /**
-   * Box-scale presses only: the press in client pixels, kept until the pointer
-   * travels past click jitter. While it is set the press is still a click and
-   * `rect` is the layer's own box, so releasing or pressing Enter changes nothing.
+   * The press in client pixels, kept until the pointer travels past click jitter. While it is set the press is still
+   * a click and nothing has been previewed, so releasing or pressing Enter changes nothing.
    */
   pendingPressClient?: LocalPoint;
+  /** What the overlay adds during the drag: the lines and equal spaces it holds, and the readout by the pointer. */
+  marks?: { readonly lines: readonly SnapLine[]; readonly gaps: readonly SnapGap[]; readonly text: string };
+  /** A group or several selected layers: `startCorners` is their shared frame, and every member follows it. */
+  set?: { readonly target: LayerSetTarget; readonly memberIds: readonly string[] };
 }
 
 /*

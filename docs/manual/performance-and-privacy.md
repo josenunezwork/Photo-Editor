@@ -169,7 +169,7 @@ and the Pro status bar's `Mem` readout are a separate, lighter *display* estimat
 | Cap | Value | What it governs |
 | --- | --- | --- |
 | Undo-history memory | **256 MiB to 4 GiB**, sized from your device; **1 GiB** when the browser does not say | Retained GPU snapshots in one document's history. |
-| Undo-history depth | **2,000 states** | Maximum entries before the oldest is trimmed. |
+| Undo-history depth | **2,000 steps** | Maximum entries before the oldest is trimmed. |
 | History thumbnail cache | **32 MiB** | Composite thumbnails on history rows (112 px max edge). |
 | Open document tabs | **24** | Maximum simultaneously live documents. |
 | Effected-layer cache | **256 MiB** | Cached per-layer effect output in VRAM. |
@@ -257,6 +257,8 @@ silently sweeps these stores.
 | `gimpshop-agent-run-history` | Legacy Agent Run entries may remain, including typed goal text; the retired workspace no longer reads them. | No — deleted. |
 | `gimpshop-spatial-masks` | Reviewed local region-treatment masks. | No — deleted. |
 | `gimpshop-generated-references` | Generated-reference receipt objects. | No — deleted. |
+| `gimpshop-brand-kits` | Brand kit logos, one PNG each (up to 2048 pixels and 2 MB). | No — deleted. |
+| `gimpshop-project-deliveries` | Each project's **Destinations**: their names and export settings, which version of each photo was last exported to them and when, and photos you left out. No file names, folder names or pictures. | No — deleted. |
 
 ### Library budgets
 
@@ -284,7 +286,7 @@ Representative small preference and preset values, prefixed `gimpshop:` or `gimp
 `gimpshop:customAutomationRecipes`, `gimpshop:export-workspace-presets`,
 `gimpshop:pinnedColorSamplers`, `gimpshop.recentFiles.v1`, `gimpshop.recentCommands.v1`,
 `gimpshop.favoriteCommands.v1`, `gimpshop.historyBookmarks.v1`, `gimpshop.savedColors.v1`,
-`gimpshop.recentColors.v1`,
+`gimpshop.recentColors.v1`, `gimpshop.brandKits.v1` (brand kits: names, colors, fonts and looks),
 `gimpshop.brushTips.v1`, and (hosted builds only) `gimpshop.hosted.client-instance.v1`.
 
 ### The device-storage meter
@@ -304,7 +306,7 @@ or disables storage. Private-browsing modes, aggressive eviction, and "clear sit
 it. Save or export anything you need to keep.
 
 The first time you save a project or a photo, the app asks the browser to keep this site's storage
-(`navigator.storage.persist()`); the icon in the Projects header asks too. Opening the app never
+(`navigator.storage.persist()`); **Keep on This Device** under the Storage icon in the Projects header asks too. Opening the app never
 asks, and a browser that shows a prompt is asked only once. The browser decides, and it may refuse.
 The project page then says *Your browser may clear saved projects when space runs low.*
 
@@ -322,7 +324,8 @@ removed.
 > Restore a recovery copy to continue a document from an earlier session. A restore brings back visible
 > pixels, masks and the active selection.
 
-The pixels come back at 8 bits. Undo history and full float precision do not.
+A photo opened in 16 bits comes back in 16; any other photo's pixels come back at 8 bits. When storage has no room for the
+16-bit copy, the 8-bit one is kept and the restore says so. Undo history does not come back.
 
 On load, eligible recovery copies are announced by a one-line Hub notice ("Unsaved work on …
 from an earlier session.") with **Review…** and **Not Now** (×) (or **Restore** and **Review…** on a single-copy notice), never by a dialog over the app; **Review…** opens
@@ -400,7 +403,7 @@ Those files are read on your device like any other opened file.
 The worker's strategy is **install-time precache plus stale-while-revalidate** for same-origin GET
 requests. On install it stores everything that protects your work and the small tools used every
 day: autosave and crash recovery, saving, opening and export, the selection outline, the Magic Wand,
-the filter worker, the brush and the Text tool. Once the page has been idle for ten seconds, the
+Quick Selection, the filter worker, the brush and the Text tool. Once the page has been idle for ten seconds, the
 worker downloads the larger everyday parts in the background: Ask, opening HEIC and Photoshop files,
 project looks and every optional dialog. It skips this under data saver or on a 2G connection. A
 download that is cut off or does not match the build is not kept, and is asked for again when the
@@ -639,8 +642,7 @@ keeps the red frame and leads with **Reload**. On restore you may see
 "The display is back. Checking whether the editor can resume with all your edits…". If it cannot:
 
 > The photo display returned, but the editor could not resume this session. Your saved files are
-> unchanged. Reload to check for a recovery copy. Restored tabs use 8-bit pixels and start with no Undo
-> history.
+> unchanged. Reload to check for a recovery copy. Restored tabs start with no Undo history.
 
 **A blank or broken editor after a deploy.** A chunk failed to download. The error boundary
 distinguishes this from an application crash and offers **Reload**; the diagnostic log records

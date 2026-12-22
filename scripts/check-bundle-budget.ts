@@ -12,7 +12,9 @@ import {
 } from './chunk-policy';
 import { evaluateRemoteModelArtifacts } from './remote-model-artifacts';
 import { checkStampedServiceWorker, isInstallPrecachedImageDecodeAssetPath } from './sw-build';
-import { offlineDecisionErrors } from './offline-plan';
+import { HEAD_SCRIPTS, offlineDecisionErrors } from './offline-plan';
+import { evaluateOfflineDeadCode, findOfflineDeadCode, type OfflineDeadCode } from './offline-dead-code';
+import { decodeVlqSegment } from './source-map-segments';
 import {
   computeWorkerEvaluatedClosures,
   evaluateWorkerEvaluatedClosures,
@@ -32,7 +34,7 @@ import { buildCspMetaValue, type CspBuildMode } from '@/lib/security/cspPolicy';
 //   7. Sourcemap Attribution, Baselines and Allowances — VLQ span attribution, baseline schemas, allowance validation, and growth alarms evaluate per-change deltas.
 //   8. JavaScript Bundle Evaluation            — Perceptual ceilings, per-chunk caps, closure limits, and source-shape checks produce one ordered diagnostic list.
 //   9. Distribution Readers and CLI            — Dist scanners, git merge-base comparison, structured reports, and process exit share filesystem context.
-// Search for "── N." to jump. Readers that parse this file as text: src/ui/layout/MenuBar.commandPaletteBoundary.test.ts.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Boundary Evaluator Imports ─────────────────────────────────────────────
@@ -184,9 +186,9 @@ export const FIRST_USE_CLOSURE_HARD_CEILING_GZIP_BYTES = 1_750 * KB;
 // by its own size, so the headroom is the same 398 kB / 173 kB as before it.
 export const TOTAL_WASM_RAW_BUDGET_BYTES = 28_546 * KB;
 export const TOTAL_WASM_GZIP_BUDGET_BYTES = 8_714 * KB;
-// ADR 0011's qualification candidate is not distribution-cleared. Any emitted
-// decoder artifact under raw-wasm/ therefore fails closed until a separately
-// reviewed, notice-corrected prebuilt artifact justifies non-zero budgets.
+// ADR 0011's LibRaw candidate was never distribution-cleared, so anything emitted
+// under its raw-wasm/ root still fails closed. The decoder that ships is another
+// one, listed in LAZY_WASM_MODULES as `raw-decode`.
 export const RAW_WASM_RAW_BUDGET_BYTES = 0;
 export const RAW_WASM_GZIP_BUDGET_BYTES = 0;
 // Path + digest allowlist for every WASM binary the product is permitted to
@@ -219,8 +221,8 @@ export interface LazyWasmModule {
   readonly rawBudgetBytes: number;
   readonly gzipBudgetBytes: number;
   /**
-   * ADR 0011 amendment (2026-12-15): a third-party codec used as published, with no JavaScript reference path, named
-   * in the ADR. Its own budget replaces the per-module ceilings and the shared cap, and it ships exactly once.
+   * ADR 0011 amendment (2026-12-15): a photo codec with no JavaScript reference path, named in an ADR with its licence
+   * and origin. Its own budget replaces the per-module ceilings and the shared cap, and it ships exactly once.
    */
   readonly reviewedCodec?: true;
 }
@@ -319,6 +321,17 @@ export const LAZY_WASM_MODULES: readonly LazyWasmModule[] = [
     gzipBudgetBytes: 100 * KB,
   },
   {
+    // Camera RAW (docs/adr/0323-camera-raw-opens-in-the-editor-dng-nef-arw.md): native/raw-wasm, this repo's DNG reader and develop step plus
+    // rawloader 0.37.2 (LGPL-2.1, see its NOTICE), built from source here. 1,044,947 B raw / ~275 kB gzip, in heic-lazy/,
+    // fetched when the first RAW opens and never before (`online-once` in offline-plan.ts).
+    feature: 'raw-decode',
+    sourcePath: 'native/raw-wasm/raw_decoder.wasm',
+    sha256: '6839f9888b941b77dc84878d5ce9fdf0cd53bec650dd5720bc8e95ad9332b0b0',
+    rawBudgetBytes: 1_100 * KB,
+    gzipBudgetBytes: 290 * KB,
+    reviewedCodec: true,
+  },
+  {
     // High-compression MozJPEG encoder (pf-mozjpeg): @jsquash/jpeg 1.6.0 (Apache-2.0 wrapper around MozJPEG,
     // BSD-3-Clause / IJG / zlib), unmodified from node_modules/@jsquash/jpeg/codec/enc/mozjpeg_enc.wasm.
     // 251,524 B raw / 58,953 B gzip, under the 64 kB precache ceiling; loaded only when high-compression JPEG
@@ -348,12 +361,11 @@ export const APPROVED_LITERT_RUNTIME_ARTIFACTS = {
 // actually evicted.
 // ── 3. Source Pins and Forbidden Graphs ───────────────────────────────────────
 
-export const SHIPPED_FORBIDDEN_SOURCE_PREFIXES = [
-  // Frontier M7 stage A: the task-success benchmark is test-and-harness-only.
-  // Scan every emitted Rollup chunk so an accidental lazy import cannot ship
-  // the benchmark while still satisfying the narrower entry/boot guards.
-  'src/lib/automation/benchmark/',
-] as const;
+/**
+ * Sources no emitted chunk may hold, lazy or not, scanned over every Rollup chunk. Empty since the task-success
+ * benchmark, a test-and-harness-only tree, was deleted; list a new harness-only tree here.
+ */
+export const SHIPPED_FORBIDDEN_SOURCE_PREFIXES: readonly `src/${string}`[] = [];
 
 export const ENTRY_FORBIDDEN_SOURCE_PREFIXES = [
   // IMP13 Lane A: LLM provider protocols load with the lazy AutomationRoot.
@@ -517,7 +529,12 @@ export const BOOT_FORBIDDEN_SOURCE_PREFIXES = [
   'src/ui/projects/batch-export-review-lazy/',
   'src/ui/projects/project-methods-lazy/',
   'src/ui/projects/duplicates-lazy/',
+  'src/ui/projects/deliverables-lazy/',
+  'src/ui/projects/home-lazy/',
   'src/ui/projects/families-lazy/',
+  'src/ui/projects/overview-lazy/',
+  'src/ui/projects/products-lazy/',
+  'src/lib/library/products-lazy/',
   'src/ui/projects/catalogue-check-lazy/',
   'src/lib/library/batchExportSettings.',
   'src/lib/library/batchExportNamePlanner.',
@@ -705,7 +722,13 @@ export const BOOT_FORBIDDEN_CHUNK_NAME_PREFIXES = [
   'color-comparison-',
   'library-organization-',
   'project-duplicates-',
+  'project-deliverables-',
+  'project-deliverables-window-',
+  'project-home-',
+  'project-files-',
   'project-families-',
+  'project-overview-',
+  'project-products-',
   'selection-refinement-',
   'mask-reuse-',
   'gradient-ramp-',
@@ -849,7 +872,11 @@ export const PRECACHE_ON_DEMAND_PATH_SEGMENTS = [
   'color-comparison-lazy/',
   'library-organization-lazy/',
   'project-duplicates-lazy/',
+  'project-deliverables-lazy/',
+  'project-home-lazy/',
   'project-families-lazy/',
+  'project-overview-lazy/',
+  'project-products-lazy/',
   'selection-refinement-lazy/',
   'mask-reuse-lazy/',
   'gradient-ramp-lazy/',
@@ -982,7 +1009,11 @@ export const NON_AGENT_ON_DEMAND_JS_ROOTS = [
   'color-comparison-lazy',
   'library-organization-lazy',
   'project-duplicates-lazy',
+  'project-deliverables-lazy',
+  'project-home-lazy',
   'project-families-lazy',
+  'project-overview-lazy',
+  'project-products-lazy',
   'selection-refinement-lazy',
   'mask-reuse-lazy',
   'gradient-ramp-lazy',
@@ -1124,9 +1155,8 @@ export const STARTUP_RESIDENT_DYNAMIC_ROOTS: readonly StartupResidentDynamicRoot
  * tree-shaking in any emitted JavaScript artifact — and neither may any other
  * dev-only provider endpoint the repo learns to speak.
  */
-// Built from parts on purpose, exactly as scripts/gemini-model-literal.test.ts
-// does: a gate that spelled the model out would itself be an offender against
-// the single-source-registry invariant it exists to protect.
+// Built from parts on purpose: a gate that spelled the model out would itself
+// break the single-source registry it protects.
 // ── 5. Agent Artifact Fence ───────────────────────────────────────────────────
 
 const AGENT_RUN_MODEL_LITERAL = ['gemini', '3.6', 'flash'].join('-');
@@ -1205,6 +1235,8 @@ export interface BundleReport {
   entryChunk: string;
   /** gzip byte size of every install-precached `dist/assets/*.js` chunk. */
   chunkGzipBytes: Record<string, number>;
+  /** The blocking scripts index.html names in its head (`HEAD_SCRIPTS`); they count as entry, boot and precached bytes. */
+  headScriptGzipBytes?: Record<string, number>;
   /** Install-precached image decoder chunks outside `dist/assets/`, keyed by emitted path. */
   precachedImageDecodeChunkGzipBytes?: Record<string, number>;
   /**
@@ -1770,20 +1802,6 @@ export const PRECACHE_ORPHAN_ALLOWANCES: readonly PrecacheOrphanAllowance[] = Ob
     stem: 'worker-lazy/codec-worker-pack',
     reason: 'Shared codec worker pack, precached on purpose so a cold offline decode/export can start its worker.',
   },
-  {
-    // u-dialogbudget pinned its 16 modules into agent-run-contracts (which all ten importers already load): precache
-    // fell 10.56 kB, but Rollup then merged six boot leaves into clipboardCopy and check-chunk-evaluation failed on a
-    // static editor-core -> clipboardCopy -> editor-core cycle. Pin it again only together with a fix for that merge.
-    stem: 'assets/automationJobControlOutcomeCopy',
-    reason: 'Ask/Jobs shared leaf; moving it into agent-run-contracts merged boot leaves into an editor-core cycle.',
-  },
-  {
-    // u-jobsplit moved the recorded try-on halves out of the Jobs dialog chunk, so the Jobs dialog stopped importing
-    // the Ask half of the leaf above and Rollup split it: 8.56 kB of the same modules (Ask command words, split
-    // compare, encoded image, the Fix-with-Ask note) now ship under this name. Install precache fell 1.95 kB overall.
-    stem: 'assets/projectAskFixNote',
-    reason: 'The Ask half of the automationJobControlOutcomeCopy leaf (same modules, split by Rollup); same cycle risk.',
-  },
 ]);
 
 /**
@@ -1826,7 +1844,7 @@ export function findPrecacheOrphanChunks(
 ): PrecacheOrphanChunk[] {
   if (!report.offlineArtifact || report.urls === null) return [];
   const normalize = (url: string): string => url.replace(/\\/g, '/').replace(/^\.?\/+/, '');
-  const precached = new Set(report.urls.map(normalize).filter((url) => url.endsWith('.js') && url in artifacts));
+  const precached = new Set(report.urls.map(normalize).filter((url) => url.endsWith('.js') && url in artifacts && !HEAD_SCRIPTS.includes(url)));
   const pathsByBasename = new Map<string, string[]>();
   for (const path of Object.keys(artifacts)) {
     const basename = path.slice(path.lastIndexOf('/') + 1);
@@ -2316,36 +2334,6 @@ export function computeFirstUseStaticClosures(
 }
 
 // ── 7. Sourcemap Attribution, Baselines and Allowances ────────────────────────
-
-const BASE64_ALPHABET = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
-const BASE64_LOOKUP = new Int8Array(128).fill(-1);
-for (let i = 0; i < BASE64_ALPHABET.length; i += 1) {
-  BASE64_LOOKUP[BASE64_ALPHABET.charCodeAt(i)] = i;
-}
-
-/** Decodes one base64-VLQ segment from a Source Map v3 `mappings` string. */
-export function decodeVlqSegment(segment: string): number[] {
-  const values: number[] = [];
-  let index = 0;
-  while (index < segment.length) {
-    let result = 0;
-    let shift = 0;
-    let continuation = true;
-    while (continuation && index < segment.length) {
-      const code = segment.charCodeAt(index);
-      index += 1;
-      const digit = code < 128 ? (BASE64_LOOKUP[code] ?? -1) : -1;
-      if (digit < 0) throw new Error(`Invalid VLQ character in segment "${segment}".`);
-      continuation = (digit & 32) !== 0;
-      result += (digit & 31) << shift;
-      shift += 5;
-    }
-    const negative = (result & 1) === 1;
-    const magnitude = result >>> 1;
-    values.push(negative ? -magnitude : magnitude);
-  }
-  return values;
-}
 
 /**
  * Apportions a chunk's measured `gzipBytes` across its sourcemap `sources[]` in
@@ -3211,6 +3199,9 @@ export function evaluateFirstUseChunks(
   return { chunks, errors, warnings };
 }
 
+const headScriptBytes = (report: BundleReport): number =>
+  Object.values(report.headScriptGzipBytes ?? {}).reduce((sum, bytes) => sum + bytes, 0);
+
 /**
  * Pure budget evaluation: given the gzip sizes of each JS chunk and which one
  * is the entry, return a list of human-readable hard violations (empty when
@@ -3229,8 +3220,10 @@ export function evaluateBundleBudget(
     return errors;
   }
 
-  const entryBytes = report.chunkGzipBytes[report.entryChunk];
-  if (entryBytes === undefined) {
+  const headBytes = headScriptBytes(report);
+  const entryChunkBytes = report.chunkGzipBytes[report.entryChunk];
+  const entryBytes = (entryChunkBytes ?? 0) + headBytes;
+  if (entryChunkBytes === undefined) {
     errors.push(
       `Entry chunk "${report.entryChunk}" (from index.html) is missing from dist/assets.`,
     );
@@ -3244,7 +3237,7 @@ export function evaluateBundleBudget(
 
   const bootBytes = report.bootChunks.reduce(
     (sum, name) => sum + (report.chunkGzipBytes[name] ?? 0),
-    0,
+    headBytes,
   );
   if (bootBytes > budget.bootGzipBytes) {
     errors.push(
@@ -3255,7 +3248,7 @@ export function evaluateBundleBudget(
   }
 
   const additionalPrecached = Object.values(report.precachedImageDecodeChunkGzipBytes ?? {});
-  const precachedBytes = chunks.reduce((sum, [, bytes]) => sum + bytes, 0)
+  const precachedBytes = chunks.reduce((sum, [, bytes]) => sum + bytes, headBytes)
     + additionalPrecached.reduce((sum, bytes) => sum + bytes, 0);
   if (precachedBytes > budget.precachedGzipBytes) {
     const label = mode === 'hosted' ? 'Hosted assets/ JavaScript' : 'Install-precached JavaScript';
@@ -3408,7 +3401,7 @@ export function formatInstallPrecacheMeasurement(mode: CspBuildMode, bytes: numb
 
 /**
  * Every shipped JavaScript file must belong to a measured root. `sw.js` is a
- * reviewed worker, not a Rollup chunk; a future top-level chunk fails closed.
+ * reviewed worker, not a Rollup chunk, and `HEAD_SCRIPTS` count with the entry; a future top-level chunk fails closed.
  */
 export function findUnmeasuredJavaScriptOutputs(dist: string): string[] {
   const rootEntries = readdirSync(dist, { withFileTypes: true });
@@ -3427,18 +3420,20 @@ export function findUnmeasuredJavaScriptOutputs(dist: string): string[] {
   ]);
   const unknownRoots = rootsWithJavaScript.filter((root) => !measuredRoots.has(root));
   const unknownTopLevelFiles = rootEntries
-    .filter((entry) => entry.isFile() && entry.name.endsWith('.js') && entry.name !== 'sw.js')
+    .filter((entry) => entry.isFile() && entry.name.endsWith('.js') && entry.name !== 'sw.js' && !HEAD_SCRIPTS.includes(entry.name))
     .map((entry) => entry.name);
   return [...unknownRoots, ...unknownTopLevelFiles].sort();
 }
 
 export function readBundleReport(dist: string): BundleReport {
   const indexHtml = readFileSync(resolve(dist, 'index.html'), 'utf8');
-  const entryMatch = /<script\b[^>]*\bsrc=["']([^"']+\.js)["']/i.exec(indexHtml);
+  const entryMatch = /<script\b(?=[^>]*\btype=["']module["'])[^>]*\bsrc=["']([^"']+\.js)["']/i.exec(indexHtml);
   if (!entryMatch) {
     throw new Error('Could not find the entry module <script> tag in dist/index.html.');
   }
   const entryChunk = basename(entryMatch[1]!);
+  const headScriptGzipBytes = Object.fromEntries(HEAD_SCRIPTS.filter((name) => existsSync(resolve(dist, name)))
+    .map((name) => [name, measureGzipBytes(readFileSync(resolve(dist, name)))]));
 
   const bootChunks = [entryChunk];
   const preloadPattern = /<link\b[^>]*\brel=["']modulepreload["'][^>]*\bhref=["']([^"']+\.js)["']/gi;
@@ -3567,6 +3562,7 @@ export function readBundleReport(dist: string): BundleReport {
   const baseReport: BundleReport = {
     entryChunk,
     chunkGzipBytes,
+    headScriptGzipBytes,
     precachedImageDecodeChunkGzipBytes,
     onDemandChunkGzipBytes,
     nonAgentOnDemandChunkGzipBytes,
@@ -3792,6 +3788,9 @@ function readDistAttribution(
     if (bootSet.has(name)) groups.push('boot');
     if (name === report.entryChunk) groups.push('entry');
     processChunk(`assets/${name}`, gzipBytes, groups, true);
+  }
+  for (const [name, gzipBytes] of Object.entries(report.headScriptGzipBytes ?? {})) {
+    processChunk(name, gzipBytes, ['entry', 'boot', 'precache'], false);
   }
   for (const [path, gzipBytes] of Object.entries(report.precachedImageDecodeChunkGzipBytes ?? {})) {
     processChunk(path, gzipBytes, ['precache'], true);
@@ -4453,13 +4452,14 @@ function run(): void {
   const javaScriptArtifacts = readJavaScriptArtifacts(dist);
   const attribution = readDistAttribution(dist, report, javaScriptArtifacts);
 
-  const entryGzipBytes = report.chunkGzipBytes[report.entryChunk] ?? 0;
+  const headBytes = headScriptBytes(report);
+  const entryGzipBytes = (report.chunkGzipBytes[report.entryChunk] ?? 0) + headBytes;
   const bootGzipBytes = report.bootChunks.reduce(
     (sum, name) => sum + (report.chunkGzipBytes[name] ?? 0),
-    0,
+    headBytes,
   );
   const precacheJsGzipBytes = [...Object.values(report.chunkGzipBytes), ...Object.values(report.precachedImageDecodeChunkGzipBytes ?? {})]
-    .reduce((sum, bytes) => sum + bytes, 0);
+    .reduce((sum, bytes) => sum + bytes, headBytes);
   const agentOnDemandGzipBytes = Object.values(report.onDemandChunkGzipBytes)
     .flatMap((chunks) => Object.values(chunks))
     .reduce((sum, bytes) => sum + bytes, 0);
@@ -4555,6 +4555,15 @@ function run(): void {
   );
   // Desktop registers no service worker, so nothing is install-precached there: orphans are reported, not failed.
   const precacheOrphanErrors = cli.desktop ? [] : evaluatePrecacheOrphanChunks(precacheOrphans);
+  // Desktop and hosted builds install nothing for offline use.
+  const offlineDeadCode: OfflineDeadCode[] | null = cli.desktop || !precacheReport.offlineArtifact || precacheReport.urls === null ? null : findOfflineDeadCode({
+    artifacts: javaScriptArtifacts,
+    precached: precacheReport.urls,
+    indexHtml: existsSync(indexHtmlPath) ? readFileSync(indexHtmlPath, 'utf8') : '',
+    startedByWorkerCode: PRECACHE_ORPHAN_ALLOWANCES.map((allowance) => allowance.stem),
+    sourceMap: (path) => { const map = resolve(dist, `${path}.map`); return existsSync(map) ? readFileSync(map, 'utf8') : null; },
+  });
+  const offlineDeadCodeErrors = offlineDeadCode === null ? [] : evaluateOfflineDeadCode(offlineDeadCode);
   const workerOutputErrors = evaluateWorkerOutputRouting(
     Object.fromEntries(
       WORKER_OUTPUT_FILE_KINDS.map((kind) => [kind, workerOutputFileName(kind)]),
@@ -4655,6 +4664,7 @@ function run(): void {
     ...readServiceWorkerStampErrors(dist, precacheReport),
     ...precacheStaticImportErrors,
     ...precacheOrphanErrors,
+    ...offlineDeadCodeErrors,
     ...workerOutputErrors,
     ...workerArtifactErrors,
     ...workerClosureErrors,
@@ -4719,6 +4729,10 @@ function run(): void {
   if (precacheOrphans.length > 0) {
     console.log(`Precache orphans (precached, reached only from unprecached chunks): ${precacheOrphans
       .map((orphan) => `${orphan.stem} ${kb(orphan.gzipBytes)}`).join(', ')}`);
+  }
+  if (offlineDeadCode !== null && offlineDeadCode.length > 0) {
+    console.log(`Installed code only on-demand chunks reach: ${kb(offlineDeadCode.reduce((sum, entry) => sum + entry.bytes, 0))} minified across ${offlineDeadCode.length.toString()} sources; largest ${offlineDeadCode
+      .slice(0, 12).map((entry) => `${entry.source} ${kb(entry.bytes)}`).join(', ')}`);
   }
 
   if (allErrors.length > 0) {

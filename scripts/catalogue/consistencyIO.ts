@@ -10,20 +10,24 @@ import { decodeSource, startBrowserColorDecoder, type DecodeResult } from '../ma
 import { isCatalogueSourceFileName } from './catalogueFolderInput';
 import { decodeSourceSrgbOrRaw } from './rawSource';
 import { CONSISTENCY_MARK_POLICY, detectConsistencyMarks, isConsistencyMarkReason, pasteConsistencyMarks, planConsistencyMarks, prepareConsistencyMarks, type ConsistencyMarkEvidence } from './consistencyMarks';
-import { CONSISTENCY_CLEAN_SOURCE_SUFFIX, CONSISTENCY_ENLARGEMENT_MAX, consistencyBackdropTarget, correct, cutout, EVIDENCE_ONLY_TONE_REASONS, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Finding, type Measurement, type SetTarget } from './consistency';
+import { CONSISTENCY_CLEAN_SOURCE_SUFFIX, CONSISTENCY_ENLARGEMENT_MAX, CONSISTENCY_PHOTO_RULES, consistencyBackdropTarget, keepToneTarget, correct, cutout, EVIDENCE_ONLY_TONE_REASONS, findings, measure, setTarget, summarizeMeasurements, thumbnail, validatePolicy, type ConsistencyPolicy, type Finding, type Measurement, type SetTarget } from './consistency';
+import { DAMAGE_CHECK_REVISION, findFixDamage, fixVerdict } from './fixVerdict';
+import type { PhotoDamage, PhotoVerdict } from './photoDamage';
 import { countNewClipping, planAnchorToneMatch, productToneGroup, type AnchorToneAdjustment, type ToneAnchorEvidence, type ToneScope, type ToneTarget } from './toneMatch';
 import { hardwareToneReceipt, isAnchorEvidence, measureHardwareTone, NO_HARDWARE_EVIDENCE, renderHardwareTone } from './hardwareTone';
 import type { HeroSpecReport } from './heroSpec';
 import { CatalogueUsageError, parseSpec, type PresentationSpec } from './spec';
 import { canonical, decodedToneCaptureIdentity, isDecodedToneCaptureIdentity } from './identity';
-import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, withBatchJournal, type BatchJournal } from './batchJournal';
+import { batchDigest, batchInput, batchJson, batchOutputRoot, batchRead, batchWrite, refuseHeldOutPath, type BatchJournal, type BatchRow } from './batchJournal';
+import { withContinuedBatch, type BatchContinueOptions, type BatchRun } from './batchContinue';
 import { directory } from './storage';
-import { PersistentPhotoWorker, superviseBatch } from './batchSupervisor';
+import { PersistentPhotoWorker, superviseBatch, WorkerLosses } from './batchSupervisor';
 import { writeBatchTriage, type TriagePhoto } from './batchTriage';
 import { approvalReason, COMPARABLE_VIEW_SCHEMA, effectiveComparableView, isComparableViewApproval, isComparableViewKey,
   readComparableViews, recheckComparableView, verifyComparableView, type ComparableViewApproval } from './comparableViews';
 
 const SCHEMA = 'catalogue-consistency-v1';
+const KEEP_TONE_CONFLICT = '--keep-tone cannot be combined with --tone-anchors=hardware or --tone-scope=whole-set';
 const HARDWARE_CLIPPING_ERROR = 'Hardware tone introduced clipping';
 const defaultConcurrency = Math.max(1, Math.min(4, availableParallelism() - 1));
 // Keep run-dependent timings and process memory in the journal and performance sidecar.
@@ -53,11 +57,11 @@ function matchesInputFormats(name: string, formats: ConsistencyInputFormats): bo
   return /\.(png|jpe?g)$/iu.test(extname(name));
 }
 interface SourceRow { path: string; product: string; comparableView?: string | null; comparableViewApproval?: ComparableViewApproval; sha256: string; captureIdentity?: string; measurement: Measurement | null; error: string | null; preview: string | null; anchorEvidence?: ToneAnchorEvidence; anchorAdjustment?: AnchorToneAdjustment }
-interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; inputFormats?: 'webp' | 'all'; hero?: HeroSpecReport; spec?: PresentationSpec; toneScope?: ToneScope; backdropTarget?: ToneTarget | null; localOnly: true; providerRequests: 0; coverage: string[]; toneAnchors?: ReturnType<typeof hardwareToneReceipt>; comparableViewsSchema?: typeof COMPARABLE_VIEW_SCHEMA; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
+interface Report { schema: typeof SCHEMA; input: string; policy: ConsistencyPolicy; inputFormats?: 'webp' | 'all'; hero?: HeroSpecReport; spec?: PresentationSpec; toneScope?: ToneScope; keepTone?: true; backdropTarget?: ToneTarget | null; localOnly: true; providerRequests: 0; coverage: string[]; toneAnchors?: ReturnType<typeof hardwareToneReceipt>; comparableViewsSchema?: typeof COMPARABLE_VIEW_SCHEMA; rows: (SourceRow & { flags: ReturnType<typeof findings> })[]; sets: Record<string, SetTarget>; setMeasurements: Record<string, ReturnType<typeof summarizeMeasurements> & { flaggedImages: number; flags: number; outlierPaths: string[] }> }
 interface Cost { path: string; wallMs: number; processWallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
-interface Work { markSet?: BrandMarkSet; markLearning?: { policy: string; decoded: number; identity: string | null }; source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; backdropTarget?: ToneTarget | null; policy: ConsistencyPolicy; spec?: PresentationSpec; measureCapture?: true; measureAnchors?: boolean; anchorAdjustment?: AnchorToneAdjustment }
+interface Work { markSet?: BrandMarkSet; markLearning?: { policy: string; decoded: number; identity: string | null }; source: string; expectedHash?: string; out: string; id: string; target?: SetTarget; backdropTarget?: ToneTarget | null; policy: ConsistencyPolicy; spec?: PresentationSpec; keepTone?: true; measureCapture?: true; measureAnchors?: boolean; anchorAdjustment?: AnchorToneAdjustment }
 type Correction = ReturnType<typeof correct>;
-interface WorkResult { marks?: ConsistencyMarkEvidence[]; sha256: string; captureIdentity?: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations'] | null; status: Correction['status']; grades: Correction['grades'] | null; withheld: string[]; anchorEvidence?: ToneAnchorEvidence; newClippedPixels?: number; wallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
+interface WorkResult { damage?: PhotoDamage[]; marks?: ConsistencyMarkEvidence[]; sha256: string; captureIdentity?: string; measurement: Measurement; preview: string; output: string | null; outputSha256: string | null; after: Measurement | null; operations: Correction['operations'] | null; status: Correction['status']; grades: Correction['grades'] | null; withheld: string[]; anchorEvidence?: ToneAnchorEvidence; newClippedPixels?: number; wallMs: number; peakRssMiB: number; anchorAnalysisMs?: number }
 type WorkerResult = { result: WorkResult; files: { path: string; bytes: Uint8Array }[] };
 export async function worker(work: Work): Promise<WorkerResult> {
   const start = performance.now(), bytes = await batchRead(work.source), sha256 = hash(bytes);
@@ -68,7 +72,7 @@ export async function worker(work: Work): Promise<WorkerResult> {
   const includeGroundline = work.spec?.framing.baseline !== undefined;
   const measurement = measure(source, matte, includeGroundline);
   const detectedMarks = work.target || work.anchorAdjustment ? detectConsistencyMarks(source, work.markSet) : [];
-  let marks: ConsistencyMarkEvidence[] | undefined;
+  let marks: ConsistencyMarkEvidence[] | undefined, damage: PhotoDamage[] = [];
   const preview = 'previews/' + work.id + '-before.png';
   const scale = Math.min(240 / source.width, 180 / source.height, 1);
   const files = [{ path: preview, bytes: encodeRgba8Png({ width: Math.max(1, Math.round(source.width * scale)),
@@ -102,10 +106,11 @@ export async function worker(work: Work): Promise<WorkerResult> {
     status = adjustment.abstainReason || withheld.length ? 'corrected-partly' : 'corrected-fully';
     if (adjustment.abstainReason) withheld.push(adjustment.abstainReason);
   } else if (work.target) {
-    const result = correct(source, work.target, work.policy, matte, measurement, work.backdropTarget, work.spec, detectedMarks);
+    const result = correct(source, work.target, work.policy, matte, measurement, work.backdropTarget, work.spec, detectedMarks, work.keepTone);
     marks = result.marks;
     operations = result.operations; withheld = result.withheld; status = result.status; grades = result.grades;
     if (result.image) {
+      damage = findFixDamage(source, result, marks);
       output = 'images/' + work.id + '.png';
       const encoded = encodeRgba8Png({ ...result.image.size, data: result.image.rgba });
       outputSha256 = hash(encoded);
@@ -120,7 +125,7 @@ export async function worker(work: Work): Promise<WorkerResult> {
           : measure(back.source, undefined, includeGroundline, targetBoxes);
     }
   }
-  return { files, result: { ...(marks ? { marks } : {}), sha256, ...(work.measureCapture ? { captureIdentity: decodedToneCaptureIdentity(source) } : {}), measurement, preview, output, outputSha256, after, operations, status, grades, withheld, ...(anchorEvidence ? { anchorEvidence, anchorAnalysisMs } : {}), ...(newClippedPixels === undefined ? {} : { newClippedPixels }), wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 } };
+  return { files, result: { ...(damage.length ? { damage } : {}), ...(marks ? { marks } : {}), sha256, ...(work.measureCapture ? { captureIdentity: decodedToneCaptureIdentity(source) } : {}), measurement, preview, output, outputSha256, after, operations, status, grades, withheld, ...(anchorEvidence ? { anchorEvidence, anchorAnalysisMs } : {}), ...(newClippedPixels === undefined ? {} : { newClippedPixels }), wallMs: performance.now() - start, peakRssMiB: process.resourceUsage().maxRSS / 1024 } };
 }
 export async function scanConsistencySources(
   root: string,
@@ -170,14 +175,18 @@ async function sources(
   }
   return files;
 }
-async function journalWork(journal: BatchJournal<WorkResult>, worker: PersistentPhotoWorker<Work, WorkerResult>, key: string, stage: string, work: Work) {
+async function journalWork(journal: BatchJournal<WorkResult>, run: BatchRun, worker: PersistentPhotoWorker<Work, WorkerResult>, key: string, stage: string, work: Work) {
   const config = batchDigest({
     ...work, markSet: undefined, source: undefined, out: undefined, expectedHash: undefined,
+    photoRules: CONSISTENCY_PHOTO_RULES,
     // Pre-ceiling candidates need a new size grade when Fix resumes.
-    ...(work.target && !work.anchorAdjustment ? { sizeGradeEnlargementMax: CONSISTENCY_ENLARGEMENT_MAX } : {}),
+    ...(work.target && !work.anchorAdjustment ? { sizeGradeEnlargementMax: CONSISTENCY_ENLARGEMENT_MAX, damageCheck: DAMAGE_CHECK_REVISION } : {}),
   });
-  return journal.run(key, work.expectedHash ?? null, config, stage, async () => {
-    const { result, files } = await worker.request(work).catch((error: unknown) => {
+  const retriesBefore = worker.retryCount;
+  let reused = true;
+  const row: BatchRow<WorkResult> = await journal.run(key, work.expectedHash ?? null, config, stage, async () => {
+    reused = false;
+    const { result, files } = await worker.request(work, key).catch((error: unknown) => {
       // The worker sends error text over IPC. Restore the fatal classification before journaling.
       if (work.anchorAdjustment && error instanceof Error && error.message === HARDWARE_CLIPPING_ERROR) {
         throw new CatalogueUsageError(HARDWARE_CLIPPING_ERROR);
@@ -190,7 +199,9 @@ async function journalWork(journal: BatchJournal<WorkResult>, worker: Persistent
       outputs.push({ path, sha256: hash(bytes) });
     }
     return { result, outputs, status: !work.target || result.status === 'corrected-fully' ? 'completed' : 'abstained', reason: result.withheld.join('; ') || null };
-  });
+  }, !run.fresh);
+  run.record(key, { reused, retries: worker.retryCount - retriesBefore, failed: row.result ? null : row.reason ?? 'Image worker failed' });
+  return row;
 }
 
 // The original CLI prefixes a child error and wraps it in an Error in the host.
@@ -234,14 +245,15 @@ function rowNeedsReview(row: SourceRow, result: WorkResult, afterFlags: readonly
     || afterFlags.some(flag => flag.metric !== 'white-balance-unmeasurable' && flag.metric !== 'exposure-unmeasurable');
 }
 
-function contactSheet(report: Report, results?: Map<string, WorkResult>, manifestRows?: unknown[], failures = new Map<string, string>()): string {
+function contactSheet(report: Report, results?: Map<string, WorkResult>, answers?: readonly ReturnType<typeof fixVerdict>[], failures = new Map<string, string>()): string {
   const { targets } = comparableTargets(report.rows, report.sets);
   const figures = (row: Report['rows'][number], result?: WorkResult) => {
     const before = result?.preview ?? (results ? null : row.preview);
     return (before ? `<figure><img alt="Before" src="${escapeHtml(before)}"><figcaption>Before</figcaption></figure>` : '')
       + (result?.output ? `<figure><a href="${escapeHtml(result.output)}"><img alt="After" src="${escapeHtml(result.output)}"></a><figcaption>After — open full size</figcaption></figure>` : '');
   };
-  const articles = report.rows.map(row => {
+  const articles = report.rows.map((row, index) => {
+    const answer = answers?.[index];
     const result = results?.get(row.path);
     const flagText = row.error ?? (row.flags.map(f => f.reason ?? `${f.metric}: ${JSON.stringify(f.measured)} → ${JSON.stringify(f.target)} (tolerance ${f.tolerance})`).join('; ') || 'No numeric flags');
     const withheld = results ? `<p>${escapeHtml(result?.status ?? 'skipped')}: ${escapeHtml(result?.operations?.mode ?? (result?.output && row.anchorAdjustment ? 'native tone' : 'no output'))}</p><p>${escapeHtml(result?.withheld.join('; ') || (result ? 'All corrections available' : failures.get(row.path) ?? row.error ?? 'worker failed'))}</p>` : '';
@@ -249,7 +261,7 @@ function contactSheet(report: Report, results?: Map<string, WorkResult>, manifes
     const viewReason = approvalReason(row.comparableViewApproval);
     const badge = anchor ? '<p>' + escapeHtml(anchor.abstained ? 'Abstained — ' + anchor.abstainReason
       : 'Anchored — ' + [...new Set([...anchor.expSources, ...anchor.wbSource])].join(', ')) + '</p>' : '';
-    return `<article><h2>${escapeHtml(row.product + ' / ' + row.path)}</h2>${figures(row, result)}${badge}${withheld}${viewReason ? '<p>' + escapeHtml(viewReason) + '</p>' : ''}
+    return `<article><h2>${escapeHtml(row.product + ' / ' + row.path)}</h2>${answer ? `<p><strong>${answer.verdict.toUpperCase()}</strong> ${escapeHtml(answer.reason ?? '')}</p>` : ''}${figures(row, result)}${badge}${withheld}${viewReason ? '<p>' + escapeHtml(viewReason) + '</p>' : ''}
 <p>${escapeHtml(flagText)}</p><details><summary>Measured numbers and corrections</summary><pre>${escapeHtml(json({ comparableView: row.comparableView, before: row.measurement, setTarget: targets.get(row.path) ?? report.sets[row.product], after: result?.after, operations: result?.operations, confidence: result?.grades, withheld: result?.withheld }))}</pre></details></article>`;
   }).join('');
   const backgroundLabel = report.spec?.background ?? 'white';
@@ -276,7 +288,7 @@ ${anchors || `<p>Targets: ${backgroundLabel}, ${report.policy.width} × ${report
 Exposure uses comparable subject or full-frame medians; different views can legitimately differ. Neutral balance uses a pale background reference only. Certain edges use exact cutout replacement; plain pale sweeps flatten the background field while preserving contact shadows; textured or lifestyle images receive tone and size only. Each correction has its own confidence and reason.</p>`}
 ${report.hero?.warnings.length ? '<ul>' + report.hero.warnings.map(warning => '<li>' + escapeHtml(warning) + '</li>').join('') + '</ul>' : ''}${summaryLine}<h2>Existing coverage</h2><ul>${COVERAGE.map(s => `<li>${escapeHtml(s)}</li>`).join('')}</ul>
 <details><summary>Product set measurements</summary><pre>${escapeHtml(json(report.setMeasurements ?? {}))}</pre></details>
-${articles}${manifestRows ? '<p>See manifest.json for original/output SHA-256 and all exceptions.</p>' : ''}</html>`;
+${articles}${answers ? '<p>See manifest.json for original/output SHA-256 and all exceptions.</p>' : ''}</html>`;
 }
 
 function flagSeverity(flags: ReturnType<typeof findings>): number[] {
@@ -378,8 +390,9 @@ export async function dryRunReportCatalogue(
 
 export async function reportCatalogue(inputPath: string, outPath: string, policy: ConsistencyPolicy, toneScope: ToneScope = 'product-groups', hardware = false, resume = false, comparableViewsPath?: string,
   presentation?: { source: string; spec: PresentationSpec; evidence: HeroSpecReport }, concurrency = defaultConcurrency,
-  inputFormats: ConsistencyInputFormats = 'png-jpeg') {
+  inputFormats: ConsistencyInputFormats = 'png-jpeg', continuing: Omit<BatchContinueOptions, 'resume'> = {}, keepTone = false) {
   validatePolicy(policy, !!presentation);
+  if (keepTone && (hardware || toneScope === 'whole-set')) throw new Error(KEEP_TONE_CONFLICT);
   if (hardware && toneScope === 'whole-set') throw new Error('Hardware anchors cannot be combined with whole-set tone');
   if (comparableViewsPath && toneScope === 'whole-set') throw new Error('Comparable views cannot be combined with whole-set tone');
   const input = await batchInput(inputPath), files = await sources(input, toneScope, inputFormats);
@@ -388,9 +401,16 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
   const views = viewFile?.labels;
   const out = await batchOutputRoot(outPath, input);
   if (presentation && inside(out, presentation.source)) throw new Error('Output must be separate from the hero');
-  return withBatchJournal<WorkResult, { images: number; sets: number; flags: number; errors: number; unverifiedViews: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number } }>(
-    out, { stage: 'consistency-measure-v1', input }, resume, async journal => {
-    const workers = Array.from({ length: Math.min(concurrency, files.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency'));
+  const settings = {
+    '--width': policy.width, '--height': policy.height, '--margin': policy.margin, '--tone-scope': toneScope,
+    '--tone-anchors': hardware ? 'hardware' : 'off', '--keep-tone': keepTone,
+    '--hero contents': presentation ? batchDigest({ spec: presentation.spec, evidence: presentation.evidence }) : null,
+    '--comparable-views contents': comparableViewsPath ? hash(await batchRead(comparableViewsPath)) : null,
+  };
+  return withContinuedBatch<WorkResult, { images: number; sets: number; flags: number; errors: number; unverifiedViews: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number } }>(
+    out, { stage: 'consistency-measure-v1', input }, settings, { ...continuing, resume }, async (journal, run) => {
+    const losses = new WorkerLosses();
+    const workers = Array.from({ length: Math.min(concurrency, files.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency', undefined, undefined, losses));
     try {
       await directory(join(out, 'previews'));
       await directory(join(out, 'images'));
@@ -400,7 +420,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
         const label = views?.get(item.path.split(sep).join('/'));
         const source = join(input, item.path), start = performance.now();
         const digest = await batchRead(source).then(hash, () => null);
-        const row = await journalWork(journal, workers[slot]!, item.path, 'measure', { source, expectedHash: digest ?? undefined, out, id: numbers.get(item.path)!, policy, ...(presentation ? { spec: presentation.spec } : {}), measureCapture: true, ...(hardware ? { measureAnchors: true } : {}) });
+        const row = await journalWork(journal, run, workers[slot]!, item.path, 'measure', { source, expectedHash: digest ?? undefined, out, id: numbers.get(item.path)!, policy, ...(presentation ? { spec: presentation.spec } : {}), measureCapture: true, ...(hardware ? { measureAnchors: true } : {}) });
         return { item, label, digest, row, processWallMs: performance.now() - start };
       });
       for (const { item, label, digest, row, processWallMs } of receipts) {
@@ -432,14 +452,18 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
           toneScope, targetOptionsForProduct(product, toneScope))]));
       const { targets, mixed, eligiblePairs } = comparableTargets(rows, sets);
       for (const product of mixed) sets[product] = { ...sets[product]!, exposure: null };
-      const backdropTarget = !hardware && toneScope === 'product-groups'
+      if (keepTone) {
+        for (const product of Object.keys(sets)) sets[product] = keepToneTarget(sets[product]!);
+        for (const [path, target] of targets) targets.set(path, keepToneTarget(target));
+      }
+      const backdropTarget = !keepTone && !hardware && toneScope === 'product-groups'
         ? consistencyBackdropTarget(distinctToneCaptures(measured).map(row => row.measurement)) : null;
       const comparable = measured.filter(({ measurement }) => (measurement.exposure !== null && (toneScope === 'whole-set' || measurement.exposureBasis !== 'frame'))
         || (measurement.whiteBalance && (toneScope === 'whole-set' || !measurement.clippedBackdrop)));
       const anchors = hardware ? anchorPlan(rows) : null;
       const toneReferences = anchors?.toneReferences ?? toneReferenceCounts(captures, comparable);
       const bindCaptures = (hardware || views) && toneReferences.captureCount < toneReferences.rowCount;
-      const report: Report = { schema: SCHEMA, input, policy, toneScope, backdropTarget,
+      const report: Report = { schema: SCHEMA, input, policy, toneScope, ...(keepTone ? { keepTone } : {}), backdropTarget,
         ...(inputFormats !== 'png-jpeg' ? { inputFormats } : {}),
         ...(presentation ? { spec: presentation.spec, hero: presentation.evidence } : {}),
         ...(viewFile?.schema ? { comparableViewsSchema: viewFile.schema } : {}),
@@ -461,7 +485,7 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
       await batchJson(out, 'report.json', report);
       await batchJson(out, 'tone-references.json', toneReferences);
       await batchWrite(out, 'contact-sheet.html', contactSheet(report));
-      await writeBatchTriage(out, 'Catalogue Consistency', report.rows.map(row => {
+      const triage = report.rows.map((row): TriagePhoto => {
         const viewReason = approvalReason(row.comparableViewApproval);
         return {
           photo: row.path, before: join(input, row.path),
@@ -470,7 +494,9 @@ export async function reportCatalogue(inputPath: string, outPath: string, policy
           reasons: row.error ? [row.error] : [...(viewReason ? [viewReason] : []), ...row.flags.map(flag => flag.reason ?? flag.metric)],
           severity: flagSeverity(row.flags),
         };
-      }), localTriage);
+      });
+      run.judge(triage);
+      await writeBatchTriage(out, 'Catalogue Consistency', triage, localTriage);
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
       return { images: rows.length, sets: Object.keys(sets).length, flags: report.rows.reduce((n, r) => n + r.flags.length, 0),
         errors: rows.filter(row => row.error !== null).length,
@@ -488,6 +514,7 @@ function parseReport(value: unknown): Report {
   if (value.comparableViewsSchema !== undefined && (value.comparableViewsSchema !== COMPARABLE_VIEW_SCHEMA || value.toneScope !== 'product-groups')) {
     throw new Error('Invalid comparable views schema');
   }
+  if (value.keepTone !== undefined && value.keepTone !== true) throw new Error('Invalid keep-tone setting');
   const backdrop = value.backdropTarget;
   if (backdrop != null && (!isRecord(backdrop) || typeof backdrop.targetLuminance !== 'number' || !(backdrop.targetLuminance > 0 && backdrop.targetLuminance <= 1)
     || !Number.isSafeInteger(backdrop.referenceCount) || Number(backdrop.referenceCount) < 2
@@ -595,7 +622,8 @@ export async function dryRunFixCatalogue(reportPath: string, outPath: string) {
   };
 }
 
-export async function fixCatalogue(reportPath: string, outPath: string, resume = false, concurrency = defaultConcurrency) {
+export async function fixCatalogue(reportPath: string, outPath: string, resume = false, concurrency = defaultConcurrency,
+  continuing: Omit<BatchContinueOptions, 'resume'> = {}, askedToKeepTone = false) {
   const reportBytes = await batchRead(reportPath);
   const report = parseReport(JSON.parse(reportBytes.toString('utf8'))), input = await batchInput(report.input);
   const available = new Map((await sources(input, report.toneScope, report.inputFormats ?? 'png-jpeg')).map(file => [file.path, file.product]));
@@ -630,6 +658,9 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
     }
     if (report.backdropTarget) report.backdropTarget = consistencyBackdropTarget(distinctToneCaptures(measured).map(row => row.measurement));
   }
+  // Asked for at either step: a report made with the switch keeps it, and an older report can be fixed with it.
+  const keepTone = askedToKeepTone || report.keepTone === true;
+  if (keepTone && (report.toneAnchors || report.toneScope === 'whole-set')) throw new Error(KEEP_TONE_CONFLICT);
   const plan = report.toneAnchors ? anchorPlan(report.rows) : null;
   if (plan && stale.size) for (const row of report.rows) row.anchorAdjustment = plan.adjustments.get(row.path);
   const { targets, eligiblePairs } = comparableTargets(report.rows, report.sets);
@@ -637,21 +668,32 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
   let newClippedPixels = 0;
   const out = await batchOutputRoot(outPath, input);
   if (inside(out, await batchInput(reportPath))) throw new Error('Output must be separate from the report');
-  return withBatchJournal<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; toneKept: number; needsReview: number; needsCleanSource: number; unverifiedFolders: number; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
-    out, { stage: 'consistency-fix-v1', input }, resume, async journal => {
+  // A report measured again after photos were added is the same run: each photo's own digest covers the targets it moved.
+  const settings = {
+    'the report\'s width': report.policy.width, 'the report\'s height': report.policy.height, 'the report\'s margin': report.policy.margin,
+    'the report\'s tone scope': report.toneScope ?? null, 'the report\'s hardware tone anchors': plan !== null, '--keep-tone': keepTone,
+    'the report\'s hero look contents': report.spec ? batchDigest(report.spec) : null,
+  };
+  return withContinuedBatch<WorkResult, { images: number; fully: number; backgroundConsistent: number; skipped: number; fixed: number; withheld: number; partial: number; toneKept: number; needsReview: number; needsCleanSource: number; unverifiedFolders: number; verdicts: Record<PhotoVerdict, number>; out: string; comparableViews?: { eligiblePairs: number; subjectCorrections: number } }>(
+    out, { stage: 'consistency-fix-v1', input }, settings, { ...continuing, resume }, async (journal, run) => {
     const markLearning = await learnConsistencyMarks(report.rows.filter(row => !stale.has(row.path)), input);
-    const workers = Array.from({ length: Math.min(concurrency, report.rows.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency'));
+    const losses = new WorkerLosses();
+    const workers = Array.from({ length: Math.min(concurrency, report.rows.length) }, () => new PersistentPhotoWorker<Work, WorkerResult>('consistency', undefined, undefined, losses));
     try {
       await directory(join(out, 'previews'));
       await directory(join(out, 'images'));
-      const results = new Map<string, WorkResult>(), failures = new Map<string, string>(), rows: unknown[] = [], costs: Cost[] = [];
+      const results = new Map<string, WorkResult>(), failures = new Map<string, string>(), rows: object[] = [], costs: Cost[] = [];
       const outputFindings = new Map<string, Finding[]>();
       const numbers = photoNumbers(journal, report.rows.map(row => row.path));
       const receipts = await superviseBatch(report.rows, concurrency, async (row, _, slot) => {
-        if (stale.has(row.path)) return null;
+        if (stale.has(row.path)) {
+          run.record(row.path, { reused: false, retries: 0, failed: row.error });
+          return null;
+        }
         const start = performance.now();
-        const target = targets.get(row.path) ?? report.sets[row.product]!;
-        const receipt = await journalWork(journal, workers[slot]!, row.path, 'correct', { ...markLearning, source: join(input, row.path), expectedHash: row.sha256, out, id: numbers.get(row.path)!, policy: report.policy, target, backdropTarget: report.backdropTarget, ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { anchorAdjustment: plan.adjustments.get(row.path) } : {}) });
+        const planned = targets.get(row.path) ?? report.sets[row.product]!;
+        const target = keepTone ? keepToneTarget(planned) : planned;
+        const receipt = await journalWork(journal, run, workers[slot]!, row.path, 'correct', { ...markLearning, source: join(input, row.path), expectedHash: row.sha256, out, id: numbers.get(row.path)!, policy: report.policy, target, backdropTarget: keepTone ? null : report.backdropTarget, ...(keepTone ? { keepTone } : {}), ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { anchorAdjustment: plan.adjustments.get(row.path) } : {}) });
         return { target, receipt, processWallMs: performance.now() - start };
       });
       for (const [index, row] of report.rows.entries()) {
@@ -677,7 +719,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
           const afterTarget = result.grades?.background.applied ? { ...target, whiteBalance: [0, 0] } : target;
           const afterFlags = result.after ? (plan ? [] : findings(result.after, afterTarget, report.policy, report.spec)) : null;
           if (afterFlags) outputFindings.set(row.path, afterFlags);
-          rows.push({ path: row.path, product: row.product, ...view(), sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, confidence: result.grades, operations: result.operations, ...(result.marks ? { marks: result.marks } : {}), withheld: result.withheld, beforeFlags: plan ? [] : findings(result.measurement, target, report.policy, report.spec), afterFlags,
+          rows.push({ path: row.path, product: row.product, ...view(), sourceSha256: row.sha256, output: result.output, outputSha256: result.outputSha256, status: result.status, ...(result.damage ? { damage: result.damage } : {}), confidence: result.grades, operations: result.operations, ...(result.marks ? { marks: result.marks } : {}), withheld: result.withheld, beforeFlags: plan ? [] : findings(result.measurement, target, report.policy, report.spec), afterFlags,
             ...(row.anchorAdjustment ? { anchorEvidence: row.anchorEvidence, anchorAdjustment: row.anchorAdjustment, newClippedPixels: result.newClippedPixels } : {}) });
           costs.push({ path: row.path, wallMs: result.wallMs, processWallMs, peakRssMiB: result.peakRssMiB });
         } else {
@@ -702,8 +744,6 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
         });
       }
       const comparableViews = targets.size ? { eligiblePairs: plan?.eligibleComparablePairs ?? eligiblePairs, subjectCorrections } : undefined;
-      await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', markLearning: markLearning.markLearning, reportSha256: hash(reportBytes), policy: report.policy, localOnly: true, providerRequests: 0, rows, ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}), ...(comparableViews ? { comparableViews } : {}) });
-      await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, rows, failures));
       const triage = report.rows.map((row): TriagePhoto => {
         const result = results.get(row.path);
         const size = result?.grades?.size;
@@ -714,13 +754,19 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
         return {
           photo: row.path, before: join(input, row.path), after: result?.output ? join(out, result.output) : undefined,
           status: reason ? 'failed' : !result?.output ? 'abstained' : needsCleanSource ? 'needs-clean-source'
-            : rowNeedsReview(row, result, afterFlags, report) ? 'review' : 'completed',
+            : result.damage || rowNeedsReview(row, result, afterFlags, report) ? 'review' : 'completed',
           stage: 'correct', action: result?.operations?.mode ?? (result?.output ? 'Corrected tone' : 'No candidate'),
-          reasons: reason ? [reason] : [...(result?.withheld ?? []), ...(viewReason ? [viewReason] : []),
+          reasons: reason ? [reason] : [...(result?.damage?.map(item => 'Held: ' + item.reason) ?? []), ...(result?.withheld ?? []), ...(viewReason ? [viewReason] : []),
             ...(row.anchorAdjustment?.conflictFlags ?? []), ...afterFlags.map(flag => flag.reason ?? flag.metric)],
           severity: flagSeverity(afterFlags),
         };
       });
+      run.judge(triage);
+      const answers = triage.map(photo => fixVerdict(photo, results.get(photo.photo)?.damage));
+      const verdicts = { pass: 0, look: 0, held: 0 };
+      for (const { verdict } of answers) verdicts[verdict]++;
+      await batchJson(out, 'manifest.json', { schema: 'catalogue-consistency-fix-v1', markLearning: markLearning.markLearning, reportSha256: hash(reportBytes), policy: report.policy, ...(keepTone ? { keepTone } : {}), localOnly: true, providerRequests: 0, verdicts, rows: rows.map((row, index) => ({ ...row, ...answers[index]! })), ...(report.spec ? { spec: report.spec } : {}), ...(plan ? { toneAnchors: hardwareToneReceipt(plan, newClippedPixels) } : {}), ...(comparableViews ? { comparableViews } : {}) });
+      await batchWrite(out, 'contact-sheet.html', contactSheet(report, results, answers, failures));
       await writeBatchTriage(out, 'Catalogue Corrections', triage, localTriage);
       await batchJson(out, 'performance.json', { scope: 'Persistent local worker; wallMs covers image work, processWallMs includes IPC, peakRssMiB is the worker high-water mark', hostPeakRssMiB: process.resourceUsage().maxRSS / 1024, images: costs });
       const corrections = [...results.values()];
@@ -733,7 +779,7 @@ export async function fixCatalogue(reportPath: string, outPath: string, resume =
         needsCleanSource: triage.filter(row => row.status === 'needs-clean-source').length,
         skipped, withheld: skipped, partial: corrections.filter(result => result.status === 'corrected-partly').length,
         backgroundConsistent: corrections.filter(result => backgroundMatches(result, report.spec)).length,
-        unverifiedFolders: countUnverifiedFolders(report.sets), out, ...(comparableViews ? { comparableViews } : {}) };
+        unverifiedFolders: countUnverifiedFolders(report.sets), verdicts, out, ...(comparableViews ? { comparableViews } : {}) };
     } finally {
       await Promise.all(workers.map(worker => worker.close()));
     }

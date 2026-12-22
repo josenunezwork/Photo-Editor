@@ -1,4 +1,5 @@
 import type { StoredAskSavedPhoto } from '@/lib/library/askPhotoConversations';
+import { openTextEditRefusesUndo } from '@/lib/shell/canvasDraftHistory';
 import { acquireHubAskTransientLease } from '@/lib/shell/agentWorkspaceLayout';
 import { useCallback } from 'react';
 import { reserveSetFollowUpSeq } from '@/lib/automation/agent/creativePartner/setFollowUpResolver';
@@ -25,6 +26,7 @@ import { createId } from '@/model/Layer';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import {
   commandPublishedForDocument,
+  newestCommandForDocument,
   documentCommandHasUndoPreimage,
   hasPendingRasterCommit,
   liveRasterGestureSettled,
@@ -36,7 +38,7 @@ import { deferProjectPhotoKeepHistory } from '@/state/projectPhotoKeepHistory';
 import { useLibraryStore } from '@/state/libraryStore';
 import { recordProjectDocumentCommit } from '@/ui/projects/projectDocumentLinkage';
 import { projectEditorSession } from '@/ui/projects/projectEditorSession';
-import { PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
+import { isUnreadableProjectRefusal, PROJECT_LINKED_COPY } from '@/ui/projects/projectLinkedCopy';
 import { saveProjectEdit } from '@/ui/projects/saveProjectEdit';
 import { withProjectPhotoWrite } from '@/lib/library/projectPhotoOpenLock';
 import { askSetStorageFit } from './askSetStorage';
@@ -514,10 +516,10 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         return true;
       } catch (error) {
         const quota = error instanceof StorageFullError ? error : storageFullErrorFor(error, STORAGE_FULL_OPERATION.keep, snapshotEstimate);
-        const sizeLimited = error instanceof TextureLimitError || error instanceof Error && (/texture limit/i.test(error.message) || /device supports up to \d+ px per side/i.test(error.message));
+        const sizeLimited = error instanceof TextureLimitError || error instanceof Error && (/texture limit/i.test(error.message) || /device supports up to [\d,]+ px per side/i.test(error.message));
         const message = quota?.message ?? (error instanceof Error && error.message === PROJECT_LINKED_COPY.full
           ? COPY.noteCapacityFull
-          : error instanceof Error && (error.message === ASK_SET_COPY.changed || isPhotoWriteRefusalNote(error.message)) ? error.message
+          : error instanceof Error && (error.message === ASK_SET_COPY.changed || isUnreadableProjectRefusal(error) || isPhotoWriteRefusalNote(error.message)) ? error.message
             : sizeLimited ? COPY.smallerVersionMeaning(COPY.deviceSizeLimit) : COPY.noteSaveFailed);
         if (isStillCurrent()) {
           if (quota) actions.showToast?.(quota.message, 'error', {
@@ -575,6 +577,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
     const internal = internalMapRef.current.get(tileId);
     const receipt = internal?.undoReceipt;
     if (!internal || !receipt) return false;
+    if (receipt.tabUndo && openTextEditRefusesUndo()) return false;
     if (!receipt.tabUndo && !receipt.projectRestore) {
       // Nothing recorded to revert: saying "undone" would turn the kept photo back into a draft that a
       // second Keep would apply on top of the first.
@@ -604,7 +607,7 @@ export function useAskSetKeepUndo(needs: AskSetKeepUndoNeeds) {
         const command = tabUndo.command;
         const state = useEditorStore.getState();
         if (!command || !state.document || state.history.undoStack.at(-1) !== command
-          || commandPublishedForDocument(state.document) !== command || hasPendingRasterCommit()
+          || newestCommandForDocument(state.document) !== command || hasPendingRasterCommit()
           || state.opacityDraft || state.effectDraft) throw new Error(COPY.noteUndoRefused);
         if (receipt.projectRestore) {
           // Load the exact replay before the project transaction, whose callback must run synchronously.

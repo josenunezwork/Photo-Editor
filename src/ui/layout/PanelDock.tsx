@@ -43,44 +43,46 @@ import {
 import {
   AUTOMATION_PANEL_COMMAND_EVENT,
   ESSENTIAL_PANEL_DOCK_PANEL_IDS,
-  PANEL_DOCK_AUXILIARY_RESET_EVENT,
-  PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT,
-  PRO_PANEL_DOCK_KEYBOARD_LARGE_STEP,
-  PRO_PANEL_DOCK_KEYBOARD_STEP,
-  PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
-  PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
-  PRO_PANEL_DOCK_PANEL_HEADER_PX,
-  PRO_PANEL_DOCK_HISTORY_FOOTER_PX,
-  clampProPanelDockSplitPercent,
-  proPanelDockStackHeight,
-  proPanelDockHistoryHeight,
-  proPanelDockHistorySlack,
-  proPanelDockUserStackMinimum,
-  PRO_PANEL_DOCK_STACK_GAPS_PX,
-  proPanelDockColorHeight,
-  hasSavedProPanelDockSplit,
+  type EssentialPanelDockPanelId,
   essentialPanelDockPanelLabel,
+  hasSavedProPanelDockSplit,
   isAutomationPanelCommandEventDetail,
   isEssentialPanelDockPanelId,
   loadAutomationPanelCollapsed,
-  loadProPanelDockSplitPercent,
-  panelDockBadgeMeta,
+  PANEL_DOCK_AUXILIARY_RESET_EVENT,
   PANEL_DOCK_PANEL_LABELS,
-  panelDockPanelToReveal,
-  persistAutomationPanelCollapsed,
-  PRO_PANEL_DOCK_LOWER_PANEL_IDS,
-  isProPanelDockLowerPanelId,
-  proPanelDockRoom,
-  type ProPanelDockLowerPanelId,
-  type ProPanelDockRoom,
-  persistProPanelDockSplitPercent,
-  clearProPanelDockSplitPercent,
-  visiblePanelDockPanelIds,
-  type EssentialPanelDockPanelId,
   type PanelDockBadgeInput,
   type PanelDockBadgeMeta,
   type PanelDockPanelId,
+  PRO_PANEL_DOCK_DEFAULT_SPLIT_PERCENT,
+  PRO_PANEL_DOCK_LOWER_PANEL_IDS,
+  PRO_PANEL_DOCK_MAX_SPLIT_PERCENT,
+  PRO_PANEL_DOCK_PANEL_HEADER_PX,
+  type ProPanelDockLowerPanelId,
+  type ProPanelDockRoom,
+  visiblePanelDockPanelIds,
 } from '@/lib/shell/panelDock';
+import {
+  clampProPanelDockSplitPercent,
+  clearProPanelDockSplitPercent,
+  isProPanelDockLowerPanelId,
+  loadProPanelDockSplitPercent,
+  panelDockBadgeMeta,
+  panelDockPanelToReveal,
+  persistAutomationPanelCollapsed,
+  persistProPanelDockSplitPercent,
+  PRO_PANEL_DOCK_HISTORY_FOOTER_PX,
+  PRO_PANEL_DOCK_KEYBOARD_LARGE_STEP,
+  PRO_PANEL_DOCK_KEYBOARD_STEP,
+  PRO_PANEL_DOCK_MIN_SPLIT_PERCENT,
+  PRO_PANEL_DOCK_STACK_GAPS_PX,
+  proPanelDockColorHeight,
+  proPanelDockHistoryHeight,
+  proPanelDockHistorySlack,
+  proPanelDockRoom,
+  proPanelDockStackHeight,
+  proPanelDockUserStackMinimum,
+} from '@/lib/shell/panelDockView';
 import { ColorPanel as ColorPanelBody } from '@/ui/panels/ColorPanel';
 import { HistoryPanel as HistoryPanelBody } from '@/ui/panels/HistoryPanel';
 import { LayersPanel as LayersPanelBody } from '@/ui/panels/LayersPanel';
@@ -275,7 +277,9 @@ export function PanelDock({
   // An open History below an open Layers keeps three whole rows and its counters line at the default
   // split and under a placed divider alike: the divider moves Layers' rows, never History's.
   const historyReserve = !collapsedPanels.layers && !collapsedPanels.history && !colorPriority ? proPanelDockHistoryHeight(historyRowHeight, historyFooterHeight) : null;
-  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : historyReserve ?? 84) + (collapsedPanels.color ? 37 : colorHeight) + PRO_PANEL_DOCK_STACK_GAPS_PX;
+  // Folded Layers hands its minimum to Color, so the group keeps its height and the swatches come into view.
+  const colorRoom = colorHeight + (collapsedPanels.layers ? 216 - 37 : 0);
+  const stackMinimum = (collapsedPanels.layers ? 37 : 216) + (collapsedPanels.history || colorPriority ? 37 : historyReserve ?? 84) + (collapsedPanels.color ? 37 : colorRoom) + PRO_PANEL_DOCK_STACK_GAPS_PX;
   // A saved divider never hides an upper header or the Layers footer: the row keeps each panel's
   // own minimum and the lower group scrolls.
   const userStackMinimum = proPanelDockUserStackMinimum({
@@ -940,7 +944,7 @@ export function PanelDock({
           headerButtonRef={panelHeaderRef('color')}
           onToggle={togglePanelHeader('color')}
           title="Color"
-          workingHeight={customProSplit ? undefined : colorHeight}
+          workingHeight={customProSplit ? undefined : colorRoom}
         >
           <ColorPanel />
         </Panel>

@@ -1,9 +1,10 @@
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
 import { toolHasFamily } from '@/model/toolRegistry';
+import { ownBrushSize } from '@/lib/shell/toolSizeLimits';
 import { healEffectiveDiameter } from '@/lib/shell/healReadout';
 import type { LiquifyMode } from '@/model/ToolValueTypes';
 
-type BrushCursorOptions = Pick<ToolOptionsState, 'healAutomatic' | 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize'>
+type BrushCursorOptions = Pick<ToolOptionsState, 'healAutomatic' | 'brushHardness' | 'brushSize' | 'healHardness' | 'liquifySize' | 'quickSelectSize'>
   & Partial<Pick<ToolOptionsState, 'brushTipAngle' | 'brushTipId' | 'eraserTipAngle' | 'eraserTipId'>>;
 
 export interface BrushCursorMetrics {
@@ -33,9 +34,10 @@ export function brushCursorMetrics(activeTool: ToolId, options: BrushCursorOptio
 
   const safeZoom = Math.max(0.001, zoom);
 
-  // Liquify has its own brush size and no hardness falloff ring.
-  if (activeTool === 'liquify') {
-    return { innerRadius: null, outerRadius: Math.max(0.5, (Math.max(1, options.liquifySize) * safeZoom) / 2) };
+  // A brush with its own size has no hardness falloff ring.
+  const own = ownBrushSize(activeTool);
+  if (own) {
+    return { innerRadius: null, outerRadius: Math.max(0.5, (Math.max(1, options[own.option]) * safeZoom) / 2) };
   }
 
   // Match the selected healing mode’s repaired footprint, including inherited brush sizes.

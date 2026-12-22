@@ -1,0 +1,133 @@
+name: Static checks
+
+# Every check that needs no test run, defined once: ci.yml (full proof) and push-checks.yml (each push) both call it.
+on:
+  workflow_call:
+    inputs:
+      lint-cache:
+        description: Reuse ESLint results of unchanged files. Never on in ci.yml, which is release proof.
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      # Full history, blobs on demand: docs:check resolves retired source pins
+      # at their recorded commit with `git show <sha>:<path>`.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+
+      - name: Set up the project
+        id: deps
+        uses: ./.github/actions/setup
+
+      # Every installed package is audited, dev tooling included: the deploy
+      # job builds the shipped bundle with it while holding production
+      # credentials. Any high or critical advisory fails, except packages
+      # named with a reason in scripts/ci-audit-gate.mjs (EXCUSED, which can
+      # only shrink).
+      - name: Audit dependencies
+        run: node scripts/ci-audit-gate.mjs
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      - name: Validate documentation assets and published feature counts
+        run: npm run docs:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      - name: Validate UI copy/token contract
+        run: npm run ui:contract:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      - name: Validate comment conventions
+        run: npm run comments:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      # macOS resolves import paths case-insensitively and this runner does not, so a wrong-case
+      # import passes every Mac check and fails here deep inside the type-check or a unit shard.
+      # This names the import in a few seconds, before the slow steps.
+      - name: Validate import path case
+        run: npm run import-case:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      - name: Validate agent-command parity
+        run: npm run agent:parity:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      - name: Validate hosted control-plane wiring
+        run: npm run hosted:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      - name: Verify Supabase Edge Functions
+        run: npm run hosted:functions:verify
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      # ESLint keys each file's result on its content, but type-aware rules also read other files, so a cached result can
+      # miss a new error in an unchanged file. Pushes may take that for speed (lint is 114 s of this job); CI never does.
+      - name: Restore the ESLint cache
+        if: ${{ inputs.lint-cache && !cancelled() && steps.deps.outcome == 'success' }}
+        uses: actions/cache@v4
+        with:
+          path: node_modules/.cache/eslint
+          key: eslint-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.js', 'tsconfig*.json') }}-${{ github.sha }}
+          restore-keys: eslint-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.js', 'tsconfig*.json') }}-
+
+      # Idiom gate (IMP56). `typecheck` proves the code is well-typed; this proves it is written
+      # the way the rest of the repo is written. Runs before `typecheck` because its failures are
+      # cheaper to read and usually cheaper to fix.
+      - name: Lint
+        run: npm run lint
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      # `npm run typecheck` checks `src/` via `tsconfig.app.json` (emitting `.d.ts` into
+      # `node_modules/.cache/tsc-app`) and then checks all colocated `src/**/*.test.*` files in two
+      # project-referenced shards (`tsconfig.tests.automation.json` and `tsconfig.tests.app.json`).
+      # Even split, `tsconfig.app.json` peaks around 2.85 GB RSS on a cold tree, above Node 24's
+      # ubuntu-latest default (~2,035 MB), so this step keeps a 4,096 MB ceiling. The env belongs
+      # to THIS step and must not move to the job: a vitest or Playwright step would fork workers
+      # that each inherit the ceiling and multiply it past the runner's 7 GB.
+      - name: Type-check
+        env:
+          NODE_OPTIONS: --max-old-space-size=4096
+        run: npm run typecheck
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      # `tsconfig.scripts.json` covers `scripts`, `tests` and `experiments` and peaks well under the
+      # default ceiling, so this step deliberately carries no NODE_OPTIONS of its own.
+      - name: Type-check scripts and tests
+        run: npm run typecheck:scripts
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      - name: Validate automation contract
+        run: npm run automation:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      - name: Check generated automation artifacts
+        run: npm run automation:artifacts:check
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      # Replays recorded provider exchanges through the real Gemini transport
+      # normalizer, so a changed finishReason enum, part shape, or functionCall
+      # field fails a build instead of waiting for a human. Makes zero network
+      # calls and needs no credential. Skips (exit 0) with a loud stderr notice
+      # while the corpus is empty; the owner seeds it with `--record`.
+      - name: Replay provider cassettes (0 recorded, wire-shape UNGATED)
+        run: npm run automation:cassette-replay
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}
+
+      # Feeds the same recorded-cassette replay into the deterministic evidence
+      # ladder as an explicitly replayed-recorded tier (claimExclusions include
+      # live-provider: replay is never live-provider proof). Provider-free at
+      # runtime; while the corpus ships empty it reports cassette-corpus-empty
+      # loudly and exits 0. Both cassette steps run per push and in CI: together they
+      # take under ten seconds, and `scripts/provider-cassette-corpus-claims.ts` pins
+      # their step names to THIS file while the corpus is empty.
+      - name: Evidence ladder with cassette replay tier (0 recorded, tier empty)
+        run: npm run automation:agent-eval-ladder:cassettes
+        if: ${{ !cancelled() && steps.deps.outcome == 'success' }}

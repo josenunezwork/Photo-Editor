@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from 'react';
 
-import { cloneParamValue, createNewAdjustmentNode, getOpDefinition, hasOp, type OpCategory } from '@/engine/ops/registry';
+import { cloneParamValue, createNewAdjustmentNode, getOpDefinition, hasOp, type OpCategory, opDisplayLabel } from '@/engine/ops/registry';
 import { bindHistoryRecipeMintWitnessPlanV1, createExactHistoryRecipeMintWitnessV1 } from '@/lib/automation/recipe/historyRecipeMintWitness';
 import type { EditorCommandParameters } from '@/lib/automation/recipe/editorCommands';
 import type { AutomationMintedStepParams } from '@/lib/automation/recipe/recipeTypes';
@@ -86,7 +86,7 @@ function record(node: AdjustmentNode): void {
   remember({
     kind: 'effect',
     type: node.type,
-    label: getOpDefinition(node.type).label,
+    label: opDisplayLabel(node.type),
     params: Object.freeze(cloneParams(node.params)),
     opacity: node.opacity ?? 1,
   });

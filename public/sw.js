@@ -75,8 +75,8 @@ async function fetchBuildFile(url) {
 
 /**
  * Digest-checking the page too would stop every later deploy from installing on a host that edits it, and leave people
- * on an old build with no sign of it. Every script and style it names carries a content hash, so a page that names all
- * of this build's and has the app's root element is this build's page.
+ * on an old build with no sign of it. Every script and style it names but `theme.js` carries a content hash, so a page
+ * that names all of this build's and has the app's root element is this build's page.
  */
 async function fetchPage() {
   const response = await fetch(SCOPE, { redirect: 'error', cache: 'reload' });

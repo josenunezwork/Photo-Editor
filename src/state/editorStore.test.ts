@@ -2065,6 +2065,21 @@ describe('editorStore guides', () => {
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
+  it('adds a grid of guides as one step, leaving out the ones already there', () => {
+    useEditorStore.getState().newDocument(100, 50, 'transparent');
+    useEditorStore.getState().addGuide('vertical', 50);
+    const lines = [{ orientation: 'vertical', position: 50 }, { orientation: 'horizontal', position: 25 }, { orientation: 'horizontal', position: 40 }] as const;
+    const steps = useEditorStore.getState().history.undoStack.length;
+
+    expect(useEditorStore.getState().addGuides(lines)).toBe(2);
+    expect(documentGuides()).toHaveLength(3);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(steps + 1);
+    expect(useEditorStore.getState().addGuides(lines)).toBe(0);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(steps + 1);
+    useEditorStore.getState().undo();
+    expect(documentGuides()).toHaveLength(1);
+  });
+
   it('moves guides with clamping and skips missing or unchanged moves', () => {
     useEditorStore.getState().newDocument(100, 50, 'transparent');
     const guideId = useEditorStore.getState().addGuide('horizontal', 20);
@@ -2733,7 +2748,7 @@ describe('editorStore.setEffectStackEnabled', () => {
 
     expect(activeLayer().effects.map((effect) => effect.enabled)).toEqual([false, false]);
     const undoStack = useEditorStore.getState().history.undoStack;
-    expect(undoStack[undoStack.length - 1]?.label).toBe('Bypass effect stack');
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Hide adjustments');
 
     useEditorStore.getState().undo();
 
@@ -2761,7 +2776,7 @@ describe('editorStore.setEffectStackEnabled', () => {
 
     expect(activeLayer().effects.map((effect) => effect.enabled)).toEqual([true, true]);
     const enabledUndoStack = useEditorStore.getState().history.undoStack;
-    expect(enabledUndoStack[enabledUndoStack.length - 1]?.label).toBe('Enable effect stack');
+    expect(enabledUndoStack[enabledUndoStack.length - 1]?.label).toBe('Show adjustments');
 
     const historyLength = enabledUndoStack.length;
     useEditorStore.getState().setEffectStackEnabled(layerId, true);
@@ -3074,7 +3089,7 @@ describe('editorStore.reorderEffect drop placement', () => {
     expect(activeLayer().effects.map((effect) => effect.id)).toEqual([second.id, first.id, third.id]);
 
     const undoStack = useEditorStore.getState().history.undoStack;
-    expect(undoStack[undoStack.length - 1]?.label).toBe('Reorder effect');
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Reorder adjustments');
   });
 
   it('does not add history when the placed drop keeps the current order', () => {
@@ -3202,8 +3217,8 @@ describe('editorStore colors', () => {
 
     useEditorStore.getState().resetColors();
 
-    expect(useEditorStore.getState().foregroundColor).toBe('#f2f2f4');
-    expect(useEditorStore.getState().backgroundColor).toBe('#17171a');
+    expect(useEditorStore.getState().foregroundColor).toBe('#000000');
+    expect(useEditorStore.getState().backgroundColor).toBe('#ffffff');
   });
 
   it('tracks normalized recent foreground and background colors', () => {
@@ -4320,7 +4335,7 @@ describe('editorStore layer properties', () => {
 
     expect(calls).toEqual([{ layerId: layer.id, horizontal: true, vertical: false }]);
     let undoStack = useEditorStore.getState().history.undoStack;
-    expect(undoStack[undoStack.length - 1]?.label).toBe('Flip Layer Horizontal');
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Flip layer horizontal');
 
     useEditorStore.getState().undo();
     useEditorStore.getState().redo();
@@ -4335,7 +4350,7 @@ describe('editorStore layer properties', () => {
 
     expect(calls[calls.length - 1]).toEqual({ layerId: layer.id, horizontal: false, vertical: true });
     undoStack = useEditorStore.getState().history.undoStack;
-    expect(undoStack[undoStack.length - 1]?.label).toBe('Flip Layer Vertical');
+    expect(undoStack[undoStack.length - 1]?.label).toBe('Flip layer vertical');
   });
 
   it('does not flip locked, group, missing, or bridge-less layer targets', () => {
@@ -5226,7 +5241,7 @@ describe('editorStore.duplicateActiveLayer', () => {
 });
 
 describe('editorStore.setAllGroupsCollapsed', () => {
-  it('collapses and expands every group through undoable history', () => {
+  it('collapses and expands every group outside History', () => {
     const base = createRasterLayer({ id: 'base', name: 'Base', width: 10, height: 10 });
     const groupA = createGroupLayer({ collapsed: false, id: 'group-a', name: 'Group A', width: 10, height: 10 });
     const groupB = createGroupLayer({ collapsed: true, id: 'group-b', name: 'Group B', width: 10, height: 10 });
@@ -5238,18 +5253,11 @@ describe('editorStore.setAllGroupsCollapsed', () => {
 
     expect(layerByName('Group A').collapsed).toBe(true);
     expect(layerByName('Group B').collapsed).toBe(true);
-    const collapseUndoStack = useEditorStore.getState().history.undoStack;
-    expect(collapseUndoStack[collapseUndoStack.length - 1]?.label).toBe('Collapse all groups');
-
-    useEditorStore.getState().undo();
-    expect(layerByName('Group A').collapsed).toBe(false);
-    expect(layerByName('Group B').collapsed).toBe(true);
 
     useEditorStore.getState().setAllGroupsCollapsed(false);
     expect(layerByName('Group A').collapsed).toBe(false);
     expect(layerByName('Group B').collapsed).toBe(false);
-    const expandUndoStack = useEditorStore.getState().history.undoStack;
-    expect(expandUndoStack[expandUndoStack.length - 1]?.label).toBe('Expand all groups');
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('does not push history when every group already matches the requested state', () => {
@@ -5275,7 +5283,7 @@ describe('editorStore.setAllGroupsCollapsed', () => {
     useEditorStore.getState().setAllGroupsCollapsed(true);
     expect(layerByName('Empty').collapsed).toBe(false);
     expect(layerByName('Populated').collapsed).toBe(true);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 });
 
@@ -6453,16 +6461,16 @@ describe('editorStore layer multi-selection', () => {
     );
   });
 
-  it('changes selected visibility in one undoable round trip', () => {
+  it('changes selected visibility together, outside History', () => {
     const { middle, top } = installFlatDocument();
-    const before = useEditorStore.getState().document!;
     const beforeSelection = [...useEditorStore.getState().selectedLayerIds];
 
     useEditorStore.getState().setLayerVisibility(top.id, false);
 
     const after = useEditorStore.getState().document!;
     expect(after.layers.filter((layer) => [middle.id, top.id].includes(layer.id)).every((layer) => !layer.visible)).toBe(true);
-    expectOneCommandRoundTrip(before, beforeSelection, after, beforeSelection);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(beforeSelection);
   });
 
   it('keeps a row-only visibility request single when the row is outside the set', () => {
@@ -6474,7 +6482,7 @@ describe('editorStore layer multi-selection', () => {
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.visible).toBe(true);
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.visible).toBe(true);
     expect(useEditorStore.getState().selectedLayerIds).toEqual([middle.id, top.id]);
-    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
   });
 
   it('retains explicit active-only scope for pinned legacy editor commands', () => {
@@ -6483,7 +6491,6 @@ describe('editorStore layer multi-selection', () => {
     useEditorStore.getState().setLayerVisibility(top.id, false, false);
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.visible).toBe(false);
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === middle.id)?.visible).toBe(true);
-    useEditorStore.getState().undo();
 
     useEditorStore.getState().setLayerLocked(top.id, true, false);
     expect(useEditorStore.getState().document?.layers.find((layer) => layer.id === top.id)?.locked).toBe(true);

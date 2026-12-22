@@ -161,7 +161,8 @@ and white balance across the set when `stages.tone: "match"` is selected, and re
 written JPEG/PNG to verify border purity, matte-to-source coverage sanity (catching label-only
 shrinkage), edge-band halo freedom, framing, dimensions and 8-bit sRGB container headers. Images
 that pass post-encoding qualification are marked `approvedForRelease: true` (`PASS` in
-`summary.json`). Exit 0 means a report was completed, even with held or errored rows.
+`summary.json`). Exit 0 means the report was completed, even with held rows; exit 1 means it was
+completed and at least one photo failed.
 Continue with the held-source handoff after Prepare completes successfully.
 
 ## Run Method on the originals Prepare held
@@ -297,7 +298,7 @@ Five local commands inspect or package a finished release:
 
 ```sh
 # Build review.html and review.json inside a flat or --recursive release folder
-# (decodes PNG, JPEG, WebP, HEIC/HEIF, DNG and profiled CMYK previews)
+# (decodes PNG, JPEG, WebP, HEIC/HEIF, camera RAW and profiled CMYK previews)
 npm run catalogue:review -- --release "$BATCH_WORK/release"
 
 # Count each held photo once by the last stage that held it (flat or --recursive release)
@@ -487,7 +488,20 @@ The marketplace CPU path calls the production implementations behind `marketplac
 `npm run marketplace:batch` directly from a coding agent, pass `-h` to print usage to stdout
 (exit 0), or `--json` to send progress lines to stderr and emit one JSON summary object on
 stdout when the run completes (usage and runtime errors still print to stderr and exit 2).
-`--help` stays a usage error (exit 2). Without these flags, output and exit codes are unchanged. It passes only report-designated
+`--help` stays a usage error (exit 2).
+
+Run directly, `marketplace:batch` ends every photo as `pass`, `look` or `held` with a `reason`:
+`verdict`, `reason` and `damage` per image in `report.json`, `photoVerdict` and `photoReason` in
+`report.csv`, and the counts as `verdicts` on stdout. `pass` means every checker rule passed; `look`
+means a rule warned or failed and a person should check it (with `--mask-dir`, a failed rule means `held`); `held` means do not use it. A photo whose
+product could not be cut out is held and gets no picture, instead of the whole photo in a white
+border; one that already stands on white keeps its picture and gets `look`. A cutout that lost, tore
+or whitened a part, or kept old backdrop, is held and written to `held/<profile>/` instead of
+`images/<profile>/`; a picture an earlier run in the same folder delivered for it is moved there too ([the damage check](catalogue-consistency.md#pass-look-or-held)). A supplied
+`--mask-dir` cutout is not checked for damage. With `--on-error fail`, held photos also exit 2.
+`catalogue:prepare` runs without these holds and keeps its own rules.
+
+The marketplace CPU path passes only report-designated
 outputs to the next stage. The editor path applies the supplied mark to the framed pixels in
 memory and keeps a hash-checked crop of the unmarked frame for the branding close-up in triage.
 Every row gets an isolated immutable attempt folder with snapshots of the source and supplied mark.
@@ -521,19 +535,40 @@ unchecked. Inspect output photos and the retained proof pages before using them 
 
 ## Failure, resume and selective correction
 
-**Exit convention:** `--on-error report-and-continue` exits **0 even when image exceptions exist**.
-Read the manifest and exceptions rather than treating exit 0 as an approved catalog. Corrupt,
-unsupported or missing images, stage failures and QC findings become rows while later images
+**Exit convention:** with `--on-error report-and-continue`, exit **0** means no photo failed (some may
+be held for your review) and exit **1** means the run finished and at least one photo failed. It counts
+every photo in the manifest, so a photo that failed in an earlier run and was left out by `--only` or
+`--shard` still gives exit 1. Read the manifest and exceptions rather than treating exit 0 as an
+approved catalog. Corrupt, unsupported or missing images, stage failures and QC findings become rows while later images
 continue. Usage, invalid JSON/schema, unavailable environment/backend, output isolation/ownership,
 locked output, disk-full and filesystem-permission errors exit **2**. Fatal filesystem errors stop
-the run; completed image checkpoints remain. This normalizes differing inner-tool exit conventions.
+the run; completed image checkpoints remain. `--on-error fail` exits **2** when any photo is not
+`prepared`, held photos included. This normalizes differing inner-tool exit conventions.
+
+**When a worker dies:** a photo whose worker process crashed, ran out of memory or timed out is sent to a
+fresh worker up to two more times. If every try loses the worker, that photo is reported as failed with the
+reason and the run goes on. Five different photos in a row that fail this way stop the run (exit 2), because
+the cause is then the machine or the setup; finished photos are saved. The ledger (`rows.ndjson`) records one
+outcome per photo per run, with `retries` when a photo needed them. With `--program`, if a photo is lost while the set's
+shared logo and tone plan is made, the next run makes the plan again, and if it changed, renders every photo
+again.
+
+**When a run is interrupted:** run the same command again. Finished photos are kept; the photos in flight,
+failed photos, and photos whose file changed are prepared. If the listings or settings differ from the run in
+`--out`, the command refuses until you add `--resume` (continue with the new settings), `--fresh` (prepare
+every photo again) or choose another folder. `--fresh` deletes nothing; if that run is
+interrupted, the same command without it continues and keeps every finished photo, older ones included. A folder made before this check
+existed also needs `--resume` once.
+
+The run ends with a count of photos done, retried and done, failed (each with its reason), and skipped as
+already done. `summary.json` holds the same under `thisRun`.
 
 ```sh
 # Plan and preflight without writing output work; print per-image filenames and actions.
 npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-presentation.json \
   --out ../prepared --local-only --on-error report-and-continue --dry-run
 
-# Reuse unchanged prepared/held outputs; retry errors and process new/changed rows.
+# Continue with changed listings or settings: reuse unchanged outputs; retry errors and process new/changed rows.
 npm run catalogue:prepare -- --listings listings.json --assets . --spec shop-presentation.json \
   --out ../prepared --local-only --on-error report-and-continue --resume
 

@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, useSyncExternalStore, type RefObject } from 'react';
 import { energyView } from '@/ui/primitives/energy';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { MOTION_EASE, MOTION_MS, playLoop } from '@/ui/primitives/motion';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';

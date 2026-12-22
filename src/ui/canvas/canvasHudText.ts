@@ -3,6 +3,7 @@
  * the Transform rotate angle and the ruler guide
  * position. CanvasView measures and paints them; this file only decides words.
  */
+import { dimensionText } from '@/lib/shell/copyFormat';
 import type { GuideOrientation } from '@/model/Guide';
 import type { GuideDragSession } from '@/ui/canvas/hooks/interactionTypes';
 
@@ -59,6 +60,12 @@ export const RULER_HINT_TEXT: Readonly<Record<GuideOrientation, string>> = {
 /** The pixel grid draws from this zoom up; below it the lines would cover the photo. */
 export const PIXEL_GRID_MIN_ZOOM = 8;
 export const PIXEL_GRID_ZOOM_HINT = 'Pixel grid is on. Zoom to 800% or closer to see it.';
+
+/** The size a Free Transform drag has reached: "960 × 640 px · 60%", the percentage left out when there is not one for both sides. */
+export function frameSizeText(w: number, h: number, scale?: number): string {
+  const percent = scale !== undefined && Number.isFinite(scale) ? ' · ' + (Math.round(scale * 1000) / 10).toString() + '%' : '';
+  return dimensionText(Math.round(w), Math.round(h)) + percent;
+}
 
 /** How far a layer has been dragged: "→ 24 px · ↓ 10 px", with the axis that has not moved left out. */
 export function moveDistanceText({ x, y }: { readonly x: number; readonly y: number }, centered = false): string {

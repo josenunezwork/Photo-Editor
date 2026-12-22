@@ -3,14 +3,14 @@ import { act, renderHook } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LibraryProject } from '@/lib/library/types';
 import { OBJECT_MODEL_ALLOWED_KEY } from '@/lib/segmentation/objectModelChoice';
-import { askAgainFromRun, endObjectModelVisit, objectModelApplyAgain, ranWithoutObjectModel, setObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
+import { askAgainFromRun, endObjectModelVisit, objectModelApplyAgain, objectModelNotNow, ranWithoutObjectModel, setObjectModelNotNow } from '@/ui/projects/away/objectModelNotNow';
 import { PROJECT_METHODS_COPY } from '@/ui/projects/project-methods-lazy/projectMethodsCopy';
 import { useProjectLookApply, type ProjectLookRunTarget } from './useProjectLookApply';
 
 // A run of a look that needs the on-device object model never starts the 176 MB download itself: until the model is
 // here or the person answered, Apply starts nothing and tells its host to draw the question with its Download button.
 
-const mocks = vi.hoisted(() => ({ needs: true, ready: false, starts: 0, submits: 0, deleted: [] as boolean[] }));
+const mocks = vi.hoisted(() => ({ needs: true, ready: false, starts: 0, submits: 0, deleted: [] as boolean[], plain: vi.fn(async () => false) }));
 vi.mock('@/automationRuntime/automationJobCoordinatorStore', () => ({ useAutomationJobCoordinator: () => ({
   submitProjectMethod: async () => { mocks.submits += 1; return { status: 'created', job: { id: 'job' } }; } }) }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodSavedLooks', async (original) => ({
@@ -35,12 +35,13 @@ vi.mock('@/ui/projects/away/objectModelAsk', async (original) => ({
   lookNeedsObjectModel: async () => mocks.needs,
   objectModelReady: async () => mocks.ready,
 }));
+vi.mock('@/ui/projects/away/plainPhotoCheck', () => ({ lookRunsWithoutObjectModel: mocks.plain }));
 
 const project = { id: 'p', name: 'P', createdAt: 1, updatedAt: 1, documents: [] } as unknown as LibraryProject;
 const SCOPE = { fixedScope: false, applyingUncoveredPhotos: false };
 const target = { version: { definition: {}, provenance: { model: 'x' } }, proof: {} } as unknown as ProjectLookRunTarget;
 
-afterEach(() => { mocks.needs = true; mocks.ready = false; mocks.starts = 0; mocks.submits = 0; mocks.deleted = []; endObjectModelVisit('p'); });
+afterEach(() => { mocks.needs = true; mocks.ready = false; mocks.starts = 0; mocks.submits = 0; mocks.deleted = []; mocks.plain.mockReset(); mocks.plain.mockResolvedValue(false); endObjectModelVisit('p'); });
 
 describe('useProjectLookApply: the model question before a run', () => {
   it('starts nothing and asks when the look needs the model and it is not ready', async () => {
@@ -69,6 +70,34 @@ describe('useProjectLookApply: the model question before a run', () => {
     mocks.ready = false; mocks.needs = false;
     await result.current.applyLook(target, ['a'], SCOPE);
     expect(mocks.starts).toBe(2);
+  });
+
+  it('starts without a question when no photo of the run can need the model, and says so to nobody', async () => {
+    mocks.plain.mockResolvedValue(true);
+    const { result } = renderHook(() => useProjectLookApply({ project, live: { current: true }, setMessage: vi.fn() }));
+    act(() => result.current.setRunTarget(target));
+    await act(async () => { await result.current.applyLook(target, ['a', 'b'], SCOPE); });
+    expect(mocks.plain).toHaveBeenCalledExactlyOnceWith(project, target.version, ['a', 'b']);
+    expect(mocks.starts).toBe(1);
+    expect(result.current.asksForModel).toBe(false);
+    // Nothing was allowed or refused on the person's behalf; the run is noted, so a photo held for the model still asks.
+    expect(localStorage.getItem(OBJECT_MODEL_ALLOWED_KEY)).toBeNull();
+    expect(objectModelNotNow('p')).toBe(false);
+    expect(ranWithoutObjectModel('p', 'job')).toBe(true);
+  });
+
+  it.each<[string, Partial<ProjectLookRunTarget>, () => Promise<boolean>]>([
+    ['the photos were learned with logos', { markLearningDocumentIds: ['a'] }, async () => true],
+    ['the look was proved on learned logos', { provedWithLearnedMarks: true }, async () => true],
+    ['the check fails', {}, async () => { throw new Error('worker'); }],
+  ])('still asks when %s', async (_when, change, plain) => {
+    mocks.plain.mockImplementation(plain);
+    const { result } = renderHook(() => useProjectLookApply({ project, live: { current: true }, setMessage: vi.fn() }));
+    const marked = { ...target, ...change } as unknown as ProjectLookRunTarget;
+    act(() => result.current.setRunTarget(marked));
+    await act(async () => { await result.current.applyLook(marked, ['a'], SCOPE).catch(() => undefined); });
+    expect(mocks.starts).toBe(0);
+    expect(result.current.asksForModel).toBe(true);
   });
 
   const mount = () => renderHook(() => useProjectLookApply({ project, live: { current: true }, setMessage: vi.fn() }));

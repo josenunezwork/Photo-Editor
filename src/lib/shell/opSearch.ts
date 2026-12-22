@@ -1,5 +1,5 @@
 import { effectParamDisplayLabel } from '@/lib/effect/effectParamLabels';
-import type { OpCategory, OpDefinition } from '@/engine/ops/registry';
+import { opDisplayLabel, type OpCategory, type OpDefinition } from '@/engine/ops/registry';
 
 export interface OpCategoryGroup {
   category: OpCategory;
@@ -275,7 +275,8 @@ function opSearchMetadata(op: OpDefinition): OpSearchMetadata {
 function matchesOp(op: OpDefinition, normalizedQuery: string): boolean {
   const metadata = opSearchMetadata(op);
 
-  if (op.label.toLowerCase().includes(normalizedQuery)) {
+  const query = plainWords(normalizedQuery);
+  if ([op.label, opDisplayLabel(op.type)].some((label) => label.toLowerCase().includes(normalizedQuery) || (query && plainWords(label).includes(query)))) {
     return true;
   }
 
@@ -294,6 +295,23 @@ function matchesOp(op: OpDefinition, normalizedQuery: string): boolean {
   return metadata.keywords.some((keyword) => keyword.toLowerCase().includes(normalizedQuery));
 }
 
+/** "Black & White", "black and white" and "black white" read alike, as do "Hue-Saturation" and "hue saturation". */
+function plainWords(text: string): string {
+  return text.toLowerCase().split(/[^a-z0-9]+/).filter((word) => word && word !== 'and').join(' ');
+}
+
+/** How well a match fits, best first: Enter in the picker adds the first row, so a typed name must win over a mention. */
+function opMatchRank(op: OpDefinition, normalizedQuery: string): number {
+  const label = plainWords(op.label);
+  const query = plainWords(normalizedQuery);
+  if (query && label === query) return 0;
+  if (query && label.startsWith(query)) return 1;
+  if (query && (' ' + label).includes(' ' + query)) return 2;
+  if (op.label.toLowerCase().includes(normalizedQuery)) return 3;
+  return opSearchMetadata(op).keywords.some((keyword) => keyword.toLowerCase().startsWith(normalizedQuery)) ? 4 : 5;
+}
+
+/** The categories that hold a match, best match first; equal matches keep the catalog order. */
 export function filterOpCategories(categories: readonly OpCategoryGroup[], query: string): OpCategoryGroup[] {
   const normalizedQuery = query.trim().toLowerCase();
 
@@ -302,11 +320,15 @@ export function filterOpCategories(categories: readonly OpCategoryGroup[], query
   }
 
   return categories
-    .map((category) => ({
-      ...category,
-      ops: category.ops.filter((op) => matchesOp(op, normalizedQuery)),
-    }))
-    .filter((category) => category.ops.length > 0);
+    .map((category) => {
+      const ranked = category.ops.filter((op) => matchesOp(op, normalizedQuery))
+        .map((op) => ({ op, rank: opMatchRank(op, normalizedQuery) }))
+        .sort((a, b) => a.rank - b.rank);
+      return { best: ranked[0]?.rank ?? Infinity, group: { ...category, ops: ranked.map(({ op }) => op) } };
+    })
+    .filter(({ group }) => group.ops.length > 0)
+    .sort((a, b) => a.best - b.best)
+    .map(({ group }) => group);
 }
 
 export function opDescription(op: OpDefinition): string {

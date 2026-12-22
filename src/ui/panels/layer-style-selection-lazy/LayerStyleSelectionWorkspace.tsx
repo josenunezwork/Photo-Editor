@@ -4,7 +4,8 @@ import { Search, X } from 'lucide-react';
 import { Brush } from '@/ui/icons/toolIcons';
 
 import { getLayerStylePreset, type LayerStylePreset } from '@/engine/layerStylePresets';
-import { filterLayerStylePresets, LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
+import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
+import { filterLayerStylePresets } from '@/lib/layer/layerStylePicker';
 import type { LayerStyleSelectionChoice } from '@/lib/layer/layerStyleSelection';
 import { dialogCloseMeta } from '@/lib/shell/dialogMeta';
 import { useEditorStore } from '@/state/editorStore';
@@ -12,7 +13,8 @@ import { DIALOG_BODY_CLASS, DIALOG_CANCEL_BUTTON_CLASS, DIALOG_HEADER_RICH_CLASS
   DIALOG_SUBMIT_BUTTON_CLASS, DIALOG_SUBTITLE_CLASS, dialogSurfaceClass, DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
 import { CHOICE_CARD_LABEL } from '@/ui/primitives/choiceCard';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
-import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile, DialogPreviewStrip, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogDetails, DialogIconTile, type DialogFact } from '@/ui/primitives/dialogParts';
+import { DialogPreviewStrip } from '@/ui/primitives/dialogChoiceParts';
 import { IconButton } from '@/ui/primitives/IconButton';
 import { Tooltip } from '@/ui/primitives/Tooltip';
 import type { LayerStyleSelectionPhase } from '@/ui/panels/useLayerStyleSelectionWorkflow';
@@ -40,7 +42,7 @@ const PRESET_PAGE_SIZE = 12;
 const STYLE_PAGE_SIZE = 8;
 const STRIP_MAX = 6;
 const CARD = 'relative flex min-h-11 min-w-0 cursor-pointer items-center gap-2.5 rounded-floating p-2.5 text-left '
-  + CHOICE_CARD_LABEL + ' has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-40';
+  + CHOICE_CARD_LABEL + ' has-[:disabled]:cursor-not-allowed has-[:disabled]:opacity-dim';
 
 type SwatchStyle = { readonly type: LayerStylePreset['styles'][number]['type']; readonly params?: Record<string, number | string | boolean> };
 const colorOf = (style: SwatchStyle, key: string, fallback: string) => {

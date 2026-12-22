@@ -7,6 +7,7 @@ import { layerContentPosition, layerContentSize, layerWithContentCorners } from 
 import { layerHasLockedAncestry } from '@/lib/layer/layerTransform';
 import { layerSourceSize, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
+import { sizeLayer } from '@/state/sharpLayerScale';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 
@@ -16,10 +17,15 @@ import { TooltipIconButton } from '@/ui/primitives/TooltipIconButton';
 import { LayerTransformNumberInput } from './LayerTransformNumberInput';
 
 /** Shown beside the link toggle between W and H. */
-const KEEP_PROPORTIONS = 'Keep proportions';
+export const KEEP_PROPORTIONS = 'Keep proportions';
 
 /** The Inspector's rows: X Y, W H and Angle Scale share two columns, with the proportions link in the gap between them. */
-const INSPECTOR_PAIR_CLASS = 'grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] items-center gap-x-1 gap-y-2';
+export const INSPECTOR_PAIR_CLASS = 'grid grid-cols-[minmax(0,1fr)_24px_minmax(0,1fr)] items-center gap-x-1 gap-y-2';
+
+/** The options bar's sizes. They tighten in a narrow window, so the last one is never cut off. */
+const INLINE_SIZE_CLASS = 'flex items-center gap-2 max-[1180px]:gap-1 [&>div]:w-[92px] max-[1180px]:[&>div]:w-[84px] [&>div:last-child]:w-[98px] max-[1180px]:[&>div:last-child]:w-[86px]';
+/** A refused figure's reason stays in view at the end of a bar that has no room left for it. */
+export const INLINE_NOTE_CLASS = ' sticky right-0 whitespace-nowrap bg-panel-raised px-2';
 
 /** An angle is accepted modulo 360 and shown in (-180, 180], so 400 reads 40. */
 export function normalizedDegrees(degrees: number): number {
@@ -27,6 +33,16 @@ export function normalizedDegrees(degrees: number): number {
   const turned = ((degrees % 360) + 360) % 360;
   const value = turned > 180 ? turned - 360 : turned;
   return Math.abs(value) < 1e-9 ? 0 : value;
+}
+
+/** Another edit is still open, so a typed figure or a turn must wait for it. */
+export function transformEditBlocked(actions: ReturnType<typeof useCanvasActions>): boolean {
+  const state = useEditorStore.getState();
+  const tabs = useDocumentTabsStore.getState();
+  return Boolean(state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive
+    || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine
+    || tabs.busy || tabs.transitioning || tabs.automationLease || tabs.automationIsolation
+    || actions?.isCanvasEditActive?.());
 }
 
 /** Both numeric surfaces use exact source geometry and native History actions. */
@@ -54,15 +70,11 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
   // A refused value keeps the old one; the status line says why instead of letting it vanish.
   const guard = (apply: () => void) => {
     const state = useEditorStore.getState();
-    const tabs = useDocumentTabsStore.getState();
     if (state.document !== source.current || state.document?.activeLayerId !== layer.id) {
       refuse(null, copy.layerChanged);
       return;
     }
-    if (state.effectDraft || state.opacityDraft || state.automationDocumentIsolationActive
-      || state.automationIsolationQuarantine || state.studioPublicationTransitionQuarantine
-      || tabs.busy || tabs.transitioning || tabs.automationLease || tabs.automationIsolation
-      || actions?.isCanvasEditActive?.()) {
+    if (transformEditBlocked(actions)) {
       refuse(null, copy.finishEditFirst);
       return;
     }
@@ -83,7 +95,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
     }
     // Multiply before dividing and floor at 1 so a value right on axisMin never underflows to 0.9999999999999999.
     const companion = linked ? Math.max(1, size[other] * value / size[axis]) : size[other];
-    useEditorStore.getState().setLayerSize(layer.id, {
+    sizeLayer(layer.id, {
       w: axis === 'w' ? value : companion,
       h: axis === 'h' ? value : companion,
     });
@@ -92,7 +104,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
   const setRotation = (degrees: number) => useEditorStore.getState().setLayerRotation(layer.id, normalizedDegrees(degrees) * Math.PI / 180);
   const setScale = (percent: number) => {
     const ratio = percent * original.w / (100 * size.w);
-    useEditorStore.getState().setLayerSize(layer.id, { w: size.w * ratio, h: size.h * ratio });
+    sizeLayer(layer.id, { w: size.w * ratio, h: size.h * ratio });
   };
   const scaleMin = Math.max(1, size.w / size.h) * 100 / original.w;
   const focus = () => { source.current = useEditorStore.getState().document; };
@@ -148,7 +160,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
     </div>
   );
   return (
-    <div className={inline ? 'flex shrink-0 items-center gap-2' : 'space-y-2'}>
+    <div className={inline ? 'flex shrink-0 items-center gap-2 max-[1180px]:gap-1' : 'space-y-2'}>
       {disabledReason && !inline ? <p className="text-[11px] text-secondary">{disabledReason}</p> : null}
       {showPosition ? <div className={INSPECTOR_PAIR_CLASS}>
         {(['x', 'y'] as const).map((axis) => [
@@ -174,7 +186,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
           </TooltipIconButton>
         ))}
       </div> : null}
-      <div className={inline ? 'flex w-[320px] items-center gap-2' : INSPECTOR_PAIR_CLASS}>
+      <div className={inline ? INLINE_SIZE_CLASS : INSPECTOR_PAIR_CLASS}>
         {(['w', 'h'] as const).map((axis) => {
           const min = axisMin(axis);
           return [
@@ -229,14 +241,14 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
           {...common}
           {...text('scale')}
           aria-label={copy.scalePercent}
-          label={inline ? '%' : copy.scale}
+          label={copy.scale}
           math
           min={scaleMin}
           onRefuseMin={() => refuse('scale', copy.belowMin(copy.scaleName, Math.ceil(scaleMin * 10) / 10, '%'))}
           onCommit={(value) => guard(() => setScale(value))}
           reset={resetTo(100, () => setScale(100))}
           tooltip={copy.scalePercentHint}
-          unit={inline ? undefined : '%'}
+          unit="%"
           value={size.w / original.w * 100}
         />
       </div>
@@ -255,7 +267,7 @@ export function LayerTransformFields({ layer, inline = false, showPosition = fal
       <p
         aria-atomic="true"
         aria-live="polite"
-        className={refusal ? 'text-[11px] text-ai-error-raised' + (inline ? ' whitespace-nowrap' : '') : 'sr-only'}
+        className={refusal ? 'text-[11px] text-ai-error-raised' + (inline ? INLINE_NOTE_CLASS : '') : 'sr-only'}
         id={reasonId}
         role="status"
       >{refusal}</p>

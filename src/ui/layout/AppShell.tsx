@@ -4,6 +4,7 @@ import { isolatedImageWorkMessage } from '@/ui/canvas/busyOverlayCopy';
 import { AskPanelRail, ASK_PANEL_RAIL_WIDTH } from './AskPanelRail';
 import { useAfterFirstScreen } from './useAfterFirstScreen';
 import { useAskStageFit } from './useAskStageFit';
+import { useLostFocusReturn } from './useLostFocusReturn';
 import { loadAskAtIdle, preloadAskOnProjectSelection } from '@/lib/shell/askPhotoOpen';
 import { Minimize2, PanelsLeftRight, X } from 'lucide-react';
 import {
@@ -36,6 +37,8 @@ import type {
   AgentWorkspaceSheetModeRequest,
 } from '@/ui/automation/agentRun/workspace/AgentWorkspacePeekContext';
 import { MenuBar } from '@/ui/layout/MenuBar';
+import { TWO_UP_WIDTH_VARIABLE, useTwoUpStore } from '@/state/twoUpStore';
+import { TwoUpSeat } from '@/ui/layout/TwoUpSeat';
 import { AskWorkspaceLoadBoundary, retryableLazy } from '@/ui/layout/AskWorkspaceLoadBoundary';
 import { AgentWorkspaceModalFrame } from '@/ui/layout/AgentWorkspaceModalFrame';
 import { EditorChromeSkeleton } from '@/ui/layout/EditorChromeSkeleton';
@@ -771,6 +774,7 @@ export function AppShell() {
     agentSheetPresentationActive && effectiveAgentSheetMode === 'review';
   const agentWorkspaceInColumn =
     agentWorkspaceActive && !agentManualPanelsActive && agentWorkspacePresentation === 'column';
+  const twoUpOpen = useTwoUpStore((state) => state.open);
   /**
    * The editor stage's own gutters, published so `fixed` chrome can take a seat
    * inside the canvas instead of in the raw viewport corner. The right gutter
@@ -778,6 +782,7 @@ export function AppShell() {
    * column that template draws, plus its 4 px handle — so a fixed overlay
    * inset by it can never enter the dock or the Ask column. The bottom gutter
    * is the status-bar row. Zen and Hub draw neither, so both are `0px` there.
+   * Two Up's pane, inside the stage's own column, adds its measured width.
    */
   const editorRightGutterPx =
     hubOpen
@@ -797,7 +802,9 @@ export function AppShell() {
   const editorStageGutterStyle = {
     '--agent-canvas-reply-peek-inset': `${agentPeekInsetPx}px`,
     '--editor-bottom-gutter': zenMode || hubOpen ? '0px' : 'var(--statusbar-h)',
-    '--editor-right-gutter': `${editorRightGutterPx.toString()}px`,
+    '--editor-right-gutter': twoUpOpen && !hubOpen && !zenMode
+      ? `calc(${editorRightGutterPx.toString()}px + var(${TWO_UP_WIDTH_VARIABLE}, 0px))`
+      : `${editorRightGutterPx.toString()}px`,
   } as CSSProperties;
   const [narrowPanelSheetOpen, setNarrowPanelSheetOpen] = useState(false);
   const [narrowPanelSheetContext, setNarrowPanelSheetContext] = useState<
@@ -806,6 +813,7 @@ export function AppShell() {
   const [pendingNarrowAutomationCommand, setPendingNarrowAutomationCommand] =
     useState<PendingNarrowAutomationFocus | null>(null);
   const appChromeRef = useRef<HTMLDivElement | null>(null);
+  useLostFocusReturn(appChromeRef);
   const canvasStageRef = useRef<HTMLDivElement | null>(null);
   const [noticeSeat, setNoticeSeat] = useState<HTMLDivElement | null>(null);
   const outsideNotice = useContext(EditorNoticeContentContext);
@@ -1404,7 +1412,11 @@ export function AppShell() {
                     </Suspense>
                   )}
                   {hubOpen || creativeStudioOpen || agentWorkspaceModalActive ? null : <CanvasProjectPhotoConflict />}
-                  <CanvasView />
+                  {/* Always wrapped, so opening Two Up never remounts the canvas. */}
+                  <div className="flex min-h-0 min-w-0 flex-1">
+                    <div className="flex min-h-0 min-w-0 flex-1 flex-col"><CanvasView /></div>
+                    {zenMode || hubOpen ? null : <TwoUpSeat />}
+                  </div>
                 </div>
                 <div
                   className="pointer-events-none absolute inset-0 z-20"

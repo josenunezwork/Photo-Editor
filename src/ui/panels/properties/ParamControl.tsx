@@ -1,5 +1,4 @@
 import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from 'react';
-import './colorBalanceTrack.css';
 import {
   HUE_RANGE_LABELS,
   SELECTIVE_COLOR_RANGES,
@@ -15,6 +14,7 @@ import type { AdjustmentNode, AdjustmentParamValue } from '@/model/AdjustmentNod
 import { clampFinite } from '@/lib/mathUtils';
 import type { HistogramData } from '@/model/Histogram';
 import { Checkbox, Select } from '@/ui/primitives';
+import { BUTTON_CHIP_GHOST } from '@/ui/primitives/buttonStyles';
 import { ClampNotice, clampNoticeText } from '@/ui/primitives/clampNotice';
 import { CurvesWidget, LevelsWidget } from './ToneWidgets';
 import { EffectColorInput, GradientRampWidget } from './GradientRampWidget';
@@ -24,17 +24,14 @@ import { mapEffectGesture, type EffectGestureFactory } from './useEffectDraftGes
 import type { OpenEffectColorReview } from './EffectColorReviewLauncher';
 import { EFFECT_COLOR_REVIEW_COPY } from './effectColorReviewCopy';
 import { BALANCE_RANGE_LABELS } from './rangeAdjustmentCopy';
-import { effectParamDisplaySpec } from '@/lib/effect/effectParamLabels';
+import { effectParamApplies, effectParamDisplaySpec, readsAsPercent } from '@/lib/effect/effectParamLabels';
 import { isSeedLocked, setSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
 import { AngleDial } from './custom/AngleDial';
 import { CHANNEL_MIXER_CELLS, ChannelMixerMatrix, type ChannelMixerCell } from './custom/ChannelMixerMatrix';
-import { BipolarBar } from './custom/BipolarBar';
-import { FillBar } from './custom/FillBar';
 import { HistogramThresholdTrack } from './custom/HistogramThresholdTrack';
 import { HueRangeRing } from './custom/HueRangeRing';
-import { NotchStepper } from './custom/NotchStepper';
 import { PointPad, type PointPadValue } from './custom/PointPad';
-import { RadiusGlyph } from './custom/RadiusGlyph';
+import { RadiusMark } from './custom/RadiusGlyph';
 import { SeedControl } from './custom/SeedControl';
 import { SizePairPad, type SizePair } from './custom/SizePairPad';
 import { WaveScope } from './custom/WaveScope';
@@ -94,7 +91,7 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
         className="w-full"
         label={spec.label}
         onChange={(event) => setParam(spec.name, event.currentTarget.checked)}
-        rowClassName="min-h-8 [@media(pointer:coarse)]:min-h-11"
+        rowClassName="min-h-6 [@media(pointer:coarse)]:min-h-11"
       />
     );
   }
@@ -104,18 +101,16 @@ function ParamControlView({ createGesture, histogram, node, setParam, spec: regi
     return (
       <div className="grid grid-cols-[78px_minmax(0,1fr)] items-center gap-2">
         <span className="text-[11px] text-muted">{spec.label}</span>
-        <div className="min-w-0 space-y-1">
-          <div className="flex h-8 items-center gap-2 rounded-floating bg-inset px-2">
-            <EffectColorInput
-              createGesture={createGesture(spec.name)}
-              label={spec.label}
-              onSet={(next) => setParam(spec.name, next)}
-              value={hex}
-            />
-            <span className="font-mono text-[11px] uppercase text-secondary">{hex}</span>
-          </div>
+        <div className="flex h-8 min-w-0 items-center gap-2 rounded bg-control-fill pl-1.5 pr-1">
+          <EffectColorInput
+            createGesture={createGesture(spec.name)}
+            label={spec.label}
+            onSet={(next) => setParam(spec.name, next)}
+            value={hex}
+          />
+          <span className="numeric min-w-0 flex-1 truncate text-[12px] uppercase text-secondary">{hex}</span>
           {openColorReview ? <button aria-label={EFFECT_COLOR_REVIEW_COPY.launchLabel(spec.label)}
-            className="btn btn-quiet focus-ring mo-press min-h-8 w-full rounded-floating bg-button-fill px-2 text-[11px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
+            className={BUTTON_CHIP_GHOST}
             onPointerDown={(event) => { if (isComposing?.()) { event.preventDefault(); event.stopPropagation(); } }}
             onKeyDown={(event) => {
               if (isComposing?.() || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) {
@@ -206,15 +201,16 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, displaySc
   const track = BALANCE_TRACKS[spec.name];
   // Shown values convert back to the stored range before clamping, so the stored op and its
   // History entries never see the display unit.
-  const scale = displayScale?.scale ?? 1;
-  const stored = (shown: number) => displayScale ? shown / scale : shown;
-  const shown = (storedValue: number) => displayScale ? storedValue * scale : storedValue;
+  const display = displayScale ?? (readsAsPercent(spec) ? { scale: 100, suffix: '%', step: spec.step * 100 } : undefined);
+  const scale = display?.scale ?? 1;
+  const stored = (shown: number) => display ? shown / scale : shown;
+  const shown = (storedValue: number) => display ? storedValue * scale : storedValue;
   const entry = shown(value[index]!);
   const min = shown(spec.min);
   const max = shown(spec.max);
-  const step = displayScale?.step ?? spec.step;
-  const suffix = displayScale?.suffix ?? '';
-  const format = displayScale ? formatScaledEntry : (next: number) => formatNumber(next, step);
+  const step = display?.step ?? spec.step;
+  const suffix = display?.suffix ?? '';
+  const format = display ? formatScaledEntry : (next: number) => formatNumber(next, step);
   // Why a typed figure became the range's min or max, until the next typed commit.
   const [clampNotice, setClampNotice] = useState(null as string | null);
   const update = (next: number) => {
@@ -239,12 +235,9 @@ export function ArraySliderEntryControl({ createGesture, displayLabel, displaySc
       <div className="flex items-baseline justify-between gap-2 text-[11px] text-muted">
         <EffectParameterLabel createGesture={entryGesture} defaultValue={entryDefault} label={displayLabel ?? label}
           scrub={{ min, max, step }} value={entry} />
-        <span className="flex min-w-0 items-baseline gap-0.5">
-          <EffectNumberInput createGesture={entryGesture} flush={!suffix} inline label={spec.label + ' ' + label + ' value'}
-            max={max} min={min} onSet={update} step={step} value={entry}
-            onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label + ' ' + label, typed, committed, suffix))} />
-          {suffix ? <span aria-hidden="true" className="text-muted">{suffix}</span> : null}
-        </span>
+        <EffectNumberInput createGesture={entryGesture} flush inline label={spec.label + ' ' + label + ' value'}
+          max={max} min={min} onSet={update} step={step} unit={suffix || undefined} value={entry}
+          onClamp={(typed, committed) => setClampNotice(clampNoticeText(spec.label + ' ' + label, typed, committed, suffix))} />
       </div>
       <div className={track ? 'color-balance-track relative' : undefined} data-color-balance-axis={track ? spec.name : undefined}
         style={track ? { '--balance-gradient': track } as CSSProperties : undefined}>
@@ -284,7 +277,7 @@ const PAIR_CONTROLS = new Set<CustomControlItem['control']>(['point', 'sizePair'
 export function ParamControlList({ createGesture, createGroupGesture, histogram, isComposing, node, openColorReview, setParam, skip, specs }: ParamControlListProps) {
   const plan = useMemo(() => planCustomControls(node.type, specs.filter(spec => spec.name !== skip)
     .map(spec => effectParamDisplaySpec(node.type, spec))), [node.type, skip, specs]);
-  return <>{plan.flatMap((item): CustomControlItem[] => PAIR_CONTROLS.has(item.control) && !createGroupGesture
+  return <>{plan.filter(item => itemSpecs(item).every(spec => effectParamApplies(node, spec.name))).flatMap((item): CustomControlItem[] => PAIR_CONTROLS.has(item.control) && !createGroupGesture
     ? itemSpecs(item).map(spec => ({ id: spec.name, control: 'plain' as const, spec }))
     : [item]).map(item => item.control === 'plain'
     ? <ParamControl createGesture={createGesture} histogram={histogram} isComposing={isComposing} key={item.id} node={node}
@@ -312,9 +305,6 @@ function sameCustomProps(previous: CustomParamControlProps, next: CustomParamCon
 
 const CustomParamControl = memo(CustomParamControlView, sameCustomProps);
 
-/** 0.25 reads "25%". */
-const percentText = (value: number): string => Math.round(value * 100).toString() + '%';
-
 type Scalar = Extract<ParamSpec, { kind: 'slider' | 'angle' }>;
 
 function CustomParamControlView({ createGesture, createGroupGesture, histogram, item, node, setParam }: CustomParamControlProps) {
@@ -335,31 +325,16 @@ function CustomParamControlView({ createGesture, createGroupGesture, histogram, 
         max={spec.max} min={spec.min} onSet={set(spec)} step={spec.step} value={num(spec)} />;
     }
     case 'seed': return <SeedItem createGesture={createGesture(item.spec.name)} nodeId={node.id} spec={item.spec} value={num(item.spec)} />;
-    case 'notch': {
-      const { spec } = item;
-      return <NotchStepper createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
-        max={spec.max} min={spec.min} onSet={set(spec)} step={spec.step} suffix={suffix(spec)} value={num(spec)} />;
-    }
     case 'threshold': {
       const { spec } = item;
       return <HistogramThresholdTrack createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number}
-        histogram={histogram} label={spec.label} max={spec.max} min={spec.min} step={spec.step} suffix={suffix(spec)} value={num(spec)} />;
+        histogram={histogram} label={spec.label} max={spec.max} min={spec.min} percent={readsAsPercent(spec)} step={spec.step} suffix={suffix(spec)} value={num(spec)} />;
     }
-    case 'fill': {
+    case 'row': {
       const { spec } = item;
-      return <FillBar createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
-        displayScale={item.percent ? 100 : undefined} format={item.percent ? percentText : undefined} max={spec.max} min={spec.min} step={spec.step} suffix={suffix(spec)}
-        tint={item.tint} value={num(spec)} />;
-    }
-    case 'bipolar': {
-      const { spec } = item;
-      return <BipolarBar createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
-        max={spec.max} min={spec.min} step={spec.step} suffix={suffix(spec)} value={num(spec)} />;
-    }
-    case 'glyph': {
-      const { spec } = item;
-      return <RadiusGlyph createGesture={createGesture(spec.name)} defaultValue={spec.defaultValue as number} label={spec.label}
-        max={spec.max} min={spec.min} onSet={set(spec)} step={spec.step} suffix={suffix(spec)} value={num(spec)} variant={item.variant} />;
+      return <ScalarSliderControl bands={item.bands} createGesture={createGesture(spec.name) as EffectGestureFactory<number>}
+        mark={item.mark ? <RadiusMark max={spec.max} min={spec.min} value={num(spec)} variant={item.mark} /> : undefined}
+        onSet={set(spec)} spec={spec} tint={item.tint} value={num(spec)} />;
     }
     case 'hueRing': {
       const { spec } = item;
@@ -377,7 +352,7 @@ function CustomParamControlView({ createGesture, createGroupGesture, histogram, 
     case 'sizePair': {
       const { x, y } = item;
       return <SizePairPad createGesture={pairGesture<SizePair>(x, y)} defaultValue={{ x: x.defaultValue as number, y: y.defaultValue as number }}
-        label={item.label} max={x.max} min={x.min} step={x.step} suffix={suffix(x)} value={{ x: num(x), y: num(y) }}
+        label={item.label} max={x.max} min={x.min} percent={readsAsPercent(x)} step={x.step} suffix={suffix(x)} value={{ x: num(x), y: num(y) }}
         xLabel={item.xLabel} yLabel={item.yLabel} />;
     }
     case 'whiteBalance': {
@@ -446,6 +421,7 @@ function WhiteBalanceItem({ createGroupGesture, nodeId, temperature, tint, tempe
     <>
       <WhiteBalancePad
         createGesture={wbGesture}
+        percent={readsAsPercent(temperature)}
         onChange={() => undefined}
         photoPicker={nodeId ? {
           active: picking,

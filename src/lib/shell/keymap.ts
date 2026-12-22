@@ -4,6 +4,7 @@ import { fullResolutionBlockReason } from '@/lib/image/fullResolution';
 import { useEffect } from 'react';
 
 import { normalizeLayerOperationIds, useEditorStore } from '@/state/editorStore';
+import { toggleTwoUp } from '@/state/twoUpStore';
 import { blendModeOptionGroupsForLayerType } from './blendModeOptions';
 import type { BlendMode } from '@/model/types';
 import type { ToolId, ToolOptionsState } from '@/model/EditorValueTypes';
@@ -12,6 +13,7 @@ import { activeLayerOf, findLayerById } from '@/model/Layer';
 import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { createSelectionFromNormalizedMask, type Selection } from '@/model/Selection';
 import { isSelectionTool } from '@/lib/selection/selectionInteraction';
+import { useCanvasDraftHistoryStore } from './canvasDraftHistory';
 import { glideViewportChange } from './viewportGlide';
 import { stepViewportZoomAtCenter } from './viewportZoomNavigation';
 import { openToneAdjustmentOfType } from './toneAdjustmentEntry';
@@ -21,7 +23,7 @@ import { effectSoloOwnsEscape, type EffectSoloTarget } from '@/lib/effect/effect
 import { openProjectHub } from '@/lib/shell/projectHub';
 import { toolDefinition, toolHasFamily, toolIdForKey } from '@/model/toolRegistry';
 import { HEAL_HARDNESS_MAX, HEAL_HARDNESS_MIN_AUTOMATIC, healEffectiveDiameter, healEffectiveHardness, healMaxDiameter } from '@/lib/shell/healReadout';
-import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, LIQUIFY_SIZE_MAX, LIQUIFY_SIZE_MIN } from '@/lib/shell/toolSizeLimits';
+import { BRUSH_SIZE_MAX, BRUSH_SIZE_MIN, brushHasHardness, ownBrushSize } from '@/lib/shell/toolSizeLimits';
 import {
   commandChordSurvivesBoundary,
   documentHistoryShortcut,
@@ -40,7 +42,7 @@ import {
 // chord's accessible spelling in `shortcutAria.ts` and the focus and scope rules in
 // `shortcutBoundaries.ts`; their public names are re-exported here. The shortcuts sheet
 // (`shortcutHelp.ts`) is not: it loads only when opened, and an edge from here makes it start-up code.
-// Readers that parse this file as text: src/model/toolRegistry.contract.test.ts.
+// Readers that parse this file as text: none.
 export {
   SHORTCUTS,
   TOOL_SHORTCUTS,
@@ -202,7 +204,12 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
 
       const historyShortcut = documentHistoryShortcut(event);
       if (historyShortcut) {
-        if (admitEdit()) store[historyShortcut]('press');
+        // An open text edit answers the keys itself only while its box has focus. From anywhere else they still
+        // belong to it: undoing the photo underneath would leave the text with nothing it could be applied to.
+        const draft = useCanvasDraftHistoryStore.getState().draft;
+        if (draft) {
+          if (historyShortcut === 'undo' ? draft.canUndo : draft.canRedo) draft.step(historyShortcut);
+        } else if (admitEdit()) store[historyShortcut]('press');
         event.preventDefault();
         return;
       }
@@ -619,6 +626,13 @@ export function useGlobalKeymap(actions: GlobalKeymapActions | null, dialogs: Ke
           event.preventDefault();
         }
 
+        return;
+      }
+
+      // Shift+Y sits beside Y (Before and After): two documents rather than two states of one. Zen shows no pane.
+      if (key === 'y') {
+        if (!event.repeat && !store.zenMode) toggleTwoUp();
+        event.preventDefault();
         return;
       }
 
@@ -1046,7 +1060,7 @@ export function brushKeyAdjustment(
  */
 export function brushKeyPatch(
   activeTool: ToolId,
-  options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'brushTipId' | 'eraserTipId' | 'healAutomatic' | 'healHardness' | 'liquifySize'>,
+  options: Pick<ToolOptionsState, 'brushHardness' | 'brushSize' | 'brushTipId' | 'eraserTipId' | 'healAutomatic' | 'healHardness' | 'liquifySize' | 'quickSelectSize'>,
   adjustment: BrushKeyAdjustment,
 ): Partial<ToolOptionsState> | null {
   // The ring is the registry's `brush-cursor` family; a tool without one has no brush to resize.
@@ -1057,9 +1071,10 @@ export function brushKeyPatch(
   if (adjustment.kind === 'hardness') {
     return brushHasHardness(activeTool, options) ? brushHardnessKeyPatch(activeTool, options, direction) : null;
   }
-  if (activeTool === 'liquify') {
-    const next = Math.round(options.liquifySize + direction * brushSizeStep(options.liquifySize));
-    return { liquifySize: Math.min(LIQUIFY_SIZE_MAX, Math.max(LIQUIFY_SIZE_MIN, next)) };
+  const own = ownBrushSize(activeTool);
+  if (own) {
+    const next = Math.round(options[own.option] + direction * brushSizeStep(options[own.option]));
+    return { [own.option]: Math.min(own.max, Math.max(own.min, next)) };
   }
   const size = activeTool === 'heal' ? healEffectiveDiameter(options.brushSize, options.healAutomatic === true) : options.brushSize;
   return { brushSize: clampBrushSize(size + direction * brushSizeStep(size), activeTool, options.healAutomatic === true) };

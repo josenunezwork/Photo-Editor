@@ -3,7 +3,7 @@ import { clsx } from 'clsx';
 import { ArrowDown, ArrowLeft, ArrowUp, Copy, MoreHorizontal, RotateCcw, type LucideIcon } from 'lucide-react';
 import { Trash2 } from '@/ui/icons/startupIcons';
 
-import { getOpDefinition } from '@/engine/ops/registry';
+import { getOpDefinition, opDisplayLabel } from '@/engine/ops/registry';
 import { isSeedLocked, subscribeSeedLock } from '@/lib/effect/seedLock';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { effectAtDefaults } from '@/state/effectStateHelpers';
@@ -46,7 +46,7 @@ function ManagementRow({ icon: Icon, label, onClick, refusal, text }: {
         aria-label={label}
         className={clsx(
           'focus-ring flex min-h-7 w-full items-center gap-2 rounded px-2 text-left text-[12px] text-primary transition-colors duration-150 ease-pro [@media(pointer:coarse)]:min-h-11',
-          refusal ? 'cursor-not-allowed opacity-40' : 'hover:bg-hover',
+          refusal ? 'cursor-not-allowed opacity-dim' : 'hover:bg-hover',
         )}
         onClick={refusal ? undefined : onClick}
         type="button"
@@ -91,7 +91,7 @@ export function SelectedEffectToolbar({ management, stateToggle, node, index, to
   };
 
   const definition = known && node ? getOpDefinition(node.type) : null;
-  const label = definition?.label ?? node?.type ?? '';
+  const label = (definition && opDisplayLabel(definition.type)) ?? node?.type ?? '';
   // An undo offer that only repeats the selected adjustment's name says nothing the title does not.
   const status = message || (undoLabel && !(node && undoLabel === label) ? undoLabel : '');
   if (!node && !status) return null;

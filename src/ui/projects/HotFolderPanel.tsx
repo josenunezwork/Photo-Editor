@@ -4,23 +4,27 @@ import * as Popover from '@radix-ui/react-popover';
 import { FolderOpen, Pause, Play, TriangleAlert, X } from 'lucide-react';
 import { useAutomationJobCoordinator } from '@/automationRuntime/automationJobCoordinatorStore';
 import {
-  HOT_FOLDER_DEFAULT_OUTPUT,
-  forgetSavedHotFolder,
-  hotFolderOutputName,
-  readSavedHotFolder,
   runningHotFolder,
-  saveHotFolder,
   subscribeHotFolders,
-  switchOffHotFolder,
-  switchOnHotFolder,
   type HotFolderConfig,
   type HotFolderDeps,
   type HotFolderStatus,
 } from '@/lib/automation/project/hotFolder/hotFolder';
+import {
+  HOT_FOLDER_DEFAULT_OUTPUT,
+  hotFolderOutputName,
+  forgetSavedHotFolder,
+  readSavedHotFolder,
+  saveHotFolder,
+  switchOffHotFolder,
+  switchOnHotFolder,
+} from '@/lib/automation/project/hotFolder/hotFolderRun';
 import type { GeneralImageMethodDefinition } from '@/lib/automation/generalImage/methodTypes';
 import { projectPhotoHead } from '@/lib/library/projectPhotoHead';
+import { ensureReadPermission } from '@/lib/platform/fsAccess';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { getPlatformHost, type PlatformFoldersSection } from '@/lib/platform/host/platformHost';
+import { countText } from '@/lib/shell/copyFormat';
 import { useLibraryStore } from '@/state/libraryStore';
 import { IconButton, Select, Tooltip } from '@/ui/primitives';
 import { BUTTON_SECONDARY } from '@/ui/primitives/buttonStyles';
@@ -42,12 +46,14 @@ import {
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { DANGER_GHOST, GHOST } from './projectButtonStyles';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel, hotFolderResumable } from './hotFolderCopy';
-import { useProjectMenuOpener, type ProjectMenuOpener } from './projectMenuOpener';
-import { bindUnattendedRun, readUnattended, setUnattended, unattendedStart, watchedFolderIdentity } from './away/unattended';
+import type { ProjectMenuOpener } from './projectMenuOpener';
+import { useProjectMenuOpener } from './useProjectMenuOpener';
+import { readUnattended, setUnattended, watchedFolderIdentity } from './away/unattended';
+import { bindUnattendedRun, unattendedStart } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { UnattendedTick, useUnattendedTick } from './away/UnattendedTick';
-import { keptFilePort, recordKeptFiles } from './away/keptFiles';
-import { replacePort, reshotPort } from './away/reshot';
+import { keptFilePort, recordKeptFiles } from './away/keptFileRecords';
+import { reshotPort, replacePort } from './away/reshotPorts';
 import { startWatchRuntime } from './away/watchRuntime';
 import { SpokenProgress } from '@/ui/projects/ProgressStatus';
 
@@ -55,7 +61,7 @@ import { SpokenProgress } from '@/ui/projects/ProgressStatus';
 // output folder name, then starts watching. Nothing renders in a browser: there is no `host.folders`.
 
 const SUBMIT_REASON_CLASS =
-  'aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
+  'aria-disabled:cursor-not-allowed aria-disabled:opacity-dim aria-disabled:hover:bg-action aria-disabled:hover:ring-0 aria-disabled:active:scale-100';
 const INLINE_CONTROL_BUTTON_CLASS = BUTTON_SECONDARY;
 const SECONDARY_FOOTER_BUTTON_CLASS =
   `btn btn-quiet focus-ring mo-press ${DIALOG_ACTION_HEIGHT_CLASS} rounded bg-button-fill px-3 text-[12px] font-medium text-primary transition-[color,background-color,box-shadow,transform] duration-[var(--motion-fast)] ease-pro hover:bg-button-fill-hover`;
@@ -173,11 +179,10 @@ export function hotFolderDeps(folders: PlatformFoldersSection, projectId: string
       // In Recently deleted nothing starts, whoever asks. `not-turned-on`, never `failed`: the photos wait as they are.
       const watching = () => folderWatching() && !projectDeleted(projectId);
       if (!watching()) return 'not-turned-on';
-      const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }, { ensureReadPermission }] = await Promise.all([
+      const [{ readSavedProjectMethods, projectMethodRunSubmission, startProjectMethodRun, projectMethodRunStart, consumeProjectMethodRunStart }, { readSource }, { readValidPhotoPreps }] = await Promise.all([
         import('@/ui/projects/project-methods-lazy/projectMethodFlow'),
         import('@/ui/projects/catalogue-flow/useProjectLookAuthoring'),
         import('@/lib/library/projectPhotoPrepStore'),
-        import('@/lib/platform/fsAccess'),
       ]);
       const project = currentProject(projectId);
       const saved = await readSavedProjectMethods(projectId);
@@ -350,7 +355,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
         if (cancelled) return;
         if (!list) { setReadError(true); setLooks([]); return; }
         const options = list.methods.filter(method => method.versions.length > 0).map(method => ({ value: method.methodId, label: method.name }));
-        setReadError(false);
+        setReadError(!options.length && Boolean(list.unreadableMethodIds));
         setMessage(null);
         setLooks(options);
         setMethodId(current => (options.some(option => option.value === current) ? current : options[0]?.value ?? ''));
@@ -504,13 +509,14 @@ function HotFolderPanelBody({ folders, project, opener }: {
           aria-describedby={subtitleId}
           aria-labelledby={titleId}
           onCloseAutoFocus={event => menuOpener.onCloseAutoFocus(event, headerShown)}
-          className="z-dialog flex max-h-[min(680px,calc(100vh-96px))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none origin-[var(--radix-popover-content-transform-origin)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
+          className="z-dialog flex max-h-[min(680px,var(--radix-popover-content-available-height))] w-[min(420px,calc(100vw-24px))] flex-col overflow-hidden rounded-dialog bg-elevated text-primary [box-shadow:var(--shadow-dialog)] outline-none origin-[var(--radix-popover-content-transform-origin)] data-[state=open]:animate-pop-in data-[state=closed]:animate-pop-out"
           onOpenAutoFocus={(event) => {
             event.preventDefault();
             focusInitialTarget();
           }}
           ref={popoverContentRef}
           sideOffset={6}
+          collisionPadding={8}
           tabIndex={-1}
         >
           <div className={DIALOG_HEADER_RICH_CLASS}>
@@ -568,6 +574,7 @@ function HotFolderPanelBody({ folders, project, opener }: {
                       <p className="text-[12px] leading-5 text-secondary">{UNATTENDED_COPY.folderOff(active.grantName)}</p>
                     ) : null}
                     {status.asking > 0 ? <p className="text-[12px] leading-5 text-primary">{COPY.asking(status.asking)}</p> : null}
+                    {status.unreadable ? <p className="text-[12px] leading-5 text-primary" role="status">{COPY.unreadable(status.unreadable)}</p> : null}
                     <UnattendedTick
                       busy={tick.busy}
                       failed={tick.failed ?? false}
@@ -598,16 +605,16 @@ function HotFolderPanelBody({ folders, project, opener }: {
                   ) : <DialogStatRow
                     label={UI.activityHeading}
                     stats={[
-                      { label: UI.statQueued, value: String(status.queued) },
-                      { label: UI.statSaved, value: String(status.done) },
+                      { label: UI.statQueued, value: countText(status.queued) },
+                      { label: UI.statSaved, value: countText(status.done) },
                     ]}
                   />}
                   {/* Their own row: four across would cut the labels off. */}
                   {status.failed + status.notStarted > 0 ? <DialogStatRow
                     label={UI.problemsLabel}
                     stats={[
-                      ...(status.failed > 0 ? [{ label: UI.statFailed, value: String(status.failed) }] : []),
-                      ...(status.notStarted > 0 ? [{ label: UI.statNotStarted, value: String(status.notStarted) }] : []),
+                      ...(status.failed > 0 ? [{ label: UI.statFailed, value: countText(status.failed) }] : []),
+                      ...(status.notStarted > 0 ? [{ label: UI.statNotStarted, value: countText(status.notStarted) }] : []),
                     ]}
                   /> : null}
                   {/* A failure is spoken at once; saved and waiting counts at most every five seconds. */}

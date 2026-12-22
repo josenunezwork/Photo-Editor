@@ -7,10 +7,12 @@
  * canvas, or WebGL dependency so they are fully node-testable.
  */
 
-import { formatBytes } from '@/lib/document/documentStats';
+import { formatBytes, formatMegapixels } from '@/lib/document/documentStats';
 
 import { projectMetadataBytes } from './libraryDb';
 import type { LibraryDocumentRef, LibraryProject } from './types';
+
+export { formatMegapixels };
 
 /**
  * A device-local rollup of a single project's documents. `totalPixels` is the
@@ -93,15 +95,6 @@ export function editsSinceAdded(ref: LibraryDocumentRef, currentRevision?: numbe
 
   const delta = currentRevision - added;
   return delta >= 0 ? delta : null;
-}
-
-/** Formats a summed pixel count as a megapixel figure, e.g. `1.5 MP` or `12 MP`. */
-export function formatMegapixels(totalPixels: number): string {
-  const pixels = Number.isFinite(totalPixels) && totalPixels > 0 ? totalPixels : 0;
-  const megapixels = pixels / 1_000_000;
-  const tenths = Math.round(megapixels * 10) / 10;
-  const label = tenths >= 10 || tenths === 0 ? Math.round(megapixels).toString() : tenths.toFixed(1);
-  return `${label} MP`;
 }
 
 /**

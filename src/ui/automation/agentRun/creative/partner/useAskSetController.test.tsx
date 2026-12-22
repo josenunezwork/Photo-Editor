@@ -10,6 +10,7 @@ import { createBlankDocument } from '@/model/Document';
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { readAskSetRequest } from '@/lib/automation/agent/creativePartner/setRequestCompiler';
 import { rememberProjectPhotoSelection } from '@/lib/library/projectPhotoSelection';
+import { imageSizeLimitCopy } from '@/lib/platform/imageSizeLimitCopy';
 import type { LibraryDocumentRef, LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
 import type { Command } from '@/state/history';
@@ -400,6 +401,7 @@ it('settles a replaced preparation on its own request without leaving a stale pr
 it.each([
   "Document is 8495 × 5663 px, above this GPU's 8192 px texture limit.",
   'This device supports up to 8192 px per side. Try a smaller copy.',
+  imageSizeLimitCopy('Document', 9_000, 6_000, 8_192),
 ])('requires the smaller-version action after a size refusal and never lets Keep All choose it (%s)', async (sizeError) => {
   storage.available = Infinity;
   storage.materialize.mockResolvedValue(new File(['pixels'], 'smaller.png', { type: 'image/png' }));
@@ -1311,6 +1313,51 @@ it.each(['Keep', 'Undo'] as const)('restores an open project photo and its exact
   expect(useEditorStore.getState().document).toBe(stateAtRefusal.document);
   expect(useEditorStore.getState().history).toBe(stateAtRefusal.history);
   expect(useEditorStore.getState().dirty).toBe(stateAtRefusal.dirty);
+});
+
+it('Undo of a set Keep still works after a layer was hidden, and leaves that layer hidden', async () => {
+  const doc = createBlankDocument(20, 20, 'Photo 1');
+  useEditorStore.getState().setDocument(doc);
+  useEditorStore.setState({ hubOpen: false });
+  rememberProjectDocumentLink(doc.id, { projectId: project.id, refId: 'photo-1' });
+  useDocumentTabsStore.setState({ tabs: [{ ...createEmptyDocumentTab('open-photo'), title: doc.name,
+    session: useEditorStore.getState().captureDocumentSession() }], activeTabId: 'open-photo' });
+  const saveMod = await import('@/ui/projects/saveProjectEdit');
+  vi.spyOn(saveMod, 'saveProjectEdit').mockImplementationOnce(async (_projectId, ref) => {
+    const kept: LibraryDocumentRef = {
+      ...ref, source: { kind: 'snapshot', tileDocumentId: 'kept-tile', fidelity: 'editable' },
+      versions: [{ id: 'original-version', savedAt: 1, tileDocumentId: 'tile-1', estimatedBytes: 1600, revisionAtSave: 0 }],
+    };
+    useLibraryStore.setState({ projects: [{ ...project, documents: project.documents.map(row => row.id === ref.id ? kept : row) }] });
+    return kept;
+  });
+  const db = await import('@/lib/library/libraryDb');
+  vi.spyOn(db, 'mutateProjectTileReferences').mockImplementationOnce(async (_id, transform, _reason, _now, _a, _b, onCommit) => {
+    const next = (await transform(useLibraryStore.getState().projects[0]!))!;
+    onCommit?.(true);
+    return { status: 'changed' as const, project: next };
+  });
+  const apply: NonNullable<CanvasActions['applyAskSetFullSize']> = async request => {
+    const editor = useEditorStore.getState();
+    const source = editor.document!;
+    editor.commitCompletedDocumentResourceCommand('Ask edit', source, { ...source, name: 'Kept photo' },
+      () => undefined, () => undefined, undefined, 0, request.mutation);
+    return useEditorStore.getState().document;
+  };
+  const actions = { switchDocumentTab: vi.fn(), applyAskSetFullSize: vi.fn(apply),
+    sampleAskSetDocument: vi.fn(async () => ({ width: 20, height: 20, data: new Uint8Array(1600).fill(150) })) } as unknown as CanvasActions;
+  const { result } = renderHook(() => useAskSetController({ actions }));
+  await act(() => result.current.startSetDraft(compile('make all photos warmer')));
+  await act(() => result.current.keepTile('photo-1'));
+  expect(useEditorStore.getState().document!.name).toBe('Kept photo');
+  const layerId = doc.layers[0]!.id;
+  act(() => useEditorStore.getState().setLayerVisibility(layerId, false, false));
+
+  await act(() => result.current.undoTile('photo-1'));
+
+  expect(result.current.view.tiles.find(tile => tile.id === 'photo-1')).toMatchObject({ status: 'ready', canUndo: false });
+  expect(useEditorStore.getState().document).toMatchObject({ name: 'Photo 1', layers: [{ id: layerId, visible: false }] });
+  expect(useLibraryStore.getState().projects[0]!.documents[0]!.source).toMatchObject({ tileDocumentId: 'tile-1' });
 });
 
 it('resolves editor-mode set requests to the whole project when only the open photo tile is selected', async () => {

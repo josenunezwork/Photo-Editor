@@ -226,7 +226,7 @@ export interface ProjectLookAuthoringHost {
   readonly setView: (step: 'samples' | 'request' | 'proof') => void;
   /** Must be stable (a state setter): the proof effect lists it as a dependency. */
   readonly setMessage: (message: string | null) => void;
-  readonly rereadSaved: (passive: boolean) => Promise<{ readonly methods: readonly SavedProjectMethod[] } | null | undefined>;
+  readonly rereadSaved: (passive: boolean) => Promise<{ readonly methods: readonly SavedProjectMethod[]; readonly unreadableMethodIds?: readonly string[]; readonly unavailableCount?: number } | null | undefined>;
   readonly onLookSaved: (saved: ProjectLookSaved) => void;
   /**
    * The host tries the suggested samples on its own once they are chosen (the project page's proposal), so its first
@@ -876,7 +876,13 @@ export function useProjectLookAuthoring({ project, selectedIds, targetPhotoIds, 
       if (!live.current) return;
       if (outcome !== 'saved' || !named) {
         if (outcome === 'quota') setQuotaBlocked(true);
-        setMessage(outcome === 'quota' ? COPY.saveQuota : outcome === 'failed' ? COPY.saveFailed : COPY.saveRefused);
+        // Save refuses for good while a version of this same look is unreadable, so trying again is not the advice then.
+        const blocked = outcome === 'failed' && Boolean((await rereadSaved(true))?.unreadableMethodIds?.includes(named?.context.version.methodId ?? ''));
+        // Only a new look meets the project's limit, where a look that cannot be read holds a place too.
+        const kept = outcome === 'quota' && named?.context.version.version === 1 ? await rereadSaved(true) : null;
+        const unreadable = (kept?.unreadableMethodIds?.length ?? 0) + (kept?.unavailableCount ?? 0);
+        if (!live.current) return;
+        setMessage(outcome === 'quota' ? unreadable > 0 ? COPY.saveLimitWithUnreadable(unreadable) : COPY.saveQuota : blocked ? COPY.saveBlockedByUnreadable : outcome === 'failed' ? COPY.saveFailed : COPY.saveRefused);
         if (outcome === 'stale' && base && !reproof) {
           const latest = (await rereadSaved(true))?.methods.find(method => method.methodId === base.methodId);
           if (latest && live.current) setBase(latest);

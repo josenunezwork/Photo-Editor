@@ -21,7 +21,7 @@ updates decision 4 so a multi-photo Hub drop opens the full project grid.
    This amends the MAGIC1 rule that stepping back a kept change is History's job alone.
 4. **Dropping several photos makes a project.** Dropping two or more flat photos on Start or the Hub creates one new
    project (named from the folder or the date), saved only after its photos are read, and opens set Ask beside the Hub
-   on the selection; "Open in tabs instead" keeps the earlier behaviour. A single photo, or any layered file, keeps the
+   on the selection; "Open in Tabs Instead" keeps the earlier behaviour. A single photo, or any layered file, keeps the
    editor path. This amends ADR 0120.
 
 ## Reason

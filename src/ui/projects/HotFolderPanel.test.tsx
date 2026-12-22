@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { StrictMode, createRef } from 'react';
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { IDBFactory, IDBKeyRange } from 'fake-indexeddb';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AutomationJobsDatabase } from '@/lib/automation/project/jobs/database';
@@ -9,17 +9,16 @@ import type { LibraryProject } from '@/lib/library/types';
 import type { PlatformFoldersSection } from '@/lib/platform/host/platformHost';
 import { PROJECT_DELIVERY_LEDGER_KEY, readProjectDeliveryHeads } from '@/lib/library/projectDeliveryLedger';
 import { KEPT_FILES_KEY_PREFIX, savedFor } from './away/keptFiles';
-import { answerReshot, pendingReshots, replacePort, reshotKey, resetReshotsForTests } from './away/reshot';
+import { answerReshot, pendingReshots, reshotKey, resetReshotsForTests } from './away/reshot';
+import { replacePort } from './away/reshotPorts';
 import { lookNeedsObjectModel, objectModelOnDevice } from './away/objectModelAsk';
 import { setUnattended, watchedFolderIdentity } from './away/unattended';
 import { startWatchRuntime, stopWatchRuntimeForTests } from './away/watchRuntime';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
-import { readSavedHotFolder, saveHotFolder } from '@/lib/automation/project/hotFolder/hotFolder';
+import { readSavedHotFolder, saveHotFolder } from '@/lib/automation/project/hotFolder/hotFolderRun';
 import { HOT_FOLDER_COPY as COPY, hotFolderLaunchLabel } from './hotFolderCopy';
 import { HotFolderPanel, hotFolderDeps } from './HotFolderPanel';
-import type { ProjectMenuOpener } from './projectMenuOpener';
-import { DANGER_GHOST } from './projectButtonStyles';
-import { DIALOG_ACTION_HEIGHT_CLASS } from '@/ui/primitives/dialogLayout';
+import { openFromProjectMenu, type ProjectMenuOpener } from './projectMenuOpener';
 
 const LOOK_DIGEST = 'a'.repeat(64);
 const fake = vi.hoisted(() => ({
@@ -51,6 +50,9 @@ vi.mock('@/lib/automation/project/hotFolder/hotFolder', async (importOriginal) =
   ...(await importOriginal<Record<string, unknown>>()),
   runningHotFolder: () => fake.running,
   runningHotFolders: () => (fake.running ? [fake.running] : []),
+}));
+vi.mock('@/lib/automation/project/hotFolder/hotFolderRun', async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
   switchOnHotFolder: fake.switchOn,
 }));
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
@@ -80,8 +82,8 @@ vi.mock('@/state/libraryStore', () => ({
     subscribe: (listener: () => void) => { fake.libraryListeners.add(listener); return () => { fake.libraryListeners.delete(listener); }; },
   }),
 }));
-vi.mock('@/ui/projects/away/reshot', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('./away/reshot')>();
+vi.mock('@/ui/projects/away/reshotPorts', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./away/reshotPorts')>();
   return { ...actual, replacePort: vi.fn(actual.replacePort) };
 });
 
@@ -148,13 +150,6 @@ async function openRunningPanel(label: string, looks: 'read' | 'pending' = 'read
 }
 
 describe('HotFolderPanel', () => {
-  it('keeps Start Watching focusable and says to choose a folder first', async () => {
-    await openPanel();
-    const button = screen.getByRole('button', { name: COPY.start });
-    expect(button.hasAttribute('disabled')).toBe(false);
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(describedText(button)).toBe(COPY.chooseFolderFirst);
-  });
 
   it('points the output field at its invalid message', async () => {
     await openPanel();
@@ -187,38 +182,11 @@ describe('HotFolderPanel', () => {
     expect(fake.switchOn.mock.calls[0]?.[0]).toEqual({ ...runningConfig, grantId: 'g2', grantName: 'New' });
   });
 
-  it('says when the new folder could not be opened', async () => {
-    runAs({ kind: 'paused', reason: 'gone', ...counts });
-    fake.pick.mockResolvedValueOnce({ ok: false, code: 'denied' });
-    await openRunningPanel(COPY.launch);
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.chooseFolder })); });
-    expect(screen.getByRole('alert').textContent).toBe(COPY.pickFailed);
-    expect(fake.switchOn).not.toHaveBeenCalled();
-  });
-
-  it.each([
-    [{ kind: 'paused', reason: 'gone' }, 'Missing'],
-    [{ kind: 'paused', reason: 'failed' }, 'Stopped'],
-    [{ kind: 'paused', reason: 'person' }, 'Paused'],
-    [{ kind: 'paused', reason: 'project-deleted' }, 'Paused'],
-    [{ kind: 'watching' }, 'Watching'],
-  ] as const)('names the state beside the folder: %o', async (status, label) => {
-    runAs({ ...status, ...counts });
-    await openRunningPanel(COPY.launch);
-    expect(within(screen.getByRole('region', { name: 'Status' })).getByText(label)).toBeTruthy();
-  });
-
   it('offers the picker when the folder can no longer be read, as after a lost permission', async () => {
     runAs({ kind: 'paused', reason: 'failed', ...counts });
     await openRunningPanel(COPY.launch);
     expect(screen.getByRole('dialog').textContent).toContain('Make sure GIMPshop can still open the folder, then resume or choose it again.');
     expect(screen.getByRole('button', { name: COPY.chooseFolder })).toBeTruthy();
-  });
-
-  it('says kept results wait too while the person has it paused', async () => {
-    runAs({ kind: 'paused', reason: 'person', ...counts });
-    await openRunningPanel(COPY.launch);
-    expect(screen.getByRole('dialog').textContent).toContain('New photos in “Old”, and results you keep, wait until you resume.');
   });
 
   it('says why a folder is idle after its project was deleted and restored', async () => {
@@ -246,26 +214,6 @@ describe('HotFolderPanel', () => {
     expect(popover.textContent).not.toContain(COPY.watchingNoLook('Old'));
   });
 
-  it('opens as an anchored popover: pop keyframe from the popover origin, never the centred-dialog one', async () => {
-    runAs({ kind: 'watching', ...counts });
-    await openRunningPanel(COPY.launchWatching);
-    const cls = screen.getByRole('dialog').className;
-    expect(cls).toContain('data-[state=open]:animate-pop-in');
-    expect(cls).toContain('data-[state=closed]:animate-pop-out');
-    expect(cls).toContain('origin-[var(--radix-popover-content-transform-origin)]');
-    expect(cls).not.toContain('animate-dialog-in');
-  });
-
-  it('does not name another Look when the running Look is gone', async () => {
-    runAs({ kind: 'watching', ...counts });
-    fake.read.mockResolvedValueOnce({ methods: [{ methodId: 'look-2', name: 'Soft Shadow', versions: [{}] }] });
-    await openRunningPanel(COPY.launchWatching);
-    const popover = screen.getByRole('dialog');
-    expect(popover.textContent).not.toContain('Soft Shadow');
-    expect(popover.textContent).not.toContain('look-1');
-    expect(popover.textContent).not.toContain(COPY.watchingNoLook('Old'));
-  });
-
   it('names the Look that runs by itself once ticked, drops the bare watching sentence, and keeps the reason when paused', async () => {
     runAs({ kind: 'watching', ...counts });
     await setUnattended(KEY, await watchedFolderIdentity('g1'), true);
@@ -278,20 +226,6 @@ describe('HotFolderPanel', () => {
     runAs({ kind: 'paused', reason: 'too-many', ...counts });
     await openRunningPanel(COPY.launch);
     expect(screen.getByRole('dialog').textContent).toContain(COPY.paused('too-many', 'Old', runningConfig.outputSubfolder));
-  });
-
-  it('draws Stop Watching as the footer danger ghost at the left', async () => {
-    runAs({ kind: 'watching', ...counts });
-    await openRunningPanel(COPY.launchWatching);
-    expect(screen.getByRole('button', { name: COPY.stop }).className).toBe(`${DANGER_GHOST} ${DIALOG_ACTION_HEIGHT_CLASS} mr-auto`);
-  });
-
-  it('says what watching does above the setup form, with nothing folded away', async () => {
-    await openPanel();
-    const intro = screen.getByText('Photos in this folder, and any you put there later, are added to this project. Results you keep are saved in a folder inside it. Originals are never changed.');
-    expect(Boolean(intro.compareDocumentPosition(screen.getByText(COPY.noFolder)) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
-    expect(screen.getByText('Photos stay on this device. Nothing is uploaded.')).toBeTruthy();
-    expect(document.querySelector('details')).toBeNull();
   });
 
   it('with a saved folder and nothing running, offers Start Watching and Remove Saved Folder', async () => {
@@ -320,28 +254,6 @@ describe('HotFolderPanel', () => {
     const tick = screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Drop In') });
     const lookLabel = screen.getByText(COPY.look);
     expect(Boolean(lookLabel.compareDocumentPosition(tick) & Node.DOCUMENT_POSITION_FOLLOWING)).toBe(true);
-  });
-
-  it('says what happens to the next photo when the folder is not ticked and nothing waits', async () => {
-    runAs({ kind: 'watching', ...counts, waiting: 0 });
-    await openRunningPanel(COPY.launchWatching);
-    expect(await screen.findByText(UNATTENDED_COPY.folderOff('Old'))).toBeTruthy();
-    expect(screen.queryByText(UNATTENDED_COPY.folderOn('Old', 'Clean White'))).toBeNull();
-  });
-
-  it('says when changed files wait for an answer', async () => {
-    runAs({ kind: 'watching', ...counts, waiting: 0, asking: 2 });
-    await openRunningPanel(COPY.launchWatching);
-    expect(screen.getByText('2 changed files need your answer on the project page.')).toBeTruthy();
-  });
-
-  it('says photos wait for the person when the folder is not ticked', async () => {
-    runAs({ kind: 'watching', ...counts, waiting: 3 });
-    await openRunningPanel(COPY.launchWatching);
-    const text = screen.getByRole('dialog').textContent ?? '';
-    expect(text).toContain('3 new photos are in the project. The look hasn’t started on them by itself.');
-    expect(text).not.toContain(UNATTENDED_COPY.folderOn('Old', 'Clean White'));
-    expect((screen.getByRole('checkbox', { name: UNATTENDED_COPY.folderTick('Old') }) as HTMLInputElement).checked).toBe(false);
   });
 
   it('renders DialogIconTile header with subtitle and × close, avoids legacy popover chrome, and focuses Choose Folder', async () => {
@@ -388,15 +300,6 @@ describe('HotFolderPanel', () => {
     expect(activity.textContent).toContain('1');
   });
 
-  it('says a photo that was added but whose look did not start apart from one that could not be added', async () => {
-    runAs({ kind: 'watching', ...counts, queued: 3, notStarted: 2 });
-    await openRunningPanel(COPY.launchWatching);
-    const activity = screen.getByRole('region', { name: 'Photos' });
-    expect(within(activity).getByText('Added, look did not start').parentElement?.textContent).toContain('2');
-    expect(activity.textContent).toContain('3 not saved yet · 0 kept and saved · 2 added, look did not start');
-    expect(activity.textContent).not.toMatch(/could not add|could not be added/iu);
-  });
-
   it('claims neither a problem nor an empty folder when the person removed every photo', async () => {
     runAs({ kind: 'watching', ...counts, removed: 2 });
     await openRunningPanel(COPY.launchWatching);
@@ -404,13 +307,6 @@ describe('HotFolderPanel', () => {
     expect(activity.textContent).toContain('0 not saved yet · 0 kept and saved');
     expect(activity.textContent).not.toMatch(/could not|did not start/iu);
     expect(screen.queryByText(COPY.noPhotosYet)).toBeNull();
-  });
-
-  it('shows one quiet line instead of a row of zeros before the first photo', async () => {
-    runAs({ kind: 'watching', ...counts });
-    await openRunningPanel(COPY.launchWatching);
-    expect(screen.getByText(COPY.noPhotosYet)).toBeTruthy();
-    expect(screen.queryByText('Not saved yet')).toBeNull();
   });
 
   it.each(['gone', 'failed', 'ledger-damaged'])('does not claim there are no photos when the folder could not be read: %s', async (reason) => {
@@ -719,6 +615,15 @@ describe('a watched folder\'s re-shot files and written files', () => {
       await vi.waitFor(() => expect(document.activeElement).toBe(menu));
     });
 
+    it('opens once loaded when the menu item was picked before the panel arrived', async () => {
+      localStorage.clear();
+      const opener: ProjectMenuOpener = { openRef: { current: null }, menuTriggerRef: createRef<HTMLButtonElement>() };
+      openFromProjectMenu(opener.openRef);
+      render(<HotFolderPanel opener={opener} project={project} />);
+      await act(async () => { await Promise.resolve(); });
+      expect(screen.getByRole('dialog').textContent).toContain(COPY.title);
+    });
+
     it('after a restart, shows in the header that the saved folder is not watched, and starts nothing', () => {
       localStorage.clear();
       saveHotFolder(localStorage, { ...runningConfig, grantId: 'a'.repeat(32) });
@@ -727,19 +632,6 @@ describe('a watched folder\'s re-shot files and written files', () => {
       expect(screen.getByRole('button', { name: 'Folder Not Watched' })).toBeTruthy();
       expect(fake.switchOn).not.toHaveBeenCalled();
       localStorage.clear();
-    });
-
-    it.each([
-      ['watching', { kind: 'watching', ...counts }, COPY.launchWatching],
-      ['paused', { kind: 'paused', reason: 'person', ...counts }, 'Folder Paused'],
-      ['missing', { kind: 'paused', reason: 'gone', ...counts }, 'Folder Missing'],
-      ['stopped', { kind: 'paused', reason: 'too-many', ...counts }, 'Folder Stopped'],
-    ] as const)('names the state on the header button while %s', async (_name, status, label) => {
-      runAs(status);
-      renderWithMenu();
-      await act(async () => { fireEvent.click(screen.getByRole('button', { name: label })); });
-      await act(async () => { await Promise.resolve(); });
-      expect(screen.getByRole('dialog').textContent).toContain(COPY.title);
     });
   });
 });

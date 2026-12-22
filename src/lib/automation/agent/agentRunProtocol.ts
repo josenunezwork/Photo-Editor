@@ -935,7 +935,7 @@ export function parseAgentProposalV1(value: unknown): AgentProposalV1 | null {
   // was refused lives in `agentRunPlan.ts`, which may not be imported here —
   // the operation-class vocabulary reaches the recipe catalog, and this module
   // must not pull that graph toward the entry chunk (AGENTS.md IMP13
-  // guardrail). `agentRunPlan.test.ts` pins the two parsers to agree.
+  // guardrail). The two parsers must agree.
   if (r.kind === 'plan-proposal') {
     const x = exact(r, ['kind', 'steps']);
     if (!x || !denseDataArray(x.steps, AGENT_PLAN_MAX_STEPS_V1) || x.steps.length < AGENT_PLAN_MIN_STEPS_V1) return null;

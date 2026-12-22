@@ -36,7 +36,7 @@ export const BUTTON_PRIMARY = regular(BUTTON_FILL.primary);
 export const BUTTON_ASK = regular(BUTTON_FILL.ask);
 export const BUTTON_SECONDARY = regular(BUTTON_FILL.secondary);
 export const BUTTON_GHOST = regular(BUTTON_FILL.ghost);
-/** The danger fill takes the white keyboard ring, because the ink ring disappears into red. */
+/** The danger fill takes the two-tone keyboard ring (`.focus-ring-danger`), because the ink ring disappears into red. */
 export const BUTTON_DANGER = regular(BUTTON_FILL.danger).replace('btn focus-ring ', 'btn focus-ring-danger ');
 export const BUTTON_DANGER_GHOST = regular(BUTTON_FILL.dangerGhost);
 
@@ -52,13 +52,16 @@ export const BUTTON_DANGER_LARGE = large(BUTTON_FILL.danger).replace('btn focus-
  */
 export const BUTTON_SELECT = `${STATE} inline-flex min-w-0 items-center justify-between gap-1.5 whitespace-nowrap ${REGULAR.replace('px-3', 'pl-3 pr-2')} ${BUTTON_FILL.secondary}`;
 
+/** A square of 24 px or less takes the inner radius: 8 px on 20 px reads as a circle that missed. */
+const SMALL_STATE = STATE.replace(' rounded ', ' rounded-inner ');
+
 /** An icon-only ghost: a 28 px square, no fill until hover or open. The icon is 14 px in a button, 16 px alone. */
 export const BUTTON_ICON = `${STATE} inline-grid h-7 w-7 shrink-0 place-items-center ${BUTTON_FILL.ghost} [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11`;
 
 /** 24 px: an icon inside a field, a list row or a panel header, where 28 px would grow the row. */
-export const BUTTON_ICON_SMALL = `${STATE} inline-grid h-6 w-6 shrink-0 place-items-center ${BUTTON_FILL.ghost} [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11`;
+export const BUTTON_ICON_SMALL = `${SMALL_STATE} inline-grid h-6 w-6 shrink-0 place-items-center ${BUTTON_FILL.ghost} [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11`;
 /** 20 px to look at, 24 px to press: the stack of row icons that has no room for 24. `.btn-hit` adds the margin. */
-export const BUTTON_ICON_MINI = `${STATE} btn-hit inline-grid h-5 w-5 shrink-0 place-items-center ${BUTTON_FILL.ghost} [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11`;
+export const BUTTON_ICON_MINI = `${SMALL_STATE} btn-hit inline-grid h-5 w-5 shrink-0 place-items-center ${BUTTON_FILL.ghost} [@media(pointer:coarse)]:h-11 [@media(pointer:coarse)]:w-11`;
 
 /**
  * The on state of a button that stays on: the ink wash behind bright words. The strong wash, because the 10% one is dimmer
@@ -69,6 +72,12 @@ const ON = 'aria-pressed:bg-accent-surface-strong aria-pressed:text-primary';
 export const BUTTON_TOGGLE = `${BUTTON_GHOST} ${ON}`;
 
 export const BUTTON_ICON_TOGGLE = `${BUTTON_ICON} ${ON}`;
+
+/**
+ * The door to Ask, in the editor's top bar and on the Projects page: one shape, a quiet button led by the spark, whose
+ * edge takes the Ask hue under the pointer (`.btn-ask-entry`). Each call site adds its own touch target.
+ */
+export const BUTTON_ASK_ENTRY = `${STATE} btn-ask-entry ask-focus-ring inline-flex h-7 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap px-2.5 text-[12px] ${BUTTON_FILL.secondary}`;
 
 /** 24 px and fully round: a suggestion, a filter or a small action in running content. */
 // 9 px and the 1 px edge: a chip row in the Adjust panel fits to the pixel.

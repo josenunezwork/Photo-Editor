@@ -1,6 +1,8 @@
 import { layerContentPosition, layerContentSize } from '@/lib/layer/layerContentGeometry';
 import { layerHasLockedAncestry, layerHasVisibleAncestry } from '@/lib/layer/layerTransform';
 import { croppedLayerRefusal, layerAlignTargetBounds } from '@/lib/layer/layerAlign';
+import { layerSetTarget } from '@/lib/layer/layerSetTransform';
+import { LayerSetTransformFields } from '@/ui/layout/LayerSetTransformFields';
 import { LayerTransformFields } from '@/ui/layout/LayerTransformFields';
 import { FIRST_RUN_EMPTY_COPY } from '@/lib/shell/firstRunEmptyCopy';
 import { memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type FocusEvent, type KeyboardEvent, type PointerEvent, type ReactNode, type Ref } from 'react';
@@ -51,12 +53,7 @@ import {
 } from 'lucide-react';
 import { SlidersHorizontal, Sparkles, Trash2 } from '@/ui/icons/startupIcons';
 
-import {
-  getOpDefinition,
-  hasOp,
-  opDefinitionsByCategory,
-  type OpDefinition,
-} from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, opDefinitionsByCategory, type OpDefinition, opDisplayLabel } from '@/engine/ops/registry';
 import type {
   AdjustmentNode,
   AdjustmentOpType,
@@ -82,13 +79,13 @@ import {
 import { blendIfSummary } from '@/lib/shell/blendIfMeta';
 import { HISTOGRAM_COPY, histogramUnavailableCopy } from '@/lib/shell/autoEnhanceCopy';
 import { clipboardErrorMessage, copyTextToClipboard } from '@/lib/clipboard/clipboardText';
-import { effectSoloControlMeta } from '@/lib/effect/effectSoloPreview';
+import { effectSoloControlMeta } from '@/lib/effect/effectSoloControlMeta';
+import { LAYER_STYLE_LABELS } from '@/lib/layer/layerStyleMeta';
 import {
-  LAYER_STYLE_LABELS,
   adjacentLayerStyleOption,
   emptyLayerStyleQuickStartOptions,
-  filterLayerStylePresets,
   filterLayerStyleOptions,
+  filterLayerStylePresets,
   firstLayerStyleOption,
   layerStyleAddOptions,
   layerStyleMetaText,
@@ -97,38 +94,31 @@ import {
   layerStylePresetSearchEmptyState,
   layerStyleSearchEmptyState,
   layerStyleStackToggleMeta,
-} from '@/lib/layer/layerStyleMeta';
+} from '@/lib/layer/layerStylePicker';
 import { isTransientRenderRevision } from '@/lib/layer/layerBlendPreview';
 import { layerClipboardPayload, layerCssClassName, type LayerClipboardFormat } from '@/lib/layer/layerCss';
 import { clampFinite } from '@/lib/mathUtils';
 import { adjacentOp, countOps, filterOpCategories, firstOp, flattenOps, opDescription, opSearchEmptyState } from '@/lib/shell/opSearch';
 import { sourceByteSizeLabel, sourceFingerprintLabel } from '@/lib/image/sourceProvenance';
+import { type InspectorDisclosureId, type InspectorDisclosurePrefs, PANEL_DOCK_AUXILIARY_RESET_EVENT } from '@/lib/shell/panelDock';
 import {
   DEFAULT_INSPECTOR_DISCLOSURE_PREFS,
-  PANEL_DOCK_AUXILIARY_RESET_EVENT,
   inspectorDisclosurePrefsWith,
   loadInspectorDisclosurePrefs,
   persistInspectorDisclosurePrefs,
-  type InspectorDisclosureId,
-  type InspectorDisclosurePrefs,
-} from '@/lib/shell/panelDock';
+} from '@/lib/shell/panelDockView';
+import type { PropertiesPanelEmptyAction } from '@/lib/shell/propertiesPanelState';
 import {
-  layerPositionDisabledReason,
-  pixelLayerFitDisabledReason,
   inspectorLayerNote,
   inspectorSelectionNote,
+  layerPositionDisabledReason,
+  pixelLayerFitDisabledReason,
   propertiesPanelEmptyState,
-  type PropertiesPanelEmptyAction,
-} from '@/lib/shell/propertiesPanelState';
+} from '@/lib/shell/propertiesPanelNotes';
 import { layerTypeLabel } from '@/lib/layer/layerMeta';
 import { textLayerClipboardPayload, textLayerHandoffDetail, type TextLayerClipboardFormat } from '@/lib/text/textCss';
-import {
-  TEXT_STYLE_PRESETS,
-  countTextStylePresets,
-  filterTextStylePresets,
-  textStylePresetButtonMeta,
-  textStylePresetSearchEmptyState,
-} from '@/lib/text/textStylePresets';
+import { TEXT_STYLE_PRESETS, textStylePresetButtonMeta } from '@/lib/text/textStylePresets';
+import { countTextStylePresets, filterTextStylePresets, textStylePresetSearchEmptyState } from '@/lib/text/textStylePicker';
 import { textAlignToggleItems, textStyleToggleMeta } from '@/lib/shell/toolStatus';
 import { applyTextDraftMutation, beginTextDraftComposition, createTextDraftSession, finishTextDraftComposition, redoTextDraft, setTextDraftSelection, undoTextDraft, type TextDraftSession } from '@/lib/text/textDraft';
 import type { TextInputMutation } from '@/lib/text/textInputSplice';
@@ -225,7 +215,6 @@ import {
   adjustmentPickerActiveOptionAnnouncement,
   adjustmentPickerNewLayerActionLabel,
   adjustmentPickerPrimaryActionLabel,
-  ADJUSTMENT_PICKER_NEW_LAYER_TEXT,
   ADJUSTMENT_PICKER_ROUTE_LABEL,
 } from './properties/addPickerCopy';
 import {
@@ -965,7 +954,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
       if (asAdjustmentLayer || !canAddToLayer) {
         addAdjustmentLayer(op.type);
       } else {
-        effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(op.type), op.label);
+        effectBrowser.undo.observeMutation(() => addEffectToActiveLayer(op.type), opDisplayLabel(op.type));
       }
     });
 
@@ -1324,7 +1313,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                 className={clsx(
                   'btn btn-ghost focus-ring mo-press inline-flex h-7 items-center justify-center rounded px-1.5 text-[12px] font-medium transition-colors duration-150 ease-pro',
                   effectSoloDisabled
-                    ? 'cursor-not-allowed text-muted opacity-40'
+                    ? 'cursor-not-allowed text-muted opacity-dim'
                     : effectSoloActive
                       ? 'bg-accent-surface-strong text-primary'
                       : 'text-secondary hover:bg-button-fill hover:text-primary',
@@ -1366,7 +1355,8 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                     countLabel={opSearchActive ? visibleOpCount.toString() + '/' + totalOpCount.toString() : undefined}
                     inputRef={opSearchInputRef}
                     label="Search adjustments"
-                    onChange={setOpSearch}
+                    // Each new query starts at its best match; a row kept from the last one would take Enter instead.
+                    onChange={(next) => { setOpSearch(next); setActiveOpType(null); }}
                     onClear={() => setOpSearch('')}
                     onKeyDown={(event) => {
                       if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
@@ -1419,21 +1409,21 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                           {category.ops.map((op) => {
                             const active = op.type === activeOpType;
                             const description = opDescription(op);
-                            const primaryLabel = adjustmentPickerPrimaryActionLabel(op.label, activeLayer.name, description, canAddToLayer);
-                            const addAdjustmentLayerLabel = adjustmentPickerNewLayerActionLabel(op.label);
+                            const primaryLabel = adjustmentPickerPrimaryActionLabel(opDisplayLabel(op.type), activeLayer.name, description, canAddToLayer);
+                            const addAdjustmentLayerLabel = adjustmentPickerNewLayerActionLabel(opDisplayLabel(op.type));
 
                             return (
                               <div
-                                className={canAddToLayer ? 'grid grid-cols-[minmax(0,1fr)_60px] gap-1' : 'grid grid-cols-1'}
+                                className={canAddToLayer ? 'grid grid-cols-[minmax(0,1fr)_32px] gap-0.5' : 'grid grid-cols-1'}
                                 key={op.type}
                                 onMouseEnter={() => setActiveOpType(op.type)}
                               >
-                                <Popover.Close asChild>
+                                <Tooltip content={description} side="left"><Popover.Close asChild>
                                   <button
                                     aria-current={active ? 'true' : undefined}
                                     aria-label={primaryLabel}
                                     className={clsx(
-                                      'focus-ring min-h-[50px] min-w-0 rounded px-2 py-1.5 text-left transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-40',
+                                      'focus-ring min-h-10 min-w-0 rounded px-2 py-1 text-left transition-colors duration-150 ease-pro disabled:cursor-not-allowed disabled:opacity-dim',
                                       active ? 'bg-active text-primary' : 'text-secondary hover:bg-hover hover:text-primary',
                                     )}
                                     disabled={!canAddToLayer && !canAddAsAdjustment}
@@ -1441,22 +1431,21 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                                     ref={active ? activeOpButtonRef : undefined}
                                     type="button"
                                   >
-                                    <span className="block truncate text-[12px] font-medium">{op.label}</span>
-                                    <span className="mt-0.5 block text-[11px] leading-4 text-secondary">{description}</span>
+                                    <span className="block truncate text-[12px] font-medium">{opDisplayLabel(op.type)}</span>
+                                    <span className="block truncate text-[11px] leading-4 text-secondary">{description}</span>
                                     {!canAddToLayer ? <span className="mt-1 block text-[11px] text-secondary">{ADJUSTMENT_PICKER_ROUTE_LABEL}</span> : null}
                                   </button>
-                                </Popover.Close>
+                                </Popover.Close></Tooltip>
                                 {canAddToLayer && canAddAsAdjustment ? (
                                   <Tooltip content={addAdjustmentLayerLabel} side="left">
                                     <Popover.Close asChild>
                                       <button
                                         aria-label={addAdjustmentLayerLabel}
-                                        className="focus-ring flex h-full min-h-[50px] w-[60px] flex-col items-center justify-center gap-0.5 rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
+                                        className="focus-ring flex h-full w-full items-center justify-center rounded text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary"
                                         onClick={() => submitOp(op, true)}
                                         type="button"
                                       >
                                         <Layers aria-hidden="true" className="h-3.5 w-3.5" />
-                                        <span className="text-[11px] leading-3">{ADJUSTMENT_PICKER_NEW_LAYER_TEXT}</span>
                                       </button>
                                     </Popover.Close>
                                   </Tooltip>
@@ -1485,7 +1474,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           stateToggle={selectedNode ? <SelectedEffectStateControls
             eligible={selectedEffectId === selectedNode.id && activeLayer.effects.filter((node) => node.id === selectedNode.id).length === 1}
             known={hasOp(selectedNode.type)}
-            label={hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type}
+            label={hasOp(selectedNode.type) ? opDisplayLabel(selectedNode.type) : selectedNode.type}
             node={selectedNode}
             onToggle={() => effectBrowser.mutate(selectedNode.id, 'selected-toggle')}
           /> : null}
@@ -1493,7 +1482,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             {hasOp(selectedNode.type) && supportsSettingsReuse(selectedNode.type) ? <EffectSettingsReuseLauncher
               active={active}
               documentId={document?.id ?? null}
-              key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+              key={JSON.stringify(['settings', document?.id, activeLayer.id, selectedNode.id])}
               layerId={activeLayer.id}
               nodeId={selectedNode.id}
               previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
@@ -1503,7 +1492,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               active={active}
               browser={effectBrowser}
               documentId={document?.id ?? null}
-              key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+              key={JSON.stringify(['ramp', document?.id, activeLayer.id, selectedNode.id])}
               layerId={activeLayer.id}
               nodeId={selectedNode.id}
               previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
@@ -1513,7 +1502,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
             {selectedNode.type === 'channel-mixer' ? <ChannelMixerReviewLauncher
               active={active}
               documentId={document?.id ?? null}
-              key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+              key={JSON.stringify(['mixer', document?.id, activeLayer.id, selectedNode.id])}
               layerId={activeLayer.id}
               nodeId={selectedNode.id}
               previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
@@ -1537,7 +1526,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
           <>
             {/* A duplicated layer retains effect IDs; the key keeps numeric drafts with their exact owner. */}
             <div
-              aria-label={effectWorkspaceEditorLabel(hasOp(selectedNode.type) ? getOpDefinition(selectedNode.type).label : selectedNode.type)}
+              aria-label={effectWorkspaceEditorLabel(hasOp(selectedNode.type) ? opDisplayLabel(selectedNode.type) : selectedNode.type)}
               className="focus-ring border-b border-border px-3 py-2"
               data-effect-editor={selectedNode.id}
               onKeyDown={(event) => {
@@ -1550,6 +1539,9 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
                   || !owner.discardJustAddedEffect(activeLayer.id, selectedNode.id)) return;
                 event.preventDefault();
                 event.stopPropagation();
+                // The editor that held focus has gone; Add is where the next choice starts.
+                window.requestAnimationFrame(() => effectSectionRef.current
+                  ?.querySelector<HTMLElement>('[data-inspector-effects-header] [aria-haspopup="dialog"]')?.focus());
               }}
               role="region"
               tabIndex={-1}
@@ -1561,14 +1553,14 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
               ) : <EffectColorReviewLauncher
                 active={active} admit={effectBrowser.admit} dispatch={effectBrowser.applyReviewedColor}
                 documentId={document?.id ?? null} layerId={activeLayer.id} nodeId={selectedNode.id}
-                key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+                key={JSON.stringify(['effect', document?.id, activeLayer.id, selectedNode.id])}
                 previewConflict={() => Boolean(previewingLookPresetIdRef.current || pendingLookPresetIdRef.current)}
                 sectionRef={effectSectionRef}>
                 {(openColorReview) => <LiveNodeEditor
                   active={active}
                   admit={effectBrowser.admit}
                   histogram={histogram}
-                  key={JSON.stringify([document?.id, activeLayer.id, selectedNode.id])}
+                  key={JSON.stringify(['controls', document?.id, activeLayer.id, selectedNode.id])}
                   layerId={activeLayer.id}
                   lutAssets={document?.lutAssets}
                   node={selectedNode}
@@ -1753,7 +1745,7 @@ export function PropertiesPanel({ active = true }: { active?: boolean }) {
         id="position"
         onOpenChange={(open) => setInspectorDisclosureOpen('position', open)}
         open={inspectorDisclosures.position}
-        summary={activeLayer.type !== 'raster' ? '' :
+        summary={selectedLayerCount > 1 ? countNoun(selectedLayerCount, 'layer') : activeLayer.type !== 'raster' ? '' :
           Math.round(position.x).toString()
           + ', '
           + Math.round(position.y).toString()
@@ -1946,6 +1938,8 @@ function LayerPositionSection({
   const setLayerPosition = useEditorStore((state) => state.setLayerPosition);
   const [handoffFormat, setHandoffFormat] = useState<LayerClipboardFormat>('css');
   const [nudgeStep, setNudgeStep] = useState<1 | 10>(1);
+  const selectedLayerIds = useEditorStore((state) => state.selectedLayerIds);
+  const setDocument = useEditorStore((state) => layer.type === 'group' || state.selectedLayerIds.length > 1 ? state.document : null);
   // The store refuses these for a layer inside a locked group, so the buttons say so instead of doing nothing.
   const groupLocked = useEditorStore((state) => !layer.locked && state.document !== null && layerHasLockedAncestry(state.document, layer));
   const groupReason = groupLocked ? transformGeometryCopy.groupLockedReason : null;
@@ -2010,8 +2004,12 @@ function LayerPositionSection({
     />
   );
 
+  // A group, or several selected layers, move, size, turn and flip as one, as they do on the canvas.
+  const set = layerSetTarget(setDocument, layer.id, selectedLayerIds);
+  if (set) return <div className="p-3"><LayerSetTransformFields key={layer.id} target={set} /></div>;
+
   if (layer.type !== 'raster') {
-    return <p className="px-3 pb-3 pt-1 text-[11px] leading-4 text-secondary">{transformGeometryCopy.noTransform(layer.type)}</p>;
+    return <p className="px-3 pb-3 pt-1 text-[11px] leading-4 text-secondary">{transformGeometryCopy.noTransform}</p>;
   }
 
   return (
@@ -2940,7 +2938,7 @@ function TextEditorSection({
             value={text.overflow ?? 'visible'}
           />
         </div>
-        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-40 [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
+        {(text.boxWidth || text.boxHeight) ? <button className="btn btn-quiet focus-ring mo-press mt-2 min-h-7 rounded bg-button-fill px-2.5 text-[12px] font-medium text-primary hover:bg-button-fill-hover disabled:cursor-not-allowed disabled:opacity-dim [@media(pointer:coarse)]:min-h-11" disabled={locked} onClick={() => update({ boxWidth: undefined, boxHeight: undefined, overflow: 'visible' })} type="button">Remove Text Box</button> : null}
       </div>
       <InspectorInlineDisclosure
         id="text-styles"
@@ -4219,13 +4217,10 @@ const EffectOpacityControls = memo(function EffectOpacityControls({ createGestur
     <div className="flex items-center justify-between gap-2 text-[11px] text-muted">
       <EffectParameterLabel createGesture={percentGesture} defaultValue={100} label={EFFECT_WORKSPACE_COPY.strength}
         scrub={STRENGTH_SCRUB} value={opacityPercent} />
-      <span className="flex min-w-0 items-center gap-0.5">
-        <EffectNumberInput createGesture={percentGesture} inline
-          label="Effect strength percent" max={100} min={0}
-          onSet={value => setEffectOpacity(layerId, nodeId, clampFinite(value, 0, 100) / 100)}
-          step={1} value={opacityPercent} />
-        <span aria-hidden="true">%</span>
-      </span>
+      <EffectNumberInput createGesture={percentGesture} flush inline
+        label="Effect strength percent" max={100} min={0}
+        onSet={value => setEffectOpacity(layerId, nodeId, clampFinite(value, 0, 100) / 100)}
+        step={1} unit="%" value={opacityPercent} />
     </div>
     <EffectDraftSlider
       createGesture={createGesture}

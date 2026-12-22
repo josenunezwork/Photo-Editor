@@ -141,13 +141,19 @@ Use [Ask](ask.md) for the supported phrases and [Crop presets](transform-and-cro
 for all ratios.
 
 An **exact title match** stays first and selected with its reason even when it is currently
-unavailable (pressing Enter when Undo has empty History leaves the document and clipboard alone).
+unavailable. Pressing Enter or clicking an unavailable command runs nothing and says why at the foot of the
+list: *“Undo” can’t run now: Nothing to undo.*
 Otherwise results are sorted by how directly the words name the command: first a title where your
 letters start the title or one of its words, a shortcut, or a curated phrase; then a whole alias
-word; then a mid-word title hit, the group, or part of an alias word. Within each of those,
-**runnable commands come first**, then the stronger score. When the first row is in the first of
+word; then a mid-word title hit, the group, or part of an alias word. Within each of those, a command
+with its own reason not to run comes **after the ones that can**, then the stronger score decides. When the first row is in the first of
 those classes it is selected even if unavailable, so its reason shows; otherwise the first runnable
 row is selected.
+
+Each row names its place in the menus (**View › Appearance**) and its shortcut. A panel is listed once,
+under one name: **Show History Panel** while it is hidden, **Go to Layers Panel** (with **Hide Layers
+Panel**) while it shows. The appearance rows read **Light Appearance**, **Dark Appearance** and
+**Follow System Appearance**; the one in use says *Already in use*.
 
 Rows print the same plain words as the menus (**Local Contrast**, **Rotate Layer 90° Left**, **Copy
 Full Editor Report**). The registered names those commands keep for Ask, recipes and pins
@@ -301,7 +307,8 @@ Searching also accepts a key's spoken name: `escape` finds the rows the sheet pr
 Color Balance), and several words match in any order.
 
 With no match the dialog shows *No shortcuts match “<query>”.* with a **Clear Search** button. When
-another screen has the key, a button such as **Show 1 in Project photos** goes there with your words kept. Close it with **Close**, **Esc**, or the **×** button.
+another screen has the key, a button such as **Show 1 in Project photos** goes there with your words kept.
+Beside matches on this screen, **Show 2 more in Project photos** does the same for keys this screen does not list. Close it with **Close**, **Esc**, or the **×** button.
 
 Chords are labeled for your platform: every `Cmd` becomes `Ctrl` on non-Apple platforms (and macOS
 renders Apple modifier glyphs in the dialog chips). Assistive
@@ -339,8 +346,9 @@ Project Hub's under **Project Hub**.
 | Constrain move to axis | Shift+drag |
 | Nudge the layer, crop, selection or focused gradient handle | Arrow keys |
 | Nudge by 10 px | Shift+Arrows |
-| Apply a crop, transform, or path | Enter |
-| Cancel a crop, transform, path, or lasso | Esc |
+| Apply Free Transform | Release drag |
+| Apply a crop or path, or finish Free Transform | Enter |
+| Cancel a crop, path, lasso, or active transform drag | Esc |
 | Put the gradient handles away and keep the gradient | Enter / Esc |
 | Remove the last lasso point | Delete / Backspace |
 | Remove the focused gradient color stop | Delete / Backspace |
@@ -389,7 +397,9 @@ These bare keys apply while focus is inside the document tab strip:
 | --- | --- |
 | Switch to the previous or next document tab (wraps) | ← / → |
 | Switch to the first or last document tab | Home / End |
+| Move the focused document tab left or right | Shift+← / Shift+→ |
 | Close the focused document tab | Delete / Backspace |
+| Open the focused document tab’s menu | Shift+F10 |
 
 ### Search Commands
 
@@ -518,6 +528,7 @@ without an image is left alone.
 | Mask to selection (replace / add / subtract / intersect) | Cmd/Ctrl+click / Cmd/Ctrl+Shift+click / Cmd/Ctrl+Alt+click / Cmd/Ctrl+Shift+Alt+click mask |
 | Layer alpha to selection (replace / add / subtract / intersect) | Cmd/Ctrl+click / Cmd/Ctrl+Shift+click / Cmd/Ctrl+Alt+click / Cmd/Ctrl+Shift+Alt+click layer thumbnail |
 | Copy mask to another layer | Alt+drag mask |
+| Duplicate a layer where you drop it | Alt+drag layer |
 
 **Cmd/Ctrl-click** also works on a **pixel layer thumbnail** in the Layers panel to load that layer's
 alpha as a selection (with the same Shift / Alt / Shift+Alt combine modifiers) without switching the
@@ -573,6 +584,7 @@ opacity otherwise: **1**–**9** give 10%–90%, **0** gives 100%.
 | Compare Before and After | Y |
 | Hold to see Before; with a mask targeted, show its overlay | \ |
 | Hold to see Before for the selected adjustment only | Shift+\ |
+| Two Up: another open document beside this one | Shift+Y |
 | Zen mode (distraction-free) | F |
 
 **Y** toggles a persistent Before/After split; **\\** (on pixels) and **Shift+\\** (for the selected
@@ -591,7 +603,8 @@ counts the rows once:
   selection), Esc (clear the selection), / (find a photo), B (hold to see originals while
   results show), G (make the selected photos one product, in **By Product** view), Cmd/Ctrl+Z (undo last
   project change), Shift+Cmd/Ctrl+Z (redo it).
-- **Quick Look**: Arrow keys (previous/next), B (before/after), I (Photo Info), Space or Esc (close), ? (shortcuts).
+- **Quick Look**: Arrow keys (previous/next), 1–5 (rate), 0 (clear the rating), P (pick), X (reject), U (clear the flag),
+  Z (fit/actual size), B (before/after), I (Photo Info), Space or Esc (close), ? (shortcuts).
 - **Checking photos**: O (use original), L (leave out), Shift+O / Shift+L (apply to all held for
   the same reason), A (fix with Ask), Arrow keys / J / K (previous/next), U (undo), Esc (close).
 - **Review photos**: J / K (next/previous), Home / End (first/last), Enter (inspect), H (set aside, or bring back), X (fix menu), Space
@@ -611,6 +624,7 @@ counts the rows once:
 | Lasso | L |
 | Magnetic lasso | Shift+W |
 | Magic wand | W |
+| Quick selection | Q |
 | Crop | C |
 | Brush | B |
 | Pencil | N |

@@ -2,6 +2,7 @@ import type { ProjectPhotoResolvedLookState } from '@/lib/automation/project/job
 import type { LibraryDocumentRef } from '@/lib/library/types';
 import { foldSearchText } from '@/lib/library/searchFold';
 import { documentCamera, documentCapturedAt, documentFileName, documentFlag, documentRating } from './browserModel';
+import type { ProjectStageIds, ProjectStageSet } from './overview/projectOverview';
 import { matchesProjectSource, type ProjectSourceCriteria } from './projectSourceDiscoveryModel';
 
 export const PROJECT_PHOTO_TITLE_LIMIT = 512;
@@ -14,15 +15,19 @@ export type ProjectPhotoShape = 'any' | 'square' | 'wide' | 'tall';
  * `fixed` is the person's own resolution; it is not a Keep and is never counted as kept. `left-alone` is not a resolved
  * state (such a photo resolves to `none`): it keeps the photos the person took out of the look, by id, from the set the
  * caller passes. `usual-choice` likewise keeps, by id, the photos a remembered choice was used on (the caller passes that
- * set in the same place); it is never saved with the grid's view. `changed-since-export` is also ephemeral and keeps, by
- * id, the photos changed or added since the last export from the `changedIds` set the caller passes.
+ * set in the same place); it is never saved with the grid's view. `destination` works the same way for the photos one of
+ * the project's destinations still needs, or a check before an export named. `changed-since-export` is also ephemeral and keeps, by
+ * id, the photos changed or added since the last export from the `changedIds` set the caller passes. A `stage-` value keeps
+ * the photos of one overview stage, by id, from `stageIds`; it is ephemeral too.
  */
 export type ProjectPhotoLookStateFilter =
   | 'any'
   | ProjectPhotoResolvedLookState
   | 'left-alone'
   | 'usual-choice'
-  | 'changed-since-export';
+  | 'destination'
+  | 'changed-since-export'
+  | `stage-${ProjectStageSet}`;
 
 /** Camera values are prefixed so a camera named “Unknown” stays distinct from missing metadata. */
 export interface ProjectPhotoQuery extends ProjectSourceCriteria {
@@ -46,6 +51,11 @@ export const EMPTY_PROJECT_PHOTO_QUERY: Readonly<ProjectPhotoQuery> = {
   from: '', to: '', fromInvalid: false, toInvalid: false,
   source: 'any', structure: 'any', versions: 'any',
 };
+
+/** The overview stage a look filter narrows to, or null for every other filter. */
+export function projectStageOfFilter(lookState: ProjectPhotoLookStateFilter): ProjectStageSet | null {
+  return lookState.startsWith('stage-') ? lookState.slice('stage-'.length) as ProjectStageSet : null;
+}
 
 export interface ProjectPhotoCameraOption { value: string; label: string }
 export type ProjectPhotoDateError = 'invalid' | 'inverted' | null;
@@ -127,7 +137,8 @@ function photoSearchText(ref: LibraryDocumentRef): string {
   let text = searchTexts.get(ref);
   if (text === undefined) {
     // Line breaks separate the fields: no search token holds one, so no word can match across two fields.
-    text = [ref.title, documentFileName(ref), ref.product?.sku, ref.product?.handle, ref.product?.title]
+    text = [ref.title, documentFileName(ref), ref.product?.sku, ref.product?.handle, ref.product?.title,
+      ref.productFamily?.kind === 'family' ? ref.productFamily.label : undefined]
       .map(field => foldSearchText(field ?? '')).join('\n');
     searchTexts.set(ref, text);
   }
@@ -221,14 +232,16 @@ function matchesShape(ref: LibraryDocumentRef, shape: ProjectPhotoShape): boolea
 
 function matchesPhoto(ref: LibraryDocumentRef, query: ProjectPhotoQuery, matchesTitle: (ref: LibraryDocumentRef) => boolean,
   bounds: ReturnType<typeof dateBounds>, lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>,
-  changedIds?: ReadonlySet<string>): boolean {
+  changedIds?: ReadonlySet<string>, stageIds?: ProjectStageIds): boolean {
   if (bounds.error !== null) return false;
   if (!matchesProjectSource(ref, query)) return false;
   if (!matchesSize(ref, query.size)) return false;
   if (!matchesShape(ref, query.shape)) return false;
   // Without the set nothing is known to belong to it, so the filter shows no photo, never every photo.
-  if (query.lookState === 'changed-since-export') { if (!changedIds?.has(ref.id)) return false; }
-  else if (query.lookState === 'left-alone' || query.lookState === 'usual-choice') { if (!leftAlone?.has(ref.id)) return false; }
+  const stage = projectStageOfFilter(query.lookState);
+  if (stage) { if (!stageIds?.[stage].has(ref.id)) return false; }
+  else if (query.lookState === 'changed-since-export') { if (!changedIds?.has(ref.id)) return false; }
+  else if (query.lookState === 'left-alone' || query.lookState === 'usual-choice' || query.lookState === 'destination') { if (!leftAlone?.has(ref.id)) return false; }
   else if (query.lookState !== 'any' && (lookStates?.get(ref.id) ?? 'none') !== query.lookState) return false;
   if (!matchesTitle(ref)) return false;
   const flag = documentFlag(ref);
@@ -284,18 +297,18 @@ function searchFieldMatcher(title: string): (ref: LibraryDocumentRef) => boolean
  */
 export function searchProjectPhotos(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery,
   lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>,
-  changedIds?: ReadonlySet<string>): readonly LibraryDocumentRef[] {
+  changedIds?: ReadonlySet<string>, stageIds?: ProjectStageIds): readonly LibraryDocumentRef[] {
   if (!projectPhotoQueryActive(query)) return refs;
   const bounds = dateBounds(query);
   const matchesTitle = searchFieldMatcher(query.title);
-  return refs.filter(ref => matchesPhoto(ref, query, matchesTitle, bounds, lookStates, leftAlone, changedIds));
+  return refs.filter(ref => matchesPhoto(ref, query, matchesTitle, bounds, lookStates, leftAlone, changedIds, stageIds));
 }
 
 export function projectPhotoHitNeedsReset(refs: readonly LibraryDocumentRef[], query: ProjectPhotoQuery, refId: string,
   lookStates?: ReadonlyMap<string, ProjectPhotoResolvedLookState>, leftAlone?: ReadonlySet<string>,
-  changedIds?: ReadonlySet<string>): boolean {
+  changedIds?: ReadonlySet<string>, stageIds?: ProjectStageIds): boolean {
   const ref = refs.find(entry => entry.id === refId);
-  return ref !== undefined && !matchesPhoto(ref, query, searchFieldMatcher(query.title), dateBounds(query), lookStates, leftAlone, changedIds);
+  return ref !== undefined && !matchesPhoto(ref, query, searchFieldMatcher(query.title), dateBounds(query), lookStates, leftAlone, changedIds, stageIds);
 }
 
 /** Facets use the whole project; a vanished choice remains selectable as an explicit empty scope. */

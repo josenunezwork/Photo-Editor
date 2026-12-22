@@ -90,7 +90,8 @@ describe('resumes a CPU catalogue after interruption on either side of checkpoin
       expect(await readdir(join(out, '.batch-pending'))).toHaveLength(point === 'before' ? 1 : 0);
       expect(await readdir(join(out, '.separation-checkpoints'))).toHaveLength(point === 'before' ? 0 : 1);
       await expect(stat(join(out, 'manifest.json'))).rejects.toMatchObject({ code: 'ENOENT' });
-      await execute(process.execPath, [...args, '--resume'], { timeout: 90_000 });
+      // The same command continues the run; it needs no flag.
+      await execute(process.execPath, args, { timeout: 90_000 });
       const row = await readRow(out);
       expect(row.marketplace?.verdict).toEqual(expected.marketplace?.verdict);
       expect(row.outputs.map(output => output.sha256)).toEqual(expected.outputs.map(output => output.sha256));

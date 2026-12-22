@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { getOpDefinition } from '@/engine/ops/registry';
-import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDock';
+import { DEFAULT_INSPECTOR_DISCLOSURE_PREFS, persistInspectorDisclosurePrefs } from '@/lib/shell/panelDockView';
 import type { AdjustmentOpType } from '@/model/AdjustmentNode';
 import { createBlankDocument } from '@/model/Document';
 import { activeLayerOf, type Layer } from '@/model/Layer';

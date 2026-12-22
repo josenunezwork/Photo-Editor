@@ -1,4 +1,4 @@
-import { getOpDefinition, hasOp } from '@/engine/ops/registry';
+import { getOpDefinition, hasOp, opDisplayLabel } from '@/engine/ops/registry';
 import { countNoun } from '@/lib/shell/copyFormat';
 import type { AdjustmentNode } from '@/model/AdjustmentNode';
 import { effectParamDisplayLabel } from './effectParamLabels';
@@ -12,9 +12,9 @@ export function effectParameterHistoryLabel(node: AdjustmentNode | null, paramet
     return spec ? effectParamDisplayLabel(node.type, spec) : name;
   });
   const changed = labels.length ? linkedAxisLabel(labels) ?? labels.join(', ') : 'Parameters';
-  // A graph named after its adjustment would say it twice ("Curves: Curves").
-  const isGraph = specs.length === 1 && specs[0]?.kind !== 'slider';
-  return isGraph && changed === definition.label ? `Change ${changed}` : `${definition.label}: ${changed}`;
+  // A setting named after its adjustment would say it twice ("Curves: Curves", "Exposure: Exposure").
+  const name = opDisplayLabel(node.type);
+  return changed === name ? `Change ${changed}` : `${name}: ${changed}`;
 }
 
 /**
@@ -31,11 +31,16 @@ function linkedAxisLabel(labels: readonly string[]): string | null {
   return noun.charAt(0).toUpperCase() + noun.slice(1);
 }
 
+/** One adjustment shown, hidden or deleted, in the words its row uses: `Hide Gaussian Blur`. */
+export function effectActionHistoryLabel(verb: 'Show' | 'Hide' | 'Delete', node: AdjustmentNode | null): string {
+  return verb + ' ' + (node && hasOp(node.type) ? opDisplayLabel(node.type) : 'adjustment');
+}
+
 /** History label for an effect strength change: names the effect when every changed node shares one display name. */
 export function effectOpacityHistoryLabel(nodes: readonly (AdjustmentNode | null | undefined)[]): string {
   const present = nodes.filter((node): node is AdjustmentNode => !!node);
   const registered = present.filter((node) => hasOp(node.type));
-  const names = new Set(registered.map((node) => getOpDefinition(node.type).label));
+  const names = new Set(registered.map((node) => opDisplayLabel(node.type)));
   if (registered.length === present.length && names.size === 1) return `Change ${[...names][0]} opacity`;
   return present.length > 1 ? `Change opacity of ${countNoun(present.length, 'effect')}` : 'Change effect opacity';
 }

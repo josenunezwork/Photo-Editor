@@ -3,7 +3,7 @@ import { WaitRows } from '@/ui/primitives/Waiting';
 import { automationJobOutcomeLabel, automationJobHasSkippedPhotos, JOB_OUTCOME_COPY } from '@/lib/automation/project/jobs/jobOutcomeCopy';
 import { retryableSurface } from '@/ui/layout/LazySurfaceBoundary';
 import { formatBytes } from '@/lib/document/documentStats';
-import { exactTimeText, exactTimeTitle, whenText } from '@/lib/shell/timeFormat';
+import { exactTimeText, exactTimeTitle, whenFragment, whenText } from '@/lib/shell/timeFormat';
 import {
   Fragment,
   Suspense,
@@ -47,7 +47,7 @@ import {
   type AutomationJobStatus,
 } from '@/lib/automation/project/jobs/index';
 import { saveTextFile } from '@/lib/export/encode';
-import { loadProjectsStrict } from '@/lib/library/libraryDb';
+import { loadProjectsStrict, loadProjectStrict, restoreProjectDocumentVersion } from '@/lib/library/libraryDb';
 import type { LibraryProject } from '@/lib/library/types';
 import { automationJobAllowsSeriesReviewV1 } from '@/lib/automation/project/jobs/types';
 import { useAutomationJobsStore } from '@/state/automationJobsStore';
@@ -55,7 +55,8 @@ import { projectSyncAuthorityProjection, useLibraryStore } from '@/state/library
 import { ConfirmDialog } from '@/ui/primitives/ConfirmDialog';
 import { useQuietCloseTooltip } from '@/ui/primitives/Dialog';
 import { PROJECT_EXPORT_ACTIVITY_COPY } from '@/ui/hub/projectExportActivityCopy';
-import { ActivityExportsSection, useActivityExportRows } from './ActivityExportsSection';
+import { useLookRunOpenChecks } from './useLookRunOpenChecks';
+import { ActivityExportsSection, ActivityRunningExports, useActivityExportRows } from './ActivityExportsSection';
 import { RunStarterNote } from './RunStarterNote';
 import { DIALOG_SECTION_LABEL_CLASS, DialogChecklist, DialogEmptyState, DialogIconTile, DialogStatRow, type DialogFact } from '@/ui/primitives/dialogParts';
 import { MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_ROW_ICON_CLASS, MENU_SEPARATOR_CLASS, MENU_SURFACE_CLASS } from '@/ui/primitives/menuStyles';
@@ -64,6 +65,10 @@ import { useDialogFocusRestore } from '@/ui/primitives/useDialogFocusRestore';
 
 import { AUTOMATION_JOB_SERIES_COPY } from './automationJobSeriesCopy';
 import {
+  ACTIVITY_COPY,
+  activityRunSummary,
+} from './automationJobsCopy';
+import {
   AUTOMATION_JOBS_ACKNOWLEDGEMENT_HELP_COPY,
   AUTOMATION_JOBS_ARTIFACT_COPY,
   AUTOMATION_JOBS_EXACT_TARGET_UNVERIFIED_COPY,
@@ -71,12 +76,9 @@ import {
   AUTOMATION_JOBS_LOADING_COPY,
   AUTOMATION_JOBS_HISTORY_SEARCH_COPY,
   AUTOMATION_JOBS_REFRESH_LABEL,
-  AUTOMATION_JOBS_RESUME_SAVED_COPY,
-  ACTIVITY_COPY,
-  activityLookRunSummary,
-  automationJobsEmptyPresentation,
-  automationJobsArtifactPageSummary,
-} from './automationJobsCopy';
+  AUTOMATION_JOBS_RESUME_SAVED_COPY, automationJobsEmptyPresentation,
+  automationJobsArtifactPageSummary
+} from './automationJobsDialogCopy';
 import { groupActivityHistory } from './activityHistory';
 import { AutomationJobsHistorySearch } from './AutomationJobsHistorySearch';
 import { filterAutomationJobsHistory } from './automationJobsHistoryFilter';
@@ -98,45 +100,49 @@ import AutomationJobCriticDisclosure, {
   useAutomationJobTerminalCriticSummary,
 } from './AutomationJobCriticDisclosure';
 import {
-  automationJobInterruptedMessage,
-  automationJobLateCancelNotice,
-  automationJobLiveStatus,
-  automationJobUncertaintyMessage,
-  automationJobActiveElapsedMs,
   automationJobBatchProgress,
-  automationJobBatchProgressLabel,
   automationJobDisplayName,
   automationJobEndedAt,
-  automationJobExportSource,
-  automationJobModelActivity,
-  automationJobModelActivityHandoffText,
-  automationJobMissionScopePresentation,
-  automationJobOutcomeSummary,
-  automationJobTechnicalCorrelation,
-  automationJobPlannerLine,
-  automationJobReportSummary,
-  automationJobPlannerTechnicalDetails,
-  automationJobProjectIdentity,
-  automationJobProgress,
-  automationJobRequiresReview,
-  automationJobResumeMessage,
   automationJobSelectedTargetCount,
   automationJobSections,
   automationJobStatCounts,
-  automationJobThroughput,
-  canResumeAutomationJob,
-  formatAutomationJobDuration,
-  formatAutomationJobRate,
-  interactiveAgentRunJobPresentation,
   type AutomationJobStatCounts,
 } from './automationJobsViewModel';
+import {
+  interactiveAgentRunJobPresentation,
+  automationJobInterruptedMessage,
+  automationJobUncertaintyMessage,
+  automationJobMissionScopePresentation,
+  automationJobTechnicalCorrelation,
+  automationJobProgress,
+  automationJobActiveElapsedMs,
+  automationJobBatchProgressLabel,
+  automationJobThroughput,
+  formatAutomationJobDuration,
+  formatAutomationJobRate,
+  automationJobPlannerLine,
+  automationJobReportSummary,
+  automationJobPlannerTechnicalDetails,
+  automationJobLiveStatus,
+  automationJobExportSource,
+  automationJobModelActivity,
+  automationJobModelActivityHandoffText,
+  automationJobOutcomeSummary,
+  automationJobProjectIdentity,
+  automationJobRequiresReview,
+  AUTOMATION_JOB_REVIEW_FIRST_COPY,
+  automationJobResumeMessage,
+  canResumeAutomationJob,
+  automationJobLateCancelNotice,
+  automationJobRowTime,
+} from './automationJobsDialogModel';
 import type { AutomationJobRunnerState } from '@/automationRuntime/AutomationJobCoordinatorProvider';
 import {
   automationJobArtifactMetadataPage,
 } from './automationJobTargetResults';
 import { AUTOMATION_JOB_TARGET_RESULTS_COPY } from './automationJobTargetResultsCopy';
 import { StoredReasonDetails } from './StoredReasonText';
-import { storedRunReason, storedRunReportText } from './storedRunReason';
+import { storedRunReason, storedRunReportName, storedRunReportText } from './storedRunReason';
 import { useAutomationJobTargetResults } from './useAutomationJobTargetResults';
 import { INTERACTIVE_RUN_CHECKPOINT_REVIEW_COPY } from './interactiveRunCheckpointReviewCopy';
 import { useInteractiveRunCheckpointReview } from './useInteractiveRunCheckpointReview';
@@ -146,11 +152,13 @@ import { useAutomationJobStartReview } from './useAutomationJobStartReview';
 import { JOB_START_REVIEW_COPY } from './jobStartReviewCopy';
 import {
   automationJobsHealth,
-  automationJobsHealthBody,
-  automationJobsRunnerUnavailableBody,
   type AutomationJobsHealth,
 } from './automationJobsHealth';
-import { countNoun } from '@/lib/shell/copyFormat';
+import { countNoun, countText } from '@/lib/shell/copyFormat';
+import {
+  automationJobsHealthBody,
+  automationJobsRunnerUnavailableBody
+} from './automationJobsHealthCopy';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
 import { BUTTON_ICON } from '@/ui/primitives/buttonStyles';
 import { DIALOG_OVERLAY_CLASS } from '@/ui/primitives/dialogLayout';
@@ -190,14 +198,13 @@ const ProjectSeriesContinuationPanel = retryableSurface(async () => {
 }, 'Series Continuation', 'inline');
 
 async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> {
-  const [library, tabs, links, editor] = await Promise.all([
-    import('@/lib/library/libraryDb'),
+  const [tabs, links, editor] = await Promise.all([
     import('@/state/documentTabsStore'),
     import('@/ui/projects/projectDocumentLinkage'),
     import('@/state/editorStore'),
   ]);
   return {
-    database: automationJobsDatabase, readProject: library.loadProjectStrict,
+    database: automationJobsDatabase, readProject: loadProjectStrict,
     isOpen: (projectId, documentRefId) => {
       const active = editor.useEditorStore.getState().document;
       const activeLink = active ? links.getProjectDocumentLink(active.id) : undefined;
@@ -208,7 +215,7 @@ async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> 
       return link?.projectId === projectId && link.refId === documentRefId;
       });
     },
-    restore: library.restoreProjectDocumentVersion,
+    restore: restoreProjectDocumentVersion,
     createOperationId: () => `series-restore:${crypto.randomUUID()}`, now: () => Date.now(),
   };
 }
@@ -219,7 +226,7 @@ async function projectSeriesReviewPorts(): Promise<ProjectSeriesRestorePortsV1> 
 //   3. Artifact and Mission Details    — Artifact lists and mission revalidation present one job's durable evidence.
 //   4. Job Row Orchestration           — Controls, progress, review, continuation, and exports remain correlated per job.
 //   5. Dialog Store and Render Closure — Store aggregation, focus recovery, health refresh, history, and JSX share one shell.
-// Search for "── N." to jump. Readers that parse this file as text: ../agentShift/AgentShiftPanel.test.tsx, ../shared/qr1abExhaustiveDeps.behavior.test.ts.
+// Search for "── N." to jump.
 // ─────────────────────────────────────────────────────────────────────────────
 
 // ── 1. Dialog and Recovery Contracts ──────────────────────────────────────────
@@ -470,7 +477,7 @@ function openEnclosingDisclosures(element: HTMLElement): void {
   }
 }
 
-export { AUTOMATION_JOBS_EMPTY_COPY } from './automationJobsCopy';
+export { AUTOMATION_JOBS_EMPTY_COPY } from './automationJobsDialogCopy';
 export const AUTOMATION_JOBS_DIALOG_ANNOUNCEMENT_MS = 2000;
 
 export function automationJobsDialogHealthPresentation(
@@ -783,16 +790,17 @@ function ArtifactList({
       </p>
       <ul className="mt-2 divide-y divide-hairline rounded-floating bg-control-fill ring-1 ring-inset ring-hairline">
         {displayedArtifacts.map((artifact) => (
-          <li className="flex items-start gap-2 px-3 py-2" key={artifact.id}>
+          <li className="flex items-start gap-2 px-3 py-2" data-automation-artifact={artifact.kind} key={artifact.id}>
             <FileOutput
               aria-hidden="true"
               className="mt-0.5 h-3.5 w-3.5 shrink-0 text-muted"
             />
             <div className="min-w-0">
               <p className="truncate text-[12px] text-primary">
-                {artifact.name}
+                {artifact.kind === 'report' ? storedRunReportName(artifact.name) : artifact.name}
               </p>
-              <p className="mt-0.5 text-[11px] leading-4 text-secondary">
+              {/* A report is several lines; without this they run together as one sentence. */}
+              <p className={`mt-0.5 break-words text-[11px] leading-4 text-secondary${artifact.kind === 'report' ? ' whitespace-pre-line' : ''}`}>
                 {artifactDescription(job, artifact)}
                 {artifact.kind === 'file-export' &&
                 automationJobExportSource(job, artifact)
@@ -937,7 +945,8 @@ function JobRow({
   runner,
   scopeProjects,
   scopeRevalidationStatus,
-  compactLook = false,
+  compact = false,
+  openChecks,
   earlier = false,
 }: {
   controlPending: AutomationJobControlKind | null;
@@ -975,7 +984,10 @@ function JobRow({
   runner?: AutomationJobRunnerState;
   scopeProjects: readonly LibraryProject[] | null;
   scopeRevalidationStatus: MissionScopeRevalidationStatus;
-  compactLook?: boolean;
+  /** One line instead of a card: a running look and every run in History. */
+  compact?: boolean;
+  /** Checks of this run still open; undefined until read. */
+  openChecks?: number;
   /** An older run folded under a newer one of the same work: its time tells it apart, so its time is its heading. */
   earlier?: boolean;
 }) {
@@ -1084,17 +1096,21 @@ function JobRow({
   const requiresReview = automationJobRequiresReview(job);
   const isLook = job.plan.kind === 'project-method-v1';
   // A started batch shows its counts as numbers (docs/design/dialog-language.md, "Stat row"); the sentence stays below.
-  const statCounts = automationJobStatCounts(job);
+  const statCounts = automationJobStatCounts(job, openChecks);
   const batchStats = statCounts ? [
-    { label: 'Done', value: String(statCounts.processed) },
-    { label: 'Skipped', value: String(statCounts.skipped) },
-    ...(statCounts.needsCheck > 0 ? [{ label: 'Need you', value: String(statCounts.needsCheck) }] : []),
-    ...(isLook ? [] : [{ label: 'Exported', value: String(statCounts.exported) }]),
+    { label: 'Done', value: statCounts.processed.toLocaleString('en-US') },
+    { label: 'Skipped', value: statCounts.skipped.toLocaleString('en-US') },
+    ...(statCounts.resolved ? [{ label: 'Resolved', value: statCounts.resolved.toLocaleString('en-US') }] : []),
+    ...(statCounts.needsCheck > 0 ? [{ label: 'Need you', value: statCounts.needsCheck.toLocaleString('en-US') }] : []),
+    ...(isLook ? [] : [{ label: 'Exported', value: statCounts.exported.toLocaleString('en-US') }]),
   ] : null;
   // Notices are rows with a glyph by meaning, not tinted paragraphs; every sentence stays whole.
-  const noticeRows: (DialogFact | null)[] = [
-    interrupted ? { glyph: AlertTriangle, label: interrupted, tone: 'danger' } : null,
-    uncertainty && !interrupted ? { label: uncertainty, tone: 'warn' } : null,
+  // An interrupted run says it once: what stopped, then the one thing to do before another run.
+  const interruptedNext = interactiveRun.recoveryCopy ?? (project ? AUTOMATION_JOB_REVIEW_FIRST_COPY : null);
+  const noticeRows: (DialogFact | null)[] = interrupted ? [
+    { glyph: AlertTriangle, label: [interrupted, interruptedNext].filter(Boolean).join(' '), tone: 'danger' },
+  ] : [
+    uncertainty ? { label: uncertainty, tone: 'warn' } : null,
     failure ? { glyph: CircleAlert, label: failure, tone: 'danger' } : null,
     resumeMessage ? { glyph: Play, label: resumeMessage, tone: 'muted' } : null,
     interactiveRun.recoveryCopy ? { glyph: RefreshCw, label: interactiveRun.recoveryCopy, tone: 'muted' } : null,
@@ -1102,11 +1118,13 @@ function JobRow({
   ];
   const notices = noticeRows.filter((notice): notice is DialogFact => notice !== null);
   const displayedProgress = batchProgress ?? (isLook ? job.batchSummary : undefined) ?? progress;
-  const isRunningLook = compactLook && job.status === 'running';
+  const isRunningLook = compact && job.status === 'running';
+  // A look still waiting for its first photo has nothing to review: its button opens the project instead.
+  const opensLookReview = isLook && !(job.status === 'queued' && displayedProgress.completed === 0);
   const progressLabel = isRunningLook
-    ? `${displayedProgress.completed} of ${displayedProgress.total}`
+    ? `${displayedProgress.completed.toLocaleString('en-US')} of ${displayedProgress.total.toLocaleString('en-US')}`
     : isLook
-      ? `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'photo')}`
+      ? `${countText(displayedProgress.completed)} of ${countNoun(displayedProgress.total, 'photo')}`
       : batchProgress
         ? automationJobBatchProgressLabel(batchProgress)
         : `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'step')} settled`;
@@ -1118,10 +1136,10 @@ function JobRow({
       ? ACTIVITY_COPY.applyingLook(displayName, project.name)
       : ACTIVITY_COPY.lookInProject(displayName, project.name)
     : displayName;
-  // A finished run has no progress left to show, and its badge already reads the outcome sentence.
-  const finishedSteps = !isLook && job.status === 'succeeded';
-  const rowTime = whenText(automationJobEndedAt(job));
-  const rowExactTime = exactTimeTitle(automationJobEndedAt(job));
+  const rowMoment = automationJobRowTime(job);
+  const rowWhen = whenText(rowMoment.at);
+  const rowTime = rowMoment.word ? `${rowMoment.word} ${whenFragment(rowWhen)}` : rowWhen;
+  const rowExactTime = exactTimeTitle(rowMoment.at);
   // CR8 — the aggregate pixel-check sentence for a job that settles while this
   // card is mounted. The narration gate decides it rides only the terminal
   // status transition; this hook decides only whether a sentence exists.
@@ -1202,7 +1220,7 @@ function JobRow({
     onOpenBatchHistory,
     runJobControl,
     onOpenCheckpointReview,
-    isLook,
+    opensLookReview,
     onOpenProject,
     markReviewed,
     report,
@@ -1220,7 +1238,7 @@ function JobRow({
     copyModelActivity,
   };
   const needsYou = !isRunningLook && (statCounts?.needsCheck ?? 0) > 0;
-  const compactSummary = activityLookRunSummary(
+  const compactSummary = !isLook && !statCounts ? automationJobOutcomeLabel(job) : activityRunSummary(
     job.status, statCounts, job.outcome && job.batchSummary ? job.batchSummary.total - job.batchSummary.completed : 0,
   );
   // The compact row's More: after the actions on a running Look, before them otherwise.
@@ -1239,13 +1257,13 @@ function JobRow({
           type="button"
         >
           <Square aria-hidden="true" className="h-3.5 w-3.5" />
-          <SteadyLabel busy={job.control.kind === 'cancel'} rest="Stop" working="Stopping…" />
+          <span className="inline-flex [&>[data-reserve]]:justify-items-start"><SteadyLabel busy={job.control.kind === 'cancel'} rest="Stop" working="Stopping…" /></span>
         </button>
       ) : null,
     }} />
   );
 
-  return !compactLook ? (
+  return !compact ? (
     <article
       className="rounded-floating bg-control-fill p-3 ring-1 ring-inset ring-hairline sm:p-4"
       aria-labelledby={'automation-job-' + job.id}
@@ -1257,7 +1275,7 @@ function JobRow({
         <h3 className="min-w-0 break-words text-[13px] font-medium" id={'automation-job-' + job.id}>
           {title}
         </h3>
-        {job.outcome ? <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums" title={rowExactTime}>{rowTime}</span> : null}
+        <span className="shrink-0 text-[11px] leading-4 text-secondary tabular-nums" title={rowExactTime}>{rowTime}</span>
       </div>
       <div className="text-[12px] leading-4 text-secondary"><RunStarterNote job={job} /></div>
 
@@ -1280,17 +1298,16 @@ function JobRow({
       />
       <div className="mt-3">
         <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-secondary">
-          {finishedSteps ? null : isLook ? <span className="numeric">{progressLabel}</span> : <>
+          {isLook ? <span className="numeric">{progressLabel}</span> : <>
             <span>{batchProgress ? 'Photo progress' : currentStep?.label ?? 'Step progress'}</span>
-            <span className="shrink-0 numeric">{displayedProgress.completed} of {displayedProgress.total} done</span>
+            <span className="shrink-0 numeric">{displayedProgress.completed.toLocaleString('en-US')} of {displayedProgress.total.toLocaleString('en-US')} done</span>
           </>}
           <span className={job.status === 'running' || job.status === 'queued' ? 'sr-only'
-            : `shrink-0 rounded border px-2 py-1 text-[11px] font-medium ${automationJobHasSkippedPhotos(job)
-              ? 'border-warn-border bg-warn-surface text-primary' : statusClass(job.status)}`}>
+            : `shrink-0 rounded border px-2 py-1 text-[11px] font-medium ${statusClass(job.status)}`}>
             {automationJobOutcomeLabel(job)}
           </span>
         </div>
-        {finishedSteps ? null : <div
+        <div
           aria-label={progressLabel}
           aria-valuemax={progressMaximum}
           aria-valuemin={0}
@@ -1299,11 +1316,12 @@ function JobRow({
           role="progressbar"
         >
           <ProgressFill percent={displayedProgress.total === 0 ? 0 : (displayedProgress.completed / displayedProgress.total) * 100} />
-        </div>}
+        </div>
       </div>
 
       {batchStats ? <div className="mt-3"><DialogStatRow label="Photo counts" stats={batchStats} /></div> : null}
-      {outcomeSummary && !isLook && !finishedSteps ? (
+      {/* Without counts of its own the sentence only repeats the stat row above it. */}
+      {outcomeSummary && !isLook && (outcomeSummary.hasMetrics || !batchStats) ? (
         <p
           className={
             'mt-3 text-[12px] leading-4 ' +
@@ -1322,14 +1340,14 @@ function JobRow({
             className={`btn focus-ring mo-press inline-flex min-h-7 items-center rounded border px-3 text-[12px] font-medium [@media(pointer:coarse)]:min-h-11 ${automationJobNeedsAttention(job)
               ? 'btn-solid border-action-border bg-action text-on-action hover:bg-action-hover'
               : 'btn-quiet border-transparent bg-button-fill text-primary hover:bg-button-fill-hover'}`}
-            onClick={() => isLook ? onOpenProject(project.id, job.id) : onOpenProject(project.id)}
+            onClick={() => opensLookReview ? onOpenProject(project.id, job.id) : onOpenProject(project.id)}
             type="button"
           >
-            {isLook ? JOB_OUTCOME_COPY.reviewMethodResults : ACTIVITY_COPY.openProject}
+            {opensLookReview ? JOB_OUTCOME_COPY.reviewMethodResults : ACTIVITY_COPY.openProject}
           </button>
         ) : null}
         {/* Why this card has no Open Project; a run that needs review already says it in its notice. */}
-        {project && !project.available && !requiresReview ? (
+        {project && !project.available && (interrupted || !requiresReview) ? (
           <span className="self-center text-[11px] text-muted">{PROJECT_EXPORT_ACTIVITY_COPY.unavailableProject}</span>
         ) : null}
         {interactiveRun.showGenericRunnerControls && job.status === 'queued' ? (
@@ -1396,7 +1414,10 @@ function JobRow({
             type="button"
           >
             <Square aria-hidden="true" className="h-3.5 w-3.5" />
-            <SteadyLabel busy={job.status === 'running' && job.control.kind === 'cancel'} rest="Stop" working="Stopping…" />
+            {/* Only a running run shows "Stopping…", so only its button keeps room for it. */}
+            {job.status === 'running'
+              ? <span className="inline-flex [&>[data-reserve]]:justify-items-start"><SteadyLabel busy={job.control.kind === 'cancel'} rest="Stop" working="Stopping…" /></span>
+              : 'Stop'}
           </button>
         ) : null}
       </div>
@@ -1458,13 +1479,13 @@ function JobRow({
           {project?.available && onOpenProject ? (
             <button
               className="btn btn-quiet focus-ring mo-press inline-flex min-h-7 items-center rounded border border-transparent bg-button-fill px-3 text-[12px] font-medium text-primary transition-colors duration-150 ease-pro hover:bg-button-fill-hover [@media(pointer:coarse)]:min-h-11"
-              onClick={() => onOpenProject(project.id, job.id)}
+              onClick={() => opensLookReview ? onOpenProject(project.id, job.id) : onOpenProject(project.id)}
               type="button"
             >
-              {JOB_OUTCOME_COPY.reviewMethodResults}
+              {opensLookReview ? JOB_OUTCOME_COPY.reviewMethodResults : ACTIVITY_COPY.openProject}
             </button>
           ) : null}
-          {/* Why this row has no Review Results. */}
+          {/* Why this row has no button. */}
           {project && !project.available ? (
             <span className="text-[11px] text-muted">{PROJECT_EXPORT_ACTIVITY_COPY.unavailableProject}</span>
           ) : null}
@@ -1545,7 +1566,7 @@ interface JobRowMoreDetailsProps {
   onOpenBatchHistory: (jobId: string, trigger: HTMLElement) => void;
   runJobControl: (command: AutomationJobControlCommand) => void;
   onOpenCheckpointReview: (jobId: string, trigger: HTMLElement) => void;
-  isLook: boolean;
+  opensLookReview: boolean;
   onOpenProject?: (projectId: string, reviewJobId?: string) => void;
   markReviewed: (trigger: HTMLElement) => Promise<void>;
   report: Extract<AutomationJobArtifact, { kind: 'report' }> | null;
@@ -1571,7 +1592,7 @@ function CompactJobRowMore({ moreDetailsProps }: {
     <details
       className="group/quiet flex-none text-[11px] text-secondary open:order-last open:mt-1 open:basis-full open:border-t open:border-hairline open:pt-2"
       data-automation-job-more
-      data-automation-job-more-inline
+      data-details-inline
     >
       <QuietSummary>{ACTIVITY_COPY.more}</QuietSummary>
       <JobRowMoreDetails {...moreDetailsProps} />
@@ -1677,7 +1698,7 @@ function JobRowMoreDetails({
   onOpenBatchHistory,
   runJobControl,
   onOpenCheckpointReview,
-  isLook,
+  opensLookReview,
   onOpenProject,
   markReviewed,
   report,
@@ -1745,7 +1766,7 @@ function JobRowMoreDetails({
         Acknowledge Alert
       </button>
     ) } : null,
-    isLook && project?.available && onOpenProject ? { key: 'open-project', render: look => (
+    opensLookReview && project?.available && onOpenProject ? { key: 'open-project', render: look => (
       <button
         className={look}
         onClick={() => onOpenProject(project.id)}
@@ -2061,10 +2082,13 @@ export function AutomationJobsDialog({
     0,
   );
   const exportRows = useActivityExportRows(activeProjectId);
+  const openChecks = useLookRunOpenChecks(jobs, projects);
+  const runningExports = exportRows.filter(row => row.kind === 'running');
+  const finishedExports = exportRows.filter(row => row.kind === 'finished');
   const attentionCount =
     sections.find((section) => section.id === 'attention')?.jobs.length ?? 0;
   const activeCount =
-    sections.find((section) => section.id === 'running')?.jobs.length ?? 0;
+    (sections.find((section) => section.id === 'running')?.jobs.length ?? 0) + runningExports.length;
   const queuedCount =
     sections.find((section) => section.id === 'queued')?.jobs.length ?? 0;
   const activityCounts = [
@@ -3162,7 +3186,7 @@ export function AutomationJobsDialog({
       };
     });
 
-  const renderJobRow = (job: AutomationJobRecord, options: Pick<ComponentProps<typeof JobRow>, 'compactLook' | 'earlier' | 'queuePosition'>) => (
+  const renderJobRow = (job: AutomationJobRecord, options: Pick<ComponentProps<typeof JobRow>, 'compact' | 'earlier' | 'queuePosition'>) => (
     <JobRow
       controlPending={controlOutcomes.pendingFor(job.id)}
       controlOutcome={controlOutcomes.outcomeFor(job.id)}
@@ -3173,6 +3197,7 @@ export function AutomationJobsDialog({
       isClipboardBusy={() => clipboardBusyRef.current}
       job={job}
       key={job.id}
+      openChecks={openChecks.get(job.id)}
       copyPending={summaryCopyPending?.jobId === job.id ? summaryCopyPending.kind : null}
       copyResult={summaryCopyResults.get(job.id) ?? null}
       onCopyJobSummary={copyJobSummary}
@@ -3203,7 +3228,6 @@ export function AutomationJobsDialog({
       {...options}
     />
   );
-  const historyRowOptions = (job: AutomationJobRecord) => ({ compactLook: job.plan.kind === 'project-method-v1' });
 
   return (
     <>
@@ -3312,16 +3336,17 @@ export function AutomationJobsDialog({
             </div>
           </header>
 
+          {/* Outside the body, so whatever leads it is its first child and drops its top margin. */}
+          <div aria-live="polite" className="sr-only">
+            {dialogAnnouncement ? (
+              <span key={dialogAnnouncement.id}>{dialogAnnouncement.text}</span>
+            ) : loading
+              ? 'Loading activity.'
+              : error
+                ? 'Some activity needs attention.'
+                : activityCounts.length > 0 ? `${activityCounts.join(', ')}.` : ACTIVITY_COPY.idle}
+          </div>
           <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
-            <div aria-live="polite" className="sr-only">
-              {dialogAnnouncement ? (
-                <span key={dialogAnnouncement.id}>{dialogAnnouncement.text}</span>
-              ) : loading
-                ? 'Loading activity.'
-                : error
-                  ? 'Some activity needs attention.'
-                  : activityCounts.length > 0 ? `${activityCounts.join(', ')}.` : ACTIVITY_COPY.idle}
-            </div>
             {healthPresentation ? (
               <section
                 className={`rounded-floating p-3 text-[12px] leading-5 ring-1 ring-inset ${health.isFatal ? 'bg-danger-surface ring-danger' : 'bg-warn-surface ring-warn-border'}`}
@@ -3433,18 +3458,18 @@ export function AutomationJobsDialog({
             {!loading && !error && (jobCount > 0 || exportRows.length > 0) ? (
               <>
                 {activityCounts.length > 0 && !(activeCount === 1 && activityCounts.length === 1) ? (
-                  <section className="mt-3 flex flex-wrap gap-1.5 text-[11px] text-secondary first:mt-0" aria-label="Activity summary">
+                  <section className="mt-3 flex flex-wrap gap-1.5 text-[11px] text-secondary [.sr-only:first-child+&]:mt-0" aria-label="Activity summary">
                     {activityCounts.map(label => <p className="rounded-full bg-control-fill px-2.5 py-1 tabular-nums" key={label}>{label}</p>)}
                   </section>
                 ) : null}
                 <section
-                  className="mt-4 space-y-5"
+                  className="mt-4 space-y-5 first:mt-0 empty:hidden [.sr-only:first-child+&]:mt-0"
                   aria-label={ACTIVITY_COPY.title}
                 >
                   {sections
                     .filter((section) => section.id !== 'history')
                     .map((section) => <Fragment key={section.id}>{
-                      section.jobs.length > 0 ? (
+                      section.jobs.length > 0 || (section.id === 'running' && runningExports.length > 0) ? (
                         <section
                           data-automation-jobs-section={section.id}
                           aria-labelledby={`automation-jobs-${section.id}`}
@@ -3458,22 +3483,23 @@ export function AutomationJobsDialog({
                               {section.label}
                             </h2>
                             <span className="rounded-full bg-control-fill px-2 text-[11px] tabular-nums text-muted">
-                              {section.jobs.length}
+                              {section.id === 'running' ? activeCount : section.jobs.length}
                             </span>
                           </div>
                           <div className="space-y-3">
                             {section.jobs.map((job, index) => renderJobRow(job, {
-                              compactLook: section.id === 'running' && job.plan.kind === 'project-method-v1',
+                              compact: section.id === 'running' && job.plan.kind === 'project-method-v1',
                               queuePosition: section.id === 'queued' ? index + 1 : undefined,
                             }))}
+                            {section.id === 'running' ? <ActivityRunningExports rows={runningExports} /> : null}
                           </div>
                         </section>
                       ) : null}
-                      {section.id === 'queued' ? <ActivityExportsSection rows={exportRows} onOpenProject={onOpenProject ? handleOpenProject : undefined} /> : null}
+                      {section.id === 'queued' ? <ActivityExportsSection rows={finishedExports} onOpenProject={onOpenProject ? handleOpenProject : undefined} /> : null}
                     </Fragment>)}
                 </section>
                 <section
-                  className="mt-4 space-y-5"
+                  className="mt-4 space-y-5 [section:first-child:empty+&]:mt-0 [.sr-only:first-child+:empty+&]:mt-0"
                   aria-label="Automation history"
                 >
                   {sections
@@ -3516,7 +3542,7 @@ export function AutomationJobsDialog({
                             ) : null}
                             {groupActivityHistory(visibleHistoryJobs).map(({ key, latest, earlier }) => (
                               <div key={key}>
-                                {renderJobRow(latest, historyRowOptions(latest))}
+                                {renderJobRow(latest, { compact: true })}
                                 {earlier.length > 0 ? (
                                   <details className="group/earlier text-[11px] text-secondary" data-activity-earlier-runs>
                                     <summary className="focus-ring ml-1.5 inline-flex min-h-7 w-fit cursor-pointer list-none items-center gap-1 rounded px-1.5 text-secondary tabular-nums transition-colors duration-150 ease-pro hover:text-primary [@media(pointer:coarse)]:min-h-11 [&::-webkit-details-marker]:hidden">
@@ -3524,10 +3550,10 @@ export function AutomationJobsDialog({
                                         aria-hidden="true"
                                         className="h-3.5 w-3.5 transition-transform duration-[var(--motion-fast)] ease-pro group-open/earlier:rotate-90"
                                       />
-                                      {ACTIVITY_COPY.earlierRuns(earlier.length, earlier.filter((job) => (automationJobStatCounts(job)?.needsCheck ?? 0) > 0).length)}
+                                      {ACTIVITY_COPY.earlierRuns(earlier.length, earlier.filter((job) => (automationJobStatCounts(job, openChecks.get(job.id))?.needsCheck ?? 0) > 0).length)}
                                     </summary>
                                     <div className="mb-1 ml-3.5 space-y-2 border-l border-hairline pl-3 pt-1">
-                                      {earlier.map((job) => renderJobRow(job, { ...historyRowOptions(job), earlier: true }))}
+                                      {earlier.map((job) => renderJobRow(job, { compact: true, earlier: true }))}
                                     </div>
                                   </details>
                                 ) : null}

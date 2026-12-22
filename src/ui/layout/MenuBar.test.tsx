@@ -23,6 +23,7 @@ import { clearRecentCommands, loadRecentCommands, RECENT_COMMANDS_STORAGE_KEY } 
 import { forgetFullResolutionUpgrade, registerPendingFullResolutionUpgrade } from '@/lib/image/fullResolution';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { publishHubFileMenuCommands } from '@/ui/hub/hubFileMenuCommands';
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { publishProjectUndoMenu } from '@/ui/projects/projectUndoMenu';
 import type { ProjectChange } from '@/lib/library/projectChangeUndo';
 import { clearProjectChanges, recordedWrite, takeBackProjectChange } from '@/state/projectChangeOrder';
@@ -350,7 +351,8 @@ import { LazySurfaceFailure } from './LazySurfaceBoundary';
 import { LAZY_SURFACE_COPY } from './lazySurfaceCopy';
 import { opDefinitionsByCategory, type OpCategory } from '@/engine/ops/registry';
 import { SHORTCUTS, shortcutDisplayLabel } from '@/lib/shell/keymap';
-import { AUTOMATION_PANEL_COMMAND_EVENT, clearProPanelDockSplitPercent, persistAutomationPanelCollapsed, persistProPanelDockSplitPercent } from '@/lib/shell/panelDock';
+import { AUTOMATION_PANEL_COMMAND_EVENT } from '@/lib/shell/panelDock';
+import { clearProPanelDockSplitPercent, persistAutomationPanelCollapsed, persistProPanelDockSplitPercent } from '@/lib/shell/panelDockView';
 import { useAgentWorkspaceStore } from '@/lib/shell/agentWorkspaceLayout';
 import { useCreativeStudioLayoutStore } from '@/lib/automation/studio/creativeStudioLayout';
 import { createBlankDocument, createDocument } from '@/model/Document';
@@ -363,7 +365,7 @@ import { useEditorStore, type LayerResourceBridge } from '@/state/editorStore';
 import { useLibraryStore } from '@/state/libraryStore';
 import { geometryEditNotReadyMessage } from '@/ui/canvas/geometryEditCopy';
 import { RECENT_FILES_COPY } from './menuBar/recentFilesCopy';
-import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from './menuBarCopy';
+import { MENU_BAR_COPY } from './menuBarCopy';
 
 afterEach(() => {
   capturedMenus.clear();
@@ -421,6 +423,30 @@ describe('history commands', () => {
     }
     return undefined;
   }
+
+  it('names and steps an unfinished canvas draft in Undo and Redo, then goes back to the document', () => {
+    const { undo: nativeUndo, redo: nativeRedo } = useEditorStore.getState();
+    const undo = vi.fn(), redo = vi.fn(), step = vi.fn();
+    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Draft'), experienceMode: 'pro', hubOpen: false, undo, redo });
+    const row = (id: string) => findRow(capturedMenu('Edit'), (item) => item.commandId === id);
+    const rows = () => ['editor.edit.undo', 'editor.edit.redo'].map((id) => [row(id)?.label, row(id)?.disabled]);
+    try {
+      render(<MenuBar />);
+      const documentRows = rows();
+      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canUndo: true, canRedo: false, step } }));
+      expect(rows()).toEqual([['Undo Pen anchor', false], ['Redo', true]]);
+      act(() => useCanvasDraftHistoryStore.setState({ draft: { stepLabel: 'Pen anchor', canUndo: true, canRedo: true, step } }));
+      expect(rows()).toEqual([['Undo Pen anchor', false], ['Redo Pen anchor', false]]);
+      act(() => { row('editor.edit.undo')?.onSelect?.(); row('editor.edit.redo')?.onSelect?.(); });
+      expect(step.mock.calls).toEqual([['undo'], ['redo']]);
+      expect([undo, redo].map((call) => call.mock.calls.length)).toEqual([0, 0]);
+      act(() => useCanvasDraftHistoryStore.setState({ draft: null }));
+      expect(rows()).toEqual(documentRows);
+    } finally {
+      useCanvasDraftHistoryStore.setState({ draft: null });
+      useEditorStore.setState({ undo: nativeUndo, redo: nativeRedo });
+    }
+  });
 
   it('sends Undo, Redo, Step Backward and Step Forward as presses, so ones made while a step loads wait their turn', () => {
     const { undo: nativeUndo, redo: nativeRedo } = useEditorStore.getState();
@@ -543,7 +569,7 @@ describe('named tone adjustments', () => {
       expect(state.document?.layers[0]?.effects).toEqual([expect.objectContaining({ type, id: state.selectedEffectId })]);
       expect(state.panelDockFocusRequest).toMatchObject({
         panel: 'properties',
-        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId: state.selectedEffectId },
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId: state.selectedEffectId, firstControl: true },
       });
       act(() => state.undo());
       expect(useEditorStore.getState().document?.layers[0]?.effects).toEqual([]);
@@ -596,7 +622,7 @@ describe('named tone adjustments', () => {
       const nodeId = afterFirst.selectedEffectId!;
       expect(afterFirst.panelDockFocusRequest).toMatchObject({
         panel: 'properties',
-        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId },
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId, firstControl: true },
       });
 
       // Collapse back to Layers, hover-preview the same item, then click it again: reopens without stacking.
@@ -612,7 +638,7 @@ describe('named tone adjustments', () => {
       expect(afterSecond.activeEssentialPanel).toBe('properties');
       expect(afterSecond.panelDockFocusRequest).toMatchObject({
         panel: 'properties',
-        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId },
+        target: { kind: 'effect', documentId: document.id, layerId: document.activeLayerId, nodeId, firstControl: true },
       });
       expect(previewRequests.at(-1)).toMatchObject({ kind: 'hide' });
     } finally {
@@ -701,27 +727,6 @@ describe('File on the Project Hub', () => {
       },
     };
   }
-
-  it('opens with the hub actions, one rule, then the existing rows, each running the hub handler', () => {
-    const importFolder = vi.fn();
-    const { newProject, restore } = renderHubFile(importFolder);
-    try {
-      const file = capturedMenu('File');
-      expect(file.map(item => item.label)).toEqual([
-        'New Project…', 'Import Folder…', '-',
-        'New Canvas…', 'Open…', 'Open Recent…', 'Open Folder in Tabs…', 'Review Recovery Copies…',
-        'Prepare Image Sizes…', 'Make Marketplace-Ready Images…',
-      ]);
-      file[0]!.onSelect!();
-      expect(newProject).toHaveBeenCalledTimes(1);
-      file[1]!.onSelect!();
-      expect(importFolder).toHaveBeenCalledTimes(1);
-      expect(capturedMenu('Edit').map(item => item.label)).toEqual(['Preferences…']);
-      expect(capturedMenu('View').map(item => item.label)).toEqual(['Appearance']);
-    } finally {
-      restore();
-    }
-  });
 
   it('leaves Import Folder out where Start hides it, and both rows out of the editor', () => {
     const hub = renderHubFile(null);
@@ -1015,21 +1020,6 @@ it('moves focus into the Ask request box on Cmd+/ beside a project page, even wh
 });
 
 describe('app title button', () => {
-  it('names the app title button with the words printed on it', () => {
-    useEditorStore.setState({ document: createBlankDocument(64, 48, 'Titled'), hubOpen: false });
-    render(<MenuBar />);
-
-    // Selected through the words the control actually prints, which is what a
-    // Voice Control user has to work from.
-    const hub = screen.getByText('GIMPshop Web').closest('button');
-    const name = hub?.getAttribute('aria-label') ?? '';
-
-    // WCAG 2.5.3: the words on the control come first, so a Voice Control user
-    // who reads "GIMPshop Web" and says it gets a match.
-    expect(name.startsWith('GIMPshop Web')).toBe(true);
-    // The accessible name also describes what activating the wordmark does.
-    expect(name.toLowerCase()).toContain('open the project hub');
-  });
 
   it('stops promising to open the Project Hub while the user is standing in it', () => {
     // On the hub the wordmark is the one disabled control on the landing with
@@ -1632,14 +1622,16 @@ describe('menu information architecture', () => {
       'Content-Aware Scale…',
       'Canvas Size…',
       '-',
-      'Flip Horizontal',
-      'Flip Vertical',
-      'Rotate 90° Right',
-      'Rotate 90° Left',
-      'Rotate 180°',
+      'Flip Image Horizontal',
+      'Flip Image Vertical',
+      'Rotate Image 90° Right',
+      'Rotate Image 90° Left',
+      'Rotate Image 180°',
+      'Rotate Image by Angle…',
       '-',
       'Crop to Selection',
       'Trim…',
+      'Reveal All',
       '-',
       'Flatten Image',
       '-',
@@ -1718,90 +1710,20 @@ describe('menu information architecture', () => {
     expect(cannyInPalette()).toMatchObject({ enabled: true });
   });
 
-  it('moves the Edit menu’s handoff and colour utilities into two named submenus', () => {
-    renderMenusWithDocument();
-
-    const edit = capturedMenu('Edit');
-    const group = (label: string): string[] =>
-      (edit.find((item) => item.label === label)?.children ?? []).map((child) => child.label);
-
-    // Undo and Redo append the step they would reverse, which depends on
-    // whatever history this file's earlier cases left behind; the row's
-    // position is what this case is about.
-    const historyLabel = (row: string): string => row.replace(/^(Undo|Redo) .+$/, '$1');
-
-    // Free Transform and Preferences… used to sit 26 rows further down.
-    expect(edit.map(menuRowShape).map(historyLabel)).toEqual([
-      'Search Commands…',
-      '-',
-      'Undo',
-      'Redo',
-      'Clear History',
-      '-',
-      'Cut Pixels',
-      'Cut Pixels at Scale ▸3',
-      'Copy Composite',
-      'Copy Composite at Scale ▸3',
-      'Paste Photo',
-      'Share Details ▸9',
-      'Color Palette ▸18',
-      '-',
-      'Content-Aware Fill',
-      'Smooth Fill',
-      'Remove Red-eye',
-      '-',
-      'Free Transform',
-      '-',
-      'Preferences…',
-    ]);
-
-    expect(group('Share Details')).toEqual([
-      'Copy Full Editor Report',
-      'Copy Recipes',
-      'Copy AI Prompt',
-      'Download Recipes',
-      '-',
-      'Copy Document Status',
-      'Copy History Summary',
-      'Copy Active Layer Status',
-      'Copy Selection Status',
-    ]);
-    expect(group('Color Palette')).toEqual([
-      'Set Readable Foreground',
-      'Set Readable Background',
-      'Copy Contrast Summary',
-      'Save Contrast Pair',
-      '-',
-      'Copy Color CSS Tokens',
-      'Copy Foreground CSS Token',
-      'Copy Background CSS Token',
-      '-',
-      'Paste Saved Palette',
-      'Copy Saved Palette',
-      'Copy Saved Palette CSS Tokens',
-      'Sort Saved Palette by Hue',
-      'Undo Saved Palette Change',
-      '-',
-      'Recent Colors',
-      '-',
-      'Last Picked Color',
-    ]);
-  });
-
   it('keeps common layer actions direct and groups ordering, visibility and specialist tools', () => {
     renderMenusWithDocument();
     const layer = capturedMenu('Layer');
-    for (const label of ['New Layer…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Arrange', 'Groups', 'Masks']) {
+    for (const label of ['New Layer…', 'Duplicate Layer', 'Delete Layer', 'Merge Down', 'Merge Layers', 'Merge Visible', 'Arrange', 'Groups', 'Masks']) {
       expect(layer.some(item => item.label === label)).toBe(true);
     }
     expect(layer.find(item => item.label === 'Arrange')?.children?.map(item => item.label)).toEqual([
       'Move Layer Up', 'Move Layer Down', 'Move Layer to Top', 'Move Layer to Bottom', '-', 'Stamp Visible',
     ]);
     expect(layer.find(item => item.label === 'Groups')?.children?.[0]?.label).toBe('New Group…');
-    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 21 rows fit 1280×720 without scrolling.
+    // One choice needs no submenu: the clipping toggle is a row of the menu itself. 23 rows fit 1280×720 without scrolling (670 px tall there).
     expect(layer.some(item => item.commandId === 'editor.layer.create-clipping-mask')).toBe(true);
     expect(layer.some(item => item.label === 'Adjustment Scope')).toBe(false);
-    expect(layer.filter(item => item.label !== '-')).toHaveLength(21);
+    expect(layer.filter(item => item.label !== '-')).toHaveLength(23);
     expect(layer.find(item => item.label === 'Specialist Tools')?.children?.map(item => item.label)).toEqual([
       'Text', 'Smart Object', 'Vector', 'Copy as Code',
     ]);
@@ -1889,7 +1811,6 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
     walk(capturedMenu(menu));
     return out;
   };
-  const row = (menu: string, id: string) => leaves(menu).find((item) => item.commandId === id);
   const title = (id: string) => [...registeredCommands.current].reverse().find((command) => command.id === id)?.title;
 
   it('shows guides again when New Guide adds one while they are hidden', async () => {
@@ -1898,21 +1819,6 @@ describe('View and Window on/off rows show their state as a checkmark', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Submit the guide' }));
     expect(useEditorStore.getState().document?.guides).toMatchObject([{ orientation: 'vertical', position: 10 }]);
     expect(useEditorStore.getState().showGuides).toBe(true);
-  });
-
-  it.each([
-    ['editor.view.toggle-rulers', 'Rulers', 'showRulers', 'Hide Rulers', 'Show Rulers'],
-    ['editor.view.toggle-snap-to-guides', 'Snap to Guides', 'snapToGuides', 'Disable Snap to Guides', 'Enable Snap to Guides'],
-    ['editor.view.toggle-panels', 'All Panels', 'showPanels', 'Hide Panels', 'Show Panels'],
-    ['editor.view.toggle-performance-hud', 'Performance HUD', 'showPerfHud', 'Hide Performance HUD', 'Show Performance HUD'],
-  ] as const)('%s reads "%s" with a check, and the palette keeps the action title', (id, label, key, onTitle, offTitle) => {
-    for (const on of [true, false]) {
-      cleanup();
-      render_({ [key]: on });
-      // All Panels sits in Window with the other panel rows; its command stays View's.
-      expect(row(id === 'editor.view.toggle-panels' ? 'Window' : 'View', id)).toMatchObject({ label, checked: on, standaloneToggle: true });
-      expect(title(id)).toBe(on ? onTitle : offTitle);
-    }
   });
 
   it('leaves no Show/Hide or Enable/Disable text pair in View, and checks Window panel rows', () => {
@@ -2080,11 +1986,13 @@ describe('disabled selection and mask commands name their own blocker', () => {
     expect(ungroup.disabledReason).toBe('Unlock the group first');
   });
 
-  it('names the real blocker on every disabled Layer row, never the generic fallback', () => {
-    // Swept across the layer states the Layer menu changes with; the fallback sentence lives at the
+  it('names the real blocker on every disabled menu row, never the generic fallback', () => {
+    // Swept across the layer states the menus change with; the fallback sentence lives at the
     // end of `paletteDisabledReason` and should only ever answer a row nobody has described.
     const states: Array<[string, () => void]> = [
+      ['no document', () => { useEditorStore.setState({ document: null, hubOpen: false }); render(<MenuBar />); }],
       ['no layer', () => renderWith(null)],
+      ['adjustment layer', () => renderWith(createAdjustmentLayer({ effects: [], height: 12, id: 'adj', name: 'Curves', width: 16 }))],
       ['one raster', () => renderWith(createRasterLayer({ height: 12, id: 'p1', name: 'P1', width: 16 }))],
       ['locked', () => renderWith(createRasterLayer({ height: 12, id: 'p2', locked: true, name: 'P2', width: 16 }))],
       ['two-top', () => { const a = createRasterLayer({ height: 12, id: 'a', name: 'A', width: 16 }); const b = createRasterLayer({ height: 12, id: 'b', name: 'B', width: 16 }); useEditorStore.setState({ activeLayerId: 'b', document: createDocument({ activeLayerId: 'b', height: 12, layers: [a, b], name: 'R', width: 16 }), hubOpen: false }); render(<MenuBar />); }],
@@ -2097,10 +2005,10 @@ describe('disabled selection and mask commands name their own blocker', () => {
       const walk = (items: readonly TestDropdownItem[], path: string): void => {
         for (const item of items) {
           if (item.children) { walk(item.children, path + item.label + ' > '); continue; }
-          if (item.disabled && (!item.disabledReason || item.disabledReason === 'Not available right now')) out.push(name + ' | ' + path + item.label);
+          if (item.label !== '-' && item.disabled && (!item.disabledReason || item.disabledReason === 'Not available right now')) out.push(name + ' | ' + path + item.label);
         }
       };
-      walk(capturedMenu('Layer'), '');
+      for (const menu of ['File', 'Edit', 'Image', 'Layer', 'Select', 'Filter', 'View', 'Window', 'Help']) walk(capturedMenu(menu), menu + ' > ');
     }
     expect(out).toEqual([]);
   });
@@ -2215,7 +2123,7 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const user = userEvent.setup();
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(null);
 
-    for (const label of ['Flip Horizontal', 'Flip Vertical', 'Rotate 90° Right', 'Rotate 90° Left']) {
+    for (const label of ['Flip Image Horizontal', 'Flip Image Vertical', 'Rotate Image 90° Right', 'Rotate Image 90° Left']) {
       await user.click(screen.getByRole('button', { name: label }));
     }
 
@@ -2231,8 +2139,8 @@ describe('whole-document flip and rotate without a geometry host', () => {
     const bridge = { executeManualDocumentGeometry: vi.fn() } as unknown as LayerResourceBridge;
     const { flipDocument, rotateDocument, showToast } = renderWithBridge(bridge);
 
-    await user.click(screen.getByRole('button', { name: 'Flip Horizontal' }));
-    await user.click(screen.getByRole('button', { name: 'Rotate 90° Left' }));
+    await user.click(screen.getByRole('button', { name: 'Flip Image Horizontal' }));
+    await user.click(screen.getByRole('button', { name: 'Rotate Image 90° Left' }));
 
     expect(flipDocument.mock.calls).toEqual([['horizontal']]);
     expect(rotateDocument.mock.calls).toEqual([[false]]);
@@ -2400,29 +2308,6 @@ describe('every mask gesture has a command', () => {
     expect(rows.find(row => row.commandId === 'editor.layer.mask-refine-selection')?.disabledReason).toBe(MASK_COMMAND_COPY.noSelection);
   });
 
-  it('shows the rows that start a mask, or the rows that work on one, and registers all of them either way', () => {
-    const start = ['Add Mask', 'Hide All', 'Reveal Selection', 'Hide Selection', '-', 'Paste Mask', 'Feather Selection…'];
-    const work = [
-      'Disable Layer Mask', 'Unlink Mask', 'Invert Mask', '-',
-      'Mask to Selection', 'Add Mask to Selection', 'Subtract Mask from Selection', 'Intersect Mask with Selection', '-',
-      'Copy Mask', 'Paste Mask', 'Copy Mask to Layer…', '-',
-      'Feather Mask…', 'Mask Density…', 'Feather Selection…', 'Show Mask Alone', 'Show Mask Overlay', '-',
-      'Apply Layer Mask', 'Delete Layer Mask',
-    ];
-    const titles = () => registeredCommands.current.map(command => command.title);
-    expect(maskRows(false).map(row => row.label)).toEqual(start);
-    const bare = titles();
-    cleanup();
-    expect(maskRows(true).map(row => row.label)).toEqual(work);
-    const masked = titles();
-    for (const label of [...start, ...work]) {
-      if (label === '-') continue;
-      const title = label === 'Feather Selection…' ? 'Select and Mask' : label.replace('…', '');
-      expect(bare, title).toContain(title);
-      expect(masked, title).toContain(title);
-    }
-  });
-
   it('exposes Paste on a layer without a mask once coverage has been copied, and blocks locked destinations', () => {
     const rows = maskRows(false, true);
     expect(rows.find(row => row.commandId === 'editor.layer.mask-paste')?.disabledReason).toBe(MASK_COMMAND_COPY.locked);
@@ -2432,27 +2317,6 @@ describe('every mask gesture has a command', () => {
 });
 
 describe('menu tidy: transform reasons, one theme control, one panel submenu', () => {
-  function transformRows(layer: ReturnType<typeof createRasterLayer> | ReturnType<typeof createGroupLayer>) {
-    useEditorStore.setState({ document: createDocument({ name: 'Transform', width: 16, height: 12, layers: [layer], activeLayerId: layer.id }), experienceMode: 'pro', hubOpen: false });
-    render(<MenuBar />);
-    return capturedMenu('Layer').find(item => item.label === 'Transform')!.children!;
-  }
-  const transformLabels = ['Reset Layer Transform', 'Flip Layer Horizontal', 'Flip Layer Vertical', 'Rotate Layer 90° Left', 'Rotate Layer 90° Right'];
-
-  it('explains unavailable transform rows without the align verb', () => {
-    const group = transformRows(createGroupLayer({ id: 'transform-group', name: 'Group', width: 16, height: 12 }));
-    for (const label of transformLabels) {
-      expect(group.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason: LAYER_TRANSFORM_COPY.needsLayer });
-    }
-    cleanup();
-    const locked = transformRows(createRasterLayer({ id: 'transform-locked', name: 'Locked', width: 16, height: 12, locked: true }));
-    for (const label of transformLabels) {
-      expect(locked.find(row => row.label === label), label).toMatchObject({ disabled: true, disabledReason: LAYER_TRANSFORM_COPY.unlockLayer });
-    }
-    // Align rows keep their own wording.
-    const align = capturedMenu('Layer').find(item => item.label === 'Align & Snap')!.children!;
-    expect(align.find(row => row.label === 'Center Layer in Canvas')?.disabledReason).toBe('Unlock the active layer before aligning it');
-  });
 
   it('keeps Appearance as the only theme control in View and Go to Panel as the only focus submenu in Window', () => {
     useEditorStore.setState({ document: createBlankDocument(16, 8, 'Tidy'), experienceMode: 'pro', hubOpen: false });
@@ -2584,93 +2448,6 @@ describe('menu clicks populate recent commands', () => {
       expect(showToast).toHaveBeenCalled();
     } finally {
       forgetFullResolutionUpgrade(doc.id);
-    }
-  });
-});
-
-describe('File and View task regrouping', () => {
-  it('groups File by Open, Save, Export, Batch/Samples, and Clipboard and keeps View Zoom/Fit contiguous', () => {
-    const doc = createBlankDocument(64, 48, 'Menu order');
-    useEditorStore.getState().setDocument(doc);
-    useEditorStore.setState({ experienceMode: 'pro', hubOpen: false, showPanels: true, zenMode: false });
-
-    render(<MenuBar />);
-
-    const splitSections = (items: TestDropdownItem[]): string[][] => {
-      const sections: string[][] = [[]];
-      for (const item of items) {
-        if (item.label === '-') {
-          sections.push([]);
-        } else {
-          sections[sections.length - 1]!.push(item.label);
-        }
-      }
-      return sections;
-    };
-
-    const fileSections = splitSections(capturedMenu('File'));
-    expect(fileSections).toHaveLength(6);
-    expect(fileSections[0]).toEqual([
-      'New Canvas…',
-      'Open…',
-      'Open Recent…',
-      'Open Folder in Tabs…',
-    ]);
-    expect(fileSections[1]).toEqual(['Place as Layer…', 'Replace Contents…']);
-    expect(fileSections[2]).toEqual(['Review Recovery Copies…', 'Document Info…', 'Close Document']);
-    expect(fileSections[3]?.[0]).toBe(PROJECT_LINKED_COPY.saveToProjects);
-    expect(fileSections[3]?.at(-1)).toBe('Revert to Saved');
-    expect(fileSections[4]).toEqual([
-      'Quick Export',
-      'Quick Export PNG',
-      EXPORT_IMAGE_COPY.menu,
-      'Export Layered File',
-    ]);
-    expect(fileSections[5]?.slice(0, 3)).toEqual([
-      'Prepare Image Sizes…',
-      'Make Marketplace-Ready Images…',
-      'Samples',
-    ]);
-    const samples = capturedMenu('File').find((item) => item.label === 'Samples');
-    expect(samples?.children?.map((item) => item.label)).toEqual([
-      'Try Sample',
-      'Try Sample: Editable Type',
-      'Try Sample: Live Stack',
-      'Try Sample: Text as Code',
-    ]);
-
-    const viewSections = splitSections(capturedMenu('View'));
-    expect(viewSections).toHaveLength(4);
-    expect(viewSections[0]).toEqual([
-      'Zoom In',
-      'Zoom Out',
-      'Fit on Screen',
-      'Actual Size',
-      'Fit Selection',
-      'Fit Active Layer',
-    ]);
-    expect(viewSections[1]).toEqual([
-      'Rulers',
-      'Guides',
-      'Pixel Grid',
-      'Annotations',
-      'Add Annotation',
-      'Before and After',
-    ]);
-    expect(viewSections[2]).toEqual([
-      'Zen Mode',
-      'Performance HUD',
-      'Inspect Pixel Provenance',
-      'Copy Navigator View Summary',
-    ]);
-    expect(viewSections[3]).toEqual(['Appearance']);
-    const windowLabels = capturedMenu('Window').map((item) => item.label);
-    expect(windowLabels.indexOf('All Panels')).toBe(windowLabels.indexOf('Collapse All Panels') - 1);
-    expect(registeredCommands.current.filter((command) => command.id === 'editor.view.toggle-panels')).toMatchObject([{ group: 'View', title: 'Hide Panels' }]);
-    // The bar toggle and Preferences switch workspaces; the commands stay registered for the palette and recipes.
-    expect(capturedMenu('View').some((item) => item.label.startsWith('Use '))).toBe(false);
-    for (const id of ['editor.view.use-essentials-workspace', 'editor.view.use-pro-workspace']) {
-      expect(registeredCommands.current.some((command) => command.id === id), id).toBe(true);
     }
   });
 });

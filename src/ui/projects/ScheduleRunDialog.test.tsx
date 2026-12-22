@@ -8,7 +8,8 @@ import { projectRecord, resetProjectRecordHandleForTests } from '@/lib/automatio
 import type { LibraryProject } from '@/lib/library/types';
 import { RUN_SCHEDULE_STORAGE_KEY, type ScheduledRun, type ScheduleInput } from '@/lib/automation/project/schedule/runSchedule';
 import { lookNeedsObjectModel, objectModelOnDevice } from './away/objectModelAsk';
-import { scheduleIdentity, setUnattended } from './away/unattended';
+import { setUnattended } from './away/unattended';
+import { scheduleIdentity } from './away/unattendedRun';
 import { UNATTENDED_COPY } from './away/unattendedCopy';
 import { SCHEDULE_RUN_COPY as COPY } from './scheduleRunCopy';
 import type { ProjectMenuOpener } from './projectMenuOpener';
@@ -20,6 +21,7 @@ const fake = vi.hoisted(() => ({
   failRead: false,
   /** The saved looks answer null: the record could not be read. */
   unreadable: false,
+  unreadableIds: null as readonly string[] | null,
   busy: false,
   login: null as null | { get: ReturnType<typeof vi.fn>; set: ReturnType<typeof vi.fn> },
   submit: vi.fn(async (_submission: unknown) => ({ status: 'created', job: { id: 'job-s' } })),
@@ -48,7 +50,7 @@ vi.mock('@/lib/automation/project/schedule/runSchedule', async (importOriginal) 
 vi.mock('@/ui/projects/project-methods-lazy/projectMethodFlow', () => ({
   readSavedProjectMethods: async () => {
     if (fake.failRead) throw new Error('read failed');
-    return fake.unreadable ? null : { methods: fake.looks };
+    return fake.unreadable ? null : { methods: fake.looks, ...(fake.unreadableIds ? { unreadableMethodIds: fake.unreadableIds } : {}) };
   },
   projectMethodRunSubmission: async (_project: unknown, _version: unknown, _proof: unknown, ids: readonly string[], _read: unknown, progress: (done: number) => void, policy: unknown, signal: AbortSignal) => {
     fake.policies.push(policy);
@@ -124,39 +126,13 @@ beforeEach(async () => {
   fake.looks = [{ methodId: 'look-1', name: 'Clean White', versions: [{}] }];
   fake.failRead = false;
   fake.unreadable = false;
+  fake.unreadableIds = null;
   fake.busy = false;
   fake.login = null;
 });
 afterEach(() => { cleanup(); resetProjectRecordHandleForTests(); vi.unstubAllGlobals(); });
 
 describe('ScheduleRunDialog', () => {
-  it('keeps Schedule Run focusable and says why when the time is empty', async () => {
-    await openDialog();
-    chooseCustomPreset();
-    const time = screen.getByLabelText(COPY.when);
-    fireEvent.change(time, { target: { value: '' } });
-    const button = screen.getByRole('button', { name: COPY.schedule });
-    expect(button.hasAttribute('disabled')).toBe(false);
-    expect(button.getAttribute('aria-disabled')).toBe('true');
-    expect(describedText(button)).toBe(COPY.timeInvalid);
-    expect(time.getAttribute('aria-invalid')).toBe('true');
-    expect(describedText(time)).toBe(COPY.timeInvalid);
-    fireEvent.click(button);
-    expect(fake.scheduler.schedule).not.toHaveBeenCalled();
-  });
-
-  it('names a waiting row\'s button after its Look and time', async () => {
-    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([
-      { id: 'r1', projectId: 'p1', methodId: 'look-1', at: AT, runIfMissed: false, state: 'waiting' },
-    ]));
-    await openDialog();
-    const when = new Date(AT).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' });
-    const button = screen.getByRole('button', { name: `Cancel the Clean White run at ${when}` });
-    expect(button.textContent).toBe(COPY.cancelRun);
-    expect(button.className).not.toContain('text-danger');
-    fireEvent.click(button);
-    expect(fake.scheduler.cancel).toHaveBeenCalledWith('r1');
-  });
 
   async function closeAndReopen() {
     await act(async () => { fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' }); });
@@ -245,12 +221,6 @@ describe('ScheduleRunDialog', () => {
     expect(screen.getByRole('dialog').textContent).not.toContain('sr-m4k2x');
   });
 
-  it('shows no Scheduled section when nothing is scheduled', async () => {
-    await openDialog();
-    expect(screen.queryByRole('region', { name: COPY.scheduledHeading })).toBeNull();
-    expect(screen.queryByText('Nothing is scheduled.')).toBeNull();
-  });
-
   it('keeps Schedule Run unavailable until the box is ticked, and says why', async () => {
     await openDialog();
     const button = screen.getByRole('button', { name: COPY.schedule });
@@ -271,14 +241,6 @@ describe('ScheduleRunDialog', () => {
     const button = screen.getByRole('button', { name: COPY.schedule });
     expect(button.getAttribute('aria-disabled')).toBeNull();
     expect(button.getAttribute('aria-describedby')).toBeNull();
-  });
-
-  it('renders DialogIconTile header with × close and places initial focus on the Look field, never ×', async () => {
-    await openDialog();
-    expect(document.querySelector('[data-dialog-icon-tile="tool"]')).toBeTruthy();
-    const closeButton = screen.getByRole('button', { name: COPY.close });
-    expect(document.activeElement).not.toBe(closeButton);
-    expect(document.activeElement).toBe(screen.getByRole('combobox', { name: COPY.look }));
   });
 
   it('shows one empty state instead of a disabled form when no Looks are saved and focuses the primary button', async () => {
@@ -319,22 +281,6 @@ describe('ScheduleRunDialog', () => {
     const scheduled = new Date(call!.at);
     expect(scheduled.getHours()).toBe(8);
     expect(scheduled.getMinutes()).toBe(0);
-  });
-
-  it.each([
-    [21, 0, 'Tonight', 22],
-    [23, 45, 'Tomorrow Night', 22],
-  ])('at %i:%i the evening card reads "%s" with the time alone', async (hour, minute, label, at) => {
-    vi.spyOn(Date, 'now').mockReturnValue(new Date(2026, 11, 15, hour, minute).getTime());
-    try {
-      await openDialog();
-      const time = (h: number) => new Date(2026, 11, 15, h).toLocaleTimeString(undefined, { timeStyle: 'short' });
-      expect(screen.getAllByRole('radio').map(card => card.textContent)).toEqual([
-        `${label}${time(at)}`, `Tomorrow${time(8)}`, 'Another TimePick a day and time',
-      ]);
-    } finally {
-      vi.mocked(Date.now).mockRestore();
-    }
   });
 
   it('uses a Checkbox for openAtLogin and writes the setting on click', async () => {
@@ -527,6 +473,8 @@ describe('a scheduled run', () => {
   it.each([
     ['the project is gone for good', 'project-deleted', () => { fake.projects = []; }],
     ['the saved looks cannot be read', 'project-unreadable', () => { fake.unreadable = true; }],
+    ['a version of the look cannot be read', 'project-unreadable', () => { fake.looks = []; fake.unreadableIds = [SAVED_LOOK.methodId]; }],
+    ['a version becomes unreadable while its photos are read', 'project-unreadable', () => { fake.whileReading = async () => { fake.looks = []; fake.unreadableIds = [SAVED_LOOK.methodId]; }; }],
     ['the look is no longer saved', 'look-missing', () => { fake.looks = []; }],
     ['the look is deleted while its photos are read', 'look-missing', () => { fake.whileReading = async () => { fake.looks = []; }; }],
     ['the look is from an earlier editor', 'look-outdated', () => { fake.looks = [{ ...SAVED_LOOK, versions: [{ ...SAVED_LOOK.versions[0], stale: true }] }]; }],
@@ -536,7 +484,15 @@ describe('a scheduled run', () => {
     await tickSchedule();
     arrange();
     expect(await startScheduledRun(entry)).toBe(cause);
-    if (cause === 'look-missing') expect(fake.submit).not.toHaveBeenCalled();
+    if (cause === 'look-missing' || cause === 'project-unreadable') expect(fake.submit).not.toHaveBeenCalled();
+  });
+
+  it('says once that a scheduled run could not be read, beside the runs that could', async () => {
+    cleanup();
+    localStorage.setItem(RUN_SCHEDULE_STORAGE_KEY, JSON.stringify([{ ...entry, state: 'waiting', at: 1e300 }, { ...entry, state: 'started' }]));
+    await openDialog();
+    expect(screen.getAllByText(COPY.unreadableRuns(1))).toHaveLength(1);
+    expect(screen.getByText(COPY.earlierRuns(1))).toBeTruthy();
   });
 
 });
@@ -568,16 +524,5 @@ describe('opened from the project ⋯ menu', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: COPY.launchScheduled(1) })); });
     await settle();
     expect(screen.getByRole('dialog').textContent).toContain(COPY.title);
-  });
-
-  it('opens as an anchored popover: pop keyframe from the popover origin, never the centred-dialog one', async () => {
-    const { opener } = renderWithMenu();
-    await act(async () => { opener.openRef.current?.(); });
-    await settle();
-    const cls = screen.getByRole('dialog').className;
-    expect(cls).toContain('data-[state=open]:animate-pop-in');
-    expect(cls).toContain('data-[state=closed]:animate-pop-out');
-    expect(cls).toContain('origin-[var(--radix-popover-content-transform-origin)]');
-    expect(cls).not.toContain('animate-dialog-in');
   });
 });

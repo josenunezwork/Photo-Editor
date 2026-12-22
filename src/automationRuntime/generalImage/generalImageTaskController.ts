@@ -76,7 +76,8 @@ import { askTurnOutcomeOfPhase, sharedAskTurnMemory, type AskTurnMemory } from '
 import { createGeneralImageTaskDelivery } from './generalImageTaskDelivery';
 import { defaultGeneralImageRequirement, initialGeneralImageTaskView, newGeneralImageTaskId, snapshotGeneralImageTaskView } from './generalImageTaskView';
 import { readImageRouteBlocker, regionalImageCallCeilingMicros, regionalImageDisclosedHoldMicros } from './imageRouteAvailability';
-import { createGeneralImageProgramTask, orderLayerProgramDrafts, restoreLayerProgramDraft, type GeneralImageFrameHandoff, type GeneralImageProgramSession } from './generalImageProgramTask';
+import { orderLayerProgramDrafts, restoreLayerProgramDraft } from './generalImageProgramDrafts';
+import type { GeneralImageFrameHandoff, GeneralImageProgramSession } from './generalImageProgramTask';
 import { createGeneralImageTaskKeep, type GeneralImageTaskLifecycle, type ProgramMemoryDraft, type ReplayedProgram } from './generalImageTaskKeep';
 import { createGeneralImageClickScope } from './generalImageClickScope';
 import type { GeneralImageTaskControllerOptions } from './generalImageTaskOptions';
@@ -1064,6 +1065,11 @@ export function createGeneralImageTaskController(
         ...(nextAreaOrigin !== undefined ? { areaOrigin: nextAreaOrigin } : {}),
         maxImageCostMicros: isLocalFrameTask() ? 0 : remainder,
         maxModelCostMicros: modelRemainder,
+        ...(view.phase === 'published' ? { earlierRequest: Object.freeze({
+          declined: direction === null ? view.goalCoverage?.declined ?? [] : [],
+          notAddressed: direction === null ? view.goalCoverage?.notAddressed ?? [] : [],
+          keptDirections: userDirections.length,
+        }) } : {}),
       });
       taskApprovedReferences = [];
       lifecycle.currentSourceKey = capture.sourceKey;
@@ -1143,7 +1149,9 @@ export function createGeneralImageTaskController(
     begin,
   });
 
-  const runLayerProgram = createGeneralImageProgramTask(worker, canvas, options, {
+  // The layer-program engine loads when the first run needs it, before that run makes any model or image call.
+  let layerProgramTask: ReturnType<typeof createLayerProgramTask> | null = null;
+  const createLayerProgramTask = (engine: typeof import('./generalImageProgramTask')) => engine.createGeneralImageProgramTask(worker, canvas, options, {
     ...(turnMemory ? { priorTurns } : {}),
     lifecycle,
     spend,
@@ -1212,6 +1220,20 @@ export function createGeneralImageTaskController(
     nextCandidateNumber: () => ++candidateSequence,
     retainDeadlineDelivery: (taskId, candidateId) => { deadlineDelivery = { taskId, candidateId }; },
   });
+  const runLayerProgram = async (runEpoch: number, frameHandoff?: GeneralImageFrameHandoff): Promise<void> => {
+    if (!layerProgramTask) {
+      let engine: typeof import('./generalImageProgramTask');
+      try {
+        engine = await import('./generalImageProgramTask');
+      } catch {
+        fail(runEpoch, 'internal', "The image engine didn't load. Check your connection, then try again.", 'failed');
+        return;
+      }
+      if (!live(runEpoch)) return;
+      layerProgramTask ??= createLayerProgramTask(engine);
+    }
+    await layerProgramTask(runEpoch, frameHandoff);
+  };
 
   const keep = createGeneralImageTaskKeep(canvas, lifecycle, {
     memoryDrafts,
@@ -1450,6 +1472,9 @@ export function createGeneralImageTaskController(
           source: input.assets.find(asset => asset.role === 'source') ?? null,
           goal: input.goal,
           requirements: Object.freeze([defaultGeneralImageRequirement(input.goal)]),
+          ...(input.earlierRequest ? { goalCoverage: Object.freeze({
+            state: 'unknown' as const, declined: input.earlierRequest.declined, notAddressed: input.earlierRequest.notAddressed, unclear: Object.freeze([]),
+          }) } : {}),
           ...spend.viewFields(),
           ...(priorImageReceipts ? { imageReceipts: priorImageReceipts } : {}),
           stopSettlement: null,

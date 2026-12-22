@@ -41,7 +41,7 @@ import {
   type ProjectAutomationSourceSummary,
   type ProjectAutomationSubmission,
 } from './projectAutomationModel';
-import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { EnergyMark } from '@/ui/primitives/energyMark';
 import { energyView } from '@/ui/primitives/energy';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { LibraryThumbnailImage } from '@/ui/projects/LibraryThumbnailImage';
@@ -432,7 +432,7 @@ export function ProjectAutomationWorkspace({
                   ? 'project-automation-close-blocked-status'
                   : undefined
               }
-              className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} min-w-8 shrink-0 items-center justify-center rounded bg-control-fill px-2 text-secondary transition-colors hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45`}
+              className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} min-w-8 shrink-0 items-center justify-center rounded bg-control-fill px-2 text-secondary transition-colors hover:bg-control-fill-hover hover:text-primary disabled:cursor-not-allowed disabled:opacity-dim aria-disabled:cursor-not-allowed aria-disabled:opacity-dim`}
               aria-disabled={running || undefined}
               onClick={handleClose}
               type="button"
@@ -686,7 +686,7 @@ export function ProjectAutomationWorkspace({
                       ? 'project-automation-disabled-reason'
                       : undefined
                   }
-                  className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-on-action transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-45 aria-disabled:cursor-not-allowed aria-disabled:opacity-45`}
+                  className={`focus-ring inline-flex ${DIALOG_ACTION_HEIGHT_CLASS} items-center justify-center gap-2 rounded bg-action ring-1 ring-inset ring-action-border px-4 text-[12px] font-medium text-on-action transition-colors hover:bg-action-hover disabled:cursor-not-allowed disabled:opacity-dim aria-disabled:cursor-not-allowed aria-disabled:opacity-dim`}
                   disabled={!plan || !execution.available}
                   aria-disabled={running || undefined}
                   onClick={() => void startRun()}

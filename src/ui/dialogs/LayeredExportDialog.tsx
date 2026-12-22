@@ -7,12 +7,8 @@ import { useEditorStore } from '@/state/editorStore';
 import { useCanvasActions } from '@/ui/canvas/CanvasActionsContext';
 import { Dialog, Tooltip } from '@/ui/primitives';
 import { DIALOG_CANCEL_BUTTON_CLASS, DIALOG_SUBMIT_BUTTON_CLASS } from '@/ui/primitives/dialogLayout';
-import {
-  DIALOG_SECTION_LABEL_CLASS,
-  DialogChoiceCards,
-  type DialogChoice,
-  type DialogTone,
-} from '@/ui/primitives/dialogParts';
+import { DIALOG_SECTION_LABEL_CLASS, type DialogTone } from '@/ui/primitives/dialogParts';
+import { DialogChoiceCards, type DialogChoice } from '@/ui/primitives/dialogChoiceParts';
 import { TEXT_FIELD_CLASS } from '@/ui/primitives/textFieldClass';
 import { LAYERED_EXPORT_DIALOG_COPY as COPY } from './layeredExportCopy';
 import { LayeredExportReportComparison } from './LayeredExportReportComparison';
@@ -82,7 +78,7 @@ export function LayeredExportDialog({ request, onClose }: { request: LayeredExpo
   const message = phase === 'preparing' ? COPY.preparing : phase === 'releasing' ? COPY.releasing : phase === 'requesting' ? COPY.requesting
     : phase === 'ready' ? COPY.ready : state.result?.status === 'download-requested' ? COPY.requested
       : state.result?.status === 'download-unconfirmed' ? COPY.unconfirmed
-        : state.result?.status === 'discarded' ? COPY.discarded : phase === 'failed' ? COPY.notRequested : '';
+        : state.result?.status === 'discarded' ? COPY.discarded : phase === 'failed' && !state.error?.includes(COPY.notRequested) ? COPY.notRequested : '';
 
   const subtitle = (() => {
     if (details) {

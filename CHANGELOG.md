@@ -28,6 +28,13 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Select photos with a dragged box, arrow keys and **Shift**, find one with **/**, and open **Photo Info** with **I**.
 - A saved look can be deleted from **Saved Looks ▸ More ▸ Delete…**, after a question that says how many photos were made with it.
 - Selecting or filtering photos no longer moves the grid, and **Activity** sits in the project list's side rail.
+- The project page shows how far along the photos are: chosen, edited, checked and delivered, with what needs you and what happened while you were away.
+- **Products** shows a project as a table with codes, colors and shots. Import a product list, set a shot list, see what is missing, and rename photos from product details.
+- **Destinations…** remembers each place a project is exported to, its settings, and which photos it still needs.
+- **Save as Template…** and duplicating a setup start the next project the same way. The Projects page can show a list as well as tiles.
+- **Back Up Project…** now carries product groups and details, instructions, saved decisions and saved looks, and lists what it holds first.
+- A brand kit holds a logo and two fonts, and **Place Logo** puts the logo on the open photo.
+- **Quick Look** takes rating and flag keys, and large projects scroll and mark photos faster.
 - **Run Automation…** can try one photo first, and **Stop** keeps the finished ones.
 - The desktop app's **Watch Folder…** and **Schedule…** buttons say what each is doing.
 
@@ -37,6 +44,17 @@ altered behavior. Internal refactors, tests, and docs-only changes don't need on
 - Moving, aligning and transforming go by the visible artwork. Filter dialogs show an area at 100%.
 - Flipping a painted layer keeps the paint where it is, and restyling part of a text line no longer moves the line.
 - **Effect Presets** in the editor are now called **Looks**.
+- Showing or hiding a layer is no longer an **Undo** step, and it no longer clears **Redo**.
+- **Undo** and **Redo** step an unfinished text edit from the menu and the **History** panel as well as the keys. Undo buttons elsewhere ask you to finish the text first.
+- A 16-bit photo stays 16-bit in the project file, in a duplicate and in a recovery copy.
+- **Image Size** takes a resolution and print size in inches or centimeters, and can keep hard edges. **Rotate Image by Angle** and **Reveal All** are new.
+- **Merge Layers**, **Merge Group** and **Merge Visible** join **Merge Down**, and **Cmd/Ctrl+E** follows the selection.
+- **Free Transform** snaps to guides, edges and equal spaces, and works on several selected layers from the Inspector too.
+- **View ▸ Two Up** shows another open tab beside the canvas, with its own zoom.
+- Document tabs have a menu: **Close Others**, **Close to the Right**, **Close Saved**, **Duplicate** and **Show in** its project.
+- **Film Grain** no longer repeats as a visible pattern. Photos that already use it look the same.
+- Dragging opacity or a layer in a deep stack is smoother on large photos.
+- A file over the size limits can be opened as a reduced copy, and a save that could not be opened again is refused before it replaces anything.
 
 #### Look and feel
 - US spelling, icons, cursors and button styles match across the app. Fewer notices interrupt, and recent ones stay in a list.

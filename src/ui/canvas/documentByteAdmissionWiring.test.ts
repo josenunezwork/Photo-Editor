@@ -9,12 +9,12 @@ import { describe, expect, it } from 'vitest';
  * copy, or upload exists is admission theater. Runtime tests cannot see that
  * ordering — the refused path performs no observable work either way — so this
  * suite pins it at the source level for every UI-shaped guarded callback,
- * following the source-scanning precedent of `MenuBar.memoDeps.test.ts` and
- * the agent-run rollback isolation suite. (That suite's own reference scan
+ * following the source-scanning precedent of the agent-run rollback isolation suite. (That suite's own reference scan
  * matches file paths in raw text, so it is deliberately not named here.)
  */
 
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
+const GEOMETRY_TRANSACTION = readFileSync(fileURLToPath(new URL('./manualGeometryTransaction.ts', import.meta.url)), 'utf8');
 const DOCUMENT_IO = readFileSync(fileURLToPath(new URL('./hooks/useDocumentIO.ts', import.meta.url)), 'utf8');
 
 function callbackSlice(source: string, sourceLabel: string, startAnchor: string, endAnchor: string): string {
@@ -115,13 +115,13 @@ describe('byte admission precedes the first allocation in every UI-shaped guarde
   it('routes scaleImage to the shared checked geometry executor', () => {
     const slice = callbackSlice(CANVAS_VIEW, 'CanvasView', 'const scaleImage = useCallback', 'const contentAwareScale = useCallback');
 
-    expect(slice).toContain("executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight })");
+    expect(slice).toContain("executeManualDocumentGeometry({ kind: 'scale-image', width: safeWidth, height: safeHeight, ...(sampling ? { sampling } : {}) }");
   });
 
   it('makes durable and transient geometry admissions before codec preparation and resource work', () => {
     const transaction = callbackSlice(
-      CANVAS_VIEW,
-      'CanvasView',
+      GEOMETRY_TRANSACTION,
+      'manualGeometryTransaction',
       'const plannedSelectionBytes = planned.selectionPlan?.outputBytes',
       'const retainedBefore = beforeBundle',
     );

@@ -1,4 +1,5 @@
 import { DialogWait } from '@/ui/primitives/Waiting';
+import { DIALOG_WIDTH_MD } from '@/ui/primitives/dialogLayout';
 import { MASK_COMMAND_COPY } from '@/ui/dialogs/maskCommandCopy';
 import { appHeaderName, displayMenuItems, isDesktopAccountsHost, useOpenSettingsEvent } from '@/ui/dialogs/accounts/settingsEntry';
 import { getPlatformHost } from '@/lib/platform/host/platformHost';
@@ -27,13 +28,13 @@ import { EDITOR_ACTION_ERROR_COPY as EDITOR_ERROR } from '@/ui/canvas/editorActi
 import { clipboardErrorMessage, copyPaletteToClipboard, copyTextToClipboard, readPaletteFromClipboard } from '@/lib/clipboard/clipboardText';
 import { CLIPBOARD_IMAGE_DOWNSCALES, clipboardImageScalePercent } from '@/lib/clipboard/clipboardImage';
 import { cropToSelectionSummary } from '@/lib/cropToSelection';
-import { imageScaleSummary } from '@/lib/dimensions';
 import { editorHandoffDownloadFilename, editorHandoffPayload } from '@/lib/shell/editorHandoff';
 import { exportFileNameDraft, saveTextFile, sourcePhotoExportFormat, type ExportFormat } from '@/lib/export/encode';
 import type { ExportSubmission } from '@/ui/dialogs/exportWorkspaceModel';
 // Type-only: erased at build time, so the lazy ExportDialog chunk boundary and
 // the entry-chunk budget are both untouched by naming its submit contract here.
 import type { ExportBatchControls } from '@/ui/dialogs/exportBatchCopy';
+import type { GuideLine } from '@/lib/shell/guideLayout';
 import { NEW_GUIDE_ERROR_COPY } from '@/ui/dialogs/newGuideDialogCopy';
 import { flattenImageSummary } from '@/lib/flattenImage';
 import { effectComparisonControlMeta } from '@/lib/effect/effectComparison';
@@ -76,6 +77,7 @@ import { canLayerClipToBelow } from '@/model/LayerClipping';
 import { layerMaskApplyDisabledReason, layerMaskCreateOptions, layerMaskEditLockedReason } from '@/lib/layer/layerMaskActions';
 import { layerUngroupLockedReason } from '@/lib/layer/layerUngroup';
 import { layerMergeDownActionMeta, layerMergeDownSummary } from '@/lib/layer/layerMerge';
+import { layerMergeKeyMergesSelection, layerMergeSetMeta } from '@/lib/layer/layerMergeSet';
 import { layerStackSummaryPayload } from '@/lib/layer/layerStackSummary';
 import { layerContentBounds } from '@/lib/layer/layerContentBounds';
 import { useLayerDuplicateWorkflow } from '@/ui/layout/menuBar/useLayerDuplicateWorkflow';
@@ -98,6 +100,7 @@ import { useLibraryStore } from '@/state/libraryStore';
 import { layerName } from '@/state/editorStateHelpers';
 import { rememberedPhotoActionValues } from '@/ui/dialogs/photoActionSessionMemory';
 import { ASK_ENTRY_COPY } from '@/lib/shell/askEntryCopy';
+import { useCanvasDraftHistoryStore } from '@/lib/shell/canvasDraftHistory';
 import { openCreativeStudio } from '@/lib/automation/studio/creativeStudioLayout';
 import {
   AUTOMATION_PANEL_VISIBILITY_EVENT,
@@ -174,7 +177,11 @@ const ClearHistoryDialog = retryableLazy(async () => ({
 import { closeLayerUngroupReview, requestLayerUngroupReview, useLayerUngroupReviewStore } from '@/ui/dialogs/layerUngroupReviewStore';
 import { closeLayerMaskReview, requestLayerMaskReview, useLayerMaskReviewStore } from '@/ui/dialogs/layerMaskReviewStore';
 import { LayerMaskReviewLoadBoundary, LayerMaskReviewLoadFailureNotice } from '@/ui/dialogs/LayerMaskReviewLoadBoundary';
+import { usePaletteHeadStart } from './menuBar/usePaletteHeadStart';
 import { paletteDisabledReason as resolvePaletteDisabledReason, type PaletteDisabledReasonContext } from '@/ui/layout/menuBar/paletteDisabledReason';
+import { layerSetTarget } from '@/lib/layer/layerSetTransform';
+import { layerSetFixedReason } from '@/lib/shell/layerSetFixedReason';
+import { flipLayerOrSet, rotateLayerOrSet } from '@/state/layerSetTransform';
 import { LAYER_TRANSFORM_COPY, MENU_BAR_COPY } from '@/ui/layout/menuBarCopy';
 import { MENU_BAR_SELECTION_COPY } from '@/ui/layout/menuBarSelectionCopy';
 import { useHorizontalOverflow } from '@/ui/layout/useHorizontalOverflow';
@@ -183,6 +190,7 @@ import { openTransformSelection } from '@/ui/canvas/transformSelectionState';
 import { commandPublishedForDocument, normalizeLayerOperationIds, reselectableSelection, useEditorStore, type LayerAlignKind, type LayerAlignTarget, type LayerAnchor, type PanelId } from '@/state/editorStore';
 import { useDocumentExceptEffectPreview } from '@/state/effectPreviewDocument';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
+import { canShowTwoUp, toggleTwoUp, useTwoUpStore } from '@/state/twoUpStore';
 import { useRecoveryCheckpointsWaiting } from '@/ui/canvas/hooks/useRecoveryCheckpointsWaiting';
 import { RECOVERY_NONE_WAITING } from '@/ui/canvas/recoverySessionCopy';
 import { MATCH_COLOR_COPY } from '@/ui/canvas/hooks/matchColorCopy';
@@ -211,7 +219,7 @@ import { PANEL_NAVIGATION_COPY, panelNavigationLabel } from './panelNavigationCo
 //   2. Dialog and recipe loaders      — Dialogs share a prefetched lazy barrel; recipe data loads only from invoked callbacks.
 //   3. Catalog metadata and helpers   — Static tables and pure transforms keep menu-tree inputs deterministic.
 //   4. Command and rendering closure  — Store and canvas bindings, keymap, menus, registry, submitters, and JSX remain together.
-// Search for "── N." to jump. Readers that parse this file as text: @/lib/shell/toolStatus.test.ts, ../dialogs/MenuBar.dialogMargins.test.ts, MenuBar.memoDeps.test.ts, MenuBar.commandPaletteBoundary.test.ts, MenuBar.experienceToggle.test.tsx.
+// Search for "── N." to jump.
 // A chmod-000 audit (SHAPE1 S-B, 2026-09-15) put the real reader set at 30 files; the rest are repo-wide walkers that survive any move. One of them forbids this file
 // from naming its own feature, so it is deliberately unnamed here: the agent-look feature boundary asserts that no eager shell file mentions it at all.
 // ─────────────────────────────────────────────────────────────────────────────
@@ -274,6 +282,7 @@ const DuplicateLayerDialog = retryableSurface(async () => ({ default: (await imp
 const RenameLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RenameLayerDialog }), 'Rename Layer', 'dialog', { rows: 1 });
 const TextLayerDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TextLayerDialog }), 'Text Layer', 'dialog', { widthClass: 'w-[min(460px,calc(100vw-24px))]', rows: 5, title: 'Add Text Layer' });
 const CanvasSizeDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).CanvasSizeDialog }), 'Canvas Size', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
+const RotateImageDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).RotateImageDialog }), 'Rotate Image', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 4 });
 const TrimDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).TrimDialog }), 'Trim', 'dialog', { widthClass: 'w-[min(520px,calc(100vw-24px))]', rows: 5 });
 const SizeOnlyDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).SizeOnlyDialog }), 'Image Size');
 const NewGuideDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).NewGuideDialog }), 'New Guide');
@@ -290,6 +299,9 @@ const PreferencesDialog = retryableSurface(async () => ({ default: (await import
 const ShortcutsDialog = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).ShortcutsDialog }), 'Shortcuts', 'dialog', { widthClass: 'w-[min(720px,calc(100vw-24px))]', rows: 10, title: 'Keyboard Shortcuts' });
 const AboutDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/AboutDialog')).AboutDialog }), 'About', 'dialog', { title: null });
 const DocumentInfoDialog = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/info/DocumentInfoDialog')).DocumentInfoDialog }), 'Document Info', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 8 });
+/** A logo lands as a mark on the photo, not over it: this share of its width or height, whichever fills first. */
+const BRAND_LOGO_SHARE = 0.4;
+const BrandKitsDialog = retryableSurface(async () => ({ default: (await import('@/ui/hub/BrandKitsDialog')).BrandKitsDialog }), 'Brand Kits', 'dialog', { widthClass: DIALOG_WIDTH_MD, rows: 4 });
 const LayerUngroupDialogHost = retryableSurface(async () => ({ default: (await importMenuBarDialogs()).LayerUngroupDialogHost }), 'Layer Ungroup', 'dialog', { title: null });
 // First-use (`mask-reuse-lazy/`), not part of the idle-warmed dialog group.
 const LayerMaskReviewDialogHost = retryableSurface(async () => ({ default: (await import('@/ui/dialogs/LayerMaskReviewDialogHost')).LayerMaskReviewDialogHost }), 'Layer Mask Review', 'dialog', { widthClass: 'w-[min(480px,calc(100vw-24px))]', rows: 2, title: null });
@@ -378,6 +390,7 @@ const CHECKED_TOGGLE_TITLES: Readonly<Record<string, readonly [whenOn: string, w
   'editor.view.toggle-before-after-compare': ['Hide Before and After', 'Show Before and After'],
   'editor.view.toggle-panels': ['Hide Panels', 'Show Panels'],
   'editor.view.toggle-performance-hud': ['Hide Performance HUD', 'Show Performance HUD'],
+  'editor.view.toggle-two-up': ['Single', 'Two Up'],
   'editor.view.toggle-zen-mode': ['Exit Zen Mode', 'Zen Mode'],
 };
 const PANEL_TOGGLE_ID = /^editor\.window\.toggle-[a-z-]+-panel$/;
@@ -439,14 +452,14 @@ function mapDropdownItems(
   });
 }
 
-function forEachDropdownLeaf(items: DropdownItem[], visit: (item: DropdownItem) => void): void {
+function forEachDropdownLeaf(items: DropdownItem[], visit: (item: DropdownItem, path: string) => void, path = ''): void {
   for (const item of items) {
     if (item.children?.length) {
-      forEachDropdownLeaf(item.children, visit);
+      forEachDropdownLeaf(item.children, visit, path + ' › ' + item.label);
       continue;
     }
 
-    visit(item);
+    visit(item, path);
   }
 }
 
@@ -619,7 +632,7 @@ function includeAutomationInWorkspaceReset(
  * the same sentence, taken from the same constant so the two cannot drift.
  *
  * Declared at module scope on purpose: a binding inside the component would owe
- * `MenuBar.memoDeps.test.ts` a dependency-array entry it does not need.
+ * the menu memo a dependency-array entry it does not need.
  */
 function runDocumentGeometryEdit(apply: () => void, actions: CanvasActions | null): void {
   if (useEditorStore.getState().resourceBridge?.executeManualDocumentGeometry) {
@@ -776,7 +789,7 @@ export const MenuBarLaunchers = memo(function MenuBarLaunchers({
           <span className="hidden truncate lg:inline">{paletteLauncher.label}</span>
           <span className="sr-only lg:hidden">{paletteLauncher.compactLabel}</span>
         </span>
-        <kbd className="numeric hidden shrink-0 rounded-[6px] bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-muted lg:inline">
+        <kbd className="numeric hidden shrink-0 rounded-[6px] bg-control-fill px-1.5 py-0.5 text-[11px] leading-none text-secondary lg:inline">
           {shortcutGlyphLabel(paletteLauncher.shortcut)}
         </kbd>
       </button>
@@ -881,11 +894,9 @@ export function MenuBar() {
   const snapLayerToAnchor = useEditorStore((state) => state.snapLayerToAnchor);
   const centerLayer = useEditorStore((state) => state.centerLayer);
   const resetLayerTransform = useEditorStore((state) => state.resetLayerTransform);
-  const flipLayer = useEditorStore((state) => state.flipLayer);
   const fitLayerToBounds = useEditorStore((state) => state.fitLayerToBounds);
   const fillLayerToBounds = useEditorStore((state) => state.fillLayerToBounds);
   const cropLayerToBounds = useEditorStore((state) => state.cropLayerToBounds);
-  const rotateLayerByDegrees = useEditorStore((state) => state.rotateLayerByDegrees);
   const setLayerClipToBelow = useEditorStore((state) => state.setLayerClipToBelow);
   const setAdjustmentScope = useEditorStore((state) => state.setAdjustmentScope);
   const setActiveTool = useEditorStore((state) => state.setActiveTool);
@@ -901,6 +912,7 @@ export function MenuBar() {
   const toggleAnnotations = useEditorStore((state) => state.toggleAnnotations);
   const toggleGuideSnapping = useEditorStore((state) => state.toggleGuideSnapping);
   const addGuide = useEditorStore((state) => state.addGuide);
+  const addGuides = useEditorStore((state) => state.addGuides);
   const clearGuides = useEditorStore((state) => state.clearGuides);
   const togglePixelGrid = useEditorStore((state) => state.togglePixelGrid);
   const togglePerfHud = useEditorStore((state) => state.togglePerfHud);
@@ -913,6 +925,8 @@ export function MenuBar() {
   const setAppearanceTheme = useEditorStore((state) => state.setAppearanceTheme);
   const setExperienceMode = useEditorStore((state) => state.setExperienceMode);
   const zenMode = useEditorStore((state) => state.zenMode);
+  const twoUpOpen = useTwoUpStore((state) => state.open);
+  const twoUpPossible = useDocumentTabsStore(canShowTwoUp);
   const hubOpen = useEditorStore((state) => state.hubOpen);
   const hubFileCommands = useSyncExternalStore(subscribeHubFileMenuCommands, getHubFileMenuCommands);
   const projectUndoMenu = useSyncExternalStore(subscribeProjectUndoMenu, getProjectUndoMenu);
@@ -944,6 +958,7 @@ export function MenuBar() {
   const [automationPanelCollapsed, setAutomationPanelCollapsed] = useState(loadAutomationPanelCollapsed);
   const [hasCustomProSplit, setHasCustomProSplit] = useState(hasSavedProPanelDockSplit);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
+  const paletteTypedAhead = usePaletteHeadStart(commandPaletteOpen);
   const { visit: documentNavigatorVisit, openDocumentNavigator, closeDocumentNavigator,
     loadFailed: documentNavigatorLoadFailed, failDocumentNavigatorLoad, dismissDocumentNavigatorLoadFailure } = useDocumentNavigatorLauncher();
   const commandPaletteSearchRef = useRef<CommandPaletteSearchSnapshot | null>(null);
@@ -968,6 +983,7 @@ export function MenuBar() {
   const [colorRangeDialogMounted, setColorRangeDialogMounted] = useState(false);
   const [canvasDialogOpen, setCanvasDialogOpen] = useState(false);
   const [trimDialogOpen, setTrimDialogOpen] = useState(false);
+  const [rotateDialogOpen, setRotateDialogOpen] = useState(false);
   const [scaleDialogOpen, setScaleDialogOpen] = useState(false);
   const [newGuideDialogOpen, setNewGuideDialogOpen] = useState(false);
   const [smartObjectCommitReview, setSmartObjectCommitReview] = useState<{
@@ -989,6 +1005,8 @@ export function MenuBar() {
   const [newGuidePosition, setNewGuidePosition] = useState(0);
   const [aboutDialogOpen, setAboutDialogOpen] = useState(false);
   const [documentInfoOpen, setDocumentInfoOpen] = useState(false);
+  const [brandKitsOpen, setBrandKitsOpen] = useState(false);
+  const [brandKitsMounted, setBrandKitsMounted] = useState(false);
   const [recentDialogOpen, setRecentDialogOpen] = useState(false);
   const [preferencesDialogOpen, setPreferencesDialogOpen] = useState(false);
   // Each Settings… (Cmd+,) bumps the request so Accounts opens again even when nothing else changed. A pending
@@ -997,6 +1015,8 @@ export function MenuBar() {
   const [accountsRequest, setAccountsRequest] = useState(0);
   const settingsSeq = useRef(0);
   useOpenSettingsEvent(() => { settingsSeq.current += 1; setAccountsRequest(settingsSeq.current); }, isDesktopAccountsHost(getPlatformHost()));
+  const placeBrandLogo = useCallback(async (file: File) =>
+    await actions?.openImageFile(file, 'place', { recordRecent: false, placeWithin: BRAND_LOGO_SHARE }) === true, [actions]);
   const handleAccountsRequest = useCallback((request: number) => {
     setAccountsRequest(current => (current === request ? 0 : current));
   }, []);
@@ -1025,10 +1045,6 @@ export function MenuBar() {
   const [newWidth, setNewWidth] = useState(1600);
   const [newHeight, setNewHeight] = useState(1000);
   const [newDpi, setNewDpi] = useState(72);
-  const [scaleWidth, setScaleWidth] = useState(1600);
-  const [scaleHeight, setScaleHeight] = useState(1000);
-  const [scaleAspectLocked, setScaleAspectLocked] = useState(true);
-  const [scaleAspectRatio, setScaleAspectRatio] = useState(1.6);
   const [casDialogOpen, setCasDialogOpen] = useState(false);
   /**
    * The open parameterised photo action, or null (IMP32). One piece of state for all 21: the
@@ -1062,10 +1078,6 @@ export function MenuBar() {
       if (outcome?.status === 'applied') recordAppliedPhotoAction(open.method, photoActionTitle(open.label), values);
     });
   }, [actions, photoAction, photoActionValues]);
-  const [casWidth, setCasWidth] = useState(1600);
-  const [casHeight, setCasHeight] = useState(1000);
-  const [casAspectLocked, setCasAspectLocked] = useState(false);
-  const [casAspectRatio, setCasAspectRatio] = useState(1.6);
   const [fill, setFill] = useState<NewDocumentFill>('transparent');
   const [exportFormat, setExportFormat] = useState<ExportFormat>('png');
   const [exportQuality, setExportQuality] = useState(0.92);
@@ -1129,7 +1141,7 @@ export function MenuBar() {
   // close animations and focus return stay intact (the ExportDialog contract).
   const menuDialogOpenRequested = newDialogOpen || newLayerDialogOpen || newGroupDialogOpen
     || renameLayerDialogOpen || textLayerDialogOpen
-    || canvasDialogOpen || trimDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
+    || canvasDialogOpen || trimDialogOpen || rotateDialogOpen || scaleDialogOpen || casDialogOpen || newGuideDialogOpen
     || colorRangeDialogOpen || recentDialogOpen || photoAction !== null
     || savedSelectionDialogMode !== null || saveAsDialogOpen
     || shortcutsDialogOpen || layerUngroupReviewOpen;
@@ -1255,6 +1267,13 @@ export function MenuBar() {
   const canMergeDown = !mergeDownMeta.disabled;
   const stampVisibleMeta = useMemo(() => stampVisibleActionMeta(document), [document]);
   const canStampVisible = !stampVisibleMeta.disabled;
+  const mergeVisibleMeta = useMemo(() => layerMergeSetMeta(document, 'visible'), [document]);
+  const mergeRootIds = useMemo(
+    () => (document ? normalizeLayerOperationIds(document, selectedLayerIds, 'structural') : []),
+    [document, selectedLayerIds],
+  );
+  const mergeLayersMeta = useMemo(() => layerMergeSetMeta(document, 'selected', mergeRootIds), [document, mergeRootIds]);
+  const mergeKeyMergesSelection = document !== null && layerMergeKeyMergesSelection(document, mergeRootIds);
   // Both photographic merges read the same normalized multi-select set, so the two
   // menu items agree on eligibility and differ only in label and algorithm.
   const mergeSelectionIds = useMemo(
@@ -1292,6 +1311,11 @@ export function MenuBar() {
   ));
   const canApplyMask = !layerMaskApplyDisabledReason(activeLayer);
   const hasSelection = Boolean(document?.selection?.bounds);
+  // A group or several selected layers turn and flip together, about their shared frame.
+  const turnTarget = layerSetTarget(document, activeLayer?.id, selectedLayerIds);
+  const turnSet = turnTarget !== null;
+  const turnSetReason = turnTarget && layerSetFixedReason(turnTarget);
+  const hasSavedSelection = useEditorStore((state) => (state.document ? (state.savedSelections[state.document.id]?.length ?? 0) > 0 : false));
   const canAlignLayer = activeLayer?.type === 'raster' && activeLayer.locked !== true;
   const canFitPixelLayer = activeLayer?.type === 'raster' && !activeLayer.text && activeLayer.locked !== true;
   const canCropPixelLayer = canFitPixelLayer && !activeLayer.vector;
@@ -1322,6 +1346,8 @@ export function MenuBar() {
   // when a menu row's enabled state or label actually changes.
   const canUndo = history.undoStack.length > 0;
   const canRedo = history.redoStack.length > 0;
+  // An unfinished Pen path, lasso or text edit takes Undo and Redo, by key and by menu alike; Clear History stays the document's.
+  const draftHistory = useCanvasDraftHistoryStore((state) => state.draft);
   const hasGuides = (document?.guides.length ?? 0) > 0;
   const currentWorkspaceResetSummary = useMemo(
     () => includeAutomationInWorkspaceReset(
@@ -1383,58 +1409,15 @@ export function MenuBar() {
     && showPanels
     && !automationPanelCollapsed
     && visiblePanelIds.every((panel) => collapsedPanels[panel]);
-  const scaleSizeHint = document
-    ? imageScaleSummary({
-        aspectLocked: scaleAspectLocked,
-        height: scaleHeight,
-        sourceHeight: document.height,
-        sourceWidth: document.width,
-        width: scaleWidth,
-      })
-    : undefined;
-  const casSizeHint = document
-    ? imageScaleSummary({
-        aspectLocked: casAspectLocked,
-        height: casHeight,
-        sourceHeight: document.height,
-        sourceWidth: document.width,
-        width: casWidth,
-      })
-    : undefined;
-
-  // Seed each visit before paint to keep the previous draft out of the reopened dialog.
-  // `withTransientRevision` replaces the document on slider ticks, so key the seeds on
-  // identity and dimensions to preserve the draft across those revisions.
-  const documentId = document?.id ?? null;
-  const documentWidth = document?.width ?? null;
-  const documentHeight = document?.height ?? null;
-
-  const seedScaleSize = useCallback(() => {
-    if (documentWidth === null || documentHeight === null) return;
-    setScaleWidth(documentWidth);
-    setScaleHeight(documentHeight);
-    setScaleAspectLocked(true);
-    setScaleAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
-  }, [documentHeight, documentWidth]);
-  useLayoutEffect(() => {
-    if (scaleDialogOpen) seedScaleSize();
-  }, [scaleDialogOpen, documentId, seedScaleSize]);
-
-  const seedCasSize = useCallback(() => {
-    if (documentWidth === null || documentHeight === null) return;
-    setCasWidth(documentWidth);
-    setCasHeight(documentHeight);
-    setCasAspectLocked(false);
-    setCasAspectRatio(documentHeight > 0 ? documentWidth / documentHeight : 1);
-  }, [documentHeight, documentWidth]);
-  useLayoutEffect(() => {
-    if (casDialogOpen) seedCasSize();
-  }, [casDialogOpen, documentId, seedCasSize]);
-
   const openNewDialog = useCallback(() => {
+    // Said before the form, not after it is filled in.
+    if (actions?.canAddDocumentTab === false) {
+      actions.showToast(documentTabLimitMessage(), 'error');
+      return;
+    }
     setMenuDialogsMounted(true);
     setNewDialogOpen(true);
-  }, []);
+  }, [actions]);
   const openNewGuideDialog = useCallback(() => {
     const currentDocument = useEditorStore.getState().document;
 
@@ -1635,8 +1618,13 @@ export function MenuBar() {
   }, []);
 
   const openMergeDownDialog = useCallback(() => {
-    const currentDocument = useEditorStore.getState().document;
+    const { document: currentDocument, selectedLayerIds: selectedIds } = useEditorStore.getState();
     const activeLayerId = currentDocument?.activeLayerId ?? null;
+
+    if (currentDocument && layerMergeKeyMergesSelection(currentDocument, normalizeLayerOperationIds(currentDocument, selectedIds, 'structural'))) {
+      actions?.mergeLayers('selected');
+      return;
+    }
 
     if (!layerMergeDownSummary(currentDocument, activeLayerId)) {
       actions?.mergeDown();
@@ -1746,58 +1734,6 @@ export function MenuBar() {
       setSaveAsDialogOpen(false);
     }
   }, [saveAsDialogOpen, saveAsVisitIsCurrent]);
-
-  const setScaleAspectLock = useCallback((locked: boolean) => {
-    if (locked && scaleHeight > 0) {
-      setScaleAspectRatio(scaleWidth / scaleHeight);
-    }
-
-    setScaleAspectLocked(locked);
-  }, [scaleHeight, scaleWidth]);
-
-  const setLinkedScaleWidth = useCallback((width: number) => {
-    const nextWidth = Math.max(1, Math.round(width));
-    setScaleWidth(nextWidth);
-
-    if (scaleAspectLocked) {
-      setScaleHeight(Math.max(1, Math.round(nextWidth / scaleAspectRatio)));
-    }
-  }, [scaleAspectLocked, scaleAspectRatio]);
-
-  const setLinkedScaleHeight = useCallback((height: number) => {
-    const nextHeight = Math.max(1, Math.round(height));
-    setScaleHeight(nextHeight);
-
-    if (scaleAspectLocked) {
-      setScaleWidth(Math.max(1, Math.round(nextHeight * scaleAspectRatio)));
-    }
-  }, [scaleAspectLocked, scaleAspectRatio]);
-
-  const setCasAspectLock = useCallback((locked: boolean) => {
-    if (locked && casHeight > 0) {
-      setCasAspectRatio(casWidth / casHeight);
-    }
-
-    setCasAspectLocked(locked);
-  }, [casHeight, casWidth]);
-
-  const setLinkedCasWidth = useCallback((width: number) => {
-    const nextWidth = Math.max(1, Math.round(width));
-    setCasWidth(nextWidth);
-
-    if (casAspectLocked) {
-      setCasHeight(Math.max(1, Math.round(nextWidth / casAspectRatio)));
-    }
-  }, [casAspectLocked, casAspectRatio]);
-
-  const setLinkedCasHeight = useCallback((height: number) => {
-    const nextHeight = Math.max(1, Math.round(height));
-    setCasHeight(nextHeight);
-
-    if (casAspectLocked) {
-      setCasWidth(Math.max(1, Math.round(nextHeight * casAspectRatio)));
-    }
-  }, [casAspectLocked, casAspectRatio]);
 
   const openColorRangeDialog = useCallback(() => {
     requestColorRangeDialogOpen();
@@ -1922,7 +1858,7 @@ export function MenuBar() {
     const currentDocument = useEditorStore.getState().document;
 
     if (!currentDocument) {
-      actions?.showToast('Open or create a document before copying layer stack summary', 'error');
+      actions?.showToast('Open or create a document before copying layer stack summary.', 'error');
       return;
     }
 
@@ -2045,7 +1981,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.savedColors.length === 0) {
-      actions?.showToast('Save colors before copying palette CSS tokens', 'error');
+      actions?.showToast('Save colors before copying palette CSS tokens.', 'error');
       return;
     }
 
@@ -2059,7 +1995,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.savedColors.length === 0) {
-      actions?.showToast('Save colors before copying the saved palette', 'error');
+      actions?.showToast('Save colors before copying the saved palette.', 'error');
       return;
     }
 
@@ -2082,7 +2018,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.recentColors.length === 0) {
-      actions?.showToast('Pick, paste, or edit colors before copying recent colors', 'error');
+      actions?.showToast('Pick, paste, or edit colors before copying recent colors.', 'error');
       return;
     }
 
@@ -2096,7 +2032,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.recentColors.length === 0) {
-      actions?.showToast('Pick, paste, or edit colors before copying recent color CSS tokens', 'error');
+      actions?.showToast('Pick, paste, or edit colors before copying recent color CSS tokens.', 'error');
       return;
     }
 
@@ -2110,7 +2046,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.recentColors.length === 0) {
-      actions?.showToast('Pick, paste, or edit colors before saving recent colors', 'error');
+      actions?.showToast('Pick, paste, or edit colors before saving recent colors.', 'error');
       return;
     }
 
@@ -2120,7 +2056,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.recentColors.length === 0) {
-      actions?.showToast('No recent colors to clear', 'error');
+      actions?.showToast('No recent colors to clear.', 'error');
       return;
     }
 
@@ -2131,7 +2067,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (state.savedColors.length <= 1) {
-      actions?.showToast('Save at least 2 colors before sorting the palette', 'error');
+      actions?.showToast('Save at least 2 colors before sorting the palette.', 'error');
       return;
     }
 
@@ -2147,7 +2083,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (!state.document) {
-      actions?.showToast('Open or create a document before copying document status', 'error');
+      actions?.showToast('Open or create a document before copying document status.', 'error');
       return;
     }
 
@@ -2161,7 +2097,7 @@ export function MenuBar() {
     const state = useEditorStore.getState();
 
     if (!state.document) {
-      actions?.showToast('Open or create a document before copying history summary', 'error');
+      actions?.showToast('Open or create a document before copying history summary.', 'error');
       return;
     }
 
@@ -2273,7 +2209,7 @@ export function MenuBar() {
     const layer = activeLayerOf(currentDocument);
 
     if (!currentDocument || !layer) {
-      actions?.showToast('Select a layer before copying layer status', 'error');
+      actions?.showToast('Select a layer before copying layer status.', 'error');
       return;
     }
 
@@ -2292,7 +2228,7 @@ export function MenuBar() {
     const selection = state.document?.selection ?? null;
 
     if (!selection?.bounds) {
-      actions?.showToast('Make a selection before copying selection status', 'error');
+      actions?.showToast('Make a selection before copying selection status.', 'error');
       return;
     }
 
@@ -2347,7 +2283,7 @@ export function MenuBar() {
     const currentDocument = state.document;
 
     if (!currentDocument) {
-      actions?.showToast('Open or create a document before copying Navigator view summary', 'error');
+      actions?.showToast('Open or create a document before copying Navigator view summary.', 'error');
       return;
     }
 
@@ -2535,6 +2471,7 @@ export function MenuBar() {
   const menusWithDisabledReasons = useMemo(() => {
     const { runEdit } = inlineTextDraftAdmission(actions);
     const noDocumentReason = menuCommandsCopy.openOrCreateDocument;
+    const noSavedSelectionReason = hasDocument ? MENU_BAR_SELECTION_COPY.noSavedSelection : noDocumentReason;
     // Spread last: a block replaces whatever the row's coarser gate said.
     const blockedRow = (block: LayerCommandBlock | null): Partial<DropdownItem> => block
       ? { disabled: true, disabledReason: block.reason, alreadySatisfied: block.alreadySatisfied }
@@ -2723,6 +2660,7 @@ export function MenuBar() {
           commandAliasTitle: 'Toggle Automation Panel',
           commandId: 'editor.window.toggle-automation-panel',
           commandTitle: 'Open Automation Panel in Pro Workspace',
+          actionKey: 'panel:automation',
           label: 'Automation in Pro',
           onSelect: () => openAutomationPanel(false),
         };
@@ -2731,6 +2669,7 @@ export function MenuBar() {
       return {
         commandAliasTitle: 'Toggle Automation Panel',
         commandId: 'editor.window.toggle-automation-panel',
+        ...(automationPanelCollapsed ? { actionKey: 'panel:automation' } : {}),
         label: 'Automation',
         checked: !automationPanelCollapsed,
         standaloneToggle: true,
@@ -2740,6 +2679,7 @@ export function MenuBar() {
 
     const focusAutomationPanelItem = (): DropdownItem => ({
       commandAliasTitle: 'Focus Automation Panel',
+      actionKey: 'panel:automation',
       commandId: 'editor.window.focus-automation-panel',
       managesFocusOnClose: __AGENT_RUNS__,
       disabled: automationPanelFocused,
@@ -2785,6 +2725,7 @@ export function MenuBar() {
           commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
           commandId: 'editor.window.toggle-' + panel + '-panel',
           commandTitle: 'Open ' + panelLabels[panel] + ' Panel in Pro Workspace',
+          actionKey: 'panel:' + panel,
           label: panelLabels[panel] + ' in Pro',
           onSelect: () => openProPanel(panel, false),
         };
@@ -2796,11 +2737,10 @@ export function MenuBar() {
         return {
           commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
           commandId: 'editor.window.toggle-' + panel + '-panel',
-          disabled: showPanels && activeEssentialPanel === panel,
-          disabledReason: showPanels && activeEssentialPanel === panel
-            ? label + ' is already open in the Focus Dock'
-            : undefined,
+          // One dock, one panel: a tick marks the one showing, and choosing it again just goes to it.
+          checked: showPanels && activeEssentialPanel === panel,
           commandTitle: 'Open ' + label + ' Panel',
+          actionKey: 'panel:' + panel,
           label,
           onSelect: () => focusDockPanel(panel),
         };
@@ -2813,6 +2753,8 @@ export function MenuBar() {
       return {
         commandAliasTitle: 'Toggle ' + panelLabels[panel] + ' Panel',
         commandId: 'editor.window.toggle-' + panel + '-panel',
+        // Showing a hidden panel and going to it are one act; hiding it is another.
+        ...(visible ? {} : { actionKey: 'panel:' + panel }),
         label: panelLabels[panel],
         checked: visible,
         standaloneToggle: true,
@@ -2843,6 +2785,7 @@ export function MenuBar() {
 
       return {
         commandAliasTitle: 'Focus ' + panelLabels[panel] + ' Panel',
+        actionKey: 'panel:' + panel,
         commandId: 'editor.window.focus-' + panel + '-panel',
         label: 'Focus ' + label,
         managesFocusOnClose: true,
@@ -2851,6 +2794,7 @@ export function MenuBar() {
     };
 
     const goToPanelItem = (panel: PanelId): DropdownItem => ({
+      actionKey: 'panel:' + panel,
       commandId: 'editor.window.go-to-' + panel + '-panel',
       label: panelNavigationLabel(panel, experienceMode),
       sideEffect: 'view',
@@ -3009,6 +2953,12 @@ export function MenuBar() {
     // `paletteOnly` rows never render in the menu; they register in the palette
     // and automation catalog under their menu's group, keeping older command
     // ids (saved recipes, palette searches) working after a row leaves the menu.
+    const undoRow = draftHistory
+      ? { label: draftHistory.canUndo ? draftHistory.stepLabel : null, disabled: !draftHistory.canUndo, run: () => draftHistory.step('undo') }
+      : { label: undoLabel, disabled: !canUndo, run: () => undo('press') };
+    const redoRow = draftHistory
+      ? { label: draftHistory.canRedo ? draftHistory.stepLabel : null, disabled: !draftHistory.canRedo, run: () => draftHistory.step('redo') }
+      : { label: redoLabel, disabled: !canRedo, run: () => redo('press') };
     const menus: WorkspaceMenu[] = [
       {
         label: 'File',
@@ -3038,6 +2988,11 @@ export function MenuBar() {
           { label: '-' },
           { commandId: 'editor.file.review-recovery-checkpoints', humanOnly: true, label: 'Review Recovery Copies…', opensDialog: true, sideEffect: 'view', disabled: !recoveryCheckpointsWaiting, disabledReason: RECOVERY_NONE_WAITING, onSelect: () => actions?.reviewRecoveryCheckpoints?.() },
           { commandId: 'editor.file.document-info', humanOnly: true, label: 'Document Info…', opensDialog: true, sideEffect: 'view', disabled: !hasDocument, onSelect: () => setDocumentInfoOpen(true) },
+          { commandId: 'editor.file.duplicate-document', humanOnly: true, label: 'Duplicate Document', sideEffect: 'external',
+            disabled: !hasDocument || actions?.canAddDocumentTab === false,
+            disabledReason: hasDocument && actions?.canAddDocumentTab === false ? documentTabLimitMessage() : undefined,
+            onSelect: () => { void actions?.duplicateDocumentTab?.(actions.activeDocumentTabId); } },
+          { commandId: 'editor.file.brand-kits', humanOnly: true, label: 'Brand Kits…', opensDialog: true, sideEffect: 'view', onSelect: () => { setBrandKitsMounted(true); setBrandKitsOpen(true); } },
           // Discards the open document with its layers and undo history. It was
           // gated only as a side effect of living in the File menu, whose group
           // rule classifies everything as external; the loss is the point here.
@@ -3145,8 +3100,8 @@ export function MenuBar() {
           // useDialogFocusRestore, so clear pendingDialogOpener right away.
           { label: 'Command Palette…', opensDialog: true, shortcut: SHORTCUTS.commandPalette, onSelect: () => { rememberDialogOpener(null); setCommandPaletteOpen(true); } },
           { label: '-' },
-          { commandId: 'editor.edit.undo', label: undoLabel ? 'Undo ' + undoLabel : 'Undo', shortcut: SHORTCUTS.undo, disabled: !canUndo, onSelect: () => undo('press') },
-          { commandId: 'editor.edit.redo', label: redoLabel ? 'Redo ' + redoLabel : 'Redo', shortcut: SHORTCUTS.redo, disabled: !canRedo, onSelect: () => redo('press') },
+          { commandId: 'editor.edit.undo', label: undoRow.label ? 'Undo ' + undoRow.label : 'Undo', shortcut: SHORTCUTS.undo, disabled: undoRow.disabled, onSelect: undoRow.run },
+          { commandId: 'editor.edit.redo', label: redoRow.label ? 'Redo ' + redoRow.label : 'Redo', shortcut: SHORTCUTS.redo, disabled: redoRow.disabled, onSelect: redoRow.run },
           { label: 'Clear History', sideEffect: 'destructive', tone: 'danger', disabled: !canUndo && !canRedo, onSelect: () => openClearHistoryReview() },
           { label: '-' },
           {
@@ -3320,8 +3275,8 @@ export function MenuBar() {
         ],
         // Step Backward and Step Forward run the same handlers as Undo and Redo; Ctrl+Y is bound in keymap.ts.
         paletteOnly: [
-          { label: 'Step Backward', disabled: !canUndo, onSelect: () => undo('press') },
-          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: !canRedo, onSelect: () => redo('press') },
+          { label: 'Step Backward', disabled: undoRow.disabled, onSelect: undoRow.run },
+          { label: 'Step Forward', shortcut: SHORTCUTS.redoAlt, disabled: redoRow.disabled, onSelect: redoRow.run },
         ],
       },
       {
@@ -3343,9 +3298,11 @@ export function MenuBar() {
           { label: 'Rotate 90° CW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(true), actions) },
           { label: 'Rotate 90° CCW', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument(false), actions) },
           { label: geometryEditRotate180Label, commandId: 'editor.image.rotate-180', sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => runDocumentGeometryEdit(() => rotateDocument('half'), actions) },
+          { label: 'Rotate Image by Angle…', commandId: 'editor.image.rotate-by-angle', humanOnly: true, opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setRotateDialogOpen(true) },
           { label: '-' },
           { label: 'Crop to Selection', sideEffect: 'destructive', disabled: !hasSelection, onSelect: openCropToSelectionDialog },
           { label: 'Trim…', opensDialog: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => setTrimDialogOpen(true) },
+          { label: 'Reveal All', commandId: 'editor.image.reveal-all', humanOnly: true, sideEffect: 'reversible-edit', disabled: !hasDocument, onSelect: () => actions?.revealAll?.() },
           { label: '-' },
           { label: 'Flatten Image', sideEffect: 'destructive', disabled: !hasDocument, onSelect: openFlattenImageDialog },
           { label: '-' },
@@ -3421,8 +3378,8 @@ export function MenuBar() {
           {
             label: 'Visibility & Locking',
             children: [
-              // Layer visibility is document state: these run through
-              // runDocumentCommand, land on the undo stack, and change what exports.
+              // Layer visibility is document state: these add no History step, but they are
+              // saved, mark the photo unsaved, and change what exports.
               // Inference read the leading Show/Hide as a View-menu camera verb and
               // reported them to agents as 'view' — i.e. as changing nothing.
               {
@@ -3513,10 +3470,29 @@ export function MenuBar() {
           {
             label: 'Merge Down',
             sideEffect: 'destructive',
-            shortcut: SHORTCUTS.mergeDown,
+            shortcut: mergeKeyMergesSelection ? undefined : SHORTCUTS.mergeDown,
             disabled: !canMergeDown,
             disabledReason: mergeDownMeta.disabledReason,
             onSelect: openMergeDownDialog,
+          },
+          {
+            commandId: 'editor.layer.merge-layers',
+            humanOnly: true,
+            label: mergeLayersMeta.label,
+            sideEffect: 'destructive',
+            shortcut: mergeKeyMergesSelection ? SHORTCUTS.mergeDown : undefined,
+            disabled: !mergeLayersMeta.plan,
+            disabledReason: mergeLayersMeta.disabledReason,
+            onSelect: () => actions?.mergeLayers('selected'),
+          },
+          {
+            commandId: 'editor.layer.merge-visible',
+            humanOnly: true,
+            label: mergeVisibleMeta.label,
+            sideEffect: 'destructive',
+            disabled: !mergeVisibleMeta.plan,
+            disabledReason: mergeVisibleMeta.disabledReason,
+            onSelect: () => actions?.mergeLayers('visible'),
           },
           { label: '-' },
           // Only an adjustment layer has more than one choice here; any other layer gets the clipping toggle itself.
@@ -3610,27 +3586,27 @@ export function MenuBar() {
               },
               {
                 label: 'Flip Layer Horizontal',
-                disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
-                onSelect: () => editActiveLayer((layerId) => flipLayer(layerId, 'horizontal')),
+                disabled: turnSet ? turnSetReason !== null : !canAlignLayer,
+                disabledReason: turnSet ? turnSetReason ?? undefined : layerTransformDisabledReason,
+                onSelect: () => editActiveLayer((layerId) => flipLayerOrSet(layerId, 'horizontal')),
               },
               {
                 label: 'Flip Layer Vertical',
-                disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
-                onSelect: () => editActiveLayer((layerId) => flipLayer(layerId, 'vertical')),
+                disabled: turnSet ? turnSetReason !== null : !canAlignLayer,
+                disabledReason: turnSet ? turnSetReason ?? undefined : layerTransformDisabledReason,
+                onSelect: () => editActiveLayer((layerId) => flipLayerOrSet(layerId, 'vertical')),
               },
               {
                 label: 'Rotate Layer 90° CCW',
-                disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
-                onSelect: () => editActiveLayer((layerId) => rotateLayerByDegrees(layerId, -90)),
+                disabled: turnSet ? turnSetReason !== null : !canAlignLayer,
+                disabledReason: turnSet ? turnSetReason ?? undefined : layerTransformDisabledReason,
+                onSelect: () => editActiveLayer((layerId) => rotateLayerOrSet(layerId, -90)),
               },
               {
                 label: 'Rotate Layer 90° CW',
-                disabled: !canAlignLayer,
-                disabledReason: layerTransformDisabledReason,
-                onSelect: () => editActiveLayer((layerId) => rotateLayerByDegrees(layerId, 90)),
+                disabled: turnSet ? turnSetReason !== null : !canAlignLayer,
+                disabledReason: turnSet ? turnSetReason ?? undefined : layerTransformDisabledReason,
+                onSelect: () => editActiveLayer((layerId) => rotateLayerOrSet(layerId, 90)),
               },
             ],
           },
@@ -3849,12 +3825,14 @@ export function MenuBar() {
                 ...(activeLayer?.type === 'group' && ungroupLockedReason ? { disabledReason: ungroupLockedReason } : {}), onSelect: () => activeLayer && requestLayerUngroupReview(activeLayer.id) },
               {
                 label: collapseAllGroupsMeta.label,
+                sideEffect: 'view',
                 disabled: collapseAllGroupsMeta.disabled,
                 disabledReason: collapseAllGroupsMeta.disabledReason,
                 onSelect: () => setAllGroupsCollapsed(true),
               },
               {
                 label: expandAllGroupsMeta.label,
+                sideEffect: 'view',
                 disabled: expandAllGroupsMeta.disabled,
                 disabledReason: expandAllGroupsMeta.disabledReason,
                 onSelect: () => setAllGroupsCollapsed(false),
@@ -3886,7 +3864,8 @@ export function MenuBar() {
         label: 'Select',
         items: [
           { label: 'All', shortcut: SHORTCUTS.selectAll, disabled: !hasDocument, onSelect: selectAll },
-          { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !hasDocument, onSelect: selectNone },
+          // Satisfied, not refused: a recipe that deselects with nothing selected still runs.
+          { label: 'None', shortcut: SHORTCUTS.selectNone, disabled: !document?.selection, disabledReason: !hasDocument ? noDocumentReason : MENU_BAR_SELECTION_COPY.nothingSelected, alreadySatisfied: hasDocument, onSelect: selectNone },
           { label: 'Reselect', shortcut: SHORTCUTS.reselect, disabled: !canReselect, disabledReason: !hasDocument ? noDocumentReason : MENU_BAR_SELECTION_COPY.nothingToReselect, onSelect: () => useEditorStore.getState().reselect() },
           { label: 'Invert', shortcut: SHORTCUTS.selectInvert, disabled: !document?.selection, disabledReason: !hasDocument ? noDocumentReason : MASK_COMMAND_COPY.noSelection, onSelect: invertSelection },
           {
@@ -4043,8 +4022,8 @@ export function MenuBar() {
             commandId: 'editor.select.load-selection',
             sideEffect: 'reversible-edit',
             opensDialog: true,
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
+            disabled: !hasSavedSelection,
+            disabledReason: noSavedSelectionReason,
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('load'),
           },
           {
@@ -4052,8 +4031,8 @@ export function MenuBar() {
             commandId: 'editor.select.manage-saved-selections',
             sideEffect: 'view',
             opensDialog: true,
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
+            disabled: !hasSavedSelection,
+            disabledReason: noSavedSelectionReason,
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('manage'),
           },
           // Deletion requires explicit review even though History can restore the stored record.
@@ -4063,8 +4042,8 @@ export function MenuBar() {
             sideEffect: 'destructive',
             tone: 'danger',
             opensDialog: true,
-            disabled: !hasDocument,
-            disabledReason: noDocumentReason,
+            disabled: !hasSavedSelection,
+            disabledReason: noSavedSelectionReason,
             onSelect: () => useEditorStore.getState().openSavedSelectionDialog('delete'),
           },
         ],
@@ -4157,6 +4136,17 @@ export function MenuBar() {
             onSelect: toggleCompareEffects,
           },
           { label: '-' },
+          {
+            commandId: 'editor.view.toggle-two-up',
+            humanOnly: true,
+            label: 'Two Up',
+            checked: twoUpOpen,
+            standaloneToggle: true,
+            shortcut: SHORTCUTS.twoUp,
+            disabled: !twoUpPossible,
+            disabledReason: 'Open another document to see two at once',
+            onSelect: toggleTwoUp,
+          },
           { commandId: 'editor.view.toggle-zen-mode', label: 'Zen Mode', checked: zenMode, standaloneToggle: true, shortcut: SHORTCUTS.zenMode, onSelect: () => useEditorStore.getState().toggleZenMode() },
           { commandId: 'editor.view.toggle-performance-hud', label: 'Performance HUD', checked: showPerfHud, standaloneToggle: true, onSelect: togglePerfHud },
           {
@@ -4172,6 +4162,7 @@ export function MenuBar() {
           {
             label: APPEARANCE_COPY.menu,
             children: APPEARANCE_CHOICES.map(({ value, label }) => ({
+              actionKey: 'appearance:' + value,
               humanOnly: true,
               label,
               checked: appearance.theme === value,
@@ -4200,6 +4191,7 @@ export function MenuBar() {
           // Appearance above is the one theme control in the menu; this quick
           // flip stays for the palette and recipes.
           {
+            actionKey: 'appearance:' + (resolveThemeMode(appearance.theme) === 'light' ? 'dark' : 'light'),
             commandId: 'editor.view.toggle-theme',
             label: resolveThemeMode(appearance.theme) === 'light' ? 'Switch to Dark Theme' : 'Switch to Light Theme',
             onSelect: () => useEditorStore.getState().toggleAppearanceTheme(),
@@ -4315,13 +4307,13 @@ export function MenuBar() {
     menuEffectPreview, addAdjustmentLayer, addEffectToActiveLayer, addLayerMask, alignLayer, allPanelsCollapsed,
     allPanelsExpanded, appearance, setAppearanceTheme, applyAutoColor, applyAutoContrast, applyAutoLevels, applyAutoWhiteBalance,
     automationPanelCollapsed, automationPanelFocused, legacyRunActive, canAddEffect,
-    canAlignLayer, canAlignLayerToSelection, canApplyMask, canCenterText,
+    canAlignLayer, turnSet, turnSetReason, canAlignLayerToSelection, canApplyMask, canCenterText,
     canCombineLayerBoundsWithSelection, canCombineTextWithSelection, canCopyText, canCropPixelLayer,
     canCropPixelLayerToSelection, canCutPixels,
     canFitPixelLayer, canFitPixelLayerToSelection, canFitText, canFitTextToSelection, canFitViewToActiveLayer,
     canFitViewToSelection, canLayerBoundsToSelection, canMergeDown, canRasterizeText, hasMatchColorReference,
     canRasterizeVector, canResetWorkspace, canSetGroupNormal, canSetGroupPassThrough, canStampVisible,
-    canRedo, canReselect, canTextToSelection, canUndo, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode,
+    canRedo, canReselect, canTextToSelection, canUndo, canVectorPathToSelection, centerLayer, centerTextLayer, changeExperienceMode, draftHistory,
     clearGuides, clearRecentColorsFromMenu, collapseAllGroupsMeta, collapsedPanels, compareEffectsEnabled,
     copyActiveLayerHandoff, copyActiveLayerStatus, copyActiveTextLayer, copyAutomationRecipePack,
     copyColorCssTokens, copyContrastSummary, copyDocumentStatus, copyEditorHandoffPack, copyHistorySummary,
@@ -4331,9 +4323,9 @@ export function MenuBar() {
     downloadAutomationRecipePack, duplicateActiveLayer, effectComparisonMeta, essentialsFocusDock,
     expandAllGroupsMeta, experienceMode, exposureFusionMeta, fillLayerToBounds, fitLayerToBounds,
     fitTextLayerToBounds, fitTextLayerToWidth, fitViewToActiveLayer, fitViewToSelection, flipDocument,
-    flipLayer, focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSelection,
+    focusStackMeta, groupActiveLayer, hasActiveLayer, hasCustomProSplit, hasDocument, hasGuides, hasRasterBelow, hasSavedSelection, hasSelection,
     goToPanel, invertSelection, isolateLayerVisibility, lastFilter, lastPickDisabledReason, lastPickedColor,
-    layerBlocks, layerBoundsToSelection, mergeDownMeta, moveActiveLayer, moveActiveLayerToBoundary,
+    layerBlocks, layerBoundsToSelection, mergeDownMeta, mergeKeyMergesSelection, mergeLayersMeta, mergeVisibleMeta, moveActiveLayer, moveActiveLayerToBoundary,
     colorRangeCommand, openAgentRunWorkspace, openApplyLayerMaskDialog, openAutomationPanel, openCropToSelectionDialog,
     openDeleteLayerDialog, openDeleteLayerMaskDialog, openDeleteSelectedLayersDialog, openDuplicateLayerDialog, openDuplicateLayerOptionsDialog, openLayerViaCopy,
     openExportDialog, quickExportLast, openLayeredExport, openFlattenImageDialog, openMergeDownDialog, openNewDialog, openNewGroupDialog, openPhotoAction,
@@ -4343,17 +4335,17 @@ export function MenuBar() {
     maskClipboard, quickMaskActive,
     convertToSmartObject, editingSmartObjectContents, rasterizeSmartObject,
     rasterizeTextLayer, rasterizeVectorLayer, recentColors, recoveryCheckpointsWaiting, redo, redoLabel, resetLayerTransform, revertRefusal,
-    rotateDocument, rotateLayerByDegrees, sampleTourItems, saveContrastPair, saveLastPickedColor,
+    rotateDocument, sampleTourItems, saveContrastPair, saveLastPickedColor,
     saveRecentColors, savedColors, savedPaletteUndo, selectAll, selectFromActiveLayerMask, selectLuminosity, selectNone, selectedLayerIds,
     sendLastPickedColorToOppositeSwatch, setAboutDialogOpen, setDocumentInfoOpen, setActiveTool, setAdjustmentScope,
-    setAllGroupsCollapsed, setAllPanelsCollapsed, setCanvasDialogOpen, setTrimDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
+    setAllGroupsCollapsed, setAllPanelsCollapsed, setBrandKitsMounted, setBrandKitsOpen, setCanvasDialogOpen, setTrimDialogOpen, setRotateDialogOpen, setCasDialogOpen, setImageSizePackOpen, setMarketplaceBatchOpen,
     openClearHistoryReview, setCommandPaletteOpen, setLayerBlendMode, setLayerClipToBelow,
     setLayerColorLabel, setLayerLocked, setLayerVisibility, setPreferencesDialogOpen, setReadableBackground,
     setReadableForeground, setRecentDialogOpen, setScaleDialogOpen, setShortcutsDialogOpen, showAllLayers,
     showAnnotations, showGuides, showPanels, showPerfHud, showPixelGrid, showRulers, snapLayerToAnchor, snapToGuides,
     sortSavedPalette, stampVisibleMeta, textLayerToSelection, toggleCompareEffects, toggleGuideSnapping,
     toggleAnnotations, toggleGuides, toggleLayerMaskEnabled, togglePanel, togglePanels, togglePerfHud, togglePixelGrid,
-    toggleRulers, undo, undoLabel, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
+    toggleRulers, twoUpOpen, twoUpPossible, undo, undoLabel, undoSavedPaletteChange, vectorLayerToSelection, windowMenuTriggerRef, zenMode,
     hubOpen, hubFileCommands, projectUndoMenu, projectUndoName, projectRedoName,
   ]);
 
@@ -4452,6 +4444,15 @@ export function MenuBar() {
     const { runEdit } = inlineTextDraftAdmission(actions);
 
     for (const menu of menusWithDisabledReasons) {
+      // A plain-label row is `menuOnly` and its command sits in `paletteOnly`, so the place comes from the row and is read by title.
+      const places = new Map<string, string>();
+      forEachDropdownLeaf(menu.items, (item, path) => {
+        if (item.label === '-') return;
+        const place = menu.label + path;
+        places.set(menuCommandTitle(item), place);
+        const original = item.menuOnly ? plainRowOriginalLabel(item.label) : undefined;
+        if (original) places.set(menuCommandTitle({ ...item, label: original }), place);
+      });
       forEachDropdownLeaf([...menu.items, ...(menu.paletteOnly ?? [])], (item) => {
         const onSelect = item.onSelect;
 
@@ -4469,24 +4470,29 @@ export function MenuBar() {
           ...(item.sideEffect ? { sideEffect: item.sideEffect } : {}),
         });
 
+        const menuPath = places.get(title);
+        const appearanceInUse = item.actionKey?.startsWith('appearance:') === true && item.checked === true;
+
         paletteCommands.push({
           ...(automation ? { automation } : {}),
           ...(item.humanOnly ? { humanOnly: true } : {}),
           ...(item.managesFocusOnClose ? { managesFocusOnClose: true } : {}),
           id: menuLeafPaletteId(menu.label, item, automation?.id),
           title,
-          ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : {}),
+          ...(menu.label === 'Edit' && title === 'Free Transform' ? { actionKey: 'tool:transform' } : item.actionKey ? { actionKey: item.actionKey } : {}),
           group: menu.label,
+          ...(menuPath ? { menuPath } : {}),
           shortcut: item.shortcut,
           keywords: joinCommandKeywords(
             item.commandId === 'editor.window.agent-run' ? 'agent run local automation ai assistant prompt engine'
               : item.commandId === 'editor.view.toggle-theme' ? 'dark mode light mode theme appearance'
+              : item.actionKey?.startsWith('appearance:') ? 'theme appearance mode color scheme'
               : item.commandId === 'editor.file.review-recovery-checkpoints' ? 'recovery autosave crash restore checkpoints'
               : item.commandAliasTitle ? commandAliasKeywords?.(item.commandAliasTitle) : undefined,
             commandAliasKeywords?.(title),
           ),
-          enabled: !item.disabled,
-          ...(item.disabledReason ? { disabledReason: item.disabledReason } : {}),
+          enabled: !item.disabled && !appearanceInUse,
+          ...(appearanceInUse ? { disabledReason: APPEARANCE_COPY.alreadyOn } : item.disabledReason ? { disabledReason: item.disabledReason } : {}),
           ...(item.alreadySatisfied ? { alreadySatisfied: true } : {}),
           run: onSelect,
         });
@@ -4767,16 +4773,6 @@ export function MenuBar() {
     setExportFileName((current) => exportFileNameDraft(current, format));
   };
 
-  const submitScaleImage = () => {
-    actions?.scaleImage({ width: scaleWidth, height: scaleHeight });
-    setScaleDialogOpen(false);
-  };
-
-  const submitContentAwareScale = () => {
-    actions?.contentAwareScale({ width: casWidth, height: casHeight });
-    setCasDialogOpen(false);
-  };
-
   const submitNewGuide = (position: number): string | undefined => {
     if (!document || !guidePositionInBounds(newGuideOrientation, position, document)) {
       return NEW_GUIDE_ERROR_COPY.invalidPosition;
@@ -4796,6 +4792,15 @@ export function MenuBar() {
       return NEW_GUIDE_ERROR_COPY.addFailed;
     }
 
+    showAddedGuides();
+  };
+
+  const submitGuideLayout = (lines: readonly GuideLine[]): string | undefined => {
+    if (addGuides(lines) === 0) return NEW_GUIDE_ERROR_COPY.layoutExists;
+    showAddedGuides();
+  };
+
+  const showAddedGuides = () => {
     setNewGuideDialogOpen(false);
     // An added guide is always seen, even if guides were hidden, so it is its own confirmation.
     if (!useEditorStore.getState().showGuides) toggleGuides();
@@ -4831,6 +4836,7 @@ export function MenuBar() {
               onOpenChange={setCommandPaletteOpen}
               onReturnFocus={focusCommandPaletteLauncher}
               previousSearch={commandPaletteSearchRef.current}
+              typedAhead={paletteTypedAhead}
               onSearchSnapshotChange={rememberCommandPaletteSearch}
               open
             />
@@ -5043,39 +5049,10 @@ export function MenuBar() {
             open={textLayerDialogOpen}
           />
           <CanvasSizeDialog onOpenChange={setCanvasDialogOpen} open={canvasDialogOpen} />
+          <RotateImageDialog onOpenChange={setRotateDialogOpen} open={rotateDialogOpen} />
           <TrimDialog onOpenChange={setTrimDialogOpen} open={trimDialogOpen} />
-          <SizeOnlyDialog
-            actionLabel="Resize"
-            aspectLocked={scaleAspectLocked}
-            height={scaleHeight}
-            onAspectLockedChange={setScaleAspectLock}
-            onHeightChange={setLinkedScaleHeight}
-            onOpenChange={setScaleDialogOpen}
-            onReset={seedScaleSize}
-            onSubmit={submitScaleImage}
-            onWidthChange={setLinkedScaleWidth}
-            open={scaleDialogOpen}
-            sizeHint={scaleSizeHint}
-            summaryLabel="New size"
-            title="Image Size"
-            width={scaleWidth}
-          />
-          <SizeOnlyDialog
-            actionLabel="Scale"
-            aspectLocked={casAspectLocked}
-            height={casHeight}
-            onAspectLockedChange={setCasAspectLock}
-            onHeightChange={setLinkedCasHeight}
-            onOpenChange={setCasDialogOpen}
-            onReset={seedCasSize}
-            onSubmit={submitContentAwareScale}
-            onWidthChange={setLinkedCasWidth}
-            open={casDialogOpen}
-            sizeHint={casSizeHint}
-            summaryLabel="New size"
-            title="Content-Aware Scale"
-            width={casWidth}
-          />
+          <SizeOnlyDialog kind="image" onOpenChange={setScaleDialogOpen} onSubmit={(size) => actions?.scaleImage(size)} open={scaleDialogOpen} />
+          <SizeOnlyDialog kind="content-aware" onOpenChange={setCasDialogOpen} onSubmit={(size) => actions?.contentAwareScale(size)} open={casDialogOpen} />
           <PhotoActionDialog
             label={photoAction?.label ?? ''}
             method={photoAction?.method ?? ''}
@@ -5097,10 +5074,8 @@ export function MenuBar() {
             documentHeight={document?.height ?? null}
             documentWidth={document?.width ?? null}
             onOpenChange={setNewGuideDialogOpen}
-            onOrientationChange={(orientation) => {
-              setNewGuideOrientation(orientation);
-              setNewGuidePosition(Math.round(((orientation === 'vertical' ? document?.width : document?.height) ?? 0) / 2));
-            }}
+            onOrientationChange={setNewGuideOrientation}
+            onSubmitLayout={submitGuideLayout}
             onPositionChange={setNewGuidePosition}
             onSubmit={submitNewGuide}
             open={newGuideDialogOpen}
@@ -5182,6 +5157,11 @@ export function MenuBar() {
           <AboutDialog open={aboutDialogOpen} onOpenChange={setAboutDialogOpen} />
           <DocumentInfoDialog open={documentInfoOpen} onOpenChange={setDocumentInfoOpen} />
         </SeparateSuspense>
+      ) : null}
+      {brandKitsMounted ? (
+        <Suspense fallback={null}>
+          <BrandKitsDialog open={brandKitsOpen} onOpenChange={setBrandKitsOpen} onPlaceLogo={hasDocument && !hubOpen && actions ? placeBrandLogo : undefined} />
+        </Suspense>
       ) : null}
       {clearHistoryWorkflow.review ? (
         <HistoryClearLoadBoundary onFailure={(visit) => {

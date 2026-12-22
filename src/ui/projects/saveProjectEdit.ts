@@ -1,11 +1,11 @@
 import type { Document } from '@/model/Document';
 import type { LibraryDocumentRef, LibraryProject, SnapshotFidelity } from '@/lib/library/types';
 import type { CanvasActions } from '@/ui/canvas/CanvasActionsContext';
-import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences, projectMetadataBytes } from '@/lib/library/libraryDb';
+import { loadProjectStrict, MAX_DOCUMENT_VERSIONS, mutateProjectTileReferences, ProjectFromNewerVersionError, projectMetadataBytes } from '@/lib/library/libraryDb';
 import { STORAGE_FULL_OPERATION, storageFullErrorFor, type StorageFullError } from '@/lib/platform/storageFullCopy';
 import { matchesProjectPhotoHead, projectPhotoHead, type ProjectPhotoHead } from '@/lib/library/projectPhotoHead';
 import { recordProjectDocumentCommit, getProjectDocumentLink } from './projectDocumentLinkage';
-import { projectPhotoConflictOrigin } from './projectDocumentLinkState';
+import { projectPhotoConflictOrigin, tellOf8BitProjectSave } from './projectDocumentLinkState';
 import { askToKeepProjectsAfterSave } from '@/lib/library/storagePersistence';
 import { captureFittingLibraryThumbnail } from '@/lib/library/thumbnailSizing';
 import { askPhotoConversationKey } from '@/lib/library/askPhotoConversations';
@@ -44,6 +44,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
     actions.showToast?.(COPY.alreadySaved, 'info');
     return ref;
   }
+  if (project.unreadablePhotos) throw new ProjectFromNewerVersionError();
 
   const [{ planCapacitySafeProjectDocumentVersionV1 }, { discardFreshProjectDocumentSnapshotV1 }] = await Promise.all([
     import('@/lib/library/libraryVersionActions'),
@@ -123,6 +124,7 @@ export async function saveProjectEdit(projectId: string, ref: LibraryDocumentRef
   recordProjectDocumentCommit(document, result.project, installed);
   refreshProjectPhotoCache(result.project);
   askToKeepProjectsAfterSave();
+  tellOf8BitProjectSave(document, actions.showToast);
   return installed;
 }
 

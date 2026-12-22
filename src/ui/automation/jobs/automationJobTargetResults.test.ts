@@ -44,7 +44,7 @@ describe('automation job target results CSV', () => {
     const { csv } = serializeAutomationJobTargetResultsSnapshotCsv({ jobId: 'job-1', updatedAt: 1, rows: [row] });
     expect(csv.split('\r\n')[0]).toBe('"Ordinal","Target Name","Status","Download Requests","Reason","Evidence"');
     expect(COPY.name).toBe('Photo Name');
-    expect(automationJobTargetResultReason(row)).toBe('No durable ledger entry is available for this captured photo.');
+    expect(automationJobTargetResultReason(row)).toBe('No saved result was found for this photo.');
     const { exportedName: _exported, ...onScreen } = COPY;
     for (const line of Object.values(onScreen)) expect(line).not.toMatch(/\btargets?\b/i);
   });

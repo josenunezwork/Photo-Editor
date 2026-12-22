@@ -5,8 +5,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { layerContentBounds, layerContentCorners } from '@/lib/layer/layerContentBounds';
 import { createVectorFill, createVectorStroke, shapePathFromRect } from '@/model/VectorContent';
-import { createBlankDocument, updateLayer } from '@/model/Document';
-import { activeLayerOf, createTextContent, type Layer } from '@/model/Layer';
+import { createBlankDocument, createDocument, updateLayer } from '@/model/Document';
+import { activeLayerOf, createGroupLayer, createRasterLayer, createTextContent, type Layer } from '@/model/Layer';
 import { useEditorStore } from '@/state/editorStore';
 import {
   quadCentroid, rotateAround, transformCorners, transformRotateHandles, type LocalPoint,
@@ -147,13 +147,12 @@ describe('Free Transform pointer admission around the document edge', () => {
   });
 
   it.each([
-    { name: 'blank workspace', point: { x: 220, y: 100 } },
     { name: 'a locked layer', locked: true },
     { name: 'another tool', tool: 'move' },
     { name: 'a middle-button pan', button: 1 },
-  ] as const)('keeps $name out of transform', ({ point, locked = false, tool, button = 0 }) => {
+  ] as const)('keeps $name out of transform', ({ locked = false, tool, button = 0 }) => {
     const { canvas, before, layer } = openCanvas({ locked }, tool);
-    const start = point ?? transformRotateHandles(transformCorners(layer), viewport.zoom)[2]!;
+    const start = transformRotateHandles(transformCorners(layer), viewport.zoom)[2]!;
     const end = { x: start.x + 15, y: start.y + 10 };
 
     pointer(canvas, 'pointerdown', start, button);
@@ -168,7 +167,7 @@ describe('Free Transform pointer admission around the document edge', () => {
 
   describe('a press outside the box, away from every handle', () => {
     // A placed photo smaller than the document, so there is document pixel
-    // space outside its box that is not inside any corner's rotate fallback.
+    // space outside its box and past every handle.
     const placed = { offset: { x: 70, y: 70 }, size: { w: 60, h: 60 } } satisfies Partial<Layer>;
     const expectUntouched = (before: ReturnType<typeof createBlankDocument>) => {
       expect(useEditorStore.getState().document).toBe(before);
@@ -202,8 +201,7 @@ describe('Free Transform pointer admission around the document edge', () => {
 
     it.each([
       { name: 'whole-pixel', layer: placed },
-      // Canvas rotate and resize can leave a layer on half pixels, which a
-      // commit of its own box would round into a stray undoable edit.
+      // Canvas rotate and resize can leave a layer on half pixels, which must not be rounded into a stray edit.
       { name: 'fractional', layer: { offset: { x: 70.5, y: 70.5 }, size: { w: 60.5, h: 60.5 } } },
     ] satisfies Array<{ name: string; layer: Partial<Layer> }>)(
       'commits nothing when Enter settles a press that never moved, $name geometry',
@@ -213,7 +211,7 @@ describe('Free Transform pointer admission around the document edge', () => {
         act(() => useEditorStore.setState({ hubOpen: false }));
 
         pointer(canvas, 'pointerdown', { x: 195, y: 195 });
-        expect(canvas.dataset.transform).toBe('scale');
+        expect(canvas.dataset.transform).toBe('rotate');
         act(() => {
           window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
         });
@@ -223,47 +221,70 @@ describe('Free Transform pointer admission around the document edge', () => {
       },
     );
 
-    it('takes the endpoint from a release far from the press when the last move was skipped', () => {
-      const { canvas, before } = openCanvas(placed);
-
-      pointer(canvas, 'pointerdown', { x: 195, y: 195 });
-      pointer(canvas, 'pointerup', { x: 180, y: 170 });
-
-      const layer = activeLayerOf(useEditorStore.getState().document)!;
-      expect(layer.offset).toEqual({ x: 70, y: 70 });
-      expect(layer.size).toEqual({ w: 110, h: 100 });
-      expectOneCommandAndUndo(before);
-    });
-
-    it.each([
-      { name: 'Shift let go before release keeps the previewed square', moveShift: true, size: { w: 110, h: 110 } },
-      { name: 'Shift pressed before release keeps the previewed free box', moveShift: false, size: { w: 110, h: 80 } },
-    ])('commits the box the last move previewed: $name', ({ moveShift, size }) => {
-      const { canvas, before } = openCanvas(placed);
-      const end = { x: 180, y: 150 };
-
-      pointer(canvas, 'pointerdown', { x: 195, y: 195 });
-      pointer(canvas, 'pointermove', end, 0, { shiftKey: moveShift });
-      pointer(canvas, 'pointerup', end, 0, { shiftKey: !moveShift });
-
-      const layer = activeLayerOf(useEditorStore.getState().document)!;
-      expect(layer.offset).toEqual({ x: 70, y: 70 });
-      expect(layer.size).toEqual(size);
-      expectOneCommandAndUndo(before);
-    });
-
-    it('still rubber-bands the box from its offset on a deliberate drag', () => {
-      const { canvas, before } = openCanvas(placed);
-      const end = { x: 180, y: 170 };
+    it('turns the layer from anywhere outside it, and keeps its size', () => {
+      const { canvas, before, layer: start } = openCanvas(placed);
+      const end = rotateAround({ x: 195, y: 195 }, { x: 100, y: 100 }, Math.PI / 4);
 
       pointer(canvas, 'pointerdown', { x: 195, y: 195 });
       pointer(canvas, 'pointermove', end);
       pointer(canvas, 'pointerup', end);
 
       const layer = activeLayerOf(useEditorStore.getState().document)!;
-      expect(layer.offset).toEqual({ x: 70, y: 70 });
-      expect(layer.size).toEqual({ w: 110, h: 100 });
+      expect(layer.rotation).toBeCloseTo(Math.PI / 4);
+      expect(layer.size).toEqual(start.size);
+      expect(layer.quad).toBeUndefined();
       expectOneCommandAndUndo(before);
+    });
+  });
+
+  it('keeps a scaled layer a plain size, with no perspective stored', () => {
+    const { canvas, before } = openCanvas({ offset: { x: 20, y: 20 }, size: { w: 100, h: 100 } });
+    pointer(canvas, 'pointerdown', { x: 120, y: 120 });
+    pointer(canvas, 'pointermove', { x: 70.3, y: 70.3 });
+    pointer(canvas, 'pointerup', { x: 70.3, y: 70.3 });
+    const layer = activeLayerOf(useEditorStore.getState().document)!;
+    expect([layer.quad, layer.offset, layer.size]).toEqual([undefined, { x: 20, y: 20 }, { w: 50, h: 50 }]);
+    expectOneCommandAndUndo(before);
+  });
+
+  it('treats a trembling click on a handle as a click', () => {
+    const { canvas, before } = openCanvas();
+    pointer(canvas, 'pointerdown', { x: 200, y: 200 });
+    pointer(canvas, 'pointermove', { x: 202, y: 202 });
+    pointer(canvas, 'pointerup', { x: 202, y: 202 });
+    expect(useEditorStore.getState().document).toBe(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  describe('keys with no drag running', () => {
+    const press = (key: string, more: KeyboardEventInit = {}) => { fireEvent.keyDown(window, { key, ...more }); };
+
+    it('nudges the layer, and a run of arrows is one Undo step', () => {
+      const { before } = openCanvas({ offset: { x: 5, y: 5 } });
+      act(() => useEditorStore.setState({ hubOpen: false }));
+      press('ArrowRight');
+      press('ArrowDown', { shiftKey: true });
+      expect(activeLayerOf(useEditorStore.getState().document)!.offset).toEqual({ x: 6, y: 15 });
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+      act(() => useEditorStore.getState().undo());
+      expect(useEditorStore.getState().document).toEqual(before);
+    });
+
+    it('leaves the layer alone while a drag holds it', () => {
+      const { canvas, before } = openCanvas({ offset: { x: 5, y: 5 } });
+      act(() => useEditorStore.setState({ hubOpen: false }));
+      pointer(canvas, 'pointerdown', { x: 100, y: 100 });
+      press('ArrowRight');
+      expect(useEditorStore.getState().document).toBe(before);
+    });
+
+    it('goes back to the tool that was in hand on Enter', () => {
+      openCanvas({}, 'move');
+      act(() => useEditorStore.setState({ hubOpen: false, activeTool: 'brush' }));
+      act(() => useEditorStore.setState({ activeTool: 'transform' }));
+      press('Enter');
+      expect(useEditorStore.getState().activeTool).toBe('brush');
+      expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     });
   });
 
@@ -339,7 +360,7 @@ describe('Free Transform pointer admission around the document edge', () => {
       expectOneCommandAndUndo(before);
     });
 
-    it('falls back to the quad path when Shift unlocks aspect ratio for free stretch', () => {
+    it('stretches the drawn words when Shift frees the proportions', () => {
       const { canvas, before, layer } = openTextCanvas(36);
       const bottomRight = transformCorners(layer)[2]!;
       const end = { x: bottomRight.x + 120, y: bottomRight.y + 5 };
@@ -349,7 +370,8 @@ describe('Free Transform pointer admission around the document edge', () => {
       pointer(canvas, 'pointerup', end, 0, { shiftKey: true });
 
       const after = activeLayerOf(useEditorStore.getState().document)!;
-      expect(after.quad).toBeDefined();
+      expect(after.quad).toBeUndefined();
+      expect(after.size.w / layer.size.w).toBeGreaterThan(after.size.h / layer.size.h);
       expect(after.text?.fontSize).toBe(36);
       expectOneCommandAndUndo(before);
     });
@@ -385,10 +407,10 @@ describe('Free Transform pointer admission around the document edge', () => {
       }
     });
 
-    it('falls back to the quad path when uniform scaling exceeds MAX_TEXT_FONT_SIZE', () => {
+    it('stretches the drawn words when uniform scaling exceeds MAX_TEXT_FONT_SIZE', () => {
       const { canvas, before, layer } = openTextCanvas(200);
       const bottomRight = transformCorners(layer)[2]!;
-      // 3x scale would require 600px (> 400px cap), so it falls back to quad.
+      // 3x scale would require 600px (> 400px cap), so the drawn words are stretched instead.
       const end = { x: bottomRight.x + 120, y: bottomRight.y + 40 };
 
       pointer(canvas, 'pointerdown', bottomRight);
@@ -396,7 +418,8 @@ describe('Free Transform pointer admission around the document edge', () => {
       pointer(canvas, 'pointerup', end);
 
       const after = activeLayerOf(useEditorStore.getState().document)!;
-      expect(after.quad).toBeDefined();
+      expect(after.quad).toBeUndefined();
+      expect(after.size.w).toBeGreaterThan(layer.size.w);
       expect(after.text?.fontSize).toBe(200);
       expectOneCommandAndUndo(before);
     });
@@ -430,10 +453,10 @@ describe('Free Transform pointer admission around the document edge', () => {
       expect(rotationAngleText(activeLayerOf(useEditorStore.getState().document)!.rotation)).toBe('37.0°');
     });
 
-    it('snaps the live angle to 15 degrees with Shift', () => {
+    it('steps the angle it ends at with Shift, whatever it started from', () => {
       const { canvas, layer } = openQuad(deg(10));
       rotateBy(canvas, layer, deg(40), true);
-      expect(liveAngle(canvas)).toBe('55.0°');
+      expect(liveAngle(canvas)).toBe('45.0°');
     });
 
     it('crosses 180 degrees without a jump', () => {
@@ -483,6 +506,16 @@ describe('Free Transform on a shape in a document-sized layer', () => {
     expectOneCommandAndUndo(before);
   });
 
+  it('draws an evenly scaled shape again at its new size instead of stretching its pixels', () => {
+    const { canvas, before } = openCanvas({ vector });
+    pointer(canvas, 'pointerdown', { x: 100, y: 80 });
+    pointer(canvas, 'pointermove', { x: 140, y: 110 });
+    pointer(canvas, 'pointerup', { x: 140, y: 110 });
+    const layer = activeLayerOf(useEditorStore.getState().document)!;
+    expect([layer.size, layer.offset]).toEqual([before.layers[0]!.size, before.layers[0]!.offset]);
+    expect(layer.vector!.shapes[0]!.path.subpaths[0]!.anchors[2]).toMatchObject({ x: 140, y: 110 });
+  });
+
   it('records nothing for a corner drag that comes back to where it began', () => {
     const { canvas, before } = openCanvas({ vector });
     pointer(canvas, 'pointerdown', { x: 100, y: 80 });
@@ -491,5 +524,89 @@ describe('Free Transform on a shape in a document-sized layer', () => {
     pointer(canvas, 'pointerup', { x: 100, y: 80 });
     expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
     expect(useEditorStore.getState().document).toEqual(before);
+  });
+});
+
+describe('Free Transform on a group', () => {
+  afterEach(() => {
+    cleanup();
+    useEditorStore.getState().setDocument(null);
+  });
+  const part = (id: string, x: number, y: number, more: Partial<Layer> = {}): Layer => ({
+    ...createRasterLayer({ id, name: id, width: 40, height: 40, offset: { x, y } }), parentId: 'set', ...more,
+  });
+  // The frame runs from 40, 40 to 160, 140; the locked layer is outside it.
+  function openGroup() {
+    const opened = openCanvas();
+    const layers = [part('a', 40, 40), part('b', 120, 100), part('fixed', 0, 0, { locked: true }),
+      createGroupLayer({ id: 'set', name: 'set', width: 200, height: 200 })];
+    const before = createDocument({ id: 'set-photo', name: 'Set', width: 200, height: 200, layers, activeLayerId: 'set' });
+    act(() => useEditorStore.getState().setDocument(before));
+    act(() => useEditorStore.setState({ activeTool: 'transform', viewport }));
+    return { canvas: opened.canvas, before: useEditorStore.getState().document! };
+  }
+  const places = () => useEditorStore.getState().document!.layers.slice(0, 3)
+    .map(({ offset, size }) => [offset.x, offset.y, size.w, size.h].map((value) => Math.round(value * 1e6) / 1e6));
+
+  it('scales every unlocked layer and the space between them from one corner, in one step', () => {
+    const { canvas, before } = openGroup();
+    pointer(canvas, 'pointerdown', { x: 160, y: 140 });
+    expect(canvas.dataset.transform).toBe('corner');
+    pointer(canvas, 'pointermove', { x: 100, y: 90 });
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+    pointer(canvas, 'pointerup', { x: 100, y: 90 });
+    expect(places()).toEqual([[40, 40, 20, 20], [80, 70, 20, 20], [0, 0, 40, 40]]);
+    expectOneCommandAndUndo(before);
+  });
+
+  it('frees the proportions while Shift is held, as for one layer', () => {
+    const { canvas, before } = openGroup();
+    pointer(canvas, 'pointerdown', { x: 160, y: 140 });
+    pointer(canvas, 'pointermove', { x: 100, y: 140 }, 0, { shiftKey: true });
+    pointer(canvas, 'pointerup', { x: 100, y: 140 }, 0, { shiftKey: true });
+    expect(places()).toEqual([[40, 40, 20, 40], [80, 100, 20, 40], [0, 0, 40, 40]]);
+    expectOneCommandAndUndo(before);
+  });
+
+  it('moves the group by whole pixels from anywhere inside its frame', () => {
+    const { canvas, before } = openGroup();
+    pointer(canvas, 'pointerdown', { x: 100, y: 80 });
+    expect(canvas.dataset.transform).toBe('quad-move');
+    pointer(canvas, 'pointermove', { x: 110.4, y: 85.2 });
+    pointer(canvas, 'pointerup', { x: 110.4, y: 85.2 });
+    expect(places()).toEqual([[50, 45, 40, 40], [130, 105, 40, 40], [0, 0, 40, 40]]);
+    expectOneCommandAndUndo(before);
+  });
+
+  it('puts everything back on Escape and records nothing', () => {
+    const { canvas, before } = openGroup();
+    pointer(canvas, 'pointerdown', { x: 160, y: 140 });
+    pointer(canvas, 'pointermove', { x: 100, y: 90 });
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(canvas.dataset.transform).toBeUndefined();
+    pointer(canvas, 'pointerup', { x: 100, y: 90 });
+    expect(useEditorStore.getState().document).toEqual(before);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(0);
+  });
+
+  it('nudges what the frame holds, and leaves the locked layer', () => {
+    const { before } = openGroup();
+    act(() => useEditorStore.setState({ hubOpen: false }));
+    fireEvent.keyDown(window, { key: 'ArrowRight', shiftKey: true });
+    fireEvent.keyDown(window, { key: 'ArrowRight' });
+    expect(places()).toEqual([[51, 40, 40, 40], [131, 100, 40, 40], [0, 0, 40, 40]]);
+    expect(useEditorStore.getState().history.undoStack).toHaveLength(1);
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document).toEqual(before);
+  });
+
+  it('gives several selected layers one frame too', () => {
+    const { canvas } = openGroup();
+    act(() => useEditorStore.getState().setLayerSelection(['a', 'b'], 'b'));
+    pointer(canvas, 'pointerdown', { x: 160, y: 140 });
+    pointer(canvas, 'pointermove', { x: 100, y: 90 });
+    pointer(canvas, 'pointerup', { x: 100, y: 90 });
+    expect(places()).toEqual([[40, 40, 20, 20], [80, 70, 20, 20], [0, 0, 40, 40]]);
+    expect(useEditorStore.getState().selectedLayerIds).toEqual(['a', 'b']);
   });
 });

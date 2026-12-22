@@ -279,7 +279,7 @@ searchable entries.
 
 - **Image** menu, below the four Auto corrections: the **Tone** and **Color** submenus.
 - **Filter** menu: **Blur**, **Sharpen**, **Noise**, **Pixel** (inline as **Pixelize**), **Stylize**, and **Distort**, with a
-  separator between each category group. (In **Filter ▸ Stylize**, **Scanlines (CRT)** reads **CRT Scanlines**; Search Commands keeps both names.)
+  separator between each category group. (**CRT Scanlines** is also found as Scanlines (CRT) in Search Commands.)
 
 Menu items add to the *active layer*. They are disabled when there is no active layer or the active
 layer is a group.
@@ -313,6 +313,9 @@ Descriptions reproduce `src/lib/shell/opSearch.ts` verbatim. For the 61 searchab
 text rendered under the Add row; 3D LUT has metadata there but no rendered search row. Ranges are the
 slider bounds; defaults are what a fresh node starts with. Operations marked with a seed spawn with a
 random seed so two instances do not look identical.
+
+The ranges below are the stored values. The panel shows a share (0..1 or −1..1) as a percentage, so 0.5 reads 50%, and
+you can type `50` or `50%`.
 
 ### Tone (12)
 
@@ -352,7 +355,7 @@ random seed so two instances do not look identical.
 
 ### Reusing colors in effect parameters
 
-Beside a color setting, **Edit Color…** opens a color dialog while the color picker still works.
+Beside a color setting, **Edit…** opens a color dialog while the color picker still works.
 Enter three- or six-digit HEX, or choose the Foreground, Background, a saved color, Last pick
 or a saved pick. These choices copy colors without sampling the image or changing your
 working palette, and they stay fixed while the dialog is open.
@@ -414,19 +417,19 @@ trying again.
 | Operation | Description | Parameters |
 | --- | --- | --- |
 | Vignette | Darken or lighten image edges with midpoint, roundness, and feather controls. | Amount (−1..1, default −0.5); Midpoint (0..1, default 0.5); Roundness (0..1, default 0.5); Feather (0.01..1, default 0.4) |
-| Emboss | Convert luminance into raised relief using azimuth, elevation, and depth. | Azimuth (0..360°, default 135); Elevation (0..90°, default 45); Depth (1..10, default 2) |
+| Emboss | Convert luminance into raised relief using azimuth, elevation, and depth. | Light angle (0..360°, default 135); Light height (0..90°, default 45); Depth (1..10, default 2) |
 | Edge Detect | Find high-contrast contours and turn them into an outline-style layer. | Strength (0.1..6, default 1.5) |
 | Glow | Bloom bright areas with soft radius, strength, and threshold controls. | Radius (1..50, default 8); Strength (0..2, default 0.7); Threshold (0..1, default 0.4) |
 | Halftone | Translate tones into angled print-style dots with adjustable dot size. | Dot size (2..30 px, default 8); Angle (0..180°, default 45) |
 | Oil Paint | Smooth pixels into painterly strokes with a controllable sampling radius. | Radius (1..6, default 4) |
-| Scanlines (CRT) | Add CRT-style horizontal lines with RGB shift and intensity controls. | Intensity (0..1, default 0.4); Line size (1..6 px, default 2); RGB shift (0..6 px, default 1.5) |
+| CRT Scanlines | Add CRT-style horizontal lines with RGB shift and intensity controls. | Intensity (0..1, default 0.4); Line size (1..6 px, default 2); RGB shift (0..6 px, default 1.5) |
 | Comic | Flatten color levels and emphasize edges for a comic-book treatment. | Levels (2..8, default 4); Edge (0..4, default 2) |
 | Sketch | Turn luminance detail into a pencil-like drawn line treatment. | Strength (0.2..5, default 2) |
 | Dither | Reduce tones into patterned steps for retro ordered-dither output. | Levels (2..8, default 3) |
 | Lens Flare | Place a colored flare highlight with position, intensity, and size. | Position X (default 0.7); Position Y (default 0.3); Intensity (0..2, default 1); Size (0.2..2.5, default 1); Color (#fff0cc) |
 | Light Leak | Wash the frame with an angled analog color leak. | Angle (0..360°, default 45); Intensity (0..2, default 1); Coverage (0.1..1, default 0.5); Color (#ff7a3c) |
-| Clouds | Generate layered cloud texture between two colors with scale and detail. | Scale (1..40, default 8); Detail (1..8, default 6); Amount (0..1, default 1); Low Color (#10131c); High Color (#e8eefc); hidden seed |
-| Glitch | Break the image into digital blocks with RGB shift and displacement. | Amount (0..1, default 0.5); Block Size (2..80, default 24); RGB Shift (0..40, default 8); hidden seed |
+| Clouds | Generate layered cloud texture between two colors with scale and detail. | Scale (1..40, default 8); Detail (1..8, default 6); Amount (0..1, default 1); Low color (#10131c); High color (#e8eefc); hidden seed |
+| Glitch | Break the image into digital blocks with RGB shift and displacement. | Amount (0..1, default 0.5); Block size (2..80, default 24); RGB shift (0..40, default 8); hidden seed |
 
 ### Distort (9)
 
@@ -437,7 +440,7 @@ trying again.
 | Waves | Ripple pixels outward in concentric rings from a center point. | Amplitude (0..50 px, default 10); Wavelength (4..200 px, default 40); Phase (0..1, default 0); Center X, Center Y (0..1, default 0.5) |
 | Pinch / Bulge | Pull pixels inward or push them outward for pinch and bulge distortion. | Amount (−1..1, default 0.5); Radius (0.05..1, default 0.6) |
 | Lens Distortion | Correct or add barrel and pincushion lens curvature with main, edge, and zoom controls. | Main, Edge, Zoom (−1..1, default 0) |
-| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Main, Edge, Zoom, X Shift, Y Shift, Brighten (−100..100, default 0); Red Fringe, Blue Fringe (−10..10, default 0) |
+| Lens Correction | Fix barrel or pincushion curvature, vignette fall-off, and color fringing from a real lens profile. | Curvature, Edge curvature, Zoom, X shift, Y shift, Brighten (−100..100, default 0); Red Fringe, Blue Fringe (−10..10, default 0) |
 | Polar Coordinates | Convert rectangular coordinates to polar space or unwrap polar imagery back. | Mode (Rectangular → Polar / Polar → Rectangular) |
 | Chromatic Aberration | Offset RGB channels for lens fringe, glitch, and dispersion looks. | Amount (0..30 px, default 6); Mode (Radial / Linear); Angle (−180..180°, default 0) |
 | Kaleidoscope | Mirror the image into repeated radial segments for symmetrical patterns. | Segments (3..24, default 6); Angle (−180..180°, default 0) |
@@ -642,7 +645,7 @@ in the stored stack; exit Solo to judge the full stack.
 | Double-click **Strength** label *(More settings)* | Restores 100% strength while retaining parameters and LUT references. |
 
 Rows are also **draggable**. A thin accent line shows an eligible drop position in the original
-stack. A completed move creates one `Reorder effect` History command; a refused or uncertain move
+stack. A completed move creates one `Reorder adjustments` History command; a refused or uncertain move
 reports its outcome without automatically retrying. Changing the layer, selection, search or
 Adjust panel view ends that drag, even if you return to the same view. Search disables both
 drag and arrow reordering so the visible subset cannot conceal where an effect moves.
@@ -658,7 +661,7 @@ The eye button in the Adjustments header toggles every node on the layer at once
 tooltip counts what will change: *"Hide all 3 adjustments on Background"*, *"Show all 3
 adjustments on Background"*, or, when some are already off, *"Show 1 adjustment on Background"*. With no
 adjustments it is disabled and reads *"No adjustments to hide on Background"*. The commands are labeled
-`Bypass effect stack` and `Enable effect stack`.
+`Hide adjustments` and `Show adjustments`.
 
 ### Solo one node
 
@@ -799,11 +802,13 @@ delete them.
 The **Histogram** disclosure and the graphs inside the Curves and Levels editors show the active
 **raster** layer's tones **after** its effect stack has run, sampled at up to a 192 px long edge into
 256 bins. The strip can isolate a channel (RGB, R, G, B) and switch between **Lin** and **Log** scale
-(*"Log scale — reveals detail hidden under tall spikes"*). For an adjustment or group layer there is
-no layer histogram and the graph shows *No sample*.
+(*"Log scale — reveals detail hidden under tall spikes"*). Point at the graph to
+read the tone under the pointer and the share of the layer that has it. For an adjustment or group layer
+there is no layer histogram and the graph shows *No sample*.
 
 The Pro-only **Scopes** panel builds its waveform, parade, and vectorscope from the full document
-composite instead.
+composite instead. Waveform and parade carry a 0–100 brightness scale; where more pixels share a tone, the
+trace is brighter.
 
 ### Pixel Provenance Inspector
 
@@ -824,8 +829,8 @@ warp-domain nodes are sampled from the native full-resolution render rather than
 Every action in this chapter is a single, named history command. Recognizable labels:
 
 `Add {Operation}` · `Add {Operation} adjustment layer` · `Import 3D LUT` · `Apply {Look}` · `Auto Levels` ·
-`Auto Color` · `Auto Contrast` · `Auto White Balance` · `Toggle effect` · `Duplicate {Operation}` ·
-`Bypass effect stack` · `Enable effect stack` · `Delete effect` · `Reorder effect` ·
+`Auto Color` · `Auto Contrast` · `Auto White Balance` · `Hide {Operation}` · `Show {Operation}` · `Duplicate {Operation}` ·
+`Hide adjustments` · `Show adjustments` · `Delete {Operation}` · `Reorder adjustments` ·
 `Change effect parameter` · `Change effect opacity` · `Reset {Operation}`
 
 History rows carry composite thumbnails. Hovering a row — or moving keyboard focus to it — scrubs that
@@ -914,8 +919,8 @@ requires WebGL2; there is no CPU fallback for the effect pipeline.
 **"The photo display was interrupted. Your saved files are unchanged. Waiting for the browser to
 restore the display…"** The GPU dropped the context. The app then reports *"The display is back.
 Checking whether the editor can resume with all your edits…"* If exact recovery is not possible you
-get a longer message ending *"Reload to check for a recovery copy. Restored tabs use 8-bit pixels and
-start with no Undo history."* Your node graph is
+get a longer message ending *"Reload to check for a recovery copy. Restored tabs start with no Undo
+history."* Your node graph is
 document state and survives; the pixel precision and undo stack may not. An initialization failure
 keeps the red frame and leads with **Reload**; the context-lost and context-restored messages are
 waits, shown with a spinner and no danger frame.

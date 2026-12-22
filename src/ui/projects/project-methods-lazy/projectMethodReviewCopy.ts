@@ -1,3 +1,5 @@
+import { countText } from '@/lib/shell/copyFormat';
+
 export const PROJECT_METHOD_REVIEW_COPY = {
   title: 'Review Results',
   resultSizeMeta: (width: number, height: number) => `${width} × ${height} px`,
@@ -99,7 +101,7 @@ export const PROJECT_METHOD_REVIEW_COPY = {
     saveLook: 'Wait for the look to save',
   },
   checkingLookReason: 'Checking the look is up to date',
-  notYetSeen: (count: number) => `${count} not yet seen`,
+  notYetSeen: (count: number) => `${countText(count)} not yet seen`,
   showUnseen: 'Show Unseen Results',
   heldSegment: (count: number) => `Set Aside (${count})`,
   unresolvedStatus: (held: number, checks: number) => `${held} set aside · ${checks} ${checks === 1 ? 'needs' : 'need'} you`,

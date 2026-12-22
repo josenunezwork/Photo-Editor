@@ -7,7 +7,7 @@ export const DOCUMENT_NAVIGATOR_COPY = {
   reviewTabsToClose: 'Review Tabs to Close…',
   reviewTabsWaiting: 'Available once the document switch finishes.',
   reviewTabsComposing: 'Available once you finish typing.',
-  reviewTabsNoDocuments: 'Open a document to review tabs.',
+  reviewTabsNoDocuments: 'Open or create a document to review tabs.',
   loadFailure: 'The document finder could not load. Your documents are still open.',
   dismissLoadFailure: 'Dismiss document finder notice',
   dismiss: 'Dismiss',
