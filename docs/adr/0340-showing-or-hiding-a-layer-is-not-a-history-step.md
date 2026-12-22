@@ -1,4 +1,4 @@
-# ADR draft — Showing or hiding a layer is not a History step
+# ADR 0340: Showing or hiding a layer is not a History step
 
 Status: accepted (lane mb-s19-y, 2026-12-22). The change to what Undo does was approved by the owner.
 

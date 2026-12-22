@@ -1,4 +1,4 @@
-# ADR — Draft — A 16-bit photo stays 16-bit in the project file, a duplicate and a recovery copy
+# ADR 0342: A 16-bit photo stays 16-bit in the project file, a duplicate and a recovery copy
 
 ## Status
 

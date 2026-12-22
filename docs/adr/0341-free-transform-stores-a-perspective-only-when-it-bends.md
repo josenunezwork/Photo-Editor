@@ -1,4 +1,4 @@
-# ADR draft: Free Transform stores a perspective only when it bends the layer
+# ADR 0341: Free Transform stores a perspective only when it bends the layer
 
 - **Status:** Accepted
 - **Date:** 2026-12-22
