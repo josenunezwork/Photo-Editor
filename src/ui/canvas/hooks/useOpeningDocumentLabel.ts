@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 
 import { createEmptyDocumentTab } from '@/lib/document/documentTabs';
 import { useDocumentTabsStore } from '@/state/documentTabsStore';
-import { openingDocumentBusyLabel } from '../busyOverlayCopy';
+import { openingDocumentBusyLabel } from '@/ui/canvas/busyOverlayCopy';
 
 /** A photo that opens faster than this shows no notice, so ordinary opens do not flash one. */
 export const OPENING_NOTICE_DELAY_MS = 400;

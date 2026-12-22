@@ -23,7 +23,7 @@ export const EMPTY_FOLDER_MESSAGE = 'There is nothing in that folder the editor 
 /** Nothing in a pick or drop can open: one file gets its own reason, several share one sentence. */
 export function nothingOpenableMessage(files: readonly Pick<File, 'name' | 'type'>[]): string {
   if (files.length < 2) return files[0] ? unsupportedOpenFileMessage(files[0]) : UNSUPPORTED_OPEN_FILE_MESSAGE;
-  return `None of these ${files.length.toString()} files can be opened. The files are unchanged. ${OPENABLE_KINDS}`;
+  return `None of these ${countNoun(files.length, 'file')} can be opened. The files are unchanged. ${OPENABLE_KINDS}`;
 }
 
 /** Files of one batch left unopened because the tabs ran out. */
