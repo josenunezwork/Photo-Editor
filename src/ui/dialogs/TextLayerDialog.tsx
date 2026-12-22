@@ -183,9 +183,9 @@ export function TextLayerDialog({
 
   const footer = (
     <div className="flex w-full items-center justify-between gap-3">
-      {/* Why Create is off, readable without hovering; nothing while it is on. */}
+      {/* Why Add is off, readable without hovering; nothing while it is on. */}
       {missingReason ? (
-        <p className="min-w-0 text-[11px] leading-4 text-secondary">{missingReason}</p>
+        <p className="min-w-0 text-[11px] leading-4 text-secondary" id={reasonId}>{missingReason}</p>
       ) : (
         <span aria-hidden="true" />
       )}
@@ -209,11 +209,6 @@ export function TextLayerDialog({
         >
           Add Text Layer
         </button>
-        {missingReason ? (
-          <span className="sr-only" id={reasonId}>
-            {missingReason}
-          </span>
-        ) : null}
       </div>
     </div>
   );

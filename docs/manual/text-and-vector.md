@@ -105,9 +105,9 @@ text to edit it.*
 alignment), Size, Line height, Letter spacing, and Color. It seeds itself from the current tool options and
 the foreground color, and proposes a layer name such as `Text 1`.
 
-**Create** stays disabled until both Name and Text contain something other than whitespace, and a
-line above the buttons says what is missing — *Enter a name to create the layer.*, *Enter some text
-to create the layer.*, or *Enter a name and some text to create the layer.* Nothing else restates
+**Add Text Layer** stays disabled until both Name and Text contain something other than whitespace, and a
+line above the buttons says what is missing — *Enter a name to add the layer.*, *Enter some text
+to add the layer.*, or *Enter a name and some text to add the layer.* Nothing else restates
 the fields.
 
 ### Defaults and limits
