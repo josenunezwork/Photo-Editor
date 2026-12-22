@@ -2,15 +2,13 @@ import { useState } from 'react';
 import * as Popover from '@radix-ui/react-popover';
 import { ChevronDown, Keyboard } from 'lucide-react';
 import { Switch, Tooltip } from '@/ui/primitives';
-import { DIALOG_SECTION_LABEL_CLASS } from '@/ui/primitives/dialogParts';
 import { PROJECT_GRID_COPY as COPY } from './projectGridCopy';
 import { PROJECT_HEADER_GHOST_ICON, PROJECT_TOOLBAR_GHOST } from './projectToolbarStyles';
 
-// Section label for the popover; the shared grid copy file belongs to another lane.
-const DISPLAY_LABEL = 'Display';
-
 /** A segmented choice inside the View popover: the pressed one takes the accent surface. */
 const SEGMENT = 'focus-ring mo-press inline-flex items-center justify-center whitespace-nowrap rounded text-[12px] font-medium text-secondary transition-colors duration-150 ease-pro hover:bg-hover hover:text-primary aria-pressed:bg-accent-surface aria-pressed:text-primary [@media(pointer:coarse)]:min-h-11';
+
+const ROW = 'flex min-h-7 items-center gap-3 whitespace-nowrap';
 
 /** The grid's view controls: one View popover holding the arrangement (Grid or By Product), thumbnail size and square crop. */
 export function ProjectGridViewControls({
@@ -36,23 +34,23 @@ export function ProjectGridViewControls({
     </Popover.Trigger>
     <Popover.Portal>
       <Popover.Content align="start" aria-label={COPY.view} sideOffset={6}
-        className="z-40 w-60 space-y-3 rounded-floating bg-elevated p-3.5 text-[12px] text-secondary [box-shadow:var(--shadow-dialog)]">
-        {onGroupByProductChange ? <>
-          <p className={DIALOG_SECTION_LABEL_CLASS}>{COPY.arrange}</p>
-          <div className="flex items-center gap-1" role="group" aria-label={COPY.arrange}>
-            <button aria-pressed={!groupByProduct} className={SEGMENT + ' h-7 px-3'} onClick={() => onGroupByProductChange(false)} type="button">{COPY.arrangeGrid}</button>
-            <button aria-pressed={groupByProduct} className={SEGMENT + ' h-7 px-3'} data-project-group-toggle="true" onClick={() => onGroupByProductChange(true)}
+        className="z-40 w-64 space-y-2 rounded-floating bg-elevated p-3.5 text-[12px] text-primary [box-shadow:var(--shadow-dialog)]">
+        {/* One row per setting: its name on the left, its choices at the right edge. */}
+        {onGroupByProductChange ? <div className={ROW}>{COPY.arrange}
+          <div className="ml-auto flex items-center gap-1" role="group" aria-label={COPY.arrange}>
+            <button aria-pressed={!groupByProduct} className={SEGMENT + ' h-7 px-2'} onClick={() => onGroupByProductChange(false)} type="button">{COPY.arrangeGrid}</button>
+            <button aria-pressed={groupByProduct} className={SEGMENT + ' h-7 px-2'} data-project-group-toggle="true" onClick={() => onGroupByProductChange(true)}
               title={COPY.groupByProduct} type="button">{COPY.byProduct}</button>
           </div>
-        </> : null}
-        <p className={DIALOG_SECTION_LABEL_CLASS}>{DISPLAY_LABEL}</p>
-        <div className="flex items-center gap-3">{COPY.size}
+        </div> : null}
+        <div className={ROW}>{COPY.size}
           <div className="ml-auto flex items-center gap-1" role="group" aria-label={COPY.size}>
-            {COPY.sizes.map((word, index) => <button aria-pressed={size === index} className={SEGMENT + ' h-6 w-6'} key={word}
+            {COPY.sizes.map((word, index) => <button aria-label={COPY.sizeNames[index]} aria-pressed={size === index} className={SEGMENT + ' h-7 w-7'} key={word}
+              title={COPY.sizeNames[index]}
               onClick={() => onSizeChange(index)} type="button">{word}</button>)}
           </div>
         </div>
-        <Switch checked={square} label={COPY.square}
+        <Switch checked={square} className="flex" label={COPY.square} rowClassName="min-h-7 flex-row-reverse justify-between"
           onChange={event => onSquareChange(event.currentTarget.checked)} />
       </Popover.Content>
     </Popover.Portal>

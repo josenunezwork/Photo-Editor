@@ -112,8 +112,8 @@ describe('Project Detail view controls', () => {
     await user.click(viewButton);
     const view = within(screen.getByRole('dialog', { name: PROJECT_GRID_COPY.view }));
     const size = within(view.getByRole('group', { name: PROJECT_GRID_COPY.size }));
-    expect(size.getByRole('button', { name: 'M' }).getAttribute('aria-pressed')).toBe('true');
-    await user.click(size.getByRole('button', { name: 'L' }));
+    expect(size.getByRole('button', { name: 'Medium' }).getAttribute('aria-pressed')).toBe('true');
+    await user.click(size.getByRole('button', { name: 'Large' }));
     await user.click(view.getByRole('switch', { name: PROJECT_GRID_COPY.square }));
     expect(readProjectGridView(shown.id)).toMatchObject({ size: 2, square: true });
     await user.keyboard('{Escape}');
@@ -124,7 +124,7 @@ describe('Project Detail view controls', () => {
     renderDetail(shown);
     await user.click(screen.getByRole('button', { name: PROJECT_GRID_COPY.view }));
     const restored = within(screen.getByRole('dialog', { name: PROJECT_GRID_COPY.view }));
-    expect(within(restored.getByRole('group', { name: PROJECT_GRID_COPY.size })).getByRole('button', { name: 'L' }).getAttribute('aria-pressed')).toBe('true');
+    expect(within(restored.getByRole('group', { name: PROJECT_GRID_COPY.size })).getByRole('button', { name: 'Large' }).getAttribute('aria-pressed')).toBe('true');
     expect((restored.getByRole('switch', { name: PROJECT_GRID_COPY.square }) as HTMLInputElement).checked).toBe(true);
   });
 

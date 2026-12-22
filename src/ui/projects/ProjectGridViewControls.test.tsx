@@ -58,8 +58,8 @@ it('View popover: the Square crop switch reports Square crop and S, M, L buttons
   expect(screen.queryByRole('slider')).toBeNull();
   const sizes = within(screen.getByRole('group', { name: COPY.size }));
   expect(sizes.getAllByRole('button').map(button => button.textContent)).toEqual(['S', 'M', 'L']);
-  expect(sizes.getByRole('button', { name: 'M' }).getAttribute('aria-pressed')).toBe('true');
-  expect(sizes.getByRole('button', { name: 'S' }).classList).toContain('h-6');
-  await user.click(sizes.getByRole('button', { name: 'L' }));
+  expect(sizes.getByRole('button', { name: 'Medium' }).getAttribute('aria-pressed')).toBe('true');
+  expect(sizes.getByRole('button', { name: 'Small' }).classList).toContain('h-7');
+  await user.click(sizes.getByRole('button', { name: 'Large' }));
   expect(onSizeChange).toHaveBeenCalledExactlyOnceWith(2);
 });
