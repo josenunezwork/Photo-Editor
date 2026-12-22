@@ -28,6 +28,7 @@ Set by eye on 305 real photos, three sets (m, s, v). Raising a limit lets the na
 | --- | --- |
 | `outlineLost` 0.4 | m81 at 0.42 held; clean photos reach 0.15 |
 | `clearOutlineLost` 0.9 (cutouts) | s97 at 0.96; lower values hold clean cutouts that dropped a soft shadow |
+| `thinOutlineLost` 0.28 (cutouts) | s73 at 0.52, a white lid; s21 at 0.36, a white flower; clean cutouts reach 0.18, a crumb |
 | `outsideFrame` 0.15 | s110 at 3.91, a line of text below the new frame |
 | `outlineDrawn` 0.3, `outlineDrawnTotal` 1 | s4 at 0.33; v12 at 1.67, cream trousers |
 | `lettering` 0.3 | m14 at 0.41, s12 at 0.56 |
@@ -39,5 +40,5 @@ Set by eye on 305 real photos, three sets (m, s, v). Raising a limit lets the na
 ## Consequences
 
 The check measures outlines and color, not meaning. It holds some good photos (a product that fades out at the frame's
-edge, a white paper margin on white) and misses faint losses: a white lid that vanished on white in a cutout is only `look`.
+edge, a white paper margin on white) and misses faint losses and a dark fringe left around a cutout (m109 is only `look`).
 A full-frame artwork is held by the batch, because it has no backdrop to cut away. Comparing takes well under a second.

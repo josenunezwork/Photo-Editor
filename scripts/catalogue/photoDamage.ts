@@ -42,7 +42,7 @@ const GRID = 900, PAD = 3, RIM = PAD + 4;
  * decided each are listed in docs/adr/draft-cx-mb-shop-hold.md.
  */
 export const PHOTO_DAMAGE_LIMITS = {
-  outlineLost: 0.4, clearOutlineLost: 0.9, outsideFrame: 0.15, outlineDrawn: 0.3, outlineDrawnTotal: 1, lettering: 0.3, cutBackdrop: 0.05, backdropArea: 0.7, whitenedArea: 0.35, holeOutline: 0.2,
+  outlineLost: 0.4, clearOutlineLost: 0.9, thinOutlineLost: 0.28, outsideFrame: 0.15, outlineDrawn: 0.3, outlineDrawnTotal: 1, lettering: 0.3, cutBackdrop: 0.05, backdropArea: 0.7, whitenedArea: 0.35, holeOutline: 0.2,
 } as const;
 
 /** Area average along one axis: destination cell `i` covers `[start + i * step, start + (i + 1) * step)`. */
@@ -221,7 +221,10 @@ function fadesOut(g: Group, off: Float32Array, w: number): boolean {
   });
 }
 
-/** What the correction broke, worst first within each kind; empty when nothing was found. */
+/** Damage to the product is named before what is left of the backdrop. */
+const SEVERITY: readonly PhotoDamageKind[] = ['part-gone', 'pale-turned-white', 'lettering-ragged', 'backdrop-left'];
+
+/** What the correction broke, the product first; empty when nothing was found. */
 export function findPhotoDamage(input: PhotoDamageInput): PhotoDamage[] {
   const { source, result, transform: { scale, translateX, translateY } } = input;
   const background = input.background ?? [255, 255, 255];
@@ -254,8 +257,10 @@ export function findPhotoDamage(input: PhotoDamageInput): PhotoDamage[] {
   const nearOutline = spread(Uint8Array.from(edgeBefore, v => +(v >= 8)), w, h, 4);
   /** How far the source already was from the new backdrop's color: white lettering that stays white lost nothing. */
   const fromOutput = (p: number) => Math.max(Math.abs(before[p * 3]! - background[0]!), Math.abs(before[p * 3 + 1]! - background[1]!), Math.abs(before[p * 3 + 2]! - background[2]!));
-  const masks = { lost: new Uint8Array(n), outside: new Uint8Array(n), drawn: new Uint8Array(n), ragged: new Uint8Array(n), cut: new Uint8Array(n), left: new Uint8Array(n), whitened: new Uint8Array(n) };
-  const fromBackdrop = new Float32Array(n), faintest = input.cutOut ? 12 : 5;
+  const masks = { lost: new Uint8Array(n), thin: new Uint8Array(n), outside: new Uint8Array(n), drawn: new Uint8Array(n), ragged: new Uint8Array(n), cut: new Uint8Array(n), left: new Uint8Array(n), whitened: new Uint8Array(n) };
+  const faintest = input.cutOut ? 12 : 5, notShadow = new Uint8Array(n);
+  /** A step that is over within five grid pixels on both sides. A white lid on white has one; a soft shadow has not. */
+  const isThin = (p: number) => [1, w].some(step => edgeBefore[p - 5 * step]! <= 0.35 * edgeBefore[p]! && edgeBefore[p + 5 * step]! <= 0.35 * edgeBefore[p]!);
   for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
     const p = y * w + x;
     if (skip[p]) continue;
@@ -264,11 +269,14 @@ export function findPhotoDamage(input: PhotoDamageInput): PhotoDamage[] {
     const b0 = backdrop(x, y, 0), b1 = backdrop(x, y, 1), b2 = backdrop(x, y, 2), palest = Math.min(b0, b1, b2);
     const d0 = before[p * 3]! - b0, d1 = before[p * 3 + 1]! - b1, d2 = before[p * 3 + 2]! - b2;
     const distance = Math.max(Math.abs(d0), Math.abs(d1), Math.abs(d2));
-    fromBackdrop[p] = distance;
+    // A shadow darkens every channel of the backdrop by the same share; a pale product is lighter or has a tint.
+    const r0 = before[p * 3]! / Math.max(1, b0), r1 = before[p * 3 + 1]! / Math.max(1, b1), r2 = before[p * 3 + 2]! / Math.max(1, b2);
+    if (distance > 6 && (Math.max(r0, r1, r2) > 1.02 || Math.max(r0, r1, r2) - Math.min(r0, r1, r2) > 0.025)) notShadow[p] = 1;
     // The repeated border pixels end in a step the source never had, so outlines are not compared there.
     if (!rim) {
       if (outsideX[x] || outsideY[y]) { if (was >= 8) masks.outside[p] = 1; }
       else if (was >= faintest && is <= 0.3 * was) masks.lost[p] = 1;
+      if (input.cutOut && was >= 5 && is <= 0.3 * was && cleared[p] && isThin(p)) masks.thin[p] = 1;
       if (is >= 9 && was <= 0.3 * is) {
         // Resampling shifts an outline by a pixel; beside one, only a step on open backdrop is new.
         if (!besideOutline[p]) masks.drawn[p] = 1;
@@ -299,28 +307,31 @@ export function findPhotoDamage(input: PhotoDamageInput): PhotoDamage[] {
     const hole = holeWithoutOutline(cleared, open, edgeBefore, edgeAfter, skip, w, h);
     add('pale-turned-white', 'A white hole inside the product has edges the source does not have', 'holeOutline', hole.value, hole.group);
   }
-  const outside = outline(masks.outside), lost = outline(masks.lost), ragged = outline(masks.ragged), drawn = outline(masks.drawn), cut = outline(masks.cut);
+  const outside = outline(masks.outside), lost = outline(masks.lost), thin = outline(masks.thin), ragged = outline(masks.ragged), drawn = outline(masks.drawn), cut = outline(masks.cut);
   add('part-gone', 'A line of text or another part of the source fell outside the new frame', 'outsideFrame', outside.value, outside.group);
   add('part-gone', 'An outline, a line of text or another part of the source is gone', input.cutOut ? 'clearOutlineLost' : 'outlineLost', lost.value, lost.group);
+  if (!found.some(item => item.measure.name === 'clearOutlineLost')) add('part-gone', 'A pale part of the source, such as a white lid on white, is gone', 'thinOutlineLost', thin.value, thin.group);
   if (input.backdropKept) return found;
   const left = area(masks.left, 2), whitened = area(masks.whitened, 1);
   add('backdrop-left', 'Patches of the old backdrop are left beside, between or behind the product', 'backdropArea', left.value, left.group);
   if (drawn.group && shadow !== true) {
-    const g = drawn.group, total = masks.drawn.reduce((sum, v) => sum + v, 0) / long;
+    const g = drawn.group, large = drawn.value >= PHOTO_DAMAGE_LIMITS.outlineDrawn, total = masks.drawn.reduce((sum, v) => sum + v, 0) / long;
     let product = 0, bare = 0;
     const around = spread(masks.drawn, w, h, 3);
-    for (let y = g.y0; y <= g.y1; y++) for (let x = g.x0; x <= g.x1; x++) {
+    // Many small new edges: the edges themselves say where they are, on the product or on the backdrop.
+    if (!large) masks.drawn.forEach((v, p) => { if (v && notShadow[p]) product++; else if (v) bare++; });
+    else for (let y = g.y0; y <= g.y1; y++) for (let x = g.x0; x <= g.x1; x++) {
       const p = y * w + x;
-      if (around[p] && off[p]! <= 14) { if (fromBackdrop[p]! > 6) product++; else bare++; }
+      if (around[p] && off[p]! <= 14) { if (notShadow[p]) product++; else bare++; }
     }
     const [kind, reason] = product > bare
       ? ['pale-turned-white', 'Pale parts of the product turned white in blotches'] as const
       : ['backdrop-left', 'A patch with a hard edge that the source does not have'] as const;
-    if (drawn.value >= PHOTO_DAMAGE_LIMITS.outlineDrawn) add(kind, reason, 'outlineDrawn', drawn.value, g);
+    if (large) add(kind, reason, 'outlineDrawn', drawn.value, g);
     else add(kind, reason, 'outlineDrawnTotal', total, g);
   }
   if (cut.group && shadow !== true && fadesOut(cut.group, off, w)) add('backdrop-left', 'The old backdrop or shadow ends in a straight line where the source photo ended', 'cutBackdrop', cut.value, cut.group);
   add('pale-turned-white', 'Pale colored parts of the product turned white', 'whitenedArea', whitened.value, whitened.group);
   if (shadow !== true) add('lettering-ragged', 'Lettering or another fine outline got ragged', 'lettering', ragged.value, ragged.group);
-  return found;
+  return found.sort((a, b) => SEVERITY.indexOf(a.kind) - SEVERITY.indexOf(b.kind));
 }

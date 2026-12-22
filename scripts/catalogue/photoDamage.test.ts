@@ -47,6 +47,16 @@ describe('findPhotoDamage', () => {
     expect(kinds(scene(215, CREAM), blotched)).toContain('pale-turned-white');
   });
 
+  it('finds a white lid on white that a cutout dropped, not a soft shadow it dropped', () => {
+    const lid = (x: number, y: number) => inside(x, y, 110, 20, 190, 60);
+    const lidded: Paint = (x, y) => (lid(x, y) ? [246, 246, 246] : boxed(x, y) ? BLUE : [255, 255, 255]);
+    const shaded: Paint = (x, y) => { const v = Math.round(255 - 60 * shade(x, y)); return boxed(x, y) ? BLUE : [v, v, v]; };
+    const bare: Paint = (x, y) => (boxed(x, y) ? BLUE : [255, 255, 255]);
+    const check = (source: Paint) => findPhotoDamage({ source: draw(source), result: draw(bare), transform: FIT, cutOut: true }).map(item => item.measure.name);
+    expect(check(lidded)).toEqual(['thinOutlineLost']);
+    expect(check(shaded)).toEqual([]);
+  });
+
   it('finds a hole a cutout tore in a label of the backdrop color, not an opening the source has', () => {
     const label: Paint = (x, y) => (inside(x, y, 110, 80, 190, 190) ? [215, 215, 215] : scene(215, BLUE)(x, y));
     const cut = (x0: number, y0: number, x1: number, y1: number): Paint => (x, y) => {
