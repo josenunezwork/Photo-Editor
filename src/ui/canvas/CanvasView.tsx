@@ -888,15 +888,6 @@ export function digestPlacedDocumentCompositePixels(pixels: Uint8Array): Promise
   return sha256Bytes(pixels, { domain: 'gimpshop-place-document-composite-v1' });
 }
 
-/** Legacy pure constructor retained for snapshot contract tests; reviewed export
- * publication uses `createBoundedReviewedExportPreview` instead. */
-export function createExactReviewedExportPreview(blob: Blob, sourceWidth: number, sourceHeight: number, scale: number, dataUrl = ''): CompositeSnapshot {
-  const safeScale = Number.isFinite(scale) && scale > 0 ? scale : 1;
-  const width = Math.max(1, Math.round(sourceWidth * safeScale));
-  const height = Math.max(1, Math.round(sourceHeight * safeScale));
-  return createExactCompositeSnapshot(blob, dataUrl, height, sourceHeight, sourceWidth, width);
-}
-
 // ── 4. File routing and project utilities ────────────────────────────────────
 
 /** True for any file this editor can open into a document tab (image or project). */

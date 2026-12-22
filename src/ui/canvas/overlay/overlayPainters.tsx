@@ -20,14 +20,12 @@ import { penDraftCanClose } from '@/lib/shell/penDraft';
 import { sameAnchorRef, type VectorAnchorRef } from '@/lib/vector/vectorPathEdit';
 import { projectVectorAnchors, projectVectorPolylines } from '@/lib/vector/vectorPathProjection';
 import type { RulerTick } from '@/lib/shell/rulers';
-import type { PickedColorReadout } from '@/model/EditorValueTypes';
 import type { Guide } from '@/model/Guide';
 import type { Layer } from '@/model/Layer';
 import type { VectorContent } from '@/model/VectorContent';
 import type { LocalPoint } from '@/ui/canvas/geometry/rectTransform';
 import { inkAlpha, type CanvasInk } from '@/ui/canvas/overlay/canvasInk';
 import type { GuideDragSession, PenDraftAnchor } from '@/ui/canvas/hooks/interactionTypes';
-import { gridText } from '@/lib/shell/copyFormat';
 
 // SECTION MAP (ADR 0068 — deliberately large; do not split for size)
 //   1. Vector, picker and guide painters             — Document-space geometry and labels for paths, anchors, picker readouts and guides.
@@ -200,18 +198,6 @@ export function drawVectorEditAnchors(
     context.fillRect(screen.x - 3, screen.y - 3, 6, 6);
     context.strokeRect(screen.x - 3, screen.y - 3, 6, 6);
   }
-}
-
-export function pickerTargetShortLabel(target: PickedColorReadout['target']): string {
-  return target === 'foreground' ? 'FG' : 'BG';
-}
-
-export function pickerSourceShortLabel(source: PickedColorReadout['source']): string {
-  return source === 'merged' ? 'Merged' : 'Layer';
-}
-
-export function pickerSampleSizeShortLabel(sampleSize: PickedColorReadout['sampleSize']): string {
-  return sampleSize === 1 ? 'Point' : gridText(sampleSize);
 }
 
 export function guidesWithDraft(guides: readonly Guide[], draft: GuideDragSession | null): Guide[] {
@@ -402,4 +388,3 @@ export function RulerOverlay({
     </>
   );
 }
-

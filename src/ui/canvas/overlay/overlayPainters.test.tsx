@@ -25,9 +25,6 @@ import {
   guidePositionAnnouncement,
   guideStrokeStyle,
   guidesWithDraft,
-  pickerSampleSizeShortLabel,
-  pickerSourceShortLabel,
-  pickerTargetShortLabel,
   RulerOverlay,
   strokeDocumentPolylines,
   vectorAnchorsInDocumentSpace,
@@ -428,17 +425,6 @@ describe('vector overlay geometry', () => {
         points: [{ x: 5, y: 7 }, { x: 9, y: 7 }, { x: 9, y: 13 }],
       },
     ]);
-  });
-});
-
-describe('overlay labels', () => {
-  it('uses compact picker labels for both targets, sources, and sample sizes', () => {
-    expect(pickerTargetShortLabel('foreground')).toBe('FG');
-    expect(pickerTargetShortLabel('background')).toBe('BG');
-    expect(pickerSourceShortLabel('merged')).toBe('Merged');
-    expect(pickerSourceShortLabel('layer')).toBe('Layer');
-    expect(pickerSampleSizeShortLabel(1)).toBe('Point');
-    expect(pickerSampleSizeShortLabel(5)).toBe('5×5');
   });
 });
 

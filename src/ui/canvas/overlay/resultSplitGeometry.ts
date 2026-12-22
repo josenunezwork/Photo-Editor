@@ -19,7 +19,6 @@ const SPLIT_COMPARE_SNAP_PX = 8;
 /** A press that moves less than this is a click, not a drag. */
 export const SPLIT_COMPARE_DRAG_SLOP_PX = 3;
 export const SPLIT_COMPARE_HANDLE = Object.freeze({ width: 24, height: 40, inset: 4 });
-const LABEL_ROOM_PX = 72;
 
 function clamp(value: number, low: number, high: number): number {
   return Math.min(Math.max(value, low), Math.max(low, high));
@@ -91,11 +90,6 @@ export function splitCompareKeyFraction(fraction: number, key: string, shift: bo
 export function splitCompareBeforeClip(photo: SplitCompareRect, x: number): string {
   const right = clamp(photo.left + photo.width - x, 0, photo.width);
   return `inset(0 ${String(Math.round(right * 100) / 100)}px 0 0)`;
-}
-
-/** A side names itself only when it has room for its label. */
-export function splitCompareLabels(span: SplitCompareRect, x: number): Readonly<{ before: boolean; after: boolean }> {
-  return { before: x - span.left >= LABEL_ROOM_PX, after: span.left + span.width - x >= LABEL_ROOM_PX };
 }
 
 /** The handle rides the divider and never leaves the visible photo. */

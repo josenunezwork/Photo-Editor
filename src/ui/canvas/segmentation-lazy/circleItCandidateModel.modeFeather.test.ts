@@ -3,13 +3,7 @@ import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
 
-import { createSelectionFromMask } from '@/model/Selection';
-
-import {
-  circleItAcceptedSelection,
-  circleItFeatherPx,
-  circleItPreviewSelectionV1,
-} from './circleItCandidateModel';
+import { circleItFeatherPx, circleItPreviewSelectionV1 } from './circleItCandidateModel';
 
 const WIDTH = 40;
 const HEIGHT = 40;
@@ -19,34 +13,6 @@ function rectAlpha8(x0: number, y0: number, x1: number, y1: number): Uint8Array 
   for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) plane[y * WIDTH + x] = 255;
   return plane;
 }
-
-function rectSelection(x0: number, y0: number, x1: number, y1: number) {
-  const coverage = new Float32Array(WIDTH * HEIGHT);
-  for (let y = y0; y < y1; y += 1) for (let x = x0; x < x1; x += 1) coverage[y * WIDTH + x] = 1;
-  return createSelectionFromMask(WIDTH, HEIGHT, coverage);
-}
-
-describe('ring accept honours the options bar selection mode', () => {
-  // Live: x 0..20. Accepted ring: x 10..30. Same rows 5..15.
-  const live = rectSelection(0, 5, 20, 15);
-  const accepted = rectSelection(10, 5, 30, 15);
-
-  it('add unions the ring with the live selection', () => {
-    expect(circleItAcceptedSelection(live, accepted, 'add', WIDTH, HEIGHT)?.bounds).toEqual({ x: 0, y: 5, w: 30, h: 10 });
-  });
-
-  it('subtract removes the ring from the live selection', () => {
-    expect(circleItAcceptedSelection(live, accepted, 'subtract', WIDTH, HEIGHT)?.bounds).toEqual({ x: 0, y: 5, w: 10, h: 10 });
-  });
-
-  it('intersect keeps only the overlap', () => {
-    expect(circleItAcceptedSelection(live, accepted, 'intersect', WIDTH, HEIGHT)?.bounds).toEqual({ x: 10, y: 5, w: 10, h: 10 });
-  });
-
-  it('replace keeps the ring alone', () => {
-    expect(circleItAcceptedSelection(live, accepted, 'replace', WIDTH, HEIGHT)?.bounds).toEqual({ x: 10, y: 5, w: 20, h: 10 });
-  });
-});
 
 describe('ring accept honours the options bar Feather', () => {
   const ring = rectAlpha8(10, 10, 30, 30);

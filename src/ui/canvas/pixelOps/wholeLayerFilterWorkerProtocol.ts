@@ -144,13 +144,6 @@ export interface WholeLayerFilterResampleBandRequest {
   readonly coverage?: WholeLayerFilterWorkerCoverage;
 }
 
-export type WholeLayerFilterWorkerRequest =
-  | WholeLayerFilterRunRequest
-  | WholeLayerFilterMeasureNoiseRequest
-  | WholeLayerFilterBandRequest
-  | WholeLayerFilterResampleBandRequest
-  | WholeLayerMatchColorRequest;
-
 export interface WholeLayerFilterWorkerSuccess {
   readonly kind: 'ok';
   readonly identity: WholeLayerFilterJobIdentity;

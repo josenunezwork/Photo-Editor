@@ -1,11 +1,6 @@
 import type { LibraryProject } from '@/lib/library/types';
 import type { RecoveryProjectLink } from '@/lib/platform/sessionRecovery';
-import { getProjectDocumentLink, linkedProjectPhoto, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
-
-/** Copies the live project link of `documentId` into the plain shape a checkpoint stores; undefined when unlinked. */
-export function recoveryProjectLinkFor(documentId: string): RecoveryProjectLink | undefined {
-  return recoveryProjectLinkCopy(getProjectDocumentLink(documentId));
-}
+import { linkedProjectPhoto, type ProjectDocumentLink } from '@/ui/projects/projectDocumentLinkState';
 
 /** Copies one live project link into the plain shape a checkpoint stores; undefined when unlinked. */
 export function recoveryProjectLinkCopy(link: ProjectDocumentLink | undefined): RecoveryProjectLink | undefined {

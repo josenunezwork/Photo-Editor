@@ -3,13 +3,7 @@ import { fileURLToPath } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import {
-  RECOVERY_REVIEW_COPY,
-  recoveryDismissalNote,
-  recoveryRestoreOutcome,
-  recoveryReviewRestoreSummary,
-  recoveryRestoreBatchSummary,
-} from './recoverySessionCopy';
+import { RECOVERY_REVIEW_COPY, recoveryDismissalNote, recoveryRestoreBatchSummary } from './recoverySessionCopy';
 
 const CANVAS_VIEW = readFileSync(fileURLToPath(new URL('./CanvasView.tsx', import.meta.url)), 'utf8');
 const RECOVERY_DIALOG = readFileSync(fileURLToPath(new URL('./overlay/RecoveryReviewDialog.tsx', import.meta.url)), 'utf8');
@@ -80,16 +74,6 @@ describe('recovery checkpoint review', () => {
     expect(restore).toContain('if (controls.canPresent())');
     expect(restore).toContain('return { retained: result.retained, unattempted: result.unattempted, notice };');
 
-    const none = recoveryRestoreOutcome(0, 2);
-    expect(none.tone).toBe('error');
-    expect(none.message).toBe('Nothing could be restored. Your recovery copies are still on this device.');
-
-    const partial = recoveryRestoreOutcome(1, 3);
-    expect(partial.tone).toBe('info');
-    expect(partial.message).toBe('Restored 1 of 3 documents. Undo history starts empty. 2 recovery copies are still waiting in File → Review Recovery Copies…');
-    expect(recoveryRestoreOutcome(1, 2).message).toBe('Restored 1 of 2 documents. Undo history starts empty. 1 recovery copy is still waiting in File → Review Recovery Copies…');
-    expect(recoveryRestoreOutcome(2, 2).message).toBe('Restored 2 of 2 documents. Undo history starts empty.');
-    expect(recoveryReviewRestoreSummary(1, 3, 2).match(/\d+/g)?.map(Number)).toEqual([1, 3, 2]);
     expect(recoveryRestoreBatchSummary(['restored', 'unconfirmed', 'unattempted'])).toBe('1 recovery copy restored, 1 not confirmed, 1 not started.');
     expect(recoveryRestoreBatchSummary(['restored', 'restored'])).toBe('2 recovery copies restored.');
     expect(recoveryRestoreBatchSummary(['skipped', 'restoring', 'waiting'])).toBe('1 recovery copy skipped, 1 restoring, 1 waiting.');

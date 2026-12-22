@@ -475,59 +475,6 @@ const pendingScaledPreviews = new WeakMap<GeneralImageSourceBinding, {
   result: Promise<import('@/lib/automation/generalImage/pixelPreparation').ScaledPreviewPreparation | null>;
 }>();
 
-/** The live draft uses the same exact composition and Keep plan without occupying the UI thread. */
-export async function renderGeneralImageScaledPreviewAsync(
-  binding: GeneralImageSourceBinding,
-  pixels: GeneralImagePixels,
-): Promise<Readonly<{ previewRgba: Uint8Array; width: number; height: number }> | null> {
-  const { canPreparePixelsInWorker, preparePixelsInWorker } = await import('@/lib/automation/generalImage/pixelPreparationClient');
-  if (!canPreparePixelsInWorker()) return renderGeneralImageScaledPreview(binding, pixels);
-  const scaled = scaledCaptures.get(binding);
-  if (!scaled || pixels.width !== scaled.plan.requestWidth || pixels.height !== scaled.plan.requestHeight || !isValidGeneralImagePixels(pixels)) return null;
-  const product = getCompositeProductPreview(pixels);
-  const cached = scaledChangePlans.get(binding);
-  if (cached && cached.rgbaBase64 === pixels.rgbaBase64 && cached.product === product) {
-    return { previewRgba: cached.previewRgba, width: scaled.previewWidth, height: scaled.previewHeight };
-  }
-  let pending = pendingScaledPreviews.get(binding);
-  if (!pending || pending.width !== pixels.width || pending.height !== pixels.height || pending.rgbaBase64 !== pixels.rgbaBase64 || pending.product !== product) {
-    const candidateSnapshot = { width: pixels.width, height: pixels.height, rgbaBase64: pixels.rgbaBase64 };
-    pending = {
-      width: pixels.width,
-      height: pixels.height,
-      rgbaBase64: pixels.rgbaBase64,
-      ...(product ? { product } : {}),
-      encodePng: false,
-      result: preparePixelsInWorker({
-        kind: 'scaled',
-        overlay: true,
-        base: scaled.previewBaseRgba,
-        width: scaled.previewWidth,
-        height: scaled.previewHeight,
-        source: scaled.requestSourceRgba,
-        candidate: candidateSnapshot,
-        requestWidth: pixels.width,
-        requestHeight: pixels.height,
-        ...(product ? { protectedAlpha: projectCompositePreviewMask(product, { width: scaled.previewWidth, height: scaled.previewHeight }) } : {}),
-      }),
-    };
-    pendingScaledPreviews.set(binding, pending);
-  }
-  const rendered = await pending.result;
-  if (!rendered || scaledCaptures.get(binding) !== scaled) return null;
-  scaledChangePlans.set(binding, {
-    denseCandidate: null,
-    rgbaBase64: pixels.rgbaBase64,
-    ...(product ? { product } : {}),
-    previewRgba: rendered.previewRgba,
-    pngBytes: rendered.pngBytes ?? null,
-    changeWeights: rendered.changePlan.changeWeights,
-    detailWeights: rendered.changePlan.detailWeights,
-    activeWorkingBounds: rendered.changePlan.activeWorkingBounds,
-  });
-  return { previewRgba: rendered.previewRgba, width: scaled.previewWidth, height: scaled.previewHeight };
-}
-
 /** Single-pass worker composition + fast lossless PNG encoding for the live screen-stage draft preview. */
 export async function renderGeneralImageScaledPreviewPngAsync(
   binding: GeneralImageSourceBinding,
