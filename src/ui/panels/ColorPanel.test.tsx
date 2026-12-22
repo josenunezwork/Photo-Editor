@@ -1071,6 +1071,18 @@ describe('ColorPanel saved picks', () => {
     expect(actions.showToast).toHaveBeenCalledWith('Removed saved pick', 'success');
   });
 
+  it('describes the last pick and a saved pick once each, without revision numbers', async () => {
+    recordPickedColor(firstPick);
+    const user = userEvent.setup();
+    renderPanel();
+    await user.click(screen.getByRole('button', { name: 'Save the last pick' }));
+
+    const section = document.getElementById('color-panel-pinned-readouts-heading')!.closest('section')!;
+    expect(within(section).getAllByText('#123456 · (12, 34)')).toHaveLength(2);
+    expect(within(section).getAllByText(/^Merged image · 3 ?[x×] ?3 average/)).toHaveLength(2);
+    expect(section.textContent).not.toMatch(/ rev \d|identity unavailable|Foreground target/);
+  });
+
   it('saves twice from the one Save control and clears every saved pick only after confirmation', async () => {
     recordPickedColor(firstPick);
     const user = userEvent.setup();

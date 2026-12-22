@@ -167,13 +167,12 @@ not live samplers. With nothing picked or saved yet, the section
 is one line: *"Use the Color Picker on the canvas, then save the pick here."*
 
 - Sample with the Color Picker, then press **Save the last pick** (the pin
-  button in the section header) to store it. The last-pick row below it is a
-  readout only.
+  button in the section header) to store it. The **Last pick** card below it
+  shows the same details.
 - Each stored row shows the swatch, an editable name, the HEX, the document
   coordinates, the source (Merged image, or `Layer: <name>`), the sample size,
-  the target swatch, and the document name plus the revision it was captured at.
-  A row whose document identity is unknown reads **Document identity
-  unavailable**.
+  and the image name when it is known. The review dialog also names the target swatch
+  and the revision it was captured at.
 - **Update from the last pick** (the refresh icon) replaces a saved pick with
   the current last-pick value; it is disabled until you have picked something.
   **Delete saved pick** removes one row; **Clear all saved picks** removes all of

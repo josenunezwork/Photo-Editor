@@ -28,7 +28,7 @@ import {
   unitFromOffset,
 } from '@/lib/color/colorPickerControls';
 import { colorToneSwatches, type ColorToneSwatch } from '@/lib/color/colorTones';
-import type { ColorSamplerDocumentContext, PinnedColorSampler } from '@/lib/color/colorSamplers';
+import type { ColorSamplerDocumentContext, ColorSamplerReadout, PinnedColorSampler } from '@/lib/color/colorSamplers';
 import { inferGridColumns, nextGridIndex } from '@/lib/shell/gridRoving';
 import { SHORTCUTS, ariaKeyShortcut } from '@/lib/shell/keymap';
 import { recentColorsActionMeta, recentColorsCountMeta, RECENT_COLORS_EMPTY, recentColorSwatchMeta } from '@/lib/recent/recentColors';
@@ -826,8 +826,10 @@ function pickerSampleSizeLabel(sampleSize: PickedColorReadout['sampleSize']): st
   return sampleSize === 1 ? 'Point sample' : gridText(sampleSize) + ' average';
 }
 
-function pickerSourceLabel(source: PickedColorReadout['source']): string {
-  return source === 'merged' ? 'Merged image' : 'Active layer';
+/** Where a pick was read, in one line: what was sampled, how widely, and in which image. */
+function pickSourceLine(sample: ColorSamplerReadout, captured: ColorSamplerDocumentContext | null): string {
+  const source = sample.source === 'merged' ? 'Merged image' : captured?.layerName ? 'Layer: ' + captured.layerName : 'Active layer';
+  return [source, pickerSampleSizeLabel(sample.sampleSize), captured?.documentName].filter(Boolean).join(' · ');
 }
 
 function PinnedColorReadouts({
@@ -940,29 +942,30 @@ function PinnedColorReadouts({
         </p>
 
         {lastPickedColor ? (
-          <div className="mt-2 flex items-center gap-2 rounded bg-panel px-2 py-1.5">
-            {/* Decorative: the hex this swatch shows is the visible readout beside it,
-                and a bare span is role=generic, where ARIA 1.2 prohibits naming. */}
-            <span
-              aria-hidden="true"
-              className="h-5 w-5 shrink-0 rounded border border-border"
-              style={{ backgroundColor: lastPickedColor.hex }}
-            />
-            <div className="min-w-0 flex-1">
-              <div className="numeric truncate text-[11px] font-medium text-primary">{lastPickedColor.hex.toUpperCase()}</div>
-              <div className="truncate text-[11px] text-muted">
-                Last pick at ({lastPickedColor.x}, {lastPickedColor.y}) · {pickerSourceLabel(lastPickedColor.source)} · {pickerSampleSizeLabel(lastPickedColor.sampleSize)}
+          <div className="mt-2 rounded bg-panel p-2">
+            <div className="flex items-center gap-2">
+              {/* Decorative: the hex this swatch shows is the visible readout beside it,
+                  and a bare span is role=generic, where ARIA 1.2 prohibits naming. */}
+              <span
+                aria-hidden="true"
+                className="h-6 w-6 shrink-0 rounded border border-border"
+                style={{ backgroundColor: lastPickedColor.hex }}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="truncate text-[12px] font-medium text-primary">Last pick</div>
+                <div className="numeric truncate text-[11px] text-secondary">
+                  {lastPickedColor.hex.toUpperCase()} · ({lastPickedColor.x}, {lastPickedColor.y})
+                </div>
               </div>
             </div>
+            <p className="mt-1 break-words text-[11px] leading-4 text-muted">
+              {pickSourceLine(lastPickedColor, lastPickedColorContext)}
+            </p>
+            <SampleColorActions context={pickerCaptureDescription(lastPickedColor, lastPickedColorContext)} hex={lastPickedColor.hex}
+              name={PALETTE_REVIEW_COPY.lastPick} onReview={onReviewSample} />
           </div>
         ) : null}
       </>}
-
-      {lastPickedColor ? <div className="mt-2 rounded bg-panel px-2 py-2">
-        <p className="break-words text-[11px] leading-4 text-secondary">{pickerCaptureDescription(lastPickedColor, lastPickedColorContext)}</p>
-        <SampleColorActions context={pickerCaptureDescription(lastPickedColor, lastPickedColorContext)} hex={lastPickedColor.hex}
-          name={PALETTE_REVIEW_COPY.lastPick} onReview={onReviewSample} />
-      </div> : null}
 
       {records.length > 0 ? (
         <ul aria-label="Saved picks" className="mt-2 space-y-1.5">
@@ -1016,14 +1019,6 @@ function PinnedColorReadoutRow({
 
     onRename(record.id, name);
   };
-  const source = record.source === 'merged'
-    ? 'Merged image'
-    : record.layerName
-      ? 'Layer: ' + record.layerName
-      : 'Active layer';
-  const document = record.documentName
-    ? record.documentName + (record.documentRevision === null ? '' : ' · rev ' + record.documentRevision.toString())
-    : 'Document identity unavailable';
 
   return (
     <li className="rounded bg-panel p-2">
@@ -1084,12 +1079,7 @@ function PinnedColorReadoutRow({
           </TooltipIconButton>
         </div>
       </div>
-      <div className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 px-1 text-[11px] leading-4 text-muted">
-        <span>{source}</span>
-        <span>{pickerSampleSizeLabel(record.sampleSize)}</span>
-        <span>{record.target === 'foreground' ? 'Foreground target' : 'Background target'}</span>
-        <span title={record.documentId ?? undefined}>{document}</span>
-      </div>
+      <p className="mt-1 break-words text-[11px] leading-4 text-muted">{pickSourceLine(record, record)}</p>
       <SampleColorActions context={pickerCaptureDescription(record, record)} hex={record.hex} name={record.name} onReview={onReviewSample} />
     </li>
   );
