@@ -418,7 +418,7 @@ puts the handles away and keeps the gradient.
 - **Gradient blend space** — **sRGB** (*Blend evenly to the eye*) or
   **Linear light** (*Blend the way light mixes, with brighter middles*). The default
   is sRGB.
-- **Reverse** — *Swap the gradient start and end colors for the next drag.*
+- **Reverse** — *Swap the start and end colors.*
 - **Dither** — *Add subtle noise to reduce visible banding in smooth gradients.* It is on by default.
 - **Opacity** — the same fill-opacity slider the Bucket uses.
 
@@ -431,7 +431,7 @@ Clicking it opens the **Custom gradient** editor:
 - Each stop row has a color well, a position slider (0–100%), an opacity number (0–100%), and a
   delete button. **A gradient needs at least 2 stops**, so the delete buttons disable at two.
 - **Add stop** puts a stop in the middle of the widest gap, in the color the ramp already
-  shows there, so nothing changes until you edit it.
+  shows there, so nothing changes until you edit it. Clicking the ramp adds one right there.
 - The circular-arrow button at the top right (**Reset custom gradient**) restores the default
   three-stop ramp.
 
