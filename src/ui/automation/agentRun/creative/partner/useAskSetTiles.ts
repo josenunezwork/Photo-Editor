@@ -300,6 +300,8 @@ export function useAskSetTiles(needs: AskSetTilesNeeds) {
       internal.enginePresentedPixels = undefined;
       internal.engineEverReady = undefined;
     }
+    internal.engineRepublish = undefined;
+    internal.engineKept = undefined;
     internal.engineFailed = false;
     internal.errorNote = undefined;
     internal.queuedNote = undefined;

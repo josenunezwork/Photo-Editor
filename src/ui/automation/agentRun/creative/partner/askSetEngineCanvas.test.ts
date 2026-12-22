@@ -48,6 +48,38 @@ describe('Ask set engine canvas', () => {
     expect(vi.mocked(host.publish).mock.calls[0]?.[0]).not.toHaveProperty('canonicalRegionKey');
   });
 
+  it('publishes the last kept result again on a fresh binding, and refuses it once the photo or the outcome is in doubt', async () => {
+    let generation = 2;
+    let asset = capture.asset;
+    const host: GeneralImageCanvasPort = {
+      capture: vi.fn(async () => ({ ...capture, asset, binding: { ...capture.binding, generation: generation++ } })),
+      publish: vi.fn().mockResolvedValue({ status: 'published' }),
+    };
+    const canvas = subject(host);
+    const signal = new AbortController().signal;
+    expect(canvas.canPublishAgain()).toBe(false);
+    await expect(canvas.publishAgain(signal)).resolves.toEqual({ status: 'stale' });
+    const pixels = encodeGeneralImagePixels(2, 2, new Uint8Array(16).fill(255))!;
+    await canvas.publish({ ...request, pixels, upscaleKeep: issueGeneralImageUpscaleKeep(capture.binding, capture.asset, pixels) });
+    expect(canvas.canPublishAgain()).toBe(true);
+
+    await expect(canvas.publishAgain(signal)).resolves.toEqual({ status: 'published' });
+    const [first, again] = vi.mocked(host.publish).mock.calls.map(([input]) => input);
+    expect(again!.pixels).toBe(first!.pixels);
+    expect(again!.binding).not.toBe(first!.binding);
+    expect(verifyGeneralImageUpscaleKeep(again!.upscaleKeep!, again!.binding, capture.asset, pixels)).toBe(true);
+
+    asset = { ...capture.asset, rgbaBase64: 'AQAA/w==' };
+    await expect(canvas.publishAgain(signal)).resolves.toEqual({ status: 'stale' });
+    expect(host.publish).toHaveBeenCalledTimes(2);
+    expect(canvas.canPublishAgain()).toBe(true);
+
+    asset = capture.asset;
+    vi.mocked(host.publish).mockResolvedValueOnce({ status: 'uncertain' });
+    await expect(canvas.publishAgain(signal)).resolves.toEqual({ status: 'uncertain' });
+    expect(canvas.canPublishAgain()).toBe(false);
+  });
+
   it('rebinds only an issued enlargement receipt to the identical recaptured source', async () => {
     const current = { ...capture, binding: { ...capture.binding, generation: 2 } };
     const host: GeneralImageCanvasPort = { capture: vi.fn().mockResolvedValue(current), publish: vi.fn().mockResolvedValue({ status: 'published' }) };

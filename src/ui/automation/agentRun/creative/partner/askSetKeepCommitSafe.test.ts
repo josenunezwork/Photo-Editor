@@ -311,7 +311,7 @@ async function engineKeep(afterSave: AfterSave) {
   await act(() => hook.result.current.markEnginePreviewPresented(tile.id, tile.afterUrl!, tile.enginePreviewCandidateId!));
   expect(hook.result.current.view.tiles[0]).toMatchObject({ status: 'ready' });
   await act(() => hook.result.current.keepTile(tile.id));
-  return { hook, before, kept: useLibraryStore.getState().projects[0]!, saves: save.mock.calls.length, publishes: publish.mock.calls.length };
+  return { hook, before, kept: useLibraryStore.getState().projects[0]!, saves: save.mock.calls.length, publishes: publish.mock.calls.length, save, publish };
 }
 
 it('engine Keep: a check failing after the Library write committed still records the kept head and its Undo', async () => {
@@ -332,8 +332,36 @@ it('engine Keep: a check failing after the Library write committed still records
   }
   const expected = { saves: 1, publishes: 1, kept: { status: 'kept', canUndo: true, note: REVIEW.noteKeptProject },
     keptHead: { kind: 'snapshot', tileDocumentId: 'kept-tile', fidelity: 'editable' },
-    undone: { status: 'undone', canUndo: false, note: REVIEW.noteUndoneEngine, checks: 0 }, asMain: true };
+    undone: { status: 'ready', canUndo: false, note: REVIEW.noteUndone, checks: 0 }, asMain: true };
   expect(outcomes).toEqual({ none: expected, 'revision-moved': expected, 'history-moved': expected, 'document-gone': expected });
+});
+
+it('engine Keep: an undone project photo keeps the same result again, saved once each time, and undoes again', async () => {
+  const { hook, before, save, publish } = await engineKeep('none');
+  library.committed = false;
+  await undo(hook);
+  await act(() => hook.result.current.keepTile('photo-1'));
+  expect(hook.result.current.view.tiles[0]).toMatchObject({ status: 'kept', canUndo: true, note: REVIEW.noteKeptProject });
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(publish).toHaveBeenCalledTimes(2);
+  const [first, again] = publish.mock.calls.map(([request]) => (request as unknown as { pixels: { rgbaBase64: string } }).pixels.rgbaBase64);
+  expect(again).toBe(first);
+  library.committed = false;
+  const reverted = await undo(hook);
+  expect(reverted.project.documents[0]!.source).toEqual(before.documents[0]!.source);
+  expect(reverted.tile).toMatchObject({ status: 'ready', note: REVIEW.noteUndone });
+});
+
+it('engine Keep: a Keep again that cannot be confirmed is not offered a third time', async () => {
+  const { hook, save, publish } = await engineKeep('none');
+  library.committed = false;
+  await undo(hook);
+  publish.mockImplementationOnce(async () => ({ status: 'uncertain' }) as never);
+  await act(() => hook.result.current.keepTile('photo-1'));
+  expect(hook.result.current.view.tiles[0]).toMatchObject({ status: 'undone', note: REVIEW.noteSaveFailed });
+  await act(() => hook.result.current.keepTile('photo-1'));
+  expect(publish).toHaveBeenCalledTimes(2);
+  expect(save).toHaveBeenCalledTimes(1);
 });
 
 // ---- Linked photo whose bytes Keep could not read ----
