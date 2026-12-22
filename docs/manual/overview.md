@@ -343,10 +343,15 @@ them. Where WebGL2 exists but `EXT_color_buffer_float` does not, the
 engine detects that and falls back from RGBA16F to RGBA8 intermediates automatically — you keep
 editing, with less headroom against banding.
 
-**The editor stops working.** The **Something went wrong** screen offers **Reload** to check for a
+**The editor stops working.** The **GIMPshop Web Stopped Working** screen offers **Reload** to check for a
 recovery copy. Tabs marked **Not protected** may have no recent copy. A restored tab uses 8-bit
 pixels and starts with empty Undo history. **Copy diagnostic details** puts a report on your
 clipboard for sharing yourself.
+
+**One part of the editor stops working.** A panel, bar, dialog, Ask or the Projects page that breaks says so in its
+own place, and the rest of the editor keeps working. **Try Again** draws that part again; a dialog
+offers **Close**. If a bar or the Projects page breaks twice, the notice saves a recovery copy of your
+open work and offers **Reload**.
 
 **Recovery copies are available.** On the next boot a notice at the top of the Hub names the
 document and age, or gives the number of documents. The notice offers **Review…** and **Not Now** (×)
@@ -368,7 +373,7 @@ While restoring, **Stop After Current** lets the active checkpoint finish and le
 choices unattempted. Per-checkpoint results distinguish those choices from unconfirmed restores.
 
 **A new version is available.** In the offline build, a banner reads "A new version of GIMPshop Web
-is available." with a **Reload** button. Nothing is applied until you click it.
+is ready. Reload saves a recovery copy of unsaved work first, but clears Undo history." with a **Reload** button. Nothing is applied until you click it.
 
 **Automation is holding the editor.** While an isolated automation variant runs, a status strip
 reads "Automation is running an isolated variant. Editing is temporarily unavailable." and editing

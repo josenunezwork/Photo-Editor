@@ -68,7 +68,7 @@ describe('rejected command-palette lazy import', () => {
     expect(screen.getByRole('main', { name: 'Editor remains available' }).textContent).toContain('Canvas editor stays mounted.');
   });
 
-  it('rethrows ordinary palette rendering errors to the outer application boundary', async () => {
+  it('keeps ordinary palette rendering errors away from the application boundary and fetches nothing again', async () => {
     const onFailure = vi.fn();
     vi.spyOn(console, 'error').mockImplementation(() => undefined);
 
@@ -87,7 +87,8 @@ describe('rejected command-palette lazy import', () => {
       </ApplicationBoundary>,
     );
 
-    expect((await screen.findByRole('alert')).textContent).toContain('Application failure: layer id collision');
+    expect((await screen.findByRole('alert')).textContent).toBe(COPY.stopped('Search Commands'));
+    expect(screen.queryByText(/Application failure/)).toBeNull();
     expect(onFailure).not.toHaveBeenCalled();
   });
 });

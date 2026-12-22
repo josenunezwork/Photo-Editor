@@ -415,7 +415,7 @@ recovery summary. Focus moved elsewhere is preserved. Later gestures and documen
 earlier completion feedback. Turning a layer's visibility on or off is announced: the Layers panel states the result —
 including how many selected layers changed, and whether a group above is still keeping the layer off
 the canvas. Lazy panels announce their loading state (*Loading automation…*, *Loading projects…*). The
-service-worker update banner announces *A new version of GIMPshop Web is available.* politely, with a
+service-worker update banner announces that a new version is ready politely, with a
 **Reload** button beside it. While an automation runs an isolated variant, a polite status says
 *Automation is running an isolated variant. Editing is temporarily unavailable.*
 
