@@ -394,7 +394,7 @@ export function ProjectMethodRequest({ settings, engineBusy, startingTrial = fal
         style={{ '--energy-reach': '3px' } as CSSProperties}
         className="[&_[data-energy-ring=core]]:![--energy-ring-out:1px] [&_[data-energy-ring=core]]:![--energy-ring-width:2px] [&_[data-energy-ring=core]]:rounded-[calc(var(--radius-panel)+1px)] [&_[data-energy-ring=bloom]]:![--energy-ring-out:4px] [&_[data-energy-ring=bloom]]:![--energy-ring-width:3px] [&_[data-energy-ring=bloom]]:rounded-[calc(var(--radius-panel)+4px)]" />
       <textarea className="min-h-16 resize-none rounded-panel bg-transparent px-2 pb-9 pt-1.5 text-[12px] text-primary outline-none placeholder:text-muted disabled:cursor-default disabled:text-muted" id={requestFieldId} maxLength={500} disabled={engineBusy}
-        onChange={event => { setTypedHere(true); onSettingsChange({ ...settings, request: event.currentTarget.value }); }} placeholder={COPY.requestDefault} value={typedRequest} />
+        onChange={event => { setTypedHere(true); onSettingsChange({ ...settings, request: event.currentTarget.value }); }} placeholder={COPY.requestPlaceholder} value={typedRequest} />
       <Tooltip content={REQUEST_SEND_LABEL} side="top">
         <button aria-label={REQUEST_SEND_LABEL} className="focus-ring ask-focus-ring absolute bottom-1.5 right-1.5 inline-flex h-7 w-7 items-center justify-center rounded-full bg-transparent text-muted transition-[background-color,color] duration-150 ease-pro enabled:bg-ask-action enabled:text-on-ask-action enabled:hover:bg-ask-action-hover disabled:cursor-default motion-reduce:transition-none"
           data-project-method-request-send="true" disabled={engineBusy || startingTrial || tryDescription !== undefined || !typedWords}

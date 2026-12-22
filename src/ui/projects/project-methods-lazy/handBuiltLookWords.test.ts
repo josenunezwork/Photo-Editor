@@ -20,6 +20,7 @@ const CHANGES: readonly (readonly [string, Expect])[] = [
   // Background
   ['light grey', { background: '#f2f2f2' }],
   ['light gray', { background: '#f2f2f2' }],
+  ['light gray', { background: '#f2f2f2' }],
   ['Light Grey background please', { background: '#f2f2f2' }],
   ['make the background light grey', { background: '#f2f2f2' }],
   ['lighter grey', { background: '#f2f2f2' }],
@@ -108,7 +109,7 @@ describe('reviseHandBuiltLook', () => {
 
   it('names each change before → after in one line', () => {
     expect(change(revise('lighter grey and a bit more room, square 2000')).reply)
-      .toBe('Background white → light grey, size 1600 × 1600 px → 2000 × 2000 px, margin 29% → 34%.');
+      .toBe('Background white → light gray, size 1600 × 1600 px → 2000 × 2000 px, margin 29% → 34%.');
     expect(change(revise('soft shadow')).reply).toBe("Shadow photo's own → soft.");
     expect(change(revise('remove logos')).reply).toBe('Corner logos kept → removed.');
     expect(change(revise('original size')).reply).toBe('Size 1600 × 1600 px → original (4000 × 3000 px).');
@@ -132,8 +133,17 @@ describe('reviseHandBuiltLook', () => {
   });
 
   it('goes back to white', () => {
-    expect(change(revise('white background', { ...base, background: '#d9d9d9' })).reply).toBe('Background grey → white.');
+    expect(change(revise('white background', { ...base, background: '#d9d9d9' })).reply).toBe('Background gray → white.');
     expect(change(revise('pure white', { ...base, background: '#f2f2f2' })).settings.background).toBe('#ffffff');
+  });
+
+  it('reads UK and US spellings as the same request', () => {
+    const grey = { ...base, background: '#d9d9d9' };
+    for (const [uk, us] of [['product centred, light grey background', 'product centered, light gray background'],
+      ['colour the background white', 'color the background white']] as const) {
+      expect(revise(us, grey)).toEqual(revise(uk, grey));
+      expect(change(revise(us, grey)).settings.background).toMatch(/^#f/);
+    }
   });
 
   it('steps along the greys and says when there is no lighter one', () => {
@@ -147,9 +157,9 @@ describe('reviseHandBuiltLook', () => {
   it('applies what it understood and names what it did not', () => {
     const result = change(revise('light grey and make it pop'));
     expect(result.settings.background).toBe('#f2f2f2');
-    expect(result.reply).toBe('Background white → light grey. Skipped “make it pop”.');
+    expect(result.reply).toBe('Background white → light gray. Skipped “make it pop”.');
     expect(change(revise('more room, transparent background')).reply)
-      .toBe('Margin 29% → 34%. A see-through background is not possible: the look needs a solid colour such as white.');
+      .toBe('Margin 29% → 34%. A see-through background is not possible: the look needs a solid color such as white.');
   });
 
   it('never says "Did not understand" when a change was applied, and names only the words it skipped', () => {
@@ -163,7 +173,7 @@ describe('reviseHandBuiltLook', () => {
     }
     // Something taken from the clause: only the leftover word is named, not the whole clause.
     const partial = change(revise('light grey background behind the shiny product'));
-    expect(partial.reply).toBe('Background white → light grey. Skipped “shiny”.');
+    expect(partial.reply).toBe('Background white → light gray. Skipped “shiny”.');
     expect(partial.notes).toEqual(['Skipped “shiny”.']);
   });
 
@@ -177,7 +187,7 @@ describe('reviseHandBuiltLook', () => {
 
   it('reads a change back in short parts', () => {
     const typed = change(revise('light grey background, a bit more room, soft shadow'));
-    expect(typed.understood).toBe('Light grey background · more room · soft shadow');
+    expect(typed.understood).toBe('Light gray background · more room · soft shadow');
     expect(change(revise('white background with less room and no shadow', { ...base, background: '#f2f2f2' })).understood)
       .toBe('White background · less room · no shadow');
     expect(change(revise('original size, remove the logos')).understood).toBe('Original size · corner logos removed');

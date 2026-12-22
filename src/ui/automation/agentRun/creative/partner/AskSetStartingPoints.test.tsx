@@ -159,7 +159,7 @@ describe('AskSetStartingPoints', () => {
 
     const changeGroup = view.container.querySelector('[data-ask-project-look-changes]') as HTMLElement;
     expect(within(changeGroup).getAllByRole('button').map(btn => btn.textContent)).toEqual([
-      'Light Grey',
+      'Light Gray',
       'More Room',
       'Soft Shadow',
       'Square 2000',
@@ -170,8 +170,8 @@ describe('AskSetStartingPoints', () => {
     expect(caption.textContent).toBe('Change it first:');
     expect(caption.className).toContain('text-[11px]');
     expect(caption.className).toContain('text-secondary');
-    fireEvent.click(within(changeGroup).getByRole('button', { name: 'Light Grey' }));
-    expect(actions.onReviseLook).toHaveBeenCalledWith('Light grey instead');
+    fireEvent.click(within(changeGroup).getByRole('button', { name: 'Light Gray' }));
+    expect(actions.onReviseLook).toHaveBeenCalledWith('Light gray instead');
   });
 
   it('running stage shows progress and held count so far and wires Show the N to the band action', () => {
