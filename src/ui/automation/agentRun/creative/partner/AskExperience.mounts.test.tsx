@@ -58,6 +58,45 @@ describe('job list', () => {
     expect(document.activeElement).toBe(rows()[0]);
   });
 
+  it('opens every row from Ideas over words no job matches, keeps the words, and filters again once they change', () => {
+    const onDraftChange = vi.fn();
+    const typed = (text: string) => <AskExperience {...props({ onDraftChange, draft: { text, context: null } })} />;
+    const view = render(typed('Preserve the original texture'));
+    expect(rows()).toHaveLength(0);
+    const ideas = document.querySelector('[data-ask-composer-ideas]')!;
+    fireEvent.click(ideas);
+    expect(rows().length).toBeGreaterThan(1);
+    expect(ideas.getAttribute('aria-expanded')).toBe('true');
+    expect(onDraftChange).not.toHaveBeenCalled();
+    fireEvent.click(ideas);
+    expect(rows()).toHaveLength(0);
+    fireEvent.click(ideas);
+    view.rerender(typed('Preserve the original textures'));
+    expect(rows()).toHaveLength(0);
+  });
+
+  it('leaves Context and Requests their room until Ideas is pressed', () => {
+    for (const activeBody of ['context', 'activity'] as const) {
+      render(<AskExperience {...props({ activeBody, slots: { context: <p>Room to read</p>, activity: <p>Room to read</p> } })} />);
+      expect(rows()).toHaveLength(0);
+      fireEvent.click(document.querySelector('[data-ask-composer-ideas]')!);
+      expect(rows().length).toBeGreaterThan(0);
+      cleanup();
+    }
+  });
+
+  it('gives the box focus on the way back when the view switcher cannot take it', () => {
+    const view = render(<AskExperience {...props({ activeBody: 'context' })} />);
+    const original = HTMLElement.prototype.focus;
+    // A closed More Options refuses focus, as the browser does.
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus').mockImplementation(function (this: HTMLElement, options) {
+      if (!this.closest('details:not([open])')) original.call(this, options);
+    });
+    view.rerender(<AskExperience {...props({ activeBody: 'conversation' })} />);
+    expect(document.activeElement).toBe(screen.getByRole('textbox'));
+    focus.mockRestore();
+  });
+
   it('stays shut for words no job matches, so Esc still clears the box at once', () => {
     const onDraftChange = vi.fn();
     render(<AskExperience {...props({ onDraftChange, draft: { text: 'Preserve the original shadows and texture.', context: null } })} />);

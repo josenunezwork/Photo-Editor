@@ -55,7 +55,10 @@ import type { DocumentGeometryOperation } from '@/lib/document/documentGeometry'
 import {
   DEFAULT_GUIDE_SNAP_THRESHOLD_PX,
   guidePositionInBounds,
+  nudgeGuide,
+  snapPointToGuides,
   snapRectToGuides,
+  snapResizeDeltaToGuides,
   type RectGuideSnap,
 } from '@/lib/shell/guides';
 import { createOncePerFrame, type OncePerFrame } from '@/lib/platform/oncePerFrame';
@@ -94,8 +97,8 @@ import { fitToWindowViewport, hasMeasuredCanvas } from '@/state/slices/viewportS
 import { clampSizedRectWithinBounds, fixedSizeRect, moveRectWithinBounds, snapRectToPixels } from '@/lib/rect';
 import type { PixelBuffer as ExportPixelBuffer } from '@/lib/export/encode';
 import type { PaintCoverageEffect, Viewport } from '@/model/EditorValueTypes';
-import { updateLayer, type Document as EditorDocument } from '@/model/Document';
-import type { GuideOrientation } from '@/model/Guide';
+import { bumpRevision, updateLayer, type Document as EditorDocument } from '@/model/Document';
+import type { Guide, GuideOrientation } from '@/model/Guide';
 import { activeLayerOf, createId, findLayerById, layerSourceSize, type Layer } from '@/model/Layer';
 import {
   applyFeatherRadius,
@@ -161,7 +164,7 @@ import {
   smudgeStrokeTouchedTileRects,
   type SmudgeOptions,
 } from '@/tools/paint/smudge';
-import { mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
+import { mirrorBrushOptions, mirrorSourceSamples, normalizeRadialSymmetrySegments } from '@/tools/paint/symmetry';
 import {
   type WandSelectOptions,
 } from '@/tools/select/fuzzy';
@@ -2385,6 +2388,12 @@ function quadRotationDelta(start: TransformCorners, corners: TransformCorners): 
   return delta - Math.ceil((delta - Math.PI) / (2 * Math.PI)) * 2 * Math.PI;
 }
 
+/** The guides a Crop or Marquee edge snaps to now. Alt bypasses them, as it does for Move. */
+function edgeSnapGuides({ altKey }: { readonly altKey: boolean }): readonly Guide[] {
+  const { document, showGuides, snapToGuides } = useEditorStore.getState();
+  return document && showGuides && snapToGuides && !altKey ? document.guides : [];
+}
+
 export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInteractionResult {
   const {
     activeEditTarget,
@@ -2543,6 +2552,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
    * an undo target.
    */
   const vectorNudgeRunRef = useRef<{ key: string; undoDocument: EditorDocument } | null>(null);
+  const guideNudgeRunRef = useRef<{ key: string; guideId: string; undoDocument: EditorDocument } | null>(null);
   const layerNudgeRunRef = useRef<{ key: string; layerId: string; kind: 'layer' | 'mask'; undoDocument: EditorDocument } | null>(null);
   const wandPreviewPointerInsideRef = useRef(false);
   const wandToleranceScrubActiveRef = useRef(false);
@@ -2614,7 +2624,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       if (!spacePressedRef.current) {
         const constraints = resolveMarqueeDragConstraints(marqueeGestureRef.current, { shiftKey, altKey });
         const aspectRatio = aspectRatioPresetValue(toolOptions.marqueeAspectRatio);
-        live.rect = normalizedRect(live.start, live.current, constraints.constrainAspect, constraints.fromCenter, aspectRatio);
+        const current = snapPointToGuides(live.current, edgeSnapGuides({ altKey }), useEditorStore.getState().viewport.zoom);
+        live.rect = normalizedRect(live.start, current, constraints.constrainAspect, constraints.fromCenter, aspectRatio);
       }
       if (brushCursorRef.current) {
         brushCursorRef.current = { ...brushCursorRef.current };
@@ -3202,6 +3213,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         mirror: toolOptions.symmetryMirror,
         segments: normalizeRadialSymmetrySegments(toolOptions.symmetrySegments),
       };
+      const mirrorOptions = mirrorBrushOptions(paintOptions, symmetryMode, radialSymmetry, true);
       const mirrorStrokes = mirrorSourceSamples(
         target.layer,
         document?.width ?? target.width,
@@ -3209,7 +3221,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         initialSample,
         symmetryMode,
         radialSymmetry,
-      ).map((mirrorSample) => forkBrushStroke(stroke, mirrorSample, paintOptions, document?.selection ?? null));
+      ).map((mirrorSample, index) => forkBrushStroke(stroke, mirrorSample, mirrorOptions[index] ?? paintOptions, document?.selection ?? null));
       strokeRef.current = {
         straightSegment: segmentStart !== undefined,
         straightPaintPointer: straightPaintGesture !== undefined
@@ -3266,6 +3278,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         ...brushStampOptions(activeTool, toolOptions),
         deferCpuRaster: Boolean(session.gpuStrokeKey),
       };
+      const mirrorOptions = mirrorBrushOptions(paintOptions, session.symmetryMode, session.radialSymmetry);
       const selection = document?.selection ?? null;
       const appendSample = (rawSample: BrushSample) => {
         session.lastRaw = rawSample;
@@ -3287,7 +3300,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const mirrorSample = mirrorSamples[index];
 
           if (mirrorStroke && mirrorSample) {
-            extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection, session.straightSegment);
+            extendBrushStroke(mirrorStroke, mirrorSample, mirrorOptions[index] ?? paintOptions, selection, session.straightSegment);
           }
         }
       };
@@ -3391,6 +3404,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           ...brushStampOptions(activeTool, toolOptions),
           deferCpuRaster: Boolean(session.gpuStrokeKey),
         };
+        const mirrorOptions = mirrorBrushOptions(paintOptions, session.symmetryMode, session.radialSymmetry);
         const selection = document?.selection ?? null;
         extendBrushStroke(session.stroke, flushSample, paintOptions, selection);
 
@@ -3407,7 +3421,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
           const mirrorSample = mirrorSamples[index];
 
           if (mirrorStroke && mirrorSample) {
-            extendBrushStroke(mirrorStroke, mirrorSample, paintOptions, selection);
+            extendBrushStroke(mirrorStroke, mirrorSample, mirrorOptions[index] ?? paintOptions, selection);
           }
         }
 
@@ -6232,7 +6246,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     const swatch = part('swatch'), beforeSwatch = part('before'), label = part('hex'), rgb = part('rgb');
     if (swatch) swatch.style.backgroundColor = hex ?? before;
     if (beforeSwatch) beforeSwatch.style.backgroundColor = before;
-    const text = hex ?? TRANSPARENT_PICK;
+    const text = hex?.toUpperCase() ?? TRANSPARENT_PICK;
     if (label && label.textContent !== text) label.textContent = text;
     if (rgb) rgb.textContent = hex ? rgbReadout(hex) : '';
     loupe.dataset.pickerLoupe = hex ?? '';
@@ -7755,12 +7769,13 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         constrainAspect = marqueeStart.constrainAspect;
         fromCenter = marqueeStart.fromCenter;
       }
-      const rect = normalizedRect(docPoint, docPoint, constrainAspect, fromCenter, aspectRatio);
+      const start = snapPointToGuides(docPoint, edgeSnapGuides(event), viewport.zoom);
+      const rect = normalizedRect(start, start, constrainAspect, fromCenter, aspectRatio);
       startRectPointer(event, {
         type: activeTool,
         // Redrawing the box keeps the photo as turned as it was.
         ...(activeTool === 'crop' ? { constrain: useCropSession.getState().constrain, angle: interaction?.type === 'crop' ? interaction.angle : undefined } : {}),
-        start: docPoint,
+        start,
         current: docPoint,
         rect,
         drag: {
@@ -8359,7 +8374,9 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         dragKind,
         dragStart: liveInteraction.drag.start,
         baseRect: liveInteraction.drag.baseRect,
-        nextDocPoint: docPoint,
+        nextDocPoint: dragKind === 'draw' && !spacePressedRef.current
+          ? snapPointToGuides(docPoint, edgeSnapGuides(event), viewport.zoom)
+          : docPoint,
         spacePressed: spacePressedRef.current,
         constrainAspect: constraints.constrainAspect,
         fromCenter: constraints.fromCenter,
@@ -8367,7 +8384,8 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
         documentBounds: document ? { width: document.width, height: document.height } : null,
       });
       liveInteraction.start = stepped.start;
-      liveInteraction.current = stepped.current;
+      // The raw pointer: Space measures its move from here, so a snapped point would jump the box.
+      liveInteraction.current = docPoint;
       liveInteraction.rect = stepped.rect;
       liveInteraction.drag.start = stepped.dragStart;
       liveInteraction.drag.baseRect = stepped.baseRect;
@@ -8383,13 +8401,22 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
       const dragOptions = document && {
         ratio: sessionCropRatio(toolOptions.cropAspectRatio, document), shiftKey: event.shiftKey, altKey: event.altKey, size: document, angle,
       };
-      const rect = !document || !dragOptions
-        ? interaction.rect
-        : kind === 'draw'
-          ? drawnCropRect(interaction.start, docPoint, dragOptions)
-          : kind === 'move'
-            ? angle ? slideRotatedCrop(baseRect, dx, dy, document, angle) : moveRectWithinBounds(baseRect, dx, dy, document)
-            : resizedCropRect(baseRect, dx, dy, kind, dragOptions);
+      const guides = edgeSnapGuides(event);
+      const slide = (from: RectShape, x: number, y: number) => (
+        !document ? from : angle ? slideRotatedCrop(from, x, y, document, angle) : moveRectWithinBounds(from, x, y, document)
+      );
+      let rect = interaction.rect;
+      // Snap before the ratio and bounds rules, so a locked ratio stays exact.
+      if (dragOptions && kind === 'draw') {
+        rect = drawnCropRect(interaction.start, snapPointToGuides(docPoint, guides, viewport.zoom), dragOptions);
+      } else if (dragOptions && kind === 'move') {
+        const moved = slide(baseRect, dx, dy);
+        const snap = snapRectToGuides(moved, guides, viewport.zoom);
+        rect = slide(moved, snap.dx, snap.dy);
+      } else if (dragOptions && kind !== 'draw' && kind !== 'move') {
+        const snapped = snapResizeDeltaToGuides(baseRect, dx, dy, kind, guides, viewport.zoom);
+        rect = resizedCropRect(baseRect, snapped.dx, snapped.dy, kind, dragOptions);
+      }
       setInteraction({
         ...interaction,
         current: docPoint,
@@ -9213,10 +9240,19 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
             : event.key === 'ArrowUp' ? -1 : event.key === 'ArrowDown' ? 1 : 0;
 
           if (direction !== 0) {
-            const nextPosition = guide.position + direction * (event.shiftKey ? 10 : 1);
+            const guides = nudgeGuide(currentDocument.guides, guide.id, direction * (event.shiftKey ? 10 : 1), currentDocument);
 
-            if (guidePositionInBounds(guide.orientation, nextPosition, currentDocument)) {
-              moveGuide(guide.id, nextPosition);
+            if (guides) {
+              const topKey = useEditorStore.getState().history.undoStack.at(-1)?.coalesceKey ?? null;
+              let run = guideNudgeRunRef.current;
+
+              if (!run || run.key !== topKey || run.guideId !== guide.id) {
+                run = { key: createId('guide-nudge'), guideId: guide.id, undoDocument: currentDocument };
+                guideNudgeRunRef.current = run;
+              }
+
+              commitDocumentChange('Move guide', currentDocument, bumpRevision({ ...currentDocument, guides }),
+                { coalesceKey: run.key, undoDocument: run.undoDocument });
             }
 
             event.preventDefault();
@@ -9712,7 +9748,7 @@ export function useCanvasInteraction(ports: CanvasInteractionPorts): CanvasInter
     // `nudgeListenerPhase.test.ts`.
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveGuide, moveRef, releaseMagneticSession, polygonCorner, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
+  }, [activeTool, backgroundColor, brushAdjust, brushCursorRef, cancelActiveTransform, cancelLiveStroke, cancelPaintGesture, clearWandPreview, commitActiveTransform, commitCropPreview, commitDocumentChange, commitMagneticLasso, commitPenPath, commitPolygonLasso, commitQuadTransform, commitRotation, commitTransform, compositorRef, containerRef, deleteGuide, dirtyRef, finishLassoTrace, foregroundColor, getDrawableTarget, gradientControls, guideDragRef, hidePickerLoupe, interaction, interactionRef, layerPicker, liveStrokePointerId, moveRef, releaseMagneticSession, polygonCorner, requestMagneticPath, restoreDragStartDocument, selectedGuideId, selectionMoveRef, setCropHoverTarget, setGuideDraft, setInteraction, setLayerPicker, setSelectedGuideId, showToast, spacePressedRef, straightPaintGesture, zoomRegionGesture]);
 
   const applyWheelStep = (step: WheelStep) => {
     if (step.kind === 'zoom') {

@@ -15,7 +15,7 @@ import { documentSourceBadge, flagBadge, ratingLabel, shouldShowSourceBadge } fr
 import { useProjectRunTileState, type ProjectRunTileState } from './catalogue-flow/useProjectRunTileState';
 import { ProjectFlagBadge } from './ProjectFlagBadge';
 import { ProjectGridThumbnail } from './ProjectGridThumbnail';
-import { ProjectPhotoContextMenu } from './ProjectPhotoContextMenu';
+import { ProjectPhotoHostMenu } from './ProjectPhotoContextMenu';
 import { NotThisOne } from './first-row/NotThisOne';
 import { PROJECT_DOCUMENT_SELECTION_COPY } from './projectDetailCopy';
 import { PROJECT_GRID_COPY, projectLookStateWord, type ProjectGridHoldReason } from './projectGridCopy';
@@ -385,9 +385,6 @@ function ProjectGridTileView({
   const sawRun = useRef(false);
   if (runState === 'waiting' || runState === 'working') sawRun.current = true;
   const [peeking, setPeeking] = useState(false);
-  const [menuMany, setMenuMany] = useState(false);
-  // Read from the ref when the menu opens, so the tile does not re-render for them on every metadata change.
-  const [menuMarks, setMenuMarks] = useState<ProjectMenuMarks>({ flag: null, rating: null });
   const target = useRef<HTMLButtonElement>(null);
   const reasonId = useId();
   const hold = useRef<{ timer: number | null; engaged: boolean }>({ timer: null, engaged: false });
@@ -407,22 +404,7 @@ function ProjectGridTileView({
   const showEditedBadge = edited || (edits !== null && edits > 0);
   const call = <T,>(run: (actions: ProjectGridTileHost) => T): T | undefined => (host.current ? run(host.current) : undefined);
   return (
-    <ProjectPhotoContextMenu disabled={working} many={menuMany} canOpen={!isPlaceholder}
-      flag={menuMarks.flag} rating={menuMarks.rating}
-      onOpenChange={open => {
-        if (!open) return;
-        const many = (call(actions => actions.menuTargets(ref)) ?? 1) > 1;
-        setMenuMany(many);
-        const shared = call(actions => actions.menuMarks?.(ref));
-        // Without a host answer, one photo reads its own marks and a selection ticks nothing, as before.
-        setMenuMarks(shared ?? (many ? { flag: undefined, rating: undefined } : { flag: documentFlag(ref), rating: documentRating(ref) }));
-      }}
-      onOpen={() => { if (target.current) { const opener = target.current; call(actions => actions.open(ref, opener)); } }}
-      onFlag={value => call(actions => actions.flagFromMenu(ref, value))}
-      onRate={value => call(actions => actions.rateFromMenu(ref, value))}
-      onRename={() => call(actions => actions.renameFromMenu(ref))}
-      onInfo={() => call(actions => actions.info(ref))}
-      onRemove={() => call(actions => actions.removeFromMenu(ref, target.current))}>
+    <ProjectPhotoHostMenu host={host} photo={ref} working={working} opener={() => target.current}>
     <div
       className={
         'group relative flex min-w-0 flex-col rounded-lg border border-transparent transition-[background-color,box-shadow] duration-150 ease-pro hover:bg-panel-raised '
@@ -540,7 +522,7 @@ function ProjectGridTileView({
         </Popover.Root>
       </ProjectGridTileFooter>
     </div>
-    </ProjectPhotoContextMenu>
+    </ProjectPhotoHostMenu>
   );
 }
 
