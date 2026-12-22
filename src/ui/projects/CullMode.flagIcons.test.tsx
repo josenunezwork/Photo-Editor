@@ -27,6 +27,24 @@ async function open(): Promise<void> {
 
 const iconOf = (button: HTMLElement) => button.querySelector('svg');
 
+it('dims rejects in the filmstrip but not the photo on screen, and turns a mouse wheel into sideways scrolling', async () => {
+  await open();
+  const picture = (id: string) => document.querySelector(`[data-cull-film-item="${id}"] > span`)!.className;
+  fireEvent.click(screen.getByRole('button', { name: 'Flag as reject' }));
+  await act(async () => { await Promise.resolve(); });
+  expect(picture('a')).toContain('opacity-40');
+  expect(picture('b')).not.toContain('opacity-40');
+  fireEvent.keyDown(window, { key: 'ArrowLeft' });
+  expect(picture('a')).not.toContain('opacity-40');
+
+  const film = document.querySelector<HTMLElement>('[data-cull-film]')!;
+  fireEvent.wheel(film, { deltaY: 120 });
+  expect(film.scrollLeft).toBe(120);
+  // A trackpad already scrolls sideways by itself.
+  fireEvent.wheel(film, { deltaX: 40, deltaY: 4 });
+  expect(film.scrollLeft).toBe(120);
+});
+
 it('draws Pick as a tick and Reject as a cross, with no fill class, and keeps the star the same size', async () => {
   await open();
   const pick = screen.getByRole('button', { name: 'Flag as pick' });
