@@ -321,10 +321,14 @@ describe('complete light appearance', () => {
   });
 
   it('keeps light chrome neutrally grey and the photo surround darker than chrome', async () => {
-    for (const role of ['bg-canvas', 'bg-app', 'bg-panel', 'bg-panel-raised', 'bg-input', 'bg-hover', 'bg-active', 'border', 'border-strong', 'border-control', 'text-primary', 'text-secondary', 'text-muted', 'ruler-ink']) {
+    for (const role of ['bg-canvas', 'bg-app', 'bg-panel', 'bg-panel-raised', 'bg-input', 'bg-hover', 'bg-active', 'border-control', 'text-primary', 'text-secondary', 'text-muted', 'ruler-ink']) {
       const hex = tokenValue(SELECTOR.light, role);
       expect(hex.slice(1, 3), role).toBe(hex.slice(3, 5));
       expect(hex.slice(3, 5), role).toBe(hex.slice(5, 7));
+    }
+    // Structural lines are black at an opacity, so they deepen whatever surface they cross instead of laying a fixed grey on it.
+    for (const role of ['border', 'border-strong', 'hairline', 'hairline-fine']) {
+      expect(tokenBlock(SELECTOR.light), role).toMatch(new RegExp('--' + role + ': rgba\\(0, 0, 0, 0\\.\\d+\\);'));
     }
     const { canvasBackdropRgb, relativeLuminance } = await import('@/lib/platform/appearance');
     expect(relativeLuminance(tokenValue(SELECTOR.light, 'bg-canvas'))).toBeLessThan(0.1);

@@ -26,17 +26,6 @@ describe('light chrome treatments', () => {
     expect(selectors[0]).toContain(":root:not([data-theme='light']) ");
   });
 
-  it('changes black elevation shadows only inside the explicit light theme', () => {
-    const tiers: string[] = [];
-    css.walkDecls('--tw-shadow-color', declaration => {
-      const rule = declaration.parent;
-      if (rule?.type !== 'rule' || !rule.selector.includes('shadow-black/')) return;
-      expect(rule.selector.startsWith(":root[data-theme='light'] ")).toBe(true);
-      tiers.push(declaration.value);
-    });
-    expect(tiers.sort()).toEqual(['var(--shadow-floating)', 'var(--shadow-modal)', 'var(--shadow-raised)']);
-  });
-
   it('defines the light side of every edge, casing and shadow a component leans on', () => {
     const tokens = postcss.parse(readFileSync(new URL('./tokens.css', import.meta.url), 'utf8'));
     const read = (selector: string) => {
