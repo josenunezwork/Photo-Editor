@@ -282,6 +282,8 @@ export interface AskDraftBarProps {
   readonly keepLabel?: string;
   readonly onDiscard: () => void;
   readonly discardDisabled: boolean;
+  /** The bar has just come back where the Kept or Discarded pill was: Keep and Discard wait a moment (`useHeldAfterSwap`). */
+  readonly seatHeld?: 'held' | false;
   readonly holding: boolean;
   readonly onHoldChange: (holding: boolean) => void;
   /** Before can be shown: a current picture of the photo without the draft is in hand. */
@@ -321,7 +323,7 @@ function withoutKeptOperations(graph: CreativeAssignmentGraphV1 | null, kept: Re
  * floats in the canvas's bottom-centre seat, which `useCanvasFitInsets` places beside or just above the view bar and
  * the bell and reserves only when the bar would otherwise cover the fitted photo. Keep is `useAskKeep`'s, the panel's own.
  */
-export function AskDraftBar({ name, graph = null, keep, keptOperations = null, keptBefore = null, onDiscard, discardDisabled, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, refine = null, enterKeeps = false, settled = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
+export function AskDraftBar({ name, graph = null, keep, keptOperations = null, keptBefore = null, onDiscard, discardDisabled, seatHeld = false, holding, onHoldChange, beforeAvailable, spotlight, strength = null, strengthLook = null, draftComparison = null, refine = null, enterKeeps = false, settled = null, settledSpendLabel = null, outsidePreservedVerified = false, onKeepInteractionChange, barRef, seamLoupeRef }: AskDraftBarProps) {
   const unkeptGraph = withoutKeptOperations(graph, keptOperations);
   const draftParts = keep.samePhoto ? [] : askDraftParts(unkeptGraph);
   const state = askDraftState(unkeptGraph, name, keptBefore);
@@ -493,7 +495,7 @@ export function AskDraftBar({ name, graph = null, keep, keptOperations = null, k
         // While a Keep settles there is nothing to inspect at 1:1.
         inspect: spotlight && !keep.pending ? <AskSeamLoupe key={spotlight.frameId} spotlight={spotlight} holding={holding} handleRef={seamLoupeRef} /> : null }}
       discard={{ disabled: discardDisabled, onDiscard: () => { markAskDraftBarDiscarded(section); onDiscard(); } }}
-      keep={{ onKeep: keep.keep, canKeep: keep.canKeep, reason: keep.reason, pending: keep.pending, checking: keep.checking, hidden: keep.samePhoto, beat: readyBeat,
+      keep={{ onKeep: keep.keep, canKeep: keep.canKeep, reason: keep.reason, pending: keep.pending, checking: keep.checking, hidden: keep.samePhoto, beat: readyBeat, seatHeld,
         onInteractionChange: onKeepInteractionChange }}
       above={aboveContent} checkLine={lineEnd ? { text: '', end: lineEnd } : null} />
   </AskResultAmountContext.Provider>, host);

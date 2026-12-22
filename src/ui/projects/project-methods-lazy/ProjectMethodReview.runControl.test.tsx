@@ -213,3 +213,26 @@ it('pins the stopped status and Resume in a sticky banner when Review opens at R
   expect(within(banner).getByRole('button', { name: CONTROL_COPY.resume })).toBeTruthy();
   await waitFor(() => expect(screen.getByRole('heading', { name: 'Photo a' })).toBeTruthy());
 });
+
+it('a press aimed at Run in Background keeps nothing when the run ends under it; a later one keeps once', async () => {
+  const { keepProjectMethodResults } = await import('@/lib/automation/project/jobs/projectMethodKeep');
+  vi.mocked(keepProjectMethodResults).mockReset().mockResolvedValue(['kept'] as never);
+  const footer = renderReview(job());
+  await footer.findByRole('button', { name: RUNNING_COPY.runInBackground });
+  await screen.findByText(RUNNING_COPY.ready(1));
+  vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+  try {
+    setJob(job({ status: 'succeeded', updatedAt: 2 }, { completed: 3, nextOrdinal: 3 }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(100); });
+    const keepAll = footer.getByRole('button', { name: COPY.keepPassing(1) });
+    expect(keepAll.getAttribute('aria-disabled')).toBe('true');
+    fireEvent.click(keepAll);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(keepProjectMethodResults).not.toHaveBeenCalled();
+    await act(async () => { await vi.advanceTimersByTimeAsync(700); });
+    expect(keepAll.getAttribute('aria-disabled')).toBeNull();
+    fireEvent.click(keepAll);
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(keepProjectMethodResults).toHaveBeenCalledTimes(1);
+  } finally { vi.useRealTimers(); }
+});

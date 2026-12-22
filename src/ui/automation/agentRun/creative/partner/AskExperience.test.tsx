@@ -1,3 +1,4 @@
+import { passSwapHold } from '@/test/passSwapHold';
 import { useLibraryStore } from '@/state/libraryStore';
 import type { LibraryProject } from '@/lib/library/types';
 import { useEditorStore } from '@/state/editorStore';
@@ -685,6 +686,7 @@ describe('Ask controlled continuity and admission', () => {
     fireEvent.click(document.querySelector<HTMLButtonElement>(`[data-ask-row-id="m1"] [data-ask-step-undo]`)!);
     expect(onUndo).toHaveBeenCalledOnce();
     act(() => useEditorStore.setState({ history: { ...history, undoStack: [], redoStack: [keep] } }));
+    await passSwapHold();
     fireEvent.click(document.querySelector<HTMLButtonElement>(`[data-ask-row-id="m1"] [data-ask-step-redo]`)!);
     expect(onRedo).toHaveBeenCalledOnce();
   });

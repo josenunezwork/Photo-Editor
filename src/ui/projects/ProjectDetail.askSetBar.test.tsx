@@ -126,6 +126,34 @@ describe('Project page: Ask drafts on the grid', () => {
     expect(calls).toEqual(['keep']);
   });
 
+  it('a late click on Done does not keep a draft that has just come back, and Done itself closes at once', async () => {
+    renderDetail(threePhotos());
+    await waitFor(() => expect(stub()).not.toBeNull());
+    const { publication, calls } = drafts([1, 2, 3]);
+    act(() => publishAskSetGrid(publication));
+    await waitFor(() => expect(keepButton()).not.toBeNull());
+    fireEvent.click(keepButton());
+    vi.useFakeTimers();
+    try {
+      const finished = { ...publication, tiles: publication.tiles.map(entry => ({ ...entry, status: 'kept' }) as AskSetTileView) };
+      const done = () => document.querySelector<HTMLButtonElement>('[data-ask-set-grid-done]')!;
+      act(() => publishAskSetGrid(finished));
+      expect(done().getAttribute('aria-disabled')).toBeNull();
+      // An Undo brings the drafts back, and Keep takes Done's place.
+      act(() => publishAskSetGrid(publication));
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(keepButton().getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(keepButton());
+      expect(calls).toEqual(['keep']);
+      act(() => { vi.advanceTimersByTime(700); });
+      fireEvent.click(keepButton());
+      expect(calls).toEqual(['keep', 'keep']);
+      act(() => publishAskSetGrid(finished));
+      fireEvent.click(done());
+      expect(calls).toEqual(['keep', 'keep', 'discard']);
+    } finally { vi.useRealTimers(); }
+  });
+
   it('shows the number Ask calls each draft by, so "make #2 cooler" names a photo on the grid', () => {
     const { container } = renderDetail(threePhotos());
     act(() => publishAskSetGrid(drafts([1]).publication));

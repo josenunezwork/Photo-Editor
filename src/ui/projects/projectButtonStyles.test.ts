@@ -57,7 +57,7 @@ describe('project button recipes', () => {
   it('leaves pressed, disabled and busy to `.btn`, where a busy button is exempt from the rule that greys a refused one', () => {
     const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
     // The refused look excludes `aria-busy`, so a button that is busy with its own press keeps its fill and its ring reads.
-    expect(css).toContain(":root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true']) {");
+    expect(css).toContain(":root .btn.btn:is(:disabled, [aria-disabled='true']):not([aria-busy='true'], [data-swap-held]) {");
     expect(css).toContain(":root .btn.btn[aria-busy='true'] {");
     expect(styles.BUSY_FULL).toBe('aria-busy:aria-disabled:opacity-100');
     for (const name of BUTTONS.filter(button => !['CHIP', 'ON_PHOTO_CHIP'].includes(button))) {

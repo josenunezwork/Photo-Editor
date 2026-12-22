@@ -51,6 +51,8 @@ import { GeneralImageCanvasProgress, GeneralImageCanvasQuickVersion, GeneralImag
 import { generalImageResultLineInputFromView } from './generalImageResultLine';
 import { IMAGE_ENGINE_QUICK_PREVIEW_LABEL, imageEngineQuickVersionWords } from '@/lib/automation/agent/creativePartner/imageEngineFallbackCopy';
 import { GENERAL_IMAGE_DELIVERY_GATE_STATUS_RETRY_COPY, generalImageDeliveryGateNoteCopy } from '@/lib/automation/generalImage/deliveryGateCopy';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { AskMark } from '@/ui/primitives/AskMark';
 import { AskStatusGlyph } from '@/ui/primitives/askStatusGlyphs';
 import { Dialog } from '@/ui/primitives/Dialog';
@@ -467,6 +469,10 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
   const keptStep = state.view?.steps.at(-1);
   const keptUndone = keptUndo.undone || state.view?.phase === 'published' && !!keptStep && editorDocument?.id === keptStep.binding.documentId && !findLayerById(editorDocument.layers, keptCompletion?.keepAgain?.layerId() ?? keptStep.layerId);
   const keepAgain = keptUndone && keptCompletion?.keepAgain?.available() && keptCompletion.keepAgain.documentId === editorDocument?.id ? keptCompletion.keepAgain : null;
+  // Bring Back returns the result's bar where it was pressed: the second click must not keep or discard.
+  const barSeatHeld = useHeldAfterSwap(discardPending ? 'discarded' : 'result');
+  // Undo and Keep Again share a seat: the second click of a double click must not reverse the first.
+  const keptChoiceHeld = useHeldAfterSwap(keptUndo.available ? 'undo' : keepAgain ? 'keep-again' : null);
 
   const source = assets.find(asset => asset.role === 'source') ?? null;
   const currentReferenceIntake = useRef({ source, sourceCapture, assets, worker: state.worker, allowImageServices });
@@ -2761,8 +2767,8 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
                 {keptScopeSentence && !(keptUndone) ? <p data-general-image-area-preserved={keptScopeSentence.kind === 'locked' ? 'true' : undefined} data-general-image-whole-photo-result={keptScopeSentence.kind === 'whole-photo' ? 'true' : undefined} className="text-[12px] leading-4 text-secondary">{keptScopeSentence.text}</p> : null}
                 {scaledRasterResult && !(keptUndone) ? <p data-general-image-lower-resolution="true" className="text-[12px] leading-4 text-secondary">{RESULT_COPY.lowerResolutionChangedAreas}</p> : null}
                 <div className="flex flex-wrap gap-2">
-                  {keptUndo.available ? <button type="button" data-general-image-kept-undo="true" className={ASK_CONTROL_CLASS} disabled={view.transitionPending} onClick={undoKeep}>{COPY.undoKeep}</button> : null}
-                  {keepAgain ? <button type="button" data-general-image-keep-again="true" className={ASK_CONTROL_CLASS} disabled={keepingAgain.busy || view.transitionPending} onClick={keepResultAgain}>{COPY.keepAgain}</button> : null}
+                  {keptUndo.available ? <button type="button" data-general-image-kept-undo="true" className={ASK_CONTROL_CLASS} disabled={view.transitionPending} {...busyRefusal(keptChoiceHeld, undoKeep)}>{COPY.undoKeep}</button> : null}
+                  {keepAgain ? <button type="button" data-general-image-keep-again="true" className={ASK_CONTROL_CLASS} disabled={keepingAgain.busy || view.transitionPending} {...busyRefusal(keptChoiceHeld, keepResultAgain)}>{COPY.keepAgain}</button> : null}
                   {onRepeatInProject && projectId && !keptUndone ? <button type="button" data-general-image-repeat="true" className={`${ASK_CONTROL_CLASS} ${BUSY_CLASS}`} disabled={view.transitionPending || !!view.imageVariantsPending} aria-disabled={starting || pairing || loadingAsset || undefined}
                     onClick={() => { if (!starting && !pairing && !loadingAsset) onRepeatInProject(projectId, view.goal); }}>{COPY.repeat}</button> : null}
                 </div>
@@ -3061,7 +3067,7 @@ export function GeneralImageTaskPanel({ initialGoal, continueGoal, onContinueDec
         onTryAgain={reason => sendDirection(reason)}
         correctionHoldSummary={canvasCorrectionHoldSummary ?? imageHoldCopy}
         correctionBlockedReason={continuationDisabledReason}
-        onDiscard={discardResult} /> : null}
+        onDiscard={discardResult} seatHeld={barSeatHeld} /> : null}
       {keptPill > 0 && view?.phase === 'published' && keptUndo.available ? <GeneralImageCanvasSettled key={keptPill} kind="kept"
         onUndo={() => { undoKeep(); setKeptPill(0); }} onLeave={() => setKeptPill(0)} /> : null}
       {/* The card's own send buttons are its Start; the bar returns with the form or the request. */}

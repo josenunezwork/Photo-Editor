@@ -40,7 +40,7 @@ import {
   catalogueBandFillsPrimary, catalogueBandShown, nextRunPace, runPaceLine, RUNNING_STALL_MS,
   type CatalogueDetail, type CatalogueRunSplit, type CatalogueStage, type RunPace,
 } from './catalogueStage';
-import { useStartHeldAfterStop } from '@/ui/primitives/startHeldAfterStop';
+import { useHeldAfterSwap, useStartHeldAfterStop } from '@/ui/primitives/startHeldAfterStop';
 import { useExportHeldUnderPointer } from './exportHeldUnderPointer';
 
 const subscribeDelivery = (listener: () => void) => {
@@ -597,6 +597,8 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const stopShown = model.primary?.kind === 'stop-export' || model.primary?.kind === 'stop-import' || model.primary?.kind === 'stop';
   const heldAfterStop = useStartHeldAfterStop(stopShown);
   const exportIsHeld = exportHeld.held || heldAfterStop;
+  // Keep arrives where Stop was: a late press on Stop must not keep. Stop is never held.
+  const swapHeld = useHeldAfterSwap(model.primary?.kind ?? null);
   // The primary button keeps its element across stages, so focus on Stop would become focus on Export: it goes to the
   // control that took Stop's seat instead, which only opens the dialog.
   const seats = useRef<HTMLSpanElement>(null);
@@ -623,7 +625,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   const primaryDisabled = primaryDisabledReason !== null;
   // Refused, never natively disabled: Stop is pressed from the keyboard, and a native one would drop focus to the page
   // while it stops. A settling Keep's Stop stays for the same reason: Export arrives in its seat.
-  const refused = disabled || (exportKind && exportIsHeld) || (primary?.kind === 'stop-keep' && primary.settling === true);
+  const refused = disabled || (exportKind && exportIsHeld) || (primary?.kind === 'stop-keep' && primary.settling === true) || (primary?.kind === 'keep-ready' && swapHeld);
   const stopKind = primary?.kind === 'stop' || primary?.kind === 'stop-import' || primary?.kind === 'stop-export' || primary?.kind === 'stop-keep';
   // The page holds export and keep while it is busy; say why, in the tooltip and the name.
   const heldReason = !stopKind && disabled ? primaryDisabledReason : null;
@@ -698,7 +700,7 @@ export function CatalogueBand({ model, details, primaryDisabledReason = null, qu
   // After a changed spot check Keep is still one press away, beside Look Through the Rest and quieter than it.
   const keepSecond = primary?.kind === 'look-through' ? <Tooltip content={heldReason} open={heldReason === null ? false : undefined} side="top"><button type="button" className={TINTED}
     aria-label={refusedProjectControlName(primary.keep.label, heldReason)} data-catalogue-band-keep-second="true" title={primary.keep.hint}
-    {...busyRefusal(disabled, event => handlers.onKeepReady?.(primary.jobId, event.currentTarget, primary.keep.count))}>{primary.keep.label}</button></Tooltip> : null;
+    {...busyRefusal(disabled || swapHeld, event => handlers.onKeepReady?.(primary.jobId, event.currentTarget, primary.keep.count))}>{primary.keep.label}</button></Tooltip> : null;
 
   const row = <>
       {model.work ? <span className="inline-flex shrink-0" data-catalogue-band-dot="work">

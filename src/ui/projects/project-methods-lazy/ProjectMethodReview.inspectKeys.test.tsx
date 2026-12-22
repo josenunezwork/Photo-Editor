@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
@@ -267,7 +268,8 @@ it('keeps via header Keep button, steps back when keeping the last Ready photo, 
   const secondDialog = await screen.findByRole('dialog', { name: INSPECT_COPY.title(title(1)) });
   fireEvent.click(within(secondDialog).getByRole('button', { name: INSPECT_COPY.keep }));
   const firstDialog = await screen.findByRole('dialog', { name: INSPECT_COPY.title(title(0)) });
-  // Keep the only remaining Ready photo with Enter -> inspector closes cleanly.
+  // Keep the only remaining Ready photo with Enter, once it has been on screen a moment -> inspector closes cleanly.
+  await passSwapHold();
   fireEvent.keyDown(firstDialog, { key: 'Enter' });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(card(0).dataset.projectMethodResultState).toBe('kept');
@@ -422,7 +424,9 @@ it('moves on from Keep past set-aside photos, and closes when only set-aside one
   await keepButton(1);
   fireEvent.click(within(card(1)).getByRole('button', { name: REVIEW_COPY.hold }));
   fireEvent.keyDown(await inspectCard(0), { key: 'Enter' });
-  fireEvent.keyDown(await screen.findByRole('dialog', { name: INSPECT_COPY.title(title(2)) }), { key: 'Enter' });
+  const moved = await screen.findByRole('dialog', { name: INSPECT_COPY.title(title(2)) });
+  await passSwapHold();
+  fireEvent.keyDown(moved, { key: 'Enter' });
   await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
   expect(keep.mock.calls.map(call => call[1])).toEqual([[0], [2]]);
   expect(card(1).dataset.projectMethodResultState).toBe('changed');

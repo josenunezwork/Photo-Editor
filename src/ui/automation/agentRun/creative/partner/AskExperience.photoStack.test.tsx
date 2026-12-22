@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { creativeAssignmentCheckedViewFixtureV1 } from '@/lib/automation/agent/creativePartner/assignmentFixtures';
@@ -77,8 +78,32 @@ describe('the device draft stack on the photo', () => {
     const kept: CreativeAssignmentViewV1 = { ...checked, currentDraft: null, displayedFrame: null, publicationReview: null, publication: 'committed', decision: null };
     mounted.rerender(<AskExperience {...props(kept, { keptUndo: { available: true, onUndo } })} />);
     await waitFor(() => expect(pill()?.dataset['askKeptPill']).toBe('kept'));
+    await passSwapHold();
     fireEvent.click(button(ASK_KEPT_PILL_COPY.undo)!);
     expect(onUndo).toHaveBeenCalledTimes(1);
+  });
+
+  it('a late press on the pill reaches neither Keep nor Discard on the draft bar that comes back in its place', async () => {
+    const checked = await creativeAssignmentCheckedViewFixtureV1();
+    const onKeep = vi.fn();
+    const onInput = vi.fn();
+    const bar = (name: string) => document.querySelector<HTMLButtonElement>(`[data-ask-result-part="${name}"]`)!;
+    const mounted = render(<AskExperience {...props(checked, { onKeep, onInput })} />);
+    await waitFor(() => expect(chips().length).toBeGreaterThan(0));
+    // The first draft took nothing's place: its Keep is ready at once.
+    expect(bar('keep').getAttribute('aria-disabled')).not.toBe('true');
+    const kept: CreativeAssignmentViewV1 = { ...checked, currentDraft: null, displayedFrame: null, publicationReview: null, publication: 'committed', decision: null };
+    mounted.rerender(<AskExperience {...props(kept, { onKeep, onInput, keptUndo: { available: true, onUndo: vi.fn() } })} />);
+    await waitFor(() => expect(pill()?.dataset['askKeptPill']).toBe('kept'));
+    mounted.rerender(<AskExperience {...props(checked, { onKeep, onInput })} />);
+    await waitFor(() => expect(bar('keep').getAttribute('aria-disabled')).toBe('true'));
+    fireEvent.click(bar('keep'));
+    fireEvent.click(bar('discard'));
+    expect(onKeep).not.toHaveBeenCalled();
+    expect(onInput).not.toHaveBeenCalled();
+    await passSwapHold();
+    fireEvent.click(bar('keep'));
+    expect(onKeep).toHaveBeenCalledTimes(1);
   });
 
   it('settles into "Discarded · Bring back" after Discard, and Bring back is the host’s', async () => {
@@ -89,6 +114,7 @@ describe('the device draft stack on the photo', () => {
     const gone: CreativeAssignmentViewV1 = { ...checked, currentDraft: null, displayedFrame: null, publicationReview: null, presentation: 'live-document' };
     mounted.rerender(<AskExperience {...props(gone, { messages: [{ ...asked[0]!, discarded: true }], discardedDraft: { onBringBack } })} />);
     await waitFor(() => expect(pill()?.dataset['askKeptPill']).toBe('discarded'));
+    await passSwapHold();
     fireEvent.click(button(ASK_KEPT_PILL_COPY.bringBack)!);
     expect(onBringBack).toHaveBeenCalledTimes(1);
   });

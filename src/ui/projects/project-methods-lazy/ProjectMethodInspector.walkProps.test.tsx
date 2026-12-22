@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { AutomationJobPlan } from '@/lib/automation/project/jobs/types';
 import type { ProjectMethodInspection, ProjectMethodReviewRasters } from '@/lib/automation/project/jobs/projectMethodReviewRasters';
@@ -161,6 +161,33 @@ describe('ProjectMethodInspector walk props', () => {
     expect(keep.getAttribute('aria-busy')).toBeNull();
     expect(keep.querySelector('[data-busy-mark]')).toBeNull();
     expect(word.className).toBe('');
+  });
+
+  it('after a Keep moves on, a second click or Enter does not keep the next photo; paging by hand holds nothing', async () => {
+    const onKeep = vi.fn();
+    const shown = (ordinal: number, keeping = false) => <ProjectMethodInspector {...base} rasters={rasters(fullResult)} onKeep={onKeep} ordinal={ordinal} keeping={keeping} keepDisabled={keeping} />;
+    const view = render(shown(3));
+    await screen.findByTestId('viewport');
+    vi.useFakeTimers();
+    try {
+      // Held down, Enter keeps nothing: only its first press does.
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Enter', repeat: true });
+      expect(onKeep).not.toHaveBeenCalled();
+      fireEvent.click(button(COPY.keep));
+      view.rerender(shown(3, true));
+      view.rerender(shown(4));
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(button(COPY.keep).getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(button(COPY.keep));
+      fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Enter' });
+      expect(onKeep.mock.calls).toEqual([[3]]);
+      act(() => { vi.advanceTimersByTime(700); });
+      expect(button(COPY.keep).getAttribute('aria-disabled')).toBeNull();
+      fireEvent.click(button(COPY.keep));
+      expect(onKeep.mock.calls).toEqual([[3], [4]]);
+      view.rerender(shown(5));
+      expect(button(COPY.keep).getAttribute('aria-disabled')).toBeNull();
+    } finally { vi.useRealTimers(); }
   });
 
   it('settles the next result in over swap in the look-through, once per photo and by opacity only', async () => {

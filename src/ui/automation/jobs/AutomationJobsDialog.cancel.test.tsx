@@ -180,7 +180,7 @@ describe('cancelling a live batch', () => {
         if (status === 'succeeded') expect(narration?.textContent).toContain(automationJobOutcomeLabel(batch(status)));
         else {
           expect(narration?.textContent).toContain(status === 'cancelled' ? 'Stopped.' : 'Failed.');
-          expect(narration?.textContent).toContain('1 of 2 photos settled: 1 processed · 0 skipped.');
+          expect(narration?.textContent).toContain('1 of 2 photos finished: 1 processed · 0 skipped.');
         }
       });
     },

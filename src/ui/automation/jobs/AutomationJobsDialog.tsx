@@ -90,7 +90,7 @@ import { busyRefusal } from '@/ui/primitives/busyRefusal';
 import { useStartHeldAfterStop } from '@/ui/primitives/startHeldAfterStop';
 import { SkeletonSheen } from '@/ui/primitives/SkeletonSheen';
 import { AUTOMATION_JOB_CONTROL_OUTCOME_COPY, automationJobAlertAcknowledgementAnnouncement, automationJobMixedControlSuccessAnnouncement, automationJobResumeSavedAnnouncement } from './automationJobControlOutcomeCopy';
-import type { AutomationJobControlCommand, AutomationJobControlKind, AutomationJobControlOutcomeRecord } from './automationJobControlOutcomes';
+import { automationJobRowControlOutcome, type AutomationJobControlCommand, type AutomationJobControlKind, type AutomationJobControlOutcomeRecord } from './automationJobControlOutcomes';
 import { useAutomationJobControlOutcomes } from './useAutomationJobControlOutcomes';
 import {
   AUTOMATION_JOB_NARRATION_IDLE_V1,
@@ -1114,7 +1114,7 @@ function JobRow({
       ? `${countText(displayedProgress.completed)} of ${countNoun(displayedProgress.total, 'photo')}`
       : batchProgress
         ? automationJobBatchProgressLabel(batchProgress)
-        : `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'step')} settled`;
+        : `${displayedProgress.completed} of ${countNoun(displayedProgress.total, 'step')} finished or skipped`;
   const progressMaximum = Math.max(displayedProgress.total, 1);
   const liveStatus = automationJobLiveStatus(job);
   const displayName = automationJobDisplayName(job);
@@ -1847,8 +1847,8 @@ function JobRowMoreDetails({
               ? ` · Working on photo ${job.batchSummary.activeOrdinal + 1}`
               : ''}
             {batchElapsedMs === null
-              ? ' · elapsed unavailable'
-              : ` · active elapsed ${formatAutomationJobDuration(batchElapsedMs)}`}
+              ? ' · running time not recorded'
+              : ` · ran for ${formatAutomationJobDuration(batchElapsedMs)}`}
           </p>
         ) : null}
         {throughput ? (
@@ -3182,7 +3182,7 @@ export function AutomationJobsDialog({
   const renderJobRow = (job: AutomationJobRecord, options: Pick<ComponentProps<typeof JobRow>, 'compactLook' | 'earlier' | 'queuePosition'>) => (
     <JobRow
       controlPending={controlOutcomes.pendingFor(job.id)}
-      controlOutcome={controlOutcomes.outcomeFor(job.id)}
+      controlOutcome={automationJobRowControlOutcome(controlOutcomes.outcomeFor(job.id), controlOutcomes.latest)}
       onRunJobControl={controlOutcomes.runControl}
       onCheckSavedState={controlOutcomes.checkSavedState}
       clipboardBusy={clipboardBusy}

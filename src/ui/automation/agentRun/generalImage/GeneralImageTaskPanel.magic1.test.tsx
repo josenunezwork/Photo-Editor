@@ -1,4 +1,5 @@
 // @vitest-environment jsdom
+import { passSwapHold } from '@/test/passSwapHold';
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGeneralImageFollowupController } from '@/automationRuntime/generalImage/generalImageFollowupController';
@@ -344,7 +345,12 @@ describe('MAGIC1 E4: after Keep', () => {
     const kept = await waitFor(() => { const element = document.querySelector<HTMLElement>('[data-general-image-kept]'); if (!element) throw new Error('not kept yet'); return element; });
     expect(within(kept).queryByRole('button', { name: COPY.keepAgain })).toBeNull();
     fireEvent.click(within(kept).getByRole('button', { name: COPY.undoKeep }));
-    fireEvent.click(within(kept).getByRole('button', { name: COPY.keepAgain }));
+    const keepAgain = within(kept).getByRole('button', { name: COPY.keepAgain });
+    // Keep Again has just taken Undo's place: the second click of a double click must not keep the result again.
+    fireEvent.click(keepAgain);
+    expect(again.publish).not.toHaveBeenCalled();
+    await waitFor(() => expect(keepAgain.getAttribute('aria-disabled')).toBeNull(), { timeout: 5_000 });
+    fireEvent.click(keepAgain);
     await waitFor(() => expect(within(kept).getByText(COPY.kept)).toBeTruthy());
     expect(within(kept).getByRole('button', { name: COPY.undoKeep })).toBeTruthy();
     expect(within(kept).queryByRole('button', { name: COPY.keepAgain })).toBeNull();
@@ -394,6 +400,7 @@ describe('MAGIC1 E4: after Keep', () => {
     panel({ pairWorker: vi.fn(async () => ({ controller: live.controller, status: worker })), express: true, confirmFromAsk: false });
     await waitFor(() => expect(live.controller.start).toHaveBeenCalledTimes(1));
     live.setView(ready);
+    await passSwapHold();
     fireEvent.click(screen.getAllByRole('button', { name: COPY.keep })[0]!);
     const kept = await waitFor(() => { const element = document.querySelector<HTMLElement>('[data-general-image-kept]'); if (!element) throw new Error('not kept yet'); return element; });
     expect(within(kept).getByText(COPY.kept)).toBeTruthy();

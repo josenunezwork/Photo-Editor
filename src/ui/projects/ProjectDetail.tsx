@@ -308,6 +308,7 @@ import { FOREIGN_IMAGE_EXTENSIONS } from '@/lib/image/foreignImageFormat';
 import { RASTER_IMAGE_EXTENSIONS } from '@/lib/image/openableImageFile';
 import { TEXT_AREA_CLASS } from '@/ui/primitives/textFieldClass';
 import { SteadyLabel } from '@/ui/primitives/SteadyLabel';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { ProgressStatus } from '@/ui/projects/ProgressStatus';
 import { mergePreSkippedSummary, projectImportFeedback, type PreSkippedImportFile, type ProjectImportResultTicket, type ProjectImportRoute, type ProjectImportSettlement } from './projectImportResultModel';
 import { DialogEmptyState } from '@/ui/primitives/dialogParts';
@@ -613,6 +614,10 @@ function AskSetGridBar({ set, results, shownIds, before, notice = null, noticeKe
   // Nothing ticked: Keep All ticks every draft and keeps them. Some ticked: it keeps those and reads "Keep N".
   const keep = askSetGridKeep(results);
   const keepRefused = keeping || set.preparing || keep.count === 0;
+  const drafting = results.drafts > 0 || set.preparing;
+  // Keep and Done share a seat: a late press on Done must not keep drafts that have just arrived. Done only closes.
+  const seatHeld = useHeldAfterSwap(drafting ? 'keep' : 'done');
+  const keepHeld = keepRefused || seatHeld !== false;
   const bar = useRef<HTMLElement | null>(null);
   // Drafts can arrive while the page is scrolled, which would leave their bar, with Keep and Discard, under the pinned
   // header (the page's scroll padding). It comes into view once; scrolling on after that is the person's.
@@ -635,12 +640,12 @@ function AskSetGridBar({ set, results, shownIds, before, notice = null, noticeKe
     <span className="flex shrink-0 items-center gap-1">
       {before && results.drafts > 0 ? <CatalogueBeforeButton before={before} /> : null}
       {set.preparing || keeping ? <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-stop="true" onClick={set.onStop}>{ASK_SET_GRID_COPY.stop}</button> : null}
-      {results.drafts > 0 || set.preparing ? <>
+      {drafting ? <>
         <button type="button" className={ASK_GRID_GHOST} aria-disabled={keeping || undefined} title={ASK_SET_GRID_COPY.discardMeaning}
           data-ask-set-grid-discard="true" onClick={() => { if (!keeping) set.onDiscard(); }}>{ASK_SET_GRID_COPY.discard}</button>
-        <button type="button" className={ASK_GRID_PRIMARY} aria-disabled={keepRefused || undefined}
+        <button type="button" className={ASK_GRID_PRIMARY} aria-disabled={keepHeld || undefined} data-swap-held={seatHeld && !keepRefused ? 'true' : undefined}
           title={keep.meaning} data-ask-set-grid-keep-all={keep.count}
-          onClick={() => { if (keepRefused) return; for (const id of keep.tickFirst) set.onToggle(id, true); oweAskSetKeepFocus(set.projectId); set.onKeepAll(); }}>{keep.label}</button>
+          onClick={() => { if (keepHeld) return; for (const id of keep.tickFirst) set.onToggle(id, true); oweAskSetKeepFocus(set.projectId); set.onKeepAll(); }}>{keep.label}</button>
       </> : keeping ? null : <button type="button" className={ASK_GRID_GHOST} data-ask-set-grid-done="true" onClick={set.onDiscard}>{ASK_SET_GRID_COPY.done}</button>}
     </span>
   </section>;

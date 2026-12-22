@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 
 import { ProjectDocumentSelectionResults } from './ProjectDocumentSelectionResults';
@@ -137,4 +137,24 @@ it('says one reason once when it stopped every photo', () => {
   expect(screen.getAllByText(full)).toHaveLength(1);
   expect(screen.getByText('The file could not be read.')).toBeTruthy();
   expect(screen.getByRole('list', { name: COPY.targets }).querySelectorAll('li')).toHaveLength(3);
+});
+
+it('the second click of a double click on Try Failed Again does not undo the marks it just made, and Undo does not mark again', () => {
+  vi.useFakeTimers();
+  try {
+    const onUndo = vi.fn();
+    const bar = (undo: boolean) => <ProjectDocumentSelectionResults {...base} result={resultOf('changed', 'unconfirmed')} retryAvailable {...(undo ? { onUndo } : {})} />;
+    const { rerender } = render(bar(false));
+    for (const [undo, name, acted] of [[true, COPY.undoMarks, onUndo], [false, COPY.retry, base.onRetry]] as const) {
+      rerender(bar(undo));
+      const button = screen.getByRole('button', { name });
+      act(() => { vi.advanceTimersByTime(100); });
+      expect(button.getAttribute('aria-disabled')).toBe('true');
+      fireEvent.click(button);
+      expect(acted).not.toHaveBeenCalled();
+      act(() => { vi.advanceTimersByTime(700); });
+      fireEvent.click(button);
+      expect(acted).toHaveBeenCalledTimes(1);
+    }
+  } finally { vi.useRealTimers(); }
 });

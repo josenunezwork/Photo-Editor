@@ -224,7 +224,7 @@ describe('mounted exact Jobs target recovery', () => {
       retryRefresh.resolve(true);
     });
 
-    const row = await screen.findByText('Interactive Agent Run');
+    const row = await screen.findByText('Ask run');
     await waitFor(() => expect(document.activeElement).not.toBe(row.closest('[data-automation-job]')));
     expect(onExactTargetResolved).not.toHaveBeenCalled();
     expect(scrollCalls).not.toContain(row.closest('[data-automation-job]'));
@@ -248,7 +248,7 @@ describe('mounted exact Jobs target recovery', () => {
       retryRefresh.resolve(true);
     });
 
-    const row = await screen.findByText('Interactive Agent Run');
+    const row = await screen.findByText('Ask run');
     await waitFor(() => expect(document.activeElement).not.toBe(row.closest('[data-automation-job]')));
     expect(onExactTargetResolved).not.toHaveBeenCalled();
     expect(scrollCalls).not.toContain(row.closest('[data-automation-job]'));

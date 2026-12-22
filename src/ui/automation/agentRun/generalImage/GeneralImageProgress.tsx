@@ -7,6 +7,8 @@ import type { GeneralImageAttempt } from '@/lib/automation/generalImage/types';
 import { Clock } from 'lucide-react';
 import { GENERAL_IMAGE_LIVE_EVENT_MS, generalImageDraftLine, generalImageLiveLine, type GeneralImageLiveLine } from './generalImageLiveLine';
 import { EnergyMark } from '@/ui/primitives/energyEdge';
+import { busyRefusal } from '@/ui/primitives/busyRefusal';
+import { useHeldAfterSwap } from '@/ui/primitives/startHeldAfterStop';
 import { EngineStateMark } from './EngineStateMark';
 import { GeneralImagePhaseGlyph } from './GeneralImagePhaseGlyph';
 import { askEnergyForPanelStage } from '@/ui/automation/agentRun/creative/partner/askEnergy';
@@ -246,6 +248,8 @@ const PAUSE_CLASS = 'focus-ring -mx-1 inline-flex min-h-6 items-center rounded p
  * the panel keeps in Ask's thread while the closed row stands in for the rail.
  */
 export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCancelHold, variant = 'pinned', inThread = false, composerHoldsWords = false }: Readonly<Pick<ProgressProps, 'view' | 'worker' | 'now'> & Partial<Pick<ProgressProps, 'allowanceMicros' | 'onPaceChange'>>> & { readonly onStop?: () => void; readonly onHold?: () => void; readonly onCancelHold?: () => void; readonly variant?: 'pinned' | 'body' | 'notices'; readonly inThread?: boolean; readonly composerHoldsWords?: boolean }) {
+  // Pause and Cancel Pause are one button: the second click of a double click must not take the first back.
+  const pauseHeld = useHeldAfterSwap(view.holdRequested ? 'cancel-pause' : 'pause');
   const terminal = TERMINAL_PHASES.includes(view.phase);
   const recordedOutcome = !terminal && generalImageProgressFinished(view);
   const stage = generalImageLiveStage(view);
@@ -281,7 +285,7 @@ export function GeneralImageProgress({ view, worker, now, onStop, onHold, onCanc
       {running && (view.holdRequested || (onHold && stage !== 'saving')) ? <p data-general-image-pause-row="true" className="flex flex-wrap items-center gap-x-2 pl-6 text-[11px] leading-4 text-secondary">
         {view.holdRequested ? <span>{COPY.pausing}</span> : null}
         {onHold && stage !== 'saving' ? <button type="button" className={PAUSE_CLASS} disabled={view.transitionPending}
-          onClick={view.holdRequested ? onCancelHold : onHold}>{view.holdRequested ? COPY.cancelPause : COPY.pauseAfterDraft}</button> : null}
+          {...busyRefusal(view.holdRequested ? pauseHeld : false, () => { if (view.holdRequested) onCancelHold?.(); else onHold(); })}>{view.holdRequested ? COPY.cancelPause : COPY.pauseAfterDraft}</button> : null}
       </p> : null}
     </div> : null}
     {/* What is paused and what still runs are read together: one mark, then the words. */}
