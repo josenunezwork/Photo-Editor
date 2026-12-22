@@ -65,9 +65,10 @@ export const PROJECT_GRID_COPY = {
   metadataSaved: 'Photo review saved.', metadataFailed: 'The photo review could not be saved. Try again.',
   /** The Shortcuts hint's rows: the key, then what it does on the focused photo. */
   keyboard: [
-    ['/', 'Find a photo'], ['Arrows', 'Move between photos'], ['Home, End', 'First or last photo'], ['⇧-click', 'Select a range'], ['Drag', 'Select with a box, from empty space'], ['⌘A', 'Select all shown'],
+    ['/', 'Find a photo'], ['Arrows', 'Move between photos'], ['Home, End', 'First or last photo'], ['⇧-click, ⇧-arrows', 'Select a range'], ['⌘-click', 'Add or remove one'],
+    ['Drag', 'Select with a box, from empty space'], ['⌘A, Esc', 'Select all shown, clear'],
     ['Space', 'Quick Look; ticks while selecting'], ['Enter', 'Open'], ['F2', 'Rename'], ['I', 'Photo Info'],
-    ['1–5, 0', 'Rate, clear rating'], ['P, X, U', 'Pick, reject, clear flag'],
+    ['1–5, 0', 'Rate, clear rating'], ['P, X, U', 'Pick, reject, clear flag'], ['⌘Z', 'Undo'],
   ],
 };
 
