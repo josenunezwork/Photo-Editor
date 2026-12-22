@@ -698,7 +698,7 @@ describe('automation jobs view model', () => {
       exported: 6,
     });
     expect(canResumeAutomationJob(source)).toBe(true);
-    expect(automationJobResumeMessage(source)).toContain('remaining targets');
+    expect(automationJobResumeMessage(source)).toContain('the photos that are left');
     expect(automationJobActiveElapsedMs(source, 999_000)).toBe(120_000);
     expect(
       automationJobThroughput(

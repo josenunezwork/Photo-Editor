@@ -667,7 +667,7 @@ export function automationJobCancelCopy(
           ? 'Stop the Remaining Photos?'
           : `Cancel Queued ${subject}?`,
         body: hasQueuedBatchCheckpoint
-          ? `The remaining targets will not start. ${browserDownloadCaveat}`
+          ? `The photos that are left will not start. ${browserDownloadCaveat}`
           : isProjectBatch
             ? `This queued batch will not start. No target work or browser download requests have begun. ${browserDownloadCaveat}`
             : `This queued run will not start. No work or browser download requests have begun. ${browserDownloadCaveat}`,
@@ -689,7 +689,7 @@ export function automationJobCancelCopy(
       return {
         title: `Cancel Paused ${subject}?`,
         body: isProjectBatch
-          ? `The remaining targets will not start. This saved batch will be terminally cancelled. ${browserDownloadCaveat}`
+          ? `The photos that are left will not start. This saved batch will be terminally cancelled. ${browserDownloadCaveat}`
           : `This saved run will be terminally cancelled. ${browserDownloadCaveat}`,
         cancelLabel: 'Keep Paused',
         confirmLabel: `Cancel ${subject}`,
@@ -1377,7 +1377,7 @@ function JobRow({
           {job.control.kind === 'cancel'
             ? // The stored control remains independent of the historical request outcome.
               (automationJobLateCancelNotice(job) ??
-              'Cancel request pending at the next safe checkpoint.')
+              'Stopping after this photo.')
             : 'Pausing after this photo.'}
         </p>
       ) : null}
@@ -1473,7 +1473,7 @@ function JobRow({
         <p className="mt-1.5 text-[11px] text-secondary">
           {job.control.kind === 'cancel'
             ? (automationJobLateCancelNotice(job) ??
-              'Cancel request pending at the next safe checkpoint.')
+              'Stopping after this photo.')
             : 'Pausing after this photo.'}
         </p>
       ) : null}

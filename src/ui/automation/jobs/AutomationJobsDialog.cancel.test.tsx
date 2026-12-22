@@ -358,7 +358,7 @@ describe('cancelling a live batch', () => {
       screen.getByText(AUTOMATION_JOB_LATE_CANCEL_COPY.batchFinished),
     ).toBeTruthy();
     expect(
-      screen.queryByText('Cancel request pending at the next safe checkpoint.'),
+      screen.queryByText('Stopping after this photo.'),
     ).toBeNull();
   });
 
@@ -369,7 +369,7 @@ describe('cancelling a live batch', () => {
     render(<AutomationJobsDialog open onOpenChange={() => undefined} />);
 
     expect(
-      screen.getByText('Cancel request pending at the next safe checkpoint.'),
+      screen.getByText('Stopping after this photo.'),
     ).toBeTruthy();
   });
 });

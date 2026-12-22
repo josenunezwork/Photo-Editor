@@ -782,8 +782,8 @@ refreshed and reviewed again. The review retains the actual deleted, already abs
 corrupt or unconfirmed result while Jobs refreshes; an unconfirmed result asks for inspection before
 another attempt. Deletion grants no recovery or execution authority.
 
-While a control is pending the row states it plainly: *Cancel request pending at the next safe
-checkpoint.* or *Pausing after this photo.*
+While a control is pending the row states it plainly: *Stopping after this photo.* or
+*Pausing after this photo.*
 
 A queued job with a future start floor displays **Starts no earlier than <time>.** **Start Now**
 removes only that scheduling floor; the normal local coordination, lease, and runner checks still

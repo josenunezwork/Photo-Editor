@@ -68,3 +68,9 @@ it('names photos waiting on the person "need you", the same name as Review and t
   expect(ACTIVITY_COPY.attentionCount(1)).toBe('1 needs you');
   expect(ACTIVITY_COPY.attentionCount(3)).toBe('3 need you');
 });
+
+it('calls the work photos and a run a run, not targets or a batch', async () => {
+  const { ACTIVITY_COPY, AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY } = await import('./automationJobsCopy');
+  expect(ACTIVITY_COPY.jobFailed).toBe('This run couldn’t finish. Some photos may already be done. Review the results before trying again.');
+  expect(AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY).toBe('Resume carries on with the photos that are left.');
+});

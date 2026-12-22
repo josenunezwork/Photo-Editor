@@ -18,7 +18,7 @@ export const ACTIVITY_COPY = {
   runningCount: (count: number) => `${count} running`,
   queuedCount: (count: number) => `${count} queued`,
   attentionCount: (count: number) => `${count} ${count === 1 ? 'needs' : 'need'} you`,
-  jobFailed: 'This batch could not finish. Some photos may already have been processed. Review target results before trying again.',
+  jobFailed: 'This run couldn’t finish. Some photos may already be done. Review the results before trying again.',
   privacy: 'Activity stores recipe settings, progress, and report and export details on this device. Original and exported photo files and provider credentials stay outside this history. Keep secrets out of recipe names, notes, and variables.',
   pause: 'Pause',
   pauseLook: 'Pause After This Photo',
@@ -62,7 +62,7 @@ export const AUTOMATION_JOBS_RESUME_ATTEMPTS_EXHAUSTED_COPY =
   'This batch has reached its attempt limit and cannot run again.';
 
 export const AUTOMATION_JOBS_RESUME_REMAINING_TARGETS_COPY =
-  'Resume continues only the remaining targets.';
+  'Resume carries on with the photos that are left.';
 
 export const AUTOMATION_JOBS_RESUME_REVIEW_PROJECT_COPY =
   'Review the project before running again; this recipe cannot resume automatically.';
