@@ -199,6 +199,9 @@ cannot take numeric geometry, a pill says why instead, naming the layer's kind f
 ladder as the Layers panel and the status bar: `No active layer`, `Locked Raster layer · Sky`, or
 `Group layer · numeric controls unavailable`.
 
+With Free Transform the bar also has four buttons: rotate the layer 90° left or right, and flip it
+horizontally or vertically. Each press is one undoable step.
+
 **Adjust ▸ Position & transform** (Focus Dock in Essentials, right dock in Pro). Its collapsed
 summary shows `x, y · w×h`. Expanded, it offers:
 
@@ -295,7 +298,7 @@ Both require an unlocked raster layer.
 `3:2`, `16:9`, `9:16`, `Original` and `Custom`. Custom opens two fields for the sides of your own ratio. The bar carries no guide pill: the status bar's Hint states the gesture whole, a few pixels
 below, and the bar used to echo it in fragments cut mid-word.
 
-**Straighten** in the crop strip turns the crop up to 45° either way. **Auto** looks for a horizon or
+**Straighten** in the crop strip turns the crop up to 45° either way. Click the angle beside the slider to go back to 0°. **Auto** looks for a horizon or
 strong verticals on this device, **Draw horizon** lets you draw along one, and **Avoid empty corners**
 keeps the turned box inside the photo. The mask of a look or group is cut to the new frame where it
 shows, even after you moved it, so Straighten works with masked looks and groups too.
