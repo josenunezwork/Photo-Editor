@@ -207,7 +207,9 @@ describe('hub status rollup helpers', () => {
 
   it('describes color, status and combined filter empty states', () => {
     expect(PROJECTS_SECTION_COPY.filteredEmpty(['red'])).toBe('No projects match the red color label.');
-    expect(PROJECTS_SECTION_COPY.filteredEmpty([], ['review'])).toBe('No projects match the Needs you status.');
+    // The chip counts only projects with photos to review; "Needs you first" (the sort) also lifts running and stale ones.
+    expect(PROJECTS_SECTION_COPY.statusChipLabel('review')).toBe('To review');
+    expect(PROJECTS_SECTION_COPY.filteredEmpty([], ['review'])).toBe('No projects match the To review status.');
     expect(PROJECTS_SECTION_COPY.filteredEmpty(['blue'], ['running', 'stopped'])).toBe(
       'No projects match the Running, Stopped statuses and the blue color label.',
     );
