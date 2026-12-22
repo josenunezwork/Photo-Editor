@@ -268,6 +268,15 @@ describe('retryable lazy surfaces', () => {
     expect(screen.getByText(COPY.failed(['Portrait']))).toBeTruthy();
   });
 
+  it('promises no restored work when nothing open was unsaved', async () => {
+    function Broken(): never { throw new Error('broken render'); }
+    render(<LazySurfaceBoundary catches="defects" name="Projects" presentation="page" checkpoint={vi.fn().mockResolvedValue({ ok: true, saved: 0, failed: [] })}><Broken /></LazySurfaceBoundary>);
+    fireEvent.click(screen.getByRole('button', { name: COPY.retry }));
+    expect(await screen.findByText(COPY.nothingUnsaved)).toBeTruthy();
+    expect(screen.queryByText(COPY.saved)).toBeNull();
+    expect(screen.getByRole('button', { name: COPY.reload })).toBeTruthy();
+  });
+
   it('hands up the failures it was told not to keep', () => {
     function Defect(): never { throw new Error('broken render'); }
     function Missing(): never { throw failure(); }

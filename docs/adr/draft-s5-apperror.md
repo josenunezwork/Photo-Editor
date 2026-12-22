@@ -18,6 +18,9 @@ unchanged, and gives one action: Close where there is one, otherwise Try Again. 
 breaks a second time, the notice writes a recovery copy and offers Reload, using the same wording and the
 same refusal to call unsaved work safe as a failed download.
 
+The Menu Bar owns the editor's keymap. While its notice shows, a stand-in keeps the shortcuts working, Save and
+Undo included; only the keys that open one of the Menu Bar's dialogs do nothing.
+
 The five editing-chrome surfaces arrive in one file, so when that file is missing they show one notice and
 retry together.
 

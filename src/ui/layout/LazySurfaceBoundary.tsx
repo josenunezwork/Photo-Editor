@@ -28,6 +28,8 @@ export interface LazySurfaceBoundaryProps {
   /** Surfaces that arrive in one file fail together, so they show one notice and retry together. */
   group?: SurfaceGroup;
   loadFailure?: ReactNode;
+  /** Mounted beside a kept defect's notice, for work the broken surface did that has to go on without it. */
+  whileBroken?: ReactNode;
   visible?: boolean;
   checkpoint?: () => Promise<RecoveryCheckpointResult>;
   reload?: () => void;
@@ -108,10 +110,10 @@ export class LazySurfaceBoundary extends Component<LazySurfaceBoundaryProps, { e
       const { name, onClose, presentation = 'inline', checkpoint, reload } = this.props;
       // Only chrome the person cannot work without is worth a reload. Offline, a reload may not come back.
       if (!onClose && attempts > 0 && ESCALATES[presentation] && !isNavigatorOffline()) {
-        return <LazySurfaceFailure name={name} presentation={presentation} broken offerReload onRetry={this.retryDefect}
-          checkpoint={checkpoint} reload={reload} />;
+        return <>{this.props.whileBroken}<LazySurfaceFailure name={name} presentation={presentation} broken offerReload onRetry={this.retryDefect}
+          checkpoint={checkpoint} reload={reload} /></>;
       }
-      return <LazySurfaceDefect name={name} onClose={onClose} onRetry={this.retryDefect} presentation={presentation} />;
+      return <>{this.props.whileBroken}<LazySurfaceDefect name={name} onClose={onClose} onRetry={this.retryDefect} presentation={presentation} /></>;
     }
     if (this.props.catches === 'defects') throw error;
     if (this.props.visible === false) return null;
@@ -198,7 +200,7 @@ export function LazySurfaceFailure({ name, onRetry, onClose, presentation = 'inl
   if (canOfferReload) {
     // What happened, what is safe, one action: a reload is the only remedy that can work here, so it is the
     // primary; Close (or Try Again for a seat with no Close) stays quiet beside it.
-    const safe = saving && !result ? COPY.saving : result?.ok ? COPY.saved : result?.failed.length ? COPY.failed(result.failed) : COPY.loss;
+    const safe = saving && !result ? COPY.saving : result?.ok ? (result.saved > 0 ? COPY.saved : COPY.nothingUnsaved) : result?.failed.length ? COPY.failed(result.failed) : COPY.loss;
     const secondary = onClose ? { label: COPY.close, run: onClose } : onRetry ? { label: COPY.retry, run: onRetry } : null;
     return <SurfaceFrame name={name} onClose={onClose} presentation={presentation}>
       <div className="space-y-3 text-[12px] text-primary">

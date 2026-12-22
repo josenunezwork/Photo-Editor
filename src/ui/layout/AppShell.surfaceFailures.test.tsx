@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** Names the one surface that throws; every other surface renders its marker. */
 const fault = vi.hoisted(() => ({ surface: null as string | null }));
+const saveProject = vi.hoisted(() => vi.fn(async () => true));
 const surface = vi.hoisted(() => (name: string) => function Surface() {
   if (fault.surface === name) throw new Error(name + ' render defect');
   return <div data-testid={name} />;
@@ -12,7 +13,7 @@ const surface = vi.hoisted(() => (name: string) => function Surface() {
 vi.mock('@/ui/canvas/CanvasView', () => ({ CanvasView: surface('canvas') }));
 vi.mock('@/ui/canvas/CanvasActionsContext', () => ({
   useCanvasActions: () => ({}),
-  useOptionalCanvasActions: () => null,
+  useOptionalCanvasActions: () => ({ saveProject, showToast: vi.fn() }),
   CanvasActionsProvider: ({ children }: { children: React.ReactNode }) => <>{children}</>,
 }));
 vi.mock('@/automationRuntime/AutomationRoot', () => ({ AutomationRoot: surface('automation-root') }));
@@ -57,6 +58,26 @@ describe('a part of the editor that breaks', () => {
     fireEvent.click(within(notice).getByRole('button', { name: COPY.retry }));
     expect(await screen.findByTestId(name)).toBeTruthy();
     expect(screen.getByTestId('canvas')).toBe(canvas);
+  });
+
+  it('keeps Save on the keyboard while the Menu Bar, which owns the keymap, is broken, and hands it back after', async () => {
+    saveProject.mockClear();
+    fault.surface = 'Menu Bar';
+    renderApp();
+    const notice = await screen.findByRole('region', { name: 'Menu Bar' });
+    fireEvent.keyDown(window, { key: 's', code: 'KeyS', metaKey: true });
+    expect(saveProject).toHaveBeenCalledOnce();
+    fireEvent.click(within(notice).getByRole('button', { name: COPY.retry }));
+    await screen.findByText(COPY.stillBroken('Menu Bar'));
+    fireEvent.keyDown(window, { key: 's', code: 'KeyS', metaKey: true });
+    expect(saveProject).toHaveBeenCalledTimes(2);
+    fault.surface = null;
+    await waitFor(() => expect(screen.getByRole('button', { name: COPY.retry }).getAttribute('aria-disabled')).toBeNull());
+    fireEvent.click(screen.getByRole('button', { name: COPY.retry }));
+    await screen.findByTestId('Menu Bar');
+    // The real Menu Bar listens again from here; a stand-in left behind would save twice.
+    fireEvent.keyDown(window, { key: 's', code: 'KeyS', metaKey: true });
+    expect(saveProject).toHaveBeenCalledTimes(2);
   });
 
   it.each(['canvas', 'automation-root'])('still gives the whole-app screen when the %s breaks', async (name) => {

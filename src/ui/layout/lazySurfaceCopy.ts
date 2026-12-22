@@ -13,6 +13,8 @@ export const LAZY_SURFACE_COPY = {
   unsafeReload: 'Reload and Risk Unsaved Work',
   loss: 'Your open work could not be saved for the reload, so save your projects first or unsaved changes and Undo history may be lost.',
   saved: 'Your open work is saved and will be offered back after the reload, without its Undo history.',
+  /** The checkpoint found nothing unsaved, so nothing was written and nothing will be offered back. */
+  nothingUnsaved: 'Nothing open has unsaved changes. The reload clears Undo history.',
   failed: (names: readonly string[]) => `Could not save ${names.map((name) => `“${name}”`).join(', ')}, so save ${names.length === 1 ? 'it' : 'them'} first or unsaved changes and Undo history may be lost.`,
   saving: 'Saving your open work…',
   close: 'Close',

@@ -91,7 +91,7 @@ import {
   useServiceWorkerUpdateStore,
 } from '@/lib/platform/swUpdate';
 import { guardExportDeparture } from '@/lib/shell/exportDepartureGuard';
-import { isAutomationWorkspaceTarget, isLocalShortcutBoundary } from '@/lib/shell/keymap';
+import { isAutomationWorkspaceTarget, isLocalShortcutBoundary, useGlobalKeymap } from '@/lib/shell/keymap';
 import {
   hasActiveAutomationJobInTab,
   useAutomationJobCoordinatorPublished,
@@ -1329,7 +1329,7 @@ export function AppShell() {
               </div>
               {/* Keep MenuBar mounted in Zen mode so the shared command registry remains available to agents. In the hub it is the one persistent global header, so it renders even when zen is also set. */}
               <div className={zenMode && !hubOpen ? 'hidden' : 'contents'}>
-                <LazySurfaceBoundary catches="defects" name="Menu Bar" presentation="seat-below">
+                <LazySurfaceBoundary catches="defects" name="Menu Bar" presentation="seat-below" whileBroken={<KeysWithoutMenuBar />}>
                   <MenuBar />
                 </LazySurfaceBoundary>
               </div>
@@ -1837,6 +1837,26 @@ function HistoryTransitionAnnouncer() {
   );
 }
 
+const noDialog = (): void => undefined;
+const NO_MENU_BAR_DIALOGS: Parameters<typeof useGlobalKeymap>[1] = {
+  toggleCommandPalette: noDialog,
+  toggleShortcuts: noDialog,
+  openNewDocument: noDialog,
+  openNewLayer: noDialog,
+  openExport: noDialog,
+  openMergeDown: noDialog,
+  copyEditorHandoffPack: noDialog,
+};
+
+/**
+ * The Menu Bar mounts the editor's only keymap, so a broken one would take Save and Undo with it while the
+ * person goes on editing. The dialogs live in the Menu Bar too, so the keys that open one do nothing.
+ */
+function KeysWithoutMenuBar() {
+  useGlobalKeymap(useOptionalCanvasActions(), NO_MENU_BAR_DIALOGS);
+  return null;
+}
+
 function CanvasProjectPhotoConflict() {
   const actions = useOptionalCanvasActions();
   return <EditorNotice><ProjectEditorPhotoConflictNotice actions={actions} /></EditorNotice>;
@@ -1847,7 +1867,7 @@ function CanvasProjectPhotoConflict() {
  * replaces the page, so the toast needs no timer and no separate Later button
  * (the toast's own Dismiss is that exit). It is raised once per session.
  */
-export const SERVICE_WORKER_UPDATE_TOAST_MESSAGE = 'A new version of GIMPshop Web is ready. Reload saves your open work first, but clears Undo history.';
+export const SERVICE_WORKER_UPDATE_TOAST_MESSAGE = 'A new version of GIMPshop Web is ready. Reload saves a recovery copy of unsaved work first, but clears Undo history.';
 export const SERVICE_WORKER_RELOAD_SAVING_TOAST_MESSAGE = 'Saving a recovery copy before reloading…';
 
 /** A recovery write that has not finished by then counts as failed, so a hung database never blocks the update. */
