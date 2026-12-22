@@ -153,7 +153,7 @@ describe('Ask explicit image-engine send', () => {
     const { composer, dispatch } = await renderAskHost();
 
     fireEvent.change(composer, { target: { value: request } });
-    expect(document.querySelector('[data-ask-route-line]')?.textContent).toBe(`${ASK_ROUTE_LINE_COPY.engine(null)}${ASK_ROUTE_LINE_COPY.upTo(250_000)}`);
+    expect(document.querySelector('[data-ask-route-line]')?.textContent).toBe(`${ASK_ROUTE_LINE_COPY.engine(null)}${ASK_ROUTE_LINE_COPY.upTo(250_000, 'Gemini')}`);
     const sendButton = screen.getByTestId('drive-ask-send') as HTMLButtonElement;
     expect(sendButton.getAttribute('aria-label')).toBe(ASK_OFFER_COPY.reviewInEngine);
     expect(sendButton.getAttribute('data-ask-send-kind')).toBe('engine');
@@ -172,7 +172,7 @@ describe('Ask explicit image-engine send', () => {
     const { composer, dispatch } = await renderAskHost();
 
     fireEvent.change(composer, { target: { value: request } });
-    expect(document.querySelector('[data-ask-route-line]')?.textContent).toBe(`${ASK_ROUTE_LINE_COPY.engine(null)}${ASK_ROUTE_LINE_COPY.upTo(250_000)}`);
+    expect(document.querySelector('[data-ask-route-line]')?.textContent).toBe(`${ASK_ROUTE_LINE_COPY.engine(null)}${ASK_ROUTE_LINE_COPY.upTo(250_000, 'Gemini')}`);
 
     fireEvent.keyDown(composer, { key: 'Enter' });
     await waitFor(() => expect(document.querySelector('[data-general-image-send-card="true"]')).not.toBeNull(), { timeout: 10_000 });

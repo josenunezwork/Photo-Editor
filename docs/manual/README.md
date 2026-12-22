@@ -97,8 +97,8 @@ matches what you are actually trying to do. Keep
 | [automation-recipes.md](automation-recipes.md) | Recipe JSON and its eleven step types, the Automation panel, parameters and variant queues, batches, project batches queued to **Activity**, task packs, the Creative Brief Planner, run reports, and the agent bridge | Power users automating repeatable design loops |
 | [automations.md](automations.md) | Running a recorded automation JSON file on a folder of photos from the command line | Anyone repeating a saved edit across a folder |
 | [saved-look-cli.md](saved-look-cli.md) | Creating and running `.look.json` saved looks from the command line, SKU packaging, review archives, reusable brand marks, and margin-mark approval | Command-line batch operators |
-| [catalog.md](catalogue.md) | One-command `catalogue:release`, `catalogue:prepare`, `audit-set`, and Method handoff for local shop product catalogs | Catalog operators preparing listing folders |
-| [catalog-consistency.md](catalogue-consistency.md) | Local consistency measurement (`catalogue:consistency`) and bounded batch correction (`catalogue:fix`), comparable views, and repeated-text removal | Operators normalizing consistency across product folders |
+| [catalogue.md](catalogue.md) | One-command `catalogue:release`, `catalogue:prepare`, `audit-set`, and Method handoff for local shop product catalogs | Catalog operators preparing listing folders |
+| [catalogue-consistency.md](catalogue-consistency.md) | Local consistency measurement (`catalogue:consistency`) and bounded batch correction (`catalogue:fix`), comparable views, and repeated-text removal | Operators normalizing consistency across product folders |
 | [agent-run.md](agent-run.md) | Retired reviewed-run workspace reference | Readers of historical links |
 | [ai-and-automation.md](ai-and-automation.md) | Historical reference for the retired AI & Automation treatment screens and their approval and privacy safeguards | Readers tracing earlier project workflows |
 | [reviewed-procedures.md](reviewed-procedures.md) | Importing, auditing, binding, and stepping through `agent-procedure-v1/v2/v3` JSON, the V3 language, Procedure M schedules, the Skill Library, and recovery | Advanced/technical users running saved procedures |
@@ -116,7 +116,7 @@ Use [Ask](ask.md) for current photo editing. The former reviewed-run and Steps w
 
 ### 2. Two smaller factual conflicts — both FIXED
 
-Local segmentation belongs to **Local Region Treatment**, not the general Automation panel. The
+The
 Ask entry is in **Window ▸ Panels**. The owning chapters provide current labels and
 gates; this retained heading exists for links from earlier manual revisions.
 

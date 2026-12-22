@@ -4,7 +4,7 @@ import { MoreHorizontal, Undo2 } from 'lucide-react';
 import { BUTTON_SECONDARY_LARGE } from '@/ui/primitives/buttonStyles';
 import { CONFIRM_ACTION_BUTTON_CLASS, CONFIRM_CANCEL_BUTTON_CLASS } from '@/ui/primitives/ConfirmDialog';
 import { Dialog } from '@/ui/primitives/Dialog';
-import { CLOSING_ROW_PROPS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_SURFACE_CLASS } from '@/ui/primitives/menuStyles';
+import { CLOSING_ROW_PROPS, MENU_PLACEMENT, MENU_ROW_CLASS, MENU_ROW_DANGER_CLASS, MENU_ROW_DIM_ALL_CLASS, MENU_SURFACE_CLASS } from '@/ui/primitives/menuStyles';
 import { PROJECT_METHODS_COPY as COPY } from './projectMethodsCopy';
 import { BUTTON } from './projectMethodsStyles';
 
@@ -16,10 +16,13 @@ export interface ProjectMethodReviewMenuItem {
   readonly title?: string;
   readonly dataAttribute: string;
   readonly opensDialog?: boolean;
+  /** Draws the row in the danger hue, for an action that deletes. */
+  readonly danger?: boolean;
   readonly onSelect: () => void;
 }
 
 const ITEM = `${MENU_ROW_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
+const DANGER_ITEM = `${MENU_ROW_DANGER_CLASS} ${MENU_ROW_DIM_ALL_CLASS}`;
 
 /** Secondary actions menu; absent whenever no items apply. */
 export function ProjectMethodReviewMenu({
@@ -53,7 +56,7 @@ export function ProjectMethodReviewMenu({
     <DropdownMenu.Portal>
       <DropdownMenu.Content align="end" {...MENU_PLACEMENT} className={'min-w-[220px] ' + MENU_SURFACE_CLASS}
         onCloseAutoFocus={event => { if (opensDialog.current) { opensDialog.current = false; event.preventDefault(); } }} side={side} sideOffset={4}>
-        {items.map(item => <DropdownMenu.Item {...CLOSING_ROW_PROPS} className={ITEM} disabled={item.disabled} key={item.key} title={item.title}
+        {items.map(item => <DropdownMenu.Item {...CLOSING_ROW_PROPS} className={item.danger ? DANGER_ITEM : ITEM} disabled={item.disabled} key={item.key} title={item.title}
           onSelect={() => { opensDialog.current = item.opensDialog !== false; item.onSelect(); }} {...{ [item.dataAttribute]: 'true' }}>{item.label}</DropdownMenu.Item>)}
       </DropdownMenu.Content>
     </DropdownMenu.Portal>
