@@ -104,7 +104,7 @@ export function cullUndoStatus(
 /** Shift+→ found nothing to go to. */
 export const CULL_NONE_UNFLAGGED_STATUS = 'Every photo is flagged.';
 
-/** Shown under the photo when Cull reopens where it was left, until the first key or move. */
+/** Shown under the photo when Cull reopens where it was left. */
 export function cullResumedNote(position: number): string {
   return `Picked up at photo ${position.toString()} · Home goes to the first`;
 }

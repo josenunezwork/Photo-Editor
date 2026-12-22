@@ -837,6 +837,19 @@ describe('CullMode with the mouse, and jumping through a long set', () => {
     next();
     expect(currentId()).toBe('c');
     expect(document.querySelector('[data-cull-current-status]')?.textContent).toBe('Every photo is flagged.');
+    expect(document.querySelector('[data-cull-preview-kind]')?.textContent).toBe('Every photo is flagged.');
+  });
+
+  it('says under the photo what Undo took back, until the next key', async () => {
+    await openSet('proj-undo-line', [makeDoc('a', 'Alpha'), makeDoc('b', 'Beta')]);
+    const line = () => document.querySelector('[data-cull-preview-kind]')?.textContent;
+    fireEvent.keyDown(window, { key: 'x' });
+    expect(line()).toBe(CULL_PREVIEW_KEYS);
+    fireEvent.keyDown(window, { key: 'z', metaKey: true });
+    expect(currentId()).toBe('a');
+    expect(line()).toBe('Undid the reject on “Alpha”.');
+    fireEvent.keyDown(window, { key: 'p' });
+    expect(line()).toBe(CULL_PREVIEW_KEYS);
   });
 
   it('says where it picked up, until the first key', async () => {

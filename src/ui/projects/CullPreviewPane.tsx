@@ -57,7 +57,7 @@ export function CullPreviewPane({
   side?: 'reference' | 'challenger';
   focused?: boolean;
   heading?: ReactNode;
-  /** Takes the place of the key line in single view, for as long as the caller gives it. */
+  /** Takes the place of the key line, and of the loading line, for as long as the caller gives it. */
   note?: string;
   select?: () => void;
   selectLabel?: string;
@@ -79,12 +79,12 @@ export function CullPreviewPane({
   // A linked photo counts as waiting from its first frame, before its read has started.
   const waiting = preview.loading || (isHandle && !preview.pixels && !preview.error);
   // The marking keys work on a photo that lives elsewhere too, so its row is not left empty.
-  const showHint = !waiting && (preview.pixels !== null || isPlaceholder || note !== undefined);
-  const hint = side
+  const showHint = note !== undefined || (!waiting && (preview.pixels !== null || isPlaceholder));
+  const hint = note ?? (side
     ? zoomed
       ? focused ? CULL_PREVIEW_ZOOMED : CULL_PREVIEW_ZOOMED_INACTIVE
       : focused ? CULL_PREVIEW_RASTER : CULL_PREVIEW_FITTED
-    : note ?? (zoomed ? CULL_PREVIEW_ZOOMED_KEYS : CULL_PREVIEW_KEYS);
+    : zoomed ? CULL_PREVIEW_ZOOMED_KEYS : CULL_PREVIEW_KEYS);
 
   return (
     <section
@@ -146,7 +146,7 @@ export function CullPreviewPane({
             <span className="truncate" data-cull-preview-kind="true">{hint}</span>
           ) : null}
           <span aria-live="polite" className="truncate" data-cull-preview-status="true" role="status">
-            {waiting ? (
+            {waiting && note === undefined ? (
               <span className="wait-quiet inline-flex items-center gap-1.5" data-cull-preview-loading="true">
                 <span aria-hidden="true" className="inline-flex"><BusyMark size={14} /></span>
                 {CULL_PREVIEW_LOADING}

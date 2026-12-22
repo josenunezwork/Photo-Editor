@@ -385,8 +385,9 @@ export function CullMode() {
     const index = savedIndex >= 0 ? savedIndex : cullRequest?.initialIndex ?? 0;
     return { index: Math.max(0, Math.min(Math.floor(index), count - 1)), comparison: null };
   });
-  const [resumed, setResumed] = useState(() => rememberPosition && projectId !== null && selection.index > 0
-    && documents[selection.index]?.id === readProjectGridView(projectId).cullPhotoId);
+  /** One line in place of the keys under the photo, until the next key or move: where Cull picked up, or what a key just did. */
+  const [note, setNote] = useState<string | null>(() => rememberPosition && projectId !== null && selection.index > 0
+    && documents[selection.index]?.id === readProjectGridView(projectId).cullPhotoId ? cullResumedNote(selection.index + 1) : null);
   // Synchronous selection mirror so rapid keypress bursts between renders always target the next photo.
   const selectionRef = useRef<CullSelection>(selection);
   const focusedPhotoIdRef = useRef<string | null>(
@@ -703,7 +704,7 @@ export function CullMode() {
     const nextChallenger = visibleDocuments[destination.challengerIndex]?.id ?? null;
     const nextFocusedId = visibleDocuments[destination.focusedIndex]?.id ?? null;
 
-    setResumed(false);
+    setNote(null);
     if (completedRef.current !== null) {
       completedRef.current = null;
       setCompletedDocumentId(null);
@@ -989,6 +990,7 @@ export function CullMode() {
       return photo.id !== comparison?.referenceId && (to !== 'next-unflagged' || effectiveFlag(photo, marks) === null);
     });
     if (target === undefined) {
+      setNote(CULL_NONE_UNFLAGGED_STATUS);
       setLiveStatus(CULL_NONE_UNFLAGGED_STATUS);
       setLiveStatusGeneration((generation) => generation + 1);
       return;
@@ -1077,6 +1079,7 @@ export function CullMode() {
     const resolved = resolveCullSelection(activeSelection, visibleDocuments);
     const target = visibleDocuments[resolved.focusedIndex];
     if (!target) return;
+    setNote(null);
 
     const currentMarks = computeOptimisticMarks(activeWriteRef.current, writeQueueRef.current);
     const previousValue = action === 'rating'
@@ -1190,7 +1193,9 @@ export function CullMode() {
       syncOptimisticMarks();
       announcedDocumentIdRef.current = mark.documentId;
       focusPhotoById(mark.documentId);
-      setLiveStatus(cullUndoStatus(mark.field, mark.after, mark.documentTitle));
+      const undone = cullUndoStatus(mark.field, mark.after, mark.documentTitle);
+      setNote(undone);
+      setLiveStatus(undone);
       setLiveStatusGeneration((generation) => generation + 1);
       void drainWriteQueue();
       return;
@@ -1338,7 +1343,7 @@ export function CullMode() {
       event.preventDefault();
       event.stopPropagation();
 
-      setResumed(false);
+      setNote(null);
       if (event.repeat && (action.type === 'compare' || action.type === 'switch-side' || action.type === 'swap' || action.type === 'lock-zoom')) return;
 
       if (action.type === 'close') {
@@ -1528,7 +1533,7 @@ export function CullMode() {
         current={photo}
         focused={focused}
         heading={heading}
-        note={resumed ? cullResumedNote(safeIndex + 1) : undefined}
+        note={focused && note !== null ? note : undefined}
         onFocusedControlRemoved={onFocusedPreviewRemoved}
         onPan={comparison ? followZoom : undefined}
         onPointerInside={(inside) => {
