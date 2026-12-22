@@ -686,7 +686,7 @@ describe('File on the Project Hub', () => {
       const file = capturedMenu('File');
       expect(file.map(item => item.label)).toEqual([
         'New Project…', 'Import Folder…', '-',
-        'New…', 'Open…', 'Open Recent…', 'Review Recovery Copies…', 'Open Folder in Tabs…',
+        'New Canvas…', 'Open…', 'Open Recent…', 'Review Recovery Copies…', 'Open Folder in Tabs…',
         'Prepare Image Sizes…', 'Make Marketplace-Ready Images…',
       ]);
       file[0]!.onSelect!();
@@ -703,7 +703,7 @@ describe('File on the Project Hub', () => {
   it('leaves Import Folder out where Start hides it, and both rows out of the editor', () => {
     const hub = renderHubFile(null);
     try {
-      expect(capturedMenu('File').slice(0, 3).map(item => item.label)).toEqual(['New Project…', '-', 'New…']);
+      expect(capturedMenu('File').slice(0, 3).map(item => item.label)).toEqual(['New Project…', '-', 'New Canvas…']);
     } finally {
       hub.restore();
     }
@@ -2503,7 +2503,7 @@ describe('File and View task regrouping', () => {
     const fileSections = splitSections(capturedMenu('File'));
     expect(fileSections).toHaveLength(4);
     expect(fileSections[0]).toEqual([
-      'New…',
+      'New Canvas…',
       'Open…',
       'Open Recent…',
       'Review Recovery Copies…',

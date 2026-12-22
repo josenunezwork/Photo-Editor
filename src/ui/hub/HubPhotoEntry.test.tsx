@@ -65,7 +65,7 @@ describe('Start has one door', () => {
     expect((await screen.findAllByText('Make a project from a folder of photos')).length).toBeGreaterThan(0);
     await user.click(moreButton());
     await user.hover(screen.getByRole('button', { name: emptyCanvasActionMeta('paste').ariaLabel }));
-    expect((await screen.findAllByText('Open the image on your clipboard')).length).toBeGreaterThan(0);
+    expect((await screen.findAllByText('Open the photo on your clipboard')).length).toBeGreaterThan(0);
   });
 
   it('has no summary line above the drop target and no "or" inside it, and holds exactly two door buttons', () => {
@@ -153,7 +153,7 @@ describe('Start has one door', () => {
     expect(names(groups[2]!)).toEqual([SAMPLE_QUICK_OPEN_LABEL]);
   });
 
-  it('keeps New Canvas, Paste Image, Open Sample Document and New Project out of the document until More is opened', async () => {
+  it('keeps New Canvas, Paste Photo, Open Sample Document and New Project out of the document until More is opened', async () => {
     const { input } = renderEntry();
     const names = [emptyCanvasActionMeta('new').label, emptyCanvasActionMeta('paste').label, SAMPLE_QUICK_OPEN_LABEL, START_SECTION_COPY.newProject];
     for (const name of names) expect(screen.queryByText(name)).toBeNull();

@@ -95,7 +95,7 @@ function renderStrictStrip(actions: CanvasActions) {
 }
 
 function tabTransitionStatus(): HTMLElement {
-  const status = screen.getByRole('button', { name: 'New Document' })
+  const status = screen.getByRole('button', { name: 'New Canvas' })
     .parentElement?.querySelector<HTMLElement>('[role="status"]');
   if (!status) throw new Error('Expected the document-tab transition status.');
   return status;
@@ -242,7 +242,7 @@ describe('DocumentTabStrip', () => {
     const pendingTab = await screen.findByRole('tab', { name: 'Pending title' });
     expect((pendingTab as HTMLButtonElement).disabled).toBe(true);
     expect(pendingTab.getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByRole('button', { name: 'New Document' }).getAttribute('aria-disabled')).toBe('true');
+    expect(screen.getByRole('button', { name: 'New Canvas' }).getAttribute('aria-disabled')).toBe('true');
     expect(tabTransitionStatus().textContent).toBe(DOCUMENT_TAB_STRIP_COPY.busyStatus);
     expect(screen.getByText('0 KB retained').getAttribute('data-document-tabs-memory')).toBe('true');
 
@@ -265,7 +265,7 @@ describe('DocumentTabStrip', () => {
     expect(active.getAttribute('title')).toBe('Ready second draft');
     expect(screen.getByRole('tab', { name: 'Renamed first draft' }).getAttribute('aria-selected')).toBe('false');
     expect(screen.queryByRole('tab', { name: 'Pending title' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'New Document' }).getAttribute('aria-disabled')).toBeNull();
+    expect(screen.getByRole('button', { name: 'New Canvas' }).getAttribute('aria-disabled')).toBeNull();
     // Quiet at rest: the region is mounted and empty so it speaks only on a
     // real transition. The figure itself stays readable on demand, non-live.
     expect(tabTransitionStatus().textContent).toBe('');
@@ -291,7 +291,7 @@ describe('DocumentTabStrip', () => {
     );
     expect(actions.closeDocumentTab).toHaveBeenCalledWith('tab-a', undefined);
 
-    await user.click(screen.getByRole('button', { name: 'New Document' }));
+    await user.click(screen.getByRole('button', { name: 'New Canvas' }));
     expect(actions.createNewDocument).toHaveBeenCalledWith({
       dpi: 72,
       fill: 'transparent',
@@ -646,7 +646,7 @@ describe('DocumentTabStrip', () => {
     const close = screen.getByRole('button', { name: 'Close First draft' });
     expect(close.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(close);
-    const newTab = screen.getByRole('button', { name: 'New Document' });
+    const newTab = screen.getByRole('button', { name: 'New Canvas' });
     expect(newTab.getAttribute('aria-disabled')).toBe('true');
     fireEvent.click(newTab);
     expect(actions.createNewDocument).not.toHaveBeenCalled();
@@ -703,7 +703,7 @@ describe('DocumentTabStrip', () => {
       renderStrip(actions);
       await screen.findByRole('tab', { name: 'First draft' });
 
-      const newTab = screen.getByRole('button', { name: 'New Document' }) as HTMLButtonElement;
+      const newTab = screen.getByRole('button', { name: 'New Canvas' }) as HTMLButtonElement;
       expect(newTab.disabled).toBe(false);
       expect(newTab.getAttribute('aria-disabled')).toBe('true');
       expect(newTab.hasAttribute('title')).toBe(false);
@@ -719,7 +719,7 @@ describe('DocumentTabStrip', () => {
     it('names the New button the same way below the cap', async () => {
       renderStrip(makeActions());
       await screen.findByRole('tab', { name: 'First draft' });
-      const newTab = screen.getByRole('button', { name: 'New Document' });
+      const newTab = screen.getByRole('button', { name: 'New Canvas' });
       expect(newTab.getAttribute('aria-disabled')).toBeNull();
       expect(await tooltipText(newTab)).toContain(DOCUMENT_TAB_STRIP_COPY.newTab);
       // Both end icons share one quiet tone.

@@ -239,8 +239,8 @@ export function contextualActionBarMoreActionsMeta(
   const shortcutTooltip = normalizedShortcut ? ' (' + normalizedShortcut + ')' : '';
 
   return {
-    ariaLabel: 'Open command palette for more actions, ' + commands + shortcutAria,
-    tooltip: 'Search ' + commands + ' in the command palette' + shortcutTooltip,
+    ariaLabel: 'Open Search Commands for more actions, ' + commands + shortcutAria,
+    tooltip: 'Search ' + commands + shortcutTooltip,
   };
 }
 

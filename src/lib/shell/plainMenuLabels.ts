@@ -6,6 +6,8 @@ import { DENOISE_PHOTO_ACTION_COPY } from '@/lib/wholeLayerFilterCopy';
  * rows (`COMMAND_PALETTE_DISPLAY_TITLES`), keeping the registered words as a search keyword.
  */
 export const PLAIN_MENU_LABEL_WORDS: Readonly<Record<string, string>> = {
+  // Start's own name for the same action; the dialog, tab strip and shortcut list say it too.
+  'New…': 'New Canvas…',
   'Adaptive Equalize (CLAHE)…': 'Local Contrast…',
   [DENOISE_PHOTO_ACTION_COPY.title + '…']: 'Denoise…',
   'Retinex (MSRCR)…': 'Even Out Lighting…',

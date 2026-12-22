@@ -83,7 +83,7 @@ describe('EditorHandoffFallbackDialog', () => {
   it('styles the read-only report field as a borderless bg-control-fill surface and selects all on focus', () => {
     renderDialog({ text: 'Line one\nLine two' });
 
-    const textarea = screen.getByRole('textbox', { name: 'Editor handoff pack text' }) as HTMLTextAreaElement;
+    const textarea = screen.getByRole('textbox', { name: 'Full editor report text' }) as HTMLTextAreaElement;
     expect(textarea.readOnly).toBe(true);
     expect(textarea.value).toBe('Line one\nLine two');
     expect(textarea.className).toContain('bg-control-fill');

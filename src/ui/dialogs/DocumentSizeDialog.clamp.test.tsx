@@ -24,7 +24,7 @@ function NewDocumentHost({ initialWidth = 1024, onSubmit }: { initialWidth?: num
     <TooltipProvider>
       <DocumentSizeDialog actionLabel="Create" dpi={dpi} fill="white" height={height} includeDpi onFillChange={vi.fn()}
         onHeightChange={setHeight} onOpenChange={vi.fn()} onSubmit={() => onSubmit({ dpi, height, width })} onWidthChange={setWidth}
-        open setDpi={setDpi} title="New Document" width={width} />
+        open setDpi={setDpi} title="New Canvas" width={width} />
     </TooltipProvider>
   );
 }
@@ -32,7 +32,7 @@ function NewDocumentHost({ initialWidth = 1024, onSubmit }: { initialWidth?: num
 const field = (name: string) => screen.getByRole('spinbutton', { name }) as HTMLInputElement;
 const status = () => screen.queryByRole('status');
 
-describe('New Document says why a typed size changed', () => {
+describe('New Canvas says why a typed size changed', () => {
   it('names the maximum when a typed width is clamped on blur', async () => {
     const user = userEvent.setup();
     render(<NewDocumentHost onSubmit={vi.fn()} />);

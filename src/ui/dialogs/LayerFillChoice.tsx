@@ -31,7 +31,7 @@ function swatchTooltip(name: string, color: string): string {
 }
 
 /**
- * The four-way fill choice shared by New Layer and New Document. Foreground and Background show
+ * The four-way fill choice shared by New Layer and New Canvas. Foreground and Background show
  * the live toolbox colours as swatches, with the hex in their tooltip, so nobody has to remember them.
  */
 export function LayerFillChoice({

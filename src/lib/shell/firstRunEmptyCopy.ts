@@ -2,7 +2,7 @@
 export const FIRST_RUN_EMPTY_COPY = Object.freeze({
   openPhoto: 'Open File…',
   addPhotos: 'Add Photos…',
-  addingPhotos: 'Finish adding files before adding more',
+  addingPhotos: 'Finish adding photos before adding more',
   editorStarting: 'Wait for the editor to finish opening',
   propertiesPhotoTitle: 'No photo open',
   propertiesPhotoBody: 'Light, color and effects for the open photo appear here.',

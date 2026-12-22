@@ -206,7 +206,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
   {
     title: 'File',
     rows: [
-      { action: 'New document', shortcut: SHORTCUTS.newDocument },
+      { action: 'New canvas', shortcut: SHORTCUTS.newDocument },
       { action: 'Open file', shortcut: SHORTCUTS.open },
       { action: 'Save', shortcut: SHORTCUTS.save },
       { action: EXPORT_IMAGE_COPY.title, shortcut: SHORTCUTS.export },
@@ -218,8 +218,8 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
     rows: [
       { action: 'Cut pixels', shortcut: SHORTCUTS.cut },
       { action: 'Copy composite', shortcut: SHORTCUTS.copy },
-      { action: 'Copy editor handoff pack', shortcut: SHORTCUTS.copyEditorHandoffPack },
-      { action: 'Paste or place image', shortcut: PASTE_OR_PLACE_SHORTCUT },
+      { action: 'Copy full editor report', shortcut: SHORTCUTS.copyEditorHandoffPack },
+      { action: 'Paste or place photo', shortcut: PASTE_OR_PLACE_SHORTCUT },
       { action: 'Clear selected pixels', shortcut: SHORTCUTS.clearSelection },
       { action: 'Fill selection or layer with foreground color', shortcut: SHORTCUTS.fillForeground },
       { action: 'Fill selection or layer with background color', shortcut: SHORTCUTS.fillBackground },
@@ -248,7 +248,7 @@ export const KEYBOARD_SHORTCUT_SECTIONS: ShortcutHelpSection[] = [
       { action: 'Select all', shortcut: SHORTCUTS.selectAll },
       { action: 'Select none (deselect)', shortcut: SHORTCUTS.selectNone },
       { action: 'Invert selection', shortcut: SHORTCUTS.selectInvert },
-      { action: 'Toggle quick mask', shortcut: SHORTCUTS.quickMask },
+      { action: 'Quick mask', shortcut: SHORTCUTS.quickMask },
       { action: 'View layer mask alone', shortcut: 'Alt+click mask' },
       { action: 'Enable or disable layer mask', shortcut: 'Shift+click mask' },
       { action: 'Mask to selection (replace / add / subtract / intersect)', shortcut: MASK_TO_SELECTION_SHORTCUT },
@@ -359,7 +359,7 @@ export function shortcutSectionsForContext(context: ShortcutContext): ShortcutHe
           title: 'Project Hub',
           rows: [
             { action: 'Open file', shortcut: SHORTCUTS.open },
-            { action: 'New document', shortcut: SHORTCUTS.newDocument },
+            { action: 'New canvas', shortcut: SHORTCUTS.newDocument },
             ...(hubSection?.rows ?? []),
           ],
         },
@@ -393,6 +393,8 @@ const SHORTCUT_SEARCH_ALIASES: Record<string, string> = {
   'resize canvas': 'canvas size',
   'export for web': EXPORT_IMAGE_COPY.title.toLowerCase(),
   'command palette': 'search commands',
+  'new document': 'new canvas',
+  handoff: 'full editor report',
   palette: 'search commands',
   deselect: 'select none',
   'default colors': 'reset colors',

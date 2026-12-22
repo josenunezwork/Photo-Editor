@@ -4,10 +4,11 @@
       {
         "items": [
           {
-            "label": "New…",
+            "label": "New Canvas…",
             "shortcut": "Ctrl+N",
             "sideEffect": "external",
-            "opensDialog": true
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "Open…",
@@ -149,6 +150,10 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.file.copy-to-clipboard-at-25-percent"
+          },
+          {
+            "label": "New",
+            "commandId": "editor.file.new"
           },
           {
             "label": "Export OpenRaster (.ora)",
@@ -2832,10 +2837,11 @@
       {
         "items": [
           {
-            "label": "New…",
+            "label": "New Canvas…",
             "shortcut": "Ctrl+N",
             "sideEffect": "external",
-            "opensDialog": true
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "Open…",
@@ -3025,6 +3031,10 @@
             "disabled": true,
             "disabledReason": "Open or create a document first",
             "commandId": "editor.file.copy-to-clipboard-at-25-percent"
+          },
+          {
+            "label": "New",
+            "commandId": "editor.file.new"
           },
           {
             "label": "Try Sample: Handoff",
@@ -5706,10 +5716,11 @@
       {
         "items": [
           {
-            "label": "New…",
+            "label": "New Canvas…",
             "shortcut": "Ctrl+N",
             "sideEffect": "external",
-            "opensDialog": true
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "Open…",
@@ -5880,6 +5891,10 @@
           {
             "label": "Copy to Clipboard at 25%",
             "commandId": "editor.file.copy-to-clipboard-at-25-percent"
+          },
+          {
+            "label": "New",
+            "commandId": "editor.file.new"
           },
           {
             "label": "Try Sample: Handoff",
@@ -8517,10 +8532,11 @@
       {
         "items": [
           {
-            "label": "New…",
+            "label": "New Canvas…",
             "shortcut": "Ctrl+N",
             "sideEffect": "external",
-            "opensDialog": true
+            "opensDialog": true,
+            "menuOnly": true
           },
           {
             "label": "Open…",

@@ -5,6 +5,10 @@
 import { cleanup, render } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { commandPaletteDisplayTitle } from '@/lib/command/commandPaletteCopy';
+import { emptyCanvasActionMeta } from '@/lib/shell/emptyCanvas';
+import { DOCUMENT_TAB_STRIP_COPY } from '@/ui/layout/documentTabStripCopy';
+
 interface CapturedItem { label: string; children?: CapturedItem[]; commandId?: string; disabledReason?: string; menuOnly?: boolean; onSelect?: () => void }
 interface RegisteredCommand { id: string; title: string; group: string; run?: () => void }
 
@@ -100,6 +104,20 @@ describe('MenuBar workspace jargon', () => {
       expect(labels, mode).not.toContain('Command Palette…');
       expect(labels, mode).not.toContain('Toggle Quick Mask');
       expect(commands, mode).toContain('editor.select.toggle-quick-mask');
+    }
+  });
+
+  it('calls the blank canvas New Canvas in File, Search Commands, Start and the tab strip, keeping the registered id', () => {
+    const start = emptyCanvasActionMeta('new').label;
+    expect(start).toBe('New Canvas…');
+    expect(DOCUMENT_TAB_STRIP_COPY.newTab + '…').toBe(start);
+    expect(commandPaletteDisplayTitle({ title: 'New' }) + '…').toBe(start);
+    for (const mode of ['essentials', 'pro'] as const) {
+      const { labels, commands } = renderMenus(mode);
+      cleanup();
+      expect(labels, mode).toContain(start);
+      expect(labels, mode).not.toContain('New…');
+      expect(commands, mode).toContain('editor.file.new');
     }
   });
 

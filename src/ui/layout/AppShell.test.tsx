@@ -1908,7 +1908,7 @@ describe('AppShell zen entry announcement', () => {
     const status = screen.getByText('Zen mode. Press F or Esc to exit.');
     expect(status.className).toContain('sr-only');
     expect(status.getAttribute('role')).toBe('status');
-    expect(screen.getByRole('button', { name: 'Exit zen mode' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Exit Zen Mode' })).toBeTruthy();
   });
 });
 

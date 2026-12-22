@@ -354,6 +354,7 @@ describe('KEYBOARD_SHORTCUT_SECTIONS', () => {
     ['resize photo', SHORTCUTS.imageSize],
     ['scale image', SHORTCUTS.imageSize],
     ['resize canvas', SHORTCUTS.canvasSize],
+    ['new document', SHORTCUTS.newDocument],
   ])('finds the size shortcut for %s', (query, shortcut) => {
     const rows = filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, query).flatMap(section => section.rows);
     expect(rows.map(row => row.shortcut)).toEqual([shortcut]);
@@ -535,7 +536,7 @@ describe('shortcut search helpers', () => {
     ]);
 
     expect(filterShortcutSections(KEYBOARD_SHORTCUT_SECTIONS, 'handoff').flatMap((section) => section.rows)).toEqual([
-      { action: 'Copy editor handoff pack', shortcut: SHORTCUTS.copyEditorHandoffPack },
+      { action: 'Copy full editor report', shortcut: SHORTCUTS.copyEditorHandoffPack },
     ]);
   });
 
@@ -558,7 +559,7 @@ describe('shortcut search helpers', () => {
     ]);
     expect(actions('Ctrl+Y')).toEqual(['Redo alternate']);
     expect(actions('Cmd+Y')).toEqual([]);
-    expect(actions('Cmd+V')).toEqual(['Paste or place image']);
+    expect(actions('Cmd+V')).toEqual(['Paste or place photo']);
     expect(actions('Ctrl+V')).toEqual([]);
   });
 
