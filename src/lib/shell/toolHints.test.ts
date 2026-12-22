@@ -134,9 +134,17 @@ describe('toolHintText', () => {
 
   it('describes continuous healing and automatic Spot Heal', () => {
     expect(toolHintText('heal', rasterContext)).toBe(healToolHint());
-    expect(healToolHint('MacIntel')).toMatch(/^Drag to repair; Spot Healing works up to/);
-    expect(healToolHint('MacIntel')).toContain('Option-click or Set source');
-    expect(healToolHint('Win32')).toContain('Alt-click or Set source');
+    expect(healToolHint('MacIntel')).toBe('Click a speck to remove it, or drag along a scratch; Option-click picks a source instead.');
+    expect(healToolHint('Win32')).toContain('Alt-click picks a source');
+  });
+
+  it('asks Sampled healing and Clone for a source first, then describes the stroke', () => {
+    const sampled = { ...rasterContext, healSampled: true };
+    expect(toolHintText('heal', sampled, 'Win32')).toBe('Alt-click or Set source picks clean texture to copy, then drag over the mark.');
+    expect(toolHintText('heal', { ...sampled, retouchSourceSet: true }, 'Win32')).toBe('Drag to heal, Shift-click for a line; Alt-click picks a new source.');
+    // Spot Healing ignores a source left over from Clone.
+    expect(toolHintText('heal', { ...rasterContext, retouchSourceSet: true })).toBe(healToolHint());
+    expect(toolHintText('clone', { ...rasterContext, retouchSourceSet: true }, 'Win32')).toBe('Drag to clone, Shift-click for a line; Alt-click picks a new source.');
   });
 
   it('says the Eraser erases, not paints', () => {
@@ -151,8 +159,8 @@ describe('toolHintText', () => {
   it('guides effect brushes to raster-layer pixels', () => {
     expect(toolHintText('dodgeBurn', rasterContext)).toBe('Drag to lighten or darken, Shift-click for a line; [/] changes size.');
     expect(toolHintText('sponge', rasterContext)).toBe('Drag to add or remove color, Shift-click for a line; [/] changes size.');
-    expect(toolHintText('blurSharpen', rasterContext)).toBe('Drag to blur or sharpen; [/] changes size.');
-    expect(toolHintText('smudge', rasterContext)).toBe('Drag to smear color along the stroke; [/] changes size.');
+    expect(toolHintText('blurSharpen', rasterContext)).toBe('Drag to blur or sharpen (Option swaps them), Shift-click for a line; [/] changes size.');
+    expect(toolHintText('smudge', rasterContext)).toBe('Drag to smear color, Shift-click for a line; [/] changes size.');
     expect(toolHintText('smudge', { ...rasterContext, editingMask: true })).toBe('Select an unlocked pixel layer to use this brush.');
   });
 

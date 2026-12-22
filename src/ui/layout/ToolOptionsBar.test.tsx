@@ -1788,6 +1788,31 @@ describe('preset and specialist controls', () => {
     expect(useEditorStore.getState().document).toEqual(before);
   });
 
+  it('shows alignment for Sampled healing, which follows it, and not for Spot Healing', () => {
+    renderReadyBar('heal');
+    expect(screen.queryByLabelText('Healing source alignment')).toBeNull();
+    setOptions({ healAutomatic: false });
+    expect(screen.getByLabelText('Healing source alignment')).toBeTruthy();
+    setOptions({ cloneAligned: true });
+    expect(screen.getByRole('radio', { name: 'Use aligned healing source' }).getAttribute('aria-checked')).toBe('true');
+  });
+
+  it.each(['clone', 'heal'] as const)('starts a Retouch layer for %s with All layers on, one Undo away', async (tool) => {
+    const user = userEvent.setup();
+    renderReadyBar(tool);
+    const photo = useEditorStore.getState().document!.activeLayerId;
+    await user.click(screen.getByRole('button', { name: toolOptionsBarCopy.retouchLayerAction }));
+    const { document, history, toolOptions } = useEditorStore.getState();
+    expect(document!.activeLayerId).not.toBe(photo);
+    expect(document!.layers.find((layer) => layer.id === document!.activeLayerId)?.name).toBe(toolOptionsBarCopy.retouchLayerName);
+    expect(toolOptions.cloneSampleMerged).toBe(true);
+    expect(history.undoStack.map((command) => command.label)).toEqual(['Add layer']);
+    // Already on it: nothing to start.
+    expect(screen.queryByRole('button', { name: toolOptionsBarCopy.retouchLayerAction })).toBeNull();
+    act(() => useEditorStore.getState().undo());
+    expect(useEditorStore.getState().document!.activeLayerId).toBe(photo);
+  });
+
   it('puts Clone and Heal source setup before every adjustable paint option', () => {
     renderReadyBar('clone');
     const cloneSource = screen.getByRole('button', { name: toolOptionsBarCopy.cloneSourceArm });

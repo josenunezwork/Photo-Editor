@@ -189,9 +189,12 @@ export function ToolOptionsBar() {
   const paintFixedBehavior = paintToolFixedBehavior(activeTool);
   const ActiveToolIcon = toolIcons[activeTool];
   const askAreaHint = useAskAreaHint();
+  const retouchSourceSet = useEditorStore((state) => cloneSourcePoint(state.cloneSource, state.document?.id) !== null);
   const activeToolMeta = toolTooltipMeta(activeTool, {
     ...askAreaHint,
     transformMode: options.transformMode,
+    healSampled: options.healAutomatic === false,
+    retouchSourceSet,
     activeLayer: activeLayer ? { locked: activeLayer.locked, type: activeLayer.type, vector: Boolean(activeLayer.vector) } : null,
     editingMask,
     maskState: maskHintState(activeLayer),
@@ -620,10 +623,10 @@ export function ToolOptionsBar() {
               />
             </>
           ) : null}
-          {activeTool === 'clone' && !quickMaskPausesTool ? (
+          {(activeTool === 'clone' || (activeTool === 'heal' && options.healAutomatic === false)) && !quickMaskPausesTool ? (
             <ToggleGroup
-              items={cloneAlignmentToggleItems()}
-              label="Clone source alignment"
+              items={cloneAlignmentToggleItems(activeTool)}
+              label={activeTool === 'heal' ? 'Healing source alignment' : 'Clone source alignment'}
               onValueChange={(value) => updateToolOptions({ cloneAligned: value === 'aligned' })}
               value={options.cloneAligned ? 'aligned' : 'fixed'}
             />
@@ -635,6 +638,11 @@ export function ToolOptionsBar() {
               onValueChange={(value) => updateToolOptions({ cloneSampleMerged: value === 'merged' })}
               value={options.cloneSampleMerged ? 'merged' : 'layer'}
             />
+          ) : null}
+          {(activeTool === 'clone' || activeTool === 'heal') && !quickMaskPausesTool && activeLayer?.name !== toolOptionsBarCopy.retouchLayerName ? group('paint-retouch-layer',
+            <Tooltip content={toolOptionsBarCopy.retouchLayerTooltip} side="bottom">
+              <button className={GHOST_OPTION_BUTTON_CLASS} onClick={startRetouchLayer} type="button">{toolOptionsBarCopy.retouchLayerAction}</button>
+            </Tooltip>,
           ) : null}
           {activeTool === 'brush' || activeTool === 'eraser' ? (
             <BrushTipPicker activeTool={activeTool} options={options} updateToolOptions={updateToolOptions} />
@@ -2333,6 +2341,13 @@ function PickerLayerSampleWarningPill({
       </Tooltip>
     </div>
   );
+}
+
+/** An empty layer shows nothing to copy, so All layers comes on with it. A refused layer leaves the options alone. */
+function startRetouchLayer() {
+  const before = useEditorStore.getState();
+  before.addLayer({ name: toolOptionsBarCopy.retouchLayerName });
+  if (useEditorStore.getState().document !== before.document) before.updateToolOptions({ cloneSampleMerged: true });
 }
 
 /**

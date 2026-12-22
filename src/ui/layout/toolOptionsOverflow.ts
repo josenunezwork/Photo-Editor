@@ -23,6 +23,7 @@ export const TOOL_OPTIONS_OVERFLOW_ORDER = {
     'paint-smoothing',
     'paint-spacing',
     'paint-symmetry',
+    'paint-retouch-layer',
     'paint-blend-mode',
     'paint-flow',
     'paint-opacity',
